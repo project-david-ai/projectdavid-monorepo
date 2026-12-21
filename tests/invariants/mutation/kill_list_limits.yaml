@@ -341,7 +341,7 @@ mutants:
     invariant: INV-COD-33
     file: apps/core/src/api/sandbox/services/coding/service.py
     edits:
-      - find: "                self._opening.add(key)\n"
+      - find: "                self._opening.add(opening)\n"
         replace: ""
     tests: [test_coding_agent.py::test_no_number_of_calls_at_once_passes_the_total_and_a_failed_start_gives_its_place_back]
     rationale: "A session that is opening holds no place, so the count is taken before it and the next call passes it too."
@@ -350,7 +350,7 @@ mutants:
     invariant: INV-COD-33
     file: apps/core/src/api/sandbox/services/coding/service.py
     edits:
-      - find: "                finally:\n                    self._opening.discard(key)\n"
+      - find: "                finally:\n                    self._opening.discard(opening)\n"
         replace: ""
     tests:
       - test_coding_agent.py::test_no_number_of_calls_at_once_passes_the_total_and_a_failed_start_gives_its_place_back

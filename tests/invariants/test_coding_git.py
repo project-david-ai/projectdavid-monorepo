@@ -1782,6 +1782,8 @@ CLIENT_ID = "Iv1.c0d1ngG1tT3st"
 CLIENT_SECRET = "client-secret-canary-6f2b0d"
 LOGIN = "octocat"
 ACCOUNT_ID = 583231
+#: A permission answer that carries no ``user`` at all.
+_ABSENT = object()
 INSTALLATION = 77
 #: A branch name that must never be stored or logged: the binding holds it, nothing else.
 BRANCH_CANARY = "projectdavid/canary-branch-7f3a"
@@ -1838,6 +1840,9 @@ class ScriptedGitHub:
             }
         }
         self.permission = {LOGIN: "write"}
+        #: The id of the account that holds a login now (a login that is not here is the linked
+        #: account's): GitHub names that account in every permission answer.
+        self.accounts: dict[str, int] = {}
         self.live: dict[str, dict] = {}
         self.minted: list[dict] = []
         self.revoked: list[str] = []
@@ -2021,7 +2026,11 @@ class ScriptedGitHub:
                 level = self.permission.get(parts[5])
                 if level is None:
                     return httpx.Response(404)
-                return httpx.Response(200, json={"permission": level})
+                holder = {
+                    "login": parts[5],
+                    "id": self.accounts.get(parts[5], ACCOUNT_ID),
+                }
+                return httpx.Response(200, json={"permission": level, "user": holder})
         return httpx.Response(404)
 
     def _pull(self, pull: dict) -> dict:
@@ -2181,6 +2190,7 @@ def _want(level: str = "push", branch: str = BRANCH) -> dict:
         "full_name": REPOSITORY,
         "branch": branch,
         "login": LOGIN,
+        "account_id": ACCOUNT_ID,
     }
 
 
@@ -2293,7 +2303,11 @@ def test_an_accounts_access_is_checked_with_a_narrow_token_revoked_at_once(app_k
     scripted = ScriptedGitHub(app_key[1])
     client = github_app.GitHubApp(_app(app_key), transport=scripted.transport())
     access = client.access(
-        INSTALLATION, LOGIN, repository_id=REPOSITORY_ID, full_name=REPOSITORY
+        INSTALLATION,
+        LOGIN,
+        account_id=ACCOUNT_ID,
+        repository_id=REPOSITORY_ID,
+        full_name=REPOSITORY,
     )
     assert access.permission == "write" and access.repository.default_branch == "main"
     assert access.allows("push") and access.allows("fetch")
@@ -2304,7 +2318,7 @@ def test_an_accounts_access_is_checked_with_a_narrow_token_revoked_at_once(app_k
     }
     assert scripted.revoked == [check["token"]] and scripted.live == {}
     # The first check of a binding names the repository; still one repository only.
-    client.access(INSTALLATION, LOGIN, full_name=REPOSITORY)
+    client.access(INSTALLATION, LOGIN, account_id=ACCOUNT_ID, full_name=REPOSITORY)
     assert scripted.minted[-1]["body"] == {
         "permissions": {"metadata": "read"},
         "repositories": ["app"],
@@ -2312,27 +2326,107 @@ def test_an_accounts_access_is_checked_with_a_narrow_token_revoked_at_once(app_k
     # Read access may fetch, never push; no access reaches a private repository not at all.
     scripted.permission[LOGIN] = "read"
     read = client.access(
-        INSTALLATION, LOGIN, repository_id=REPOSITORY_ID, full_name=REPOSITORY
+        INSTALLATION,
+        LOGIN,
+        account_id=ACCOUNT_ID,
+        repository_id=REPOSITORY_ID,
+        full_name=REPOSITORY,
     )
     assert not read.allows("push") and read.allows("fetch")
     del scripted.permission[LOGIN]
     none = client.access(
-        INSTALLATION, LOGIN, repository_id=REPOSITORY_ID, full_name=REPOSITORY
+        INSTALLATION,
+        LOGIN,
+        account_id=ACCOUNT_ID,
+        repository_id=REPOSITORY_ID,
+        full_name=REPOSITORY,
     )
     assert none.permission == "none" and not none.allows("fetch")
     scripted.repositories[REPOSITORY]["private"] = False
     public = client.access(
-        INSTALLATION, LOGIN, repository_id=REPOSITORY_ID, full_name=REPOSITORY
+        INSTALLATION,
+        LOGIN,
+        account_id=ACCOUNT_ID,
+        repository_id=REPOSITORY_ID,
+        full_name=REPOSITORY,
     )
     assert public.allows("fetch") and not public.allows("push")
     # The check token is revoked even when the check fails.
     scripted.repositories[REPOSITORY]["id"] = REPOSITORY_ID + 5
     with pytest.raises((github_app.NotAvailable, github_app.GitHubUnavailable)):
         client.access(
-            INSTALLATION, LOGIN, repository_id=REPOSITORY_ID, full_name=REPOSITORY
+            INSTALLATION,
+            LOGIN,
+            account_id=ACCOUNT_ID,
+            repository_id=REPOSITORY_ID,
+            full_name=REPOSITORY,
         )
     assert scripted.live == {}
     assert len(scripted.revoked) == len(scripted.minted)
+
+
+@pytest.mark.invariant("INV-COD-22", "INV-COD-23")
+def test_an_answer_for_another_account_than_the_linked_one_is_no_access(app_key):
+    """GitHub answers for whoever holds a login now; the link names the account by its id."""
+    from src.api.entities_api.services import github_app
+
+    scripted = ScriptedGitHub(app_key[1])
+
+    def answer(holder):
+        """The client over GitHub's answers with ``holder`` as the permission's user."""
+
+        def handle(request):
+            reply = scripted.handle(request)
+            if request.url.path.endswith("/permission") and reply.status_code == 200:
+                body = json.loads(reply.content)
+                if holder is _ABSENT:
+                    body.pop("user")
+                else:
+                    body["user"] = holder
+                return httpx.Response(200, json=body)
+            return reply
+
+        return github_app.GitHubApp(
+            _app(app_key), transport=httpx.MockTransport(handle)
+        )
+
+    def check(client, account_id=ACCOUNT_ID):
+        return client.access(
+            INSTALLATION,
+            LOGIN,
+            account_id=account_id,
+            repository_id=REPOSITORY_ID,
+            full_name=REPOSITORY,
+        )
+
+    # The account that holds the login is the linked one: its permission counts.
+    assert check(answer({"login": LOGIN, "id": ACCOUNT_ID})).permission == "write"
+    # The login passed to another account, which holds write access to the repository: the
+    # linked account has none, for a push and for a fetch of a private repository alike.
+    moved = check(answer({"login": LOGIN, "id": ACCOUNT_ID + 1}))
+    assert moved.permission == "none"
+    assert not moved.allows("push") and not moved.allows("fetch")
+    # An answer that names no account, or one that names it in no usable way, counts for none.
+    for holder in (
+        _ABSENT,
+        None,
+        "octocat",
+        {"login": LOGIN},
+        {"login": LOGIN, "id": None},
+        {"login": LOGIN, "id": str(ACCOUNT_ID)},
+        {"login": LOGIN, "id": float(ACCOUNT_ID)},
+    ):
+        assert check(answer(holder)).permission == "none", holder
+    # A boolean is no id: `true` is not the account 1.
+    assert (
+        check(answer({"login": LOGIN, "id": True}), account_id=1).permission == "none"
+    )
+    assert check(answer({"login": LOGIN, "id": 1}), account_id=1).permission == "write"
+    # What the other account holds never makes a public repository private or the reverse: a
+    # public one is read by anyone, and still pushed by no one but the linked account.
+    scripted.repositories[REPOSITORY]["private"] = False
+    public = check(answer({"login": LOGIN, "id": ACCOUNT_ID + 1}))
+    assert public.allows("fetch") and not public.allows("push")
 
 
 @pytest.mark.invariant("INV-COD-23")
@@ -2827,6 +2921,12 @@ def test_a_workspace_is_bound_by_its_owner_only_after_the_checks_in_their_order(
     assert put(owner, repository="github.com/acme/elsewhere") == unavailable
     github.permission.pop(LOGIN)
     assert put(owner, repository=repository) == unavailable
+    # The login has passed to another account that holds write access: the linked account has
+    # none (INV-COD-23).
+    github.permission[LOGIN] = "write"
+    github.accounts[LOGIN] = ACCOUNT_ID + 1
+    assert put(owner, repository=repository) == unavailable
+    del github.accounts[LOGIN]
     github.permission[LOGIN] = "read"
     github.repositories[REPOSITORY]["default_branch"] = "projectdavid/main"
     assert put(owner, repository=repository, branch="main") == (
@@ -2888,7 +2988,7 @@ def test_a_workspace_is_bound_by_its_owner_only_after_the_checks_in_their_order(
 # --- pull requests from a workspace's branch (tasks T074; INV-COD-25) ----------------------------
 
 
-@pytest.mark.invariant("INV-COD-25", "INV-COD-22")
+@pytest.mark.invariant("INV-COD-25", "INV-COD-22", "INV-COD-23")
 def test_a_pull_request_is_opened_from_the_workspaces_own_branch_only_after_the_checks_in_their_order(
     db, make, git_env, github, control, caplog
 ):
@@ -2936,6 +3036,10 @@ def test_a_pull_request_is_opened_from_the_workspaces_own_branch_only_after_the_
     github.permission[LOGIN] = "read"
     assert ask(owner) == unavailable
     github.permission[LOGIN] = "write"
+    # Nor does a login that has passed to another account (INV-COD-23).
+    github.accounts[LOGIN] = ACCOUNT_ID + 1
+    assert ask(owner) == unavailable
+    del github.accounts[LOGIN]
     assert ask(owner, base=BRANCH) == (422, coding_git.TEXT_PULL_BASE)
     github.pull_requests = False
     assert ask(owner) == (409, coding_git.TEXT_PULL_REQUESTS)
@@ -3358,6 +3462,39 @@ def test_a_sessions_token_is_kept_replaced_at_its_age_and_closed_when_access_end
         _want(), **dict(ids, config=coding_git.git_config())
     ) == {"level": "unavailable"}
     assert len(github.minted) == minted
+
+
+@pytest.mark.invariant("INV-COD-23")
+def test_a_login_that_passed_to_another_account_gets_a_session_no_token(
+    git_env, github, control
+):
+    from src.api.entities_api.services import coding_git
+
+    config = coding_git.git_config()
+    ids = dict(owner_id=OWNER, run_id="run_git", attempt_id="att_1", config=config)
+    first = coding_git.session_git(_want(), **ids)
+    assert first["level"] == "push"
+    (token,) = github.tokens(contents="write")
+    # The login now belongs to another account, which holds write access: at the next check
+    # (past the token's refresh age) nothing is minted, and the socket and its token go.
+    github.accounts[LOGIN] = ACCOUNT_ID + 1
+    control.proxy.wall_clock = lambda: time.time() + config.refresh_seconds + 5
+    assert coding_git.session_git(_want(), **ids) == {"level": "unavailable"}
+    assert github.tokens(contents="write") == [token]
+    assert control.proxy.sessions == {} and token in github.revoked
+    # A session that has no socket yet gets none either, and neither does a fetch of a private
+    # repository: no token of any kind is minted for the other account's sake.
+    minted = len(github.minted)
+    fresh = dict(ids, attempt_id="att_2")
+    assert coding_git.session_git(_want(), **fresh) == {"level": "unavailable"}
+    assert coding_git.session_git(_want("fetch"), **fresh) == {"level": "unavailable"}
+    assert [
+        m for m in github.minted[minted:] if "contents" in m["body"]["permissions"]
+    ] == []
+    assert control.proxy.sessions == {}
+    # The linked account again, and the same check passes.
+    del github.accounts[LOGIN]
+    assert coding_git.session_git(_want(), **fresh)["level"] == "push"
 
 
 @pytest.mark.invariant("INV-COD-23")
@@ -4148,7 +4285,11 @@ def test_core_reaches_the_operators_git_host_at_its_own_api_and_sign_in_only(
     # A session's whole round: the installation, the account's access, a narrowed token.
     installation = client.installation_id(REPOSITORY)
     access = client.access(
-        installation, LOGIN, repository_id=REPOSITORY_ID, full_name=REPOSITORY
+        installation,
+        LOGIN,
+        account_id=ACCOUNT_ID,
+        repository_id=REPOSITORY_ID,
+        full_name=REPOSITORY,
     )
     assert access.allows("push")
     token = client.mint(

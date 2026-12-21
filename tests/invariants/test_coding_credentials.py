@@ -1412,7 +1412,7 @@ class Control:
     def present(self) -> bool:
         return True
 
-    def ask(self, request):
+    def ask(self, request, timeout=None):
         self.asked.append(dict(request))
         return {"ok": True, "dropped": 0}
 
@@ -2092,6 +2092,100 @@ def test_the_proxy_is_told_when_a_credential_is_replaced_or_deleted(
     assert owner.id not in json.dumps(control.asked)
 
 
+class FlakyControl(Control):
+    """A control socket whose proxy answers nothing the first ``silent`` times it is asked
+    (restarting, busy), or refuses every request it is asked."""
+
+    def __init__(self, silent: int = 0, refuses: bool = False):
+        super().__init__()
+        self.silent = silent
+        self.refuses = refuses
+        self.timeouts: list = []
+
+    def ask(self, request, timeout=None):
+        self.timeouts.append(timeout)
+        self.asked.append(dict(request))
+        if self.refuses:
+            return {"ok": False, "error": "owner"}
+        if self.silent > 0:
+            self.silent -= 1
+            return None
+        return {"ok": True, "dropped": 1}
+
+
+@pytest.fixture
+def pauses(monkeypatch):
+    """The pauses between a removal's tries, recorded instead of waited."""
+    slept: list = []
+    monkeypatch.setattr(coding_egress, "_sleep", slept.append)
+    return slept
+
+
+def _flaky(monkeypatch, **kind) -> FlakyControl:
+    fake = FlakyControl(**kind)
+    monkeypatch.setattr(coding_egress, "_control", lambda environ=None: fake)
+    return fake
+
+
+@pytest.mark.invariant("INV-COD-29")
+def test_a_removal_that_the_proxy_did_not_answer_is_tried_again_and_then_said(
+    monkeypatch, caplog, pauses
+):
+    caplog.set_level(logging.DEBUG, logger=coding_egress.log.name)
+    owner_id, host = "user_forget_flaky", "pypi.org"
+    request = {"op": "forget", "owner": digest(owner_id), "host": host}
+    # No answer twice, then one: the removal reached the proxy, after two short pauses, with
+    # the same request each time and a wait of a few seconds for each answer.
+    fake = _flaky(monkeypatch, silent=2)
+    assert coding_egress.forget(owner_id, host) is True
+    assert fake.asked == [request] * 3
+    assert pauses == list(coding_egress.FORGET_PAUSES) and len(pauses) == 2
+    assert fake.timeouts == [coding_egress.FORGET_TRY_SECONDS] * 3
+    assert 0 < coding_egress.FORGET_TRY_SECONDS < coding_egress.CONTROL_SECONDS
+    assert [r for r in caplog.records if r.levelno >= logging.WARNING] == []
+    # The first answer ends it: one ask, no pause.
+    fake, slept = _flaky(monkeypatch), len(pauses)
+    assert coding_egress.forget(owner_id) is True
+    assert fake.asked == [{"op": "forget", "owner": digest(owner_id)}]
+    assert len(pauses) == slept
+    # No answer at all: three tries and no more, then False and one fixed line that names
+    # neither the owner nor the host.
+    caplog.clear()
+    pauses.clear()
+    fake = _flaky(monkeypatch, silent=99)
+    assert coding_egress.forget(owner_id, host) is False
+    assert fake.asked == [request] * coding_egress.FORGET_TRIES == [request] * 3
+    assert pauses == list(coding_egress.FORGET_PAUSES)
+    warned = [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
+    assert warned == [coding_egress.TEXT_FORGET_FAILED]
+    assert owner_id not in warned[0] and host not in warned[0]
+    # An answer that refuses the request is final: asked once, not again, and said.
+    caplog.clear()
+    pauses.clear()
+    fake = _flaky(monkeypatch, refuses=True)
+    assert coding_egress.forget(owner_id, host) is False
+    assert fake.asked == [request] and pauses == []
+    warned = [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
+    assert warned == [coding_egress.TEXT_FORGET_FAILED]
+
+
+@pytest.mark.invariant("INV-COD-29")
+def test_a_removal_the_proxy_cannot_take_never_fails_the_owners_call(
+    db, make, env, routes, monkeypatch, pauses
+):
+    owner = make.user()
+    assert routes.put(owner, "pypi.org", **bearer()).status_code == 201
+    fake = _flaky(monkeypatch, silent=99)
+    # The owner replaces and deletes a credential while the proxy answers nothing: the call
+    # succeeds and the row is changed, and the proxy is asked as many times as it may be.
+    assert routes.put(owner, "pypi.org", **bearer(OTHER_SECRET)).status_code == 200
+    assert routes.call(owner, "DELETE", "pypi.org").status_code == 204
+    host = {"host": "pypi.org"}
+    request = {"op": "forget", "owner": digest(owner)} | host
+    assert fake.asked == [request] * (2 * coding_egress.FORGET_TRIES)
+    assert stored(db, owner) == []
+
+
 @pytest.mark.invariant("INV-COD-29")
 def test_a_call_to_the_routes_does_not_need_a_proxy_to_be_there(db, make, env, routes):
     # `env` points the control socket at a directory with none.
@@ -2099,8 +2193,9 @@ def test_a_call_to_the_routes_does_not_need_a_proxy_to_be_there(db, make, env, r
     assert routes.put(owner, "pypi.org", **bearer()).status_code == 201
     assert routes.put(owner, "pypi.org", **bearer(OTHER_SECRET)).status_code == 200
     assert routes.call(owner, "DELETE", "pypi.org").status_code == 204
-    assert coding_egress.forget(owner.id, "pypi.org") is None
-    assert coding_egress.forget("", "pypi.org") is None
+    # With no proxy there is no session that holds a credential: nothing to drop.
+    assert coding_egress.forget(owner.id, "pypi.org") is True
+    assert coding_egress.forget("", "pypi.org") is True
 
 
 @pytest.mark.invariant("INV-COD-29")

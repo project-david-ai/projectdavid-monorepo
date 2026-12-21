@@ -29,6 +29,7 @@ import asyncio
 import dataclasses
 import datetime
 import hashlib
+import importlib
 import ipaddress
 import json
 import logging
@@ -1021,6 +1022,90 @@ def test_the_modules_that_open_outbound_clients_are_a_closed_list_and_the_gatewa
             target=("https", WEB_HOST, 443),
             owner_id=OWNER,
         )
+
+
+@pytest.mark.invariant("INV-GWY-01")
+def test_core_says_at_start_and_at_each_refusal_when_its_clients_cannot_be_routed(
+    monkeypatch, caplog
+):
+    """The routing reads private attributes of httpx and httpcore: when a new version renames
+    one, every connection that a tenant or a model directs is refused (it never goes around the
+    plane), and Core says why, when it starts and once a minute while it refuses."""
+    caplog.set_level(logging.INFO, logger=gateway.__name__)
+    monkeypatch.setattr(gateway, "_unroutable_logged", [float("-inf")])
+
+    def said():
+        return [r for r in caplog.records if r.getMessage() == gateway.TEXT_UNROUTABLE]
+
+    # As built, both kinds of client take the plane's backend and nothing is said.
+    assert gateway.check_routing() is True
+    assert said() == []
+
+    def rename_the_backend(core):
+        original = core.AsyncConnectionPool.__init__
+
+        def renamed(self, *args, **kwargs):
+            original(self, *args, **kwargs)
+            self._backend = self.__dict__.pop("_network_backend")
+
+        monkeypatch.setattr(core.AsyncConnectionPool, "__init__", renamed)
+        return lambda: monkeypatch.setattr(core.AsyncConnectionPool, "__init__", original)
+
+    # A new httpcore (the web's and the favicons' clients) or a new httpcore2 (MCP's) renames
+    # the pool's backend: Core says so at start, once, as an error.
+    for core in (httpcore, httpcore2):
+        monkeypatch.setattr(gateway, "_unroutable_logged", [float("-inf")])
+        caplog.clear()
+        restore = rename_the_backend(core)
+        assert gateway.check_routing() is False, core.__name__
+        (line,) = said()
+        assert line.levelno == logging.ERROR and line.name == gateway.__name__
+        restore()
+        assert gateway.check_routing() is True
+
+    # A new httpx renames the pool of its transport.
+    class Renamed(httpx.AsyncHTTPTransport):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self._connections = self.__dict__.pop("_pool")
+
+    monkeypatch.setattr(gateway, "_unroutable_logged", [float("-inf")])
+    caplog.clear()
+    with monkeypatch.context() as broken:
+        broken.setattr(httpx, "AsyncHTTPTransport", Renamed)
+        assert gateway.check_routing() is False
+    assert len(said()) == 1
+
+    # Each refusal keeps today's class and text, says why, and says it once a minute.
+    caplog.clear()
+    monkeypatch.setattr(gateway, "_unroutable_logged", [float("-inf")])
+    cannot = SimpleNamespace(_pool=SimpleNamespace(_network_backend=None))
+    for purpose, text in (
+        ("web", "Destination is not permitted"),
+        ("mcp", "MCP destination is not permitted"),
+        ("favicon", "Destination is not permitted"),
+    ):
+        with pytest.raises(principle_vi.OutboundPolicyError, match=f"^{text}$"):
+            gateway.route(
+                SimpleNamespace(_pool=SimpleNamespace()),
+                purpose=purpose,
+                target=("https", WEB_HOST, 443),
+                owner_id=OWNER,
+            )
+    assert len(said()) == 1
+    gateway._unroutable_logged[0] = float("-inf")
+    with pytest.raises(principle_vi.OutboundPolicyError):
+        gateway.route(
+            cannot, purpose="web", target=("https", WEB_HOST, 443), owner_id=OWNER
+        )
+    assert len(said()) == 2
+
+
+@pytest.mark.invariant("INV-GWY-01")
+def test_core_checks_its_routing_when_it_starts():
+    app = importlib.import_module("src.api.entities_api.app").create_app(init_db=False)
+    assert gateway.announce_mode in app.router.on_startup
+    assert gateway.check_routing in app.router.on_startup
 
 
 @pytest.mark.invariant("INV-GWY-01")

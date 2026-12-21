@@ -855,11 +855,21 @@ invariants:
       reported and its hold settles, or is released when the provider confirms the request
       invalid, exactly as if it had been read to the end, also after its Run was cancelled.
       Nothing more reaches the reader that left, and only a shutdown of the process cancels the
-      call.
+      call. A local call holds no credit: when its caller goes away it is cancelled and gives the
+      owner's slot back, also a caller who waits for a reply that is not streamed, which no
+      stream tells (the route asks, at least once in every keepalive and whether or not events
+      keep coming, whether the caller is still there, and answers nobody when it is not) and also
+      a request that the server cancels; the request's one log line says that it was closed.
     status: enforced
     code:
       - apps/core/src/api/entities_api/clients/unified_async_client.py::_ManagedCall
       - apps/core/src/api/entities_api/clients/unified_async_client.py::stream_chat_completion
+      - apps/core/src/api/entities_api/services/openai_compat_service.py::CompletionProducer
+      - apps/core/src/api/entities_api/routers/openai_compat_router.py::_Waiting
+      - apps/core/src/api/entities_api/routers/openai_compat_router.py::_begin
+      - apps/core/src/api/entities_api/routers/openai_compat_router.py::chat_completions
+      - apps/core/src/api/entities_api/routers/openai_compat_router.py::create_response
+      - apps/core/src/api/entities_api/routers/anthropic_compat_router.py::create_message
   - id: INV-INF-15
     kind: aggregate
     context: accounting
@@ -2068,8 +2078,12 @@ invariants:
       editor refuses, in fixed words, a path that leads outside it, through a link or not. The
       host never reads or writes a file of the workspace: an import and an export run in a sandbox
       of their own, the editor runs in the session's guest, and the host only moves, measures
-      (without following a link) and removes whole trees. The baseline of an import is never
-      mounted into a session, and the undo history is kept on the host, out of the guest's reach.
+      (without following a link) and removes whole trees. An import answers every archive with
+      one line: one that cannot be unpacked (members that clash, a file where another member
+      needs a directory, a name that the system cannot hold) is refused whole in a fixed code,
+      `too_large` when the tree is full, and never ends the guest with an error. The baseline of
+      an import is never mounted into a session, and the undo history is kept on the host, out of
+      the guest's reach.
     status: enforced
     code:
       - apps/core/src/api/sandbox/services/coding/helper.py::Editor
@@ -2128,7 +2142,8 @@ invariants:
       cancelled Run. The first call of a newer attempt closes the older
       attempt's session first, and a call of a superseded or ended attempt executes nothing and
       closes its session. An owner has at most the configured number of live sessions, counted
-      by Run: a Run's explorers count under it.
+      by Run: a Run's explorers count under it. The sessions that are being opened count too,
+      for the owner and for a Run's explorers, so that no number of calls at once passes either.
     status: enforced
     code:
       - apps/core/src/api/entities_api/routers/sandbox_auth_router.py::_admit_coding_call
@@ -2549,7 +2564,9 @@ invariants:
       admission's transaction has ended: an installation token of the operator's app narrowed to
       the bound repository and to reading (fetch) or writing (push) its contents and nothing else,
       minted only after the linked account's access (`write` or `admin` to push) is checked with a
-      token that is revoked at once; a token wider than asked is revoked and never used. It is
+      token that is revoked at once, for the account's id and not only its login (an answer about
+      a user with another id, as when a login has passed to someone else, is no access); a token
+      wider than asked is revoked and never used. It is
       handed only to the git proxy, which uses it for an hour at most; it is never stored or
       logged, is replaced after a new check once it is `CODING_GIT_TOKEN_REFRESH_SECONDS` old (kept
       until it expires while the host cannot be reached), and is revoked when its session closes,
@@ -2763,7 +2780,10 @@ invariants:
       its times and never its value, and found by its owner alone: another tenant is told what a
       missing one tells. A credential that is replaced or deleted, and every credential of an
       owner whose erasure begins, is dropped at once from the proxy's sessions that hold it, and
-      the erasure deletes the rows. A Run's snapshot names the hosts whose requests carry the
+      the erasure deletes the rows. A removal that the proxy does not answer is tried three times,
+      with a pause between them, and then said in one fixed log line (the sessions that hold the
+      credential keep it until they close); it never fails the owner's own call. A Run's snapshot
+      names the hosts whose requests carry the
       owner's credential (`credentials`: at most 8 exact names, only with the allow-list level and
       the operator's setting on, each on the session's own list and not denied, and carried by the
       snapshot only when the Run names any); Core's admission, after its transaction, reads the
@@ -2783,6 +2803,7 @@ invariants:
       - apps/core/src/api/entities_api/services/coding_credentials.py::present_hosts
       - apps/core/src/api/entities_api/services/coding_credentials.py::session_credentials
       - apps/core/src/api/entities_api/services/coding_credentials.py::forget_owner_later
+      - apps/core/src/api/entities_api/services/coding_egress.py::forget
       - apps/core/src/api/entities_api/services/credential_service.py::CredentialService
       - apps/core/src/api/entities_api/routers/coding_credentials_router.py::put_network_credential
       - apps/core/src/api/entities_api/routers/coding_credentials_router.py::list_network_credentials
@@ -2991,8 +3012,10 @@ invariants:
       boundary only, after every tool result of the turn and before the next model call, as
       user messages of the Run's thread in the order they were sent, written together with the
       ledger's record of them (the turn and how many, never their text) by the attempt that
-      holds the Run: a superseded attempt writes none and leaves them for the attempt that
-      holds the Run, and a Run that has ended takes none in. The owner's stream is told which
+      holds the Run: a superseded attempt writes none, and so does any write that fails (a
+      database that fails, a Run that is cancelled); the messages are put back in their order for
+      the attempt that holds the Run and the failure goes on, and a Run that has ended takes none
+      in. The owner's stream is told which
       messages a boundary took in and, when the Run ended first, which it did not; those are
       dropped. A message that a Run took in is never the task or the Run's own request to the
       condensation (INV-COD-12).
@@ -3060,7 +3083,11 @@ invariants:
       outbound clients are a closed list, each naming the class of its destinations, and the MCP
       SDK's transport is always given the client that Core built. Without the plane such a call
       fails as an unreachable destination fails, never by connecting directly, and a refusal of
-      the plane keeps today's class and text (a reached bound has its own fixed text). Direct
+      the plane keeps today's class and text (a reached bound has its own fixed text). The routing
+      reads private attributes of httpx and httpcore, so Core builds one client of each kind when
+      it starts and says in its log, as an error, when a pool cannot take the plane's backend, and
+      again at most once a minute while such a client is refused; the connection is refused as an
+      unreachable destination is, never made around the plane. Direct
       connections exist only under AGENT_EGRESS_UNSAFE_DIRECT set to exactly true, which no
       shipped or generated configuration contains, and Core says so when it starts and for each
       connection.
@@ -3071,6 +3098,7 @@ invariants:
       - apps/core/src/api/entities_api/services/agent_egress_client.py::_backend_class
       - apps/core/src/api/entities_api/services/agent_egress_client.py::direct_mode
       - apps/core/src/api/entities_api/services/agent_egress_client.py::announce_mode
+      - apps/core/src/api/entities_api/services/agent_egress_client.py::check_routing
       - apps/core/src/api/entities_api/services/agent_egress_client.py::agent_egress_run
       - apps/core/src/api/entities_api/services/agent_egress_client.py::run_field
       - apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py::McpOutboundTransport

@@ -26,15 +26,19 @@ from __future__ import annotations
 import ast
 import asyncio
 import contextlib
+import errno
 import importlib
+import io
 import json
 import logging
 import os
 import re
 import signal
 import sys
+import tarfile
 import tempfile
 import time
+import zipfile
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -1861,6 +1865,53 @@ def test_a_superseded_attempt_takes_no_message_in_and_leaves_them_for_the_curren
 
 
 @pytest.mark.invariant("PI-20")
+@pytest.mark.parametrize("failure", ["a_database_that_fails", "a_run_that_is_cancelled"])
+def test_a_take_in_that_fails_for_any_reason_leaves_the_messages_for_the_next_boundary(
+    db, make, steering_queue, failure
+):
+    from src.api.entities_api.services import coding_steering
+
+    bundle = _admission_bundle(db, make)
+    first = coding_steering.send(bundle.owner.id, bundle.run.id, "first")
+    second = coding_steering.send(bundle.owner.id, bundle.run.id, "second")
+    engine = type("ScriptedEngine", (_engine_class(),), {"script": [], "played": []})(
+        assistant_id=bundle.assistant.id,
+        thread_id=bundle.thread.id,
+        assistant_cache_service=_Cache(True),
+        assistant_config={"agent_mode": True},
+    )
+    engine.assistant_id = bundle.assistant.id
+
+    error = (
+        RuntimeError("canary-database-failure")
+        if failure == "a_database_that_fails"
+        else asyncio.CancelledError()
+    )
+
+    async def fails(rows, turn):
+        raise error
+
+    broken = SimpleNamespace(owner_id=bundle.owner.id, take_in=fails)
+    # The write fails, and the failure goes on: the messages are put back, in their order,
+    # and nothing was written.
+    with pytest.raises(type(error)):
+        asyncio.run(engine._take_in_steering(broken, bundle.run.id, bundle.thread.id, 3))
+    assert [m.role for m in _thread_messages(db, bundle.thread.id)] == []
+    assert _waiting(steering_queue, bundle.owner.id, bundle.run.id) == ["first", "second"]
+    # The next boundary takes them in, once and in their order.
+    frame = asyncio.run(
+        engine._take_in_steering(bundle.session, bundle.run.id, bundle.thread.id, 4)
+    )
+    assert json.loads(frame)["status"] == "taken"
+    assert json.loads(frame)["ids"] == [first["id"], second["id"]]
+    assert [(m.role, m.content) for m in _thread_messages(db, bundle.thread.id)] == [
+        ("user", "first"),
+        ("user", "second"),
+    ]
+    assert _waiting(steering_queue, bundle.owner.id, bundle.run.id) == []
+
+
+@pytest.mark.invariant("PI-20")
 @pytest.mark.invariant("INV-COD-12")
 def test_a_message_taken_in_is_never_the_task_or_the_runs_request(db, make):
     from src.api.entities_api.services import coding_condensation as condensation
@@ -3449,6 +3500,7 @@ def test_deleting_a_thread_deletes_its_workspace(db, make, monkeypatch):
 from sandbox.services import account_drain  # noqa: E402
 from sandbox.services.coding import helper  # noqa: E402
 from sandbox.services.coding import session as coding_session  # noqa: E402
+from sandbox.services.coding import transfer_guest  # noqa: E402
 from sandbox.services.coding.environments import CodingEnvironment  # noqa: E402
 from sandbox.services.coding.service import CallAdmission, CodingService  # noqa: E402
 from sandbox.services.coding.settings import CodingSettings  # noqa: E402
@@ -4317,6 +4369,82 @@ def test_an_edit_is_the_old_or_the_new_content_whatever_happens(tmp_path, monkey
     assert sorted(p.name for p in workspace.iterdir()) == ["a.py"]
 
 
+def _archive_of(path, kind, members):
+    """A zip or a tar of ``members`` (a name, and its bytes; a name that ends in a slash is a
+    directory), written in the order given."""
+    if kind == "zip":
+        with zipfile.ZipFile(path, "w") as bundle:
+            for name, data in members:
+                bundle.writestr(name, data or b"")
+        return
+    with tarfile.open(path, "w:gz") as bundle:
+        for name, data in members:
+            entry = tarfile.TarInfo(name.rstrip("/"))
+            if name.endswith("/"):
+                entry.type = tarfile.DIRTYPE
+                bundle.addfile(entry)
+            else:
+                entry.size = len(data or b"")
+                bundle.addfile(entry, io.BytesIO(data or b""))
+
+
+def _import(tmp_path, capsys, kind, members):
+    base = tmp_path / f"import-{kind}-{len(list(tmp_path.iterdir()))}"
+    (base / "tree").mkdir(parents=True)
+    _archive_of(base / "archive", kind, members)
+    transfer_guest.do_import({"base": str(base), "limit_bytes": 1 << 20})
+    (line,) = capsys.readouterr().out.strip().splitlines()
+    return json.loads(line), base
+
+
+@pytest.mark.invariant("INV-COD-03")
+@pytest.mark.parametrize("kind", ["zip", "tar"])
+def test_an_archive_that_cannot_be_unpacked_is_refused_with_a_code_and_never_crashes_the_guest(
+    tmp_path, capsys, kind
+):
+    """The guest answers every archive with one line: members that clash (a file where another
+    member needs a directory, or the other way round), a name the system cannot hold, are
+    refused whole, in the code of an archive that cannot be read."""
+    for members in (
+        [("a", b"x"), ("a/b", b"y")],  # a file, then a member below it
+        [("a/b", b"y"), ("a", b"x")],  # a directory, then a file of its name
+        [("a", b"x"), ("a/", None)],  # a file, then a directory of its name
+        [("n" * 300, b"x")],  # a name that no file system holds
+    ):
+        answer, _ = _import(tmp_path, capsys, kind, members)
+        assert answer == {"outcome": "refused", "code": "not_an_archive"}, members
+    # A sound archive is still unpacked, and its baseline kept apart.
+    answer, base = _import(tmp_path, capsys, kind, [("src/", None), ("src/a.py", b"1")])
+    assert answer == {"outcome": "ok", "files": 1}
+    assert (base / "tree" / "src" / "a.py").read_bytes() == b"1"
+    assert (base / "baseline" / "src" / "a.py").read_bytes() == b"1"
+
+
+@pytest.mark.invariant("INV-COD-03")
+@pytest.mark.parametrize(
+    "number, code",
+    [
+        (errno.ENOSPC, "too_large"),
+        (errno.EDQUOT, "too_large"),
+        (errno.EFBIG, "too_large"),
+        (errno.EACCES, "not_an_archive"),
+        (errno.ENOTDIR, "not_an_archive"),
+        (None, "not_an_archive"),
+    ],
+    ids=["ENOSPC", "EDQUOT", "EFBIG", "EACCES", "ENOTDIR", "no-errno"],
+)
+def test_a_tree_that_cannot_hold_an_archive_is_too_large_and_any_other_write_failure_is_not_an_archive(
+    tmp_path, capsys, monkeypatch, number, code
+):
+    def fails(archive, tree, limit):
+        raise OSError(number, "the system's own words") if number else OSError()
+
+    monkeypatch.setattr(transfer_guest, "import_zip", fails)
+    answer, base = _import(tmp_path, capsys, "zip", [("a", b"x")])
+    assert answer == {"outcome": "refused", "code": code}
+    assert not (base / "baseline").exists()
+
+
 @pytest.mark.invariant("INV-COD-07")
 @pytest.mark.invariant("INV-COD-03")
 def test_an_edit_can_be_undone_once_from_a_history_the_guest_cannot_reach(coding):
@@ -4572,6 +4700,60 @@ def test_no_number_of_calls_at_once_passes_the_total_and_a_failed_start_gives_it
     monkeypatch.setattr(fresh, "_open", real)
     later = _admission(owner="owner_y", run="run_y")
     assert coding.run(fresh.call(later, "file_editor", _view(fresh, later)))["outcome"] == "ok"
+
+
+@pytest.mark.invariant("INV-COD-05", "INV-COD-33")
+def test_no_number_of_calls_at_once_passes_an_owners_runs_or_a_runs_explorers(
+    coding, monkeypatch
+):
+    """The owner's limit counts Runs and a Run holds at most its number of explorers: the
+    sessions that are being opened count, so that calls that begin together pass neither."""
+    from sandbox.services.coding import service as coding_service
+
+    async def together(service, calls):
+        return await asyncio.gather(
+            *(service.call(a, "file_editor", _view(service, a)) for a in calls)
+        )
+
+    # four Runs of one owner at once, two allowed
+    service = coding(sessions_per_owner=2, sessions_total=8)
+    runs = [
+        _admission(thread=f"thread_{n}", run=f"run_{n}", attempt=f"att_{n}")
+        for n in range(4)
+    ]
+    answers = coding.run(together(service, runs))
+    assert sorted(a["outcome"] for a in answers) == ["ok", "ok", "refused", "refused"]
+    assert {a["text"] for a in answers if a["outcome"] == "refused"} == {
+        coding_session.TEXT_TOO_MANY
+    }
+    assert len(service.live_sessions()) == 2 and service._opening == set()
+    # a refusal opened no directory
+    refused = [r for r, a in zip(runs, answers) if a["outcome"] == "refused"]
+    for admission in refused:
+        assert not Path(service.store.paths("owner_a", admission.thread_id).directory).exists()
+    # the Runs that are live go on, and a Run that ends makes room for another
+    held = next(r for r, a in zip(runs, answers) if a["outcome"] == "ok")
+    assert coding.run(service.close_run(held.run_id, "run_ended")) == 1
+    again = refused[0]
+    assert coding.run(service.call(again, "file_editor", _view(service, again)))["outcome"] == "ok"
+
+    # four explorers of one Run at once, two allowed
+    monkeypatch.setattr(coding_service, "EXPLORERS_PER_RUN", 2)
+    service = coding(sessions_per_owner=5, sessions_total=8)
+    parent = _admission()
+    assert coding.run(service.call(parent, "file_editor", _view(service, parent)))["outcome"] == "ok"
+    explorers = [
+        _admission(
+            run=f"run_x{n}", attempt=f"att_x{n}", mode="plan", parent_run_id="run_a"
+        )
+        for n in range(4)
+    ]
+    answers = coding.run(together(service, explorers))
+    assert sorted(a["outcome"] for a in answers) == ["ok", "ok", "refused", "refused"]
+    assert {a["text"] for a in answers if a["outcome"] == "refused"} == {
+        coding_session.TEXT_TOO_MANY
+    }
+    assert len(service.live_sessions()) == 3 and service._opening == set()
 
 
 @pytest.mark.invariant("INV-COD-33")

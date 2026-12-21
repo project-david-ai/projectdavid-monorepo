@@ -204,6 +204,8 @@ class LocalServer:
 
     def __init__(self):
         self.calls: list = []
+        # An async generator function that answers instead of `frames` when a test sets it.
+        self.script = None
         self.frames = [
             {"choices": [{"delta": {"content": "Local "}, "finish_reason": None}]},
             {"choices": [{"delta": {"content": "reply"}, "finish_reason": "stop"}]},
@@ -218,6 +220,10 @@ class LocalServer:
 
         async def stream(*args, **kwargs):
             server.calls.append({"kind": kind, "args": args, **kwargs})
+            if server.script is not None:
+                async for frame in server.script():
+                    yield frame
+                return
             for frame in server.frames:
                 yield frame
 
@@ -683,6 +689,28 @@ def _held_reply(world, *, after):
     return gate
 
 
+def _scope(world, path, body):
+    return {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": path,
+        "raw_path": path.encode(),
+        "query_string": b"",
+        "root_path": "",
+        "headers": [
+            (b"host", b"testserver"),
+            (b"content-type", b"application/json"),
+            (b"content-length", str(len(body)).encode()),
+            (b"authorization", f"Bearer {world.key}".encode()),
+        ],
+        "client": ("testclient", 50000),
+        "server": ("testserver", 80),
+    }
+
+
 async def _leave_the_route(world, path="/v1/chat/completions", request=None):
     """A streamed completion through the real application whose client goes away after the
     first words: the request is read whole, and then the client disconnects."""
@@ -707,28 +735,60 @@ async def _leave_the_route(world, path="/v1/chat/completions", request=None):
         if b"Hello" in message.get("body", b""):
             gone.set()
 
-    scope = {
-        "type": "http",
-        "asgi": {"version": "3.0"},
-        "http_version": "1.1",
-        "method": "POST",
-        "scheme": "http",
-        "path": path,
-        "raw_path": path.encode(),
-        "query_string": b"",
-        "root_path": "",
-        "headers": [
-            (b"host", b"testserver"),
-            (b"content-type", b"application/json"),
-            (b"content-length", str(len(body)).encode()),
-            (b"authorization", f"Bearer {world.key}".encode()),
-        ],
-        "client": ("testclient", 50000),
-        "server": ("testserver", 80),
-    }
-    await app(scope, receive, send)
+    await app(_scope(world, path, body), receive, send)
     bodies = [m for m in sent if m["type"] == "http.response.body"]
     return b"".join(m.get("body", b"") for m in bodies)
+
+
+async def _wait_for_the_reply(world, path, request, *, leaves_after=None, cancel_after=None):
+    """A reply that is not streamed, through the real application: the request is read whole
+    and the client then waits. It goes away when `leaves_after` (a coroutine function) returns;
+    or the request is cancelled, as a server that stops would, when `cancel_after` returns.
+    Return what the application sent: its status (None when it sent nothing), its body, and
+    whether the request was cancelled."""
+    app = importlib.import_module("src.api.entities_api.app").create_app(init_db=False)
+    body = json.dumps(request).encode()
+    gone = asyncio.Event()
+    sent: list = []
+    asked = False
+
+    async def receive():
+        nonlocal asked
+        if not asked:
+            asked = True
+            return {"type": "http.request", "body": body, "more_body": False}
+        await gone.wait()
+        return {"type": "http.disconnect"}
+
+    async def send(message):
+        sent.append(message)
+
+    async def then(trigger, act):
+        await trigger()
+        act()
+
+    handling = asyncio.create_task(app(_scope(world, path, body), receive, send))
+    watcher = None
+    if leaves_after is not None:
+        watcher = asyncio.create_task(then(leaves_after, gone.set))
+    if cancel_after is not None:
+        watcher = asyncio.create_task(then(cancel_after, handling.cancel))
+    try:
+        done, _ = await asyncio.wait({handling}, timeout=10)
+        assert done, "the request did not end"
+        if not handling.cancelled():
+            handling.result()
+    finally:
+        if watcher is not None:
+            watcher.cancel()
+        handling.cancel()
+    starts = [m["status"] for m in sent if m["type"] == "http.response.start"]
+    bodies = [m.get("body", b"") for m in sent if m["type"] == "http.response.body"]
+    return SimpleNamespace(
+        status=starts[0] if starts else None,
+        body=b"".join(bodies),
+        cancelled=handling.cancelled(),
+    )
 
 
 @pytest.mark.invariant("INV-INF-09", "INV-INF-14")
@@ -3395,3 +3455,193 @@ def test_a_caller_who_leaves_a_message_never_cuts_the_managed_call_short(claude)
 
     asyncio.run(leave())
     assert _spent(world) == (1, 1, 1, 0, 1)
+
+
+# --------------------------------------------------------------------------- INV-INF-14 (whole replies)
+# A reply that is not streamed has no stream for the server to stop when its client leaves: the
+# route asks whether the caller is still there while it waits, and gives the call up (a managed
+# call is never cut short, a local call is cancelled and gives its slot back).
+LOCAL = "vllm/org/served-by-the-configured-server"
+WORD = {"choices": [{"delta": {"content": "word "}, "finish_reason": None}]}
+WHOLE_REPLIES = [
+    pytest.param("/v1/chat/completions", {"messages": OK_PROMPT}, id="chat"),
+    pytest.param("/v1/responses", {"input": "Say hello."}, id="responses"),
+    pytest.param(MESSAGES, {"max_tokens": 64, "messages": OK_PROMPT}, id="messages"),
+]
+
+
+@pytest.fixture
+def look_every_twentieth_of_a_second(monkeypatch):
+    """The route's look at a caller who waits is made in a few milliseconds, not in fifteen
+    seconds."""
+    router = importlib.import_module(ROUTER)
+    monkeypatch.setattr(router, "keepalive_seconds", lambda: 0.05)
+
+
+def _a_local_model_speaking(world, monkeypatch, speaks):
+    """A local model that says nothing, one word and nothing more, or a word every few
+    milliseconds, until its call is stopped; the state says whether it was."""
+    monkeypatch.setenv("OPENAI_COMPAT_SOURCES", "local")
+    monkeypatch.setenv("MODEL_LIMITS", json.dumps({LOCAL: {"context_window": 8192}}))
+    state = SimpleNamespace(started=None, stopped=False)
+
+    async def script():
+        state.started.set()
+        try:
+            if speaks != "never":
+                yield WORD
+            while speaks == "all_the_time":
+                await asyncio.sleep(0.005)
+                yield WORD
+            await asyncio.sleep(3600)
+        finally:
+            state.stopped = True
+
+    world.local.script = script
+    return state
+
+
+async def _until(condition, seconds=5):
+    for _ in range(int(seconds * 100)):
+        if condition():
+            return True
+        await asyncio.sleep(0.01)
+    return condition()
+
+
+@pytest.mark.invariant("INV-INF-12", "INV-INF-13", "INV-INF-14", "INV-INF-15", "INV-INF-16")
+@pytest.mark.parametrize("route, fields", WHOLE_REPLIES)
+@pytest.mark.parametrize("speaks", ["never", "once", "all_the_time"])
+def test_a_caller_who_leaves_a_whole_reply_ends_a_local_call_and_gives_its_slot_back(
+    claude, look_every_twentieth_of_a_second, monkeypatch, caplog, route, fields, speaks
+):
+    """The client of a reply that is not streamed goes away while a local model has not said a
+    word, has said one and is silent, or keeps on talking: at its next look the route answers
+    nobody, the call is cancelled and the owner's slot is given back."""
+    world = claude
+    slot = f"openai_compat:in_flight:{world.owner.id}"
+    state = _a_local_model_speaking(world, monkeypatch, speaks)
+    caplog.set_level(logging.INFO, logger="projectdavid.openai_compat")
+
+    async def leaves():
+        await state.started.wait()
+        await asyncio.sleep(0.2)
+
+    async def scenario():
+        state.started = asyncio.Event()
+        sent = await _wait_for_the_reply(
+            world, route, {"model": LOCAL, **fields}, leaves_after=leaves
+        )
+        assert sent.status == 499 and not sent.cancelled
+        assert b"The client closed the request before the reply was complete." in sent.body
+        assert await _until(lambda: state.stopped), "the local call was left to run"
+        assert await _until(lambda: not world.counter.sets[slot])
+
+    asyncio.run(scenario())
+    # The request's one log line says what happened, and no more than that.
+    lines = [r.getMessage() for r in caplog.records if "OPENAI_COMPAT request_id" in r.getMessage()]
+    assert len(lines) == 1
+    assert "status=499 code=client_closed_request" in lines[0]
+    assert world.billing.calls == [] and world.provider.calls == []
+    assert _attempts(world) == []
+
+
+@pytest.mark.invariant("INV-INF-13", "INV-INF-14", "INV-INF-15", "INV-INF-16")
+@pytest.mark.parametrize("route, fields", WHOLE_REPLIES)
+def test_a_caller_who_stays_gets_the_whole_reply_of_a_model_slower_than_the_route_looks(
+    claude, look_every_twentieth_of_a_second, monkeypatch, route, fields
+):
+    world = claude
+    monkeypatch.setenv("OPENAI_COMPAT_SOURCES", "local")
+    monkeypatch.setenv("MODEL_LIMITS", json.dumps({LOCAL: {"context_window": 8192}}))
+
+    async def script():
+        yield {"choices": [{"delta": {"content": "one "}, "finish_reason": None}]}
+        await asyncio.sleep(0.3)
+        yield {"choices": [{"delta": {"content": "two"}, "finish_reason": "stop"}]}
+
+    world.local.script = script
+
+    async def scenario():
+        return await _wait_for_the_reply(world, route, {"model": LOCAL, **fields})
+
+    sent = asyncio.run(scenario())
+    assert sent.status == 200 and b"one two" in sent.body
+
+
+@pytest.mark.invariant("INV-INF-09", "INV-INF-14", "INV-INF-15", "INV-INF-16")
+@pytest.mark.parametrize("route, fields", WHOLE_REPLIES)
+@pytest.mark.parametrize("after", [0, 2, len(Provider.reply("Hello", "!"))])
+def test_a_caller_who_leaves_a_whole_reply_never_cuts_a_managed_call_short(
+    claude, look_every_twentieth_of_a_second, route, fields, after
+):
+    """The client of a reply that is not streamed leaves before the provider's first word,
+    while it answers or after its final usage: the route answers nobody, and the call runs to
+    its end and settles, keeping the owner's slot until then."""
+    from src.api.entities_api.clients.unified_async_client import (
+        unfinished_managed_calls,
+    )
+
+    world = claude
+    slot = f"openai_compat:in_flight:{world.owner.id}"
+
+    async def leave():
+        gate = _held_reply(world, after=after)
+
+        async def leaves():
+            while not world.provider.calls:
+                await asyncio.sleep(0.01)
+            await asyncio.sleep(0.2)
+
+        sent = await _wait_for_the_reply(
+            world, route, {"model": MANAGED, **fields}, leaves_after=leaves
+        )
+        assert sent.status == 499 and not sent.cancelled
+        # The caller is gone and the provider has not finished: nothing is settled or
+        # released, and the call still holds its slot.
+        await asyncio.sleep(0.1)
+        assert world.billing.count("settle") == 0
+        assert len(world.counter.sets[slot]) == 1
+        gate.set()
+        await unfinished_managed_calls()
+        assert await _until(lambda: not world.counter.sets[slot])
+        assert world.billing.count("settle") == 1
+
+    asyncio.run(leave())
+    assert _spent(world) == (1, 1, 1, 0, 1)
+    (attempt,) = _attempts(world)
+    assert attempt.transport_status == "completed"
+    assert attempt.usage_is_final is True
+    assert (attempt.input_tokens, attempt.output_tokens) == (7, 3)
+
+
+@pytest.mark.invariant("INV-INF-10", "INV-INF-13", "INV-INF-14", "INV-INF-15", "INV-INF-16")
+@pytest.mark.parametrize("route, fields", WHOLE_REPLIES)
+def test_a_cancelled_request_for_a_whole_reply_gives_its_local_call_up_and_logs_once(
+    claude, monkeypatch, caplog, route, fields
+):
+    """A server that stops cancels the request itself, with the route's default look at its
+    caller far away: the call is cancelled, the slot is given back and the request's one log
+    line is written."""
+    world = claude
+    slot = f"openai_compat:in_flight:{world.owner.id}"
+    state = _a_local_model_speaking(world, monkeypatch, "once")
+    caplog.set_level(logging.INFO, logger="projectdavid.openai_compat")
+
+    async def stops():
+        await state.started.wait()
+        await asyncio.sleep(0.2)
+
+    async def scenario():
+        state.started = asyncio.Event()
+        sent = await _wait_for_the_reply(
+            world, route, {"model": LOCAL, **fields}, cancel_after=stops
+        )
+        assert sent.cancelled and sent.status is None
+        assert await _until(lambda: state.stopped), "the local call was left to run"
+        assert await _until(lambda: not world.counter.sets[slot])
+
+    asyncio.run(scenario())
+    lines = [r.getMessage() for r in caplog.records if "OPENAI_COMPAT request_id" in r.getMessage()]
+    assert len(lines) == 1
+    assert "status=499 code=client_closed_request" in lines[0]

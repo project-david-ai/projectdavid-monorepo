@@ -92,7 +92,7 @@ mutants:
     invariant: INV-GWY-01
     file: apps/core/src/api/entities_api/services/agent_egress_client.py
     edits:
-      - find: "    if core is None or not hasattr(pool, \"_network_backend\"):\n        raise OutboundPolicyError(REFUSED_TEXT[purpose])\n"
+      - find: "    if core is None or not hasattr(pool, \"_network_backend\"):\n        _unroutable()\n        raise OutboundPolicyError(REFUSED_TEXT[purpose])\n"
         replace: "    if core is None or not hasattr(pool, \"_network_backend\"):\n        return transport\n"
     tests: [test_outbound_gateway.py::test_the_modules_that_open_outbound_clients_are_a_closed_list_and_the_gateway_ones_use_the_plane]
     rationale: "A transport whose pool cannot take the plane's backend keeps its own and connects directly."

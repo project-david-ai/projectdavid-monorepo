@@ -5065,8 +5065,8 @@ mutants:
     invariant: INV-COD-28
     file: apps/core/src/api/sandbox/services/coding/service.py
     edits:
-      - find: "                if admission.parent_run_id and (\n                    sum(\n"
-        replace: "                if False and (\n                    sum(\n"
+      - find: "                if (\n                    admission.parent_run_id\n                    and self.explorer_count(admission.parent_run_id)\n"
+        replace: "                if (\n                    False\n                    and self.explorer_count(admission.parent_run_id)\n"
     tests: [test_coding_agent.py::test_an_explorers_session_reads_its_parents_workspace_beside_the_parents_own]
     rationale: "One Run holds any number of explorer sessions."
 
