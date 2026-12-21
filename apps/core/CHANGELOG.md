@@ -30,6 +30,14 @@
 * **accounting:** integrate durable persistence into inference transport ([b7b473a](https://github.com/project-david-ai/projectdavid-core/commit/b7b473a734ba602ec29a2686e53f4bbf67fa3a09))
 * **db:** introduce durable inference usage ledger migration ([133a04f](https://github.com/project-david-ai/projectdavid-core/commit/133a04fd1c34f751908abeea4e534a6241858ae6))
 
+## [1.80.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.79.0...core-v1.80.0) (2026-12-21)
+
+
+### Features
+
+* **core:** enable native vision for Kimi K3 and Kimi K3.1 ([bab1f3f](https://github.com/project-david-ai/projectdavid-monorepo/commit/bab1f3fdf57a315684e25c31c16d6caeea33fe99))
+* **core:** enable native vision for managed Kimi K3 and Kimi K3.1 ([b097898](https://github.com/project-david-ai/projectdavid-monorepo/commit/b097898458bc8149f897e9af1f95431afa120463))
+
 ## [1.79.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.78.0...core-v1.79.0) (2026-12-21)
 
 
