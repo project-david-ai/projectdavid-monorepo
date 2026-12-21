@@ -3452,7 +3452,7 @@ from sandbox.services.coding import session as coding_session  # noqa: E402
 from sandbox.services.coding.environments import CodingEnvironment  # noqa: E402
 from sandbox.services.coding.service import CallAdmission, CodingService  # noqa: E402
 from sandbox.services.coding.settings import CodingSettings  # noqa: E402
-from sandbox.services.coding.workspaces import digest  # noqa: E402
+from sandbox.services.coding.workspaces import WorkspaceError, digest  # noqa: E402
 from sandbox.services.isolation import Launched  # noqa: E402
 
 # Started by the stand-in runtime instead of the runtime's guest: it reads the helper and its
@@ -4469,6 +4469,323 @@ def test_every_session_bound_has_a_default_and_refuses_a_value_that_is_not_posit
             with pytest.raises(CodingConfigError) as refused:
                 coding_settings_from_env({setting: bad})
             assert bad not in str(refused.value)
+
+
+# --- INV-COD-33: the service's own bounds, the sessions it holds and the workspaces an owner has ---
+
+
+@pytest.mark.invariant("INV-COD-33")
+def test_the_two_new_bounds_are_read_by_their_names_and_refuse_what_is_not_positive():
+    from sandbox.services.coding.settings import (
+        CodingConfigError,
+        coding_settings_from_env,
+    )
+
+    defaults = coding_settings_from_env({})
+    assert (defaults.sessions_total, defaults.workspaces_per_owner) == (8, 10)
+    read = coding_settings_from_env(
+        {
+            "CODING_SESSIONS_TOTAL": "5",
+            "CODING_WORKSPACES_PER_OWNER": "7",
+            "CODING_SESSIONS_PER_OWNER": "3",
+        }
+    )
+    assert (read.sessions_total, read.workspaces_per_owner) == (5, 7)
+    assert read.sessions_per_owner == 3
+    for setting in ("CODING_SESSIONS_TOTAL", "CODING_WORKSPACES_PER_OWNER"):
+        for bad in ("0", "-5", "ten"):
+            with pytest.raises(CodingConfigError) as refused:
+                coding_settings_from_env({setting: bad})
+            assert setting in str(refused.value) and bad not in str(refused.value)
+
+
+@pytest.mark.invariant("INV-COD-33")
+def test_the_service_holds_at_most_its_total_of_sessions_and_a_refusal_opens_nothing(
+    coding,
+):
+    service = coding(sessions_total=2, sessions_per_owner=5)
+
+    def call(owner, thread="thread_a"):
+        admission = _admission(owner=owner, thread=thread, run=f"run_{owner}_{thread}")
+        view = _view(service, admission)
+        return admission, coding.run(service.call(admission, "file_editor", view))
+
+    first, one = call("owner_a")
+    _second, two = call("owner_b")
+    assert (one["outcome"], two["outcome"]) == ("ok", "ok")
+    # the next one, of another owner or of the same, is refused, in words of its own, before a
+    # workspace is made or a sandbox started
+    third, refused = call("owner_c")
+    assert (refused["outcome"], refused["text"]) == (
+        "refused",
+        coding_session.TEXT_SANDBOX_FULL,
+    )
+    assert coding_session.TEXT_SANDBOX_FULL != coding_session.TEXT_TOO_MANY
+    assert not Path(service.store.paths("owner_c", "thread_a").directory).exists()
+    _fourth, again = call("owner_a", "thread_b")
+    assert again["text"] == coding_session.TEXT_SANDBOX_FULL
+    assert len(service.live_sessions()) == 2
+    assert [e[0] for e in service.events_seen] == ["coding_session_opened"] * 2
+    # a session that is live goes on, when the service is full
+    view = _view(service, first)
+    assert coding.run(service.call(first, "file_editor", view))["outcome"] == "ok"
+    # a session that closes makes room for one
+    assert coding.run(service.close_run(first.run_id, "run_ended")) == 1
+    assert call("owner_c")[1]["outcome"] == "ok"
+
+
+@pytest.mark.invariant("INV-COD-33")
+def test_no_number_of_calls_at_once_passes_the_total_and_a_failed_start_gives_its_place_back(
+    coding, monkeypatch
+):
+    service = coding(sessions_total=2, sessions_per_owner=5)
+    owners = [f"owner_{index}" for index in range(5)]
+    admissions = [_admission(owner=o, run=f"run_{o}") for o in owners]
+
+    async def together():
+        return await asyncio.gather(
+            *(
+                service.call(a, "file_editor", _view(service, a))
+                for a in admissions
+            )
+        )
+
+    answers = coding.run(together())
+    assert sorted(a["outcome"] for a in answers) == ["ok", "ok", "refused", "refused", "refused"]
+    assert {a["text"] for a in answers if a["outcome"] == "refused"} == {
+        coding_session.TEXT_SANDBOX_FULL
+    }
+    assert len(service.live_sessions()) == 2
+    # a start that fails is not a session: nobody is refused for its place afterwards
+    fresh = coding(sessions_total=1, sessions_per_owner=5)
+    real = fresh._open
+
+    async def failing(admission, environment):
+        raise coding_session.SessionFailed("canary-start-failure")
+
+    monkeypatch.setattr(fresh, "_open", failing)
+    broken = _admission(owner="owner_x", run="run_x")
+    answer_ = coding.run(fresh.call(broken, "file_editor", _view(fresh, broken)))
+    assert answer_["text"] == coding_session.TEXT_UNAVAILABLE
+    assert "canary-start-failure" not in json.dumps(answer_)
+    assert fresh._opening == set()
+    monkeypatch.setattr(fresh, "_open", real)
+    later = _admission(owner="owner_y", run="run_y")
+    assert coding.run(fresh.call(later, "file_editor", _view(fresh, later)))["outcome"] == "ok"
+
+
+@pytest.mark.invariant("INV-COD-33")
+def test_an_owner_has_at_most_the_workspaces_that_the_deployment_allows(coding):
+    service = coding(workspaces_per_owner=2)
+    store = service.store
+
+    def made(owner, thread):
+        return coding.run(service.create(owner, thread))
+
+    assert made("owner_a", "t1")["state"] == "ready"
+    assert made("owner_a", "t2")["state"] == "ready"
+    with pytest.raises(WorkspaceError) as refused:
+        made("owner_a", "t3")
+    assert refused.value.code == "limit"
+    assert not Path(store.paths("owner_a", "t3").directory).exists()
+    assert store.count("owner_a") == 2
+    # a thread that has a workspace replaces it: that is not another one
+    assert made("owner_a", "t1")["state"] == "ready"
+    # another owner is not counted, and an owner's staging directory or link is not a workspace
+    assert made("owner_b", "t1")["state"] == "ready"
+    account = Path(store.paths("owner_a", "t1").account)
+    (account / "staging-0123").mkdir()
+    # a link that the guest left, to a directory that exists (another owner's workspace)
+    other_directory = Path(store.paths("owner_b", "t1").directory)
+    (account / "thread-linked").symlink_to(other_directory, True)
+    (account / "thread-dangling").symlink_to(account / "thread-" / "none", True)
+    assert store.count("owner_a") == 2
+    # deleting one makes room for one
+    assert coding.run(service.delete("owner_a", "t2")) is True
+    assert made("owner_a", "t3")["state"] == "ready"
+    with pytest.raises(WorkspaceError):
+        made("owner_a", "t4")
+
+
+@pytest.mark.invariant("INV-COD-33")
+def test_an_import_or_a_clone_that_would_pass_the_limit_is_refused_before_it_starts_and_again_when_it_lands(
+    coding,
+):
+    service = coding(workspaces_per_owner=2)
+    store = service.store
+    coding.run(service.create("owner_a", "t1"))
+    account = Path(store.paths("owner_a", "t1").account)
+
+    def staging_directories():
+        return sorted(p.name for p in account.iterdir() if p.name.startswith("staging-"))
+
+    # one place left: the first import takes a staging directory; a workspace that lands first
+    # takes the place, and the import that lands later is refused with nothing left behind
+    staging = store.staging("owner_a", "t_new")
+    assert len(staging_directories()) == 1
+    coding.run(service.create("owner_a", "t_other"))
+    with pytest.raises(WorkspaceError) as late:
+        store.install_import(
+            "owner_a", "t_new", staging, source_sha256=None, files=0
+        )
+    assert late.value.code == "limit"
+    assert not Path(store.paths("owner_a", "t_new").directory).exists()
+    # no place left: a start is refused before it makes a staging directory
+    before = staging_directories()
+    with pytest.raises(WorkspaceError) as early:
+        store.staging("owner_a", "t_third")
+    assert early.value.code == "limit" and staging_directories() == before
+    # and an import for a thread that has a workspace is not another one
+    again = store.staging("owner_a", "t1")
+    installed = store.install_import(
+        "owner_a", "t1", again, source_sha256="a" * 64, files=0
+    )
+    assert installed["thread_id"] == "t1" and store.count("owner_a") == 2
+
+
+@pytest.mark.invariant("INV-COD-33")
+def test_two_creations_at_once_cannot_both_pass_the_owners_limit(coding, monkeypatch):
+    import threading
+
+    service = coding(workspaces_per_owner=2)
+    store = service.store
+    real = type(store).count
+
+    def slow(self, owner_id):
+        found = real(self, owner_id)
+        time.sleep(0.05)  # every creation has counted before the first one has made its directory
+        return found
+
+    monkeypatch.setattr(type(store), "count", slow)
+    refused: list = []
+
+    def create(thread):
+        try:
+            store.create_empty("owner_c", thread)
+        except WorkspaceError as error:
+            refused.append(error.code)
+
+    threads = [threading.Thread(target=create, args=(f"t{n}",)) for n in range(6)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(30)
+    monkeypatch.setattr(type(store), "count", real)
+    assert store.count("owner_c") == 2
+    assert refused == ["limit"] * 4
+
+
+@pytest.mark.invariant("INV-COD-33")
+def test_two_imports_at_once_cannot_both_pass_the_owners_limit(coding, monkeypatch):
+    import threading
+
+    service = coding(workspaces_per_owner=2)
+    store = service.store
+    real = type(store).count
+
+    def slow(self, owner_id):
+        found = real(self, owner_id)
+        time.sleep(0.05)  # every import has counted before the first one has made its directory
+        return found
+
+    monkeypatch.setattr(type(store), "count", slow)
+    refused: list = []
+
+    def land(thread):
+        try:
+            staging = store.staging("owner_d", thread)
+            store.install_import("owner_d", thread, staging, source_sha256=None, files=0)
+        except WorkspaceError as error:
+            refused.append(error.code)
+
+    threads = [threading.Thread(target=land, args=(f"t{n}",)) for n in range(6)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(30)
+    monkeypatch.setattr(type(store), "count", real)
+    assert store.count("owner_d") == 2
+    assert refused == ["limit"] * 4
+
+
+@pytest.mark.invariant("INV-COD-33")
+def test_a_coding_call_for_a_thread_without_a_workspace_is_refused_at_the_limit_in_words_of_its_own(
+    coding,
+):
+    service = coding(workspaces_per_owner=1, sessions_per_owner=5)
+    coding.run(service.create("owner_a", "t1"))
+    new = _admission(thread="t2", run="run_t2")
+    answered = coding.run(service.call(new, "file_editor", _view(service, new)))
+    assert (answered["outcome"], answered["text"]) == (
+        "refused",
+        coding_session.TEXT_WORKSPACES,
+    )
+    assert service.live_sessions() == [] and service.events_seen == []
+    assert not Path(service.store.paths("owner_a", "t2").directory).exists()
+    assert coding_session.TEXT_WORKSPACES not in (
+        coding_session.TEXT_TOO_MANY,
+        coding_session.TEXT_UNAVAILABLE,
+    )
+    # the thread that has its workspace works, and so does another owner's
+    mine = _admission(thread="t1", run="run_t1")
+    assert coding.run(service.call(mine, "file_editor", _view(service, mine)))[
+        "outcome"
+    ] == "ok"
+    theirs = _admission(owner="owner_b", thread="t1", run="run_b")
+    assert coding.run(service.call(theirs, "file_editor", _view(service, theirs)))[
+        "outcome"
+    ] == "ok"
+
+
+@pytest.mark.invariant("INV-COD-33")
+def test_the_limit_reaches_the_owner_as_a_429_with_a_fixed_text_by_every_route(
+    monkeypatch,
+):
+    from sandbox.routers.coding import _workspace_error
+    from src.api.entities_api.services import coding_workspaces
+
+    # the package attribute of the same name is the router object, not the module
+    workspaces_router = importlib.import_module(
+        "src.api.entities_api.routers.workspaces_router"
+    )
+    refusal = _workspace_error(WorkspaceError("limit"))
+    assert (refusal.status_code, refusal.detail) == (429, "limit")
+    # Core turns the sandbox's 429 into its own fixed text, whatever the body says
+    shown = coding_workspaces._failure(
+        httpx.Response(429, json={"detail": "limit: /srv/canary-path"})
+    )
+    assert (shown.status_code, shown.text) == (429, coding_workspaces.TEXT_LIMIT)
+    assert "canary" not in shown.text
+    assert workspaces_router._refused(shown).status_code == 429
+    assert workspaces_router._refused(shown).detail == coding_workspaces.TEXT_LIMIT
+    # the clone has its own client of the route, and the same answer
+    monkeypatch.setenv("SANDBOX_SERVER_URL", "http://sandbox.invalid:8000")
+    monkeypatch.setenv("ADMIN_API_KEY", "service-key")
+    monkeypatch.setattr(
+        coding_workspaces,
+        "_client",
+        lambda seconds: httpx.Client(
+            transport=httpx.MockTransport(
+                lambda request: httpx.Response(429, json={"detail": "limit"})
+            )
+        ),
+    )
+    with pytest.raises(coding_workspaces.WorkspaceFailure) as cloned:
+        coding_workspaces.clone(
+            "owner_a",
+            "thread_a",
+            socket="s",
+            host="github.com",
+            full_name="o/r",
+            repository_id=1,
+            branch="b",
+            base="main",
+            seconds=30,
+        )
+    assert (cloned.value.status_code, cloned.value.text) == (
+        429,
+        coding_workspaces.TEXT_LIMIT,
+    )
 
 
 # --- INV-COD-28: explorer sub-runs, read-only helpers on the Run's own workspace ---------------

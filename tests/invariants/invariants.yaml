@@ -914,6 +914,26 @@ invariants:
       - apps/core/src/api/entities_api/services/openai_compat_service.py::check_for_model
       - apps/core/src/api/entities_api/routers/anthropic_compat_router.py::create_message
       - apps/core/src/api/entities_api/app.py::create_app
+  - id: INV-INF-17
+    kind: aggregate
+    context: accounting
+    aggregate: InferenceUsageAttempt
+    rule: >-
+      The managed bridge policy that the platform ships (the file that `pdavid provision-billing`
+      gives the billing service) bounds each managed model's completion at exactly the cap that
+      Core's catalogue states for it and its prompt at no less than the model's context window, it
+      names every public model of the catalogue, and it names no model that Core does not know. So
+      a call within the cap, which is what a coding Run whose Assistant leaves the maximum on Auto
+      asks for, is never refused by the billing service for a ceiling, and a call above it, which
+      Core's client and the OpenAI-compatible route refuse before anything is spent, never reaches
+      it (INV-INF-08, INV-INF-09).
+    status: enforced
+    code:
+      - packages/platform/projectdavid_platform/managed_bridge_policy.dev.json
+      - packages/platform/projectdavid_platform/billing_provisioning.py::load_packaged_policy_text
+      - apps/core/src/api/entities_api/clients/bedrock_models.py::MODELS
+      - apps/core/src/api/entities_api/services/coding_tool.py::completion_cap
+      - apps/core/src/api/entities_api/services/openai_compat_service.py::check_for_model
   - id: PI-03
     kind: process
     context: accounting
@@ -2864,6 +2884,81 @@ invariants:
       - apps/core/src/api/entities_api/egress/proxy.py::_forget
       - apps/core/src/api/entities_api/egress/settings.py::proxy_settings_from_env
       - apps/core/src/api/entities_api/egress/__main__.py::serve
+  - id: INV-COD-32
+    kind: aggregate
+    context: coding
+    aggregate: WorkspaceSession
+    rule: >-
+      `GET /v1/coding/capabilities` tells its caller, and no one else, what a declaration of the
+      coding tool may use on this deployment, in fixed fields that are always present. Each switch
+      that it says is on is a declaration that Core's rules accept for the caller's owner (network
+      and credentials, INV-COD-14 and INV-COD-29; git, INV-COD-19; explorers, INV-COD-28), each one
+      that it says is off is one that they refuse, and each number is the bound at which they
+      refuse (the hosts an owner may add, the credentials an owner may store and a declaration may
+      name, the explorers a Run may have); the modes and environments that it lists are those that
+      a declaration may name (INV-COD-01), and `available` says whether Core can reach a sandbox
+      service at all. `used` counts the caller's own network credentials from their rows, never
+      reading one. The limits are the sandbox service's own: the same names and defaults, and a
+      setting that is no positive whole number, with which the sandbox refuses to start, shown as
+      its default (INV-COD-33). The answer holds no secret, no private origin of the operator, no address of the sandbox and nothing of
+      another owner; the one address that it gives is where the owner installs the operator's
+      GitHub App, only for github.com and only where git is on for them. It needs a key, like
+      every route.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/coding_capabilities.py::capabilities
+      - apps/core/src/api/entities_api/services/coding_capabilities.py::install_url
+      - apps/core/src/api/entities_api/services/coding_capabilities.py::_positive
+      - apps/core/src/api/entities_api/services/coding_credentials.py::stored_count
+      - apps/core/src/api/entities_api/services/coding_workspaces.py::configured
+      - apps/core/src/api/entities_api/routers/coding_capabilities_router.py::read_capabilities
+      - apps/core/src/api/entities_api/routers/__init__.py
+  - id: INV-COD-33
+    kind: aggregate
+    context: coding
+    aggregate: WorkspaceSession
+    rule: >-
+      The sandbox service holds at most `CODING_SESSIONS_TOTAL` live sessions at once (default 8;
+      explorers' sessions count, and so do the ones that are being opened, so that no number of
+      calls at once passes it), and an owner has at most `CODING_WORKSPACES_PER_OWNER` workspaces
+      (default 10, one for each thread; a workspace that its thread replaces is not another, and
+      neither is a staging directory or a link). Each setting is a positive whole number or its
+      default. A coding call that would open a session past the first limit is refused in the
+      fixed words "The coding sandbox has no room for another session now.", and a call for a
+      thread that has no workspace past the second in "This account has the most coding workspaces
+      that this deployment allows."; neither opens a session or a directory, and a start that
+      fails gives its place back. A creation, an import or a clone that would pass the second limit
+      is refused before anything is transferred and again where it lands, and no two creations of
+      one owner can both pass it; the sandbox answers 429 and Core gives the owner its own fixed
+      words on every route (INV-COD-04, INV-COD-05).
+    status: enforced
+    code:
+      - apps/core/src/api/sandbox/services/coding/settings.py::coding_settings_from_env
+      - apps/core/src/api/sandbox/services/coding/service.py::call
+      - apps/core/src/api/sandbox/services/coding/workspaces.py::WorkspaceStore
+      - apps/core/src/api/sandbox/services/coding/workspaces.py::count
+      - apps/core/src/api/sandbox/services/coding/workspaces.py::admit
+      - apps/core/src/api/sandbox/routers/coding.py::_workspace_error
+      - apps/core/src/api/entities_api/services/coding_workspaces.py::_failure
+      - apps/core/src/api/entities_api/services/coding_workspaces.py::clone
+  - id: INV-COD-34
+    kind: aggregate
+    context: coding
+    aggregate: WorkspaceSession
+    rule: >-
+      The quarantine of an account that is being erased (PI-02) cancels the account's coding Runs
+      that have not ended, and only those: the Runs of that owner that are not in a terminal state
+      and whose own snapshot declares the coding tool, through the Run service as the owner's own
+      cancel does, so that each attempt ends in the transaction of its cancel and its sessions are
+      closed once that commits (PI-16). No other Run of the account, no Run of another owner and
+      no Run that has ended is touched. A Run that cannot be cancelled, or that ended meanwhile,
+      stops neither the quarantine nor the cancel of the others, and nothing of the failure but a
+      fixed line reaches the log. Erasure still deletes nothing until every Run of the account has
+      recorded its end (PI-18), so the cancel shortens the wait and removes no check.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/account_erasure.py::cancel_coding_runs
+      - apps/core/src/api/entities_api/services/account_erasure.py::begin_erasure
   - id: PI-16
     kind: process
     context: coding

@@ -1,0 +1,660 @@
+# Required mutation kill list, part 4: what a deployment offers and bounds for coding (spec 016,
+# tasks T084 to T088): the capabilities route (INV-COD-32), the sandbox's total of sessions and an
+# owner's workspaces (INV-COD-33), the erasure's cancel of coding Runs (INV-COD-34) and the bridge
+# policy's ceilings (INV-INF-17). Same schema as kill_list.yaml, whose header describes it; read
+# after it, kill_list_coding.yaml and kill_list_gateway.yaml.
+version: 1
+mutants:
+  # ---------------------------------------------------------------- INV-COD-32
+  - id: M-COD32-01
+    invariant: INV-COD-32
+    file: apps/core/src/api/entities_api/services/coding_capabilities.py
+    edits:
+      - find: "    network_on = egress_policy.owner_permitted(egress, owner_id)\n"
+        replace: "    network_on = True\n"
+    tests: [test_coding_capabilities.py::test_the_capabilities_say_yes_exactly_where_a_declaration_is_accepted]
+    rationale: "The answer says the network is on for every owner, whatever the operator's lists say, and a declaration of theirs is refused."
+
+  - id: M-COD32-02
+    invariant: INV-COD-32
+    file: apps/core/src/api/entities_api/services/coding_capabilities.py
+    edits:
+      - find: "    credentials_on = network_on and egress.credentials > 0\n"
+        replace: "    credentials_on = egress.credentials > 0\n"
+    tests: [test_coding_capabilities.py::test_the_capabilities_say_yes_exactly_where_a_declaration_is_accepted]
+    rationale: "Credentials are offered to an owner whose network is off, so a form offers what Core refuses."
+
+  - id: M-COD32-03
+    invariant: INV-COD-32
+    file: apps/core/src/api/entities_api/services/coding_capabilities.py
+    edits:
+      - find: "    credentials_on = network_on and egress.credentials > 0\n"
+        replace: "    credentials_on = network_on\n"
+    tests: [test_coding_capabilities.py::test_the_capabilities_say_yes_exactly_where_a_declaration_is_accepted]
+    rationale: "Credentials are offered where the operator's number of them is 0, which turns them off."
+
+  - id: M-COD32-04
+    invariant: INV-COD-32
+    file: apps/core/src/api/entities_api/services/coding_capabilities.py
+    edits:
+      - find: "            \"max_hosts\": egress.max_owner_hosts if network_on else 0,\n"
+        replace: "            \"max_hosts\": egress.max_owner_hosts + 1 if network_on else 0,\n"
+    tests: [test_coding_capabilities.py::test_the_capabilities_say_yes_exactly_where_a_declaration_is_accepted]
+    rationale: "The number of hosts an owner may add is one more than the bound at which Core refuses."
+
+  - id: M-COD32-05
+    invariant: INV-COD-32
+    file: apps/core/src/api/entities_api/services/coding_capabilities.py
+    edits:
+      - find: "            \"max_hosts\": egress.max_owner_hosts if network_on else 0,\n"
+        replace: "            \"max_hosts\": egress.max_owner_hosts,\n"
+    tests: [test_coding_capabilities.py::test_the_capabilities_say_yes_exactly_where_a_declaration_is_accepted]
+    rationale: "A number of hosts is shown to an owner whose network is off."
+
+  - id: M-COD32-06
+    invariant: INV-COD-32
+    file: apps/core/src/api/entities_api/services/coding_credentials.py
+    edits:
+      - find: "        .filter(Credential.owner_id == owner_id, Credential.kind == KIND)\n        .scalar()\n        or 0\n"
+        replace: "        .filter(Credential.kind == KIND)\n        .scalar()\n        or 0\n"
+    tests:
+      - test_coding_capabilities.py::test_the_capabilities_are_the_callers_own_and_count_only_their_credentials
+    rationale: "The count of credentials in use covers every owner's, so one owner reads how many the others hold."
+
+  - id: M-COD32-07
+    invariant: INV-COD-32
+    file: apps/core/src/api/entities_api/services/coding_credentials.py
+    edits:
+      - find: "        .filter(Credential.owner_id == owner_id, Credential.kind == KIND)\n        .scalar()\n        or 0\n"
+        replace: "        .filter(Credential.owner_id == owner_id)\n        .scalar()\n        or 0\n"
+    tests:
+      - test_coding_capabilities.py::test_the_capabilities_are_the_callers_own_and_count_only_their_credentials
+    rationale: "The count includes credentials of other kinds, so the limit shows as used up by a token that is not a network credential."
+
+  - id: M-COD32-08
+    invariant: INV-COD-32
+    file: apps/core/src/api/entities_api/services/coding_capabilities.py
+    edits:
+      - find: "                \"used\": coding_credentials.stored_count(db, owner_id),\n"
+        replace: "                \"used\": 0,\n"
+    tests: [test_coding_capabilities.py::test_the_capabilities_are_the_callers_own_and_count_only_their_credentials]
+    rationale: "The answer says no credential is in use, so a form lets an owner try to store one more than the limit."
+
+  - id: M-COD32-09
+    invariant: INV-COD-32
+    file: apps/core/src/api/entities_api/services/coding_capabilities.py
+    edits:
+      - find: "                \"per_agent\": wire_rules.MAX_DECLARED if credentials_on else 0,\n"
+        replace: "                \"per_agent\": wire_rules.MAX_DECLARED,\n"
+    tests: [test_coding_capabilities.py::test_the_capabilities_say_yes_exactly_where_a_declaration_is_accepted]
+    rationale: "A number of credentials a declaration may name is shown where there are none."
+
+  - id: M-COD32-10
+    invariant: INV-COD-32
+    file: apps/core/src/api/entities_api/services/coding_capabilities.py
+    edits:
+      - find: "                \"per_agent\": wire_rules.MAX_DECLARED if credentials_on else 0,\n"
+        replace: "                \"per_agent\": wire_rules.MAX_DECLARED + 1 if credentials_on else 0,\n"
+    tests: [test_coding_capabilities.py::test_the_capabilities_say_yes_exactly_where_a_declaration_is_accepted]
+    rationale: "A declaration may name one credential more than Core accepts."
+
+  - id: M-COD32-11
+    invariant: INV-COD-32
+    file: apps/core/src/api/entities_api/services/coding_capabilities.py
+    edits:
+      - find: "    git_on = coding_git.owner_permitted(git, owner_id)\n"
+        replace: "    git_on = True\n"
+    tests: [test_coding_capabilities.py::test_the_capabilities_say_yes_exactly_where_a_declaration_is_accepted]
+    rationale: "Git is offered to every owner, though the operator has not switched it on for them."
+
+  - id: M-COD32-12
+    invariant: INV-COD-32
+    file: apps/core/src/api/entities_api/services/coding_capabilities.py
+    edits:
+      - find: "            \"host\": git.host.host if git_on else None,\n"
+        replace: "            \"host\": git.host.host,\n"
+    tests: [test_coding_capabilities.py::test_the_capabilities_say_yes_exactly_where_a_declaration_is_accepted]
+    rationale: "The operator's git host is shown to an owner for whom git is off."
+
+  - id: M-COD32-13
+    invariant: INV-COD-32
+    file: apps/core/src/api/entities_api/services/coding_capabilities.py
+    edits:
+      - find: "            \"install_url\": install_url(git) if git_on else None,\n"
+        replace: "            \"install_url\": install_url(git),\n"
+    tests: [test_coding_capabilities.py::test_the_install_address_is_githubs_own_and_only_where_git_is_on]
+    rationale: "The address of the operator's GitHub App is given to an owner for whom git is off."
+
+  - id: M-COD32-14
+    invariant: INV-COD-32
+    file: apps/core/src/api/entities_api/services/coding_capabilities.py
+    edits:
+      - find: "    if app is None or config.host.host != GITHUB_COM or not app.slug:\n"
+        replace: "    if app is None or not app.slug:\n"
+    tests: [test_coding_capabilities.py::test_the_install_address_is_githubs_own_and_only_where_git_is_on]
+    rationale: "A GitHub Enterprise host gets an address on github.com, where its app does not exist."
+
+  - id: M-COD32-15
+    invariant: INV-COD-32
+    file: apps/core/src/api/entities_api/services/coding_capabilities.py
+    edits:
+      - find: "    return f\"https://{GITHUB_COM}/apps/{app.slug}/installations/new\"\n"
+        replace: "    return f\"https://{GITHUB_COM}/apps/{app.slug}\"\n"
+    tests: [test_coding_capabilities.py::test_the_install_address_is_githubs_own_and_only_where_git_is_on]
+    rationale: "The address is the app's page, not the page where an owner installs it on their repositories."
+
+  - id: M-COD32-16
+    invariant: INV-COD-32
+    file: apps/core/src/api/entities_api/services/coding_capabilities.py
+    edits:
+      - find: "            \"enabled\": explorers > 0,\n"
+        replace: "            \"enabled\": True,\n"
+    tests: [test_coding_capabilities.py::test_the_capabilities_say_yes_exactly_where_a_declaration_is_accepted]
+    rationale: "Explorers are offered where the operator's number of them is 0."
+
+  - id: M-COD32-17
+    invariant: INV-COD-32
+    file: apps/core/src/api/entities_api/services/coding_capabilities.py
+    edits:
+      - find: "            \"max\": explorers,\n"
+        replace: "            \"max\": explorers + 1,\n"
+    tests: [test_coding_capabilities.py::test_the_capabilities_say_yes_exactly_where_a_declaration_is_accepted]
+    rationale: "A Run is said to have one explorer more than the operator allows."
+
+  - id: M-COD32-18
+    invariant: INV-COD-32
+    file: apps/core/src/api/entities_api/services/coding_capabilities.py
+    edits:
+      - find: "            \"seconds\": coding_explore.explorer_seconds(environ),\n"
+        replace: "            \"seconds\": 0,\n"
+    tests: [test_coding_capabilities.py::test_the_capabilities_say_yes_exactly_where_a_declaration_is_accepted]
+    rationale: "The time an explorer has is shown as none."
+
+  - id: M-COD32-19
+    invariant: INV-COD-32
+    file: apps/core/src/api/entities_api/services/coding_capabilities.py
+    edits:
+      - find: "        \"modes\": list(coding_tool.MODES),\n"
+        replace: "        \"modes\": [*coding_tool.MODES, \"admin\"],\n"
+    tests: [test_coding_capabilities.py::test_the_capabilities_say_yes_exactly_where_a_declaration_is_accepted]
+    rationale: "A mode that Core refuses in a declaration is offered."
+
+  - id: M-COD32-20
+    invariant: INV-COD-32
+    file: apps/core/src/api/entities_api/services/coding_capabilities.py
+    edits:
+      - find: "        \"environments\": sorted(coding_tool.environment_names(environ)),\n"
+        replace: "        \"environments\": [*sorted(coding_tool.environment_names(environ)), \"debug\"],\n"
+    tests: [test_coding_capabilities.py::test_the_capabilities_say_yes_exactly_where_a_declaration_is_accepted]
+    rationale: "An environment that the operator has not defined is offered."
+
+  - id: M-COD32-21
+    invariant: INV-COD-32
+    file: apps/core/src/api/entities_api/services/coding_capabilities.py
+    edits:
+      - find: "        \"available\": coding_workspaces.configured(environ),\n"
+        replace: "        \"available\": True,\n"
+    tests: [test_coding_capabilities.py::test_coding_is_available_where_a_call_can_reach_a_sandbox_and_not_otherwise]
+    rationale: "Coding is said to be available where no sandbox service is configured and every call is refused."
+
+  - id: M-COD32-22
+    invariant: INV-COD-32
+    file: apps/core/src/api/entities_api/services/coding_workspaces.py
+    edits:
+      - find: "    return bool(environ.get(\"SANDBOX_SERVER_URL\")) and bool(\n        environ.get(\"ADMIN_API_KEY\")\n    )\n"
+        replace: "    return bool(environ.get(\"SANDBOX_SERVER_URL\"))\n"
+    tests: [test_coding_capabilities.py::test_coding_is_available_where_a_call_can_reach_a_sandbox_and_not_otherwise]
+    rationale: "A sandbox address without the service key counts as configured, though every call would be refused."
+
+  - id: M-COD32-23
+    invariant: INV-COD-32
+    file: apps/core/src/api/entities_api/services/coding_capabilities.py
+    edits:
+      - find: "DEFAULT_SESSIONS_TOTAL = 8\n"
+        replace: "DEFAULT_SESSIONS_TOTAL = 6\n"
+    tests: [test_coding_capabilities.py::test_the_limits_are_those_that_the_sandbox_reads_with_the_same_names_and_defaults]
+    rationale: "The answer's default total of sessions drifts from the sandbox's own."
+
+  - id: M-COD32-24
+    invariant: INV-COD-32
+    file: apps/core/src/api/entities_api/services/coding_capabilities.py
+    edits:
+      - find: "DEFAULT_WORKSPACES_PER_OWNER = 10\n"
+        replace: "DEFAULT_WORKSPACES_PER_OWNER = 20\n"
+    tests: [test_coding_capabilities.py::test_the_limits_are_those_that_the_sandbox_reads_with_the_same_names_and_defaults]
+    rationale: "The answer's default number of workspaces drifts from the sandbox's own."
+
+  - id: M-COD32-25
+    invariant: INV-COD-32
+    file: apps/core/src/api/entities_api/services/coding_capabilities.py
+    edits:
+      - find: "DEFAULT_RETENTION_SECONDS = 72 * 3600\n"
+        replace: "DEFAULT_RETENTION_SECONDS = 48 * 3600\n"
+    tests: [test_coding_capabilities.py::test_the_limits_are_those_that_the_sandbox_reads_with_the_same_names_and_defaults]
+    rationale: "The answer's retention drifts from the sandbox's own: a form promises a shorter or longer keep than the sweep gives."
+
+  - id: M-COD32-26
+    invariant: INV-COD-32
+    file: apps/core/src/api/entities_api/services/coding_capabilities.py
+    edits:
+      - find: "                \"CODING_SESSIONS_TOTAL\", DEFAULT_SESSIONS_TOTAL, environ\n"
+        replace: "                \"CODING_SESSIONS_MAX\", DEFAULT_SESSIONS_TOTAL, environ\n"
+    tests: [test_coding_capabilities.py::test_the_limits_are_those_that_the_sandbox_reads_with_the_same_names_and_defaults]
+    rationale: "The answer reads another setting than the sandbox does, so it shows a limit that is not in force."
+
+  - id: M-COD32-27
+    invariant: INV-COD-32
+    file: apps/core/src/api/entities_api/services/coding_capabilities.py
+    edits:
+      - find: "    if raw.isdecimal() and int(raw) > 0:\n"
+        replace: "    if raw.isdecimal():\n"
+    tests: [test_coding_capabilities.py::test_the_limits_are_those_that_the_sandbox_reads_with_the_same_names_and_defaults]
+    rationale: "A setting of 0 is shown as a limit, where the sandbox reads it as its default."
+
+  - id: M-COD32-28
+    invariant: INV-COD-32
+    file: apps/core/src/api/entities_api/routers/coding_capabilities_router.py
+    edits:
+      - find: "router = APIRouter(prefix=\"/coding/capabilities\", tags=[\"Coding capabilities\"])\n"
+        replace: "router = APIRouter(prefix=\"/coding/capabilities\", tags=[\"Coding capabilities\"])\n\n\ndef _anonymous():\n    return type(\"Key\", (), {\"user_id\": \"nobody\"})()\n"
+      - find: "    auth_key: ApiKeyModel = Depends(get_api_key),\n"
+        replace: "    auth_key: ApiKeyModel = Depends(_anonymous),\n"
+    tests: [test_coding_capabilities.py::test_the_route_is_the_callers_alone_and_a_request_without_a_key_gets_nothing]
+    rationale: "The route needs no key: anyone who reaches Core reads what it offers."
+
+  - id: M-COD32-29
+    invariant: INV-COD-32
+    file: apps/core/src/api/entities_api/routers/__init__.py
+    edits:
+      - find: "api_router.include_router(coding_capabilities_router, tags=[\"Coding capabilities\"])\n"
+        replace: ""
+    tests: [test_coding_capabilities.py::test_the_route_is_the_callers_alone_and_a_request_without_a_key_gets_nothing]
+    rationale: "The route is written and tested alone but never mounted, so the application does not answer it."
+
+  - id: M-COD32-30
+    invariant: INV-COD-32
+    file: apps/core/src/api/entities_api/routers/coding_capabilities_router.py
+    edits:
+      - find: "    return coding_capabilities.capabilities(db, auth_key.user_id)\n"
+        replace: "    return coding_capabilities.capabilities(db, getattr(auth_key, \"id\", \"\"))\n"
+    tests:
+      - test_coding_capabilities.py::test_the_capabilities_are_the_callers_own_and_count_only_their_credentials
+      - test_coding_capabilities.py::test_the_capabilities_say_yes_exactly_where_a_declaration_is_accepted
+    rationale: "The answer is made for the key's id, not its owner's, so the owner's lists and counts are not the ones read."
+
+  # ---------------------------------------------------------------- INV-COD-33
+  - id: M-COD33-01
+    invariant: INV-COD-33
+    file: apps/core/src/api/sandbox/services/coding/settings.py
+    edits:
+      - find: "    sessions_total: int = 8\n"
+        replace: "    sessions_total: int = 80\n"
+    tests: [test_coding_agent.py::test_the_two_new_bounds_are_read_by_their_names_and_refuse_what_is_not_positive]
+    rationale: "The shipped total of sessions is ten times what the host is sized for."
+
+  - id: M-COD33-02
+    invariant: INV-COD-33
+    file: apps/core/src/api/sandbox/services/coding/settings.py
+    edits:
+      - find: "    workspaces_per_owner: int = 10\n"
+        replace: "    workspaces_per_owner: int = 100\n"
+    tests: [test_coding_agent.py::test_the_two_new_bounds_are_read_by_their_names_and_refuse_what_is_not_positive]
+    rationale: "The shipped number of workspaces for an owner is ten times what a host keeps."
+
+  - id: M-COD33-03
+    invariant: INV-COD-33
+    file: apps/core/src/api/sandbox/services/coding/settings.py
+    edits:
+      - find: "            environ.get(\"CODING_SESSIONS_TOTAL\"),\n"
+        replace: "            environ.get(\"CODING_SESSIONS_MAX\"),\n"
+    tests: [test_coding_agent.py::test_the_two_new_bounds_are_read_by_their_names_and_refuse_what_is_not_positive]
+    rationale: "The service reads another setting than the one that it names, so the operator's value is never applied."
+
+  - id: M-COD33-04
+    invariant: INV-COD-33
+    file: apps/core/src/api/sandbox/services/coding/settings.py
+    edits:
+      - find: "            DEFAULTS.workspaces_per_owner,\n"
+        replace: "            DEFAULTS.sessions_per_owner,\n"
+    tests: [test_coding_agent.py::test_the_two_new_bounds_are_read_by_their_names_and_refuse_what_is_not_positive]
+    rationale: "A setting that is not positive falls back to another limit's default."
+
+  - id: M-COD33-05
+    invariant: INV-COD-33
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "                    >= self.settings.sessions_total\n"
+        replace: "                    > self.settings.sessions_total\n"
+    tests: [test_coding_agent.py::test_the_service_holds_at_most_its_total_of_sessions_and_a_refusal_opens_nothing]
+    rationale: "The service holds one session more than its total."
+
+  - id: M-COD33-06
+    invariant: INV-COD-33
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "                    len(self.live_sessions()) + len(self._opening)\n"
+        replace: "                    len(self.live_sessions())\n"
+    tests: [test_coding_agent.py::test_no_number_of_calls_at_once_passes_the_total_and_a_failed_start_gives_its_place_back]
+    rationale: "The sessions that are being opened are not counted, so calls at once pass the total together."
+
+  - id: M-COD33-07
+    invariant: INV-COD-33
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "                self._opening.add(key)\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_no_number_of_calls_at_once_passes_the_total_and_a_failed_start_gives_its_place_back]
+    rationale: "A session that is opening holds no place, so the count is taken before it and the next call passes it too."
+
+  - id: M-COD33-08
+    invariant: INV-COD-33
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "                finally:\n                    self._opening.discard(key)\n"
+        replace: ""
+    tests:
+      - test_coding_agent.py::test_no_number_of_calls_at_once_passes_the_total_and_a_failed_start_gives_its_place_back
+      - test_coding_agent.py::test_the_service_holds_at_most_its_total_of_sessions_and_a_refusal_opens_nothing
+    rationale: "A start that fails, or one that succeeds, keeps its place, so the total shrinks with every session ever opened."
+
+  - id: M-COD33-09
+    invariant: INV-COD-33
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "                    return refused(TEXT_SANDBOX_FULL, operation)\n"
+        replace: "                    return refused(TEXT_TOO_MANY, operation)\n"
+    tests: [test_coding_agent.py::test_the_service_holds_at_most_its_total_of_sessions_and_a_refusal_opens_nothing]
+    rationale: "A full sandbox tells the owner that they have too many sessions, which is not what is wrong."
+
+  - id: M-COD33-10
+    invariant: INV-COD-33
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "                    if error.code == \"limit\":\n                        return refused(TEXT_WORKSPACES, operation)\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_a_coding_call_for_a_thread_without_a_workspace_is_refused_at_the_limit_in_words_of_its_own]
+    rationale: "The limit of workspaces is told as an unavailable session, which the model cannot act on."
+
+  - id: M-COD33-11
+    invariant: INV-COD-33
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "                        return refused(TEXT_WORKSPACES, operation)\n"
+        replace: "                        return refused(TEXT_SANDBOX_FULL, operation)\n"
+    tests: [test_coding_agent.py::test_a_coding_call_for_a_thread_without_a_workspace_is_refused_at_the_limit_in_words_of_its_own]
+    rationale: "An owner at their limit of workspaces is told that the whole sandbox is full."
+
+  - id: M-COD33-12
+    invariant: INV-COD-33
+    file: apps/core/src/api/sandbox/services/coding/workspaces.py
+    edits:
+      - find: "        if self.count(owner_id) >= self.settings.workspaces_per_owner:\n"
+        replace: "        if self.count(owner_id) > self.settings.workspaces_per_owner:\n"
+    tests: [test_coding_agent.py::test_an_owner_has_at_most_the_workspaces_that_the_deployment_allows]
+    rationale: "An owner has one workspace more than the limit."
+
+  - id: M-COD33-13
+    invariant: INV-COD-33
+    file: apps/core/src/api/sandbox/services/coding/workspaces.py
+    edits:
+      - find: "        if os.path.lexists(paths.directory):\n            return\n        if self.count(owner_id)"
+        replace: "        if self.count(owner_id)"
+    tests: [test_coding_agent.py::test_an_owner_has_at_most_the_workspaces_that_the_deployment_allows]
+    rationale: "A thread that replaces its workspace counts as another one, so an owner at the limit cannot reimport their own."
+
+  - id: M-COD33-14
+    invariant: INV-COD-33
+    file: apps/core/src/api/sandbox/services/coding/workspaces.py
+    edits:
+      - find: "            if entry.name.startswith(\"thread-\") and entry.is_dir(follow_symlinks=False)\n"
+        replace: "            if entry.is_dir(follow_symlinks=False)\n"
+    tests: [test_coding_agent.py::test_an_owner_has_at_most_the_workspaces_that_the_deployment_allows]
+    rationale: "A staging directory of an import counts as a workspace."
+
+  - id: M-COD33-15
+    invariant: INV-COD-33
+    file: apps/core/src/api/sandbox/services/coding/workspaces.py
+    edits:
+      - find: "            if entry.name.startswith(\"thread-\") and entry.is_dir(follow_symlinks=False)\n"
+        replace: "            if entry.name.startswith(\"thread-\") and entry.is_dir()\n"
+    tests: [test_coding_agent.py::test_an_owner_has_at_most_the_workspaces_that_the_deployment_allows]
+    rationale: "The count follows a link that the guest left in the account's directory."
+
+  - id: M-COD33-16
+    invariant: INV-COD-33
+    file: apps/core/src/api/sandbox/services/coding/workspaces.py
+    edits:
+      - find: "        with self._creating:\n            self.admit(owner_id, thread_id)\n            self.delete(owner_id, thread_id)\n            os.makedirs(paths.directory, mode=0o700)\n        for directory in (paths.tree, paths.baseline, paths.undo):\n"
+        replace: "        if True:\n            self.admit(owner_id, thread_id)\n            self.delete(owner_id, thread_id)\n            os.makedirs(paths.directory, mode=0o700)\n        for directory in (paths.tree, paths.baseline, paths.undo):\n"
+    tests: [test_coding_agent.py::test_two_creations_at_once_cannot_both_pass_the_owners_limit]
+    rationale: "Two creations of one owner count together before either has made its directory, and both pass the limit."
+
+  - id: M-COD33-17
+    invariant: INV-COD-33
+    file: apps/core/src/api/sandbox/services/coding/workspaces.py
+    edits:
+      - find: "        with self._creating:\n            self.admit(owner_id, thread_id)\n            self.delete(owner_id, thread_id)\n            os.makedirs(paths.directory, mode=0o700)\n        os.rename(tree, paths.tree)\n"
+        replace: "        if True:\n            self.admit(owner_id, thread_id)\n            self.delete(owner_id, thread_id)\n            os.makedirs(paths.directory, mode=0o700)\n        os.rename(tree, paths.tree)\n"
+    tests: [test_coding_agent.py::test_two_imports_at_once_cannot_both_pass_the_owners_limit]
+    rationale: "Two imports of one owner land together and both pass the limit."
+
+  - id: M-COD33-18
+    invariant: INV-COD-33
+    file: apps/core/src/api/sandbox/services/coding/workspaces.py
+    edits:
+      - find: "        # Before the transfer, so that a refused one costs nothing; the install checks again.\n        self.admit(owner_id, thread_id)\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_an_import_or_a_clone_that_would_pass_the_limit_is_refused_before_it_starts_and_again_when_it_lands]
+    rationale: "An import at the limit is transferred and unpacked before it is refused."
+
+  - id: M-COD33-19
+    invariant: INV-COD-33
+    file: apps/core/src/api/sandbox/services/coding/workspaces.py
+    edits:
+      - find: "        with self._creating:\n            self.admit(owner_id, thread_id)\n            self.delete(owner_id, thread_id)\n            os.makedirs(paths.directory, mode=0o700)\n        os.rename(tree, paths.tree)\n"
+        replace: "        with self._creating:\n            self.delete(owner_id, thread_id)\n            os.makedirs(paths.directory, mode=0o700)\n        os.rename(tree, paths.tree)\n"
+    tests: [test_coding_agent.py::test_an_import_or_a_clone_that_would_pass_the_limit_is_refused_before_it_starts_and_again_when_it_lands]
+    rationale: "An import that began while there was room lands when there is none."
+
+  - id: M-COD33-20
+    invariant: INV-COD-33
+    file: apps/core/src/api/sandbox/services/coding/workspaces.py
+    edits:
+      - find: "        with self._creating:\n            self.admit(owner_id, thread_id)\n            self.delete(owner_id, thread_id)\n            os.makedirs(paths.directory, mode=0o700)\n        for directory in (paths.tree, paths.baseline, paths.undo):\n"
+        replace: "        with self._creating:\n            self.delete(owner_id, thread_id)\n            os.makedirs(paths.directory, mode=0o700)\n        for directory in (paths.tree, paths.baseline, paths.undo):\n"
+    tests: [test_coding_agent.py::test_an_owner_has_at_most_the_workspaces_that_the_deployment_allows]
+    rationale: "A new empty workspace is made without asking whether the owner has room."
+
+  - id: M-COD33-21
+    invariant: INV-COD-33
+    file: apps/core/src/api/sandbox/routers/coding.py
+    edits:
+      - find: "    if error.code == \"limit\":\n        return HTTPException(status_code=429, detail=\"limit\")\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_the_limit_reaches_the_owner_as_a_429_with_a_fixed_text_by_every_route]
+    rationale: "The sandbox answers a workspace at the limit as a server failure, so Core cannot tell the owner what is wrong."
+
+  - id: M-COD33-22
+    invariant: INV-COD-33
+    file: apps/core/src/api/sandbox/routers/coding.py
+    edits:
+      - find: "        return HTTPException(status_code=429, detail=\"limit\")\n"
+        replace: "        return HTTPException(status_code=409, detail=\"limit\")\n"
+    tests: [test_coding_agent.py::test_the_limit_reaches_the_owner_as_a_429_with_a_fixed_text_by_every_route]
+    rationale: "The limit is answered as a conflict, which a client retries as a busy workspace."
+
+  - id: M-COD33-23
+    invariant: INV-COD-33
+    file: apps/core/src/api/entities_api/services/coding_workspaces.py
+    edits:
+      - find: "    if response.status_code == 429:\n        return WorkspaceFailure(429, TEXT_LIMIT)\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_the_limit_reaches_the_owner_as_a_429_with_a_fixed_text_by_every_route]
+    rationale: "Core turns the sandbox's 429 into an unavailable service for every workspace route but the clone."
+
+  - id: M-COD33-24
+    invariant: INV-COD-33
+    file: apps/core/src/api/entities_api/services/coding_workspaces.py
+    edits:
+      - find: "        if response.status_code == 429:\n            raise WorkspaceFailure(429, TEXT_LIMIT)\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_the_limit_reaches_the_owner_as_a_429_with_a_fixed_text_by_every_route]
+    rationale: "A clone at the limit is told as an unavailable service."
+
+  # ---------------------------------------------------------------- INV-COD-34
+  - id: M-COD34-01
+    invariant: INV-COD-34
+    file: apps/core/src/api/entities_api/services/account_erasure.py
+    edits:
+      - find: "    cancel_coding_runs(user_id)\n    return PENDING\n"
+        replace: "    return PENDING\n"
+    tests:
+      - test_coding_capabilities.py::test_an_accounts_quarantine_cancels_its_coding_runs_that_have_not_ended
+    rationale: "The quarantine leaves the coding Runs working, so erasure waits for them for up to four hours."
+
+  - id: M-COD34-02
+    invariant: INV-COD-34
+    file: apps/core/src/api/entities_api/services/account_erasure.py
+    edits:
+      - find: "                    Run.user_id == user_id, Run.status.notin_(TERMINAL_RUN_STATUSES)\n"
+        replace: "                    Run.status.notin_(TERMINAL_RUN_STATUSES)\n"
+    tests:
+      - test_coding_capabilities.py::test_an_accounts_quarantine_cancels_its_coding_runs_that_have_not_ended
+    rationale: "Erasing one account cancels the coding Runs of every other."
+
+  - id: M-COD34-03
+    invariant: INV-COD-34
+    file: apps/core/src/api/entities_api/services/account_erasure.py
+    edits:
+      - find: "                    Run.user_id == user_id, Run.status.notin_(TERMINAL_RUN_STATUSES)\n"
+        replace: "                    Run.user_id == user_id\n"
+    tests:
+      - test_coding_capabilities.py::test_an_accounts_quarantine_cancels_its_coding_runs_that_have_not_ended
+      - test_coding_capabilities.py::test_the_cancel_is_made_for_the_owner_through_the_run_service_and_returns_what_it_cancelled
+    rationale: "A Run that has ended is asked to cancel again and is counted among those cancelled."
+
+  - id: M-COD34-04
+    invariant: INV-COD-34
+    file: apps/core/src/api/entities_api/services/account_erasure.py
+    edits:
+      - find: "                run.id for run in runs if coding_tool.run_declaration(run) is not None\n"
+        replace: "                run.id for run in runs\n"
+    tests:
+      - test_coding_capabilities.py::test_an_accounts_quarantine_cancels_its_coding_runs_that_have_not_ended
+    rationale: "The quarantine cancels every Run of the account, not only the coding ones that keep it waiting."
+
+  - id: M-COD34-05
+    invariant: INV-COD-34
+    file: apps/core/src/api/entities_api/services/account_erasure.py
+    edits:
+      - find: "        except HTTPException:\n            continue  # ended meanwhile\n"
+        replace: ""
+    tests:
+      - test_coding_capabilities.py::test_a_coding_run_that_cannot_be_cancelled_does_not_stop_the_quarantine_or_the_others
+    rationale: "A Run that ended while the quarantine ran stops the quarantine with its error, and the account stays unrevoked."
+
+  - id: M-COD34-06
+    invariant: INV-COD-34
+    file: apps/core/src/api/entities_api/services/account_erasure.py
+    edits:
+      - find: "        except Exception:\n            log.warning(\"A coding Run of an account under erasure was not cancelled.\")\n            continue\n"
+        replace: ""
+    tests:
+      - test_coding_capabilities.py::test_a_coding_run_that_cannot_be_cancelled_does_not_stop_the_quarantine_or_the_others
+    rationale: "A failure of one Run's cancel stops the quarantine and the cancel of the other Runs."
+
+  - id: M-COD34-07
+    invariant: INV-COD-34
+    file: apps/core/src/api/entities_api/services/account_erasure.py
+    edits:
+      - find: "        except Exception:\n            log.warning(\"A coding Run of an account under erasure was not cancelled.\")\n"
+        replace: "        except Exception as exc:\n            log.warning(\"A coding Run of an account under erasure was not cancelled: %s\", exc)\n"
+    tests:
+      - test_coding_capabilities.py::test_a_coding_run_that_cannot_be_cancelled_does_not_stop_the_quarantine_or_the_others
+    rationale: "The text of the failure, which can name a host or a table, reaches the log."
+
+  - id: M-COD34-08
+    invariant: INV-COD-34
+    file: apps/core/src/api/entities_api/services/account_erasure.py
+    edits:
+      - find: "        cancelled.append(run_id)\n"
+        replace: ""
+    tests:
+      - test_coding_capabilities.py::test_the_cancel_is_made_for_the_owner_through_the_run_service_and_returns_what_it_cancelled
+    rationale: "The quarantine says that it cancelled nothing, so no one can tell which Runs were asked to stop."
+
+  - id: M-COD34-09
+    invariant: INV-COD-34
+    file: apps/core/src/api/entities_api/services/account_erasure.py
+    edits:
+      - find: "            service.cancel_run(run_id, user_id=user_id)\n"
+        replace: "            service.cancel_run(run_id, user_id=\"\")\n"
+    tests:
+      - test_coding_capabilities.py::test_the_cancel_is_made_for_the_owner_through_the_run_service_and_returns_what_it_cancelled
+      - test_coding_capabilities.py::test_an_accounts_quarantine_cancels_its_coding_runs_that_have_not_ended
+    rationale: "The cancel is made for no owner, so the Run service refuses it and the Run keeps working."
+
+  - id: M-COD34-10
+    invariant: INV-COD-34
+    file: apps/core/src/api/entities_api/services/account_erasure.py
+    edits:
+      - find: "    except Exception:\n        log.warning(\"The coding Runs of an account under erasure could not be listed.\")\n        return []\n"
+        replace: "    except Exception:\n        raise\n"
+    tests:
+      - test_coding_capabilities.py::test_a_failure_to_list_the_coding_runs_does_not_stop_the_quarantine
+    rationale: "A failure to list the account's Runs fails the call that quarantines it, after the quarantine has committed."
+
+  # ---------------------------------------------------------------- INV-INF-17
+  - id: M-INF17-01
+    invariant: INV-INF-17
+    file: packages/platform/projectdavid_platform/managed_bridge_policy.dev.json
+    edits:
+      - find: "\"output_token_ceiling\": 131072"
+        replace: "\"output_token_ceiling\": 65536"
+    tests: [test_managed_bridge_policy.py::test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it]
+    rationale: "The shipped ceiling for Ergo is below Core's cap, so the billing service refuses every coding call on Auto."
+
+  - id: M-INF17-02
+    invariant: INV-INF-17
+    file: packages/platform/projectdavid_platform/managed_bridge_policy.dev.json
+    edits:
+      - find: "\"input_token_ceiling\": 1000000,\n      \"output_token_ceiling\": 2048\n    },\n    {\n      \"model\": \"bedrock/global.moonshotai.kimi-k3\","
+        replace: "\"input_token_ceiling\": 1000000,\n      \"output_token_ceiling\": 4096\n    },\n    {\n      \"model\": \"bedrock/global.moonshotai.kimi-k3\","
+    tests: [test_managed_bridge_policy.py::test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it]
+    rationale: "The shipped ceiling for Kimi K3.1 is above Core's cap, so the billing service would admit a call that Core never sends."
+
+  - id: M-INF17-03
+    invariant: INV-INF-17
+    file: packages/platform/projectdavid_platform/managed_bridge_policy.dev.json
+    edits:
+      - find: "\"input_token_ceiling\": 1048576,"
+        replace: "\"input_token_ceiling\": 1000000,"
+    tests: [test_managed_bridge_policy.py::test_each_models_input_ceiling_covers_its_context_window]
+    rationale: "The shipped prompt ceiling for Ergo is below its window, so the hold of a long prompt is smaller than its cost."
+
+  - id: M-INF17-04
+    invariant: INV-INF-17
+    file: apps/core/src/api/entities_api/clients/bedrock_models.py
+    edits:
+      - find: "        \"openai.gpt-oss-20b-1:0\": BedrockModel(\n            \"gpt_oss\",\n            16000,\n"
+        replace: "        \"openai.gpt-oss-20b-1:0\": BedrockModel(\n            \"gpt_oss\",\n            8000,\n"
+    tests: [test_managed_bridge_policy.py::test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it]
+    rationale: "Core's cap for a model is changed and the shipped policy is not, so the two disagree."
+
+  - id: M-INF17-05
+    invariant: INV-INF-17
+    file: apps/core/src/api/entities_api/clients/bedrock_models.py
+    edits:
+      - find: "        \"qwen.qwen3-coder-next\": BedrockModel(\n            \"qwen\",\n            16384,\n"
+        replace: "        \"qwen.qwen3-coder-next\": BedrockModel(\n            \"qwen\",\n            32768,\n"
+    tests: [test_managed_bridge_policy.py::test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it]
+    rationale: "Core raises a cap and the shipped policy still refuses what Core now asks for."
+
+  - id: M-INF17-06
+    invariant: INV-INF-17
+    file: packages/platform/projectdavid_platform/managed_bridge_policy.dev.json
+    edits:
+      - find: "    {\n      \"model\": \"bedrock/global.moonshotai.kimi-k3\","
+        replace: "    {\n      \"model\": \"bedrock/global.moonshotai.kimi-k3-retired\","
+    tests: [test_managed_bridge_policy.py::test_every_public_model_has_a_policy_and_no_policy_names_a_model_core_does_not_know]
+    rationale: "A policy names a model that Core does not know, and the public model that it was for has none: the billing service refuses it."

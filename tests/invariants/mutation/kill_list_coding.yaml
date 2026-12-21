@@ -5661,8 +5661,8 @@ mutants:
     invariant: INV-COD-29
     file: apps/core/src/api/entities_api/services/coding_credentials.py
     edits:
-      - find: "            if held >= config.credentials:\n"
-        replace: "            if held > config.credentials:\n"
+      - find: "            if stored_count(db, owner_id) >= config.credentials:\n"
+        replace: "            if stored_count(db, owner_id) > config.credentials:\n"
     tests: [test_coding_credentials.py::test_an_owner_stores_at_most_the_operators_count_and_a_replacement_or_a_delete_always_works]
     rationale: "An owner stores one credential more than the operator's number."
 
@@ -5670,8 +5670,8 @@ mutants:
     invariant: INV-COD-29
     file: apps/core/src/api/entities_api/services/coding_credentials.py
     edits:
-      - find: "                .filter(Credential.owner_id == owner_id, Credential.kind == KIND)\n                .scalar()\n"
-        replace: "                .filter(Credential.owner_id == owner_id)\n                .scalar()\n"
+      - find: "        .filter(Credential.owner_id == owner_id, Credential.kind == KIND)\n        .scalar()\n"
+        replace: "        .filter(Credential.owner_id == owner_id)\n        .scalar()\n"
     tests: [test_coding_credentials.py::test_an_owner_stores_at_most_the_operators_count_and_a_replacement_or_a_delete_always_works]
     rationale: "The owner's provider keys and other credentials count against the network credentials that the owner may store."
 
