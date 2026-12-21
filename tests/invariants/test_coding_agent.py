@@ -3476,17 +3476,49 @@ while len(data) < size:
 message = json.loads(data.decode('utf-8'))
 config = message['config']
 config['workspace'], config['tmp'] = sys.argv[1], sys.argv[2]
-config['env'] = dict(config['env'], HOME=os.path.join(sys.argv[2], 'home'))
+config['env'] = dict(config['env'], HOME=os.path.join(sys.argv[2], 'home'), PD_STAND_IN_SANDBOX=sys.argv[3])
 namespace = {'__name__': 'pd_coding_helper'}
 exec(compile(message['source'], 'pd_coding_helper', 'exec'), namespace)
 namespace['main'](config)
 """
 
 
+def _end_the_sandbox(tag: str) -> None:
+    """Every process that was started under the sandbox of ``tag``, wherever it went.
+
+    ``Launched`` says that killing the process ends the whole sandbox: a real runtime destroys
+    its container. The stand-in has no container, and the helper's shell runs on a terminal, in
+    a session of its own, outside the process group that the close kills. Left to itself, the
+    shell ends when its terminal hangs up, and its jobs only if the shell passes the hang-up on,
+    which the stand-in does not control (one CI run found a background job alive ten seconds
+    after the close). Every process that the sandbox starts carries its tag in its environment,
+    so ending the sandbox is ending those, once the first process has been reaped.
+    """
+    needle = b"PD_STAND_IN_SANDBOX=" + tag.encode()
+    for _attempt in range(5):
+        found = []
+        for name in os.listdir("/proc"):
+            if not name.isdigit() or int(name) == os.getpid():
+                continue
+            try:
+                with open(f"/proc/{name}/environ", "rb") as handle:
+                    if needle in handle.read().split(b"\0"):
+                        found.append(int(name))
+            except OSError:  # gone, or not ours
+                continue
+        if not found:
+            return
+        for pid in found:
+            with contextlib.suppress(OSError):
+                os.kill(pid, signal.SIGKILL)
+        time.sleep(0.02)
+
+
 class _StandInRuntime:
     """Starts the real guest helper as an ordinary process: NO isolation (see the module text).
 
-    It records every launch request, so a proof can read what a real runtime would get.
+    It records every launch request, so a proof can read what a real runtime would get. Killing
+    its process ends the whole sandbox, as ``Launched`` says (``_end_the_sandbox``).
     """
 
     name = "stand-in"
@@ -3501,6 +3533,7 @@ class _StandInRuntime:
     async def launch_session(self, request):
         self.requests.append(request)
         tmp = tempfile.mkdtemp(dir=self.scratch)
+        tag = os.urandom(8).hex()
         process = await asyncio.create_subprocess_exec(
             sys.executable,
             "-I",
@@ -3509,6 +3542,7 @@ class _StandInRuntime:
             _GUEST,
             request.workspace,
             tmp,
+            tag,
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,
@@ -3516,10 +3550,14 @@ class _StandInRuntime:
             limit=16 * 1024 * 1024,
         )
         self.processes.append(process)
+
+        async def cleanup() -> None:
+            _end_the_sandbox(tag)
+
         return Launched(
             process=process,
             runtime=self.name,
-            cleanup=None,
+            cleanup=cleanup,
             accounting_pid=process.pid,
         )
 
@@ -3613,6 +3651,40 @@ def _alive(pid: int) -> bool:
         return False
 
 
+def _ignored_signals(pid: int) -> int | None:
+    """The signals that a process ignores (bit ``n - 1`` for signal ``n``); None if it is gone."""
+    try:
+        with open(f"/proc/{pid}/status", "rb") as handle:
+            for line in handle:
+                if line.startswith(b"SigIgn:"):
+                    return int(line.split()[1], 16)
+    except OSError:
+        pass
+    return None
+
+
+def _still_there(pids) -> str:
+    """What is left of these processes, for the text of an assertion that none should be."""
+    left = []
+    for pid in pids:
+        if not _alive(pid):
+            continue
+        try:
+            with open(f"/proc/{pid}/status", "rb") as handle:
+                fields = dict(
+                    line.decode("utf-8", "replace").split(":", 1)
+                    for line in handle.read().splitlines()
+                    if b":" in line
+                )
+            left.append(
+                f"{pid} {fields['Name'].strip()} (state {fields['State'].strip()}, "
+                f"parent {fields['PPid'].strip()}, ignoring {fields['SigIgn'].strip()})"
+            )
+        except (OSError, KeyError):
+            left.append(str(pid))
+    return "still there: " + ", ".join(left)
+
+
 @pytest.mark.invariant("INV-COD-05")
 @pytest.mark.invariant("PI-16")
 def test_a_workspace_has_one_live_session_and_a_newer_attempt_closes_the_older(
@@ -3676,14 +3748,14 @@ def test_closing_a_runs_sessions_kills_their_processes_and_reports_why(coding):
     assert coding.run(service.close_run("run_other", "run_ended")) == 0
     assert coding.run(service.close_run(admission.run_id, "cancelled")) == 1
     assert service.live_sessions() == []
-    # the sandbox's first process and, through their terminal's hang-up, the shell and its job
-    # end (a real runtime ends the whole sandbox with its first process); a loaded host may take
-    # a moment to tear a killed process down
+    # the sandbox's first process ends, and with it the shell and its job (the stand-in ends the
+    # whole sandbox, as a real runtime does); a loaded host may take a moment to tear a killed
+    # process down
     deadline = time.monotonic() + 10
     while any(_alive(pid) for pid in pids) and time.monotonic() < deadline:
         time.sleep(0.05)
     assert not _alive(session.launched.process.pid)
-    assert not any(_alive(pid) for pid in pids)
+    assert not any(_alive(pid) for pid in pids), _still_there(pids)
     assert service.events_seen[-1][0] == "coding_session_closed"
     assert service.events_seen[-1][3]["reason_code"] == "cancelled"
 
@@ -3709,14 +3781,25 @@ def test_a_sessions_commands_start_with_default_signals_whatever_the_service_ign
         signal.signal(signal.SIGHUP, previous)
     assert "pipe=141" in started["text"]  # 128 + SIGPIPE
     (session,) = service.live_sessions()
-    pids = coding_session.process_tree(session.launched.accounting_pid)
+    first = session.launched.accounting_pid
+    pids = coding_session.process_tree(first)
     assert len(pids) >= 3  # the helper, its shell and the background sleep
+
+    # An ignored signal survives exec, so what the shell's jobs ignore now is what the helper
+    # and the service ignored before. The helper ignores the hang-up here, as a service under
+    # nohup does; its shell and the shell's jobs (the sleep) must not, or a job would outlive
+    # its terminal's hang-up.
+    ignoring = {pid: _ignored_signals(pid) for pid in pids if pid != first}
+    ignoring = {pid: mask for pid, mask in ignoring.items() if mask is not None}
+    assert len(ignoring) >= 2  # the shell and the background sleep
+    for pid, mask in ignoring.items():
+        assert not mask & (1 << (signal.SIGHUP - 1)), _still_there([pid])
 
     assert coding.run(service.close_run(admission.run_id, "cancelled")) == 1
     deadline = time.monotonic() + 10
     while any(_alive(pid) for pid in pids) and time.monotonic() < deadline:
         time.sleep(0.05)
-    assert not any(_alive(pid) for pid in pids)
+    assert not any(_alive(pid) for pid in pids), _still_there(pids)
 
 
 @pytest.mark.invariant("INV-COD-04")
