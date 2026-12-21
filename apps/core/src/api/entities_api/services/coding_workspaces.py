@@ -41,6 +41,8 @@ TEXT_UNAVAILABLE = "Coding workspaces are not available."
 TEXT_MISSING = "Workspace not found"
 TEXT_BUSY = "The workspace is in use."
 TEXT_TOO_LARGE = "The workspace would be larger than this deployment allows."
+#: The owner has ``CODING_WORKSPACES_PER_OWNER`` workspaces already (tasks T087, INV-COD-33).
+TEXT_LIMIT = "You have the most coding workspaces that this deployment allows."
 #: The Files service's own words for a stored file it cannot read (as before phase 2a's T056).
 TEXT_FILE_UNREADABLE = "Failed to retrieve file."
 #: The import refusals: an archive is refused as a whole, in these words.
@@ -68,6 +70,16 @@ def workspace_limit(environ: Mapping[str, str] | None = None) -> int:
     if raw.isdecimal() and int(raw) > 0:
         return int(raw)
     return DEFAULT_WORKSPACE_BYTES
+
+
+def configured(environ: Mapping[str, str] | None = None) -> bool:
+    """Whether the deployment has a sandbox service that Core can reach: its address and the
+    service key. Without them every workspace route and every coding call is refused (503).
+    """
+    environ = os.environ if environ is None else environ
+    return bool(environ.get("SANDBOX_SERVER_URL")) and bool(
+        environ.get("ADMIN_API_KEY")
+    )
 
 
 def _endpoint(path: str) -> tuple[str, dict[str, str]]:
@@ -99,6 +111,8 @@ def _failure(response: httpx.Response) -> WorkspaceFailure:
         return WorkspaceFailure(409, TEXT_BUSY)
     if response.status_code == 413:
         return WorkspaceFailure(413, TEXT_TOO_LARGE)
+    if response.status_code == 429:
+        return WorkspaceFailure(429, TEXT_LIMIT)
     if response.status_code == 422 and code in TEXT_IMPORT:
         return WorkspaceFailure(422, TEXT_IMPORT[code])
     return WorkspaceFailure(503, TEXT_UNAVAILABLE)
@@ -278,6 +292,8 @@ def clone(
             raise WorkspaceFailure(409, TEXT_BUSY)
         if response.status_code == 413:
             raise WorkspaceFailure(413, TEXT_TOO_LARGE)
+        if response.status_code == 429:
+            raise WorkspaceFailure(429, TEXT_LIMIT)
         if response.status_code == 504:
             raise WorkspaceFailure(504, coding_git.TEXT_CLONE_TIME)
         if response.status_code == 422 and code == "base_missing":

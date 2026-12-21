@@ -53,8 +53,10 @@ from .session import (
     TEXT_NO_UNDO,
     TEXT_PARAMETER,
     TEXT_PLAN,
+    TEXT_SANDBOX_FULL,
     TEXT_TOO_MANY,
     TEXT_UNAVAILABLE,
+    TEXT_WORKSPACES,
     CodingSession,
     HelperChannel,
     SessionFailed,
@@ -179,6 +181,9 @@ class CodingService:
         self.store = WorkspaceStore(settings) if settings is not None else None
         self.sessions: dict[tuple[str, ...], CodingSession] = {}
         self.busy: set[tuple[str, str]] = set()
+        #: The sessions that are being opened: they count against ``sessions_total`` before
+        #: they are live, so that no number of calls at once passes it (INV-COD-33).
+        self._opening: set[tuple[str, ...]] = set()
         self._locks: dict[tuple[str, ...], asyncio.Lock] = {}
 
     # -- start-up ---------------------------------------------------------------------------
@@ -655,18 +660,28 @@ class CodingService:
                     >= EXPLORERS_PER_RUN
                 ):
                     return refused(TEXT_TOO_MANY, operation)
+                # The service's own limit counts every live session, explorers' too, and the
+                # ones that are being opened (INV-COD-33).
+                if (
+                    len(self.live_sessions()) + len(self._opening)
+                    >= self.settings.sessions_total
+                ):
+                    return refused(TEXT_SANDBOX_FULL, operation)
+                self._opening.add(key)
                 try:
                     session = await self._open(admission, environment)
-                except (
-                    IsolationError,
-                    SessionFailed,
-                    WorkspaceError,
-                    OSError,
-                ) as error:
+                except WorkspaceError as error:
+                    if error.code == "limit":
+                        return refused(TEXT_WORKSPACES, operation)
+                    log.warning("Coding session did not start: WorkspaceError")
+                    return refused(TEXT_UNAVAILABLE, operation, "failed")
+                except (IsolationError, SessionFailed, OSError) as error:
                     log.warning(
                         "Coding session did not start: %s", type(error).__name__
                     )
                     return refused(TEXT_UNAVAILABLE, operation, "failed")
+                finally:
+                    self._opening.discard(key)
                 self.sessions[key] = session
                 opened = True
         result = await self._run(session, tool, request, operation, on_output)

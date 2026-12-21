@@ -31,6 +31,10 @@ class CodingSettings:
     open_files: int = 1024
     tmp_bytes: int = 512 * MIB
     sessions_per_owner: int = 2
+    #: The most live sessions the whole service holds, explorers' included (INV-COD-33).
+    sessions_total: int = 8
+    #: The most workspaces one owner has at a time, one for each thread (INV-COD-33).
+    workspaces_per_owner: int = 10
     cpus: int = 2
     cpu_seconds: int = 7_200
     call_timeout_seconds: int = 120
@@ -101,6 +105,16 @@ def coding_settings_from_env(environ: Mapping[str, str]) -> CodingSettings:
             "CODING_SESSIONS_PER_OWNER",
             environ.get("CODING_SESSIONS_PER_OWNER"),
             DEFAULTS.sessions_per_owner,
+        ),
+        sessions_total=_positive(
+            "CODING_SESSIONS_TOTAL",
+            environ.get("CODING_SESSIONS_TOTAL"),
+            DEFAULTS.sessions_total,
+        ),
+        workspaces_per_owner=_positive(
+            "CODING_WORKSPACES_PER_OWNER",
+            environ.get("CODING_WORKSPACES_PER_OWNER"),
+            DEFAULTS.workspaces_per_owner,
         ),
         cpus=_positive(
             "CODING_SESSION_CPUS", environ.get("CODING_SESSION_CPUS"), DEFAULTS.cpus

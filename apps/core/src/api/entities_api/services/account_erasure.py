@@ -1,5 +1,6 @@
 """Administrative erasure coordinator. Never infer completion from a missing user."""
 
+import logging
 import os
 import time
 
@@ -44,6 +45,8 @@ from .sandbox_drain import require_sandbox_drain
 
 TERMINAL = {"completed", "failed", "cancelled", "expired"}
 
+log = logging.getLogger(__name__)
+
 
 def _blocked():
     raise HTTPException(
@@ -82,6 +85,49 @@ def _erase_owned_credentials(db, tables, user_id: str) -> None:
     credentials = tables["credentials"]
     db.execute(delete(registrations).where(registrations.c.owner_id == user_id))
     db.execute(delete(credentials).where(credentials.c.owner_id == user_id))
+
+
+def cancel_coding_runs(user_id: str) -> list[str]:
+    """Cancel the account's coding Runs that have not ended; returns their ids (spec 016, tasks
+    T086, INV-COD-34).
+
+    A coding Run keeps running when its stream closes and may work for hours, and erasure waits
+    for every Run of the account to end: the quarantine asks the Runs that declare the coding tool
+    to stop, through the Run service, as the owner's own cancel does. That ends each Run's
+    ledger attempt in the transaction of its cancel and closes its sessions once it commits
+    (PI-16). Nothing is deleted here, and a status is no proof that a worker stopped: erasure
+    still waits for the Runs' attempts to record their end and for the sandbox's drain. A Run
+    that has ended meanwhile, or that cannot be cancelled now, is left for the next attempt, and
+    so are all of them when they cannot be listed: the quarantine has committed and goes on.
+    """
+    from . import coding_tool
+    from .runs_service import TERMINAL_RUN_STATUSES, RunService
+
+    try:
+        with SessionLocal() as db:
+            runs = db.scalars(
+                select(Run).where(
+                    Run.user_id == user_id, Run.status.notin_(TERMINAL_RUN_STATUSES)
+                )
+            )
+            wanted = [
+                run.id for run in runs if coding_tool.run_declaration(run) is not None
+            ]
+    except Exception:
+        log.warning("The coding Runs of an account under erasure could not be listed.")
+        return []
+    service = RunService()
+    cancelled = []
+    for run_id in wanted:
+        try:
+            service.cancel_run(run_id, user_id=user_id)
+        except HTTPException:
+            continue  # ended meanwhile
+        except Exception:
+            log.warning("A coding Run of an account under erasure was not cancelled.")
+            continue
+        cancelled.append(run_id)
+    return cancelled
 
 
 def begin_erasure(user_id: str) -> str:
@@ -141,6 +187,8 @@ def begin_erasure(user_id: str) -> str:
     # the sessions that hold them (T047); nothing waits for either.
     close_owner_later(user_id)
     forget_owner_later(user_id)
+    # The owner's coding Runs stop now rather than when they would have ended (T086).
+    cancel_coding_runs(user_id)
     return PENDING
 
 

@@ -6,6 +6,9 @@ from src.api.entities_api.routers.admin_router import admin_router as admin_rout
 from src.api.entities_api.routers.api_key_router import auth_router
 from src.api.entities_api.routers.api_key_router import router as api_key_router
 from src.api.entities_api.routers.assistants_router import router as assistants_router
+from src.api.entities_api.routers.coding_capabilities_router import (
+    router as coding_capabilities_router,
+)
 from src.api.entities_api.routers.coding_credentials_router import (
     router as coding_credentials_router,
 )
@@ -44,6 +47,7 @@ api_router.include_router(git_links_router, tags=["Git links"])
 api_router.include_router(
     coding_credentials_router, tags=["Coding network credentials"]
 )
+api_router.include_router(coding_capabilities_router, tags=["Coding capabilities"])
 api_router.include_router(scratchpads_router, tags=["Scratchpads"])
 api_router.include_router(users_router, tags=["Users"])
 api_router.include_router(runs_router, tags=["Runs"])

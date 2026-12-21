@@ -111,6 +111,18 @@ def _service() -> CredentialService:
     return CredentialService(session_factory=SessionLocal)
 
 
+def stored_count(db: Any, owner_id: str) -> int:
+    """How many network credentials the owner holds: counted from the rows, never read or
+    decrypted. The limit of ``put`` and the capabilities answer's ``used`` are this one count.
+    """
+    return int(
+        db.query(func.count(Credential.id))
+        .filter(Credential.owner_id == owner_id, Credential.kind == KIND)
+        .scalar()
+        or 0
+    )
+
+
 def put(
     db: Any,
     owner_id: str,
@@ -144,12 +156,7 @@ def put(
         )
         created = row is None
         if row is None:
-            held = (
-                db.query(func.count(Credential.id))
-                .filter(Credential.owner_id == owner_id, Credential.kind == KIND)
-                .scalar()
-            )
-            if held >= config.credentials:
+            if stored_count(db, owner_id) >= config.credentials:
                 raise CredentialFailure(409, TEXT_LIMIT)
             service.create_in_session(
                 db=db,

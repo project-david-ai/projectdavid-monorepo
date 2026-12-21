@@ -184,6 +184,8 @@ def _workspace_error(error: WorkspaceError) -> HTTPException:
         return HTTPException(status_code=404, detail="missing")
     if error.code == "too_large":
         return HTTPException(status_code=413, detail="too_large")
+    if error.code == "limit":
+        return HTTPException(status_code=429, detail="limit")
     if error.code == "timeout":
         return HTTPException(status_code=504, detail="timeout")
     if error.code == "clone_failed":

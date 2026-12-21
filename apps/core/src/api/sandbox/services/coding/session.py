@@ -29,6 +29,10 @@ from .settings import CodingSettings
 # The texts given to the model (contracts/coding-tools.md, section 5).
 TEXT_IN_USE = "The workspace is in use by another run."
 TEXT_TOO_MANY = "Too many coding sessions are open for this account."
+TEXT_SANDBOX_FULL = "The coding sandbox has no room for another session now."
+TEXT_WORKSPACES = (
+    "This account has the most coding workspaces that this deployment allows."
+)
 TEXT_UNAVAILABLE = "The coding session is not available."
 TEXT_ENDED = "The coding session ended."
 TEXT_NO_UNDO = "There is no edit of this file to undo."
