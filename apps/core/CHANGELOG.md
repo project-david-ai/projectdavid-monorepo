@@ -30,6 +30,14 @@
 * **accounting:** integrate durable persistence into inference transport ([b7b473a](https://github.com/project-david-ai/projectdavid-core/commit/b7b473a734ba602ec29a2686e53f4bbf67fa3a09))
 * **db:** introduce durable inference usage ledger migration ([133a04f](https://github.com/project-david-ai/projectdavid-core/commit/133a04fd1c34f751908abeea4e534a6241858ae6))
 
+## [1.78.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.77.0...core-v1.78.0) (2026-12-20)
+
+
+### Features
+
+* **core:** add platform tool invocation ledger and file_search billing bridge ([fa2ad7a](https://github.com/project-david-ai/projectdavid-monorepo/commit/fa2ad7ad7b6de138fd1bbfd5e74000c2ebd2342c))
+* **core:** add platform tool invocation ledger and file_search billing bridge ([33ce675](https://github.com/project-david-ai/projectdavid-monorepo/commit/33ce67555493b3d9a72efa1473dea147b1480a9a))
+
 ## [1.77.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.76.1...core-v1.77.0) (2026-12-20)
 
 
