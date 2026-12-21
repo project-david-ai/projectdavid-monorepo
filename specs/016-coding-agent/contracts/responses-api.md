@@ -88,8 +88,10 @@ As chat-completions.md, section 4, with the dialect's own ends: the Response bod
 the `response.completed` or `response.incomplete` event (streamed) takes the place of the chat
 completion's body or `[DONE]`, and is sent only after the provider's final usage and, for a managed
 model, settlement (INV-INF-09). The table of outcomes holds unchanged, a client that leaves does
-not cut a managed call short (INV-INF-14), and a model of the `local` source is served without
-admission or settlement (INV-INF-13).
+not cut a managed call short (INV-INF-14), a caller who leaves a Response that is sent whole ends a
+call to a model of the `local` source and gives its slot back, as in chat-completions.md, section 4
+(INV-INF-14), and a model of the `local` source is served without admission or settlement
+(INV-INF-13).
 
 ## 4. Response, not streamed
 

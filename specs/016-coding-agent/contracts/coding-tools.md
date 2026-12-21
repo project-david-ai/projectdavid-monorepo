@@ -351,7 +351,10 @@ them at its next turn boundary (PI-20; research D86):
 
    Only the attempt that holds the Run writes them: a superseded attempt writes nothing and puts
    the messages back for the attempt that holds the Run, and an attempt that is over takes none in
-   (`"status": "left"`).
+   (`"status": "left"`). A take-in that fails for any other reason (the database fails, or the
+   Run is cancelled while the messages are written) puts them back as well, so that the next
+   boundary takes them in, and the failure goes on (PI-20); only a queue that cannot be written
+   to loses them, with one fixed warning in the log.
 3. A Run ends with its first turn that has no tool call (research E57). The messages that came
    after the last boundary are named on the stream when the Run completes, with `"status":
    "left"`, and dropped; what waits for a Run that ended in any other way is dropped too. A client

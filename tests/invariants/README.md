@@ -7,12 +7,13 @@ test here; known gaps are strict expected failures; `mutation/kill_list.yaml` li
 the suite is required to catch, with the rest of the same list in `mutation/kill_list_*.yaml`
 (`kill_list_coding.yaml` holds the coding agent's, `kill_list_gateway.yaml` the outbound
 gateway's, `kill_list_limits.yaml` what a deployment offers and bounds for coding and the
-shipped policy's ceilings), so that no file passes the 500 KB that the
+shipped policy's ceilings, `kill_list_review.yaml` the eight minor points of an independent
+review), so that no file passes the 500 KB that the
 repository's pre-commit check allows.
 
 ```bash
 python -m pytest -m "not mutation"   # invariants, gaps, registry (about 2 min)
-python -m pytest                     # plus the 1670 required mutants (about 20 min on 4 cores)
+python -m pytest                     # plus the 1719 required mutants (about 20 min on 4 cores)
 ```
 
 Production code is imported read-only (from this checkout, or from `INVARIANTS_CODE_ROOT`);

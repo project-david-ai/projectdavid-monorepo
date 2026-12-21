@@ -65,7 +65,12 @@ absolute member, a member that climbs out with `..`, a device or a link that lea
 is refused as a whole with 422 and a fixed text (`The file is not a tar or zip archive.`,
 `The archive has a member that lies outside the workspace.`,
 `The archive has a device or another special file.` or
-`The archive has a link that leads outside the workspace.`). The baseline is a copy of the imported
+`The archive has a link that leads outside the workspace.`). An archive that cannot be unpacked for
+another reason (a member that would be written under a file that an earlier member made, a name or
+a mode that the system refuses) is refused the same way, as `not_an_archive`, and an archive that
+the tree has no room for (the system answers that the disk, the quota or the file size limit is
+reached) as `too_large` (413); the guest never ends with an error of its own, which the service
+would have to take for a fault of the sandbox (INV-COD-03). The baseline is a copy of the imported
 tree made in the same execution. Core answers an import of any file but the owner's own live one
 like a missing file (404 `File not found`) and checks the archive's recorded size against the
 limit before it reads anything; it then reads the archive into a temporary file on its own disk,
@@ -91,8 +96,11 @@ A session is opened by the first coding call of an attempt, after that call is a
   (`attempt_superseded`);
 - if a live session of the workspace belongs to another Run, the call is refused with
   `The workspace is in use by another run.`;
-- if the owner already has `CODING_SESSIONS_PER_OWNER` (2) live sessions, the call is refused with
-  `Too many coding sessions are open for this account.`;
+- if the owner already has `CODING_SESSIONS_PER_OWNER` (2) Runs that hold a session (a Run's
+  explorers count under it, and a session that is being opened counts as a live one, so that no
+  number of calls at once passes the limit), or the Run already has its eight explorers (counted the
+  same way), the call is refused with `Too many coding sessions are open for this account.`
+  (INV-COD-05);
 - if the service already holds `CODING_SESSIONS_TOTAL` (8) sessions, those that are being opened
   counted too and explorers' included, the call is refused with
   `The coding sandbox has no room for another session now.` and opens nothing (INV-COD-33);

@@ -117,6 +117,18 @@ that nobody reads still count against the owner's limit (INV-INF-09, INV-INF-14)
 for a Run's call that its reader leaves. Only a shutdown of the process cancels such a call; its
 hold then stays for reconciliation, as for any call the process dies in.
 
+A caller who leaves a reply that is sent whole is looked for, because nothing tells the route: a
+stream ends when its client goes, the server stops its generator and the call is given up, but a
+body that is sent at the end has no such moment. While the route waits for the call (steps 5 to 7),
+it asks whether the caller is still there at least once in every keepalive
+(`OPENAI_COMPAT_KEEPALIVE_SECONDS`, 15), whether or not events keep coming, and also ends when the
+server cancels the request. A caller who has gone ends the wait and the call is abandoned: a call
+to a model of the `local` source is cancelled and gives its slot back at once, instead of running
+for nobody until its end, and a call to a managed model is never cut short, as above. The request
+is logged once, as a refusal with the code `client_closed_request` (499, in fixed words; nobody
+reads the answer), and a cancel goes on (INV-INF-14). The same holds for the Responses and the
+Messages dialects, whose non-streamed ends are the same wait.
+
 | Outcome | Claims | Admissions | Settlements | Rejections | Provider called |
 |---|---|---|---|---|---|
 | success | 1 | 1 | 1 | 0 | yes |
@@ -125,7 +137,7 @@ hold then stays for reconciliation, as for any call the process dies in.
 | provider confirms the request invalid | 1 | 1 | 0 | 1 | yes |
 | provider fails (other than a confirmed invalid request) | 1 | 1 | 0 | 0 (held for reconciliation, as on the Run path) | yes |
 | no final usage at the end of the stream | 1 | 1 | 0 | 0 (held for reconciliation) | yes |
-| client disconnects | 1 | 1 | as if the client had stayed: the call runs to its end (INV-INF-14) | as if the client had stayed | yes |
+| client disconnects (managed model) | 1 | 1 | as if the client had stayed: the call runs to its end (INV-INF-14) | as if the client had stayed | yes |
 
 ### The local source (self-hosted deployments)
 

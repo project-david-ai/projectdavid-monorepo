@@ -42,7 +42,11 @@ INV-COD-01, INV-COD-14 and INV-COD-16 restated, constitution v6.0.0, no gap regi
 egress proxy's cache of anonymous downloads of the coding agent: INV-COD-31, INV-COD-16,
 INV-COD-17 and INV-COD-30 restated, no amendment, no gap registered; the outbound gateway: the
 context `gateway` with INV-GWY-01 to 06 and INV-ARC-04, GAP-59 to GAP-64 registered and closed
-with PI-06, INV-TOL-04, INV-TOL-05 and INV-AUT-18 restated, constitution v6.1.0) |
+with PI-06, INV-TOL-04, INV-TOL-05 and INV-AUT-18 restated, constitution v6.1.0), 2026-12-21 (what
+a deployment offers and bounds for coding: INV-COD-32 to 34 and INV-INF-17, no amendment, no gap
+registered; the eight minor points of an independent review of the pull request: INV-COD-23,
+INV-COD-29, INV-INF-14, INV-GWY-01, INV-COD-03, INV-COD-05 and PI-20 restated, no amendment, no
+gap registered) |
 **Constitution**: v6.1.0 |
 **Catalogue**: `tests/invariants/invariants.yaml` (179 invariants, 64 gaps: 1 open, 63 closed)
 
@@ -50,7 +54,7 @@ with PI-06, INV-TOL-04, INV-TOL-05 and INV-AUT-18 restated, constitution v6.1.0)
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 1670 of 1670 required mutants of those guards are killed by the suite. The
+enforced in code, and 1719 of 1719 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -2198,8 +2202,8 @@ a plane for the connections that only Core's own policy had guarded.
 
 ## What was verified and what was not
 
-- **Verified offline**: 1431 invariant test cases against the real production code (179 invariants,
-  17 contexts), 1670 required mutants (all killed), registry checks for catalogue, markers, kill
+- **Verified offline**: 1472 invariant test cases against the real production code (179 invariants,
+  17 contexts), 1719 required mutants (all killed), registry checks for catalogue, markers, kill
   list, closed gaps and rendered contracts. The tests take about 2 to 10 minutes on 4 cores
   (572 seconds as an unprivileged user for the 2167 after what a deployment offers and bounds for
   coding on 2026-12-21, 519 seconds for the 2110 after the outbound gateway on 2026-12-20,

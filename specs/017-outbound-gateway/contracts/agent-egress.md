@@ -133,6 +133,16 @@ characters; the plane does not use it to decide anything for Core's tunnels.
 - Gateway mode is what happens when nothing is set. Without the socket, a connection fails as an
   unreachable destination does; Core logs `agent egress plane unreachable` at most once a minute and
   never connects directly.
+- The routing reads two private attributes, the pool of an `httpx` transport and that pool's network
+  backend (research E17), which a new version of `httpx` or `httpcore` may rename; a client whose
+  pool cannot take the backend is refused, as an unreachable destination is, in either mode. Core
+  therefore builds one client of each kind when it starts (`check_routing`: the `httpx` transport
+  of the web and the favicons, the `httpx2` transport of MCP, to a name that never resolves, so
+  nothing connects) and, when one is refused, logs `agent egress: an HTTP client's connection pool
+  does not take the plane's network backend (httpx or httpcore changed), so the connections that a
+  tenant or a model directs are refused` at start, and again at most once a minute while a client
+  is refused for it; the log names no owner, host or address, and Core still never connects around
+  the plane (INV-GWY-01).
 - `AGENT_EGRESS_UNSAFE_DIRECT=true`: the pools use the default backend (direct connections, as before
   this change); Core logs, at start, `Model- and tenant-directed connections leave without the agent
   egress plane (AGENT_EGRESS_UNSAFE_DIRECT)`, and one line per connection with its purpose and host.

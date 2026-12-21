@@ -103,7 +103,10 @@ Core checks, in this order, each with a fixed text (section 8): git for coding s
 the owner is permitted; the owner has a link; the app is installed on the repository
 (`GET /repos/{owner}/{repo}/installation`) and the linked account can read it (its permission from
 `GET /repos/{owner}/{repo}/collaborators/{login}/permission` is `read`, `write` or `admin`, or the
-repository is public). The answers for a repository that does not exist, one without the app and
+repository is public). The permission counts only when the answer's `user.id` is the `account_id`
+that was linked: a login can pass to another account (a rename frees the old one), so an answer for
+another account, or one that names none, is `none`, at the clone, at each push's token and at a pull
+request. The answers for a repository that does not exist, one without the app and
 one that the account cannot read are the same, so the route tells an owner nothing about
 repositories they cannot read. Last, Core reads the repository (`GET /repos/{owner}/{repo}`) for
 the id and full name that the binding keeps, and refuses a session's branch that is the

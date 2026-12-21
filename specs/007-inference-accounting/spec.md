@@ -222,6 +222,11 @@ settles it at once at the price of the reply, within its budget.
 3. **Given** a client that leaves the route before the provider's final usage or after it,
    **When** the provider finishes, **Then** the call settles, and the owner's in-flight slot is
    held until it ends (INV-INF-09, INV-INF-14).
+4. **Given** a call to a model of the `local` source, which has no hold to settle, whose caller
+   waits for a reply that is sent whole, **When** the caller leaves or the request is cancelled,
+   **Then** the route ends the call and gives its slot back, and logs the request once as
+   `client_closed_request` (499); a managed call in the same case runs to its end as in the
+   scenario above (INV-INF-14).
 
 
 ### Edge Cases
@@ -303,7 +308,10 @@ settles it at once at the price of the reply, within its budget.
   route): its attempt MUST be finalised with what the provider reported and its hold settled, or
   released when the provider confirms the request invalid, also after its Run was cancelled;
   nothing more MUST reach the reader that left, and only a shutdown of the process MUST cancel it.
-  Invariant: INV-INF-14.
+  A call to a model of the `local` source has no hold to settle, and is the one that MUST NOT run
+  for nobody: the route of a reply that is sent whole MUST ask, at least once in every keepalive,
+  whether its caller is still there, and a caller that has left, or a request that is cancelled,
+  MUST end the call and give its slot back (tasks T016, 016: T091). Invariant: INV-INF-14.
 - **FR-018** (the Responses API): `POST /v1/responses` MUST be the route's own completion in a
   second dialect: the same key, sources, checks before anything is spent, slot, admission and
   settlement, with its terminal event or body only after settlement; it MUST send the caller's

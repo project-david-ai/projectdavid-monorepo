@@ -172,7 +172,10 @@ never holds the value, the header's name or the kind, and the counts of the sess
 
 - **Replaced or deleted.** The route commits first and then tells the proxy to forget the host for
   the owner (`forget` on Core's control socket, whose request is `{"op": "forget", "owner": <the
-  owner's SHA-256>, "host": <the host>}`; the proxy answers how many it dropped). Every live session of
+  owner's SHA-256>, "host": <the host>}`; the proxy answers how many it dropped). A try that gets no
+  answer (the proxy is restarting or busy) is made again, three tries in all within about ten
+  seconds; an answer that refuses the request is final, and a proxy that could not be told leaves one
+  fixed warning in Core's log, which names no owner and no host. Every live session of
   the owner stops using the old value at once; the next call of a Run that still names the host hands
   the proxy the new credential, or none.
 - **The window.** An admission that read the old row just before the commit can hand the proxy the old
