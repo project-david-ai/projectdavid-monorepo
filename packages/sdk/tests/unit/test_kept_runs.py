@@ -364,3 +364,105 @@ def test_the_synchronous_stream_asks_to_keep_running_only_when_told(serve, clock
     plain, kept = (json.loads(r.content) for r in core.requests)
     assert "keep_running" not in plain
     assert kept["keep_running"] is True
+
+
+def test_with_ids_gives_each_frame_its_id_and_a_note_none(serve, clock):
+    """Spec 016 P1: a caller that relays the stream needs the ids to resume it."""
+    note = f'id: {BASE}-3\ndata: {{"type": "coding_stream", "status": "lost"}}\n\n'.encode()
+    unnumbered = b'data: {"type": "content", "content": "no id"}\n\n'
+    badly_numbered = b'id: not-an-id\ndata: {"type": "content", "content": "odd"}\n\n'
+    core = serve(
+        stream(frame(1), frame(2), unnumbered, badly_numbered, note, DONE),
+        stream(frame(4), DONE),
+    )
+
+    items = collect(
+        client().stream_inference_response(**REQUEST, keep_running=True, with_ids=True)
+    )
+
+    # Each item is (id, chunk); an id that the platform did not number, or that is no frame id,
+    # is None, so that nothing a caller resumes from can be made up by the stream.
+    assert [(item[0], item[1].get("content")) for item in items] == [
+        (f"{BASE}-1", "part 1"),
+        (f"{BASE}-2", "part 2"),
+        (None, "no id"),
+        (None, "odd"),
+        (f"{BASE}-3", None),
+    ]
+    assert items[-1][1]["status"] == "lost"
+    # The ids are the same ones that the follow after a lost connection reads from.
+    assert core.seen() == [("POST", "/v1/completions", None)]
+
+
+def test_with_ids_survives_a_follow_after_a_lost_connection(serve, clock):
+    lost = httpx.ReadError("connection lost")
+    core = serve(stream(frame(1), frame(2), lost=lost), stream(frame(3), DONE))
+
+    items = collect(
+        client().stream_inference_response(**REQUEST, keep_running=True, with_ids=True)
+    )
+
+    assert [item[0] for item in items] == [f"{BASE}-1", f"{BASE}-2", f"{BASE}-3"]
+    assert core.seen()[1] == ("GET", f"/v1/runs/{RUN}/stream", f"{BASE}-2")
+
+
+def test_follow_run_stream_gives_ids_only_when_asked(serve, clock):
+    serve(stream(frame(5), frame(6), DONE), stream(frame(5), frame(6), DONE))
+
+    plain = collect(client().follow_run_stream(RUN, after=f"{BASE}-4"))
+    with_ids = collect(
+        client().follow_run_stream(RUN, after=f"{BASE}-4", with_ids=True)
+    )
+
+    # Without the option nothing changes: the chunks, as before.
+    assert contents(plain) == ["part 5", "part 6"]
+    assert all(isinstance(chunk, dict) for chunk in plain)
+    assert [(i, c["content"]) for i, c in with_ids] == [
+        (f"{BASE}-5", "part 5"),
+        (f"{BASE}-6", "part 6"),
+    ]
+
+
+def test_with_ids_needs_a_stream_that_keeps_running(serve):
+    core = serve()
+    for kwargs in (
+        {},
+        {"keep_running": False},
+        {"stream": False, "keep_running": True},
+    ):
+        with pytest.raises(ValueError, match="with_ids needs keep_running=True"):
+            collect(
+                client().stream_inference_response(**REQUEST, with_ids=True, **kwargs)
+            )
+    assert core.requests == []
+
+
+def test_the_synchronous_stream_passes_the_ids_on(serve, clock):
+    core = serve(
+        stream(frame(1), frame(2), DONE),
+        stream(frame(3), frame(4, type="call_arguments"), frame(5), DONE),
+    )
+    mapper = SynchronousInferenceStream(client())
+    mapper.setup(
+        thread_id="thread_1",
+        assistant_id="asst_1",
+        message_id="message_1",
+        run_id=RUN,
+    )
+
+    started = list(
+        mapper.stream_chunks(model="bedrock/coder", keep_running=True, with_ids=True)
+    )
+    followed = list(mapper.follow_chunks(after=f"{BASE}-2", with_ids=True))
+
+    assert [(i, c["content"], c["run_id"]) for i, c in started] == [
+        (f"{BASE}-1", "part 1", RUN),
+        (f"{BASE}-2", "part 2", RUN),
+    ]
+    # The suppressed chunk (a call's arguments) takes its id with it, as its chunk is not shown.
+    assert [(i, c["content"]) for i, c in followed] == [
+        (f"{BASE}-3", "part 3"),
+        (f"{BASE}-5", "part 5"),
+    ]
+    assert json.loads(core.requests[0].content)["keep_running"] is True
+    assert core.seen()[1] == ("GET", f"/v1/runs/{RUN}/stream", f"{BASE}-2")

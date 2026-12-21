@@ -8,6 +8,7 @@ from projectdavid_common import UtilsInterface
 from .clients.actions_client import ActionsClient
 from .clients.api_key_client import ApiKeysClient
 from .clients.assistants_client import AssistantsClient
+from .clients.coding_capabilities_client import CodingCapabilitiesClient
 from .clients.computer_client import ComputerClient
 from .clients.datasets_client import DatasetsClient
 from .clients.deployments_client import DeploymentsClient
@@ -97,6 +98,7 @@ class Entity:
         self._workspaces_client: Optional[WorkspacesClient] = None
         self._git_client: Optional[GitClient] = None
         self._network_credentials_client: Optional[NetworkCredentialsClient] = None
+        self._coding_capabilities_client: Optional[CodingCapabilitiesClient] = None
 
         # Utils
         self._run_monitor: Optional[HttpRunMonitor] = None
@@ -185,6 +187,15 @@ class Entity:
                 base_url=self.base_url, api_key=self.api_key
             )
         return self._network_credentials_client
+
+    @property
+    def coding_capabilities(self) -> CodingCapabilitiesClient:
+        """What the deployment offers the owner of the key for coding sessions (spec 016)."""
+        if self._coding_capabilities_client is None:
+            self._coding_capabilities_client = CodingCapabilitiesClient(
+                base_url=self.base_url, api_key=self.api_key
+            )
+        return self._coding_capabilities_client
 
     @property
     def usage(self) -> UsageClient:

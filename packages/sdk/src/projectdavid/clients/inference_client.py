@@ -63,7 +63,8 @@ async def _kept_stream(
     *,
     payload: Optional[Dict[str, Any]],
     after: Optional[str],
-) -> AsyncGenerator[Dict[str, Any], None]:
+    with_ids: bool = False,
+) -> AsyncGenerator[Any, None]:
     """The stream of a coding Run that keeps running when its stream closes (spec 016 T080).
 
     With ``payload`` the stream starts with the Run's request; without it, it follows the Run's
@@ -71,6 +72,11 @@ async def _kept_stream(
     reader go because it fell behind, the Run's stream is followed after the last frame read
     (``GET /v1/runs/{run_id}/stream``), ``FOLLOW_WAITS`` times in a row at most. A Run with no
     stream to follow ends the stream with the error that lost it.
+
+    With ``with_ids`` each item is ``(frame_id, chunk)``, so that a caller that relays the stream
+    can resume it from the last frame it passed on (spec 016 P1): the id of the frame as the
+    platform numbered it, or ``None`` for a chunk that has none (a ``coding_stream`` note).
+    Without it each item is the chunk, as before.
     """
     last_id, following = after, payload is None
     lost: Optional[BaseException] = None
@@ -109,7 +115,16 @@ async def _kept_stream(
                         and chunk.get("status") == "behind"
                     ):
                         raise _LetGo()
-                    yield chunk
+                    if with_ids:
+                        frame_id = (
+                            event_id
+                            if event_id is not None
+                            and _FRAME_ID.fullmatch(event_id) is not None
+                            else None
+                        )
+                        yield frame_id, chunk
+                    else:
+                        yield chunk
                 return
         except _NothingToFollow:
             raise cast(BaseException, lost) from None
@@ -138,8 +153,8 @@ async def _kept_stream(
 
 
 async def _logged(
-    chunks: AsyncGenerator[Dict[str, Any], None],
-) -> AsyncGenerator[Dict[str, Any], None]:
+    chunks: AsyncGenerator[Any, None],
+) -> AsyncGenerator[Any, None]:
     """The chunks of a stream, its failure logged as the plain stream's is."""
     try:
         async for chunk in chunks:
@@ -293,7 +308,8 @@ class InferenceClient(BaseAPIClient):
         stream: bool = True,
         provider_key_id: Optional[str] = None,
         keep_running: bool = False,
-    ) -> AsyncGenerator[Dict[str, Any], None]:
+        with_ids: bool = False,
+    ) -> AsyncGenerator[Any, None]:
         """
         Streams or buffers inference depending on the `stream` flag.
 
@@ -322,7 +338,14 @@ class InferenceClient(BaseAPIClient):
         frame read, so no frame is read twice. A Run that keeps running is cancelled only by
         ``runs.cancel_run``. Core refuses it (422) for any other Run or without ``stream``, and
         (409) while a worker executes the Run.
+
+        with_ids=True (only with ``keep_running``, spec 016 P1): each item is ``(frame_id, chunk)``
+        instead of the chunk, where ``frame_id`` is the id that the platform gave the frame (or
+        ``None`` for a ``coding_stream`` note), the value that ``follow_run_stream(after=...)``
+        takes to resume after that frame. Without it nothing changes.
         """
+        if with_ids and not (keep_running and stream):
+            raise ValueError("with_ids needs keep_running=True.")
         payload: Dict[str, Any] = {
             "model": model,
             "api_key": api_key,
@@ -407,7 +430,9 @@ class InferenceClient(BaseAPIClient):
                 headers=headers,
             ) as client:
                 async for chunk in _logged(
-                    _kept_stream(client, run_id, payload=payload, after=None)
+                    _kept_stream(
+                        client, run_id, payload=payload, after=None, with_ids=with_ids
+                    )
                 ):
                     yield chunk
             return
@@ -461,10 +486,13 @@ class InferenceClient(BaseAPIClient):
         *,
         after: Optional[str] = None,
         timeout: float = 600.0,
-    ) -> AsyncGenerator[Dict[str, Any], None]:
+        with_ids: bool = False,
+    ) -> AsyncGenerator[Any, None]:
         """Follow the stream of a coding Run that keeps running when its stream closes (spec 016
         T080), as ``stream_inference_response`` yields it: after the frame ``after`` (the id of
-        the last frame read) or from the start of what the platform keeps of it.
+        the last frame read) or from the start of what the platform keeps of it. With
+        ``with_ids`` each item is ``(frame_id, chunk)`` (spec 016 P1), see
+        ``stream_inference_response``.
 
         Only the Run's owner follows it, from any process; a lost connection is followed again.
         A ``coding_stream`` chunk says where frames are gone, and why a stream that went quiet
@@ -483,7 +511,9 @@ class InferenceClient(BaseAPIClient):
             headers={"X-API-Key": self.api_key} if self.api_key else {},
         ) as client:
             async for chunk in _logged(
-                _kept_stream(client, run_id, payload=None, after=after)
+                _kept_stream(
+                    client, run_id, payload=None, after=after, with_ids=with_ids
+                )
             ):
                 yield chunk
 

@@ -186,10 +186,13 @@ class SynchronousInferenceStream:
         timeout_per_chunk: float = 600.0,
         suppress_fc: bool = True,
         keep_running: bool = False,
-    ) -> Generator[dict, None, None]:
+        with_ids: bool = False,
+    ) -> Generator[Any, None, None]:
         """The Run's stream, chunk by chunk. ``keep_running`` (a coding Run only, spec 016 T080):
         the Run goes on when the stream closes, and a lost connection is followed again; see
-        ``InferenceClient.stream_inference_response``."""
+        ``InferenceClient.stream_inference_response``. ``with_ids`` (only with ``keep_running``,
+        spec 016 P1): each item is ``(frame_id, chunk)``, the id being what ``follow_chunks``
+        takes as ``after``."""
         resolved_api_key = api_key or self.api_key
         resolved_meta_data = meta_data or self.meta_data
         if resolved_api_key is not None and self.provider_key_id is not None:
@@ -205,6 +208,9 @@ class SynchronousInferenceStream:
         # Only a request that asks for it carries it, as before.
         if keep_running:
             credential_kwargs["keep_running"] = True
+        if with_ids:
+            # The client refuses it without keep_running; only a request that asks carries it.
+            credential_kwargs["with_ids"] = True
 
         thread_id = self.thread_id
         message_id = self.message_id
@@ -222,7 +228,9 @@ class SynchronousInferenceStream:
             timeout=timeout_per_chunk,
             **credential_kwargs,
         ).__aiter__()
-        yield from self._drive(agen, run_id, timeout_per_chunk, suppress_fc)
+        yield from self._drive(
+            agen, run_id, timeout_per_chunk, suppress_fc, with_ids=with_ids
+        )
 
     def follow_chunks(
         self,
@@ -230,14 +238,18 @@ class SynchronousInferenceStream:
         after: Optional[str] = None,
         timeout_per_chunk: float = 600.0,
         suppress_fc: bool = True,
-    ) -> Generator[dict, None, None]:
+        with_ids: bool = False,
+    ) -> Generator[Any, None, None]:
         """Follow the stream of this coding Run, which keeps running when its stream closes (spec
         016 T080), after the frame ``after`` or from its start; see
-        ``InferenceClient.follow_run_stream``."""
+        ``InferenceClient.follow_run_stream``. With ``with_ids`` each item is
+        ``(frame_id, chunk)`` (spec 016 P1)."""
         agen = self.inference_client.follow_run_stream(
-            self.run_id, after=after, timeout=timeout_per_chunk
+            self.run_id, after=after, timeout=timeout_per_chunk, with_ids=with_ids
         ).__aiter__()
-        yield from self._drive(agen, self.run_id, timeout_per_chunk, suppress_fc)
+        yield from self._drive(
+            agen, self.run_id, timeout_per_chunk, suppress_fc, with_ids=with_ids
+        )
 
     def follow_events(
         self,
@@ -259,8 +271,10 @@ class SynchronousInferenceStream:
         run_id: Optional[str],
         timeout_per_chunk: float,
         suppress_fc: bool,
-    ) -> Generator[dict, None, None]:
-        """Read an asynchronous stream of chunks from synchronous code."""
+        with_ids: bool = False,
+    ) -> Generator[Any, None, None]:
+        """Read an asynchronous stream of chunks from synchronous code; with ``with_ids`` the
+        stream's items are ``(frame_id, chunk)``, and so are the items this yields."""
         active_loop = None
         is_new_loop = False
 
@@ -275,9 +289,10 @@ class SynchronousInferenceStream:
         try:
             while True:
                 try:
-                    chunk = active_loop.run_until_complete(
+                    item = active_loop.run_until_complete(
                         asyncio.wait_for(agen.__anext__(), timeout=timeout_per_chunk)
                     )
+                    frame_id, chunk = item if with_ids else (None, item)
                     if chunk.get("type") == "web_media":
                         # Do not overwrite server correlation on native media.
                         if chunk.get("run_id") != run_id:
@@ -289,7 +304,7 @@ class SynchronousInferenceStream:
                         chunk["run_id"] = run_id
                     if suppress_fc and chunk.get("type") == "call_arguments":
                         continue
-                    yield chunk
+                    yield (frame_id, chunk) if with_ids else chunk
 
                 except StopAsyncIteration:
                     break
