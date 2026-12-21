@@ -99,3 +99,35 @@ make the check part of the upgrade and of the doctor.
 ## Phase 2b of the coding agent (spec 016)
 
 - [X] T033 Record the coding session's egress socket in this context: the session's directory of the egress proxy mounted alone and read-only at `/run/egress`, `--host-uds=open` for sessions with network only (`isolation/gvisor.py`, `isolation/base.py`), the sandbox container's read-only mount of the proxy's sockets and its listed `CODING_EGRESS_RUN_DIR`, and the sandbox container's one way out in FR-013 (016: T032, T035, T037; INV-COD-14) [done 2026-12-19: plan.md, spec.md and migration-plan.md section 10; no invariant of this context changes]
+
+## Phase 2c of the coding agent (spec 016)
+
+- [X] T034 Record the coding session's git socket in this context: the session's directory of the git proxy mounted alone and read-only at `/run/git`, `--host-uds=open` for sessions with network or git only (`isolation/gvisor.py`, `isolation/base.py`), the clone of a workspace in a one-off execution through a fetch-only socket, the sandbox container's read-only mount of the git proxy's sockets volume and its one listed name (`CODING_GIT_RUN_DIR`), and the migration plan's section 11; this context's invariants and mutants are unchanged (016: T067, T070) [done 2026-12-19]
+
+## Phase 2a follow-ups of the coding agent (spec 016)
+
+- [X] T035 Let the Code Interpreter's sweepers run beside live coding sessions: the sweeps of run workspaces and of leftover executions count the processes of live coding sessions as idle (`sweep_beside_coding_sessions` in `services/run_workspaces.py`), whose sandboxes mount only coding workspaces, and still wait for any other process, a Computer shell's included; INV-SBX-07 restated and proved by `test_the_code_interpreters_sweeps_run_beside_live_coding_sessions_only` with the mutants M-SBX07-09 to M-SBX07-11 (016: T053, research D73) [done 2026-12-19]
+
+## Egress sockets opened by Core (spec 016 T059)
+
+- [X] T036 Record that the sandbox service no longer opens a coding session's egress socket: Core opens it on the proxy's control socket for Core, in a volume that the sandbox container never mounts, and the admission's answer names it; the service mounts that socket's directory by its name only (`services/core_artifacts.py`, `services/coding/service.py`) and on its own control socket only reads refusals and closes sockets (`services/coding/egress.py`) (016: T059; INV-COD-14) [done 2026-12-19: plan.md and migration-plan.md section 10; no invariant of this context changes]
+
+## The operator's private origins (spec 016 T058)
+
+- [X] T037 Record that the egress proxy's sockets may also reach the operator's private origins (constitution 5.0.0): the sandbox container, its mounts and its network are unchanged; the proxy's rules let through exactly the origins' networks ahead of the refusing rules, proven on a real kernel in a network namespace (`apps/core/tests/sandbox_isolation/test_egress_rules.py`, in the probes job) (016: T058; INV-COD-15) [done 2026-12-19: spec.md, plan.md and migration-plan.md section 10; no invariant of this context changes]
+
+## Explorer sub-runs (spec 016 T081)
+
+- [X] T039 Record that a coding session may be an explorer's: the sandbox service keys it by the explorer's own Run beside the workspace's session, mounts the workspace read-only, gives it no network and no git whatever the admission's answer says, counts it under the Run that it explores for in its owner's session limit (at most 8 for one Run), and treats the workspace as in use while any session mounts it (`services/coding/service.py`, `services/coding/session.py`); the sandbox container, its mounts and its network are unchanged (016: T081; INV-COD-28) [done 2026-12-20: no invariant of this context changes]
+
+## The owner's network credentials (spec 016 T047)
+
+- [X] T040 Record that the egress proxy may add the owner's credential to a download (constitution 6.0.0): the sandbox container, its mounts and its network are unchanged; Core hands the credential to the proxy on the proxy's control socket, which the container never mounts, and the admission answer to the sandbox service (`network`, `hosts`, `socket`) names no host that has a credential and no value, so the session cannot hold or read one (016: T047; INV-COD-29, INV-COD-30) [done 2026-12-20: spec.md and plan.md; no invariant of this context changes]
+
+## The operator's git host (spec 016 T072)
+
+- [X] T038 Record that a coding session's git may name the deployment's git host when it is a GHE.com subdomain or a GitHub Enterprise Server: the admission answer and the clone request carry the host, which the sandbox service checks as an exact host name before the session's git configuration and the clone use it (`services/coding/git.py::valid_host`, `routers/coding.py`, `services/coding/service.py`, `services/coding/transfer_guest.py`); the sandbox container, its mounts and its network are unchanged, and the git proxy's rules let through exactly a server's listed networks (016: T072; INV-COD-26) [done 2026-12-19: spec.md, plan.md and migration-plan.md section 11; no invariant of this context changes]
+
+## The outbound gateway (spec 017)
+
+- [X] T041 Record that the coding proxies' shared code moved: the wall in a plane's own network namespace, the private origins and the host names now live in `outbound/`, the shared core of the outbound planes, which the coding egress proxy, the git proxy and the agent egress plane import, and no plane imports another (INV-ARC-04); the sandbox container, its mounts, its network and the proxies' sockets are unchanged, and the catalogue's code locations of INV-COD-14, INV-COD-15, INV-COD-19 and INV-COD-20 followed the move (017: T006, T007) [done 2026-12-20: no invariant of this context changes]

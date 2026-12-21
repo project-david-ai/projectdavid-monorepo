@@ -1,4 +1,5 @@
 import os
+import re
 import time
 from typing import Literal
 
@@ -16,7 +17,14 @@ from src.api.entities_api.harness import vocabulary as harness_vocabulary
 from src.api.entities_api.models.models import Action
 from src.api.entities_api.models.models import ApiKey as ApiKeyModel
 from src.api.entities_api.models.models import Run, Thread, User
-from src.api.entities_api.services import coding_tool
+from src.api.entities_api.services import (
+    coding_approval,
+    coding_credentials,
+    coding_egress,
+    coding_explore,
+    coding_git,
+    coding_tool,
+)
 from src.api.entities_api.services.erasure_state import PENDING, erasure_state
 from src.api.entities_api.services.generated_artifact_registration import (
     ArtifactExecution,
@@ -281,9 +289,16 @@ def _admit_coding_call(claims: dict):
 
     Yes only when the Run is in progress and its owner is not under erasure, the attempt the
     token names is the Run's newest and its lease is held, the Action belongs to the Run and is
-    open, the Run's own snapshot declares the coding tool and the Run's owner owns the thread.
-    The answer's values come from the Run, never from the token or the request. A refusal
-    executes nothing; when the attempt is over, it also closes that attempt's session.
+    open, the Run's own snapshot declares the coding tool, the Run's owner owns the thread, and,
+    in approve mode, the call is a view or its owner approved it (INV-COD-27). The answer's
+    values come from the Run, never from the token or the request; its mode is the one that the
+    session enforces (approve mode's approved calls run in build mode). A refusal executes
+    nothing; when the attempt is over, it also closes that attempt's session.
+
+    An explorer (tasks T081, INV-COD-28) works in plan mode on its parent's workspace: its
+    calls are admitted only while its parent is in progress and the parent's ``explore`` call
+    is open, and the answer names the parent's thread and the parent Run, which gives the
+    session a key of its own beside the parent's.
     """
     if claims.get("type") != coding_tool.TOKEN_TYPE or claims.get("scopes") != [
         coding_tool.TOKEN_SCOPE
@@ -310,6 +325,15 @@ def _admit_coding_call(claims: dict):
             _deny_sandbox()
         coding = coding_tool.run_declaration(run)
         if coding is None:
+            _deny_sandbox()
+        explorer = coding_explore.binding(run)
+        if explorer is not None and (
+            coding["mode"] != "plan"
+            or coding.get("network") != "none"
+            or coding.get("git")
+            or coding_explore.declared(coding)
+        ):
+            # An explorer reads, nothing more, and starts no explorers of its own.
             _deny_sandbox()
         status = recorder.status_text(run.status)
         if status in ("cancelled", "cancelling"):
@@ -348,22 +372,94 @@ def _admit_coding_call(claims: dict):
             in harness_vocabulary.TERMINAL_ACTION_STATUSES
         ):
             _deny_sandbox()
+        if coding_approval.refused_at_admission(coding, action):
+            # Approve mode: a change or a command runs only with its owner's yes.
+            _deny_sandbox()
         thread = db.get(Thread, run.thread_id)
         if thread is None or thread.owner_id != run.user_id:
             _deny_sandbox()
+        workspace_thread = run.thread_id
+        if explorer is not None:
+            parent = (
+                db.get(Run, explorer["parent_run_id"])
+                if explorer["parent_run_id"]
+                else None
+            )
+            parent_coding = coding_tool.run_declaration(parent)
+            if (
+                parent is None
+                or parent.id == run.id
+                or parent.user_id != run.user_id
+                or not coding_explore.declared(parent_coding)
+                or parent_coding.get("environment") != coding["environment"]
+            ):
+                _deny_sandbox()
+            call = (
+                db.get(Action, explorer["action_id"]) if explorer["action_id"] else None
+            )
+            if (
+                recorder.status_text(parent.status) != "in_progress"
+                or call is None
+                or call.run_id != parent.id
+                or call.tool_name != coding_explore.TOOL
+                or recorder.status_text(call.status)
+                in harness_vocabulary.TERMINAL_ACTION_STATUSES
+            ):
+                # The parent's call is over: the explorer's session ends with it.
+                return _close_session(run.id, attempt_id, "cancelled")
+            workspace = db.get(Thread, parent.thread_id)
+            if workspace is None or workspace.owner_id != run.user_id:
+                _deny_sandbox()
+            workspace_thread = parent.thread_id
         answer = {
             "owner_id": run.user_id,
-            "thread_id": run.thread_id,
+            "thread_id": workspace_thread,
             "run_id": run.id,
             "attempt_id": newest.id,
             "action_id": action.id,
-            "mode": coding["mode"],
+            "mode": coding_tool.session_mode(coding["mode"]),
             "environment": coding["environment"],
             # The session's network (phase 2b): the Run's snapshot after the operator's
             # switch, owner gates and deny list, as they are now (INV-COD-14).
             "egress": coding_tool.egress(coding, run.user_id),
         }
+        if explorer is not None:
+            # The session's key beside its parent's, and the parent it counts under.
+            answer["explorer"] = {"parent_run_id": explorer["parent_run_id"]}
+        # The session's git (phase 2c): what the snapshot asks for, and the binding and the
+        # link it rests on, read under the same lock (INV-COD-19).
+        git_config = coding_git.git_config()
+        git_want = coding_git.admission_want(
+            db,
+            coding,
+            owner_id=run.user_id,
+            thread_id=run.thread_id,
+            config=git_config,
+        )
         db.rollback()
+    # The socket and its token are dealt with after the transaction has ended, never under
+    # the Run's row lock (INV-COD-23); the answer names the socket, never the token.
+    git = coding_git.session_git(
+        git_want,
+        owner_id=answer["owner_id"],
+        run_id=answer["run_id"],
+        attempt_id=answer["attempt_id"],
+        config=git_config,
+    )
+    if git["level"] != coding_git.NONE:
+        answer["git"] = git
+    # The session's egress socket (phase 2b), opened by Core alone, for the host list of this
+    # admission and after its transaction: the sandbox service mounts the socket that the
+    # answer names and can never open one for hosts of its own choosing (T059, INV-COD-14).
+    answer["egress"] = coding_egress.session_egress(
+        answer["egress"],
+        owner_id=answer["owner_id"],
+        run_id=answer["run_id"],
+        attempt_id=answer["attempt_id"],
+        # The owner's credentials for the hosts that the Run's snapshot names go to the proxy
+        # on its control socket and nowhere else: the answer below names none (INV-COD-29).
+        credentials=coding_credentials.session_credentials,
+    )
     track_authenticated_request(answer["owner_id"])
     return answer
 
@@ -380,6 +476,10 @@ def _session_details(event_type: str, details: dict) -> dict | None:
     network = details.get("network", "none")
     if network not in harness_vocabulary.CODING_NETWORK_STATES:
         return None
+    # The session's git (phase 2c), named only for a session whose Run asked for it.
+    git = details.get("git", "none")
+    if git not in harness_vocabulary.CODING_GIT_STATES:
+        return None
     if event_type == harness_vocabulary.CODING_SESSION_OPENED:
         mode, environment = details.get("mode"), details.get("environment")
         if (
@@ -389,11 +489,16 @@ def _session_details(event_type: str, details: dict) -> dict | None:
             return None
         if environment not in coding_tool.environment_names():
             return None
-        return {"mode": mode, "environment": environment, "network": network}
+        opened = {"mode": mode, "environment": environment, "network": network}
+        if git != "none":
+            opened["git"] = git
+        return opened
     reason = details.get("reason_code")
     if reason not in harness_vocabulary.CODING_CLOSE_REASONS:
         return None
     clean = {"reason_code": reason, "network": network}
+    if git != "none":
+        clean["git"] = git
     for key in (
         "calls",
         "duration_ms",
@@ -430,6 +535,18 @@ def record_coding_session_event(
     details = _session_details(report.event_type, report.details)
     if details is None:
         raise HTTPException(status_code=422, detail="Invalid coding event.")
+    socket_name = report.details.get("git_socket")
+    if (
+        report.event_type == harness_vocabulary.CODING_SESSION_CLOSED
+        and details.get("git") in ("fetch", "push")
+        and isinstance(socket_name, str)
+        and re.fullmatch(r"[0-9a-f]{32}", socket_name)
+    ):
+        # The session's git socket closes with it and its token is revoked; its counts
+        # come from the git proxy, never from the report (phase 2c, INV-COD-23).
+        details.update(
+            coding_git.close_socket(report.run_id, report.attempt_id, socket_name)
+        )
     with SessionLocal.begin() as ledger_db:
         run = ledger_db.get(Run, report.run_id)
         if run is None or coding_tool.run_declaration(run) is None:

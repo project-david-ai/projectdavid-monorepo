@@ -20,7 +20,7 @@ from __future__ import annotations
 from typing import Iterable, Optional
 from urllib.parse import urlsplit
 
-from .hosts import HostList, exact_name
+from src.api.entities_api.outbound.hosts import HostList, exact_name
 
 #: A refusal's code (the log line's outcome) -> its status and its fixed text (section 7).
 NOT_LISTED = "not_listed"

@@ -165,13 +165,13 @@ def test_leftover_sweep_waits_for_an_idle_sandbox(tmp_path, monkeypatch):
     stale = owner_dir(base, "tenant") / "execution-x"
     stale.mkdir()
     os.utime(stale, (1, 1))
-    monkeypatch.setattr(workspaces, "namespace_idle", lambda: True)
+    monkeypatch.setattr(workspaces, "namespace_idle", lambda **_: True)
     monkeypatch.setattr(workspaces.shutil.rmtree, "avoids_symlink_attacks", True)
     monkeypatch.setattr(workspaces.activity, "sockets", 1)
     assert workspaces.sweep_leftover_executions(base) == 0 and stale.exists()
     monkeypatch.setattr(workspaces.activity, "sockets", 0)
     assert workspaces.sweep_leftover_executions(base) == 1 and not stale.exists()
-    monkeypatch.setattr(workspaces, "namespace_idle", lambda: False)
+    monkeypatch.setattr(workspaces, "namespace_idle", lambda **_: False)
     stale.mkdir()
     os.utime(stale, (1, 1))
     assert workspaces.sweep_leftover_executions(base) == 0 and stale.exists()
@@ -181,7 +181,7 @@ def test_leftover_sweep_waits_for_an_idle_sandbox(tmp_path, monkeypatch):
 def test_retention_sweep_and_erasure_work_on_a_tree_that_code_made_hostile(
     tmp_path, monkeypatch
 ):
-    monkeypatch.setattr(workspaces, "namespace_idle", lambda: True)
+    monkeypatch.setattr(workspaces, "namespace_idle", lambda **_: True)
     monkeypatch.setattr(drain, "namespace_idle", lambda **_: True)
     monkeypatch.setattr(drain.shutil.rmtree, "avoids_symlink_attacks", True)
     base = tmp_path / "account_executions"

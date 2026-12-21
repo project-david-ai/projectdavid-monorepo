@@ -24,6 +24,7 @@ from projectdavid_orm.enums import StatusEnum
 # Register execution-lineage models on the shared declarative Base.
 # This import is intentionally placed after existing model declarations.
 # Required for Alembic and normal ORM metadata discovery.
+from . import coding_git as _coding_git  # noqa: E402, F401
 from . import execution_ledger as _execution_ledger  # noqa: E402, F401
 from . import provider_keys as _provider_keys  # noqa: E402, F401
 from .base import Base

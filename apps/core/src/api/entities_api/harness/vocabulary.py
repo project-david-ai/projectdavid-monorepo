@@ -54,6 +54,9 @@ REASON_WORKER_LOST = "worker_lost"
 REASON_RUN_FAILED = "run_failed"
 REASON_CANCELLED = "cancelled"
 REASON_EXPIRED = "expired"
+# A coding Run whose system message, task, request and newest exchange no longer fit the model's
+# window ends with this code, and no call is sent (spec 016 phase 3, INV-COD-13).
+REASON_CONTEXT_EXHAUSTED = "context_exhausted"
 
 # The coding tool (spec 016, data-model.md "Proposed ledger vocabulary"). A coding Action's facts
 # are recorded in the transaction that gives it its terminal status; a session's opening and
@@ -75,11 +78,45 @@ CODING_OPERATIONS = frozenset(
         "undo_edit",
     }
 )
-CODING_OUTCOMES = frozenset({"ok", "refused", "running", "failed"})
+# ``declined`` and ``expired``: an approve-mode call that its owner declined, or that nobody
+# decided in time, and that never ran (INV-COD-27).
+CODING_OUTCOMES = frozenset(
+    {"ok", "refused", "running", "failed", "declined", "expired"}
+)
+# The modes that a session enforces (an approve-mode call runs in a build session, once approved).
 CODING_MODES = frozenset({"plan", "build"})
+# The owner's decision on an approve-mode call (INV-COD-27): its outcome (``approved`` or
+# ``declined``), the call's operation and tool, never its content.
+CODING_CALL_DECIDED = "coding_call_decided"
+# The owner's messages that a coding Run took in at a turn boundary (PI-20): the turn and
+# how many, never their text; the messages themselves are the thread's, written with it.
+CODING_STEERING_TAKEN = "coding_steering_taken"
 # A session's network (phase 2b): none, its own socket of the egress proxy, or asked for and
 # not available (the proxy could not open the socket).
 CODING_NETWORK_STATES = frozenset({"none", "allowlist", "unavailable"})
+# A session's git (phase 2c): none, fetch or push through its own socket of the git proxy, or
+# asked for and not given (no binding, no link, no access, no proxy, no token).
+CODING_GIT_STATES = frozenset({"none", "fetch", "push", "unavailable"})
+# A push that the session made during a call (phase 2c), written by Core at the call's end.
+CODING_PUSH_FINISHED = "coding_push_finished"
+CODING_PUSH_OUTCOMES = frozenset({"pushed", "refused", "rejected", "failed"})
+# An ``explore`` call (tasks T081, INV-COD-28), written at its end: its outcome, how many
+# explorers it started and how many of them completed, never a task or a report.
+CODING_EXPLORE = "explore"
+CODING_EXPLORE_FINISHED = "coding_explore_finished"
+CODING_EXPLORE_OUTCOMES = frozenset({"ok", "refused", "failed"})
+CODING_EXPLORER_OUTCOMES = frozenset(
+    {"completed", "failed", "timed_out", "cancelled", "unavailable"}
+)
+#: The most explorers that one call starts (``CODING_EXPLORERS`` is at most this).
+CODING_EXPLORERS_MAX = 8
+# Condensation of a coding Run's context (phase 3, INV-COD-12, INV-COD-13): a mask boundary
+# moved, old whole exchanges were left out, or a summary was stored. No detail holds a text: the
+# boundary and summary are message ids, the sizes are token counts, and a summary's digest is the
+# event's evidence digest.
+CONTEXT_MASKED = "context_masked"
+CONTEXT_TRUNCATED = "context_truncated"
+CONTEXT_SUMMARISED = "context_summarised"
 CODING_CLOSE_REASONS = frozenset(
     {
         "run_ended",
@@ -93,5 +130,8 @@ CODING_CLOSE_REASONS = frozenset(
         # Phase 2b: the admission now gives the session another network (the operator's
         # switch, owner gates or deny list changed); the next call opens a new session.
         "network_changed",
+        # Phase 2c: the admission now gives the session another git (its level, binding,
+        # link or socket changed); the next call opens a new session.
+        "git_changed",
     }
 )

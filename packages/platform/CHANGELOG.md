@@ -4,6 +4,17 @@
 
 * **platform:** pin Core images to :1.80 (Core 1.80.0)
 
+## [1.53.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/platform-v1.52.3...platform-v1.53.0) (2026-12-21)
+
+### Core image reconciliation
+
+* **platform:** pin Core images to :1.81 (Core 1.81.0)
+
+
+### Features
+
+* coding agent phases 2c and 3, phase 4's tooling, phase 2a's follow-ups, egress sockets opened by Core, the CLI with its ACP mode, private origins, pull requests, other GitHub hosts, the Responses and Messages APIs, approve mode, steering, safe repeats, Runs that keep running, explorer sub-runs, network credentials, a cache of anonymous downloads, what a deployment offers and bounds for coding (spec 016) and the outbound gateway (spec 017) ([b880041](https://github.com/project-david-ai/projectdavid-monorepo/commit/b880041ad52027b625260267456f8102418c5869))
+
 ## [1.52.2](https://github.com/project-david-ai/projectdavid-monorepo/compare/platform-v1.52.1...platform-v1.52.2) (2026-12-21)
 
 ### Bug Fixes

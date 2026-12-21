@@ -1,17 +1,43 @@
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi import status as http_status
 from projectdavid_common import ValidationInterface
 from projectdavid_common.utilities.logging_service import LoggingUtility
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session
 
 from src.api.entities_api.dependencies import get_api_key, get_db
 from src.api.entities_api.models.models import ApiKey as ApiKeyModel
+from src.api.entities_api.services import coding_approval
 from src.api.entities_api.services.actions_service import ActionService
 
 router = APIRouter()
 logging_utility = LoggingUtility()
+
+
+class CodingDecision(BaseModel):
+    """The owner's decision on an approve-mode coding call (spec 016 T045, INV-COD-27)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    decision: Literal["approve", "decline"]
+
+
+@router.post("/actions/{action_id}/decision")
+def decide_coding_call(
+    action_id: str,
+    body: CodingDecision,
+    auth_key: ApiKeyModel = Depends(get_api_key),
+) -> Dict[str, str]:
+    """Approve or decline a coding call that waits for its owner (approve mode).
+
+    Only the owner of the call's Run decides, and only once, while the call waits: 404 for any
+    other caller, 409 for a call that does not wait. A read-only key is refused before this
+    runs. The decision is kept on the call's Action and recorded in the Run's ledger; the
+    engine that waits reads it, runs an approved call and tells the model of a declined one.
+    """
+    return coding_approval.decide(action_id, auth_key.user_id, body.decision)
 
 
 @router.post("/actions", response_model=ValidationInterface.ActionRead)

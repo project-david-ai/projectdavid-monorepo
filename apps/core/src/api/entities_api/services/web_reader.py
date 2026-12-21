@@ -163,6 +163,12 @@ class UniversalWebReader:
             "turn on js",
         ]
 
+    @property
+    def owner(self) -> Optional[str]:
+        """The tenant whose reader this is (its cache view's): the agent egress plane bounds
+        and records its reads per owner (spec 017)."""
+        return getattr(self.cache, "tenant", None)
+
     def for_tenant(self, tenant: str) -> "UniversalWebReader":
         """
         The same reader, with the cache of one tenant only (INV-AUT-16).
@@ -245,7 +251,7 @@ class UniversalWebReader:
                 return
             if await self.get_favicon(requested_url) is not None:
                 return
-            icon = await resolve_favicon(final_url, declared_icon)
+            icon = await resolve_favicon(final_url, declared_icon, owner_id=self.owner)
             if icon is not None:
                 await asyncio.wait_for(
                     self.cache.save_favicon(requested_url, icon), timeout=0.25
@@ -319,7 +325,7 @@ class UniversalWebReader:
         headers = _navigation_headers(url)
         if headers is None:
             return "❌ Error [WEB_CLIENT_IDENTITY_REQUIRED]: SEC automated-client contact is not configured. Use an accessible alternative source."
-        async with PinnedWebEgress() as egress:
+        async with PinnedWebEgress(owner_id=self.owner) as egress:
             try:
                 document = await egress.fetch("GET", url, headers=headers)
             except OutboundPolicyError:

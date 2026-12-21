@@ -175,11 +175,30 @@ Full model: [data-model.md](data-model.md).
   the platform's egress proxy ([016](../016-coding-agent/contracts/egress-and-abuse.md)) are
   outbound fetches of the platform: the proxy resolves each listed host name with this context's
   `resolve_public_destination`, forwards only when every address is public and pins the checked
-  address for the session (INV-COD-15, in the context `coding`). It does not offer the operator's
-  allow-list of private origins (016 T058), so it refuses every private address. A name that does
+  address for the session (INV-COD-15, in the context `coding`). Since constitution v5.0.0 (the
+  same day) it also offers the operator's allow-list of private origins (016 T058): a host that
+  Core marked as one of them, and that the proxy's own setting lists, is resolved with this
+  context's `resolve_operator_destination`, every address inside the networks that the operator
+  listed for that exact origin; the checks it shares with MCP's operator networks (link-local, the
+  wire server, multicast, unspecified, scoped and IPv4-in-IPv6 forms) are one function,
+  `operator_address`, so MCP's behaviour is unchanged. A name that does
   not resolve raises `DestinationUnresolved`, a kind of the policy's error, so that the proxy tells
   the guest that the host cannot be reached instead of refused (016 research E47); every other
-  caller still treats it as a refusal.
+  caller still treats it as a refusal. Since constitution v4.0.0 (the same day) the git proxy of
+  coding sessions ([016](../016-coding-agent/contracts/git-push.md)) is a caller too: it reaches
+  only the operator's git host (github.com and its API) over HTTPS, resolves it through the egress
+  proxy's use of `resolve_public_destination`, forwards only when every address is public, pins the
+  checked address for the session and follows no redirect (INV-COD-20, in the context `coding`).
+  Since 016 T072 (the same day, with no amendment) the operator's git host may also be a GHE.com
+  subdomain or a GitHub Enterprise Server; for a server on the operator's network the git proxy
+  resolves its name with `resolve_operator_destination`, every address inside the networks that the
+  operator listed for that exact origin (`CODING_GIT_GITHUB_NETWORKS`), and its own rules let
+  through exactly those networks; without them every address must be public, as before
+  (INV-COD-26, in the context `coding`). Since constitution v6.0.0 (2026-12-20) the egress proxy
+  may also add the credential that the session's owner stored for the exact host of a tunnel
+  (016 T047): it does so after the outbound policy has passed, so the policy's answer never
+  depends on a credential and no function of this context changes (INV-COD-30, in the context
+  `coding`).
 - The agent harness ([014](../014-agent-harness/spec.md)) changes no tool rule: the opt-in gate of
   platform tools, the authorised consumer tools and the MCP tools are the same in Agent Mode and in
   ordinary chat (INV-HRN-07), and a tool call that was open when its worker was lost is never sent

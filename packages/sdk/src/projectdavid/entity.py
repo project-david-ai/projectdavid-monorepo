@@ -8,14 +8,17 @@ from projectdavid_common import UtilsInterface
 from .clients.actions_client import ActionsClient
 from .clients.api_key_client import ApiKeysClient
 from .clients.assistants_client import AssistantsClient
+from .clients.coding_capabilities_client import CodingCapabilitiesClient
 from .clients.computer_client import ComputerClient
 from .clients.datasets_client import DatasetsClient
 from .clients.deployments_client import DeploymentsClient
 from .clients.files_client import FileClient
+from .clients.git_client import GitClient
 from .clients.inference_client import InferenceClient
 from .clients.mcp_client import McpClient
 from .clients.messages_client import MessagesClient
 from .clients.models_client import ModelsClient
+from .clients.network_credentials_client import NetworkCredentialsClient
 from .clients.provider_keys_client import ProviderKeysClient
 from .clients.registry_client import RegistryClient
 from .clients.runs import RunsClient
@@ -93,6 +96,9 @@ class Entity:
         self._models_client: Optional[ModelsClient] = None
         self._deployments_client: Optional[DeploymentsClient] = None
         self._workspaces_client: Optional[WorkspacesClient] = None
+        self._git_client: Optional[GitClient] = None
+        self._network_credentials_client: Optional[NetworkCredentialsClient] = None
+        self._coding_capabilities_client: Optional[CodingCapabilitiesClient] = None
 
         # Utils
         self._run_monitor: Optional[HttpRunMonitor] = None
@@ -165,6 +171,31 @@ class Entity:
                 base_url=self.base_url, api_key=self.api_key
             )
         return self._workspaces_client
+
+    @property
+    def git(self) -> GitClient:
+        """The owner's linked GitHub account, for git in coding sessions (spec 016)."""
+        if self._git_client is None:
+            self._git_client = GitClient(base_url=self.base_url, api_key=self.api_key)
+        return self._git_client
+
+    @property
+    def network_credentials(self) -> NetworkCredentialsClient:
+        """The owner's credentials for hosts that coding sessions reach (spec 016)."""
+        if self._network_credentials_client is None:
+            self._network_credentials_client = NetworkCredentialsClient(
+                base_url=self.base_url, api_key=self.api_key
+            )
+        return self._network_credentials_client
+
+    @property
+    def coding_capabilities(self) -> CodingCapabilitiesClient:
+        """What the deployment offers the owner of the key for coding sessions (spec 016)."""
+        if self._coding_capabilities_client is None:
+            self._coding_capabilities_client = CodingCapabilitiesClient(
+                base_url=self.base_url, api_key=self.api_key
+            )
+        return self._coding_capabilities_client
 
     @property
     def usage(self) -> UsageClient:

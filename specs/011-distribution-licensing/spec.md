@@ -129,8 +129,35 @@ Full model: [data-model.md](data-model.md).
   ([016](../016-coding-agent/contracts/clients-and-self-hosting.md), section 4): the workspaces'
   volume of the sandbox (phase 2a) and, since phase 2b (2026-12-19), the egress proxy of coding
   sessions, a service `coding-egress` that runs Core's API image on a network of its own with the
-  volumes `coding_egress` (its sockets, read-only for the sandbox) and `coding_egress_ca` (the CA
-  that it creates). Network for sessions is off until the operator turns it on in `.env`; the
-  launcher writes no CA and no setting for it. On an upgraded stack the launcher's reconciliation
-  adds the new service, volumes and network, but not the sandbox's new mount (016 research E45).
+  volumes `coding_egress` (its sockets, read-only for the sandbox), `coding_egress_control` (its
+  control socket for Core, mounted by the API alone beside it, since 016 T059) and
+  `coding_egress_ca` (the CA that it creates). Network for sessions is off until the operator
+  turns it on in `.env`; the launcher writes no CA and no setting for it. On an upgraded stack the
+  launcher's reconciliation adds the new service, volumes and network, but not the sandbox's and the
+  API's new mounts (016 research E45). Since 016 T058 the proxy also reads the operator's private
+  origins (`CODING_EGRESS_PRIVATE_ORIGINS`, which the API reads too) and the file of the operator's
+  CA for them (`CODING_EGRESS_PRIVATE_CA_FILE`); both are empty by default, and the file, and any
+  internal name that public resolvers do not know (`extra_hosts`), go in the operator's own compose
+  override, never in a shipped file.
+  Since phase 2c (the same day) the stack also has the git proxy of coding sessions, a service
+  `coding-git` that runs Core's API image on a network of its own (`coding_git_network`) with the
+  volumes `coding_git` (the sessions' git sockets, read-only for the sandbox) and
+  `coding_git_control` (its control socket, mounted by the API alone). Git for sessions is off
+  until the operator registers a GitHub App, mounts its key and client secret into the API and
+  turns git on in `.env`; no shipped file mounts those files (016 research D61), and an upgraded
+  stack needs the API's and the sandbox's new mounts by hand, as for phase 2b. Since 016 T072 the
+  git proxy's environment list also names the operator's git host (`CODING_GIT_GITHUB_URL`, which
+  the API reads too, github.com when empty) and, for a GitHub Enterprise Server, its networks and
+  CA file (`CODING_GIT_GITHUB_NETWORKS`, `CODING_GIT_GITHUB_CA_FILE`); all three are empty by
+  default, and the CA file's mount and any internal name (`extra_hosts`) go in the operator's own
+  compose override, never in a shipped file.
+  Since 016 T047 the owner's network credentials add one setting, `CODING_EGRESS_CREDENTIALS` (the
+  most that an owner may store, 0 by default, which turns them off), which only the API reads and
+  which the `.env` examples list; no service, volume, network or mount of the stack changes, since
+  Core hands a credential to the egress proxy over the control socket that already exists.
+  Since 016 T083 the egress proxy's cache of anonymous downloads adds one more,
+  `CODING_EGRESS_CACHE_MB` (its size in whole megabytes from 0 to 4,096, 0 by default, which keeps
+  nothing), which only the proxy reads, which the `.env` examples list and which every compose
+  file passes on in the proxy's environment; no service, volume, network or mount changes, since
+  the cache is in the proxy's memory.
   None of this is licensed separately; the license checks of this context are unchanged.

@@ -1,6 +1,6 @@
 """The required mutation kill list, run as part of the suite.
 
-Each parametrised case is one mutant of ``mutation/kill_list.yaml``. The first case selected
+Each parametrised case is one mutant of ``mutation/kill_list*.yaml``. The first case selected
 runs every selected mutant once, in parallel, through ``mutation/run_kill_list.py``; each case
 then asserts that its mutant was killed. Deselect with ``-m "not mutation"`` for a fast run.
 """

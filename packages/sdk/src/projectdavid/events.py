@@ -43,6 +43,10 @@ class StreamEvent:
             "CodingOutputEvent": "coding_output",
             "CodingEditEvent": "coding_edit",
             "CodingResultEvent": "coding_result",
+            "CodingApprovalEvent": "coding_approval",
+            "CodingSteeringEvent": "coding_steering",
+            "CodingStreamEvent": "coding_stream",
+            "CodingExploreEvent": "coding_explore",
         }
         return mapping.get(self.__class__.__name__, "unknown")
 
@@ -376,10 +380,15 @@ class CodingEditEvent(StreamEvent):
 
 @dataclass
 class CodingResultEvent(StreamEvent):
-    """A coding call ends: ok, running (still running), refused or failed.
+    """A coding call ends: ok, running (still running), refused or failed; in approve mode also
+    declined, or expired when nobody decided in time.
 
     ``refused_hosts`` (phase 2b) names at most five hosts whose requests the egress proxy
     refused during the call; it is empty for a session without network.
+
+    ``pushes`` (phase 2c) holds one entry for each push that the session made during the call:
+    ``branch``, ``outcome`` (``pushed``, ``refused``, ``rejected`` by the host, or ``failed``),
+    ``old_commit`` and ``new_commit``; it is empty for a session without git.
     """
 
     action_id: Optional[str] = None
@@ -388,6 +397,99 @@ class CodingResultEvent(StreamEvent):
     duration_ms: Optional[int] = None
     truncated: bool = False
     refused_hosts: List[str] = field(default_factory=list)
+    pushes: List[Dict[str, Optional[str]]] = field(default_factory=list)
+
+
+@dataclass
+class CodingApprovalEvent(StreamEvent):
+    """A coding call of a Run in approve mode waits for its owner's decision (tasks T045).
+
+    It follows the call's ``CodingCallEvent`` and carries what the call would do: the command
+    (terminal) or the path and the text that it would write or replace (file_editor), each capped
+    like a call's output. The Run waits at most ``seconds``; decide with
+    ``client.actions.decide_coding_call(action_id, approve=...)``. A declined call, or one that
+    nobody decided in time, is not run: its ``CodingResultEvent`` says ``declined`` or
+    ``expired``.
+    """
+
+    action_id: Optional[str] = None
+    tool: str = ""
+    operation: str = ""
+    seconds: Optional[int] = None
+    command: Optional[str] = None
+    path: Optional[str] = None
+    file_text: Optional[str] = None
+    old_str: Optional[str] = None
+    new_str: Optional[str] = None
+    insert_line: Optional[int] = None
+
+    def __str__(self):
+        return self.command if self.command is not None else (self.path or "")
+
+
+@dataclass
+class CodingSteeringEvent(StreamEvent):
+    """The owner's messages to a working coding Run (steering, tasks T079).
+
+    ``ids`` are the ids that ``client.runs.steer`` returned. ``status`` is ``taken`` when a turn
+    boundary took those messages in, as ``user`` messages of the Run's thread that the model reads
+    before its next call, or ``left`` when the Run ended before it took them in: those are
+    dropped, and a client that still wants them sends them as a new Run's prompt.
+    """
+
+    status: str = ""
+    ids: List[str] = field(default_factory=list)
+
+    def __str__(self):
+        return f"{self.status}: {', '.join(self.ids)}"
+
+
+@dataclass
+class CodingStreamEvent(StreamEvent):
+    """What the stream of a coding Run that keeps running says of itself (tasks T080).
+
+    ``status`` is ``lost`` where frames of the Run are gone (``frames``: how many, when that is
+    known), ``omitted`` in place of a frame too long to keep (``size``: its bytes), or why a
+    followed stream brings nothing more: ``worker_lost`` (the worker that executed the Run was
+    lost), ``ended`` (the Run's attempt ended without the stream's end) or ``gone`` (the Run's
+    stream expired, or a newer stream of the Run replaced it).
+    """
+
+    status: str = ""
+    frames: Optional[int] = None
+    size: Optional[int] = None
+
+    def __str__(self):
+        return self.status
+
+
+@dataclass
+class CodingExploreEvent(StreamEvent):
+    """An ``explore`` call of a coding Run and its explorers (tasks T081).
+
+    ``event`` is ``started`` (``tasks``: how many explorers the call starts), ``refused`` (the
+    call's tasks were not valid, so none started), ``explorer_started`` (``explorer``: its
+    number from 1, ``explorer_run_id``: its Run), ``explorer_call`` (one call that explorer
+    made: ``tool``, ``operation`` and its ``command`` or ``path``), ``explorer_finished`` (its
+    ``outcome``: ``completed``, ``failed``, ``timed_out``, ``cancelled`` or ``unavailable``,
+    and ``report_chars``) or ``finished`` (``outcome``: ``ok`` when an explorer reported,
+    else ``failed``). Explorers only read the workspace: they change nothing.
+    """
+
+    action_id: Optional[str] = None
+    event: str = ""
+    tasks: Optional[int] = None
+    explorer: Optional[int] = None
+    explorer_run_id: Optional[str] = None
+    tool: Optional[str] = None
+    operation: Optional[str] = None
+    command: Optional[str] = None
+    path: Optional[str] = None
+    outcome: Optional[str] = None
+    report_chars: Optional[int] = None
+
+    def __str__(self):
+        return self.event
 
 
 # ── ToolCallRequestEvent (unchanged) ──────────────────────────────────────────

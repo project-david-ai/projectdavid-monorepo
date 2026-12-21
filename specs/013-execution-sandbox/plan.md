@@ -73,7 +73,11 @@ v1.6.0, which the computer shell and container work of 2026-12-18 amends, agains
 which adds a rule to the development workflow for controls that live in deployment configuration,
 against v2.0.0 (2026-12-19), which names the coding session of spec 016 in principle IX, and
 against v3.0.0 (the same day), which gives that session the egress proxy's socket and names the
-sandbox container's one way out.*
+sandbox container's one way out, against v4.0.0 (the same day), which gives a session the git
+proxy's socket and names the container's second way out, against v5.0.0 (the same day), which
+lets the egress proxy's sockets reach the operator's private origins too, and against v6.0.0
+(2026-12-20), which lets the egress proxy add the owner's own credential to a download from the
+host that it was stored for.*
 
 | Principle | Today | Evidence |
 |---|---|---|
@@ -114,7 +118,46 @@ proxy's sockets volume, read-only, and one listed name (`CODING_EGRESS_RUN_DIR`)
 internal network: its one way out is those sockets, through which only HTTPS downloads from public
 addresses pass (INV-COD-14 in the context `coding`; the search of INV-SBX-11 for compose files is
 shared with it). The Code Interpreter's one-off execution and the computer shell keep no network
-(T028), and this context's invariants and mutants are unchanged.
+(T028), and this context's invariants and mutants are unchanged. Since T036 (016 T059) the sandbox
+service no longer opens a session's socket: Core opens it on a control socket in a volume that the
+sandbox container never mounts, and the service mounts the socket that the admission names, by its
+name only, and on its own control socket only reads refusals and closes sockets.
+
+Version 4.0.0 changes IX for that session's pushes ([016](../016-coding-agent/contracts/git-push.md)):
+a session whose Run asks for git, and whose workspace is the clone of a repository that its owner
+bound, gets one socket of the platform's git proxy, its session's directory mounted alone and
+read-only at `/run/git`, beside the egress socket or without it, and gVisor's `--host-uds=open`;
+the runtime's own network stays off. A workspace is cloned in a one-off execution whose only way
+out is a socket of the git proxy that can only fetch. The sandbox container gains the git proxy's
+sockets volume, read-only, and one listed name (`CODING_GIT_RUN_DIR`), and never mounts the proxy's
+control socket or the files of the operator's app: its second way out is those sockets, through
+which only each session's git traffic with its own repository passes, within bounds (INV-COD-19 and
+INV-COD-23 in the context `coding`; the search of INV-SBX-11 for compose files is shared with them).
+This context's invariants and mutants are unchanged.
+
+Version 5.0.0 changes IX's sentence on the container for the operator's private origins (016 T058):
+the egress proxy's sockets also forward HTTPS downloads from an origin that the operator listed with
+its own private networks, at addresses inside those networks only. The sandbox container, its mounts
+and its network do not change; the proxy's own rules let through exactly those networks, ahead of the
+rules that refuse every other private range (INV-COD-15 in the context `coding`, proven on a real
+kernel by `apps/core/tests/sandbox_isolation/test_egress_rules.py`). This context's invariants and
+mutants are unchanged.
+
+The operator's git host (016 T072, the same day) needs no amendment: the sandbox container, its
+mounts and its network do not change. The sandbox service carries the deployment's git host from
+Core's admission answer and clone request to the session's git configuration and the clone (an
+exact host name, checked again by the service), and the git proxy's own rules let through exactly
+the networks that the operator listed for a GitHub Enterprise Server, ahead of the rules that
+refuse every other private range (INV-COD-26 in the context `coding`). This context's invariants
+and mutants are unchanged.
+
+Version 6.0.0 changes IX's sentence on the egress proxy for the owner's network credentials (016
+T047): the proxy may add the one credential that a session's owner stored for the exact host of a
+tunnel, after every check. The sandbox container, its mounts and its network do not change, and the
+credential never reaches it: Core hands the credential to the proxy on the proxy's own control
+socket, which the container never mounts, and the answer that Core gives the sandbox service names
+no host that has one (INV-COD-29 and INV-COD-30 in the context `coding`). This context's invariants
+and mutants are unchanged.
 
 Principle IX is new with this work and was widened when the gaps were closed (constitution
 v1.2.0): the default runtime is the isolating one, a runtime that does not isolate runs generated

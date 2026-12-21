@@ -1,7 +1,7 @@
 # src/api/entities_api/services/message_service.py
 import json
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import HTTPException
 from projectdavid_common import UtilsInterface, ValidationInterface
@@ -539,6 +539,62 @@ class MessageService:
                 strict_images=strict_images,
             )
 
+    def get_identified_messages_internal(
+        self,
+        thread_id: str,
+        *,
+        strict_images: bool = False,
+        expected_owner_id: Optional[str] = None,
+    ) -> List[Tuple[str, str, Dict[str, Any], bool]]:
+        """``get_formatted_messages_internal`` with each message's id and role beside it.
+
+        FOR THE CONDENSATION OF CODING RUNS ONLY (spec 016 phase 3): a boundary and a summary
+        are named by message id. System messages are left out, as the context builder leaves
+        them out; what the model is sent for a message is exactly what the LLM path builds.
+        The fourth value says whether the message is one of the owner's messages that a Run
+        took in while it worked (steering, spec 016 T079), which is never the Run's request.
+        """
+        from src.api.entities_api.services.coding_steering import is_steering
+        from src.api.entities_api.services.generated_artifact_history import (
+            is_artifact_recovery_message,
+        )
+
+        with SessionLocal() as db:
+            db_thread = db.query(Thread).filter(Thread.id == thread_id).first()
+            if not db_thread or (
+                expected_owner_id is not None
+                and db_thread.owner_id != expected_owner_id
+            ):
+                raise HTTPException(status_code=404, detail="Thread not found")
+
+            messages = [
+                m
+                for m in (
+                    db.query(Message)
+                    .filter(Message.thread_id == thread_id)
+                    .order_by(Message.sequence_no.asc())
+                    .all()
+                )
+                if m.role != "system" and not is_artifact_recovery_message(m)
+            ]
+            formatted = self._format_messages_from_db(
+                messages,
+                hydrate_images=True,
+                include_attachments=False,
+                db=db,
+                user_id=db_thread.owner_id,
+                strict_images=strict_images,
+            )
+            return [
+                (
+                    message.id,
+                    message.role,
+                    payload,
+                    is_steering(message.role, message.run_id, message.meta_data),
+                )
+                for message, payload in zip(messages, formatted)
+            ]
+
     def submit_tool_output_internal(
         self,
         message: validator.MessageCreate,
@@ -600,6 +656,12 @@ class MessageService:
         if "generated_artifact_recovery" in (message.meta_data or {}):
             raise HTTPException(
                 status_code=422, detail="Reserved generated_artifact_recovery metadata"
+            )
+        # A coding Run's summaries carry this key (spec 016 phase 3); only the engine writes
+        # it, and what makes a summary trusted is the ledger's event, never the key.
+        if "condensation" in (message.meta_data or {}):
+            raise HTTPException(
+                status_code=422, detail="Reserved condensation metadata"
             )
 
     def create_message(

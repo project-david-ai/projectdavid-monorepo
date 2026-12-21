@@ -19,15 +19,42 @@ GAP-50 registered and closed with PI-18, constitution v1.8.0), 2026-12-19 (phase
 agent: the context `coding` with INV-COD-01 to 11, INV-COD-18 and PI-16, constitution v2.0.0, no gap
 registered; the workspaces' volume in the shipped compose files, under INV-COD-04; OpenHands
 run against phase 1: GAP-51 registered and closed with PI-17 and GAP-52 with INV-INF-11; phase 2b
-of the coding agent: INV-COD-14 to 17, constitution v3.0.0, no gap registered) |
-**Constitution**: v3.0.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (148 invariants, 52 gaps: 0 open, 52 closed)
+of the coding agent: INV-COD-14 to 17, constitution v3.0.0, no gap registered; phase 2c of the
+coding agent: INV-COD-19 to 24, constitution v4.0.0, no gap registered; phase 3 of the coding
+agent: INV-COD-12, INV-COD-13 and PI-19, GAP-53 registered open by decision, GAP-54 registered and
+closed with INV-INF-02 restated, no amendment; the phase 2a follow-ups of the coding agent: GAP-55
+registered and closed with INV-COD-11 restated, INV-COD-04 and INV-SBX-07 restated; the egress
+sockets that Core opens: INV-COD-14 restated, no gap registered; the operator's private origins of
+the coding agent: INV-COD-14 and INV-COD-15 restated, constitution v5.0.0, no gap registered;
+pull requests from a coding session's branch: INV-COD-25, no amendment, no gap registered; the
+operator's git host of the coding agent: INV-COD-26, no amendment, no gap registered; OpenAI's
+Responses API on the coding agent's route: INV-INF-15, no amendment, no gap registered),
+2026-12-20 (Anthropic's Messages API on the coding agent's route: INV-INF-16, no amendment, no gap
+registered; coding calls on every worker: GAP-56 registered and closed with INV-COD-05 restated,
+no amendment; approve mode for coding Runs: INV-COD-27, no amendment, no gap registered;
+steering of coding Runs: PI-20, no amendment, no gap registered; safe repeats of the coding
+agent's outside calls: GAP-57 and GAP-58 registered and closed with INV-COD-21, INV-COD-24 and
+INV-COD-25 restated, no amendment; coding Runs that keep running when their stream closes: PI-21,
+INV-HRN-06 and INV-COD-18 restated, no amendment, no gap registered; explorer sub-runs of coding
+Runs: INV-COD-28, INV-COD-01, INV-COD-05, INV-COD-10 and INV-AUT-03 restated, no amendment, no gap
+registered; the owner's network credentials of the coding agent: INV-COD-29 and INV-COD-30,
+INV-COD-01, INV-COD-14 and INV-COD-16 restated, constitution v6.0.0, no gap registered; the
+egress proxy's cache of anonymous downloads of the coding agent: INV-COD-31, INV-COD-16,
+INV-COD-17 and INV-COD-30 restated, no amendment, no gap registered; the outbound gateway: the
+context `gateway` with INV-GWY-01 to 06 and INV-ARC-04, GAP-59 to GAP-64 registered and closed
+with PI-06, INV-TOL-04, INV-TOL-05 and INV-AUT-18 restated, constitution v6.1.0), 2026-12-21 (what
+a deployment offers and bounds for coding: INV-COD-32 to 34 and INV-INF-17, no amendment, no gap
+registered; the eight minor points of an independent review of the pull request: INV-COD-23,
+INV-COD-29, INV-INF-14, INV-GWY-01, INV-COD-03, INV-COD-05 and PI-20 restated, no amendment, no
+gap registered) |
+**Constitution**: v6.1.0 |
+**Catalogue**: `tests/invariants/invariants.yaml` (179 invariants, 64 gaps: 1 open, 63 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 832 of 832 required mutants of those guards are killed by the suite. The
+enforced in code, and 1719 of 1719 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -39,8 +66,8 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   outbound policy (GAP-33, execution authority context), and the computer shell ran the commands a
   model chose outside the sandbox, with the sandbox service's whole environment (GAP-48, sandbox
   context).
-- **12 high, all closed** (four on 2026-12-12, two on 2026-12-14, two on 2026-12-15, two on
-  2026-12-16, one on 2026-12-18, one on 2026-12-19): thread
+- **14 high, all closed** (four on 2026-12-12, two on 2026-12-14, two on 2026-12-15, two on
+  2026-12-16, one on 2026-12-18, two on 2026-12-19, one on 2026-12-20): thread
   enumeration of any user (GAP-02), forgeable message senders that also corrupt erasure (GAP-03),
   soft-deleted files that stayed readable (GAP-06), an SDK run monitor that never saw tool calls
   or completion (GAP-09), the two runtimes that an operator could select besides gVisor, which did
@@ -50,10 +77,15 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   the identity that every worker acts under, which was read from a field of the Run that a client
   writes (GAP-32), a database connection URL with a literal password in the source of a public
   repository (GAP-37), a sandbox container that held the platform's whole configuration and
-  shared the stack's network with every other service (GAP-49), and an OpenAI-compatible route that
+  shared the stack's network with every other service (GAP-49), an OpenAI-compatible route that
   refused every request of OpenHands, the client its spec names first, over a prompt cache hint
-  (GAP-52).
-- **25 medium** and **10 low**, all closed (GAP-51 on 2026-12-19, GAP-46, GAP-47 and GAP-50 on
+  (GAP-52), a usage ledger that refused every managed call of a Run in Agent Mode, a coding
+  Run's among them, because only a supervisor had ever been bound to a Run's accounting (GAP-54),
+  and an admission that refused every command and edit of a coding Run on every worker, because
+  each worker leaves a turn with calls waiting for their answers (GAP-56).
+- **31 medium** and **14 low**, all closed but one medium, GAP-53, open by decision since
+  2026-12-19: the legacy truncation of every Run that is not a coding Run leaves out the task
+  first and may cut through a tool exchange (GAP-57 to GAP-64 on 2026-12-20, GAP-51 and GAP-55 on 2026-12-19, GAP-46, GAP-47 and GAP-50 on
   2026-12-18, GAP-45 on
   2026-12-17,
   GAP-31, GAP-34 to GAP-36 and
@@ -63,8 +95,16 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   a replaceable license trust anchor, raw error text, duplicate module imports, an unanchored
   hash chain, a run that completed although its model had said nothing, a default token
   cap that a thinking model spent before its first word, prompts that hid a run's tool calls
-  and results from the model, a history that Ollama refused after every tool call, and an erasure
-  that could delete the usage record of a call that had not ended. The dropped
+  and results from the model, a history that Ollama refused after every tool call, an erasure
+  that could delete the usage record of a call that had not ended, a coding Run's rule for a
+  reply cut off by its budget that never fired on half the workers, a push whose answer was lost
+  that was sent to the host again and recorded as rejected although it had landed, a pull
+  request that a race or a lost answer left open answered as a failure, connections that a model
+  or a tenant chooses that left Core's API container with Core's own policy as their only wall,
+  a browser and a search engine that shared the platform's network with its stores and reached
+  the internet directly, no bound or record per owner of what a tenant's tools fetched, two
+  outbound planes that imported each other's modules, and a search engine's secret key fixed in
+  the shipped settings. The dropped
   thread metadata updates (GAP-11), the owner missing from the detailed thread read (GAP-12,
   the low one), the unbounded and forgeable download links (GAP-07, GAP-14), the raw error text
   of the services file service (GAP-16), the profile updates that were acknowledged and dropped
@@ -125,9 +165,49 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   route refused the `prompt_cache_key` that OpenHands sends with every request, so no task could
   start on any model (GAP-52, high, accounting context), and that Ollama's chat API refused every
   history that carried a tool call, because its arguments came as a string (GAP-51, medium, runs
-  context).
+  context). Phase 3 of the coding agent (2026-12-19), which condenses a coding Run's context
+  instead of cutting it, found while it proved its summary call accounted that the usage ledger
+  refused every managed call of an Agent Mode Run (GAP-54, high, accounting context, closed in the
+  same change), and catalogued the faults of the legacy truncation, which every other Run keeps,
+  as GAP-53 (medium, runs context), open until the maintainer decides whether ordinary Runs adopt
+  the condensation (016 research M11). The follow-ups of phase 2a (2026-12-19) found, while they
+  gave a coding Run's cut-off reply its fixed text on the streams that require native tool calls,
+  that the engine learned a turn's finish reason only on the managed transport's own path, so on
+  the workers that read the stream normaliser themselves (vLLM, Ollama, Together's default and
+  four model families) a cut-off reply's calls ran and the model was never told to work in
+  smaller steps (GAP-55, medium, coding context, closed in the same change). Designing approve
+  mode for the coding agent (2026-12-20) found that Core's admission refused every coding call on
+  every worker: each worker ends a turn with tool calls by leaving the Run waiting for their
+  answers, the engine ran the calls without writing the Run's status again, and the admission says
+  yes only to a Run in progress, so no coding Run could run a command or make an edit; the proofs'
+  stand-in for the worker never wrote the Run's status (GAP-56, high, coding context, closed in the
+  same change). Checking, at the maintainer's request the same day, that every coding call that
+  reaches outside the sandbox is safe to repeat after a crash or a retry found that the git proxy
+  sent a push again when the connection that carried it dropped before the host's answer, and
+  that git's own HTTP client did the same when the proxy closed a push without an answer, so a
+  push that had landed was reported and recorded as rejected (GAP-57, medium, coding context),
+  and that the pull request route answered a request that another one beat to the opening with
+  409, and one whose opening's answer was lost with 503, for a pull request that was open
+  (GAP-58, low, coding context); both were closed in the same change. The maintainer's question
+  of the same day, whether the platform's outbound paths should become one gateway, was answered
+  with one shared core of rules and separate planes ([017](../017-outbound-gateway/spec.md)), and
+  its design found six gaps: the connections that a model or a tenant chooses outside coding
+  sessions (an MCP call, a web read and its page's requests, a favicon) left Core's API container,
+  which holds Core's credentials, with Core's own policy as their only wall (GAP-59, medium,
+  gateway context); the web reader's browser (GAP-60, medium, gateway and tooling contexts) and
+  SearxNG (GAP-61, medium, gateway context) shared the platform's network with its stores and
+  reached the internet directly, SearxNG with its state in the platform's Redis; nothing bounded
+  per owner or per Run, or recorded, what a tenant's tools fetched (GAP-62, low, gateway
+  context); the git proxy imported the coding egress proxy's modules for its wall and
+  destinations (GAP-63, low, platform architecture); and SearxNG's secret key was fixed in the
+  shipped settings while the generated key reached it under a name that it does not read
+  (GAP-64, low, authority context). All six were closed in the same change: a new agent egress
+  plane checks every such connection again behind network rules of its own, the browser and
+  SearxNG each share an internal network with Core's API alone, and SearxNG's engines reach only
+  their listed hosts through the plane.
 
-All 52 gaps are registered and all 52 are closed. GAP-21 to GAP-24, all of the sandbox context,
+All 64 gaps are registered: 63 are closed, and GAP-53 is open by decision, encoded as a strict
+expected failure. GAP-21 to GAP-24, all of the sandbox context,
 were first left open on purpose (the story that asked for the work forbade replacing production
 before acceptance, and each of them changes what operators run today); on 2026-12-14 the
 maintainer decided that open gaps of that severity made no sense and asked for gVisor to become
@@ -136,7 +216,7 @@ what a deployer must do about it is in
 [../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md). A gap
 that is registered and not yet fixed is encoded as a strict expected failure
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated. The 52 closed ones keep their entries
+catalogue is updated. The 63 closed ones keep their entries
 (`status: closed`, resolution, regression tests), and required mutants that reopen them are
 killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
 release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
@@ -165,6 +245,8 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-37 | high | closed 2026-12-16 | V, XI | INV-AUT-18 | The source of a public repository carried a database connection URL with a literal password |
 | GAP-49 | high | closed 2026-12-18 | IX | INV-SBX-11, INV-SBX-09 | The sandbox container shared the stack's network and the whole configuration file |
 | GAP-52 | high | closed 2026-12-19 | VII | INV-INF-11 | The route refused the prompt cache key that OpenHands sends with every request |
+| GAP-54 | high | closed 2026-12-19 | I | INV-INF-02 | Every managed call of an Agent Mode Run was refused by the usage ledger |
+| GAP-56 | high | closed 2026-12-20 | IX, X | INV-COD-05 | Every coding call of a Run on a real worker was refused by Core's admission |
 | GAP-05 | medium | closed 2026-12-12 | III | INV-IAM-09 | `PUT /v1/users/{id}` answers 200 and persists nothing |
 | GAP-07 | medium | closed 2026-12-12 | V | PI-10 | The caller chooses a signed link's lifetime without an upper bound |
 | GAP-08 | medium | closed 2026-12-12 | V | INV-DST-02 | `PDAVID_PUBLIC_KEY_B64` and a future-dated grace marker defeat licensing |
@@ -189,6 +271,12 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-46 | medium | closed 2026-12-18 | III | PI-17 | A prompt that Core rendered itself hid tool calls and dropped tool results |
 | GAP-47 | medium | closed 2026-12-18 | III | PI-17 | Two tool calls written back to back were lost |
 | GAP-51 | medium | closed 2026-12-19 | III | PI-17 | An Ollama model failed the turn after every tool call |
+| GAP-53 | medium | open (2026-12-19) | III | PI-19 | An ordinary Run's context loses its task first and may cut a tool exchange |
+| GAP-55 | medium | closed 2026-12-19 | III, IX | INV-COD-11 | The cut-off rule of coding Runs never fired on the workers that read the stream normaliser themselves |
+| GAP-57 | medium | closed 2026-12-20 | III, IV | INV-COD-21, INV-COD-24 | A push whose answer was lost was sent to the host again and recorded as rejected although it had landed |
+| GAP-59 | medium | closed 2026-12-20 | VI | INV-GWY-01, INV-GWY-02, INV-GWY-03 | Core's tenant- and model-directed connections had one wall, Core's own in-process policy |
+| GAP-60 | medium | closed 2026-12-20 | VI | INV-GWY-06, PI-06 | The web reader's browser shared the platform's network with its stores and had a route to the internet |
+| GAP-61 | medium | closed 2026-12-20 | VI | INV-GWY-05, INV-GWY-06 | SearxNG shared the platform's network, reached the internet directly and kept its cache in the platform's Redis |
 | GAP-12 | low | closed 2026-12-12 | III | INV-CNV-01 | The detailed thread read never reports the owner |
 | GAP-34 | low | closed 2026-12-16 | I | INV-AUT-06 | Updating an Assistant read back another tenant's vector store |
 | GAP-35 | low | closed 2026-12-16 | V | INV-AUT-07 | The sandbox ticket signer had a default secret |
@@ -199,6 +287,10 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-41 | low | closed 2026-12-16 | XI | INV-AUT-13 | A tenant could declare a function with the name of a scratchpad or delegation tool |
 | GAP-42 | low | closed 2026-12-16 | XI | INV-AUT-22 | The dispatcher routed `delegate_engineer_task` to a handler that does not exist |
 | GAP-43 | low | closed 2026-12-16 | I, III | INV-AUT-06 | Two methods attached or detached a vector store with no owner check and no caller |
+| GAP-58 | low | closed 2026-12-20 | III | INV-COD-25 | A pull request opened by a concurrent request, or whose opening's answer was lost, was answered as a failure |
+| GAP-62 | low | closed 2026-12-20 | VI, X | INV-GWY-04 | Outside coding sessions no bound per owner or per Run limited what a tenant's tools fetched, and no record named the connections |
+| GAP-63 | low | closed 2026-12-20 | VI | INV-ARC-04 | The git proxy imported the coding egress proxy's modules for its wall, privileges, destinations and private networks |
+| GAP-64 | low | closed 2026-12-20 | V | INV-AUT-18 | SearxNG's secret key was fixed in the shipped settings, and the generated key was passed under a name that SearxNG does not read |
 
 ## Critical gaps (both closed on 2026-12-11)
 
@@ -1656,6 +1748,305 @@ Core, with a stand-in for the managed endpoint and Ollama 0.20.2 serving Qwen3 4
 - **Regression tests**: `test_the_prompt_cache_and_safety_hints_that_clients_send_are_accepted`.
 - **Guard**: M-INF11-07.
 
+## Coding agent phase 3 gaps (2026-12-19)
+
+Found while phase 3 of the coding agent was built: the condensation of a coding Run's context
+([016](../016-coding-agent/contracts/context-condensation.md), tasks T039 to T041), which replaces
+the legacy truncation for coding Runs only.
+
+### GAP-53: an ordinary Run's context loses its task first and may cut a tool exchange (open)
+
+- **Where it is**: `utilities/conversation_truncator.py` (`ConversationTruncator`), which
+  `orchestration/mixins/context_mixin.py` (`_set_up_context_window`) calls for every Run that does
+  not declare the coding tool, with the settings that `orchestration/workers/base_workers/qwen_base.py`
+  and the other workers give it.
+- **Impact**: the truncation leaves out the oldest messages other than the system message first,
+  so the thread's first user message, the task, goes first; it counts message text only, so tool
+  calls and their arguments are not counted; it may cut through a tool exchange, which providers
+  refuse; and a worker given no settings truncates at 128,000 tokens times 0.8, counted with the
+  tokenizer of another model where one is available locally, whatever the model's window. A long
+  Agent Mode Run can lose what it was asked to do, or fail on a call that the provider refuses
+  (016 research E17, the proposed PG-01).
+- **Why it is open**: spec 016 (FR-030) keeps the legacy truncation for ordinary Runs until the
+  maintainer decides whether they adopt the condensation (016 research M11); coding Runs keep their
+  task, their request and whole exchanges since phase 3 (INV-COD-12). PI-19, the rule for every
+  Run, is partial.
+- **Encoded by**: `test_coding_condensation.py::test_an_ordinary_runs_context_keeps_its_task_and_whole_exchanges`,
+  a strict expected failure: it builds the context of an Agent Mode Run that does not declare the
+  coding tool, over sixty tool exchanges, through the real engine's context builder (a Qwen
+  worker's settings and a window of 16,384 tokens), and asserts that the context keeps the task
+  and whole exchanges; a fix turns it into an unexpected pass, and the suite fails until the
+  catalogue closes the gap.
+- **Remediation**: let ordinary Runs adopt the condensation of coding Runs, or keep the task, the
+  request and whole exchanges in the truncation and measure with the model's own window.
+
+### GAP-54: every managed call of an Agent Mode Run was refused by the usage ledger (closed)
+
+- **Where it was**: `services/inference_usage_service.py` (`resolve_execution_lineage`),
+  `clients/inference_accounting_context.py` (`bind_accounting_supervisor`, the only binding) and
+  `orchestration/engine/orchestrator_core.py` (`process_conversation`).
+- **Impact**: the usage ledger verifies a call of a Run that executes under an attempt of its own
+  under the root actor that the Run's accounting is bound to, and only a supervisor that a role
+  activates was ever bound. The harness opens such an attempt for every Agent Mode Run, so the
+  durable claim of every managed call of an Agent Mode Run failed (`Root execution requires its
+  bound actor`) and the call was refused before it reached the provider: the Run failed at its first
+  model call, a coding Run on a managed model among them. With durable accounting switched on for
+  the other accounted providers, their calls failed the same way (016 research E49).
+- **Resolution**: the engine binds the harness's actor (`bind_accounting_harness`) when it opens an
+  Agent Mode Run's attempt, before any call; each turn's scope inherits the binding, and a
+  supervisor that a role activates in the same attempt replaces it for its turn. The ledger accepts
+  the live harness actor of the Run's current attempt (slot `agent`, role `agent_harness`) as a
+  root actor, as it accepts a live supervisor; an unbound call, another actor, another Run's
+  attempt and a retired actor are still refused (016 research D67). INV-INF-02 is restated.
+- **Regression tests**: `test_coding_condensation.py::test_an_agent_mode_runs_managed_call_is_accounted_under_the_harness_actor_of_its_attempt`
+  and `test_a_summary_is_one_accounted_call_of_the_runs_own_model_without_tools` (the real engine,
+  managed transport, usage ledger and billing client), and
+  `test_inference_accounting.py::test_a_root_runs_call_is_verified_under_the_live_root_actor_it_is_bound_to`;
+  Core unit tests in `apps/core/tests/unit/test_inference_usage_lineage.py`.
+- **Guard**: M-INF02-01 (no binding), M-INF02-02 (only a supervisor accepted) and M-INF02-03 (any
+  live actor of the attempt accepted).
+
+## Coding agent phase 2a follow-up gap (closed on 2026-12-19)
+
+Found while the follow-ups that phase 2a left were built (016 tasks T053, T055 and T056): T055 gave
+a coding Run's cut-off reply the cut-off rule's fixed text on the streams that require native tool
+calls, where it had failed the Run, and the proof of that change showed that the rule depended on
+the worker.
+
+### GAP-55: the cut-off rule of coding Runs never fired on the workers that read the stream normaliser themselves (closed)
+
+- **Where it was**: `orchestration/engine/orchestrator_core.py` (`process_conversation`), which
+  learned a turn's finish reason only from `orchestration/mixins/streaming_mixin.py`
+  (`_provider_deltas`), the path of the managed transport's native-only workers; the workers of
+  `vllm_raw_worker.py`, `ollama_default_base.py`, `default_base.py` and the Hermes, Llama, NVIDIA
+  and ServiceNow bases read `clients/delta_normalizer.py` themselves and pass its last frame
+  (`provider_finish`) on.
+- **Impact**: for a coding Run on one of those workers the engine never learned that the
+  completion budget had cut a reply off: every call of the reply that the worker could read ran,
+  and the model was never told to work in smaller steps (INV-COD-11). The proof of the rule set the
+  finish reason itself, as `_provider_deltas` does, and so never saw it (016 research E52).
+- **Resolution**: the engine keeps the reason of every `provider_finish` frame that a worker passes
+  on (`_note_provider_finish`), as `_provider_deltas` keeps it for the others; the frame still
+  reaches the client. In the same change a stream that requires native tool calls hands a coding
+  Run's cut-off reply to the engine, each call's arguments kept only when they are a complete JSON
+  object, and still refuses the cut-off reply of every other Run (016 research D74). INV-COD-11 is
+  restated.
+- **Regression tests**: `test_coding_agent.py::test_a_cut_off_reply_executes_none_of_its_calls_whatever_the_worker`
+  (the engine with a worker that passes the frame on) and
+  `test_a_strict_stream_hands_a_coding_runs_cut_off_reply_to_the_engine` (the managed transport's
+  native-only worker and the default worker's Bonsai mode), with
+  `test_a_strict_stream_still_refuses_the_cut_off_reply_of_any_other_run`.
+- **Guard**: M-COD11-02 to M-COD11-10 (the frame not read, the cut-off option not set on either
+  path, every reply treated as cut off, incomplete arguments kept, the refusal loosened for other
+  Runs or other finishes).
+
+### GAP-56: every coding call of a Run on a real worker was refused by Core's admission (closed)
+
+- **Where it was**: `routers/sandbox_auth_router.py` (`_admit_coding_call`), which says yes only
+  to a Run in progress, and `orchestration/mixins/coding_mixin.py` (`_handle_coding_call`), which
+  ran a turn's coding calls with the Run as its worker had left it: every base worker under
+  `orchestration/workers/base_workers/` ends a turn with tool calls by writing the Run's status
+  `action_required` (its `final_status`), and nothing wrote it again before the calls ran.
+- **Impact**: on every worker each `terminal` and `file_editor` call of a coding Run was refused
+  before it reached its session, and the model was told that the workspace was unavailable, so a
+  coding Run could run no command and make no edit (INV-COD-05). The refusal failed closed:
+  nothing ran outside the rule. The proofs played the turns with a stand-in for the worker that
+  never wrote the Run's status, and so never saw it (016 research E55).
+- **Resolution**: before a coding call gets its Action, the attempt writes its Run's status
+  `in_progress` through the canonical writer, which takes the Run's row lock, refuses a superseded
+  attempt and never revives a cancelled Run, as a platform tool's own status write comes before
+  its Action (016 research D84). The admission is unchanged: a Run that is queued or waits for its
+  client still admits nothing. The proofs' stand-in for the worker now leaves the Run waiting
+  after a turn with calls, as every worker does. INV-COD-05 is restated.
+- **Regression tests**: `test_coding_agent.py::test_a_call_is_admitted_after_its_worker_left_the_run_waiting_for_the_answers`
+  (two calls of one turn, each admitted after the worker's write, with the writes in their order)
+  and `test_a_takeover_closes_the_lost_attempts_sessions_before_it_runs` (the call of the attempt
+  that took over), with every test of the file that plays a call through the engine.
+- **Guard**: M-COD05-07 and M-COD05-08 (the write left out, or the Run marked as waiting for its
+  client instead).
+
+### GAP-57: a push whose answer was lost was sent to the host again and recorded as rejected although it had landed (closed)
+
+- **Where it was**: `gitproxy/proxy.py`. `_send` sends a request once more when a connection that
+  the proxy kept from an earlier request drops before any byte of an answer, which is safe for a
+  read; `_receive` forwarded a push through it, on the connection kept from git's discovery; and
+  `_serve` closed git's connection without an answer when a request's time ran out.
+- **Impact**: when the host took a push and the connection dropped before its answer, the proxy
+  sent the same push again. The repeat said that the branch was where it had been before the
+  first one landed, so the host refused it as stale, git printed the branch as rejected by the
+  host, and Core recorded `rejected` for a push that had landed. When the answer did not come
+  within the request's time, git's own HTTP client sent the push again on a new connection, with
+  the same result. The host's compare-and-swap kept the repeat from changing anything; what the
+  model and the ledger were told was the opposite of what happened (INV-COD-21, INV-COD-24; 016
+  research E58).
+- **Resolution**: the proxy closes the kept connection before it forwards a push, so the push goes
+  on a connection opened for it and is never sent twice. A push that left whole without a whole
+  answer back is recorded as `failed` (its result unknown) and, while nothing of an answer has
+  gone to git, answered at once as git's own report (`the host's answer was lost, so the push may
+  have landed: fetch before pushing again`), which keeps git's HTTP client from sending it again.
+  git's next push reads the branch from what the host advertises: a push that landed shows as up
+  to date (016 research D87). INV-COD-21 and INV-COD-24 are restated.
+- **Regression tests**: `test_coding_git.py::test_a_push_reaches_the_host_once_even_when_its_answer_is_lost`
+  (the connection dropped after the host took the push, and an answer that comes after the
+  request's time), against the real git proxy, real git and a stand-in host.
+- **Guard**: M-COD21-12 (the push on the kept connection), M-COD21-13 (no answer to git),
+  M-COD21-14 (a push that left treated as one that did not) and M-COD24-10 (no record).
+
+### GAP-58: a pull request opened by a concurrent request, or whose opening's answer was lost, was answered as a failure (closed)
+
+- **Where it was**: `services/coding_git.py::open_pull_request`, which looked for an open pull
+  request from the workspace's branch into the base, opened one when there was none, and turned
+  GitHub's every refusal and failure of the opening into the route's error.
+- **Impact**: GitHub keeps one pull request open from a branch into a base, so no second one was
+  ever opened. But a request that another one beat to the opening got GitHub's refusal as 409,
+  and one whose opening's answer was lost (an error, a dropped connection, GitHub gone) got 503,
+  for a pull request that was open: a client told the owner of a failure for a request that had
+  done what it asked, and only asking again found the pull request (INV-COD-25; 016 research
+  E58).
+- **Resolution**: after GitHub refuses the opening because one is open, or its answer to the
+  opening is lost, Core looks again and answers the open pull request (`created` false); when the
+  second look finds none, the refusal or the failure stands, and `created` is true only when GitHub
+  answered this request's opening (016 research D87). INV-COD-25 is restated.
+- **Regression tests**: `test_coding_git.py::test_a_pull_request_asked_for_again_after_a_race_or_a_lost_answer_is_the_open_one`
+  (a race, an error after the opening, a dropped connection, GitHub going away, and a failure
+  before the opening that the second look cannot settle), and the request asked again in
+  `test_a_pull_request_is_opened_from_the_workspaces_own_branch_only_after_the_checks_in_their_order`,
+  which now checks that GitHub is not asked to open another.
+- **Guard**: M-COD25-18 to M-COD25-21 (the race refused, the lost answer kept as a failure, a
+  second look that finds none answering nothing, and the open pull request answered as created).
+
+## Outbound gateway gaps (closed on 2026-12-20)
+
+Found while the maintainer's question was answered, whether the platform's outbound paths (the
+coding egress proxy, the git proxy and Core's own outbound connections) should become one gateway
+([017 research](../017-outbound-gateway/research.md), E1 to E12). The answer kept the planes
+apart, each with its own credentials and clients, gave them one shared core of rules, and added
+a plane for the connections that only Core's own policy had guarded.
+
+### GAP-59: Core's tenant- and model-directed connections had one wall, Core's own in-process policy (closed)
+
+- **Where it was**: `orchestration/mcp_outbound_transport.py` (`McpOutboundTransport`),
+  `services/web_egress.py` (`PinnedWebEgress`) and `services/favicon_resolver.py` (`_fetch_icon`),
+  which checked and pinned each destination and then connected from Core's API container itself.
+- **Impact**: an MCP call or discovery, a web read and its page's requests, and a favicon left the
+  container that holds Core's credentials directly, once Core's policy had pinned the address. A
+  mistake in that policy, or a new client that skipped it, would reach the platform's own services
+  (its database, Redis, the sandbox, the cloud's metadata service) with no second check (INV-GWY-01
+  to 03; 017 research E1, E8, E12).
+- **Resolution**: the three callers keep their policy, pinning, Host and TLS name, and open every
+  connection as a tunnel of the agent egress plane, a network backend of their client's pool over a
+  Unix socket that only Core's API mounts. The plane checks the pinned address again for the
+  tunnel's purpose and origin, in a container whose routing rules refuse every private, shared,
+  link-local, multicast and reserved destination but the operator's listed MCP networks, as an
+  unprivileged user with no capability and no credential, and serves only once those rules are in
+  place and checked. Without the plane each call fails as an unreachable destination does; only
+  `AGENT_EGRESS_UNSAFE_DIRECT=true` connects directly, and Core says so in its log (017 research
+  D2 to D7).
+- **Regression tests**: `test_outbound_gateway.py::test_mcp_web_and_favicon_connections_are_tunnels_of_the_plane_to_the_pinned_address`,
+  `test_without_the_plane_each_call_fails_as_an_unreachable_destination_and_never_connects_directly`,
+  `test_the_plane_refuses_every_address_that_is_not_public_for_each_purpose` and
+  `test_the_plane_serves_only_after_its_rules_are_in_place_checked_and_root_given_up`.
+- **Guard**: M-GWY01-01 to M-GWY01-12 (a caller around the plane, a silent direct mode, a name
+  instead of the pinned address), M-GWY02-01 to M-GWY02-13 (a head or a destination that the plane
+  should refuse) and M-GWY03-01 to M-GWY03-14 (the plane serving without its rules, as root, on the
+  platform's network or with a credential), with M-TOL-23 and M-TOL-24 (a web read or an MCP
+  connection leaving Core directly).
+
+### GAP-60: the web reader's browser shared the platform's network with its stores and had a route to the internet (closed)
+
+- **Where it was**: every shipped compose file and Core's compose generator
+  (`cli/generate_docker_compose.py`), which put the browser on the platform's shared network.
+- **Impact**: the browser that renders a model-chosen page sat beside the database, Redis and the
+  sandbox, with that network's way out to the internet. Only the browser's own settings and Core's
+  interception of its requests kept a page's requests in Core's hands: a flaw in either would let
+  a page reach the platform's stores or the internet without Core's checks (INV-GWY-06, PI-06; 017
+  research E3, E8).
+- **Resolution**: the browser joins only `web_render_network`, internal and with the isolated
+  gateway modes, whose only other member is Core's API, and publishes no port. Its page's requests
+  still pass Core's policy, and leave through the agent egress plane (017 research D8).
+- **Regression tests**: `test_outbound_gateway.py::test_the_browser_and_searxng_each_share_an_internal_network_with_cores_api_only`,
+  with `test_mcp_web_and_favicon_connections_are_tunnels_of_the_plane_to_the_pinned_address` for
+  the page's requests. The real-engine probe of CI (`tests/sandbox_isolation/agent_egress_network.py`)
+  renders a page through the real browser and checks that its container reaches no public address.
+- **Guard**: M-GWY06-01, M-GWY06-02, M-GWY06-06 and M-GWY06-07 (the browser on the platform's
+  network, a way out, a generated stack that puts it back, a published port), with M-TOL-23.
+
+### GAP-61: SearxNG shared the platform's network, reached the internet directly and kept its cache in the platform's Redis (closed)
+
+- **Where it was**: every shipped compose file and SearxNG's shipped settings
+  (`docker/searxng/settings.yml`).
+- **Impact**: SearxNG, whose queries a model writes, sat on the platform's shared network beside
+  its stores, connected to any host on the internet itself, and used the platform's Redis, which
+  has no password, for its own state: a flaw in SearxNG or one of its engines reached the
+  platform's services and the internet with nothing between them (INV-GWY-05, INV-GWY-06; 017
+  research E6, E8).
+- **Resolution**: SearxNG joins only `search_network` (internal, isolated, Core's API its only
+  other member). Its settings send every connection to a relay that runs in SearxNG's own network
+  namespace, listens on its loopback only and passes bytes to the plane's search socket, which
+  forwards only `CONNECT` to port 443 of a listed host name that the plane resolves itself, every
+  answer public. Its settings turn Redis off, and it no longer waits for the platform's (017
+  research D9).
+- **Regression tests**: `test_outbound_gateway.py::test_searxngs_only_way_out_is_its_relay_and_it_keeps_nothing_in_the_platforms_stores`,
+  `test_the_search_socket_forwards_only_connect_to_port_443_of_a_listed_name_it_resolves_itself`
+  and `test_the_browser_and_searxng_each_share_an_internal_network_with_cores_api_only`.
+- **Guard**: M-GWY05-01 to M-GWY05-08 (the search socket's names, port, method and resolution,
+  its bound in all, and the relay's listener, user and use) and M-GWY06-03 to M-GWY06-05,
+  M-GWY06-08 and M-GWY06-09 (SearxNG on the platform's network or in its Redis, the relay outside
+  its namespace, a gateway on the host, engines around the relay).
+
+### GAP-62: outside coding sessions no bound per owner or per Run limited what a tenant's tools fetched, and no record named the connections (closed)
+
+- **Where it was**: `services/web_egress.py` (`PinnedWebEgress`) and
+  `orchestration/mcp_outbound_transport.py` (`McpOutboundTransport`), whose only limits were each
+  call's own.
+- **Impact**: a Run's tools could open as many connections as their own limits allowed, for any
+  number of Runs of one owner at once, and nothing recorded which owner's connection went where:
+  one tenant could take the platform's outbound capacity, and an operator could not tell afterwards
+  whose tools had reached a host (INV-GWY-04; 017 research E9, E12).
+- **Resolution**: the plane checks the bounds per owner, per Run and in all before a tunnel opens,
+  and its purpose's bytes, life and idle time while it lasts; it refuses or cuts beyond them with a
+  fixed reason that Core reports as today's refusal, and writes one record line per tunnel
+  (`agent_egress_tunnel`) with the owner's pseudonym and no path, query, header or body. The
+  operator can only set other positive bounds (017 research D11).
+- **Regression tests**: `test_outbound_gateway.py::test_tunnels_are_bounded_per_owner_per_run_and_in_all_before_they_open`,
+  `test_each_tunnel_is_recorded_once_with_its_fields_and_nothing_it_carried` and
+  `test_a_tunnel_past_its_bytes_its_life_or_its_idle_time_is_cut`.
+- **Guard**: M-GWY04-01 to M-GWY04-14 (each bound left out or counted wrongly, a bound of 0, a
+  tunnel past its bytes or life, a record that shows what a tunnel carried or leaves out its Run,
+  and a reached bound reported as an unreachable destination).
+
+### GAP-63: the git proxy imported the coding egress proxy's modules for its wall, privileges, destinations and private networks (closed)
+
+- **Where it was**: `gitproxy/__main__.py`, `gitproxy/host.py` and `gitproxy/proxy.py`, which
+  imported `egress/wall.py`, `egress/private.py` and `egress/proxy.py`.
+- **Impact**: two planes with different credentials shared code by importing each other's
+  modules: a change made for one plane changed the other's wall or destinations, and nothing
+  showed which code a plane really ran (INV-ARC-04; 017 research E10).
+- **Resolution**: the wall, the private networks, the host names, the destinations and the
+  record's helpers live in the shared core package `outbound`, which the three planes import and
+  which imports none of them; an import check over the planes, the core and principle VI's rules
+  module keeps it so (017 research D1 and D12). The move changed no behaviour: the 16 required
+  mutants of the moved code were relocated and killed again.
+- **Regression tests**: `test_outbound_gateway.py::test_the_outbound_planes_share_one_core_and_import_nothing_of_one_another`.
+- **Guard**: M-ARC04-01 to M-ARC04-04 (a plane importing another, the core importing a plane, a
+  plane or the rules module taking in a library that they must not).
+
+### GAP-64: SearxNG's secret key was fixed in the shipped settings, and the generated key was passed under a name that SearxNG does not read (closed)
+
+- **Where it was**: SearxNG's shipped settings (`docker/searxng/settings.yml`), which held a
+  `secret_key`, and the shipped compose files, which passed the deployment's generated key as
+  `SEARXNG_SECRET_KEY`.
+- **Impact**: every deployment ran SearxNG with the same secret key, published with its settings:
+  SearxNG reads its key from `SEARXNG_SECRET`, so the key that each deployment generated never
+  replaced the fixed one (INV-AUT-18; 017 research E7).
+- **Resolution**: the shipped settings hold no secret key; compose passes the deployment's
+  generated key (`SEARXNG_SECRET_KEY` in its settings, required) to SearxNG as `SEARXNG_SECRET`,
+  and no container receives a variable named `SEARXNG_SECRET_KEY`. Core's setup tool still
+  generates the key for a new deployment (017 research D9). INV-AUT-18 is restated.
+- **Regression tests**: `test_outbound_gateway.py::test_searxngs_secret_key_comes_from_the_deployments_settings_never_a_shipped_file`.
+- **Guard**: M-AUT18-03 to M-AUT18-05 (the key back in the shipped settings, passed under the
+  name that SearxNG does not read, or no longer generated).
+
 ## Other observations (not invariant violations)
 
 - `api_key_router` is included twice in `routers/__init__.py` (lines 45 and 47): duplicate
@@ -1811,10 +2202,29 @@ Core, with a stand-in for the managed endpoint and Ollama 0.20.2 serving Qwen3 4
 
 ## What was verified and what was not
 
-- **Verified offline**: 849 invariant test cases against the real production code (148 invariants,
-  16 contexts), 832 required mutants (all killed), registry checks for catalogue, markers, kill
-  list, closed gaps and rendered contracts. The tests take about 2 to 4 minutes on 4 cores (231
-  seconds as an unprivileged user for the 1338 after the fix of 016 E47 on 2026-12-19, 240
+- **Verified offline**: 1472 invariant test cases against the real production code (179 invariants,
+  17 contexts), 1719 required mutants (all killed), registry checks for catalogue, markers, kill
+  list, closed gaps and rendered contracts. The tests take about 2 to 10 minutes on 4 cores
+  (698 seconds as an unprivileged user for the 2210 after the eight minor points of an
+  independent review on 2026-12-21, while the kill list ran beside it, 572 seconds for the 2167
+  after what a deployment offers and bounds for coding the same day, 519 seconds for the 2110 after the outbound gateway on 2026-12-20,
+  while the kill list ran beside it, 557 seconds for the 2033 after the cache of anonymous
+  downloads the same day, while the kill list ran beside it,
+  540 seconds for the 1877 after network credentials the same day, while the
+  kill list ran beside them,
+  472 seconds for the 1713 after explorer sub-runs the same day,
+  472 seconds for the 1678 after coding Runs that keep running
+  when their stream closes the same day, 553 seconds for
+  the 1665 after the safe repeats of the coding agent's outside calls the same day, while the
+  kill list ran beside them, 471 seconds for the 1660 after steering of coding Runs the
+  same day, while the kill list ran beside them, 495 seconds for the 1646 after approve mode
+  the same day, 497 seconds for the 1629 after coding calls on every worker the same day, while
+  the kill list ran beside them, 487 seconds for the 1628 after the Anthropic
+  Messages API the same day, 437 seconds for the 1581 after the Responses API on 2026-12-19,
+  350 seconds for the 1547 after the operator's git host the same day, 354 seconds for the 1528 after pull requests from a session's branch the same day, 351 seconds for the 1522 after the operator's private origins the same day, 402 seconds for the 1508 after the egress sockets that Core opens the same day, 398 seconds for the 1503 after the phase 2a follow-ups the same day, 434
+  seconds for the 1487 after phase 3's condensation the same day, 364
+  seconds for the 1452 after phase 2c's git the same day, 231
+  seconds for the 1338 after the fix of 016 E47 the same day, 240
   seconds for the 1337 after phase 2b's network the same day, 313
   seconds for the 1246 after the route's fixes for OpenHands the same day,
   while a model server shared the machine, 205 seconds for the 1236 after the workspaces' volume the
@@ -1827,7 +2237,55 @@ Core, with a stand-in for the managed endpoint and Ollama 0.20.2 serving Qwen3 4
   1092 before it; 166 seconds as root and 177 seconds as
   an unprivileged user for the 1090 of 2026-12-17; 124, 126, 141 and 133 seconds for 971 and then
   972 tests, and 165 to 188 seconds in four runs for the 1031 of the final tree, on 2026-12-16; 92
-  seconds for 931 on 2026-12-15) and the kill list 11 to 21 minutes (1206 seconds for the 832
+  seconds for 931 on 2026-12-15) and the kill list 11 to 54 minutes (3232 seconds for the 1719 mutants after the eight minor
+  points of an independent review, all killed, as an unprivileged user with three jobs while the suite ran beside it for its
+  first twelve minutes and Core's unit tests and repeat runs of the new tests for part of the run, none timing out; 2442
+  seconds for the 1670 mutants after what a deployment
+  offers and bounds for coding, all killed, as an unprivileged user with three jobs; 2679 seconds for the 1600
+  mutants after the outbound gateway, 1599 of them killed in that run, as an unprivileged user with
+  three jobs while the suite ran beside it for its first nine minutes and Core's unit tests and the
+  platform's for a minute and a half, and the other one, M-COD28-53 of the explorers, killed in
+  each of three runs of its own: its test raced with what that mutant leaves running, so beside
+  two busy loops it survived 1 of 10 runs on that head and 2 of 10 on the head before the
+  gateway, which made the race the explorers' and not the gateway's; the test now checks in
+  which task the explorers' cleanup runs (the one that closes the stream, as the engine's close
+  does, and not the collector's or the loop's shutdown, where the mutant leaves it), and the
+  mutant was killed in 20 of 20 runs beside the same load, the test passing on the real code in
+  20 of 20;
+  2220 seconds for the 1521
+  mutants after the cache of anonymous downloads, all killed, as an unprivileged user with three
+  jobs, while the suite ran beside it for its first nine minutes and Core's unit tests and the
+  platform's for part of the run, none timing out; 2386 seconds for the 1411
+  mutants after network credentials, all killed, as an unprivileged user with three jobs, while the
+  suite, Core's unit tests and the SDK's shared the machine for part of the run, one mutant that
+  timed out under that load being killed on its own in 6 seconds; 2189
+  seconds for the 1314 mutants after explorer sub-runs, all killed, the same way; 1958
+  seconds for the 1209 mutants after coding Runs that keep running when their stream closes, all
+  killed, the same way while the suite, then Core's unit tests, shared the machine for part of
+  the run; 2224 seconds for the 1167
+  mutants after the safe repeats of the coding agent's outside calls, all killed, the same way;
+  1960 seconds for the 1159 mutants after steering of coding
+  Runs, all killed, the same way; 1858 seconds for the 1133 mutants after approve mode, all killed, the same way; 1996
+  seconds for the 1101
+  mutants after coding calls on every worker, all killed, as an unprivileged user with three
+  jobs while the suite and Core's unit tests shared the machine for part of the run; 1860
+  seconds for the 1099 mutants after the Anthropic Messages API, all killed, as an unprivileged
+  user with three jobs while Core's unit tests shared the machine for part of the run;
+  1582 seconds for the 1060 mutants after the Responses API, all killed, as an unprivileged user
+  with three jobs; 1472
+  seconds for the 1038 mutants after the operator's git host, all killed, as an unprivileged user
+  with three jobs;
+  1455 seconds for the 993 mutants after pull requests from a session's branch, all killed, as an
+  unprivileged user with three jobs; 1455 seconds for the 976 mutants after the operator's private origins, all killed, as an unprivileged user with three jobs
+  while Core's unit tests shared the machine for part of the run; 1623 seconds for
+  the 952 mutants after the egress sockets that Core opens, all killed, as an unprivileged user
+  with three jobs while Core's unit tests shared the machine for part of the run; 1604 seconds for
+  the 940 mutants after the phase 2a follow-ups, all killed, as an unprivileged user with three
+  jobs; 1680 seconds for the 927
+  mutants after phase 3's condensation, all killed, as an unprivileged user with three jobs, its
+  pre-flight in parts across the jobs' copies; 1672 seconds for the 904
+  mutants after phase 2c's git, all killed, as an unprivileged user with three jobs while other
+  checks shared the machine for part of the run; 1206 seconds for the 832
   mutants after the fix of 016 E47, all killed, as an unprivileged user with three jobs; 1221
   seconds for the 828 mutants after phase 2b's network, all killed, as an unprivileged user with three jobs; 932 seconds for the 772
   mutants after phase 2a, as an unprivileged user, which found that the image's new stage had hidden
@@ -1846,7 +2304,7 @@ Core, with a stand-in for the managed endpoint and Ollama 0.20.2 serving Qwen3 4
   878 seconds for the 647 mutants of the final tree on 2026-12-16, 685 seconds for the 579 before
   the extension while other commands ran, 8 minutes 11 seconds for the 539 of 2026-12-15 and 7
   minutes 22 seconds for the 436 of 2026-12-14; both vary with the load of the machine), so the
-  whole suite takes about 18 minutes; the kill list runs every night, the tests on every change.
+  whole suite takes about 18 to 36 minutes; the kill list runs every night, the tests on every change.
 - **Not verified**: MySQL row locks and lock ordering (SQLite ignores `FOR UPDATE`), Redis,
   Samba, Qdrant filters at the server, real HTTP and browser traffic (except the one-off
   Chromium and browserless checks of GAP-04's fix above), GPU training workers,
@@ -1895,4 +2353,10 @@ Core, with a stand-in for the managed endpoint and Ollama 0.20.2 serving Qwen3 4
   board that `apps/core/AGENTS.md` refers to are in a private repository; they were read on
   2026-12-16, after the first version of this work, and nothing from them is copied here (the
   instruction files carry a paraphrase, D25).
+- **Not verified (outbound gateway, 2026-12-20)**: any deployment (no live system was examined),
+  the two checks of the real-engine probe that need public names to resolve (SearxNG's engines
+  reaching their hosts through the plane; they run in CI only), the plane's bounds and timings
+  under a deployment's real traffic (measured on the build machine only: 017 research, section
+  10), and IPv6 destinations through the plane on a real engine (the build machine has no IPv6).
+  The private portal was checked for calls into Core that the change could break.
 - **Reproduce**: see [quickstart.md](quickstart.md).

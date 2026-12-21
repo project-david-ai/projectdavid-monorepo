@@ -165,7 +165,7 @@ def _no_browser():
 
 def test_a_refused_url_never_reaches_the_browser(reader, monkeypatch):
     egress = Egress(error=OutboundPolicyError("Destination is not permitted"))
-    monkeypatch.setattr(web_reader, "PinnedWebEgress", lambda: egress)
+    monkeypatch.setattr(web_reader, "PinnedWebEgress", lambda **_scope: egress)
     monkeypatch.setattr(web_reader, "async_playwright", _no_browser)
     answer = asyncio.run(reader._fetch_via_browserless("http://169.254.169.254/"))
     assert answer == web_reader.POLICY_REFUSAL
@@ -175,7 +175,7 @@ def test_a_refused_url_never_reaches_the_browser(reader, monkeypatch):
 def test_a_failed_page_fetch_is_reported_without_the_browser(reader, monkeypatch):
     url = "https://public.example/missing"
     egress = Egress({url: EgressResponse(url, 404, {}, b"gone")})
-    monkeypatch.setattr(web_reader, "PinnedWebEgress", lambda: egress)
+    monkeypatch.setattr(web_reader, "PinnedWebEgress", lambda **_scope: egress)
     monkeypatch.setattr(web_reader, "async_playwright", _no_browser)
     answer = asyncio.run(reader._fetch_via_browserless(url))
     assert answer == "❌ Error [WEB_NOT_FOUND]: HTTP 404. Locate a current source URL."
@@ -192,7 +192,7 @@ def test_the_browser_renders_the_fetched_page_without_a_network(reader, monkeypa
         }
     )
     browser = Browser()
-    monkeypatch.setattr(web_reader, "PinnedWebEgress", lambda: egress)
+    monkeypatch.setattr(web_reader, "PinnedWebEgress", lambda **_scope: egress)
     monkeypatch.setattr(web_reader, "async_playwright", lambda: Playwright(browser))
 
     answer = asyncio.run(reader._fetch_via_browserless("https://public.example/start"))
@@ -268,7 +268,7 @@ def test_a_window_the_page_opens_is_given_no_document(reader, monkeypatch):
         }
     )
     browser = Browser()
-    monkeypatch.setattr(web_reader, "PinnedWebEgress", lambda: egress)
+    monkeypatch.setattr(web_reader, "PinnedWebEgress", lambda **_scope: egress)
     monkeypatch.setattr(web_reader, "async_playwright", lambda: Playwright(browser))
     asyncio.run(reader._fetch_via_browserless(final))
     fetched = list(egress.fetched)

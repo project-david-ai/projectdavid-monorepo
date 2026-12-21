@@ -9,11 +9,7 @@ from sandbox.services.coding.service import CodingService
 from sandbox.services.core_artifacts import report_coding_event
 from sandbox.services.isolation import create_runtime, startup_check
 from sandbox.services.logging_service import LoggingUtility
-from sandbox.services.run_workspaces import (
-    SWEEP_SECONDS,
-    sweep_idle_workspaces,
-    sweep_leftover_executions,
-)
+from sandbox.services.run_workspaces import SWEEP_SECONDS, sweep_beside_coding_sessions
 
 logging_utility = LoggingUtility()
 
@@ -38,8 +34,8 @@ async def _workspace_sweeper():
     while True:
         try:
             base = os.path.join(os.getcwd(), "account_executions")
-            sweep_idle_workspaces(base)
-            sweep_leftover_executions(base)
+            # Live coding sessions mount only coding workspaces: the sweeps run beside them.
+            sweep_beside_coding_sessions(base, coding_installed.service())
         except OSError:
             logging_utility.warning("Run workspace sweep failed.")
         await asyncio.sleep(SWEEP_SECONDS)

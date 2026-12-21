@@ -25,15 +25,20 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import contextlib
+import errno
 import importlib
+import io
 import json
 import logging
 import os
 import re
 import signal
 import sys
+import tarfile
 import tempfile
 import time
+import zipfile
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -98,6 +103,8 @@ def _engine_class():
         _batfish_owner_user_id = None
         # The Assistant's cached config (``_AssistantConfig``), in place of Redis.
         stub_config = None
+        # Called at each model call, before the scripted turn plays (``_play(on_turn=...)``).
+        on_turn = None
 
         @property
         def assistant_cache(self):
@@ -112,6 +119,8 @@ def _engine_class():
             n = len(self.played)
             turn = self.script[n] if n < len(self.script) else ("answer",)
             self.played.append(turn)
+            if self.on_turn is not None:
+                self.on_turn(n + 1)
             kind = turn[0]
             if kind == "answer":
                 yield json.dumps(
@@ -123,14 +132,25 @@ def _engine_class():
                 return
             calls = turn[1] if kind == "calls" else [(turn[1], turn[2])]
             if kind == "cut":
-                # the provider said the reply ended at its completion budget
+                # the provider said the reply ended at its completion budget, and the worker
+                # kept the reason as ``_provider_deltas`` does
                 self._provider_finish_reason = "length"
+            if kind == "cut-passed-on":
+                # the same, from a worker that reads the stream normaliser itself and passes
+                # its last frame on (vLLM, Ollama, Together's default worker and others)
+                yield json.dumps(
+                    {"type": "provider_finish", "reason": "length", "run_id": run_id}
+                )
             self.set_tool_response_state(True)
             self.set_function_call_state(
                 [
                     {"id": f"call_{n}_{i}", "name": name, "arguments": arguments}
                     for i, (name, arguments) in enumerate(calls)
                 ]
+            )
+            # As every worker ends a turn with calls: the Run waits for their answers.
+            await self._native_exec.update_run_status(
+                run_id, ValidationInterface.StatusEnum.pending_action.value
             )
 
         def _get_client_instance(self, api_key):
@@ -174,9 +194,17 @@ def _bundle(db, make, *, mode="build", agent_mode=True, declared=True):
     return _Bundle(owner=owner, thread=thread, assistant=assistant, run=run)
 
 
-def _play(db, bundle, script, *, agent_mode=True):
-    """Run the real engine over ``script``; returns (frames, run as stored, engine)."""
-    attrs = {"script": list(script), "played": []}
+def _play(db, bundle, script, *, agent_mode=True, on_frame=None, on_turn=None):
+    """Run the real engine over ``script``; returns (frames, run as stored, engine).
+
+    ``on_frame`` sees each frame as the stream gives it, while the engine waits for the next;
+    ``on_turn(n)`` is called at the n-th model call, before its turn plays.
+    """
+    attrs = {
+        "script": list(script),
+        "played": [],
+        "on_turn": staticmethod(on_turn) if on_turn is not None else None,
+    }
     engine = type("ScriptedEngine", (_engine_class(),), attrs)(
         assistant_id=bundle.assistant.id,
         thread_id=bundle.thread.id,
@@ -194,6 +222,8 @@ def _play(db, bundle, script, *, agent_mode=True):
             bundle.thread.id, None, bundle.run.id, bundle.assistant.id, "model-x"
         ):
             frames.append(json.loads(frame))
+            if on_frame is not None:
+                on_frame(frames[-1])
 
     asyncio.run(go())
     db.expire_all()
@@ -893,6 +923,1892 @@ def test_a_takeover_closes_the_lost_attempts_sessions_before_it_runs(
     assert isinstance(call.admitted, dict)
 
 
+@pytest.mark.invariant("INV-COD-05")
+def test_a_call_is_admitted_after_its_worker_left_the_run_waiting_for_the_answers(
+    db, make, sandbox, no_pause, monkeypatch
+):
+    """Every worker ends a turn with calls by leaving the Run ``action_required`` (GAP-56)."""
+    from projectdavid_common.validation import StatusEnum
+
+    from src.api.entities_api.services.runs_service import RunService
+
+    written: list = []
+    write = RunService.update_run_status
+
+    def recorded(self, run_id, new_status, **kwargs):
+        written.append(new_status)
+        return write(self, run_id, new_status, **kwargs)
+
+    monkeypatch.setattr(RunService, "update_run_status", recorded)
+    before: list = []
+
+    def answer(tool, arguments):
+        # the Run's status writes when the sandbox asked Core to admit the call
+        before.append(list(written))
+        yield from _ok(tool, arguments)
+
+    double = sandbox(answer=answer)
+    bundle = _bundle(db, make)
+    frames, run, engine = _play(
+        db,
+        bundle,
+        [
+            (
+                "calls",
+                [
+                    ("terminal", {"command": "ls"}),
+                    ("file_editor", {"command": "view", "path": "/workspace/a.py"}),
+                ],
+            ),
+            ("answer",),
+        ],
+    )
+
+    # both calls of the turn were admitted, although the worker had left the Run waiting for
+    # their answers: before each call, its attempt put the Run back in progress
+    assert [isinstance(call.admitted, dict) for call in double.calls] == [True, True]
+    assert before[0][-2:] == [
+        StatusEnum.pending_action.value,
+        StatusEnum.in_progress.value,
+    ]
+    assert before[1][-1] == StatusEnum.in_progress.value
+    actions = [db.get(Action, call.claims["action_id"]) for call in double.calls]
+    assert [action.status for action in actions] == ["completed", "completed"]
+    told = [m.content for m in _tool_messages(db, bundle.thread.id)]
+    assert told == ["hello\n[exit code: 0]", "     1\tprint('hi')\n"]
+    assert _status(run) == "completed"
+
+
+# --- INV-COD-27: approve mode, each change waits for its owner's yes ------------------------------
+
+
+def _approve_play(db, bundle, script, decide, monkeypatch, *, seconds=30):
+    """Play ``script`` in approve mode, the owner deciding each call that waits.
+
+    ``decide(frame)`` returns ``approve``, ``decline`` or None (no decision: the wait runs out,
+    after ``seconds``). Before the decision, what Core holds of the waiting call is noted:
+    the Run's status, the Action's status and result, and Core's answer to a token for it.
+    """
+    from src.api.entities_api.services import coding_approval
+
+    monkeypatch.setattr(coding_approval, "approval_seconds", lambda environ=None: seconds)
+    waiting: list = []
+
+    def on_frame(frame):
+        if frame.get("type") != "coding_approval":
+            return
+        db.expire_all()
+        action = db.get(Action, frame["action_id"])
+        epoch = db.execute(
+            select(RunExecutionEpoch)
+            .where(RunExecutionEpoch.run_id == bundle.run.id)
+            .order_by(RunExecutionEpoch.epoch_number.desc())
+            .limit(1)
+        ).scalar_one()
+        waiting.append(
+            SimpleNamespace(
+                frame=frame,
+                run_status=_status(db.get(Run, bundle.run.id)),
+                action_status=action.status,
+                result=dict(action.result or {}),
+                admitted=_admit(_claims(bundle.run.id, epoch.id, action.id)),
+            )
+        )
+        decision = decide(frame)
+        if decision is not None:
+            told = coding_approval.decide(action.id, bundle.owner.id, decision)
+            waiting[-1].decided = told
+
+    frames, run, engine = _play(db, bundle, script, on_frame=on_frame)
+    return frames, run, waiting
+
+
+@pytest.mark.invariant("INV-COD-27")
+def test_an_approve_mode_call_waits_for_its_owners_yes_and_then_runs_as_in_build_mode(
+    db, make, sandbox, no_pause, monkeypatch
+):
+    from src.api.entities_api.services import coding_approval
+
+    double = sandbox()
+    bundle = _bundle(db, make, mode="approve")
+    command = f"rm -rf build/{COMMAND_CANARY}"
+    frames, run, waiting = _approve_play(
+        db,
+        bundle,
+        [
+            (
+                "calls",
+                [
+                    ("file_editor", {"command": "view", "path": "/workspace/a.py"}),
+                    ("terminal", {"command": command}),
+                ],
+            ),
+            ("answer",),
+        ],
+        lambda frame: "approve",
+        monkeypatch,
+    )
+
+    # the view ran at once; the command waited, alone, for its owner's yes
+    (wait,) = waiting
+    assert [call.tool for call in double.calls] == ["file_editor", "terminal"]
+    view, shell = [db.get(Action, call.claims["action_id"]) for call in double.calls]
+    assert wait.frame["action_id"] == shell.id
+    coding = _coding_frames(frames)
+    kinds = [f["type"] for f in coding]
+    assert kinds.count("coding_approval") == 1
+    asked = kinds.index("coding_approval")
+    assert coding[asked - 1]["type"] == "coding_call"
+    assert coding[asked - 1]["action_id"] == shell.id
+    assert coding[asked - 1]["mode"] == "approve"
+    # the frame tells its owner what the call would do, and how long it waits
+    assert {
+        key: wait.frame[key]
+        for key in ("run_id", "action_id", "tool", "operation", "command", "seconds")
+    } == {
+        "run_id": run.id,
+        "action_id": shell.id,
+        "tool": "terminal",
+        "operation": "command",
+        "command": command,
+        "seconds": 30,
+    }
+    # while it waited, the Run waited for its client, the call was marked as waiting, and
+    # Core refused the call
+    assert wait.run_status == "action_required"
+    assert wait.action_status == "pending"
+    assert wait.result == {"operation": "command", "approval": "required"}
+    assert wait.admitted == ("denied", 403)
+    assert wait.decided == {"action_id": shell.id, "decision": "approved"}
+
+    # once approved, it ran in a build session, like the view
+    assert [call.admitted["mode"] for call in double.calls] == ["build", "build"]
+    assert view.status == shell.status == "completed"
+    assert "approval" not in view.result
+    assert shell.result == {
+        "operation": "command",
+        "outcome": "ok",
+        "exit_code": 0,
+        "output_chars": len("hello\n[exit code: 0]"),
+        "truncated": False,
+        "duration_ms": 7,
+        "approval": "approved",
+    }
+    told = [m.content for m in _tool_messages(db, bundle.thread.id)]
+    assert told == ["     1\tprint('hi')\n", "hello\n[exit code: 0]"]
+    assert _status(run) == "completed"
+
+    # the ledger keeps the decision, before the call's end, and none of its content
+    events = _events(db, run.id)
+    decided = [e for e in events if e.event_type == v.CODING_CALL_DECIDED]
+    assert [e.details for e in decided] == [
+        {"tool_name": "terminal", "outcome": "approved", "operation": "command"}
+    ]
+    assert decided[0].action_id_snapshot == shell.id
+    finished = [e.id for e in events if e.event_type == v.CODING_CALL_FINISHED]
+    assert finished[0] < decided[0].id < finished[1]
+    assert COMMAND_CANARY not in _stored(db)
+    # a decision is taken once
+    assert answer(coding_approval.decide, shell.id, bundle.owner.id, "decline") == (
+        409,
+        coding_approval.TEXT_NOT_WAITING,
+    )
+
+
+@pytest.mark.invariant("INV-COD-27")
+@pytest.mark.parametrize("decision", ["decline", None])
+def test_a_call_that_is_declined_or_not_decided_in_time_never_runs(
+    db, make, sandbox, no_pause, monkeypatch, decision
+):
+    from projectdavid_common.validation import StatusEnum
+
+    from src.api.entities_api.services import coding_approval
+    from src.api.entities_api.services.runs_service import RunService
+
+    written: list = []
+    write = RunService.update_run_status
+
+    def recorded(self, run_id, new_status, **kwargs):
+        written.append(new_status)
+        return write(self, run_id, new_status, **kwargs)
+
+    monkeypatch.setattr(RunService, "update_run_status", recorded)
+    double = sandbox()
+    bundle = _bundle(db, make, mode="approve")
+    path = f"/workspace/{PATH_CANARY}.py"
+    frames, run, waiting = _approve_play(
+        db,
+        bundle,
+        [
+            (
+                "call",
+                "file_editor",
+                {"command": "create", "path": path, "file_text": CONTENT_CANARY},
+            ),
+            ("answer",),
+        ],
+        lambda frame: decision,
+        monkeypatch,
+        seconds=0 if decision is None else 30,
+    )
+
+    outcome = "declined" if decision else "expired"
+    (wait,) = waiting
+    # the frame showed the change it would make
+    assert wait.frame["path"] == path and wait.frame["file_text"] == CONTENT_CANARY
+    # nothing reached the sandbox
+    assert double.calls == []
+    action = db.get(Action, wait.frame["action_id"])
+    assert action.status == ("cancelled" if decision else "expired")
+    assert action.result == {
+        "operation": "create",
+        "outcome": outcome,
+        "output_chars": 0,
+        "truncated": False,
+        "duration_ms": 0,
+        "approval": outcome,
+    }
+    # the model is told in fixed words, and the Run goes on
+    told = [m.content for m in _tool_messages(db, bundle.thread.id)]
+    assert told == [
+        (
+            coding_approval.TEXT_DECLINED
+            if decision
+            else coding_approval.TEXT_NOT_DECIDED
+        )
+    ]
+    result = next(f for f in _coding_frames(frames) if f["type"] == "coding_result")
+    assert result["outcome"] == outcome and result["action_id"] == action.id
+    assert _status(run) == "completed"
+    # the Run waited for its client during the wait only (after the worker left it waiting
+    # for the turn's answers), and worked again after it
+    first = written.index(StatusEnum.pending_action.value)
+    assert written[first : first + 3] == [
+        StatusEnum.pending_action.value,
+        StatusEnum.pending_action.value,
+        StatusEnum.in_progress.value,
+    ]
+    assert written[-1] == StatusEnum.completed.value
+    events = _events(db, run.id)
+    assert [
+        e.details["outcome"]
+        for e in events
+        if e.event_type == v.CODING_CALL_FINISHED
+    ] == [outcome]
+    assert [
+        e.details for e in events if e.event_type == v.CODING_CALL_DECIDED
+    ] == (
+        [{"tool_name": "file_editor", "outcome": "declined", "operation": "create"}]
+        if decision
+        else []
+    )
+    stored = _stored(db)
+    assert CONTENT_CANARY not in stored and PATH_CANARY not in stored
+    # a decision after the end of the wait changes nothing
+    assert answer(
+        coding_approval.decide, action.id, bundle.owner.id, "approve"
+    ) == (409, coding_approval.TEXT_NOT_WAITING)
+
+
+@pytest.mark.invariant("INV-COD-27")
+def test_a_run_cancelled_while_its_call_waits_stops_waiting_and_runs_nothing(
+    db, make, sandbox, no_pause, monkeypatch
+):
+    from projectdavid_orm.enums import StatusEnum
+
+    from src.api.entities_api.services import coding_approval
+
+    double = sandbox()
+    bundle = _bundle(db, make, mode="approve")
+
+    def cancel(frame):
+        _set(db, Run, bundle.run.id, status=StatusEnum.cancelled)
+        return None
+
+    started = time.monotonic()
+    with pytest.raises(asyncio.CancelledError):
+        _approve_play(
+            db,
+            bundle,
+            [("call", "terminal", {"command": "make"}), ("answer",)],
+            cancel,
+            monkeypatch,
+            seconds=5,
+        )
+    # the engine stopped at once, not when the wait ran out, and nothing ran
+    assert time.monotonic() - started < 4
+    assert double.calls == []
+    db.expire_all()
+    (action,) = db.execute(select(Action).where(Action.run_id == bundle.run.id)).scalars()
+    assert action.result == {"operation": "command", "approval": "required"}
+    assert _status(db.get(Run, bundle.run.id)) == "cancelled"
+    # and its call can no longer be approved
+    assert answer(coding_approval.decide, action.id, bundle.owner.id, "approve") == (
+        409,
+        coding_approval.TEXT_NOT_WAITING,
+    )
+
+
+@pytest.mark.invariant("INV-COD-27")
+@pytest.mark.invariant("INV-COD-05")
+def test_core_admits_an_approve_mode_call_only_once_its_owner_said_yes(db, make):
+    from src.api.entities_api.services.actions_service import ActionService
+
+    bundle = _admission_bundle(db, make, mode="approve")
+    run, session, action = bundle.run, bundle.session, bundle.action
+    claims = _claims(run.id, session.epoch_id, action.id)
+    service = ActionService()
+
+    def approval(state):
+        service.update_action_status(
+            action.id,
+            validator.ActionUpdate(
+                status="pending",
+                result={"operation": "command", "approval": state},
+            ),
+            harness_epoch_id=session.epoch_id,
+        )
+
+    # a command without a yes, waiting, declined or expired, never reaches its session
+    assert _admit(claims) == ("denied", 403)
+    for state in ("required", "declined", "expired"):
+        approval(state)
+        assert _admit(claims) == ("denied", 403), state
+    # with its owner's yes, it runs in a build session: the sandbox knows plan and build only
+    approval("approved")
+    admitted = _admit(claims)
+    assert admitted["action_id"] == action.id and admitted["mode"] == "build"
+
+    # a view needs no yes
+    view = service.create_action(
+        validator.ActionCreate(
+            tool_name="file_editor",
+            run_id=run.id,
+            tool_call_id="call_view",
+            function_args={"operation": "view"},
+        ),
+        harness_epoch_id=session.epoch_id,
+    )
+    assert _admit(_claims(run.id, session.epoch_id, view.id))["mode"] == "build"
+
+    # and build mode asks for none
+    built = _admission_bundle(db, make)
+    assert _admit(
+        _claims(built.run.id, built.session.epoch_id, built.action.id)
+    )["mode"] == "build"
+
+
+def _waiting_call(db, make, *, mode="approve"):
+    """An approve-mode Run whose attempt waits for its owner's decision on a command."""
+    from src.api.entities_api.services.actions_service import ActionService
+
+    bundle = _admission_bundle(db, make, mode=mode)
+    ActionService().update_action_status(
+        bundle.action.id,
+        validator.ActionUpdate(
+            status="pending", result={"operation": "command", "approval": "required"}
+        ),
+        harness_epoch_id=bundle.session.epoch_id,
+    )
+    return bundle
+
+
+@pytest.mark.invariant("INV-COD-27")
+def test_only_the_runs_owner_decides_a_waiting_call_once_and_the_ledger_keeps_it(
+    db, make
+):
+    actions_router = importlib.import_module(
+        "src.api.entities_api.routers.actions_router"
+    )
+    from src.api.entities_api.services import coding_approval
+
+    def decide(action_id, caller, decision="approve"):
+        return answer(
+            actions_router.decide_coding_call,
+            action_id,
+            actions_router.CodingDecision(decision=decision),
+            auth_key=principal(caller.id),
+            asked=(action_id,),
+        )
+
+    bundle = _waiting_call(db, make)
+    action = bundle.action
+    not_found = (404, coding_approval.TEXT_NOT_FOUND)
+    # another tenant is told what a missing call tells
+    assert decide(action.id, make.user()) == not_found
+    assert decide("act_missing", bundle.owner) == not_found
+    # the owner decides, once
+    assert decide(action.id, bundle.owner) == (
+        None,
+        {"action_id": action.id, "decision": "approved"},
+    )
+    db.expire_all()
+    assert coding_approval.state(db.get(Action, action.id)) == "approved"
+    assert decide(action.id, bundle.owner, "decline") == (
+        409,
+        coding_approval.TEXT_NOT_WAITING,
+    )
+    events = [
+        e for e in _events(db, bundle.run.id) if e.event_type == v.CODING_CALL_DECIDED
+    ]
+    assert [(e.action_id_snapshot, e.details) for e in events] == [
+        (
+            action.id,
+            {"tool_name": "terminal", "outcome": "approved", "operation": "command"},
+        )
+    ]
+
+    # only a call that waits is decided: not one of a build-mode Run, not one that does not
+    # wait, not one of a Run that ended
+    forged = _waiting_call(db, make, mode="build")
+    assert decide(forged.action.id, forged.owner) == (
+        409,
+        coding_approval.TEXT_NOT_WAITING,
+    )
+    idle = _admission_bundle(db, make, mode="approve")
+    assert decide(idle.action.id, idle.owner) == (409, coding_approval.TEXT_NOT_WAITING)
+    ended = _waiting_call(db, make)
+    from projectdavid_orm.enums import StatusEnum
+
+    _set(db, Run, ended.run.id, status=StatusEnum.cancelled)
+    assert decide(ended.action.id, ended.owner) == (
+        409,
+        coding_approval.TEXT_NOT_WAITING,
+    )
+    # nor a call whose Action has ended, nor a function of the Run that is not a coding call,
+    # whatever their results say
+    over = _waiting_call(db, make)
+    _set(db, Action, over.action.id, status="failed")
+    assert decide(over.action.id, over.owner) == (409, coding_approval.TEXT_NOT_WAITING)
+    from src.api.entities_api.services.actions_service import ActionService
+
+    function = _open_action(over, over.session, "get_weather", "call_w")
+    ActionService().update_action_status(
+        function.id,
+        validator.ActionUpdate(status="pending", result={"approval": "required"}),
+        harness_epoch_id=over.session.epoch_id,
+    )
+    assert decide(function.id, over.owner) == (409, coding_approval.TEXT_NOT_WAITING)
+    # an owner under erasure decides nothing
+    erased = _waiting_call(db, make)
+    make.receipt(erased.owner, "pending")
+    assert decide(erased.action.id, erased.owner)[0] == 409
+    db.expire_all()
+    assert coding_approval.state(db.get(Action, erased.action.id)) == "required"
+
+    # the end of a wait that ran out and a decision cannot both win
+    late = _waiting_call(db, make)
+    assert coding_approval.close_wait(late.action.id) == "expired"
+    assert decide(late.action.id, late.owner) == (409, coding_approval.TEXT_NOT_WAITING)
+    early = _waiting_call(db, make)
+    assert decide(early.action.id, early.owner, "decline")[0] is None
+    assert coding_approval.close_wait(early.action.id) == "declined"
+    db.expire_all()
+    assert coding_approval.state(db.get(Action, early.action.id)) == "declined"
+
+
+@pytest.mark.invariant("INV-COD-27")
+def test_a_coding_call_is_never_a_clients_to_run_or_to_write(db, make):
+    actions_router = importlib.import_module(
+        "src.api.entities_api.routers.actions_router"
+    )
+    from src.api.entities_api.services import actions_service
+
+    bundle = _waiting_call(db, make)
+    owner = principal(bundle.owner.id)
+    # the call that waits is not handed to a client's tool runner
+    assert (
+        actions_service.ActionService().get_pending_actions(
+            bundle.run.id, user_id=bundle.owner.id
+        )
+        == []
+    )
+    assert answer(
+        actions_router.get_pending_actions, bundle.run.id, auth_key=owner
+    ) == (None, [])
+    # and its owner can neither write it nor delete it: approving takes the decision route
+    approved = validator.ActionUpdate(
+        status="pending", result={"operation": "command", "approval": "approved"}
+    )
+    refused = (409, actions_service.TEXT_CODING_CALL)
+    assert (
+        answer(
+            actions_router.update_action_status,
+            bundle.action.id,
+            approved,
+            auth_key=owner,
+        )
+        == refused
+    )
+    assert (
+        answer(actions_router.delete_action, bundle.action.id, auth_key=owner)
+        == refused
+    )
+    db.expire_all()
+    assert db.get(Action, bundle.action.id).result == {
+        "operation": "command",
+        "approval": "required",
+    }
+
+
+@pytest.mark.invariant("INV-COD-27")
+@pytest.mark.invariant("INV-COD-09")
+def test_approve_mode_offers_builds_tools_and_says_each_change_waits(db, make):
+    from src.api.entities_api.services import coding_approval
+
+    bundle = _bundle(db, make, mode="approve")
+    coding = coding_tool.run_declaration(bundle.run)
+    assert coding["mode"] == "approve"
+    system = _context(db, bundle, coding=coding)[0]
+    offered = _offered(system)
+    assert offered["file_editor"]["parameters"]["properties"]["command"]["enum"] == [
+        "view",
+        "create",
+        "str_replace",
+        "insert",
+        "undo_edit",
+    ]
+    assert "approve mode" in system["content"]
+    assert "runs only after the user approves it" in system["content"]
+
+    # the wait is bounded: ten minutes unless the operator says otherwise, within its bounds
+    seconds = coding_approval.approval_seconds
+    assert seconds({}) == 600
+    assert seconds({"CODING_APPROVAL_SECONDS": "90"}) == 90
+    assert seconds({"CODING_APPROVAL_SECONDS": "1"}) == 10
+    assert seconds({"CODING_APPROVAL_SECONDS": "86400"}) == 3600
+    assert seconds({"CODING_APPROVAL_SECONDS": "soon"}) == 600
+
+
+# --- PI-20: the owner's messages to a coding Run that works (steering) ----------------------------
+
+STEER_CANARY = "canary-steer-3c7e"
+
+
+class _Queue:
+    """Redis as the steering queue uses it: lists under keys, with their expiry."""
+
+    def __init__(self):
+        self.lists: dict = {}
+        self.ttl: dict = {}
+        self.down = False
+
+    def check(self):
+        if self.down:
+            from redis.exceptions import ConnectionError as RedisConnectionError
+
+            raise RedisConnectionError("the queue is down")
+
+    def llen(self, key):
+        self.check()
+        return len(self.lists.get(key, []))
+
+    def delete(self, *keys):
+        self.check()
+        for key in keys:
+            self.lists.pop(key, None)
+            self.ttl.pop(key, None)
+
+    def pipeline(self, transaction=True):
+        assert transaction
+        return _QueuePipe(self)
+
+
+class _QueuePipe:
+    def __init__(self, store):
+        self.store = store
+        self.ops: list = []
+
+    def __getattr__(self, name):
+        def queued(*args):
+            self.ops.append((name, args))
+            return self
+
+        return queued
+
+    def execute(self):
+        self.store.check()
+        lists, results = self.store.lists, []
+        for name, (key, *rest) in self.ops:
+            if name == "rpush":
+                lists.setdefault(key, []).extend(rest)
+                results.append(len(lists[key]))
+            elif name == "lpush":
+                for value in rest:
+                    lists.setdefault(key, []).insert(0, value)
+                results.append(len(lists[key]))
+            elif name == "expire":
+                self.store.ttl[key] = rest[0]
+                results.append(True)
+            elif name == "lrange":
+                results.append([value.encode() for value in lists.get(key, [])])
+            elif name == "delete":
+                results.append(int(lists.pop(key, None) is not None))
+                self.store.ttl.pop(key, None)
+            else:
+                raise AssertionError(name)
+        return results
+
+
+@pytest.fixture
+def steering_queue(monkeypatch):
+    """The steering queue in memory, in place of Redis."""
+    from src.api.entities_api.services import coding_steering
+
+    queue = _Queue()
+    monkeypatch.setattr(coding_steering, "redis_client", lambda: queue)
+    return queue
+
+
+def _thread_messages(db, thread_id):
+    db.expire_all()
+    return (
+        db.query(Message)
+        .filter(Message.thread_id == thread_id)
+        .order_by(Message.sequence_no)
+        .all()
+    )
+
+
+def _waiting(queue, owner_id, run_id):
+    from src.api.entities_api.services import coding_steering
+
+    key = coding_steering.queue_key(owner_id, run_id)
+    return [json.loads(value)["content"] for value in queue.lists.get(key, [])]
+
+
+@pytest.mark.invariant("PI-20")
+def test_the_owners_messages_are_taken_in_after_the_turns_tool_results_and_before_its_next_call(
+    db, make, sandbox, no_pause, steering_queue
+):
+    from src.api.entities_api.services import coding_steering
+
+    sandbox()
+    bundle = _bundle(db, make)
+    sent: list = []
+    seen: dict = {}
+
+    def on_frame(frame):
+        # while the turn's first call runs, the owner sends two messages
+        if frame.get("type") == "coding_call" and not sent:
+            for text in (f"use pytest {STEER_CANARY}", "and keep the old API"):
+                sent.append(coding_steering.send(bundle.owner.id, bundle.run.id, text))
+
+    def on_turn(n):
+        seen[n] = [
+            (m.role, m.content) for m in _thread_messages(db, bundle.thread.id)
+        ]
+
+    frames, run, _ = _play(
+        db,
+        bundle,
+        [
+            (
+                "calls",
+                [
+                    ("terminal", {"command": "echo hi"}),
+                    ("file_editor", {"command": "view", "path": "/workspace/a.py"}),
+                ],
+            ),
+            ("answer",),
+        ],
+        on_frame=on_frame,
+        on_turn=on_turn,
+    )
+
+    assert [(s["run_id"], s["waiting"]) for s in sent] == [(run.id, 1), (run.id, 2)]
+    ids = [s["id"] for s in sent]
+    assert all(i.startswith("steer_") for i in ids) and len(set(ids)) == 2
+    # the first model call saw nothing of them; the next saw them after every tool result of
+    # the turn, in the order they were sent
+    assert seen[1] == []
+    assert seen[2] == [
+        ("tool", "hello\n[exit code: 0]"),
+        ("tool", "     1\tprint('hi')\n"),
+        ("user", f"use pytest {STEER_CANARY}"),
+        ("user", "and keep the old API"),
+    ]
+    taken = [m for m in _thread_messages(db, bundle.thread.id) if m.role == "user"]
+    assert [(m.run_id, m.meta_data) for m in taken] == [
+        (run.id, {coding_steering.METADATA_KEY: {"id": ids[0]}}),
+        (run.id, {coding_steering.METADATA_KEY: {"id": ids[1]}}),
+    ]
+    # the owner's stream says which messages were taken in, between the turn's results and the
+    # next turn's reply
+    kinds = [f["type"] for f in frames]
+    (steering,) = [f for f in frames if f["type"] == "coding_steering"]
+    assert steering == {
+        "type": "coding_steering",
+        "run_id": run.id,
+        "action_id": None,
+        "status": "taken",
+        "ids": ids,
+    }
+    at = frames.index(steering)
+    assert max(i for i, k in enumerate(kinds) if k == "coding_result") < at
+    assert at < kinds.index("content")
+    # the ledger records the turn and how many, between the turn's checkpoint and the next
+    # turn, never their text; nothing waits any more
+    events = _events(db, run.id)
+    (record,) = [e for e in events if e.event_type == v.CODING_STEERING_TAKEN]
+    assert record.details == {"turn": 1, "steering_messages": 2}
+    order = [e.event_type for e in events]
+    position = order.index(v.CODING_STEERING_TAKEN)
+    assert order[position - 1] == v.CHECKPOINT
+    assert v.TURN_STARTED in order[position + 1 :]
+    assert STEER_CANARY not in repr([(e.event_type, e.details) for e in events])
+    assert steering_queue.lists == {}
+    assert _status(run) == "completed"
+
+
+@pytest.mark.invariant("PI-20")
+def test_messages_that_no_boundary_took_in_are_named_when_the_run_ends_and_dropped(
+    db, make, sandbox, no_pause, steering_queue
+):
+    from projectdavid_orm.enums import StatusEnum
+
+    from src.api.entities_api.services import coding_steering
+
+    sandbox()
+    bundle = _bundle(db, make)
+    sent: list = []
+
+    def on_frame(frame):
+        # the owner writes while the model writes its last answer: no boundary follows
+        if frame.get("type") == "content" and not sent:
+            sent.append(
+                coding_steering.send(
+                    bundle.owner.id, bundle.run.id, f"one more thing {STEER_CANARY}"
+                )
+            )
+
+    frames, run, _ = _play(
+        db,
+        bundle,
+        [("call", "terminal", {"command": "echo hi"}), ("answer",)],
+        on_frame=on_frame,
+    )
+    assert _status(run) == "completed"
+    assert [f for f in frames if f["type"] == "coding_steering"] == [
+        {
+            "type": "coding_steering",
+            "run_id": run.id,
+            "action_id": None,
+            "status": "left",
+            "ids": [sent[0]["id"]],
+        }
+    ]
+    # it never reached the thread or the ledger, nothing waits, and a Run that ended takes
+    # no more
+    assert [m.role for m in _thread_messages(db, bundle.thread.id)] == ["tool"]
+    assert v.CODING_STEERING_TAKEN not in [e.event_type for e in _events(db, run.id)]
+    assert steering_queue.lists == {}
+    assert answer(coding_steering.send, bundle.owner.id, run.id, "late") == (
+        409,
+        coding_steering.TEXT_NOT_WORKING,
+    )
+
+    # a Run that is cancelled while a message waits takes it nowhere and drops it
+    other = _bundle(db, make)
+
+    def cancel(frame):
+        if frame.get("type") == "coding_result":
+            coding_steering.send(other.owner.id, other.run.id, "stop there")
+            _set(db, Run, other.run.id, status=StatusEnum.cancelled)
+
+    with pytest.raises(asyncio.CancelledError):
+        _play(
+            db,
+            other,
+            [("call", "terminal", {"command": "echo hi"}), ("answer",)],
+            on_frame=cancel,
+        )
+    assert [m.role for m in _thread_messages(db, other.thread.id)] == ["tool"]
+    assert steering_queue.lists == {}
+
+
+@pytest.mark.invariant("PI-20")
+def test_only_the_owner_of_a_coding_run_that_has_not_ended_sends_it_messages(
+    db, make, steering_queue
+):
+    from projectdavid_orm.enums import StatusEnum
+    from pydantic import ValidationError
+
+    from src.api.entities_api.services import coding_steering
+
+    runs_router = importlib.import_module("src.api.entities_api.routers.runs_router")
+
+    def steer(run_id, caller, content="look at the tests first"):
+        return answer(
+            runs_router.steer_run,
+            run_id,
+            runs_router.SteeringMessage(content=content),
+            auth_key=principal(caller.id),
+            asked=(run_id,),
+        )
+
+    bundle = _bundle(db, make)
+    run = bundle.run
+    not_found = (404, coding_steering.TEXT_NOT_FOUND)
+    # another tenant is told what a missing Run tells
+    assert steer(run.id, make.user()) == not_found
+    assert steer("run_missing", bundle.owner) == not_found
+    assert steering_queue.lists == {}
+    # the owner's message waits under the owner's key, for an hour at most
+    told, sent = steer(run.id, bundle.owner)
+    assert told is None
+    assert sent["run_id"] == run.id and sent["waiting"] == 1
+    key = coding_steering.queue_key(bundle.owner.id, run.id)
+    assert list(steering_queue.lists) == [key]
+    assert key.startswith(f"coding:steering:{bundle.owner.id}:")
+    assert steering_queue.ttl[key] == 3600
+    # eight wait at most
+    for n in range(2, 9):
+        assert steer(run.id, bundle.owner)[1]["waiting"] == n
+    assert steer(run.id, bundle.owner) == (409, coding_steering.TEXT_FULL)
+    assert len(steering_queue.lists[key]) == 8
+    # a Run that does not declare the coding tool, or that has ended, takes none
+    plain = _bundle(db, make, declared=False)
+    assert steer(plain.run.id, plain.owner) == (409, coding_steering.TEXT_NOT_WORKING)
+    for status in (StatusEnum.completed, StatusEnum.failed, StatusEnum.cancelled):
+        ended = _bundle(db, make)
+        _set(db, Run, ended.run.id, status=status)
+        assert steer(ended.run.id, ended.owner) == (
+            409,
+            coding_steering.TEXT_NOT_WORKING,
+        )
+    # an owner under erasure sends nothing
+    erased = _bundle(db, make)
+    make.receipt(erased.owner, "pending")
+    assert steer(erased.run.id, erased.owner)[0] == 409
+    assert list(steering_queue.lists) == [key]
+    # a queue that cannot be reached is said to be unavailable
+    steering_queue.down = True
+    reachable = _bundle(db, make)
+    assert steer(reachable.run.id, reachable.owner) == (
+        503,
+        coding_steering.TEXT_UNAVAILABLE,
+    )
+    # the body is a message of text alone, not blank and not longer than 8192 characters
+    for body in (
+        {"content": ""},
+        {"content": "  \n "},
+        {"content": "x" * 8193},
+        {"content": "x", "role": "system"},
+    ):
+        with pytest.raises(ValidationError):
+            runs_router.SteeringMessage(**body)
+    assert runs_router.SteeringMessage(content="x" * 8192).content == "x" * 8192
+
+
+@pytest.mark.invariant("PI-20")
+def test_a_superseded_attempt_takes_no_message_in_and_leaves_them_for_the_current_one(
+    db, make, steering_queue
+):
+    from projectdavid_orm.enums import StatusEnum
+
+    from src.api.entities_api.harness.errors import HarnessFenced
+    from src.api.entities_api.services import coding_steering
+
+    bundle = _admission_bundle(db, make)
+    lost = bundle.session
+    _set(
+        db,
+        RunExecutionEpoch,
+        lost.epoch_id,
+        last_seen_at=int(time.time()) - lease.stall_seconds() - 5,
+    )
+    current = asyncio.run(open_session(bundle.run.id, budget=200)).session
+    _set(db, Run, bundle.run.id, status=StatusEnum.in_progress)
+    first = coding_steering.send(bundle.owner.id, bundle.run.id, "first")
+    second = coding_steering.send(bundle.owner.id, bundle.run.id, "second")
+    engine = type("ScriptedEngine", (_engine_class(),), {"script": [], "played": []})(
+        assistant_id=bundle.assistant.id,
+        thread_id=bundle.thread.id,
+        assistant_cache_service=_Cache(True),
+        assistant_config={"agent_mode": True},
+    )
+    engine.assistant_id = bundle.assistant.id
+
+    # the lost worker's boundary writes nothing and leaves both, in order, for the current one
+    with pytest.raises(HarnessFenced):
+        asyncio.run(
+            engine._take_in_steering(lost, bundle.run.id, bundle.thread.id, 3)
+        )
+    assert [m.role for m in _thread_messages(db, bundle.thread.id)] == []
+    assert v.CODING_STEERING_TAKEN not in [
+        e.event_type for e in _events(db, bundle.run.id)
+    ]
+    assert _waiting(steering_queue, bundle.owner.id, bundle.run.id) == [
+        "first",
+        "second",
+    ]
+    # the attempt that holds the Run takes them in
+    frame = asyncio.run(
+        engine._take_in_steering(current, bundle.run.id, bundle.thread.id, 3)
+    )
+    assert json.loads(frame) == {
+        "type": "coding_steering",
+        "run_id": bundle.run.id,
+        "action_id": None,
+        "status": "taken",
+        "ids": [first["id"], second["id"]],
+    }
+    assert [
+        (m.role, m.content) for m in _thread_messages(db, bundle.thread.id)
+    ] == [("user", "first"), ("user", "second")]
+    (record,) = [
+        e for e in _events(db, bundle.run.id) if e.event_type == v.CODING_STEERING_TAKEN
+    ]
+    assert record.epoch_id == current.epoch_id
+    assert record.details == {"turn": 3, "steering_messages": 2}
+
+
+@pytest.mark.invariant("PI-20")
+@pytest.mark.parametrize("failure", ["a_database_that_fails", "a_run_that_is_cancelled"])
+def test_a_take_in_that_fails_for_any_reason_leaves_the_messages_for_the_next_boundary(
+    db, make, steering_queue, failure
+):
+    from src.api.entities_api.services import coding_steering
+
+    bundle = _admission_bundle(db, make)
+    first = coding_steering.send(bundle.owner.id, bundle.run.id, "first")
+    second = coding_steering.send(bundle.owner.id, bundle.run.id, "second")
+    engine = type("ScriptedEngine", (_engine_class(),), {"script": [], "played": []})(
+        assistant_id=bundle.assistant.id,
+        thread_id=bundle.thread.id,
+        assistant_cache_service=_Cache(True),
+        assistant_config={"agent_mode": True},
+    )
+    engine.assistant_id = bundle.assistant.id
+
+    error = (
+        RuntimeError("canary-database-failure")
+        if failure == "a_database_that_fails"
+        else asyncio.CancelledError()
+    )
+
+    async def fails(rows, turn):
+        raise error
+
+    broken = SimpleNamespace(owner_id=bundle.owner.id, take_in=fails)
+    # The write fails, and the failure goes on: the messages are put back, in their order,
+    # and nothing was written.
+    with pytest.raises(type(error)):
+        asyncio.run(engine._take_in_steering(broken, bundle.run.id, bundle.thread.id, 3))
+    assert [m.role for m in _thread_messages(db, bundle.thread.id)] == []
+    assert _waiting(steering_queue, bundle.owner.id, bundle.run.id) == ["first", "second"]
+    # The next boundary takes them in, once and in their order.
+    frame = asyncio.run(
+        engine._take_in_steering(bundle.session, bundle.run.id, bundle.thread.id, 4)
+    )
+    assert json.loads(frame)["status"] == "taken"
+    assert json.loads(frame)["ids"] == [first["id"], second["id"]]
+    assert [(m.role, m.content) for m in _thread_messages(db, bundle.thread.id)] == [
+        ("user", "first"),
+        ("user", "second"),
+    ]
+    assert _waiting(steering_queue, bundle.owner.id, bundle.run.id) == []
+
+
+@pytest.mark.invariant("PI-20")
+@pytest.mark.invariant("INV-COD-12")
+def test_a_message_taken_in_is_never_the_task_or_the_runs_request(db, make):
+    from src.api.entities_api.services import coding_condensation as condensation
+    from src.api.entities_api.services import coding_steering
+    from src.api.entities_api.services.message_service import MessageService
+
+    bundle = _bundle(db, make)
+    thread, run = bundle.thread, bundle.run
+    marker = {coding_steering.METADATA_KEY: {"id": "steer_x"}}
+
+    def stored(role, content, *, run_id=None, meta=None, **extra):
+        message = Message(
+            id=f"message_{len(_thread_messages(db, thread.id))}_{role}",
+            thread_id=thread.id,
+            role=role,
+            content=content,
+            created_at=int(time.time()),
+            object="thread.message",
+            run_id=run_id,
+            meta_data=meta or {},
+            **extra,
+        )
+        db.add(message)
+        db.commit()
+        return message.id
+
+    task = stored("user", "write the parser")
+    stored("assistant", "Done.")
+    # a client's message cannot pass for one that a Run took in, whatever its metadata says
+    request = stored("user", "now add tests", meta=marker)
+    stored(
+        "assistant",
+        "",
+        tool_calls=[
+            {
+                "id": "call_1",
+                "type": "function",
+                "function": {"name": "terminal", "arguments": '{"command": "ls"}'},
+            }
+        ],
+    )
+    stored("tool", "a.py", tool_call_id="call_1")
+    steered = stored("user", "use pytest", run_id=run.id, meta=marker)
+
+    rows = MessageService().get_identified_messages_internal(thread.id)
+    flags = {message_id: steering for message_id, _, _, steering in rows}
+    assert [flags[message_id] for message_id in (task, request, steered)] == [
+        False,
+        False,
+        True,
+    ]
+    items = [
+        condensation.Item(message_id, role, payload, steering=steering)
+        for message_id, role, payload, steering in rows
+    ]
+    conversation = condensation.Conversation(items, condensation.State())
+    ids = [item.id for item in items]
+    # the task and the Run's request stay what they were; the message that the Run took in
+    # is an ordinary message of the conversation
+    assert ids[conversation.first] == task
+    assert ids[conversation.request] == request
+    assert [ids[p] for p in conversation.head] == [task, request]
+
+
+@pytest.mark.invariant("PI-20")
+def test_an_owners_erasure_removes_the_messages_that_wait_for_their_runs(
+    db, make, monkeypatch
+):
+    from src.api.entities_api.services import account_erasure, coding_steering
+
+    owner, other = make.user(), make.user()
+    keys = {
+        coding_steering.queue_key(owner.id, "run_a"): ["a"],
+        coding_steering.queue_key(owner.id, "run_b"): ["b"],
+        coding_steering.queue_key(other.id, "run_c"): ["c"],
+    }
+
+    class _Keys:
+        """Redis as account erasure uses it, holding the queues above."""
+
+        def scan_iter(self, match, count):
+            import fnmatch
+
+            return iter([key for key in list(keys) if fnmatch.fnmatchcase(key, match)])
+
+        def delete(self, *names):
+            for name in names:
+                keys.pop(name, None)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(
+        account_erasure,
+        "Redis",
+        SimpleNamespace(from_url=lambda *args, **kwargs: _Keys()),
+    )
+    monkeypatch.setattr(account_erasure, "require_sandbox_drain", lambda user_id: None)
+    from unittest.mock import Mock
+
+    account_erasure.erase_user(Mock(), owner.id)
+    assert list(keys) == [coding_steering.queue_key(other.id, "run_c")]
+
+
+# --- PI-21: a coding Run that keeps running when its stream closes -------------------------------
+
+
+def _order(entry_id):
+    base, number = str(entry_id).split("-")
+    return int(base), int(number)
+
+
+class _Streams:
+    """Redis as the Runs' frame buffers use it: streams under keys, with their expiry.
+
+    A transaction runs every command it queued, and then raises the first error, as Redis does.
+    """
+
+    def __init__(self):
+        self.entries: dict = {}
+        self.ttl: dict = {}
+        self.down = False
+        # The frames whose write is lost, as a lost connection loses a write.
+        self.lose: set = set()
+        self._waiters: list = []
+
+    def check(self):
+        if self.down:
+            from redis.exceptions import ConnectionError as RedisConnectionError
+
+            raise RedisConnectionError("the buffer is down")
+
+    def pipeline(self, transaction=True):
+        assert transaction
+        return _StreamsPipe(self)
+
+    def apply(self, ops):
+        from redis.exceptions import ConnectionError as RedisConnectionError
+        from redis.exceptions import ResponseError
+
+        self.check()
+        for name, args, kwargs in ops:
+            number = _order(kwargs["id"])[1] if name == "xadd" else None
+            if number in self.lose and "f" in args[1]:
+                self.lose.discard(number)
+                raise RedisConnectionError("the write was lost")
+        errors = []
+        for name, args, kwargs in ops:
+            key = args[0]
+            if name == "delete":
+                self.entries.pop(key, None)
+                self.ttl.pop(key, None)
+            elif name == "xadd":
+                stream = self.entries.setdefault(key, [])
+                if stream and _order(kwargs["id"]) <= _order(stream[-1][0]):
+                    errors.append(ResponseError("The ID specified in XADD is smaller"))
+                    continue
+                stream.append((kwargs["id"], dict(args[1])))
+            elif name == "xtrim":
+                # Exactly, never by whole nodes of the stream.
+                assert kwargs["approximate"] is False
+                least = _order(kwargs["minid"])
+                self.entries[key] = [
+                    e for e in self.entries.get(key, []) if _order(e[0]) >= least
+                ]
+            elif name == "pexpire":
+                if key in self.entries:
+                    self.ttl[key] = args[1]
+            else:
+                raise AssertionError(name)
+        for waiter in self._waiters:
+            if not waiter.done():
+                waiter.set_result(None)
+        self._waiters.clear()
+        if errors:
+            raise errors[0]
+
+    def ids(self, key):
+        return [entry_id for entry_id, _ in self.entries.get(key, [])]
+
+    async def xrange(self, key, count=None):
+        self.check()
+        return list(self.entries.get(key, [])[:count])
+
+    async def xread(self, streams, count=None, block=None):
+        self.check()
+        ((key, cursor),) = streams.items()
+        while True:
+            found = [
+                e for e in self.entries.get(key, []) if _order(e[0]) > _order(cursor)
+            ]
+            if found:
+                return [[key, found[:count]]]
+            waiter = asyncio.get_running_loop().create_future()
+            self._waiters.append(waiter)
+            try:
+                await asyncio.wait_for(waiter, block / 1000)
+            except asyncio.TimeoutError:
+                return []
+
+
+class _StreamsPipe:
+    def __init__(self, store):
+        self.store = store
+        self.ops: list = []
+
+    def __getattr__(self, name):
+        def queued(*args, **kwargs):
+            self.ops.append((name, args, kwargs))
+            return self
+
+        return queued
+
+    async def execute(self):
+        self.store.apply(self.ops)
+
+
+@pytest.fixture
+def frame_store(monkeypatch):
+    """The Runs' frame buffers in memory, in place of Redis. A follower waits a tenth of a second
+    at a time, and looks at the Run's attempt after two waits without a frame."""
+    from src.api.entities_api.services import coding_frames
+
+    store = _Streams()
+    monkeypatch.setattr(coding_frames, "redis_client", lambda: store)
+    monkeypatch.setattr(coding_frames, "_KEPT", set())
+    monkeypatch.setattr(coding_frames, "BLOCK_MILLISECONDS", 100)
+    monkeypatch.setattr(coding_frames, "IDLE_SECONDS", 0.2)
+    return store
+
+
+class _GatedSandbox(_Sandbox):
+    """The sandbox double whose n-th call waits until the test opens its gate."""
+
+    def __init__(self, gate_at, **kwargs):
+        super().__init__(**kwargs)
+        self.gate_at = gate_at
+        self.gate = asyncio.Event()
+        self.reached = asyncio.Event()
+
+    async def stream_call(self, token, tool, arguments):
+        if len(self.calls) + 1 == self.gate_at:
+            self.reached.set()
+            await self.gate.wait()
+        async for message in super().stream_call(token, tool, arguments):
+            yield message
+
+
+SCRIPT_TWO_CALLS = [
+    ("call", "terminal", {"command": "ls"}),
+    ("call", "terminal", {"command": "pytest -x"}),
+    ("answer",),
+]
+
+
+def _route(monkeypatch, db, bundle, script, **request):
+    """The completions route over the scripted engine; returns (engine, ask)."""
+    from unittest.mock import MagicMock
+
+    from redis import Redis
+
+    from src.api.entities_api.services.api_key_service import ApiKeyService
+
+    inference_router = importlib.import_module(
+        "src.api.entities_api.routers.inference_router"
+    )
+    attrs = {"script": list(script), "played": [], "on_turn": None}
+    engine = type("ScriptedEngine", (_engine_class(),), attrs)(
+        assistant_id=bundle.assistant.id,
+        thread_id=bundle.thread.id,
+        assistant_cache_service=_Cache(True),
+        assistant_config={"agent_mode": True},
+    )
+    engine.assistant_id = bundle.assistant.id
+    engine.stub_config = _AssistantConfig([DECLARED], agent_mode=True)
+
+    class Selector:
+        def __init__(self, arbiter):
+            pass
+
+        def select_provider(self, model_id):
+            return engine, "model-x"
+
+    async def no_provider_key(**kwargs):
+        return None
+
+    monkeypatch.setattr(inference_router, "InferenceArbiter", lambda redis: None)
+    monkeypatch.setattr(inference_router, "InferenceProviderSelector", Selector)
+    monkeypatch.setattr(inference_router, "_resolve_provider_api_key", no_provider_key)
+    key = ApiKeyService(db).create_key(bundle.owner.id)[0]
+    fields = {
+        "model": "invariant/scripted-model",
+        "thread_id": bundle.thread.id,
+        "message_id": "message_any",
+        "run_id": bundle.run.id,
+        "assistant_id": bundle.assistant.id,
+        "stream": True,
+        "keep_running": True,
+    }
+    fields.update(request)
+
+    def ask():
+        body = inference_router.StatefulCompletionRequest(**fields)
+        return inference_router.completions(
+            body, redis=MagicMock(spec=Redis), project_api_key=key
+        )
+
+    return engine, ask
+
+
+def _frame_ids(texts):
+    return [
+        found[1]
+        for found in (re.match(r"id: (\d+-\d+)\n", text) for text in texts)
+        if found
+    ]
+
+
+def _numbers(ids):
+    return [int(entry_id.split("-")[1]) for entry_id in ids]
+
+
+def _datas(texts):
+    """What each text carries after its id: the SSE data line(s) of the frame."""
+    return [re.sub(r"^id: \S+\n", "", text) for text in texts]
+
+
+@pytest.mark.invariant("PI-21", "INV-HRN-06")
+def test_a_coding_run_streamed_to_keep_running_goes_on_when_its_stream_closes(
+    db, make, sandbox, no_pause, frame_store, monkeypatch
+):
+    from src.api.entities_api.services import coding_frames
+    from src.api.entities_api.services import request_activity as activity
+
+    bundle = _bundle(db, make)
+    gated = _GatedSandbox(gate_at=2)
+    monkeypatch.setattr(coding_tool, "stream_call", gated.stream_call)
+    engine, ask = _route(monkeypatch, db, bundle, SCRIPT_TWO_CALLS)
+    key = coding_frames.frames_key(bundle.owner.id, bundle.run.id)
+    seen: dict = {}
+
+    async def go():
+        # The request runs inside its own activity, as the API's middleware runs it.
+        request = activity._RequestActivity(activity.request_activity)
+        token = activity._current_request.set(request)
+        try:
+            response = await ask()
+            # As if the buffer's hour had run out: each frame written gives it another.
+            frame_store.ttl[key] = -1
+            reader, read = response.body_iterator, []
+            async for text in reader:
+                read.append(text)
+                if '"coding_result"' in text:
+                    break
+            # The client goes away, and with it the request.
+            await reader.aclose()
+        finally:
+            activity.request_activity._close(request)
+            activity._current_request.reset(token)
+        await gated.reached.wait()
+        # The Run goes on in a task of its own, counted as its owner's activity.
+        db.expire_all()
+        seen["while"] = (
+            _status(db.get(Run, bundle.run.id)),
+            [task.done() for task in coding_frames._KEPT],
+            activity.request_activity.active_count(bundle.owner.id),
+            frame_store.ttl[key],
+        )
+        gated.gate.set()
+        await asyncio.wait_for(coding_frames.kept_runs(), 30)
+        seen["after"] = activity.request_activity.active_count(bundle.owner.id)
+        seen["read"] = read
+        # The owner follows the Run's buffer after the last frame they read.
+        followed = await coding_frames.follow(
+            bundle.owner.id, bundle.run.id, _frame_ids(read)[-1]
+        )
+        seen["followed"] = [text async for text in followed]
+        # From the start, the follower gets every frame of the stream, in order.
+        whole = await coding_frames.follow(bundle.owner.id, bundle.run.id, None)
+        seen["whole"] = [text async for text in whole]
+
+    asyncio.run(asyncio.wait_for(go(), 60))
+
+    assert seen["while"] == ("in_progress", [False], 1, 3600 * 1000)
+    assert seen["after"] == 0
+    db.expire_all()
+    assert _status(db.get(Run, bundle.run.id)) == "completed"
+    assert len(engine.played) == 3
+    assert [call.arguments["command"] for call in gated.calls] == ["ls", "pytest -x"]
+    assert all(isinstance(call.admitted, dict) for call in gated.calls)
+    # Each frame read carries its id: the stream's, numbered from 1.
+    read_ids = _frame_ids(seen["read"])
+    assert len(read_ids) == len(seen["read"])
+    assert _numbers(read_ids) == list(range(1, len(read_ids) + 1))
+    # The follower gets the rest, to the stream's end, and nothing it had read.
+    followed_ids = _frame_ids(seen["followed"])
+    assert len(followed_ids) == len(seen["followed"])
+    assert _numbers(followed_ids) == list(
+        range(len(read_ids) + 1, len(read_ids) + 1 + len(followed_ids))
+    )
+    assert _datas(seen["followed"])[-1] == "data: [DONE]\n\n"
+    assert any('"coding_result"' in text for text in seen["followed"])
+    assert seen["whole"] == seen["read"] + seen["followed"]
+    # The buffer holds the stream's start, its frames and its end, and expires soon after.
+    numbers = _numbers(frame_store.ids(key))
+    assert numbers == list(range(0, len(read_ids) + len(followed_ids) + 2))
+    assert frame_store.entries[key][0][1] == {"start": "1"}
+    assert frame_store.entries[key][-1][1] == {"end": "1"}
+    assert frame_store.ttl[key] == 600 * 1000
+    assert key == f"coding:frames:{bundle.owner.id}:{bundle.run.id}"
+
+
+@pytest.mark.invariant("PI-21", "INV-HRN-06")
+def test_only_a_streamed_coding_run_keeps_running_and_any_other_is_cancelled_when_its_stream_closes(
+    db, make, sandbox, no_pause, frame_store, monkeypatch
+):
+    from src.api.entities_api.services import coding_frames
+
+    def refused(bundle, **request):
+        _, ask = _route(monkeypatch, db, bundle, SCRIPT_TWO_CALLS, **request)
+        return answer(ask, asked=(bundle.run.id,))
+
+    # A Run that does not stream, or that is not a coding Run, does not keep running.
+    assert refused(_bundle(db, make), stream=False) == (
+        422,
+        coding_frames.TEXT_NEEDS_STREAM,
+    )
+    assert refused(_bundle(db, make, declared=False)) == (
+        422,
+        coding_frames.TEXT_CODING_ONLY,
+    )
+    assert refused(_bundle(db, make, agent_mode=False)) == (
+        422,
+        coding_frames.TEXT_CODING_ONLY,
+    )
+    # Another tenant's Run answers as a missing one, whatever the request asks.
+    bundle = _bundle(db, make)
+    stranger = make.user()
+    _, ask = _route(monkeypatch, db, bundle, SCRIPT_TWO_CALLS)
+    from src.api.entities_api.services.api_key_service import ApiKeyService
+
+    stranger_key = ApiKeyService(db).create_key(stranger.id)[0]
+    inference_router = importlib.import_module(
+        "src.api.entities_api.routers.inference_router"
+    )
+
+    def foreign():
+        body = inference_router.StatefulCompletionRequest(
+            model="invariant/scripted-model",
+            thread_id=bundle.thread.id,
+            message_id="message_any",
+            run_id=bundle.run.id,
+            assistant_id=bundle.assistant.id,
+            stream=True,
+            keep_running=True,
+        )
+        return inference_router.completions(
+            body, redis=None, project_api_key=stranger_key
+        )
+
+    assert answer(foreign, asked=(bundle.run.id,)) == (404, "Run not found")
+    # While a worker holds the Run, a second stream that would keep running is refused, and
+    # nothing runs and nothing is written.
+    held = _bundle(db, make)
+    asyncio.run(open_session(held.run.id, budget=200))
+    engine, ask = _route(monkeypatch, db, held, SCRIPT_TWO_CALLS)
+    assert answer(ask, asked=(held.run.id,)) == (409, coding_frames.TEXT_RUNNING)
+    assert engine.played == []
+    # A buffer that cannot be opened: refused, and nothing runs.
+    frame_store.down = True
+    down = _bundle(db, make)
+    engine, ask = _route(monkeypatch, db, down, SCRIPT_TWO_CALLS)
+    assert answer(ask, asked=(down.run.id,)) == (503, coding_frames.TEXT_UNAVAILABLE)
+    assert engine.played == []
+    assert frame_store.entries == {}
+    frame_store.down = False
+
+    # A coding Run streamed without keep_running is cancelled when its stream closes, and has
+    # no buffer (INV-HRN-06).
+    plain = _bundle(db, make)
+    gated = _GatedSandbox(gate_at=2)
+    monkeypatch.setattr(coding_tool, "stream_call", gated.stream_call)
+    engine, ask = _route(monkeypatch, db, plain, SCRIPT_TWO_CALLS, keep_running=False)
+
+    async def go():
+        response = await ask()
+        reader = response.body_iterator
+        async for text in reader:
+            assert not text.startswith("id:")
+            if '"coding_result"' in text:
+                break
+        await reader.aclose()
+
+    asyncio.run(asyncio.wait_for(go(), 60))
+    db.expire_all()
+    assert _status(db.get(Run, plain.run.id)) == "cancelled"
+    assert len(gated.calls) == 1
+    assert frame_store.entries == {}
+
+
+@pytest.mark.invariant("PI-21")
+def test_the_owners_cancel_and_the_processs_stop_end_a_run_that_keeps_running(
+    db, make, sandbox, no_pause, frame_store, monkeypatch
+):
+    from src.api.entities_api.app import create_app
+    from src.api.entities_api.services import coding_frames
+    from src.api.entities_api.services.runs_service import RunService
+
+    monkeypatch.setattr(coding_frames, "STOP_SECONDS", 5)
+
+    def kept(bundle, stop):
+        gated = _GatedSandbox(gate_at=2)
+        monkeypatch.setattr(coding_tool, "stream_call", gated.stream_call)
+        engine, ask = _route(monkeypatch, db, bundle, SCRIPT_TWO_CALLS)
+
+        async def go():
+            response = await ask()
+            await response.body_iterator.aclose()
+            await gated.reached.wait()
+            await stop(gated)
+            await asyncio.wait_for(coding_frames.kept_runs(), 15)
+
+        asyncio.run(asyncio.wait_for(go(), 60))
+        db.expire_all()
+        key = coding_frames.frames_key(bundle.owner.id, bundle.run.id)
+        return engine, gated, frame_store.entries[key], frame_store.ttl[key]
+
+    # The owner's cancel: the Run stops at its next step, and its buffer ends.
+    cancelled = _bundle(db, make)
+
+    async def owners_cancel(gated):
+        await asyncio.to_thread(
+            RunService().cancel_run, cancelled.run.id, user_id=cancelled.owner.id
+        )
+        gated.gate.set()
+
+    engine, gated, entries, ttl = kept(cancelled, owners_cancel)
+    assert _status(db.get(Run, cancelled.run.id)) == "cancelled"
+    assert len(engine.played) == 2
+    assert entries[-1][1] == {"end": "1"} and ttl == 600 * 1000
+
+    # A stop of the process cancels the Runs that keep running in it, as it cancels a Run whose
+    # stream is open; the call that ran is ended, and the buffer ends.
+    stopped = _bundle(db, make)
+
+    async def process_stop(gated):
+        await coding_frames.stop_all()
+
+    engine, gated, entries, ttl = kept(stopped, process_stop)
+    assert _status(db.get(Run, stopped.run.id)) == "cancelled"
+    assert len(engine.played) == 2
+    assert entries[-1][1] == {"end": "1"} and ttl == 600 * 1000
+    # The API stops them when its process stops.
+    assert coding_frames.stop_all in create_app(init_db=False).router.on_shutdown
+
+
+async def _frames(*texts):
+    for text in texts:
+        yield text
+
+
+def _data(n, size=0):
+    return f'data: {{"type": "content", "content": "frame {n}{"x" * size}"}}\n\n'
+
+
+def _note(text):
+    """The ``coding_stream`` note a follower got in place of frames."""
+    assert text.startswith("data: ") and not text.startswith("id:"), text
+    return json.loads(text[len("data: ") :])
+
+
+@pytest.mark.invariant("PI-21")
+def test_the_buffer_is_bounded_and_a_follower_is_told_what_it_lost(
+    db, make, frame_store, monkeypatch
+):
+    from src.api.entities_api.services import coding_frames
+
+    owner = make.user().id
+    # Run ids of one length, so that a note of a frame's size has one length too.
+    run = {name: f"run_{name:x<22}" for name in ("gap", "cap", "slow", "long")}
+
+    async def keep(run_id, texts, read):
+        started = await coding_frames.start(owner, run_id, _frames(*texts))
+        # The buffer holds the stream's start, for an hour, before any frame.
+        assert frame_store.entries[started.key] == [
+            (started.frame_id(0), {"start": "1"})
+        ]
+        assert frame_store.ttl[started.key] == 3600 * 1000
+        if not read:
+            # A reader that does not read while the Run streams.
+            await coding_frames.kept_runs()
+        return [text async for text in started.read()]
+
+    def kept(run_id, texts, *, read=True):
+        return asyncio.run(asyncio.wait_for(keep(run_id, texts, read), 30))
+
+    async def following(run_id, after):
+        followed = await coding_frames.follow(owner, run_id, after)
+        return [text async for text in followed]
+
+    def follow(run_id, after=None):
+        return asyncio.run(asyncio.wait_for(following(run_id, after), 30))
+
+    # The write of a frame is lost: the Run goes on, and a follower is told of the gap.
+    frame_store.lose = {2}
+    read = kept(run["gap"], [_data(n) for n in (1, 2, 3)])
+    assert _datas(read) == [_data(n) for n in (1, 2, 3)]
+    whole = follow(run["gap"])
+    assert _datas(whole[:1]) == [_data(1)]
+    assert _note(whole[1]) == {
+        "type": "coding_stream",
+        "run_id": run["gap"],
+        "status": "lost",
+        "frames": 1,
+    }
+    assert _datas(whole[2:]) == [_data(3)]
+    assert _frame_ids(whole) == _frame_ids(read)[0:1] + _frame_ids(read)[2:]
+    assert follow(run["gap"], _frame_ids(read)[0])[1:] == whole[2:]
+    assert follow(run["gap"], _frame_ids(read)[-1]) == []
+
+    # The buffer keeps the newest frames within its bytes; a frame too long for it is kept as
+    # a note of its size, while the request that started the Run gets it whole.
+    monkeypatch.setattr(coding_frames, "MAX_BYTES", 300)
+    monkeypatch.setattr(coding_frames, "MAX_FRAME_BYTES", 200)
+    texts = [_data(n, 60) for n in range(1, 8)]
+    texts[5] = _data(6, 300)
+    read = kept(run["cap"], texts)
+    assert _datas(read) == texts
+    key = coding_frames.frames_key(owner, run["cap"])
+    held = [fields.get("f", "") for _, fields in frame_store.entries[key]]
+    assert sum(len(text.encode()) for text in held) <= 300
+    assert _numbers(frame_store.ids(key)) == [6, 7, 8]
+    whole = follow(run["cap"])
+    assert _note(whole[0]) == {
+        "type": "coding_stream",
+        "run_id": run["cap"],
+        "status": "lost",
+        "frames": 5,
+    }
+    assert _numbers(_frame_ids(whole[1:])) == [6, 7]
+    assert _note(_datas(whole[1:2])[0]) == {
+        "type": "coding_stream",
+        "run_id": run["cap"],
+        "status": "omitted",
+        "bytes": len(texts[5].encode()),
+    }
+    assert _datas(whole[2:]) == [texts[6]]
+
+    # A reader that falls further behind than it may is let go with a note, and follows the
+    # buffer instead; the Run went on to its end.
+    monkeypatch.setattr(coding_frames, "READER_BYTES", 300)
+    read = kept(run["slow"], [_data(n, 60) for n in range(1, 8)], read=False)
+    assert [_note(text) for text in read] == [
+        {"type": "coding_stream", "run_id": run["slow"], "status": "behind"}
+    ]
+    key = coding_frames.frames_key(owner, run["slow"])
+    assert frame_store.entries[key][-1][1] == {"end": "1"}
+    assert _numbers(_frame_ids(follow(run["slow"])[1:])) == [6, 7]
+    # A reader that keeps up gets a frame longer than that whole.
+    assert _datas(kept(run["long"], [_data(1, 300)])) == [_data(1, 300)]
+
+    # A new stream of the Run replaces its buffer; an id of the stream it replaced tells the
+    # follower that frames are gone, how many is not known.
+    old = _frame_ids(follow(run["gap"]))
+    time.sleep(0.005)
+    read = kept(run["gap"], [_data(9)])
+    assert follow(run["gap"]) == read and _datas(read) == [_data(9)]
+    other = follow(run["gap"], old[-1])
+    assert _note(other[0]) == {
+        "type": "coding_stream",
+        "run_id": run["gap"],
+        "status": "lost",
+    }
+    assert other[1:] == read
+    # An after that names no frame is refused; a Run without a buffer has no stream.
+    for after in ("5", "x-1", "1-2-3", "-1-2", "1-" + "9" * 21):
+        with pytest.raises(HTTPException) as refused:
+            follow(run["gap"], after)
+        assert (refused.value.status_code, refused.value.detail) == (
+            422,
+            coding_frames.TEXT_AFTER,
+        )
+    with pytest.raises(HTTPException) as refused:
+        follow("run_missing")
+    assert (refused.value.status_code, refused.value.detail) == (
+        404,
+        coding_frames.TEXT_NO_STREAM,
+    )
+    frame_store.down = True
+    with pytest.raises(HTTPException) as refused:
+        follow(run["gap"])
+    assert (refused.value.status_code, refused.value.detail) == (
+        503,
+        coding_frames.TEXT_UNAVAILABLE,
+    )
+
+
+@pytest.mark.invariant("PI-21")
+def test_a_follower_is_told_why_a_stream_that_went_quiet_brings_nothing_more(
+    db, make, frame_store, monkeypatch
+):
+    from src.api.entities_api.services import coding_frames
+
+    real_state = coding_frames._lease_state
+
+    def buffer(bundle, *, base=1000):
+        key = coding_frames.frames_key(bundle.owner.id, bundle.run.id)
+        frame_store.entries[key] = [
+            (f"{base}-0", {"start": "1"}),
+            (f"{base}-1", {"f": _data(1)}),
+        ]
+        return key
+
+    def follow(bundle, on_look=None):
+        """Follow from the start; ``on_look(n)`` runs at the n-th look at the attempt."""
+        looks = []
+
+        def state(run_id):
+            looks.append(run_id)
+            if on_look is not None:
+                on_look(len(looks))
+            return real_state(run_id)
+
+        monkeypatch.setattr(coding_frames, "_lease_state", state)
+
+        async def go():
+            followed = await coding_frames.follow(bundle.owner.id, bundle.run.id, None)
+            return [text async for text in followed]
+
+        return asyncio.run(asyncio.wait_for(go(), 30)), len(looks)
+
+    def told(texts, run_id):
+        return _datas(texts[:1]) == [_data(1)] and texts[1:] and _note(texts[-1])
+
+    # The worker that executed the Run was lost: its lease stalled.
+    lost = _bundle(db, make)
+    buffer(lost)
+    opened = asyncio.run(open_session(lost.run.id, budget=200))
+    _set(
+        db,
+        RunExecutionEpoch,
+        opened.session.epoch_id,
+        last_seen_at=int(time.time()) - lease.stall_seconds() - 5,
+    )
+    texts, looks = follow(lost)
+    assert told(texts, lost.run.id) == {
+        "type": "coding_stream",
+        "run_id": lost.run.id,
+        "status": "worker_lost",
+    }
+    assert looks == 1
+
+    # The attempt ended without the stream's end: the follower looks twice, a stream's end
+    # being written just after its attempt ends, and then is told.
+    ended = _bundle(db, make)
+    buffer(ended)
+    texts, looks = follow(ended)
+    assert told(texts, ended.run.id) == {
+        "type": "coding_stream",
+        "run_id": ended.run.id,
+        "status": "ended",
+    }
+    assert looks == 2
+    late = _bundle(db, make)
+    key = buffer(late)
+    texts, looks = follow(
+        late, lambda n: frame_store.entries[key].append(("1000-2", {"end": "1"}))
+    )
+    assert _datas(texts) == [_data(1)] and looks == 1
+
+    # While its worker holds the Run, a quiet stream is waited for, however long.
+    working = _bundle(db, make)
+    key = buffer(working)
+    asyncio.run(open_session(working.run.id, budget=200))
+
+    def more(n):
+        if n == 3:
+            frame_store.entries[key] += [
+                ("1000-2", {"f": _data(2)}),
+                ("1000-3", {"end": "1"}),
+            ]
+
+    texts, looks = follow(working, more)
+    assert _datas(texts) == [_data(1), _data(2)] and looks == 3
+
+    # The buffer expired, or a newer stream of the Run replaced it.
+    for replace in (
+        lambda key: frame_store.entries.pop(key),
+        lambda key: frame_store.entries.__setitem__(
+            key, [("2000-0", {"start": "1"}), ("2000-1", {"f": _data(9)})]
+        ),
+    ):
+        gone = _bundle(db, make)
+        key = buffer(gone)
+        texts, _ = follow(gone, lambda n: replace(key))
+        assert told(texts, gone.run.id) == {
+            "type": "coding_stream",
+            "run_id": gone.run.id,
+            "status": "gone",
+        }
+    # A newer stream that replaced it while frames were read: told at its first frame.
+    newer = _bundle(db, make)
+    key = buffer(newer)
+    frame_store.entries[key].append(("2000-1", {"f": _data(9)}))
+    texts, looks = follow(newer)
+    assert told(texts, newer.run.id)["status"] == "gone" and looks == 0
+
+
+@pytest.mark.invariant("PI-21", "INV-IAM-08")
+def test_only_the_runs_owner_follows_its_stream(db, make, frame_store):
+    from src.api.entities_api.services import coding_frames
+
+    runs_router = importlib.import_module("src.api.entities_api.routers.runs_router")
+    bundle = _bundle(db, make)
+    key = coding_frames.frames_key(bundle.owner.id, bundle.run.id)
+    frame_store.entries[key] = [
+        ("1000-0", {"start": "1"}),
+        ("1000-1", {"f": _data(1)}),
+        ("1000-2", {"f": _data(2)}),
+        ("1000-3", {"end": "1"}),
+    ]
+
+    def follow(run_id, caller, after=None, last_event_id=None):
+        async def go():
+            response = await runs_router.follow_run_stream(
+                run_id,
+                after=after,
+                last_event_id=last_event_id,
+                auth_key=principal(caller.id),
+            )
+            return [text async for text in response.body_iterator]
+
+        return answer(go, asked=(run_id,))
+
+    # Another tenant is told what a missing Run tells, and reads nothing.
+    missing = follow("run_missing", bundle.owner)
+    assert missing == (404, "Run not found")
+    assert follow(bundle.run.id, make.user()) == missing
+    # The owner follows after the frame named by the query, or by the header SSE clients send.
+    told, texts = follow(bundle.run.id, bundle.owner, after="1000-1")
+    assert told is None and texts == [f"id: 1000-2\n{_data(2)}"]
+    assert follow(bundle.run.id, bundle.owner, last_event_id="1000-1") == (None, texts)
+    assert (
+        follow(bundle.run.id, bundle.owner, after="1000-0", last_event_id="1000-1")[1]
+        == [f"id: 1000-1\n{_data(1)}"] + texts
+    )
+    # A Run of the owner's with no buffer has no stream to follow.
+    unbuffered = _bundle(db, make)
+    assert follow(unbuffered.run.id, unbuffered.owner) == (
+        404,
+        coding_frames.TEXT_NO_STREAM,
+    )
+
+
+@pytest.mark.invariant("PI-21")
+def test_an_owners_erasure_removes_the_buffers_of_their_runs(db, make, monkeypatch):
+    from src.api.entities_api.services import account_erasure, coding_frames
+
+    owner, other = make.user(), make.user()
+    keys = {
+        coding_frames.frames_key(owner.id, "run_a"): ["a"],
+        coding_frames.frames_key(owner.id, "run_b"): ["b"],
+        coding_frames.frames_key(other.id, "run_c"): ["c"],
+    }
+
+    class _Keys:
+        """Redis as account erasure uses it, holding the buffers above."""
+
+        def scan_iter(self, match, count):
+            import fnmatch
+
+            return iter([key for key in list(keys) if fnmatch.fnmatchcase(key, match)])
+
+        def delete(self, *names):
+            for name in names:
+                keys.pop(name, None)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(
+        account_erasure,
+        "Redis",
+        SimpleNamespace(from_url=lambda *args, **kwargs: _Keys()),
+    )
+    monkeypatch.setattr(account_erasure, "require_sandbox_drain", lambda user_id: None)
+    from unittest.mock import Mock
+
+    account_erasure.erase_user(Mock(), owner.id)
+    assert list(keys) == [coding_frames.frames_key(other.id, "run_c")]
+    # An owner id with Redis's glob characters matches only itself.
+    assert (
+        coding_frames.owner_pattern("a*b?[c]\\")
+        == "coding:frames:a\\*b\\?\\[c\\]\\\\:*"
+    )
+
+
 # --- INV-COD-07: an unknown outcome is never executed again -------------------------------------
 
 
@@ -1212,6 +3128,220 @@ def test_a_cut_off_reply_executes_none_of_its_calls(db, make, sandbox, no_pause)
     ]
 
 
+@pytest.mark.invariant("INV-COD-11")
+def test_a_cut_off_reply_executes_none_of_its_calls_whatever_the_worker(
+    db, make, sandbox, no_pause
+):
+    """GAP-55: the workers that read the stream normaliser themselves pass its last frame on
+    instead of keeping the finish reason, which the engine read only where
+    ``_provider_deltas`` kept it, so the complete calls of their cut-off replies ran."""
+    bundle = _bundle(db, make)
+    frames, run, engine = _play(
+        db,
+        bundle,
+        [
+            ("cut-passed-on", "terminal", {"command": f"rm -r {PATH_CANARY}"}),
+            ("call", "terminal", {"command": "ls"}),
+            ("answer",),
+        ],
+    )
+
+    assert _status(run) == "completed"
+    # only the second turn's call reached the sandbox
+    assert [c.arguments["command"] for c in sandbox.default.calls] == ["ls"]
+    told = [m.content for m in _tool_messages(db, bundle.thread.id)]
+    assert told[0] == coding_tool.TEXT_CUT_OFF
+    assert [a.tool_name for a in db.query(Action).all()] == ["terminal"]
+
+
+# --- INV-COD-11 on a stream that requires native tool calls (tasks T055) -------------------------
+
+
+class _TurnExecution:
+    """The execution service of a Run, reduced to what a worker writes to it in one turn."""
+
+    def __init__(self):
+        self.statuses: list = []
+
+    async def assert_execution_active(self, run_id):
+        return None
+
+    async def update_run_status(self, run_id, status):
+        self.statuses.append(status)
+
+
+def _native(delta, finish=None):
+    return {"choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
+
+
+def _native_call(index, call_id, name, arguments):
+    function = {"name": name, "arguments": arguments}
+    return _native(
+        {
+            "tool_calls": [
+                {"index": index, "id": call_id, "type": "function", "function": function}
+            ]
+        }
+    )
+
+
+# A reply that its completion budget cut off in its second call: the first call's arguments are
+# complete, the second's are not. The transport's own end follows the provider's usage.
+CUT_OFF_REPLY = [
+    _native({"role": "assistant", "content": ""}),
+    _native_call(0, "call_ls", "terminal", '{"command": "ls"}'),
+    _native_call(
+        1,
+        "call_big",
+        "file_editor",
+        '{"command": "create", "path": "/workspace/big.py", "file_te',
+    ),
+    _native({}, "length"),
+    {
+        "choices": [],
+        "usage": {"prompt_tokens": 9, "completion_tokens": 16, "total_tokens": 25},
+    },
+    {"_projectdavid_sse_done": True},
+]
+# The same reply with no finish reason at all: the provider stopped without saying why.
+UNFINISHED_REPLY = [frame for frame in CUT_OFF_REPLY if frame != _native({}, "length")]
+
+# ``managed``: Qwen's worker reading native frames only, as every managed worker does through
+# ``_provider_deltas``; ``bonsai``: the default worker in its native mode, which reads the
+# stream normaliser itself.
+STRICT_STREAMS = ("managed", "bonsai")
+
+
+def _strict_worker(kind, *, coding, transcript=CUT_OFF_REPLY):
+    """The real worker of ``kind`` over ``transcript``, for one turn of ``stream``; ``coding``
+    is what the engine sets for a coding Run. Returns (worker, model)."""
+    if kind == "managed":
+        from src.api.entities_api.orchestration.workers.base_workers.qwen_base import (
+            QwenBaseWorker as base,
+        )
+
+        model, name = "some/model", "ManagedWorker"
+    else:
+        from src.api.entities_api.orchestration.workers.base_workers.default_base import (
+            DefaultBaseWorker as base,
+        )
+
+        # the default worker's native mode is chosen by its class's name and the model
+        model, name = "Prism-ML/Ternary-Bonsai-27B", "TogetherDefaultWorker"
+
+    class Turn(base):
+        NATIVE_STREAM_ONLY = kind == "managed"
+        USE_NATIVE_TOOLS = False
+
+        def __init__(self):
+            self.assistant_id = "assistant"
+            self.assistant_config = {}
+            self._native_exec_svc = _TurnExecution()
+            self.saved: list = []
+            self._decision_payload = None
+            self._batfish_owner_user_id = "owner"
+            self._coding = SimpleNamespace(mode="build") if coding else None
+
+        def _get_client_instance(self, api_key):
+            return self
+
+        def _execute_stream_request(self, client, payload):
+            raise AssertionError("Unexpected transport")
+
+        async def stream_chat_completion(self, **kwargs):
+            for frame in transcript:
+                yield frame
+
+        async def _ensure_config_loaded(self):
+            pass
+
+        async def _handle_role_based_identity_swap(self, **kwargs):
+            pass
+
+        async def _set_up_context_window(self, **kwargs):
+            return [{"role": "user", "content": "Write big.py."}]
+
+        def prepare_native_tool_context(self, ctx):
+            return ctx, [{"type": "function", "function": {"name": "terminal"}}]
+
+        def start_cancellation_monitor(self, run_id):
+            return asyncio.Event()
+
+        def _save_assistant_message(
+            self, thread_id, assistant_id, run_id, content="", *, is_error, **kw
+        ):
+            self.saved.append(content)
+
+    return type(name, (Turn,), {})(), model
+
+
+def _strict_turn(worker, model):
+    async def go():
+        return [
+            json.loads(frame)
+            async for frame in worker.stream(
+                "thread", "message", "run", "assistant", model, api_key="k"
+            )
+        ]
+
+    return asyncio.run(go())
+
+
+@pytest.mark.invariant("INV-COD-11")
+@pytest.mark.parametrize("kind", STRICT_STREAMS)
+def test_a_strict_stream_hands_a_coding_runs_cut_off_reply_to_the_engine(
+    kind, monkeypatch
+):
+    from projectdavid_common.validation import StatusEnum
+
+    monkeypatch.delenv("G97_DISABLE_NATIVE_BONSAI", raising=False)
+    worker, model = _strict_worker(kind, coding=True)
+
+    frames = _strict_turn(worker, model)
+
+    # the turn ends as a turn with calls does: its calls handed to the engine, the cut one with
+    # no arguments, never with the part that its budget left
+    assert [(c["id"], c["name"], c["arguments"]) for c in worker._function_calls] == [
+        ("call_ls", "terminal", {"command": "ls"}),
+        ("call_big", "file_editor", {}),
+    ]
+    # the Run waits for its calls' answers, as after any turn with calls
+    assert worker._native_exec.statuses == [StatusEnum.pending_action.value]
+    [saved] = worker.saved
+    assert "call_ls" in saved and "call_big" in saved and "file_te" not in saved
+    # and the engine learns that the budget cut the reply off, so it answers the calls with
+    # the cut-off rule's text and executes none
+    if kind == "managed":
+        assert worker._provider_finish_reason == "length"
+    else:
+        assert {"type": "provider_finish", "reason": "length", "run_id": "run"} in frames
+    assert [f for f in frames if f.get("type") == "error"] == []
+
+
+@pytest.mark.invariant("INV-COD-11")
+@pytest.mark.parametrize(
+    ("coding", "transcript"),
+    [(False, CUT_OFF_REPLY), (True, UNFINISHED_REPLY)],
+    ids=["another Run's cut-off reply", "a coding Run's reply without a finish"],
+)
+@pytest.mark.parametrize("kind", STRICT_STREAMS)
+def test_a_strict_stream_still_refuses_the_cut_off_reply_of_any_other_run(
+    kind, coding, transcript, monkeypatch
+):
+    monkeypatch.delenv("G97_DISABLE_NATIVE_BONSAI", raising=False)
+    worker, model = _strict_worker(kind, coding=coding, transcript=transcript)
+
+    # only a reply that the provider says its budget cut off is handed over, and only a
+    # coding Run's
+    with pytest.raises(
+        ValueError, match="without tool_calls finish|without a complete turn"
+    ):
+        _strict_turn(worker, model)
+
+    assert worker.saved == [] and worker._native_exec.statuses == []
+    assert not getattr(worker, "_function_calls", None)
+
+
 # --- INV-COD-04: the workspace belongs to its thread's owner -------------------------------------
 
 
@@ -1296,6 +3426,53 @@ def test_the_workspace_routes_answer_another_tenants_thread_like_a_missing_one(
 
 
 @pytest.mark.invariant("INV-COD-04")
+def test_an_import_reads_only_a_file_of_the_threads_owner(db, make, monkeypatch):
+    """The import reads the archive's storage by its id alone, so the route answers every
+    file but the owner's own live one like a missing one before anything is read."""
+    routes = importlib.import_module("src.api.entities_api.routers.workspaces_router")
+    services = importlib.import_module("projectdavid_services.services.file_service")
+    # the suite never opens a connection to the Files service's share
+    monkeypatch.setattr(services, "SambaClient", lambda *args, **kwargs: None)
+
+    owner, other = make.user(), make.user()
+    thread = make.thread(owner)
+    reads, imported = [], []
+
+    def fetch(db_, samba, file_id, destination, *, limit):
+        reads.append(file_id)
+        destination.write_bytes(b"archive")
+
+    def import_archive(owner_id, thread_id, archive):
+        imported.append((owner_id, thread_id, archive.read()))
+        return {"thread_id": thread_id}
+
+    monkeypatch.setattr(routes.coding_workspaces, "fetch_archive", fetch)
+    monkeypatch.setattr(routes.coding_workspaces, "import_archive", import_archive)
+
+    def put(file_id):
+        return answer(
+            routes.put_workspace,
+            thread.id,
+            routes.WorkspacePut(source_file_id=file_id),
+            db=db,
+            auth_key=principal(owner.id),
+            asked=(thread.id, file_id),
+        )
+
+    missing = put("file_missing")
+    assert missing == (404, routes.TEXT_FILE_MISSING)
+    # another tenant's file, and the owner's own deleted one, are told like a missing one
+    assert put(make.file(other).id) == missing
+    assert put(make.file(owner, deleted=True).id) == missing
+    assert reads == [] and imported == []
+
+    mine = make.file(owner)
+    assert put(mine.id)[0] is None
+    assert reads == [mine.id]
+    assert imported == [(owner.id, thread.id, b"archive")]
+
+
+@pytest.mark.invariant("INV-COD-04")
 def test_deleting_a_thread_deletes_its_workspace(db, make, monkeypatch):
     from src.api.entities_api.services import coding_workspaces
     from src.api.entities_api.services.threads_service import ThreadService
@@ -1323,10 +3500,11 @@ def test_deleting_a_thread_deletes_its_workspace(db, make, monkeypatch):
 from sandbox.services import account_drain  # noqa: E402
 from sandbox.services.coding import helper  # noqa: E402
 from sandbox.services.coding import session as coding_session  # noqa: E402
+from sandbox.services.coding import transfer_guest  # noqa: E402
 from sandbox.services.coding.environments import CodingEnvironment  # noqa: E402
 from sandbox.services.coding.service import CallAdmission, CodingService  # noqa: E402
 from sandbox.services.coding.settings import CodingSettings  # noqa: E402
-from sandbox.services.coding.workspaces import digest  # noqa: E402
+from sandbox.services.coding.workspaces import WorkspaceError, digest  # noqa: E402
 from sandbox.services.isolation import Launched  # noqa: E402
 
 # Started by the stand-in runtime instead of the runtime's guest: it reads the helper and its
@@ -1350,17 +3528,49 @@ while len(data) < size:
 message = json.loads(data.decode('utf-8'))
 config = message['config']
 config['workspace'], config['tmp'] = sys.argv[1], sys.argv[2]
-config['env'] = dict(config['env'], HOME=os.path.join(sys.argv[2], 'home'))
+config['env'] = dict(config['env'], HOME=os.path.join(sys.argv[2], 'home'), PD_STAND_IN_SANDBOX=sys.argv[3])
 namespace = {'__name__': 'pd_coding_helper'}
 exec(compile(message['source'], 'pd_coding_helper', 'exec'), namespace)
 namespace['main'](config)
 """
 
 
+def _end_the_sandbox(tag: str) -> None:
+    """Every process that was started under the sandbox of ``tag``, wherever it went.
+
+    ``Launched`` says that killing the process ends the whole sandbox: a real runtime destroys
+    its container. The stand-in has no container, and the helper's shell runs on a terminal, in
+    a session of its own, outside the process group that the close kills. Left to itself, the
+    shell ends when its terminal hangs up, and its jobs only if the shell passes the hang-up on,
+    which the stand-in does not control (one CI run found a background job alive ten seconds
+    after the close). Every process that the sandbox starts carries its tag in its environment,
+    so ending the sandbox is ending those, once the first process has been reaped.
+    """
+    needle = b"PD_STAND_IN_SANDBOX=" + tag.encode()
+    for _attempt in range(5):
+        found = []
+        for name in os.listdir("/proc"):
+            if not name.isdigit() or int(name) == os.getpid():
+                continue
+            try:
+                with open(f"/proc/{name}/environ", "rb") as handle:
+                    if needle in handle.read().split(b"\0"):
+                        found.append(int(name))
+            except OSError:  # gone, or not ours
+                continue
+        if not found:
+            return
+        for pid in found:
+            with contextlib.suppress(OSError):
+                os.kill(pid, signal.SIGKILL)
+        time.sleep(0.02)
+
+
 class _StandInRuntime:
     """Starts the real guest helper as an ordinary process: NO isolation (see the module text).
 
-    It records every launch request, so a proof can read what a real runtime would get.
+    It records every launch request, so a proof can read what a real runtime would get. Killing
+    its process ends the whole sandbox, as ``Launched`` says (``_end_the_sandbox``).
     """
 
     name = "stand-in"
@@ -1375,6 +3585,7 @@ class _StandInRuntime:
     async def launch_session(self, request):
         self.requests.append(request)
         tmp = tempfile.mkdtemp(dir=self.scratch)
+        tag = os.urandom(8).hex()
         process = await asyncio.create_subprocess_exec(
             sys.executable,
             "-I",
@@ -1383,6 +3594,7 @@ class _StandInRuntime:
             _GUEST,
             request.workspace,
             tmp,
+            tag,
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,
@@ -1390,10 +3602,14 @@ class _StandInRuntime:
             limit=16 * 1024 * 1024,
         )
         self.processes.append(process)
+
+        async def cleanup() -> None:
+            _end_the_sandbox(tag)
+
         return Launched(
             process=process,
             runtime=self.name,
-            cleanup=None,
+            cleanup=cleanup,
             accounting_pid=process.pid,
         )
 
@@ -1487,6 +3703,40 @@ def _alive(pid: int) -> bool:
         return False
 
 
+def _ignored_signals(pid: int) -> int | None:
+    """The signals that a process ignores (bit ``n - 1`` for signal ``n``); None if it is gone."""
+    try:
+        with open(f"/proc/{pid}/status", "rb") as handle:
+            for line in handle:
+                if line.startswith(b"SigIgn:"):
+                    return int(line.split()[1], 16)
+    except OSError:
+        pass
+    return None
+
+
+def _still_there(pids) -> str:
+    """What is left of these processes, for the text of an assertion that none should be."""
+    left = []
+    for pid in pids:
+        if not _alive(pid):
+            continue
+        try:
+            with open(f"/proc/{pid}/status", "rb") as handle:
+                fields = dict(
+                    line.decode("utf-8", "replace").split(":", 1)
+                    for line in handle.read().splitlines()
+                    if b":" in line
+                )
+            left.append(
+                f"{pid} {fields['Name'].strip()} (state {fields['State'].strip()}, "
+                f"parent {fields['PPid'].strip()}, ignoring {fields['SigIgn'].strip()})"
+            )
+        except (OSError, KeyError):
+            left.append(str(pid))
+    return "still there: " + ", ".join(left)
+
+
 @pytest.mark.invariant("INV-COD-05")
 @pytest.mark.invariant("PI-16")
 def test_a_workspace_has_one_live_session_and_a_newer_attempt_closes_the_older(
@@ -1550,14 +3800,14 @@ def test_closing_a_runs_sessions_kills_their_processes_and_reports_why(coding):
     assert coding.run(service.close_run("run_other", "run_ended")) == 0
     assert coding.run(service.close_run(admission.run_id, "cancelled")) == 1
     assert service.live_sessions() == []
-    # the sandbox's first process and, through their terminal's hang-up, the shell and its job
-    # end (a real runtime ends the whole sandbox with its first process); a loaded host may take
-    # a moment to tear a killed process down
+    # the sandbox's first process ends, and with it the shell and its job (the stand-in ends the
+    # whole sandbox, as a real runtime does); a loaded host may take a moment to tear a killed
+    # process down
     deadline = time.monotonic() + 10
     while any(_alive(pid) for pid in pids) and time.monotonic() < deadline:
         time.sleep(0.05)
     assert not _alive(session.launched.process.pid)
-    assert not any(_alive(pid) for pid in pids)
+    assert not any(_alive(pid) for pid in pids), _still_there(pids)
     assert service.events_seen[-1][0] == "coding_session_closed"
     assert service.events_seen[-1][3]["reason_code"] == "cancelled"
 
@@ -1583,14 +3833,25 @@ def test_a_sessions_commands_start_with_default_signals_whatever_the_service_ign
         signal.signal(signal.SIGHUP, previous)
     assert "pipe=141" in started["text"]  # 128 + SIGPIPE
     (session,) = service.live_sessions()
-    pids = coding_session.process_tree(session.launched.accounting_pid)
+    first = session.launched.accounting_pid
+    pids = coding_session.process_tree(first)
     assert len(pids) >= 3  # the helper, its shell and the background sleep
+
+    # An ignored signal survives exec, so what the shell's jobs ignore now is what the helper
+    # and the service ignored before. The helper ignores the hang-up here, as a service under
+    # nohup does; its shell and the shell's jobs (the sleep) must not, or a job would outlive
+    # its terminal's hang-up.
+    ignoring = {pid: _ignored_signals(pid) for pid in pids if pid != first}
+    ignoring = {pid: mask for pid, mask in ignoring.items() if mask is not None}
+    assert len(ignoring) >= 2  # the shell and the background sleep
+    for pid, mask in ignoring.items():
+        assert not mask & (1 << (signal.SIGHUP - 1)), _still_there([pid])
 
     assert coding.run(service.close_run(admission.run_id, "cancelled")) == 1
     deadline = time.monotonic() + 10
     while any(_alive(pid) for pid in pids) and time.monotonic() < deadline:
         time.sleep(0.05)
-    assert not any(_alive(pid) for pid in pids)
+    assert not any(_alive(pid) for pid in pids), _still_there(pids)
 
 
 @pytest.mark.invariant("INV-COD-04")
@@ -1614,6 +3875,53 @@ def test_an_erased_owners_sessions_close_and_their_workspaces_are_drained(
     account_drain.drain_account("owner_a", roots=(root,))
     assert not (root / digest("owner_a")).exists()
     assert (root / digest("owner_b")).is_dir()
+
+
+@pytest.mark.invariant("INV-SBX-07")
+def test_the_code_interpreters_sweeps_run_beside_live_coding_sessions_only(
+    coding, tmp_path, monkeypatch
+):
+    """A coding session's sandbox mounts only coding workspaces, never one of the Code
+    Interpreter's, so its sweeps run beside live sessions; any other process still stops them
+    (spec 016, T053)."""
+    from sandbox.services import run_workspaces
+
+    service = coding.default
+    admission = _admission()
+    view = _view(service, admission)
+    assert coding.run(service.call(admission, "file_editor", view))["outcome"] == "ok"
+    sessions = service.session_pids()
+    assert sessions, "the live session has processes"
+    others: set = set()
+
+    def namespace_idle(allowed=frozenset()):
+        # the sandbox's namespace as its check sees it, apart from the service itself: the
+        # sessions' processes and ``others``; idle when ``allowed`` names all of them
+        return sessions | others <= set(allowed)
+
+    monkeypatch.setattr(run_workspaces, "namespace_idle", namespace_idle)
+    base = tmp_path / "account_executions"
+    owner = base / digest("tenant_c")
+
+    def stale():
+        run, execution = owner / ("run-" + digest("old")), owner / "execution-old"
+        for path in (run, execution):
+            path.mkdir(parents=True, exist_ok=True)
+            long_ago = time.time() - run_workspaces.RETENTION_SECONDS - 3600
+            os.utime(path, (long_ago, long_ago))
+        return run, execution
+
+    # beside the live session, both sweeps run
+    run, execution = stale()
+    assert run_workspaces.sweep_beside_coding_sessions(base, service) == (1, 1)
+    assert not run.exists() and not execution.exists()
+    # another process stops them, and so do processes of sessions that they are not told of
+    run, execution = stale()
+    others.add(max(sessions) + 1_000_003)
+    assert run_workspaces.sweep_beside_coding_sessions(base, service) == (0, 0)
+    others.clear()
+    assert run_workspaces.sweep_beside_coding_sessions(base, None) == (0, 0)
+    assert run.exists() and execution.exists()
 
 
 @pytest.mark.invariant("INV-COD-04")
@@ -2061,6 +4369,82 @@ def test_an_edit_is_the_old_or_the_new_content_whatever_happens(tmp_path, monkey
     assert sorted(p.name for p in workspace.iterdir()) == ["a.py"]
 
 
+def _archive_of(path, kind, members):
+    """A zip or a tar of ``members`` (a name, and its bytes; a name that ends in a slash is a
+    directory), written in the order given."""
+    if kind == "zip":
+        with zipfile.ZipFile(path, "w") as bundle:
+            for name, data in members:
+                bundle.writestr(name, data or b"")
+        return
+    with tarfile.open(path, "w:gz") as bundle:
+        for name, data in members:
+            entry = tarfile.TarInfo(name.rstrip("/"))
+            if name.endswith("/"):
+                entry.type = tarfile.DIRTYPE
+                bundle.addfile(entry)
+            else:
+                entry.size = len(data or b"")
+                bundle.addfile(entry, io.BytesIO(data or b""))
+
+
+def _import(tmp_path, capsys, kind, members):
+    base = tmp_path / f"import-{kind}-{len(list(tmp_path.iterdir()))}"
+    (base / "tree").mkdir(parents=True)
+    _archive_of(base / "archive", kind, members)
+    transfer_guest.do_import({"base": str(base), "limit_bytes": 1 << 20})
+    (line,) = capsys.readouterr().out.strip().splitlines()
+    return json.loads(line), base
+
+
+@pytest.mark.invariant("INV-COD-03")
+@pytest.mark.parametrize("kind", ["zip", "tar"])
+def test_an_archive_that_cannot_be_unpacked_is_refused_with_a_code_and_never_crashes_the_guest(
+    tmp_path, capsys, kind
+):
+    """The guest answers every archive with one line: members that clash (a file where another
+    member needs a directory, or the other way round), a name the system cannot hold, are
+    refused whole, in the code of an archive that cannot be read."""
+    for members in (
+        [("a", b"x"), ("a/b", b"y")],  # a file, then a member below it
+        [("a/b", b"y"), ("a", b"x")],  # a directory, then a file of its name
+        [("a", b"x"), ("a/", None)],  # a file, then a directory of its name
+        [("n" * 300, b"x")],  # a name that no file system holds
+    ):
+        answer, _ = _import(tmp_path, capsys, kind, members)
+        assert answer == {"outcome": "refused", "code": "not_an_archive"}, members
+    # A sound archive is still unpacked, and its baseline kept apart.
+    answer, base = _import(tmp_path, capsys, kind, [("src/", None), ("src/a.py", b"1")])
+    assert answer == {"outcome": "ok", "files": 1}
+    assert (base / "tree" / "src" / "a.py").read_bytes() == b"1"
+    assert (base / "baseline" / "src" / "a.py").read_bytes() == b"1"
+
+
+@pytest.mark.invariant("INV-COD-03")
+@pytest.mark.parametrize(
+    "number, code",
+    [
+        (errno.ENOSPC, "too_large"),
+        (errno.EDQUOT, "too_large"),
+        (errno.EFBIG, "too_large"),
+        (errno.EACCES, "not_an_archive"),
+        (errno.ENOTDIR, "not_an_archive"),
+        (None, "not_an_archive"),
+    ],
+    ids=["ENOSPC", "EDQUOT", "EFBIG", "EACCES", "ENOTDIR", "no-errno"],
+)
+def test_a_tree_that_cannot_hold_an_archive_is_too_large_and_any_other_write_failure_is_not_an_archive(
+    tmp_path, capsys, monkeypatch, number, code
+):
+    def fails(archive, tree, limit):
+        raise OSError(number, "the system's own words") if number else OSError()
+
+    monkeypatch.setattr(transfer_guest, "import_zip", fails)
+    answer, base = _import(tmp_path, capsys, "zip", [("a", b"x")])
+    assert answer == {"outcome": "refused", "code": code}
+    assert not (base / "baseline").exists()
+
+
 @pytest.mark.invariant("INV-COD-07")
 @pytest.mark.invariant("INV-COD-03")
 def test_an_edit_can_be_undone_once_from_a_history_the_guest_cannot_reach(coding):
@@ -2213,3 +4597,1651 @@ def test_every_session_bound_has_a_default_and_refuses_a_value_that_is_not_posit
             with pytest.raises(CodingConfigError) as refused:
                 coding_settings_from_env({setting: bad})
             assert bad not in str(refused.value)
+
+
+# --- INV-COD-33: the service's own bounds, the sessions it holds and the workspaces an owner has ---
+
+
+@pytest.mark.invariant("INV-COD-33")
+def test_the_two_new_bounds_are_read_by_their_names_and_refuse_what_is_not_positive():
+    from sandbox.services.coding.settings import (
+        CodingConfigError,
+        coding_settings_from_env,
+    )
+
+    defaults = coding_settings_from_env({})
+    assert (defaults.sessions_total, defaults.workspaces_per_owner) == (8, 10)
+    read = coding_settings_from_env(
+        {
+            "CODING_SESSIONS_TOTAL": "5",
+            "CODING_WORKSPACES_PER_OWNER": "7",
+            "CODING_SESSIONS_PER_OWNER": "3",
+        }
+    )
+    assert (read.sessions_total, read.workspaces_per_owner) == (5, 7)
+    assert read.sessions_per_owner == 3
+    for setting in ("CODING_SESSIONS_TOTAL", "CODING_WORKSPACES_PER_OWNER"):
+        for bad in ("0", "-5", "ten"):
+            with pytest.raises(CodingConfigError) as refused:
+                coding_settings_from_env({setting: bad})
+            assert setting in str(refused.value) and bad not in str(refused.value)
+
+
+@pytest.mark.invariant("INV-COD-33")
+def test_the_service_holds_at_most_its_total_of_sessions_and_a_refusal_opens_nothing(
+    coding,
+):
+    service = coding(sessions_total=2, sessions_per_owner=5)
+
+    def call(owner, thread="thread_a"):
+        admission = _admission(owner=owner, thread=thread, run=f"run_{owner}_{thread}")
+        view = _view(service, admission)
+        return admission, coding.run(service.call(admission, "file_editor", view))
+
+    first, one = call("owner_a")
+    _second, two = call("owner_b")
+    assert (one["outcome"], two["outcome"]) == ("ok", "ok")
+    # the next one, of another owner or of the same, is refused, in words of its own, before a
+    # workspace is made or a sandbox started
+    third, refused = call("owner_c")
+    assert (refused["outcome"], refused["text"]) == (
+        "refused",
+        coding_session.TEXT_SANDBOX_FULL,
+    )
+    assert coding_session.TEXT_SANDBOX_FULL != coding_session.TEXT_TOO_MANY
+    assert not Path(service.store.paths("owner_c", "thread_a").directory).exists()
+    _fourth, again = call("owner_a", "thread_b")
+    assert again["text"] == coding_session.TEXT_SANDBOX_FULL
+    assert len(service.live_sessions()) == 2
+    assert [e[0] for e in service.events_seen] == ["coding_session_opened"] * 2
+    # a session that is live goes on, when the service is full
+    view = _view(service, first)
+    assert coding.run(service.call(first, "file_editor", view))["outcome"] == "ok"
+    # a session that closes makes room for one
+    assert coding.run(service.close_run(first.run_id, "run_ended")) == 1
+    assert call("owner_c")[1]["outcome"] == "ok"
+
+
+@pytest.mark.invariant("INV-COD-33")
+def test_no_number_of_calls_at_once_passes_the_total_and_a_failed_start_gives_its_place_back(
+    coding, monkeypatch
+):
+    service = coding(sessions_total=2, sessions_per_owner=5)
+    owners = [f"owner_{index}" for index in range(5)]
+    admissions = [_admission(owner=o, run=f"run_{o}") for o in owners]
+
+    async def together():
+        return await asyncio.gather(
+            *(
+                service.call(a, "file_editor", _view(service, a))
+                for a in admissions
+            )
+        )
+
+    answers = coding.run(together())
+    assert sorted(a["outcome"] for a in answers) == ["ok", "ok", "refused", "refused", "refused"]
+    assert {a["text"] for a in answers if a["outcome"] == "refused"} == {
+        coding_session.TEXT_SANDBOX_FULL
+    }
+    assert len(service.live_sessions()) == 2
+    # a start that fails is not a session: nobody is refused for its place afterwards
+    fresh = coding(sessions_total=1, sessions_per_owner=5)
+    real = fresh._open
+
+    async def failing(admission, environment):
+        raise coding_session.SessionFailed("canary-start-failure")
+
+    monkeypatch.setattr(fresh, "_open", failing)
+    broken = _admission(owner="owner_x", run="run_x")
+    answer_ = coding.run(fresh.call(broken, "file_editor", _view(fresh, broken)))
+    assert answer_["text"] == coding_session.TEXT_UNAVAILABLE
+    assert "canary-start-failure" not in json.dumps(answer_)
+    assert fresh._opening == set()
+    monkeypatch.setattr(fresh, "_open", real)
+    later = _admission(owner="owner_y", run="run_y")
+    assert coding.run(fresh.call(later, "file_editor", _view(fresh, later)))["outcome"] == "ok"
+
+
+@pytest.mark.invariant("INV-COD-05", "INV-COD-33")
+def test_no_number_of_calls_at_once_passes_an_owners_runs_or_a_runs_explorers(
+    coding, monkeypatch
+):
+    """The owner's limit counts Runs and a Run holds at most its number of explorers: the
+    sessions that are being opened count, so that calls that begin together pass neither."""
+    from sandbox.services.coding import service as coding_service
+
+    async def together(service, calls):
+        return await asyncio.gather(
+            *(service.call(a, "file_editor", _view(service, a)) for a in calls)
+        )
+
+    # four Runs of one owner at once, two allowed
+    service = coding(sessions_per_owner=2, sessions_total=8)
+    runs = [
+        _admission(thread=f"thread_{n}", run=f"run_{n}", attempt=f"att_{n}")
+        for n in range(4)
+    ]
+    answers = coding.run(together(service, runs))
+    assert sorted(a["outcome"] for a in answers) == ["ok", "ok", "refused", "refused"]
+    assert {a["text"] for a in answers if a["outcome"] == "refused"} == {
+        coding_session.TEXT_TOO_MANY
+    }
+    assert len(service.live_sessions()) == 2 and service._opening == set()
+    # a refusal opened no directory
+    refused = [r for r, a in zip(runs, answers) if a["outcome"] == "refused"]
+    for admission in refused:
+        assert not Path(service.store.paths("owner_a", admission.thread_id).directory).exists()
+    # the Runs that are live go on, and a Run that ends makes room for another
+    held = next(r for r, a in zip(runs, answers) if a["outcome"] == "ok")
+    assert coding.run(service.close_run(held.run_id, "run_ended")) == 1
+    again = refused[0]
+    assert coding.run(service.call(again, "file_editor", _view(service, again)))["outcome"] == "ok"
+
+    # four explorers of one Run at once, two allowed
+    monkeypatch.setattr(coding_service, "EXPLORERS_PER_RUN", 2)
+    service = coding(sessions_per_owner=5, sessions_total=8)
+    parent = _admission()
+    assert coding.run(service.call(parent, "file_editor", _view(service, parent)))["outcome"] == "ok"
+    explorers = [
+        _admission(
+            run=f"run_x{n}", attempt=f"att_x{n}", mode="plan", parent_run_id="run_a"
+        )
+        for n in range(4)
+    ]
+    answers = coding.run(together(service, explorers))
+    assert sorted(a["outcome"] for a in answers) == ["ok", "ok", "refused", "refused"]
+    assert {a["text"] for a in answers if a["outcome"] == "refused"} == {
+        coding_session.TEXT_TOO_MANY
+    }
+    assert len(service.live_sessions()) == 3 and service._opening == set()
+
+
+@pytest.mark.invariant("INV-COD-33")
+def test_an_owner_has_at_most_the_workspaces_that_the_deployment_allows(coding):
+    service = coding(workspaces_per_owner=2)
+    store = service.store
+
+    def made(owner, thread):
+        return coding.run(service.create(owner, thread))
+
+    assert made("owner_a", "t1")["state"] == "ready"
+    assert made("owner_a", "t2")["state"] == "ready"
+    with pytest.raises(WorkspaceError) as refused:
+        made("owner_a", "t3")
+    assert refused.value.code == "limit"
+    assert not Path(store.paths("owner_a", "t3").directory).exists()
+    assert store.count("owner_a") == 2
+    # a thread that has a workspace replaces it: that is not another one
+    assert made("owner_a", "t1")["state"] == "ready"
+    # another owner is not counted, and an owner's staging directory or link is not a workspace
+    assert made("owner_b", "t1")["state"] == "ready"
+    account = Path(store.paths("owner_a", "t1").account)
+    (account / "staging-0123").mkdir()
+    # a link that the guest left, to a directory that exists (another owner's workspace)
+    other_directory = Path(store.paths("owner_b", "t1").directory)
+    (account / "thread-linked").symlink_to(other_directory, True)
+    (account / "thread-dangling").symlink_to(account / "thread-" / "none", True)
+    assert store.count("owner_a") == 2
+    # deleting one makes room for one
+    assert coding.run(service.delete("owner_a", "t2")) is True
+    assert made("owner_a", "t3")["state"] == "ready"
+    with pytest.raises(WorkspaceError):
+        made("owner_a", "t4")
+
+
+@pytest.mark.invariant("INV-COD-33")
+def test_an_import_or_a_clone_that_would_pass_the_limit_is_refused_before_it_starts_and_again_when_it_lands(
+    coding,
+):
+    service = coding(workspaces_per_owner=2)
+    store = service.store
+    coding.run(service.create("owner_a", "t1"))
+    account = Path(store.paths("owner_a", "t1").account)
+
+    def staging_directories():
+        return sorted(p.name for p in account.iterdir() if p.name.startswith("staging-"))
+
+    # one place left: the first import takes a staging directory; a workspace that lands first
+    # takes the place, and the import that lands later is refused with nothing left behind
+    staging = store.staging("owner_a", "t_new")
+    assert len(staging_directories()) == 1
+    coding.run(service.create("owner_a", "t_other"))
+    with pytest.raises(WorkspaceError) as late:
+        store.install_import(
+            "owner_a", "t_new", staging, source_sha256=None, files=0
+        )
+    assert late.value.code == "limit"
+    assert not Path(store.paths("owner_a", "t_new").directory).exists()
+    # no place left: a start is refused before it makes a staging directory
+    before = staging_directories()
+    with pytest.raises(WorkspaceError) as early:
+        store.staging("owner_a", "t_third")
+    assert early.value.code == "limit" and staging_directories() == before
+    # and an import for a thread that has a workspace is not another one
+    again = store.staging("owner_a", "t1")
+    installed = store.install_import(
+        "owner_a", "t1", again, source_sha256="a" * 64, files=0
+    )
+    assert installed["thread_id"] == "t1" and store.count("owner_a") == 2
+
+
+@pytest.mark.invariant("INV-COD-33")
+def test_two_creations_at_once_cannot_both_pass_the_owners_limit(coding, monkeypatch):
+    import threading
+
+    service = coding(workspaces_per_owner=2)
+    store = service.store
+    real = type(store).count
+
+    def slow(self, owner_id):
+        found = real(self, owner_id)
+        time.sleep(0.05)  # every creation has counted before the first one has made its directory
+        return found
+
+    monkeypatch.setattr(type(store), "count", slow)
+    refused: list = []
+
+    def create(thread):
+        try:
+            store.create_empty("owner_c", thread)
+        except WorkspaceError as error:
+            refused.append(error.code)
+
+    threads = [threading.Thread(target=create, args=(f"t{n}",)) for n in range(6)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(30)
+    monkeypatch.setattr(type(store), "count", real)
+    assert store.count("owner_c") == 2
+    assert refused == ["limit"] * 4
+
+
+@pytest.mark.invariant("INV-COD-33")
+def test_two_imports_at_once_cannot_both_pass_the_owners_limit(coding, monkeypatch):
+    import threading
+
+    service = coding(workspaces_per_owner=2)
+    store = service.store
+    real = type(store).count
+
+    def slow(self, owner_id):
+        found = real(self, owner_id)
+        time.sleep(0.05)  # every import has counted before the first one has made its directory
+        return found
+
+    monkeypatch.setattr(type(store), "count", slow)
+    refused: list = []
+
+    def land(thread):
+        try:
+            staging = store.staging("owner_d", thread)
+            store.install_import("owner_d", thread, staging, source_sha256=None, files=0)
+        except WorkspaceError as error:
+            refused.append(error.code)
+
+    threads = [threading.Thread(target=land, args=(f"t{n}",)) for n in range(6)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(30)
+    monkeypatch.setattr(type(store), "count", real)
+    assert store.count("owner_d") == 2
+    assert refused == ["limit"] * 4
+
+
+@pytest.mark.invariant("INV-COD-33")
+def test_a_coding_call_for_a_thread_without_a_workspace_is_refused_at_the_limit_in_words_of_its_own(
+    coding,
+):
+    service = coding(workspaces_per_owner=1, sessions_per_owner=5)
+    coding.run(service.create("owner_a", "t1"))
+    new = _admission(thread="t2", run="run_t2")
+    answered = coding.run(service.call(new, "file_editor", _view(service, new)))
+    assert (answered["outcome"], answered["text"]) == (
+        "refused",
+        coding_session.TEXT_WORKSPACES,
+    )
+    assert service.live_sessions() == [] and service.events_seen == []
+    assert not Path(service.store.paths("owner_a", "t2").directory).exists()
+    assert coding_session.TEXT_WORKSPACES not in (
+        coding_session.TEXT_TOO_MANY,
+        coding_session.TEXT_UNAVAILABLE,
+    )
+    # the thread that has its workspace works, and so does another owner's
+    mine = _admission(thread="t1", run="run_t1")
+    assert coding.run(service.call(mine, "file_editor", _view(service, mine)))[
+        "outcome"
+    ] == "ok"
+    theirs = _admission(owner="owner_b", thread="t1", run="run_b")
+    assert coding.run(service.call(theirs, "file_editor", _view(service, theirs)))[
+        "outcome"
+    ] == "ok"
+
+
+@pytest.mark.invariant("INV-COD-33")
+def test_the_limit_reaches_the_owner_as_a_429_with_a_fixed_text_by_every_route(
+    monkeypatch,
+):
+    from sandbox.routers.coding import _workspace_error
+    from src.api.entities_api.services import coding_workspaces
+
+    # the package attribute of the same name is the router object, not the module
+    workspaces_router = importlib.import_module(
+        "src.api.entities_api.routers.workspaces_router"
+    )
+    refusal = _workspace_error(WorkspaceError("limit"))
+    assert (refusal.status_code, refusal.detail) == (429, "limit")
+    # Core turns the sandbox's 429 into its own fixed text, whatever the body says
+    shown = coding_workspaces._failure(
+        httpx.Response(429, json={"detail": "limit: /srv/canary-path"})
+    )
+    assert (shown.status_code, shown.text) == (429, coding_workspaces.TEXT_LIMIT)
+    assert "canary" not in shown.text
+    assert workspaces_router._refused(shown).status_code == 429
+    assert workspaces_router._refused(shown).detail == coding_workspaces.TEXT_LIMIT
+    # the clone has its own client of the route, and the same answer
+    monkeypatch.setenv("SANDBOX_SERVER_URL", "http://sandbox.invalid:8000")
+    monkeypatch.setenv("ADMIN_API_KEY", "service-key")
+    monkeypatch.setattr(
+        coding_workspaces,
+        "_client",
+        lambda seconds: httpx.Client(
+            transport=httpx.MockTransport(
+                lambda request: httpx.Response(429, json={"detail": "limit"})
+            )
+        ),
+    )
+    with pytest.raises(coding_workspaces.WorkspaceFailure) as cloned:
+        coding_workspaces.clone(
+            "owner_a",
+            "thread_a",
+            socket="s",
+            host="github.com",
+            full_name="o/r",
+            repository_id=1,
+            branch="b",
+            base="main",
+            seconds=30,
+        )
+    assert (cloned.value.status_code, cloned.value.text) == (
+        429,
+        coding_workspaces.TEXT_LIMIT,
+    )
+
+
+# --- INV-COD-28: explorer sub-runs, read-only helpers on the Run's own workspace ---------------
+
+from src.api.entities_api.services import coding_explore  # noqa: E402
+
+EXPLORING = {"type": "coding", "mode": "build", "explore": True}
+TASK_CANARY = "canary-task-3d71"
+REPORT_CANARY = "canary-report-c48e"
+CORE_KEY = "pd-owner-key-explorers"
+
+
+def _explore_bundle(db, make, *, mode="build"):
+    bundle = _bundle(db, make, mode=mode)
+    bundle.run.tools = [{**EXPLORING, "mode": mode}]
+    db.commit()
+    return bundle
+
+
+class _Explorers:
+    """Core's completions route as the engine's explorers reach it (``stream_run``).
+
+    Each explorer's Run streams what the test scripted for its number. A call that it makes is
+    first presented to Core's real admission, as the sandbox service does: an Action of the
+    explorer's Run under the explorer's own attempt, with the call's token claims. A Run that
+    streams to its end is completed first, as its engine does before the route ends.
+    """
+
+    def __init__(self, db, script):
+        self.db = db
+        self.script = script
+        self.started: list = []
+        self.admitted: dict = {}
+
+    @property
+    def requests(self) -> list:
+        """The explorers' requests in the order of their numbers (they start in parallel)."""
+        return sorted(self.started, key=lambda request: request.index)
+
+    def _explorer(self, run_id):
+        self.db.expire_all()
+        run = self.db.get(Run, run_id)
+        return run, run.meta_data[coding_explore.METADATA_KEY]
+
+    async def _admit_call(self, run_id):
+        from projectdavid_orm.enums import StatusEnum
+
+        from src.api.entities_api.services.actions_service import ActionService
+
+        opened = await open_session(run_id, budget=200)
+        _set(self.db, Run, run_id, status=StatusEnum.in_progress)
+        action = ActionService().create_action(
+            validator.ActionCreate(
+                tool_name="terminal",
+                run_id=run_id,
+                tool_call_id="call_explorer",
+                function_args={"operation": "command"},
+            ),
+            harness_epoch_id=opened.session.epoch_id,
+        )
+        return _admit(_claims(run_id, opened.session.epoch_id, action.id)), action.id
+
+    async def stream(self, parent, payload, seconds):
+        from projectdavid_orm.enums import StatusEnum
+
+        run, binding = self._explorer(payload["run_id"])
+        index = binding["index"]
+        self.started.append(
+            SimpleNamespace(
+                parent=parent, payload=dict(payload), seconds=seconds, index=index
+            )
+        )
+        for step in self.script.get(index, [("say", "Nothing found.")]):
+            kind = step[0]
+            if kind == "say":
+                yield {"type": "content", "content": step[1], "run_id": run.id}
+            elif kind == "call":
+                admitted, action_id = await self._admit_call(run.id)
+                self.admitted[index] = admitted
+                yield {
+                    "type": "coding_call",
+                    "run_id": run.id,
+                    "action_id": action_id,
+                    "tool": "terminal",
+                    "operation": "command",
+                    "command": step[1],
+                }
+            elif kind == "refused":
+                raise coding_explore.Refused("The route refused the explorer's Run.")
+            elif kind == "broken":
+                raise ValueError("The explorer's stream ended early.")
+            elif kind == "hang":
+                await asyncio.Event().wait()
+            elif kind == "run_failed":
+                # the stream ended, but the Run itself failed
+                _set(self.db, Run, run.id, status=StatusEnum.failed)
+                return
+        _set(self.db, Run, run.id, status=StatusEnum.completed)
+
+
+def _explore_play(db, bundle, script, explorers, monkeypatch, *, seconds=None, **play):
+    """Play ``script`` with the explorers' route replaced by ``explorers``."""
+    monkeypatch.setenv("ASSISTANTS_BASE_URL", "http://core.test/")
+    monkeypatch.setattr(coding_explore, "stream_run", explorers.stream)
+    if seconds is not None:
+        monkeypatch.setattr(
+            coding_explore, "explorer_seconds", lambda environ=None: seconds
+        )
+    return _play_with_key(db, bundle, script, **play)
+
+
+def _play_with_key(db, bundle, script, *, close_after=None, on_task=None):
+    """``_play`` with the owner's key on the request, as the completions route passes it;
+    ``close_after(frame)`` closes the stream after the frame for which it is true, and
+    ``on_task(task)`` is given the request's task, which a test may cancel as a server does
+    when its client goes away."""
+    attrs = {"script": list(script), "played": [], "on_turn": None}
+    engine = type("ScriptedEngine", (_engine_class(),), attrs)(
+        assistant_id=bundle.assistant.id,
+        thread_id=bundle.thread.id,
+        assistant_cache_service=_Cache(True),
+        assistant_config={"agent_mode": True},
+    )
+    engine.assistant_id = bundle.assistant.id
+    engine.stub_config = _AssistantConfig([EXPLORING])
+    frames: list = []
+
+    async def go():
+        if on_task is not None:
+            on_task(asyncio.current_task())
+        stream = engine.process_conversation(
+            bundle.thread.id,
+            None,
+            bundle.run.id,
+            bundle.assistant.id,
+            "bedrock/coder",
+            api_key="deployment-provider-key",
+            project_david_api_key=CORE_KEY,
+        )
+        try:
+            async for frame in stream:
+                frames.append(json.loads(frame))
+                if close_after is not None and close_after(frames[-1]):
+                    break
+        finally:
+            await stream.aclose()
+
+    try:
+        asyncio.run(go())
+    except asyncio.CancelledError:
+        if on_task is None:
+            raise
+    db.expire_all()
+    return frames, db.get(Run, bundle.run.id), engine
+
+
+def _explore_frames(frames):
+    return [f for f in frames if f.get("type") == "coding_explore"]
+
+
+@pytest.mark.invariant("INV-COD-28")
+def test_explorers_are_declared_by_a_boolean_where_the_deployment_allows_them():
+    def refusal(entry, *functions, environ=None):
+        return coding_tool.declaration_refusal(
+            [entry, *[_function(name) for name in functions]],
+            agent_mode="autonomous",
+            environ={} if environ is None else environ,
+        )
+
+    assert refusal(EXPLORING) is None
+    assert coding_tool.declaration([EXPLORING]) == {
+        "mode": "build",
+        "environment": "standard",
+        "network": "none",
+        "explore": True,
+    }
+    for mode in ("plan", "approve"):
+        assert refusal({**EXPLORING, "mode": mode}) is None
+    left_out = {"type": "coding", "mode": "build", "explore": False}
+    assert refusal(left_out) is None
+    assert "explore" not in coding_tool.declaration([left_out])
+    for value in ("yes", 1, None, [True], {"on": True}):
+        assert refusal({**EXPLORING, "explore": value}) == coding_explore.TEXT_FIELD
+    # the operator's number switches them off, and a function of the Assistant cannot take
+    # the name; a declaration without explorers keeps the Assistant's own function
+    assert refusal(EXPLORING, environ={"CODING_EXPLORERS": "0"}) == (
+        coding_explore.TEXT_OFF
+    )
+    assert refusal(left_out, environ={"CODING_EXPLORERS": "0"}) is None
+    assert refusal(EXPLORING, "explore") == coding_explore.TEXT_NAME_TAKEN
+    assert refusal(left_out, "explore") is None
+
+
+@pytest.mark.invariant("INV-COD-28")
+def test_the_operator_bounds_how_many_explorers_start_and_how_long_each_runs():
+    explorers, seconds = coding_explore.explorers, coding_explore.explorer_seconds
+    assert explorers({}) == 3
+    for raw, number in (("0", 0), ("1", 1), ("8", 8), ("9", 8), ("-2", 0), ("x", 3)):
+        assert explorers({"CODING_EXPLORERS": raw}) == number, raw
+    assert seconds({}) == 600
+    for raw, number in (("5", 60), ("120", 120), ("99999", 3600), ("ten", 600)):
+        assert seconds({"CODING_EXPLORER_SECONDS": raw}) == number, raw
+
+    tasks = coding_explore.tasks_of
+    assert tasks({"tasks": [" where is add? ", "x" * 4000]}, 2) == [
+        "where is add?",
+        "x" * 4000,
+    ]
+    for bad in ([], ["a", "b", "c"], [""], ["  "], [3], ["x" * 4001], "where", None):
+        assert tasks({"tasks": bad}, 2) is None, bad
+    assert tasks({}, 2) is None
+
+
+@pytest.mark.invariant("INV-COD-28")
+@pytest.mark.invariant("INV-COD-01")
+def test_explore_is_offered_only_to_a_run_whose_snapshot_declares_explorers(
+    db, make, monkeypatch
+):
+    monkeypatch.delenv("CODING_EXPLORERS", raising=False)
+    exploring = _explore_bundle(db, make)
+    plain = _bundle(db, make)
+    declared = coding_tool.run_declaration(exploring.run)
+    assert declared["explore"] is True
+
+    system = _context(db, exploring, coding=declared)[0]["content"]
+    offered = _offered({"content": system})
+    assert {"terminal", "file_editor", "explore"} <= set(offered)
+    tasks = offered["explore"]["parameters"]["properties"]["tasks"]
+    assert (tasks["minItems"], tasks["maxItems"], tasks["items"]["maxLength"]) == (
+        1,
+        3,
+        4000,
+    )
+    assert coding_explore.instruction_line(3) in system
+    # the deployment's number is the offer's, read as each context is built
+    monkeypatch.setenv("CODING_EXPLORERS", "5")
+    five = _offered(_context(db, exploring, coding=declared)[0])
+    assert five["explore"]["parameters"]["properties"]["tasks"]["maxItems"] == 5
+    monkeypatch.setenv("CODING_EXPLORERS", "0")
+    off = _context(db, exploring, coding=declared)[0]["content"]
+    assert "explore" not in _offered({"content": off})
+    assert "call explore" not in off
+    monkeypatch.delenv("CODING_EXPLORERS")
+    # a Run whose snapshot does not declare them is offered none
+    other = _context(db, plain, coding=coding_tool.run_declaration(plain.run))[0]
+    assert "explore" not in _offered(other)
+
+    # an Assistant's own function of that name stays its own unless the Run is offered ours
+    own = {
+        "type": "function",
+        "function": {"name": "explore", "description": "the Assistant's own"},
+    }
+    content = "Be brief.\ntools:\n" + json.dumps([own])
+    kept = coding_tool.extend_system_message(
+        content, coding_tool.run_declaration(plain.run)
+    )
+    assert _offered({"content": kept})["explore"]["description"] == "the Assistant's own"
+    extended = coding_tool.extend_system_message(content, declared)
+    listed = json.loads(extended.rsplit("tools:\n", 1)[1].splitlines()[0])
+    assert [tool["function"]["name"] for tool in listed].count("explore") == 1
+    replaced = _offered({"content": extended})
+    assert replaced["explore"]["description"].startswith("Send read-only explorers")
+
+
+@pytest.mark.invariant("INV-COD-28")
+@pytest.mark.invariant("INV-COD-10")
+def test_an_explore_call_runs_read_only_explorers_on_the_runs_workspace_and_answers(
+    db, make, sandbox, no_pause, monkeypatch
+):
+    monkeypatch.delenv("CODING_EXPLORERS", raising=False)
+    bundle = _explore_bundle(db, make)
+    explorers = _Explorers(
+        db,
+        {
+            1: [
+                ("say", "Looking."),
+                ("call", "rg -n 'def add'"),
+                ("say", f"<think>scratch</think>add is in calc.py:1 {REPORT_CANARY}"),
+            ],
+            2: [("call", "git log --oneline"), ("say", "No test covers add.")],
+        },
+    )
+    tasks = [f"Where is add defined? {TASK_CANARY}", "Which test covers add?"]
+    frames, run, engine = _explore_play(
+        db,
+        bundle,
+        [("call", "explore", {"tasks": tasks}), ("answer",)],
+        explorers,
+        monkeypatch,
+    )
+    assert _status(run) == "completed"
+    (action,) = db.query(Action).filter(Action.run_id == run.id).all()
+
+    # one explorer per task: a Run of the same owner, on a thread of its own, through Core's
+    # own route with the owner's key and the Run's model; a managed model forwards no key
+    first, second = explorers.requests
+    assert [r.parent.core_key for r in explorers.requests] == [CORE_KEY, CORE_KEY]
+    assert {r.parent.base_url for r in explorers.requests} == {"http://core.test"}
+    assert {r.parent.run_id for r in explorers.requests} == {run.id}
+    assert {r.parent.action_id for r in explorers.requests} == {action.id}
+    assert {r.seconds for r in explorers.requests} == {600}
+    for request in explorers.requests:
+        assert set(request.payload) == {
+            "model",
+            "thread_id",
+            "message_id",
+            "run_id",
+            "assistant_id",
+            "stream",
+        }
+        assert request.payload["model"] == "bedrock/coder"
+        assert request.payload["stream"] is True
+    runs = [db.get(Run, r.payload["run_id"]) for r in explorers.requests]
+    assert [r.user_id for r in runs] == [bundle.owner.id, bundle.owner.id]
+    assert len({r.thread_id for r in runs} | {bundle.thread.id}) == 3
+    assert [r.meta_data[coding_explore.METADATA_KEY] for r in runs] == [
+        {"parent_run_id": run.id, "action_id": action.id, "index": 1},
+        {"parent_run_id": run.id, "action_id": action.id, "index": 2},
+    ]
+    # each explorer declares the coding tool in plan mode with the Run's environment
+    for explorer in runs:
+        assert coding_tool.run_declaration(explorer) == {
+            "mode": "plan",
+            "environment": "standard",
+            "network": "none",
+        }
+
+    # Core admitted each explorer's call on the Run's own workspace, read-only, apart
+    for index, explorer in ((1, runs[0]), (2, runs[1])):
+        admitted = explorers.admitted[index]
+        assert admitted["thread_id"] == bundle.thread.id
+        assert admitted["run_id"] == explorer.id
+        assert admitted["mode"] == "plan"
+        assert admitted["egress"] == {"network": "none"}
+        assert admitted["explorer"] == {"parent_run_id": run.id}
+        assert "git" not in admitted
+
+    # the stream: the call, each explorer's start, calls and end, and the call's end
+    seen = _explore_frames(frames)
+    assert [f["event"] for f in seen][0] == "started" and seen[0]["tasks"] == 2
+    assert seen[-1]["event"] == "finished" and seen[-1]["outcome"] == "ok"
+    assert seen[-1]["explorers"] == [
+        {"explorer": 1, "outcome": "completed"},
+        {"explorer": 2, "outcome": "completed"},
+    ]
+    started = {f["explorer"]: f["explorer_run_id"] for f in seen if f["event"] == "explorer_started"}
+    assert started == {1: runs[0].id, 2: runs[1].id}
+    calls = sorted(
+        (f["explorer"], f["tool"], f["operation"], f["command"])
+        for f in seen
+        if f["event"] == "explorer_call"
+    )
+    assert calls == [
+        (1, "terminal", "command", "rg -n 'def add'"),
+        (2, "terminal", "command", "git log --oneline"),
+    ]
+    reports = f"add is in calc.py:1 {REPORT_CANARY}", "No test covers add."
+    ended = {f["explorer"]: f for f in seen if f["event"] == "explorer_finished"}
+    assert {i: (f["outcome"], f["report_chars"]) for i, f in ended.items()} == {
+        1: ("completed", len(reports[0])),
+        2: ("completed", len(reports[1])),
+    }
+    assert {f["run_id"] for f in seen} == {run.id}
+    assert {f["action_id"] for f in seen} == {action.id}
+
+    # the model is told each explorer's last answer, without its reasoning
+    told = [m.content for m in _tool_messages(db, bundle.thread.id)]
+    assert told == [
+        "Explorer 1 of 2 reports:\n"
+        + reports[0]
+        + "\n\nExplorer 2 of 2 reports:\n"
+        + reports[1]
+    ]
+
+    # the call's record keeps facts: the number of tasks, the explorers' Runs and outcomes
+    assert action.tool_name == "explore" and action.status == "completed"
+    assert action.function_args == {"operation": "explore", "tasks": 2}
+    assert action.result["outcome"] == "ok"
+    assert action.result["explorers"] == [
+        {"run_id": runs[0].id, "outcome": "completed", "report_chars": len(reports[0])},
+        {"run_id": runs[1].id, "outcome": "completed", "report_chars": len(reports[1])},
+    ]
+    (recorded,) = [
+        e for e in _events(db, run.id) if e.event_type == v.CODING_EXPLORE_FINISHED
+    ]
+    assert recorded.action_id_snapshot == action.id
+    details = dict(recorded.details)
+    assert isinstance(details.pop("duration_ms"), int)
+    assert details == {
+        "turn": action.turn_index,
+        "outcome": "ok",
+        "explorers": 2,
+        "explorers_completed": 2,
+    }
+    # no task is kept anywhere, and a report only in the answer that the model is told: the
+    # explorers' threads and their Assistant are gone once their Runs ended
+    stored = _stored(db)
+    assert TASK_CANARY not in stored
+    assert stored.count(REPORT_CANARY) == 1 and REPORT_CANARY in told[0]
+    assert [_status(r) for r in (db.get(Run, x.id) for x in runs)] == [
+        "completed",
+        "completed",
+    ]
+    from projectdavid_orm import Assistant, Thread
+
+    assert db.get(Thread, runs[0].thread_id) is None
+    assert db.get(Thread, runs[1].thread_id) is None
+    explorer_assistant = db.get(Assistant, runs[0].assistant_id)
+    assert explorer_assistant is None or explorer_assistant.deleted_at is not None
+
+
+@pytest.mark.invariant("INV-COD-28")
+def test_each_explorers_end_is_its_outcome_and_a_failed_call_still_answers(
+    db, make, sandbox, no_pause, monkeypatch
+):
+    monkeypatch.setenv("CODING_EXPLORERS", "4")
+    bundle = _explore_bundle(db, make)
+    explorers = _Explorers(
+        db,
+        {
+            1: [("say", "Found it.")],
+            2: [("refused",)],
+            3: [("say", "Half"), ("broken",)],
+            4: [("hang",)],
+        },
+    )
+    frames, run, engine = _explore_play(
+        db,
+        bundle,
+        [("call", "explore", {"tasks": ["a", "b", "c", "d"]}), ("answer",)],
+        explorers,
+        monkeypatch,
+        seconds=1,
+    )
+    (action,) = db.query(Action).filter(Action.run_id == run.id).all()
+    outcomes = [e["outcome"] for e in action.result["explorers"]]
+    assert outcomes == ["completed", "unavailable", "failed", "timed_out"]
+    (told,) = [m.content for m in _tool_messages(db, bundle.thread.id)]
+    assert told.split("\n\n") == [
+        "Explorer 1 of 4 reports:\nFound it.",
+        "Explorer 2 of 4 could not start.",
+        "Explorer 3 of 4 ended without a report.",
+        "Explorer 4 of 4 did not finish within 1 seconds.",
+    ]
+    assert action.status == "completed" and action.result["outcome"] == "ok"
+    # the explorers that did not finish were stopped: their Runs ended, their threads went
+    assert [request.index for request in explorers.requests] == [1, 2, 3, 4]
+    for request in explorers.requests[1:]:
+        explorer = db.get(Run, request.payload["run_id"])
+        assert _status(explorer) == "cancelled"
+    from projectdavid_orm import Thread
+
+    for request in explorers.requests:
+        assert db.get(Thread, request.payload["thread_id"]) is None
+
+    # when no explorer reports, the call failed: the model is told each one's end (a Run that
+    # failed after its stream ended reports nothing)
+    again = _explore_bundle(db, make)
+    nothing = _Explorers(
+        db, {1: [("refused",)], 2: [], 3: [("say", "Partial"), ("run_failed",)]}
+    )
+    _explore_play(
+        db,
+        again,
+        [("call", "explore", {"tasks": ["a", "b", "c"]}), ("answer",)],
+        nothing,
+        monkeypatch,
+    )
+    (failed,) = db.query(Action).filter(Action.run_id == again.run.id).all()
+    assert failed.status == "failed" and failed.result["outcome"] == "failed"
+    assert [m.content for m in _tool_messages(db, again.thread.id)] == [
+        "Explorer 1 of 3 could not start.\n\n"
+        "Explorer 2 of 3 completed without a report.\n\n"
+        "Explorer 3 of 3 ended without a report."
+    ]
+    (recorded,) = [
+        e
+        for e in _events(db, again.run.id)
+        if e.event_type == v.CODING_EXPLORE_FINISHED
+    ]
+    assert recorded.details["outcome"] == "failed"
+    assert (recorded.details["explorers"], recorded.details["explorers_completed"]) == (
+        3,
+        1,
+    )
+
+
+@pytest.mark.invariant("INV-COD-28")
+@pytest.mark.parametrize(
+    "arguments", [{"tasks": []}, {"tasks": ["a", "b", "c", "d"]}, {"tasks": [7]}, {}]
+)
+def test_an_explore_call_whose_tasks_are_not_valid_starts_no_explorer(
+    db, make, sandbox, no_pause, monkeypatch, arguments
+):
+    monkeypatch.delenv("CODING_EXPLORERS", raising=False)
+    bundle = _explore_bundle(db, make)
+    explorers = _Explorers(db, {})
+    frames, run, engine = _explore_play(
+        db, bundle, [("call", "explore", arguments), ("answer",)], explorers, monkeypatch
+    )
+    assert explorers.requests == []
+    assert [f["event"] for f in _explore_frames(frames)] == ["refused"]
+    (action,) = db.query(Action).filter(Action.run_id == run.id).all()
+    assert action.function_args == {"operation": "explore", "tasks": 0}
+    assert action.status == "completed" and action.result["outcome"] == "refused"
+    assert [m.content for m in _tool_messages(db, bundle.thread.id)] == [
+        coding_explore.TEXT_TASKS.format(count=3)
+    ]
+    (recorded,) = [
+        e for e in _events(db, run.id) if e.event_type == v.CODING_EXPLORE_FINISHED
+    ]
+    assert recorded.details["outcome"] == "refused"
+    assert (recorded.details["explorers"], recorded.details["explorers_completed"]) == (
+        0,
+        0,
+    )
+    assert _status(run) == "completed"
+
+
+@pytest.mark.invariant("INV-COD-28")
+def test_explorers_switched_off_since_the_run_began_answer_a_fixed_text(
+    db, make, sandbox, no_pause, monkeypatch
+):
+    bundle = _explore_bundle(db, make)
+    explorers = _Explorers(db, {})
+    monkeypatch.setenv("CODING_EXPLORERS", "0")
+    frames, run, engine = _explore_play(
+        db,
+        bundle,
+        [("call", "explore", {"tasks": [TASK_CANARY]}), ("answer",)],
+        explorers,
+        monkeypatch,
+    )
+    assert explorers.requests == [] and _explore_frames(frames) == []
+    assert [m.content for m in _tool_messages(db, bundle.thread.id)] == [
+        coding_explore.TEXT_UNAVAILABLE
+    ]
+    assert TASK_CANARY not in _stored(db)
+    assert _status(run) == "completed"
+
+
+@pytest.mark.invariant("INV-COD-28")
+@pytest.mark.invariant("INV-COD-01")
+def test_a_run_that_does_not_declare_explorers_runs_none(
+    db, make, sandbox, no_pause, monkeypatch
+):
+    bundle = _bundle(db, make)
+    explorers = _Explorers(db, {})
+    frames, run, engine = _explore_play(
+        db,
+        bundle,
+        [("call", "explore", {"tasks": [TASK_CANARY]}), ("answer",)],
+        explorers,
+        monkeypatch,
+    )
+    # the name is not the coding tool's for this Run: no handler of the platform runs it, and
+    # the Assistant, which does not declare such a function, is told so
+    assert explorers.requests == [] and _explore_frames(frames) == []
+    (told,) = [m.content for m in _tool_messages(db, bundle.thread.id)]
+    assert told != coding_explore.TEXT_UNAVAILABLE
+    assert "'explore' is not available" in told
+    assert not db.query(Action).filter(Action.tool_name == "explore").all()
+    assert _status(run) == "completed"
+
+
+@pytest.mark.invariant("INV-COD-28")
+def test_closing_the_runs_stream_stops_its_explorers_and_removes_their_threads(
+    db, make, sandbox, no_pause, monkeypatch
+):
+    from projectdavid_orm import Thread
+
+    monkeypatch.delenv("CODING_EXPLORERS", raising=False)
+    bundle = _explore_bundle(db, make)
+    explorers = _Explorers(
+        db, {1: [("call", "rg -n add"), ("hang",)], 2: [("call", "ls"), ("hang",)]}
+    )
+    calling: set = set()
+    closing: list = []
+    cleaning: list = []
+
+    def both_call(frame):
+        # closed once both explorers work, each in a call (they start in parallel)
+        if frame.get("event") == "explorer_call":
+            calling.add(frame["explorer"])
+        if calling == {1, 2}:
+            closing.append(asyncio.current_task())
+            return True
+        return False
+
+    # The close must do the explorers' cleanup itself, in the task that closes the stream. An
+    # engine that leaves the explorers to the collector's finalizer, or to the loop's shutdown,
+    # has them cleaned a moment later in a task of their own, or not at all; the state found
+    # after the loop has shut down cannot tell the two apart, because the shutdown then ends
+    # the explorers in much the same way.
+    delete_assistant = coding_explore.delete_assistant
+
+    async def noting_delete(*args, **kwargs):
+        cleaning.append(asyncio.current_task())
+        return await delete_assistant(*args, **kwargs)
+
+    monkeypatch.setattr(coding_explore, "delete_assistant", noting_delete)
+    frames, run, engine = _explore_play(
+        db,
+        bundle,
+        [("call", "explore", {"tasks": ["a", "b"]}), ("answer",)],
+        explorers,
+        monkeypatch,
+        close_after=both_call,
+    )
+    assert _status(run) == "cancelled"
+    assert len(closing) == 1 and cleaning == closing
+    assert len(explorers.requests) == 2
+    for request in explorers.requests:
+        assert _status(db.get(Run, request.payload["run_id"])) == "cancelled"
+        assert db.get(Thread, request.payload["thread_id"]) is None
+    assert _explorer_assistants(db, bundle.owner.id) == []
+
+
+def _explorer_runs(db, parent_run_id):
+    """The explorers' Runs of a parent Run, by their numbers."""
+    db.expire_all()
+    found = [
+        run
+        for run in db.query(Run).all()
+        if isinstance(run.meta_data, dict)
+        and isinstance(run.meta_data.get(coding_explore.METADATA_KEY), dict)
+        and run.meta_data[coding_explore.METADATA_KEY].get("parent_run_id")
+        == parent_run_id
+    ]
+    return sorted(
+        found, key=lambda run: run.meta_data[coding_explore.METADATA_KEY]["index"]
+    )
+
+
+def _explorer_assistants(db, owner_id):
+    """An owner's explorers' Assistants that are still in place."""
+    from projectdavid_orm import Assistant
+
+    db.expire_all()
+    return [
+        assistant.id
+        for assistant in db.query(Assistant).filter(Assistant.owner_id == owner_id)
+        if assistant.name == coding_explore.ASSISTANT_NAME
+        and assistant.deleted_at is None
+    ]
+
+
+@pytest.mark.invariant("INV-COD-28")
+def test_what_is_being_created_as_the_stream_closes_is_removed_all_the_same(
+    db, make, sandbox, no_pause, monkeypatch
+):
+    from projectdavid_orm import Thread
+
+    from src.api.entities_api.services.native_execution_service import (
+        NativeExecutionService,
+    )
+
+    monkeypatch.delenv("CODING_EXPLORERS", raising=False)
+    script = [("call", "explore", {"tasks": ["a", "b"]}), ("answer",)]
+    # an explorer whose Run is being created as the stream closes: the Run exists before
+    # the engine learns its id, and is cancelled and its thread deleted all the same
+    closing = asyncio.Event()
+    create_run = NativeExecutionService.create_run
+
+    async def slow_run(self, *args, **kwargs):
+        created = await create_run(self, *args, **kwargs)
+        meta = kwargs.get("meta_data") or {}
+        if (meta.get(coding_explore.METADATA_KEY) or {}).get("index") == 2:
+            await asyncio.wait_for(closing.wait(), 10)
+            await asyncio.sleep(0.2)
+        return created
+
+    def close(frame):
+        if frame.get("event") == "explorer_call":
+            closing.set()
+            return True
+        return False
+
+    monkeypatch.setattr(NativeExecutionService, "create_run", slow_run)
+    bundle = _explore_bundle(db, make)
+    explorers = _Explorers(db, {1: [("call", "rg -n add"), ("hang",)]})
+    _explore_play(db, bundle, script, explorers, monkeypatch, close_after=close)
+    runs = _explorer_runs(db, bundle.run.id)
+    assert [run.meta_data[coding_explore.METADATA_KEY]["index"] for run in runs] == [
+        1,
+        2,
+    ]
+    assert len(explorers.requests) == 1
+    for run in runs:
+        assert _status(run) == "cancelled"
+        assert db.get(Thread, run.thread_id) is None
+    assert _explorer_assistants(db, bundle.owner.id) == []
+
+    # the call's Assistant, being created as the request is cancelled, is deleted once it
+    # exists
+    monkeypatch.setattr(NativeExecutionService, "create_run", create_run)
+    tasks: list = []
+    create_assistant = NativeExecutionService.create_assistant
+
+    async def slow_assistant(self, *args, **kwargs):
+        created = await create_assistant(self, *args, **kwargs)
+        if kwargs.get("name") == coding_explore.ASSISTANT_NAME:
+            tasks[0].cancel()
+            await asyncio.sleep(0.2)
+        return created
+
+    monkeypatch.setattr(NativeExecutionService, "create_assistant", slow_assistant)
+    again = _explore_bundle(db, make)
+    _explore_play(db, again, script, _Explorers(db, {}), monkeypatch, on_task=tasks.append)
+    assert _explorer_runs(db, again.run.id) == []
+    assert _explorer_assistants(db, again.owner.id) == []
+
+
+@pytest.mark.invariant("INV-COD-28")
+def test_an_explorer_whose_run_does_not_end_keeps_its_thread_and_assistant(
+    db, make, sandbox, no_pause, monkeypatch
+):
+    from projectdavid_orm import Thread
+
+    from src.api.entities_api.services.native_execution_service import (
+        NativeExecutionService,
+    )
+
+    monkeypatch.delenv("CODING_EXPLORERS", raising=False)
+    bundle = _explore_bundle(db, make)
+    cancel = NativeExecutionService.cancel_execution_tree
+
+    async def unreached(self, run_id):
+        # a stop that does not reach an explorer's Run (its worker gone, say)
+        if run_id == bundle.run.id:
+            await cancel(self, run_id)
+
+    monkeypatch.setattr(NativeExecutionService, "cancel_execution_tree", unreached)
+    monkeypatch.setattr(coding_explore, "SETTLE_SECONDS", 0.2)
+    explorers = _Explorers(
+        db, {1: [("say", "Found it.")], 2: [("call", "ls"), ("hang",)]}
+    )
+    _explore_play(
+        db,
+        bundle,
+        [("call", "explore", {"tasks": ["a", "b"]}), ("answer",)],
+        explorers,
+        monkeypatch,
+        seconds=1,
+    )
+    (action,) = db.query(Action).filter(Action.run_id == bundle.run.id).all()
+    outcomes = [e["outcome"] for e in action.result["explorers"]]
+    assert outcomes == ["completed", "timed_out"]
+    # the explorer whose Run ended has its thread deleted; nothing is deleted under a Run that
+    # still works: its thread, and the Assistant that it runs with, stay in place
+    first, second = explorers.requests
+    assert db.get(Thread, first.payload["thread_id"]) is None
+    assert _status(db.get(Run, second.payload["run_id"])) == "in_progress"
+    assert db.get(Thread, second.payload["thread_id"]) is not None
+    assert _explorer_assistants(db, bundle.owner.id) == [second.payload["assistant_id"]]
+
+
+@pytest.mark.invariant("INV-COD-28")
+@pytest.mark.invariant("INV-COD-05")
+def test_an_explorers_calls_are_admitted_read_only_on_its_parents_workspace_while_open(
+    db, make, monkeypatch
+):
+    from projectdavid_orm.enums import StatusEnum
+
+    from src.api.entities_api.services.actions_service import ActionService
+
+    parent = _admission_bundle(db, make)
+    _set(db, Run, parent.run.id, tools=[EXPLORING])
+    call = _open_action(parent, parent.session, "explore", "call_explore")
+
+    def explorer(binding=None, tools=None, owner=None):
+        owner = owner or parent.owner
+        thread = make.thread(owner)
+        assistant = make.assistant(owner)
+        row = make.run(owner, thread, assistant, agent_mode="autonomous")
+        meta = {
+            coding_explore.METADATA_KEY: (
+                {"parent_run_id": parent.run.id, "action_id": call.id, "index": 1}
+                if binding is None
+                else binding
+            )
+        }
+        _set(
+            db,
+            Run,
+            row.id,
+            tools=tools or [{"type": "coding", "mode": "plan"}],
+            meta_data=meta,
+            status=StatusEnum.in_progress,
+        )
+        opened = asyncio.run(open_session(row.id, budget=200))
+        own = ActionService().create_action(
+            validator.ActionCreate(
+                tool_name="terminal",
+                run_id=row.id,
+                tool_call_id="call_x",
+                function_args={"operation": "command"},
+            ),
+            harness_epoch_id=opened.session.epoch_id,
+        )
+        return SimpleNamespace(
+            run=row,
+            thread=thread,
+            claims=_claims(row.id, opened.session.epoch_id, own.id),
+        )
+
+    found = explorer()
+    assert _admit(found.claims) == {
+        "owner_id": parent.owner.id,
+        "thread_id": parent.thread.id,
+        "run_id": found.run.id,
+        "attempt_id": found.claims["attempt_id"],
+        "action_id": found.claims["action_id"],
+        "mode": "plan",
+        "environment": "standard",
+        "egress": {"network": "none"},
+        "explorer": {"parent_run_id": parent.run.id},
+    }
+
+    # an explorer reads: any other declaration of its own is refused
+    for tools in (
+        [{"type": "coding", "mode": "build"}],
+        [{"type": "coding", "mode": "approve"}],
+        [{"type": "coding", "mode": "plan", "network": "allowlist"}],
+        [{"type": "coding", "mode": "plan", "explore": True}],
+    ):
+        assert _admit(explorer(tools=tools).claims) == ("denied", 403), tools
+    # plan mode never carries git: a snapshot that names it gets none
+    named = _admit(explorer(tools=[{"type": "coding", "mode": "plan", "git": "push"}]).claims)
+    assert named["mode"] == "plan" and "git" not in named
+    # it is bound to a Run of its own owner that declares explorers, in its environment
+    stranger = make.user()
+    assert _admit(explorer(owner=stranger).claims) == ("denied", 403)
+    for binding in (
+        "run",
+        {"parent_run_id": "", "action_id": call.id},
+        {"parent_run_id": "run_missing", "action_id": call.id},
+        {"parent_run_id": parent.run.id * 3, "action_id": call.id},
+    ):
+        assert _admit(explorer(binding=binding).claims) == ("denied", 403), binding
+    other_environment = explorer(
+        tools=[{"type": "coding", "mode": "plan", "environment": "other"}]
+    )
+    assert _admit(other_environment.claims) == ("denied", 403)
+    itself = explorer()
+    _set(
+        db,
+        Run,
+        itself.run.id,
+        meta_data={
+            coding_explore.METADATA_KEY: {
+                "parent_run_id": itself.run.id,
+                "action_id": call.id,
+                "index": 1,
+            }
+        },
+    )
+    assert _admit(itself.claims) == ("denied", 403)
+    _set(db, Run, parent.run.id, tools=[{"type": "coding", "mode": "build"}])
+    assert _admit(explorer().claims) == ("denied", 403)
+    _set(db, Run, parent.run.id, tools=[EXPLORING])
+
+    # only while the parent works and its call is open: then the explorer's session closes
+    other_call = _open_action(parent, parent.session, "terminal", "call_t")
+    wrong_call = explorer(
+        binding={"parent_run_id": parent.run.id, "action_id": other_call.id}
+    )
+    assert _admit(wrong_call.claims) == (
+        "closed",
+        {
+            "run_id": wrong_call.run.id,
+            "attempt_id": wrong_call.claims["attempt_id"],
+            "reason": "cancelled",
+        },
+    )
+    elsewhere = _admission_bundle(db, make)
+    _set(db, Run, elsewhere.run.id, tools=[EXPLORING])
+    foreign_call = _open_action(elsewhere, elsewhere.session, "explore", "call_e")
+    borrowed = explorer(
+        binding={"parent_run_id": parent.run.id, "action_id": foreign_call.id}
+    )
+    assert _admit(borrowed.claims)[0] == "closed"
+    _set(db, Run, parent.run.id, status=StatusEnum.pending_action)
+    closed = _admit(found.claims)
+    assert closed[0] == "closed" and closed[1]["reason"] == "cancelled"
+    _set(db, Run, parent.run.id, status=StatusEnum.in_progress)
+    assert _admit(found.claims)["mode"] == "plan"
+    ActionService().update_action_status(
+        call.id,
+        validator.ActionUpdate(status="completed", result={"operation": "explore"}),
+        harness_epoch_id=parent.session.epoch_id,
+    )
+    closed = _admit(found.claims)
+    assert closed[0] == "closed" and closed[1]["reason"] == "cancelled"
+
+
+@pytest.mark.invariant("INV-COD-28")
+def test_an_explore_call_is_never_a_clients_to_run_nor_an_owners_to_write(db, make):
+    from src.api.entities_api.services.actions_service import ActionService
+
+    service = ActionService()
+    exploring = _admission_bundle(db, make)
+    _set(db, Run, exploring.run.id, tools=[EXPLORING])
+    call = _open_action(exploring, exploring.session, "explore", "call_explore")
+    owner = exploring.owner.id
+    assert service.get_pending_actions(exploring.run.id, user_id=owner) == []
+    update = validator.ActionUpdate(status="completed", result={"outcome": "ok"})
+    assert answer(service.update_action_status, call.id, update, user_id=owner) == (
+        409,
+        coding_explore.TEXT_ENGINE_ONLY,
+    )
+    assert answer(service.delete_action, call.id, user_id=owner) == (
+        409,
+        coding_explore.TEXT_ENGINE_ONLY,
+    )
+
+    # another Run's ``explore`` is its Assistant's own function: its client runs it as before
+    plain = _admission_bundle(db, make)
+    own = _open_action(plain, plain.session, "explore", "call_own")
+    listed = service.get_pending_actions(plain.run.id, user_id=plain.owner.id)
+    assert [a["action_id"] for a in listed] == [own.id]
+    written = service.update_action_status(
+        own.id,
+        validator.ActionUpdate(status="completed", result={"answer": 42}),
+        user_id=plain.owner.id,
+    )
+    assert written.status == "completed"
+    engine_written = _open_action(plain, plain.session, "explore", "call_own_2")
+    service.update_action_status(
+        engine_written.id,
+        validator.ActionUpdate(
+            status="completed",
+            result={"outcome": "ok", "explorers": [{"outcome": "completed"}]},
+        ),
+        harness_epoch_id=plain.session.epoch_id,
+    )
+    assert not [
+        e
+        for e in _events(db, plain.run.id)
+        if e.event_type == v.CODING_EXPLORE_FINISHED
+    ]
+
+
+@pytest.mark.invariant("INV-COD-28")
+def test_the_ledger_keeps_only_checked_facts_of_an_explore_call():
+    from src.api.entities_api.harness import hooks
+
+    action = SimpleNamespace(
+        turn_index=4,
+        result={
+            "operation": "explore",
+            "outcome": "ok",
+            "duration_ms": 1200,
+            "explorers": [
+                {"run_id": "run_abc", "outcome": "completed", "report_chars": 10},
+                {"run_id": f"run {REPORT_CANARY}!", "outcome": TASK_CANARY},
+                "not an explorer",
+                *[{"run_id": f"run_{n}", "outcome": "failed"} for n in range(10)],
+            ],
+        },
+    )
+    facts = hooks.coding_explore_facts(action)
+    # counts only, of at most the most explorers that a call starts
+    assert facts == {
+        "turn": 4,
+        "outcome": "ok",
+        "explorers": v.CODING_EXPLORERS_MAX,
+        "explorers_completed": 1,
+        "duration_ms": 1200,
+    }
+    assert REPORT_CANARY not in json.dumps(facts) and TASK_CANARY not in json.dumps(facts)
+    bad = hooks.coding_explore_facts(
+        SimpleNamespace(
+            turn_index=None,
+            result={"outcome": "maybe", "duration_ms": -1, "explorers": "all"},
+        )
+    )
+    assert bad == {
+        "turn": 0,
+        "outcome": "failed",
+        "explorers": 0,
+        "explorers_completed": 0,
+    }
+    for duration in (True, 1.5, "9"):
+        flagged = hooks.coding_explore_facts(
+            SimpleNamespace(turn_index=1, result={"duration_ms": duration})
+        )
+        assert "duration_ms" not in flagged
+    assert hooks.coding_explore_facts(SimpleNamespace(turn_index=1, result="x")) == {
+        "turn": 1,
+        "outcome": "failed",
+        "explorers": 0,
+        "explorers_completed": 0,
+    }
+    # the ledger takes each of these facts and nothing else
+    from src.api.entities_api.services.execution_ledger_service import (
+        ExecutionLedgerService,
+    )
+
+    assert set(facts) <= ExecutionLedgerService.SAFE_EVENT_DETAIL_KEYS
+
+
+@pytest.mark.invariant("INV-COD-28")
+def test_an_explorers_report_is_cut_to_its_share_and_says_what_was_left_out():
+    Explorer = coding_explore.Explorer
+    reports = [
+        Explorer(index=1, task="a", outcome="completed", report="x" * 5000),
+        Explorer(index=2, task="b", outcome="completed", report="short"),
+        Explorer(index=3, task="c", outcome="completed", report=""),
+        Explorer(index=4, task="d", outcome="cancelled"),
+    ]
+    told = coding_explore.answer(reports, 600, 8000)
+    parts = told.split("\n\n")
+    assert parts[0] == (
+        "Explorer 1 of 4 reports:\n"
+        + "x" * 2000
+        + "\n[the rest of this report, 3,000 characters, was left out]"
+    )
+    assert parts[1:] == [
+        "Explorer 2 of 4 reports:\nshort",
+        "Explorer 3 of 4 completed without a report.",
+        "Explorer 4 of 4 was cancelled.",
+    ]
+    # a share is never cut below 1000 characters
+    small = coding_explore.answer(reports[:1], 600, 10)
+    assert "x" * 1000 + "\n[the rest" in small
+    assert coding_explore.clean_report("<think>a\nb</think> Found <think>c</think>it ") == (
+        "Found it"
+    )
+
+
+@pytest.mark.invariant("INV-COD-28")
+def test_an_explorer_runs_through_cores_route_with_its_owners_key_and_no_deployment_key(
+    monkeypatch,
+):
+    seen: list = []
+    answers: list = []
+
+    def route(request):
+        seen.append(request)
+        return answers.pop(0)
+
+    real = httpx.AsyncClient
+
+    def client(**kwargs):
+        assert kwargs["trust_env"] is False and kwargs["follow_redirects"] is False
+        return real(transport=httpx.MockTransport(route), **kwargs)
+
+    monkeypatch.setattr(coding_explore.httpx, "AsyncClient", client)
+    parent = coding_explore.Parent(
+        owner_id="user_1",
+        run_id="run_parent",
+        action_id="act_1",
+        model="bedrock/coder",
+        core_key=CORE_KEY,
+        base_url="http://core.test",
+        credential={},
+    )
+    payload = {"run_id": "run_x", "stream": True}
+
+    def sse(*lines, status=200):
+        body = "".join(f"data: {line}\n\n" for line in lines)
+        return httpx.Response(status, text=body)
+
+    async def frames():
+        return [frame async for frame in coding_explore.stream_run(parent, payload, 60)]
+
+    answers.append(
+        sse(json.dumps({"type": "content", "content": "hi"}), "not json", "[DONE]")
+    )
+    assert asyncio.run(frames()) == [{"type": "content", "content": "hi"}]
+    (request,) = seen
+    assert request.method == "POST" and request.url.path == "/v1/completions"
+    assert request.headers["X-API-Key"] == CORE_KEY
+    assert json.loads(request.content) == payload
+
+    for refused in (403, 402, 500):
+        answers.append(sse(status=refused))
+        with pytest.raises(coding_explore.Refused):
+            asyncio.run(frames())
+    answers.append(sse(json.dumps({"type": "error", "error": "boom"}), "[DONE]"))
+    with pytest.raises(ValueError):
+        asyncio.run(frames())
+    answers.append(sse(json.dumps({"type": "content", "content": "cut"})))
+    with pytest.raises(ValueError):
+        asyncio.run(frames())
+
+    # the parent's provider credential: a managed model forwards none, a registered key goes
+    # by its id, and only a key that the request itself carried goes as text
+    credential = coding_explore.credential
+    assert credential("bedrock/coder", api_key="k", provider_key_id="pk_1") == {}
+    assert credential("openai/gpt", api_key="k", provider_key_id="pk_1") == {
+        "provider_key_id": "pk_1"
+    }
+    assert credential("openai/gpt", api_key="k", provider_key_id=None) == {
+        "api_key": "k"
+    }
+    assert credential("openai/gpt", api_key=None, provider_key_id=None) == {}
+
+
+# the sandbox service: an explorer's session beside its parent's
+
+
+@pytest.mark.invariant("INV-COD-28")
+@pytest.mark.invariant("INV-COD-05")
+def test_an_explorers_session_reads_its_parents_workspace_beside_the_parents_own(
+    coding, monkeypatch
+):
+    from sandbox.services.coding import service as coding_service
+
+    service = coding.default
+    parent = _admission()
+    wrote = coding.run(
+        service.call(
+            parent,
+            "terminal",
+            {"command": "echo found > notes.txt && echo ok", "timeout": 5},
+        )
+    )
+    assert "ok" in wrote["text"]
+
+    def explorer(number, **kw):
+        values = dict(
+            run=f"run_x{number}",
+            attempt=f"att_x{number}",
+            mode="plan",
+            parent_run_id="run_a",
+        )
+        values.update(kw)
+        return _admission(**values)
+
+    first = explorer(1)
+    notes = {"command": "view", "path": str(_tree(service, first) / "notes.txt")}
+    seen = coding.run(service.call(first, "file_editor", notes))
+    assert seen["outcome"] == "ok" and "found" in seen["text"]
+    by_run = {s.run_id: s for s in service.live_sessions()}
+    assert set(by_run) == {"run_a", "run_x1"}
+    assert by_run["run_x1"].key == ("owner_a", "thread_a", "run_x1")
+    assert by_run["run_a"].key == ("owner_a", "thread_a")
+    assert by_run["run_x1"].group == "run_a"
+    # the runtime was asked for a read-only mount of the same workspace
+    explorer_request = service.runtime.requests[-1]
+    assert explorer_request.read_only is True
+    assert explorer_request.workspace == service.runtime.requests[0].workspace
+    # an explorer changes nothing through the editor either
+    change = coding.run(
+        service.call(
+            first,
+            "file_editor",
+            {
+                "command": "create",
+                "path": str(_tree(service, first) / "x.py"),
+                "file_text": "x",
+            },
+        )
+    )
+    assert change["outcome"] == "refused"
+
+    # an admission that would give an explorer more than reading is refused
+    for extra in (
+        {"mode": "build"},
+        {"network": "allowlist", "hosts": ("pypi.org",)},
+        {"git": "fetch"},
+    ):
+        refused = coding.run(service.call(explorer(9, **extra), "file_editor", notes))
+        assert (refused["outcome"], refused["text"]) == (
+            "failed",
+            coding_session.TEXT_UNAVAILABLE,
+        ), extra
+
+    # the owner's limit counts Runs: the parent's explorers count under it, also once the
+    # owner is at the limit
+    other = _admission(thread="thread_b", run="run_c", attempt="att_c")
+    assert (
+        coding.run(service.call(other, "file_editor", _view(service, other)))[
+            "outcome"
+        ]
+        == "ok"
+    )
+    second = explorer(2)
+    assert coding.run(service.call(second, "file_editor", notes))["outcome"] == "ok"
+    extra_run = _admission(thread="thread_c", run="run_d", attempt="att_d")
+    too_many = coding.run(
+        service.call(extra_run, "file_editor", _view(service, extra_run))
+    )
+    assert (too_many["outcome"], too_many["text"]) == (
+        "refused",
+        coding_session.TEXT_TOO_MANY,
+    )
+    # and a Run holds at most the service's number of explorers
+    monkeypatch.setattr(coding_service, "EXPLORERS_PER_RUN", 2)
+    third = coding.run(service.call(explorer(3), "file_editor", notes))
+    assert (third["outcome"], third["text"]) == ("refused", coding_session.TEXT_TOO_MANY)
+
+    # the workspace is in use while any session mounts it, the explorers' included
+    assert coding.run(service.close_run("run_a", "run_ended")) == 1
+    assert service.session_live("owner_a", "thread_a") is True
+    assert coding.run(service.close_run("run_x1", "run_ended")) == 1
+    assert coding.run(service.close_run("run_x2", "run_ended")) == 1
+    assert service.session_live("owner_a", "thread_a") is False
+    assert [key for key in service.sessions if "thread_a" in key] == []
+
+
+@pytest.mark.invariant("INV-COD-28")
+def test_the_sandbox_takes_an_explorers_admission_as_reading_with_no_network_and_no_git(
+    monkeypatch,
+):
+    from sandbox.services import core_artifacts
+
+    answered: list = []
+
+    class _Client:
+        async def post(self, path, json):
+            return httpx.Response(200, json=answered.pop(0))
+
+    @contextlib.asynccontextmanager
+    async def connection():
+        yield _Client()
+
+    monkeypatch.setattr(core_artifacts, "_connection", connection)
+    base = {
+        "owner_id": "owner_a",
+        "thread_id": "thread_a",
+        "run_id": "run_x1",
+        "attempt_id": "att_1",
+        "action_id": "act_1",
+        "mode": "plan",
+        "environment": "standard",
+        "egress": {"network": "none"},
+        "explorer": {"parent_run_id": "run_a"},
+    }
+    # an answer whose network and git are whole: an ordinary call's admission would take both
+    whole = {
+        **base,
+        "egress": {"network": "allowlist", "hosts": ["pypi.org"], "socket": "a" * 32},
+        "git": {
+            "level": "fetch",
+            "repository": "acme/app",
+            "repository_id": 7,
+            "branch": "projectdavid/b",
+            "socket": "b" * 32,
+            "author_name": "Coder",
+            "author_email": "coder@example.org",
+        },
+    }
+    ordinary = {key: value for key, value in whole.items() if key != "explorer"}
+    answered.append(ordinary)
+    taken = asyncio.run(core_artifacts.admit_coding_call("token"))
+    assert taken["egress_socket"] == "a" * 32 and taken["git_socket"] == "b" * 32
+    answered.append(whole)
+    admitted = asyncio.run(core_artifacts.admit_coding_call("token"))
+    assert admitted["parent_run_id"] == "run_a"
+    assert (admitted["network"], admitted["hosts"], admitted["git"]) == (
+        "none",
+        (),
+        "none",
+    )
+    assert not [key for key in admitted if key.startswith("git_")]
+    assert "egress_socket" not in admitted
+    for explorer in (
+        {"parent_run_id": ""},
+        {"parent_run_id": "r" * 65},
+        {"parent_run_id": "run\na"},
+        {"parent_run_id": 7},
+        "run_a",
+    ):
+        answered.append({**base, "explorer": explorer})
+        with pytest.raises(RuntimeError):
+            asyncio.run(core_artifacts.admit_coding_call("token"))
+    answered.append({**base, "mode": "build"})
+    with pytest.raises(RuntimeError):
+        asyncio.run(core_artifacts.admit_coding_call("token"))
+    # an ordinary call's admission is unchanged
+    plain = dict(base)
+    del plain["explorer"]
+    answered.append(plain)
+    assert "parent_run_id" not in asyncio.run(core_artifacts.admit_coding_call("token"))

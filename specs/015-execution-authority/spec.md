@@ -365,6 +365,19 @@ webhook_fields or audit or removed_engineer"`.
   owner out of it; `scratch_pad_thread` and `delegated_model` are still read, and the first is
   bounded by the scratchpad's owner check (research.md, M5). The audit program lists such Runs
   (INV-AUT-20).
+- **An explorer's binding** ([016](../016-coding-agent/spec.md), T081). Since 2026-12-20 the
+  reserved keys also hold `coding_explorer`: it names the coding Run that an explorer reads for and
+  the call that started it, and Core's admission gives the explorer's calls a read-only session on
+  that Run's workspace, so a client that could write it could read another Run's workspace. A
+  client's create, replacement or patch that names it is refused like the other reserved keys, and
+  the engine writes it through its own entry point (INV-AUT-03 restated).
+- **The network credentials' routes** ([016](../016-coding-agent/spec.md), T047). Since 2026-12-20
+  `PUT` and `DELETE /v1/coding/network-credentials/{host}` change something and depend on the key
+  dependency, so a read-only key is refused with the same 403 before anything changes (INV-AUT-11,
+  whose walk over every such route covers them without a change) while `GET` works; a credential
+  has no identifier to guess, since its row is found by its owner and the host, and the tenant
+  walk of INV-IAM-08 leaves the path parameter `host` to INV-COD-29, which proves that another
+  owner is answered like a missing one.
 - **An operator that set an endpoint through a Run.** The override is gone; the variables
   `VLLM_BASE_URL` and `OLLAMA_BASE_URL` and the registry of routes are what remain (research.md, D6).
 - **A tenant function named like an orchestration tool.** Creating or changing an Assistant with one

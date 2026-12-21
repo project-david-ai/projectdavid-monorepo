@@ -19,11 +19,20 @@ Four kinds of proof, each over production code:
 * Deployment files: the egress service of every compose file that the platform ships, its
   network and its volumes, and the image it runs from (INV-COD-14, INV-COD-15).
 
+The operator's private origins (tasks T058) are proven the same ways: the setting's table, the
+marks that Core puts on a session's list and hands to the proxy, the proxy's resolution of a host
+that Core marked and its own setting lists (principle VI's function for an operator's networks,
+over scripted DNS answers), the operator's CA, which vouches for those hosts only, and the
+exceptions that the rules make for exactly their networks.
+
 The proxy's network rules (``wall.py``) need a network namespace and ``CAP_NET_ADMIN``; their
 table is proven here against principle VI's own address check, and the rules themselves on a
 real engine by the image job of the workflow ``sandbox-isolation``
 (``apps/core/tests/sandbox_isolation/coding_network.py``), which also runs pip and git through
-the proxy against the real internet.
+the proxy against the real internet. Their netlink messages and their check are proven here
+offline, and the rules with the operator's private networks on a real kernel, in a network
+namespace, by ``apps/core/tests/sandbox_isolation/test_egress_rules.py`` (the probes job of the
+same workflow).
 """
 
 from __future__ import annotations
@@ -42,10 +51,12 @@ import secrets
 import shutil
 import socket
 import ssl
+import struct
 import sys
 import tempfile
 import threading
 import time
+import types
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -56,15 +67,20 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 from invariant_support import COMPOSE_SOURCES, every_compose_document
-from src.api.entities_api.egress import hosts as egress_hosts
 from src.api.entities_api.egress import policy as egress_policy
 from src.api.entities_api.egress import proxy as proxy_module
-from src.api.entities_api.egress import rules, wall
-from src.api.entities_api.egress.ca import EgressCA, create_ca, ensure_ca
-from src.api.entities_api.egress.proxy import (
-    EgressProxy,
-    Unresolved,
-    public_destination,
+from src.api.entities_api.egress import rules
+from src.api.entities_api.egress.ca import CAError, EgressCA, create_ca, ensure_ca
+from src.api.entities_api.egress.proxy import EgressProxy
+from src.api.entities_api.outbound import destinations
+from src.api.entities_api.outbound import hosts as egress_hosts
+from src.api.entities_api.outbound import wall
+from src.api.entities_api.outbound.destinations import Unresolved, public_destination
+from src.api.entities_api.outbound.private import (
+    MAX_NETWORKS,
+    PRIVATE_RANGES,
+    PrivateOriginsError,
+    parse_private_origins,
 )
 from src.api.entities_api.egress.settings import (
     DEFAULT_CA_CERT_FILE,
@@ -78,6 +94,20 @@ from src.api.entities_api.services import outbound_network_policy as principle_v
 OWNER = "owner_egress_a"
 OWNER_HASH = hashlib.sha256(OWNER.encode()).hexdigest()
 LISTED = ("pypi.org", "files.pythonhosted.org", "github.com", "private.example")
+#: Hosts of the operator's private origins (T058), and a name of the same kind that only an
+#: owner adds.
+PRIVATE_NAMES = (
+    "pypi.internal.example",
+    "git.internal.example",
+    "docs.internal.example",
+)
+#: The operator's setting: two origins, one with an IPv4 and an IPv6 network.
+PRIVATE_SETTING = json.dumps(
+    {
+        "https://pypi.internal.example": ["10.20.0.0/24", "fd12:3456::/64"],
+        "https://git.internal.example": ["172.20.5.16/28"],
+    }
+)
 #: Strings that a request carries in its path, query, headers and body; no log line holds one.
 PATH_CANARY = "canary-egress-path-3d1f"
 QUERY_CANARY = "canary-egress-query-8a2e"
@@ -130,7 +160,7 @@ def _issue(root: tuple[bytes, bytes], names: list[str]) -> tuple[bytes, bytes]:
 def pki(tmp_path_factory):
     directory = tmp_path_factory.mktemp("egress-pki")
     public_root = create_ca("Invariant suite public root")
-    certificate, key = _issue(public_root, list(LISTED))
+    certificate, key = _issue(public_root, list(LISTED + PRIVATE_NAMES))
     (directory / "upstream.pem").write_bytes(certificate + key)
     (directory / "public-root.pem").write_bytes(public_root[0])
     return SimpleNamespaceLike(
@@ -240,6 +270,26 @@ def upstream(pki):
         server.close()
 
 
+@pytest.fixture(scope="module")
+def operator_pki(pki):
+    """The operator's own CA (T058), whose certificate names a private origin and a public host
+    alike."""
+    root = create_ca("Invariant suite operator CA")
+    certificate, key = _issue(root, ["pypi.internal.example", "pypi.org"])
+    chain = pki.directory / "operator-upstream.pem"
+    chain.write_bytes(certificate + key)
+    return SimpleNamespaceLike(root=root[0], chain=chain)
+
+
+@pytest.fixture
+def operator_upstream(operator_pki):
+    server = Upstream(operator_pki.chain)
+    try:
+        yield server
+    finally:
+        server.close()
+
+
 # --- DNS and principle VI, scripted and counted ------------------------------------------------------
 
 
@@ -264,21 +314,44 @@ class Resolver:
         return answers.pop(0) if answers else "127.0.0.1"
 
 
+class PrivateResolver:
+    """Stands in for DNS and principle VI's check of an operator's private origin (T058):
+    answers loopback, where the test's upstream listens, and notes each name with the networks
+    that it was given."""
+
+    def __init__(self):
+        self.asked: list[tuple[str, tuple[str, ...]]] = []
+
+    async def __call__(self, host: str, networks) -> str:
+        self.asked.append((host, tuple(str(network) for network in networks)))
+        return "127.0.0.1"
+
+
 # --- the proxy in its own loop, and a guest that speaks to a session's socket ----------------------
 
 
+def attempt_key() -> str:
+    """A key of Core's for an attempt's socket: a digest of the Run, then of the attempt."""
+    return secrets.token_hex(16) + ":" + secrets.token_hex(16)
+
+
 class Proxy:
-    def __init__(self, pki, upstream: Upstream, bounds: EgressBounds, resolve):
+    def __init__(
+        self, pki, upstream: Upstream, bounds: EgressBounds, resolve, **options
+    ):
         self.run_dir = Path(tempfile.mkdtemp(prefix="egress-run-"))
+        self.control_dir = Path(tempfile.mkdtemp(prefix="egress-control-"))
         self.loop = asyncio.new_event_loop()
         context = ssl.create_default_context(cafile=str(pki.public_root))
         self.proxy = EgressProxy(
             run_dir=str(self.run_dir),
+            control_dir=str(self.control_dir),
             bounds=bounds,
             ca=EgressCA(*pki.egress),
             resolve=resolve,
             upstream=context,
             upstream_port=upstream.port,
+            **options,
         )
         self.thread = threading.Thread(target=self.loop.run_forever, daemon=True)
         self.thread.start()
@@ -288,15 +361,27 @@ class Proxy:
         return asyncio.run_coroutine_threadsafe(coroutine, self.loop).result(timeout)
 
     def command(self, request: dict) -> dict:
+        """A request of the sandbox service, on its control socket."""
         return self.run(self.proxy.command(request))
 
-    def open(self, hosts=LISTED, owner=OWNER_HASH) -> str:
-        session = secrets.token_hex(16)
-        answer = self.command(
-            {"op": "open", "session": session, "owner": owner, "hosts": list(hosts)}
-        )
-        assert answer == {"ok": True}, answer
-        return session
+    def core(self, request: dict) -> dict:
+        """A request of Core, on its own control socket."""
+        return self.run(self.proxy.core_command(request))
+
+    def open(self, hosts=LISTED, owner=OWNER_HASH, key=None, private=None) -> str:
+        """A session's socket, as Core opens it for an attempt (with the hosts that Core
+        marked as the operator's private origins, if any)."""
+        request = {
+            "op": "open",
+            "key": key or attempt_key(),
+            "owner": owner,
+            "hosts": list(hosts),
+        }
+        if private is not None:
+            request["private"] = list(private)
+        answer = self.core(request)
+        assert answer.get("ok") is True and answer.get("session"), answer
+        return answer["session"]
 
     def directory(self, session: str) -> Path:
         return self.run_dir / "sessions" / session
@@ -308,6 +393,7 @@ class Proxy:
             self.loop.call_soon_threadsafe(self.loop.stop)
             self.thread.join(5)
             shutil.rmtree(self.run_dir, ignore_errors=True)
+            shutil.rmtree(self.control_dir, ignore_errors=True)
 
 
 @pytest.fixture
@@ -319,8 +405,10 @@ def resolver():
 def start_proxy(pki, upstream, resolver):
     started: list[Proxy] = []
 
-    def start(bounds: EgressBounds = EgressBounds(), resolve=None) -> Proxy:
-        proxy = Proxy(pki, upstream, bounds, resolve or resolver)
+    def start(
+        bounds: EgressBounds = EgressBounds(), resolve=None, server=None, **options
+    ) -> Proxy:
+        proxy = Proxy(pki, server or upstream, bounds, resolve or resolver, **options)
         started.append(proxy)
         return proxy
 
@@ -432,18 +520,25 @@ def fetch(proxy: Proxy, session: str, host: str = "pypi.org", **request) -> Answ
         tunnel.close()
 
 
-def request_lines(caplog) -> list[dict]:
-    lines = []
-    for record in caplog.records:
-        if record.name != "coding.egress":
-            continue
-        try:
-            line = json.loads(record.getMessage())
-        except ValueError:
-            continue
-        if line.get("event") == "coding_egress_request":
-            lines.append(line)
-    return lines
+def request_lines(caplog, *, at_least: int = 0, wait: float = 10.0) -> list[dict]:
+    """The proxy's request lines in the captured log. The proxy writes a request's line after
+    its answer, so a test that reads the log right after an answer waits for ``at_least``
+    lines (a busy machine can run the test's thread first)."""
+    deadline = time.monotonic() + wait
+    while True:
+        lines = []
+        for record in list(caplog.records):
+            if record.name != "coding.egress":
+                continue
+            try:
+                line = json.loads(record.getMessage())
+            except ValueError:
+                continue
+            if line.get("event") == "coding_egress_request":
+                lines.append(line)
+        if len(lines) >= at_least or time.monotonic() >= deadline:
+            return lines
+        time.sleep(0.01)
 
 
 # =================================================================================================
@@ -478,7 +573,7 @@ def test_a_host_off_the_list_is_refused_before_its_name_is_resolved(
     answer = Tunnel(proxy, session, target).connect
     assert (answer.status, answer.text) == (403, TEXT[rules.NOT_LISTED])
     assert resolver.asked == [] and upstream.seen == []
-    [line] = request_lines(caplog)
+    [line] = request_lines(caplog, at_least=1)
     assert (line["status"], line["outcome"]) == (403, rules.NOT_LISTED)
 
 
@@ -566,7 +661,7 @@ def test_a_name_that_does_not_resolve_is_unreachable_and_resolved_again(
         return ["93.184.215.14"]
 
     monkeypatch.setattr(principle_vi, "resolve_addresses", addresses)
-    monkeypatch.setattr(proxy_module, "RESOLVE_SECONDS", 0.2)
+    monkeypatch.setattr(destinations, "RESOLVE_SECONDS", 0.2)
     deployed = start_proxy(resolve=public_destination)
     session = deployed.open()
     for host in ("pypi.org", "files.pythonhosted.org"):
@@ -599,6 +694,7 @@ def test_a_host_is_reached_only_over_tls_verified_for_its_name(
     # on port 443, and resolves with principle VI's function.
     deployed = EgressProxy(
         run_dir=str(pki.directory / "unused"),
+        control_dir=str(pki.directory / "unused-control"),
         bounds=EgressBounds(),
         ca=EgressCA(*pki.egress),
     )
@@ -650,6 +746,358 @@ def test_a_session_list_is_the_operator_default_less_deny_plus_bounded_owner_nam
     listed = egress_hosts.HostList.of(policy["hosts"])
     assert "a.example.org" in listed and "example.org" not in listed
     assert "github.com" not in listed
+
+
+# --- the operator's private origins (tasks T058) ----------------------------------------------------
+
+
+@pytest.mark.invariant("INV-COD-15")
+def test_core_marks_only_the_operators_private_origins_and_never_an_owners_name():
+    # The operator's private origins join every session's list as entries of the operator's,
+    # less the deny list, and only they are marked for the proxy: a name is marked because the
+    # operator lists it, never because an owner adds it, so an owner never opens a private address.
+    config = egress_policy.EgressConfig(
+        enabled=True,
+        owners=frozenset({OWNER}),
+        every_owner=False,
+        denied_owners=frozenset(),
+        default_hosts=egress_hosts.HostList.of(["pypi.org"]),
+        denied_hosts=egress_hosts.HostList.of(["secret.internal.example"]),
+        max_owner_hosts=3,
+        private_origins=parse_private_origins(
+            json.dumps(
+                {
+                    "https://pypi.internal.example": ["10.20.0.0/24"],
+                    "https://secret.internal.example": ["10.30.0.0/24"],
+                }
+            )
+        ),
+    )
+    declaration = {
+        "network": "allowlist",
+        "allowed_hosts": ["docs.internal.example", "pypi.internal.example"],
+    }
+    policy = egress_policy.session_policy(declaration, owner_id=OWNER, config=config)
+    assert policy == {
+        "network": "allowlist",
+        "hosts": ["docs.internal.example", "pypi.internal.example", "pypi.org"],
+        "private": ["pypi.internal.example"],
+    }
+    # The same session without its owner's additions: the private origin is still listed.
+    plain = egress_policy.session_policy(
+        {"network": "allowlist"}, owner_id=OWNER, config=config
+    )
+    assert plain == {
+        "network": "allowlist",
+        "hosts": ["pypi.internal.example", "pypi.org"],
+        "private": ["pypi.internal.example"],
+    }
+    # An owner who names the denied origin is refused, as for any denied host.
+    entry = {"network": "allowlist", "allowed_hosts": ["secret.internal.example"]}
+    assert (
+        egress_policy.declaration_refusal(entry, owner_id=OWNER, config=config)
+        == egress_policy.TEXT_HOST_DENIED
+    )
+    # A setting that is not valid turns network off for everyone, and names itself only.
+    environ = {
+        "CODING_EGRESS_ENABLED": "true",
+        "CODING_EGRESS_OWNERS": "*",
+        "CODING_EGRESS_PRIVATE_ORIGINS": '{"https://pypi.internal.example": ["8.8.8.0/24"]}',
+    }
+    with pytest.raises(egress_policy.EgressConfigError) as raised:
+        egress_policy.egress_config_from_env(environ)
+    assert "CODING_EGRESS_PRIVATE_ORIGINS" in str(raised.value)
+    assert "8.8.8.0" not in str(raised.value) and "internal" not in str(raised.value)
+    assert egress_policy.egress_config(environ) == egress_policy.OFF
+
+
+@pytest.mark.invariant("INV-COD-15")
+def test_only_a_host_that_core_marked_and_the_proxy_lists_is_resolved_with_its_networks(
+    start_proxy, resolver, upstream
+):
+    # A host is resolved with its origin's networks only when Core marked it and the proxy's own
+    # setting lists it; a host that one side alone names gets the public check, like any other.
+    private = PrivateResolver()
+    proxy = start_proxy(
+        private=parse_private_origins(PRIVATE_SETTING), resolve_private=private
+    )
+    session = proxy.open(
+        hosts=LISTED + PRIVATE_NAMES,
+        private=["pypi.internal.example", "docs.internal.example"],
+    )
+    for host in (
+        "pypi.internal.example",
+        "pypi.internal.example",
+        "docs.internal.example",  # marked by Core, not listed by the proxy
+        "git.internal.example",  # listed by the proxy, not marked by Core
+        "pypi.org",
+    ):
+        assert fetch(proxy, session, host).status == 200, host
+    # Asked once, with exactly that origin's networks, and pinned like any address.
+    assert private.asked == [
+        ("pypi.internal.example", ("10.20.0.0/24", "fd12:3456::/64"))
+    ]
+    assert resolver.asked == [
+        "docs.internal.example",
+        "git.internal.example",
+        "pypi.org",
+    ]
+    assert len(upstream.seen) == 5
+
+
+@pytest.mark.invariant("INV-COD-15")
+def test_a_private_origin_resolves_only_into_the_networks_the_operator_listed_for_it(
+    start_proxy, upstream, monkeypatch
+):
+    # Principle VI's function for an operator's origin: every answer of the name lies in the
+    # networks listed for that exact origin, and none is link-local, scoped or an IPv4 address
+    # in an IPv6 form; one answer elsewhere, private or public, refuses the whole name.
+    networks = parse_private_origins(PRIVATE_SETTING).networks_of(
+        "pypi.internal.example"
+    )
+    answers: dict = {}
+
+    async def addresses(host, port):
+        found = answers["now"]
+        if isinstance(found, BaseException):
+            raise found
+        if found == "slow":
+            await asyncio.sleep(5)
+        return list(found)
+
+    monkeypatch.setattr(principle_vi, "resolve_addresses", addresses)
+    monkeypatch.setattr(destinations, "RESOLVE_SECONDS", 0.2)
+    table = [
+        (["10.20.0.5"], networks, "10.20.0.5"),
+        (["fd12:3456::5", "10.20.0.6"], networks, "10.20.0.6"),  # IPv4 first
+        (["fd12:3456::5"], networks, "fd12:3456::5"),
+        (["10.20.0.5", "10.20.1.5"], networks, None),
+        (["10.20.0.5", "93.184.215.14"], networks, None),
+        (["172.20.5.20"], networks, None),  # another origin's network
+        (["::ffff:10.20.0.5"], networks, None),
+        (["fd12:3456::5%2"], networks, None),
+        ([], networks, None),
+        (["10.20.0.5"], (), None),
+    ]
+    for found, given, pinned in table:
+        answers["now"] = found
+        lookup = destinations.private_destination("pypi.internal.example", given)
+        if pinned is None:
+            with pytest.raises(principle_vi.OutboundPolicyError):
+                asyncio.run(lookup)
+        else:
+            assert asyncio.run(lookup) == pinned, found
+    # A lookup that fails or does not end in time is no refusal: the host is unreachable.
+    for failed in (
+        socket.gaierror(socket.EAI_AGAIN, "Temporary failure in name resolution"),
+        "slow",
+    ):
+        answers["now"] = failed
+        with pytest.raises(Unresolved):
+            asyncio.run(
+                destinations.private_destination("pypi.internal.example", networks)
+            )
+    # The same through a proxy that resolves the operator's origins as a deployment does.
+    deployed = start_proxy(private=parse_private_origins(PRIVATE_SETTING))
+    assert deployed.proxy.resolve_private is destinations.private_destination
+    session = deployed.open(
+        hosts=LISTED + PRIVATE_NAMES, private=["pypi.internal.example"]
+    )
+    for found, status, code in (
+        (["10.20.0.5", "10.20.1.5"], 403, rules.NOT_PERMITTED),
+        (["10.20.0.5", "93.184.215.14"], 403, rules.NOT_PERMITTED),
+        (
+            socket.gaierror(socket.EAI_AGAIN, "Temporary failure"),
+            502,
+            rules.UNREACHABLE,
+        ),
+    ):
+        answers["now"] = found
+        answer = fetch(deployed, session, "pypi.internal.example")
+        assert (answer.status, answer.text) == (status, TEXT[code]), found
+    assert upstream.seen == []
+
+
+@pytest.mark.invariant("INV-COD-15")
+def test_the_operators_ca_vouches_for_its_private_origins_and_never_for_another_host(
+    start_proxy, pki, operator_pki, operator_upstream
+):
+    # The upstream's certificate comes from the operator's own CA and names a private origin and
+    # a public host alike: the proxy trusts it for the operator's private origin only, never for
+    # a public host, and never for a host that only Core marked.
+    private_context = ssl.create_default_context(cafile=str(pki.public_root))
+    private_context.load_verify_locations(cadata=operator_pki.root.decode("ascii"))
+    proxy = start_proxy(
+        server=operator_upstream,
+        private=parse_private_origins(PRIVATE_SETTING),
+        resolve_private=PrivateResolver(),
+        private_upstream=private_context,
+    )
+    session = proxy.open(
+        hosts=LISTED + PRIVATE_NAMES, private=["pypi.internal.example", "pypi.org"]
+    )
+    assert fetch(proxy, session, "pypi.internal.example").status == 200
+    answer = fetch(proxy, session, "pypi.org")
+    assert (answer.status, answer.text) == (502, TEXT[rules.UNREACHABLE])
+    assert [seen.path for seen in operator_upstream.seen] == ["/simple/"]
+    # Without the operator's CA, its certificate is trusted for no host at all.
+    plain = start_proxy(
+        server=operator_upstream,
+        private=parse_private_origins(PRIVATE_SETTING),
+        resolve_private=PrivateResolver(),
+    )
+    assert plain.proxy.private_upstream is plain.proxy.upstream
+    session = plain.open(
+        hosts=LISTED + PRIVATE_NAMES, private=["pypi.internal.example"]
+    )
+    answer = fetch(plain, session, "pypi.internal.example")
+    assert (answer.status, answer.text) == (502, TEXT[rules.UNREACHABLE])
+    # A deployment's context for its private origins: the public roots and the operator's CA,
+    # verified for the host's name, from TLS 1.2.
+    public = destinations.upstream_context()
+    context = destinations.upstream_context(operator_pki.root)
+    assert context.verify_mode == ssl.CERT_REQUIRED and context.check_hostname
+    assert context.minimum_version >= ssl.TLSVersion.TLSv1_2
+    assert (
+        context.cert_store_stats()["x509_ca"]
+        == public.cert_store_stats()["x509_ca"] + 1
+    )
+
+
+@pytest.mark.invariant("INV-COD-15")
+def test_the_private_origins_setting_takes_exact_https_origins_and_private_networks_only():
+    parsed = parse_private_origins(
+        json.dumps(
+            {
+                "https://pypi.internal.example": ["10.20.0.0/24", "fd12:3456::/64"],
+                "https://Git.Internal.Example:443/": [
+                    "172.20.5.16/28",
+                    "100.64.1.0/24",
+                    "192.168.4.0/22",
+                    "10.20.0.0/24",
+                    "10.20.0.0/24",
+                ],
+            }
+        )
+    )
+    assert parsed.hosts == {"pypi.internal.example", "git.internal.example"}
+    assert [str(n) for n in parsed.networks_of("git.internal.example")] == [
+        "172.20.5.16/28",
+        "100.64.1.0/24",
+        "192.168.4.0/22",
+        "10.20.0.0/24",
+    ]
+    assert parsed.networks_of("docs.internal.example") == ()
+    # The rules' exceptions: every network once, IPv4 first.
+    assert parsed.networks() == (
+        "10.20.0.0/24",
+        "100.64.1.0/24",
+        "172.20.5.16/28",
+        "192.168.4.0/22",
+        "fd12:3456::/64",
+    )
+    assert not parse_private_origins(None) and not parse_private_origins("  ")
+    # Where a network may lie: the private and shared ranges, none of them public.
+    assert [str(network) for network in PRIVATE_RANGES] == [
+        "10.0.0.0/8",
+        "100.64.0.0/10",
+        "172.16.0.0/12",
+        "192.168.0.0/16",
+        "fc00::/7",
+    ]
+    for network in PRIVATE_RANGES:
+        for address in (network.network_address, network.broadcast_address):
+            assert not principle_vi.public_address(str(address)), network
+
+    def origin(name: str) -> str:
+        return json.dumps({name: ["10.20.0.0/24"]})
+
+    def networks(*values) -> str:
+        return json.dumps({"https://pypi.internal.example": list(values)})
+
+    many = json.dumps(
+        {
+            f"https://o{index}.internal.example": [
+                f"10.{index}.{n}.0/24" for n in range(13)
+            ]
+            for index in range(5)
+        }
+    )
+    refused = {
+        "holds an origin that is not https:// and an exact host name": [
+            origin("http://pypi.internal.example"),
+            origin("pypi.internal.example"),
+            origin("https://user@pypi.internal.example"),
+            origin("https://pypi.internal.example/simple"),
+            origin("https://pypi.internal.example?index=1"),
+            origin("https://pypi.internal.example#top"),
+            origin("https://pypi.internal.example:8443"),
+            origin("https://pypi.internal.example:0443"),
+            origin("https://10.20.0.5"),
+            origin("https://[fd12:3456::5]"),
+            origin("https://*.internal.example"),
+            origin("https://pypi.internal.example."),
+            origin("https://localhost"),
+            json.dumps(
+                {
+                    "https://pypi.internal.example": ["10.20.0.0/24"],
+                    "https://pypi.internal.example:443": ["10.20.0.0/24"],
+                }
+            ),
+        ],
+        "holds a network outside the private and shared address ranges": [
+            networks("93.184.0.0/16"),
+            networks("0.0.0.0/0"),
+            networks("10.0.0.0/7"),
+            networks("127.0.0.0/8"),
+            networks("169.254.0.0/16"),
+            networks("169.254.169.254/32"),
+            networks("224.0.0.0/4"),
+            networks("fe80::/10"),
+            networks("::/0"),
+            networks("::ffff:10.0.0.0/104"),
+            networks("2001:db8::/32"),
+            networks("10.20.0.5/24"),
+            networks("10.20.0.0/33"),
+            networks(10),
+        ],
+        "must be a JSON object that maps origins to lists of networks": [
+            "[]",
+            "not json",
+            '"https://pypi.internal.example"',
+            json.dumps({"https://pypi.internal.example": "10.20.0.0/24"}),
+            json.dumps({"https://pypi.internal.example": []}),
+        ],
+        "holds too many origins or networks": [
+            json.dumps(
+                {
+                    f"https://o{index}.internal.example": ["10.20.0.0/24"]
+                    for index in range(65)
+                }
+            ),
+            networks(*[f"10.20.{n}.0/24" for n in range(17)]),
+            many,
+        ],
+    }
+    for text, values in refused.items():
+        for value in values:
+            with pytest.raises(PrivateOriginsError) as raised:
+                parse_private_origins(value)
+            # Its text names the setting, never a value.
+            assert str(raised.value) == f"CODING_EGRESS_PRIVATE_ORIGINS {text}.", value
+            # The proxy and Core's API refuse it the same way, naming the setting only.
+            for read in (proxy_settings_from_env, egress_policy.egress_config_from_env):
+                with pytest.raises(egress_policy.EgressConfigError) as raised:
+                    read({"CODING_EGRESS_PRIVATE_ORIGINS": value})
+                assert "CODING_EGRESS_PRIVATE_ORIGINS" in str(raised.value), value
+    settings = proxy_settings_from_env(
+        {"CODING_EGRESS_PRIVATE_ORIGINS": PRIVATE_SETTING}
+    )
+    assert settings.private == parse_private_origins(PRIVATE_SETTING)
+    assert settings.private_ca_file == ""
+    with pytest.raises(egress_policy.EgressConfigError) as raised:
+        proxy_settings_from_env({"CODING_EGRESS_PRIVATE_CA_FILE": "relative/ca.pem"})
+    assert "CODING_EGRESS_PRIVATE_CA_FILE" in str(raised.value)
 
 
 # =================================================================================================
@@ -1063,10 +1511,10 @@ class RecordingRuntime:
 
 
 def _coding_service(tmp_path: Path, run_dir: Path):
+    from sandbox.services.coding.egress import EgressClient
     from sandbox.services.coding.environments import CodingEnvironment
     from sandbox.services.coding.service import CodingService
     from sandbox.services.coding.settings import coding_settings_from_env
-    from sandbox.services.coding.egress import EgressClient
 
     root = tmp_path / "root"
     (root / "run" / "egress").mkdir(parents=True)
@@ -1089,7 +1537,7 @@ def _coding_service(tmp_path: Path, run_dir: Path):
     return service, runtime
 
 
-def _admission(hosts=()):
+def _admission(hosts=(), socket="", network=None):
     from sandbox.services.coding.service import CallAdmission
 
     return CallAdmission(
@@ -1100,8 +1548,9 @@ def _admission(hosts=()):
         action_id="act_egress",
         mode="build",
         environment="standard",
-        network="allowlist" if hosts else "none",
+        network=network or ("allowlist" if hosts else "none"),
         hosts=tuple(hosts),
+        egress_socket=socket or ("a" * 32 if hosts else ""),
     )
 
 
@@ -1118,15 +1567,24 @@ def test_a_session_gets_its_own_socket_only_when_its_admission_gives_it_network(
         return await service.call(admission, "terminal", {"command": "true"})
 
     asyncio.run(call(_admission()))
-    asyncio.run(call(_admission(("pypi.org",))))
-    without, with_network = runtime.requests
+    # The socket that Core opened for the attempt, which the admission names (T059); a name
+    # whose socket is gone, a name that is a path, or an admission that Core could not give a
+    # socket, gets none.
+    opened = proxy.open(hosts=("pypi.org",))
+    asyncio.run(call(_admission(("pypi.org",), socket="0" * 32)))
+    asyncio.run(call(_admission(("pypi.org",), socket="..")))
+    asyncio.run(call(_admission(network="unavailable")))
+    asyncio.run(call(_admission(("pypi.org",), socket=opened)))
+    without, gone, path, unavailable, with_network = runtime.requests
+    assert gone.egress_dir is None and unavailable.egress_dir is None
+    assert path.egress_dir is None and "HTTPS_PROXY" not in path.env
     # Without network: no socket, no proxy settings, nothing asked of the proxy.
     assert without.egress_dir is None
     assert not {name for name in without.env if "proxy" in name.lower()}
     # With network: the session's own directory alone, never the run directory or the control
     # socket; the proxy session was closed again when the launch failed.
     egress_dir = Path(with_network.egress_dir)
-    assert egress_dir.parent == proxy.run_dir / "sessions"
+    assert egress_dir == proxy.run_dir / "sessions" / opened
     assert with_network.env["HTTPS_PROXY"] == "http://127.0.0.1:3128"
     assert with_network.env["SSL_CERT_FILE"] == "/run/egress/ca.pem"
     assert not egress_dir.exists() and proxy.proxy.sessions == {}
@@ -1221,24 +1679,28 @@ def test_a_session_whose_network_changes_is_closed_before_its_call_runs(
             _admission(("pypi.org",)),
             _admission(("pypi.org",)),
             _admission(("pypi.org", "github.com")),
+            # Core replaced the attempt's socket (the proxy started again): a new socket
+            _admission(("pypi.org", "github.com"), socket="b" * 32),
+            _admission(network="unavailable"),
             _admission(),
         ):
             await service.call(admission, "terminal", {"command": "true"})
 
     asyncio.run(calls())
-    none, one, two = (
+    none, one, two, replaced, unavailable = (
         ("none", ()),
-        ("allowlist", ("pypi.org",)),
-        (
-            "allowlist",
-            ("pypi.org", "github.com"),
-        ),
+        ("allowlist", ("pypi.org",), "a" * 32),
+        ("allowlist", ("pypi.org", "github.com"), "a" * 32),
+        ("allowlist", ("pypi.org", "github.com"), "b" * 32),
+        ("unavailable", ()),
     )
-    assert opened == [none, one, two, none]
+    assert opened == [none, one, two, replaced, unavailable, none]
     assert closed == [
         (none, "network_changed"),
         (one, "network_changed"),
         (two, "network_changed"),
+        (replaced, "network_changed"),
+        (unavailable, "network_changed"),
     ]
 
 
@@ -1260,6 +1722,7 @@ def test_a_session_has_no_network_once_it_or_the_proxy_ends(proxy, upstream):
     proxy.run(proxy.proxy.stop())
     assert not proxy.directory(other).exists()
     assert not (proxy.run_dir / "control.sock").exists()
+    assert not (proxy.control_dir / "control.sock").exists()
 
 
 @pytest.mark.invariant("INV-COD-14")
@@ -1278,15 +1741,19 @@ def test_the_proxy_puts_its_rules_in_place_and_gives_up_root_before_it_serves(
         "CODING_EGRESS_CA_KEY_FILE": str(key),
     }
     done: list[str] = []
+    given: dict = {}
 
     def step(name):
-        def record(*_args):
+        def record(*_args, **kwargs):
             done.append(name)
+            if "exceptions" in kwargs:
+                given[name] = kwargs["exceptions"]
 
         return record
 
-    async def serve(_settings, _ca):
+    async def serve(_settings, _ca, private_ca=b""):
         done.append("serve")
+        given["private_ca"] = private_ca
 
     async def stopped():
         return None
@@ -1300,10 +1767,21 @@ def test_the_proxy_puts_its_rules_in_place_and_gives_up_root_before_it_serves(
     monkeypatch.setattr(entry, "serve", serve)
     monkeypatch.setattr(entry, "_wait_for_stop", stopped)
     assert entry.main() == 0
-    assert done == ["install", "verify", "prepare_run_dir", "drop_privileges", "serve"]
+    # Both of its sockets' volumes, the sessions' and Core's control socket's, are given to
+    # its unprivileged user before it gives root up.
+    assert done == [
+        "install",
+        "verify",
+        "prepare_run_dir",
+        "prepare_run_dir",
+        "drop_privileges",
+        "serve",
+    ]
+    # Without private origins, the rules make no exception (T058).
+    assert given == {"install": (), "verify": (), "private_ca": b""}
 
     # Rules that are not in place: it never gives its sockets to anyone and never serves.
-    def not_in_place(*_args):
+    def not_in_place(*_args, **_kwargs):
         raise wall.WallError("rules")
 
     done.clear()
@@ -1318,19 +1796,322 @@ def test_the_proxy_puts_its_rules_in_place_and_gives_up_root_before_it_serves(
     assert entry.main() == 0 and done == []
 
 
+@pytest.mark.invariant("INV-COD-15")
+def test_the_proxy_excepts_exactly_its_private_origins_networks_and_reads_their_ca_as_root(
+    pki, operator_pki, tmp_path, monkeypatch
+):
+    # T058: the rules let through exactly the networks of the operator's private origins, and the
+    # operator's CA for them is read while the proxy is still root; a CA file that it cannot use
+    # stops it before any rule is written, so no session has network.
+    from src.api.entities_api.egress import __main__ as entry
+
+    cert, key = tmp_path / "ca.pem", tmp_path / "ca.key"
+    cert.write_bytes(pki.egress[0])
+    key.write_bytes(pki.egress[1])
+    operator_ca = tmp_path / "operator-ca.pem"
+    operator_ca.write_bytes(operator_pki.root)
+    environ = {
+        "CODING_EGRESS_ENABLED": "true",
+        "CODING_EGRESS_RUN_DIR": str(tmp_path / "run"),
+        "CODING_EGRESS_CA_CERT_FILE": str(cert),
+        "CODING_EGRESS_CA_KEY_FILE": str(key),
+        "CODING_EGRESS_PRIVATE_ORIGINS": PRIVATE_SETTING,
+        "CODING_EGRESS_PRIVATE_CA_FILE": str(operator_ca),
+    }
+    done: list = []
+
+    def step(name):
+        def record(*_args, **kwargs):
+            done.append((name, kwargs.get("exceptions")))
+
+        return record
+
+    async def serve(settings, _ca, private_ca=b""):
+        done.append(("serve", settings.private, private_ca))
+
+    async def stopped():
+        return None
+
+    deployed_serve = entry.serve
+    monkeypatch.setattr(
+        entry, "proxy_settings_from_env", lambda _env: proxy_settings_from_env(environ)
+    )
+    monkeypatch.setattr(entry.os, "geteuid", lambda: 0)
+    for name in ("install", "verify", "prepare_run_dir", "drop_privileges"):
+        monkeypatch.setattr(entry, name, step(name))
+    monkeypatch.setattr(entry, "serve", serve)
+    monkeypatch.setattr(entry, "_wait_for_stop", stopped)
+    assert entry.main() == 0
+    networks = ("10.20.0.0/24", "172.20.5.16/28", "fd12:3456::/64")
+    assert done[:2] == [("install", networks), ("verify", networks)]
+    assert done[-1] == (
+        "serve",
+        parse_private_origins(PRIVATE_SETTING),
+        operator_pki.root,
+    )
+    for content in (
+        b"",
+        b"not a certificate",
+        pki.egress[1],  # a key, no certificate
+        b"-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n",
+        operator_pki.root + b"#" * (1024 * 1024),
+    ):
+        operator_ca.write_bytes(content)
+        done.clear()
+        assert entry.main() == 2 and done == [], content[:40]
+    operator_ca.unlink()
+    assert entry.main() == 2 and done == []
+    assert entry.read_private_ca("") == b""
+    for path, text in (
+        (operator_ca, "CODING_EGRESS_PRIVATE_CA_FILE cannot be read."),
+        (cert.parent, "CODING_EGRESS_PRIVATE_CA_FILE cannot be read."),
+        (key, "CODING_EGRESS_PRIVATE_CA_FILE is not a PEM file of CA certificates."),
+    ):
+        with pytest.raises(CAError) as raised:
+            entry.read_private_ca(str(path))
+        assert str(raised.value) == text
+    # serve() builds the deployment's proxy with the private origins, and with a TLS context
+    # that trusts the operator's CA beside the public roots only when the operator gave one.
+    made: dict = {}
+
+    class Recorded:
+        def __init__(self, **options):
+            made.update(options)
+
+        async def start(self):
+            return None
+
+        async def stop(self):
+            return None
+
+    monkeypatch.setattr(entry, "EgressProxy", Recorded)
+    settings = proxy_settings_from_env(environ)
+    asyncio.run(deployed_serve(settings, EgressCA(*pki.egress), operator_pki.root))
+    assert made["private"] == parse_private_origins(PRIVATE_SETTING)
+    public = destinations.upstream_context().cert_store_stats()["x509_ca"]
+    assert made["private_upstream"].cert_store_stats()["x509_ca"] == public + 1
+    made.clear()
+    asyncio.run(deployed_serve(settings, EgressCA(*pki.egress)))
+    assert made["private"] == settings.private and made["private_upstream"] is None
+
+
 @pytest.mark.invariant("INV-COD-14")
-def test_the_proxy_answers_its_control_socket_only_with_valid_requests(proxy):
-    bad = (
-        {"op": "open", "session": "../x", "owner": OWNER_HASH, "hosts": ["pypi.org"]},
-        {"op": "open", "session": "0" * 32, "owner": OWNER, "hosts": ["pypi.org"]},
-        {"op": "open", "session": "0" * 32, "owner": OWNER_HASH, "hosts": []},
-        {"op": "open", "session": "0" * 32, "owner": OWNER_HASH, "hosts": ["1.1.1.1"]},
-        {"op": "open", "session": "0" * 32, "owner": OWNER_HASH, "hosts": ["*"]},
+def test_the_proxy_answers_its_control_sockets_only_with_valid_requests(proxy):
+    # The sandbox service's socket never opens a session's socket, however it is asked (T059).
+    for request in (
+        {"op": "open", "session": "0" * 32, "owner": OWNER_HASH, "hosts": ["pypi.org"]},
+        {
+            "op": "open",
+            "key": attempt_key(),
+            "owner": OWNER_HASH,
+            "hosts": ["pypi.org"],
+        },
+        {"op": "close_key", "key": attempt_key()},
         {"op": "forward", "session": "0" * 32},
+    ):
+        assert proxy.command(request) == {"ok": False, "error": "op"}, request
+    for op in ("take", "close"):
+        assert proxy.command({"op": op, "session": "../x"}) == {
+            "ok": False,
+            "error": "session",
+        }
+    # The same on the socket itself, in the volume that the sandbox mounts, with its own client:
+    # it answers, and opens nothing for hosts that the sandbox's container names.
+    from sandbox.services.coding.egress import EgressClient
+
+    client = EgressClient(str(proxy.run_dir))
+    assert asyncio.run(client.ask({"op": "status"})) == {"ok": True, "sessions": 0}
+    for request in (
+        {
+            "op": "open",
+            "key": attempt_key(),
+            "owner": OWNER_HASH,
+            "hosts": ["pypi.org"],
+        },
+        {"op": "open", "session": "0" * 32, "owner": OWNER_HASH, "hosts": ["pypi.org"]},
+    ):
+        assert asyncio.run(client.ask(request)) is None, request
+    assert proxy.proxy.sessions == {}
+    assert sorted(path.name for path in proxy.run_dir.iterdir()) == [
+        "control.sock",
+        "sessions",
+    ]
+    # Core's socket opens one only for a valid key, owner and list.
+    bad = (
+        {"op": "open", "key": "../x", "owner": OWNER_HASH, "hosts": ["pypi.org"]},
+        {"op": "open", "key": "0" * 32, "owner": OWNER_HASH, "hosts": ["pypi.org"]},
+        {"op": "open", "key": attempt_key(), "owner": OWNER, "hosts": ["pypi.org"]},
+        {"op": "open", "key": attempt_key(), "owner": OWNER_HASH, "hosts": []},
+        {"op": "open", "key": attempt_key(), "owner": OWNER_HASH, "hosts": ["1.1.1.1"]},
+        {"op": "open", "key": attempt_key(), "owner": OWNER_HASH, "hosts": ["*"]},
+        # The hosts that Core marked as the operator's private origins (T058): a list of exact
+        # names that the list itself holds, each once.
+        {
+            "op": "open",
+            "key": attempt_key(),
+            "owner": OWNER_HASH,
+            "hosts": ["pypi.org"],
+            "private": "pypi.org",
+        },
+        {
+            "op": "open",
+            "key": attempt_key(),
+            "owner": OWNER_HASH,
+            "hosts": ["pypi.org"],
+            "private": ["github.com"],
+        },
+        {
+            "op": "open",
+            "key": attempt_key(),
+            "owner": OWNER_HASH,
+            "hosts": ["pypi.org"],
+            "private": ["pypi.org", "pypi.org"],
+        },
+        {
+            "op": "open",
+            "key": attempt_key(),
+            "owner": OWNER_HASH,
+            "hosts": ["pypi.org", "*.example.org"],
+            "private": ["*.example.org"],
+        },
+        {
+            "op": "open",
+            "key": attempt_key(),
+            "owner": OWNER_HASH,
+            "hosts": ["pypi.org"],
+            "private": [None],
+        },
+        {"op": "close_key", "key": "x"},
+        {"op": "close_prefix", "prefix": "0" * 33},
+        {"op": "take", "session": "0" * 32},
     )
     for request in bad:
-        assert proxy.command(request)["ok"] is False, request
+        assert proxy.core(request)["ok"] is False, request
     assert proxy.proxy.sessions == {}
+
+
+@pytest.mark.invariant("INV-COD-14")
+def test_only_core_opens_a_sessions_socket_for_the_hosts_of_its_admission(
+    proxy, tmp_path, monkeypatch
+):
+    # Core opens an attempt's socket after the admission's transaction, for exactly the hosts
+    # of the admission's EgressPolicy; the sandbox service only mounts the socket that the
+    # answer names (T059).
+    from src.api.entities_api.services import coding_egress
+
+    environ = {"CODING_EGRESS_CONTROL_DIR": str(proxy.control_dir)}
+
+    def admit(policy, attempt="ep_1", **overrides):
+        return coding_egress.session_egress(
+            policy,
+            owner_id=OWNER,
+            run_id="run_1",
+            attempt_id=attempt,
+            environ=overrides.get("environ", environ),
+        )
+
+    listed = {"network": "allowlist", "hosts": ["pypi.org"]}
+    first = admit(listed)
+    assert first["network"] == "allowlist" and first["hosts"] == ["pypi.org"]
+    session = proxy.proxy.sessions[first["socket"]]
+    assert session.listed == ("pypi.org",) and session.owner == OWNER_HASH
+    assert proxy.directory(first["socket"]).is_dir()
+    # The same list at the next call keeps the attempt's socket.
+    assert admit(listed) == first
+    # Another list replaces it: the older socket and its directory are gone.
+    wider = admit({"network": "allowlist", "hosts": ["pypi.org", "github.com"]})
+    assert wider["socket"] != first["socket"]
+    assert not proxy.directory(first["socket"]).exists()
+    assert list(proxy.proxy.sessions) == [wider["socket"]]
+    assert proxy.proxy.sessions[wider["socket"]].listed == ("pypi.org", "github.com")
+    # Another attempt of the Run has a socket of its own.
+    other = admit(listed, attempt="ep_2")
+    assert other["socket"] not in (first["socket"], wider["socket"])
+    # Network off at the next admission: the attempt's socket closes.
+    assert admit({"network": "none"}) == {"network": "none"}
+    assert list(proxy.proxy.sessions) == [other["socket"]]
+    # Without a proxy, or with a setting that is not a path, a session gets no network.
+    for missing in ({"CODING_EGRESS_CONTROL_DIR": str(tmp_path)},
+                    {"CODING_EGRESS_CONTROL_DIR": "relative/dir"}):  # fmt: skip
+        assert admit(listed, environ=missing) == {"network": "unavailable"}
+    # The sandbox service takes the socket by the name that Core's answer gives, never a path,
+    # and has no network when the answer names none.
+    from sandbox.services.core_artifacts import _egress_policy
+
+    assert _egress_policy({**first, "hosts": ["pypi.org"]}) == {
+        "network": "allowlist",
+        "hosts": ("pypi.org",),
+        "egress_socket": first["socket"],
+    }
+    for name in (None, "", "..", "../" + "0" * 29, "0" * 31, first["socket"] + "/"):
+        assert _egress_policy({**listed, "socket": name}) == {
+            "network": "unavailable",
+            "hosts": (),
+        }, name
+    assert _egress_policy({"network": "unavailable"})["network"] == "unavailable"
+    assert _egress_policy({"network": "none"})["network"] == "none"
+    # The end of an attempt, and the end of the whole Run, close their sockets.
+    monkeypatch.setenv("CODING_EGRESS_CONTROL_DIR", str(proxy.control_dir))
+    again = admit(listed, attempt="ep_3")
+    coding_egress.close_attempt("run_1", "ep_3")
+    assert again["socket"] not in proxy.proxy.sessions
+    assert list(proxy.proxy.sessions) == [other["socket"]]
+    coding_egress.close_attempt("run_1")
+    assert proxy.proxy.sessions == {}
+    # The proxy never puts Core's control socket in the volume that the sandbox mounts.
+    assert proxy_settings_from_env({}).control_dir == "/run/coding-egress-control"
+    for settings in (
+        {"CODING_EGRESS_CONTROL_DIR": "/run/coding-egress"},
+        {"CODING_EGRESS_RUN_DIR": "/run/x", "CODING_EGRESS_CONTROL_DIR": "/run/x/"},
+        {"CODING_EGRESS_CONTROL_DIR": "/run/coding-egress/control"},
+        {"CODING_EGRESS_RUN_DIR": "/run/coding-egress-control/run"},
+        {"CODING_EGRESS_CONTROL_DIR": "run/control"},
+    ):
+        with pytest.raises(egress_policy.EgressConfigError) as raised:
+            proxy_settings_from_env(settings)
+        assert "CODING_EGRESS_CONTROL_DIR" in str(raised.value)
+
+
+@pytest.mark.invariant("INV-COD-14")
+def test_core_hands_the_proxy_its_marks_and_a_socket_is_kept_only_for_the_same_marks(
+    start_proxy,
+):
+    # T058: Core's request carries the hosts that it marked as the operator's private origins;
+    # the attempt keeps its socket only for the same list with the same marks, the sandbox
+    # service never sees the marks, and the proxy resolves with networks only the marked hosts
+    # that its own setting lists too.
+    from src.api.entities_api.services import coding_egress
+
+    proxy = start_proxy(private=parse_private_origins(PRIVATE_SETTING))
+    environ = {"CODING_EGRESS_CONTROL_DIR": str(proxy.control_dir)}
+
+    def admit(policy):
+        return coding_egress.session_egress(
+            policy,
+            owner_id=OWNER,
+            run_id="run_private",
+            attempt_id="ep_private",
+            environ=environ,
+        )
+
+    hosts = ["pypi.org", "pypi.internal.example", "docs.internal.example"]
+    marked = {
+        "network": "allowlist",
+        "hosts": hosts,
+        "private": ["pypi.internal.example", "docs.internal.example"],
+    }
+    first = admit(marked)
+    assert first == {"network": "allowlist", "hosts": hosts, "socket": first["socket"]}
+    session = proxy.proxy.sessions[first["socket"]]
+    assert session.marked == ("pypi.internal.example", "docs.internal.example")
+    assert session.private == frozenset({"pypi.internal.example"})
+    assert admit(marked) == first
+    # The same list without the marks: the older socket closes, the new one resolves publicly.
+    unmarked = admit({"network": "allowlist", "hosts": hosts})
+    assert unmarked["socket"] != first["socket"]
+    assert list(proxy.proxy.sessions) == [unmarked["socket"]]
+    assert proxy.proxy.sessions[unmarked["socket"]].private == frozenset()
+    assert not proxy.directory(first["socket"]).exists()
 
 
 # =================================================================================================
@@ -1359,6 +2140,144 @@ def test_the_proxys_rules_refuse_every_range_that_principle_vi_refuses():
     for address in ("1.1.1.1", "93.184.215.14", "2606:4700:4700::1111"):
         ip = ipaddress.ip_address(address)
         assert not any(ip in network for network in networks), address
+
+
+class RuleChannel:
+    """Stands in for the kernel's netlink socket: keeps each message and acknowledges it."""
+
+    def __init__(self, sent: list):
+        self.sent = sent
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exc):
+        return False
+
+    def bind(self, _address):
+        return None
+
+    def send(self, message: bytes) -> int:
+        self.sent.append(message)
+        return len(message)
+
+    def recv(self, _size: int) -> bytes:
+        sequence = struct.unpack("=IHHII", self.sent[-1][:16])[3]
+        return struct.pack("=IHHIIi", 36, 2, 0, sequence, 0, 0) + self.sent[-1][:16]
+
+
+def written_rules(messages: list) -> list:
+    """Each rule message as (destination, priority, table, action)."""
+    found = []
+    for message in messages:
+        (length,) = struct.unpack("=I", message[:4])
+        header = struct.unpack("=BBBBBBBBI", message[16:28])
+        prefix, table, action = header[1], header[4], header[7]
+        attributes, offset = {}, 28
+        while offset < length:
+            size, kind = struct.unpack("=HH", message[offset : offset + 4])
+            attributes[kind] = message[offset + 4 : offset + size]
+            offset += (size + 3) & ~3
+        destination = ipaddress.ip_address(attributes[1])
+        (priority,) = struct.unpack("=I", attributes[6])
+        found.append(
+            (ipaddress.ip_network((destination, prefix)), priority, table, action)
+        )
+    return found
+
+
+@pytest.mark.invariant("INV-COD-15")
+def test_the_rules_let_through_only_the_private_origins_networks_ahead_of_the_refusing_ones(
+    monkeypatch,
+):
+    # T058: one rule for each network of the operator's private origins sends it to the main
+    # routing table, ahead of every refusing rule; nothing else is let through, and a network
+    # outside the private and shared ranges stops the proxy before any rule is written.
+    sent: list = []
+    stand_in = types.SimpleNamespace(
+        socket=lambda *_args: RuleChannel(sent),
+        AF_NETLINK=socket.AF_NETLINK,
+        SOCK_RAW=socket.SOCK_RAW,
+        NETLINK_ROUTE=socket.NETLINK_ROUTE,
+        AF_INET=socket.AF_INET,
+        AF_INET6=socket.AF_INET6,
+    )
+    monkeypatch.setattr(wall, "socket", stand_in)
+    lookup_main, prohibit = (254, 1), (0, 8)
+    exceptions = ("10.20.0.0/24", "172.20.5.16/28", "fd12:3456::/64")
+    wall.install(networks=("10.0.0.0/8", "169.254.0.0/16"), exceptions=exceptions)
+    assert written_rules(sent) == [
+        (ipaddress.ip_network("10.20.0.0/24"), 10, *lookup_main),
+        (ipaddress.ip_network("172.20.5.16/28"), 11, *lookup_main),
+        (ipaddress.ip_network("fd12:3456::/64"), 12, *lookup_main),
+        (ipaddress.ip_network("10.0.0.0/8"), 100, *prohibit),
+        (ipaddress.ip_network("169.254.0.0/16"), 101, *prohibit),
+    ]
+    # Without private origins: the refusing rules alone, for every refused network.
+    sent.clear()
+    wall.install()
+    assert [rule[0] for rule in written_rules(sent)] == [
+        ipaddress.ip_network(network) for network in wall.REFUSED_NETWORKS
+    ]
+    assert {rule[2:] for rule in written_rules(sent)} == {prohibit}
+    sent.clear()
+    for refused in (
+        ("93.184.0.0/16",),
+        ("127.0.0.0/8",),
+        ("169.254.0.0/16",),
+        ("0.0.0.0/0",),
+        ("fe80::/10",),
+        ("2001:db8::/32",),
+        tuple(f"10.{n}.0.0/16" for n in range(wall.MAX_EXCEPTIONS + 1)),
+    ):
+        with pytest.raises(wall.WallError):
+            wall.install(exceptions=refused)
+        assert sent == [], refused
+    assert (
+        wall.MAX_EXCEPTIONS >= MAX_NETWORKS
+    )  # every network that the setting may hold
+
+
+@pytest.mark.invariant("INV-COD-15")
+def test_the_check_after_the_rules_finds_an_exception_wider_than_the_operators_network(
+    monkeypatch,
+):
+    # The check probes each refused network's edges outside the exceptions and each
+    # exception's neighbours: a rule that lets through more than the operator's network stops
+    # the proxy, so no session has network.
+    probed: list[str] = []
+    reached: list = []
+
+    def refused(address: str) -> bool:
+        probed.append(address)
+        ip = ipaddress.ip_address(address)
+        return not any(ip in network for network in reached)
+
+    monkeypatch.setattr(wall, "refused", refused)
+    exceptions = ("10.0.0.0/24", "10.20.0.0/24", "fd12:3456::/64")
+    reached[:] = [ipaddress.ip_network(network) for network in exceptions]
+    wall.verify(exceptions=exceptions)
+    assert "10.0.0.0" not in probed and "9.255.255.255" not in probed
+    assert {
+        "10.0.1.0",
+        "10.19.255.255",
+        "10.20.1.0",
+        "10.255.255.255",
+        "fd12:3455:ffff:ffff:ffff:ffff:ffff:ffff",
+        "fd12:3456:0:1::",
+    } <= set(probed)
+    for wider in ("10.20.0.0/23", "10.19.255.0/24", "fd12:3456::/63", "10.0.0.0/8"):
+        reached[:] = [ipaddress.ip_network(n) for n in exceptions + (wider,)]
+        with pytest.raises(wall.WallError):
+            wall.verify(exceptions=exceptions)
+    # And with no exception, the refused networks' edges are all probed, as before.
+    probed.clear()
+    reached[:] = []
+    wall.verify()
+    assert {"10.0.0.0", "10.255.255.255", "169.254.0.0"} <= set(probed)
+    reached[:] = [ipaddress.ip_network("10.0.0.0/8")]
+    with pytest.raises(wall.WallError):
+        wall.verify()
 
 
 @pytest.mark.invariant("INV-COD-17")
@@ -1416,6 +2335,8 @@ def test_the_proxy_creates_its_ca_once_and_never_replaces_it(tmp_path):
 EGRESS_SERVICE = "coding-egress"
 EGRESS_NETWORK = "coding_egress_network"
 EGRESS_SOURCE = "apps/core/src/api/entities_api/egress"
+#: The outbound planes' shared core (spec 017), which the proxy runs as well.
+OUTBOUND_SOURCE = "apps/core/src/api/entities_api/outbound"
 #: What the proxy needs as root before it drops to its user, and nothing more.
 EGRESS_CAPABILITIES = {"NET_ADMIN", "CHOWN", "SETUID", "SETGID"}
 
@@ -1452,6 +2373,7 @@ def names_the_proxy_reads(code_root: Path) -> set[str]:
 
 @pytest.mark.invariant("INV-COD-14")
 @pytest.mark.invariant("INV-COD-15")
+@pytest.mark.invariant("INV-COD-31")
 def test_every_compose_file_runs_the_proxy_alone_on_its_own_network(code_root):
     proxy_reads = names_the_proxy_reads(code_root)
     assert {
@@ -1528,9 +2450,24 @@ def test_every_compose_file_runs_the_proxy_alone_on_its_own_network(code_root):
             if any(v.split(":")[0] == "coding_egress_ca" for v in volumes)
         }  # fmt: skip
         assert ca_mounts == {EGRESS_SERVICE}, relative
+        # The volume of Core's control socket: the proxy and Core's API mount it, never the
+        # sandbox, so only Core opens a session's socket (T059).
+        control = {
+            name: [v for v in volumes if v.split(":")[0] == "coding_egress_control"]
+            for name, volumes in mounts.items()
+        }
+        assert {name for name, found in control.items() if found} == {
+            EGRESS_SERVICE,
+            "api",
+        }, relative
+        for name in (EGRESS_SERVICE, "api"):
+            assert control[name] == [
+                "coding_egress_control:/run/coding-egress-control"
+            ], f"{relative}: {name}"
         assert (
             "coding_egress" in document["volumes"]
             and "coding_egress_ca" in document["volumes"]
+            and "coding_egress_control" in document["volumes"]
         )
         # The sandbox's network stays its own: the proxy is not on it.
         assert "sandbox_network" not in (proxy.get("networks") or [])
@@ -1569,7 +2506,8 @@ def test_every_compose_file_that_starts_the_sandbox_is_checked_and_no_other_runs
 def test_the_proxy_runs_from_the_api_image_with_only_its_pinned_libraries(code_root):
     allowed = {"h11", "cryptography", "certifi"}
     imported = set()
-    for path in sorted((code_root / EGRESS_SOURCE).glob("*.py")):
+    sources = [code_root / EGRESS_SOURCE, code_root / OUTBOUND_SOURCE]
+    for path in sorted(path for source in sources for path in source.glob("*.py")):
         for node in ast.walk(ast.parse(path.read_text("utf-8"))):
             if isinstance(node, ast.Import):
                 imported |= {alias.name.split(".")[0] for alias in node.names}

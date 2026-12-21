@@ -464,6 +464,7 @@ UNWALKED_PARAMETERS = {
     "attempt_id": "an inference attempt (503 while accounting is off): INV-INF-02, INV-INF-03",
     "server_id": "an MCP registration: INV-TOL-03",
     "provider_key_id": "a provider key, which needs the credential keys: INV-INF-05",
+    "host": "a network credential, found by its owner and host (no identifier to guess): INV-COD-29",
 }
 
 # Routes whose body or query the walk cannot invent from the published schema.

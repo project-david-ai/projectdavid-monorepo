@@ -13,22 +13,35 @@ never unpacks an archive or reads a tree that a tenant controls (INV-COD-03).
   standard output: a ``git diff --no-index --binary`` between the baseline and the tree, with
   paths relative to the workspace root, or a ``.tar.gz`` of the tree. More bytes than the limit
   end the export with exit status 3.
+- ``clone`` (phase 2c): the workspace's repository is cloned into ``tree`` through the clone's
+  own git socket, the only way out of this sandbox (a relay on the guest's loopback carries
+  git's requests to it); the whole history, then the session's branch checked out when the
+  host has it, or made from the start branch, with its upstream set so that a plain
+  ``git push`` pushes it; ``origin`` is the repository's address, which the session's
+  configuration sends through its own git socket. The baseline is the checkout without
+  ``.git``. More bytes than the limit, or more time than allowed, refuse the clone.
 
 Only the standard library (and ``git`` for a diff), nothing newer than Python 3.8.
 """
 
+import errno
 import json
 import os
 import shutil
+import socket
 import stat
 import subprocess  # nosec B404 - runs git inside the export's own sandbox
 import sys
 import tarfile
+import threading
+import time
 import zipfile
 
 EXIT_TOO_LARGE = 3
 EXIT_NO_GIT = 4
 CHUNK = 1 << 16
+#: What the system answers when the tree cannot hold what an archive unpacks to.
+NO_ROOM = (errno.ENOSPC, errno.EDQUOT, errno.EFBIG)
 
 
 class Refusal(Exception):
@@ -179,10 +192,16 @@ def do_import(config):
         kind = sniff(archive)
         if kind is None:
             raise Refusal("not_an_archive")
-        if kind == "zip":
-            files = import_zip(archive, tree, limit)
-        else:
-            files = import_tar(archive, tree, limit)
+        try:
+            if kind == "zip":
+                files = import_zip(archive, tree, limit)
+            else:
+                files = import_tar(archive, tree, limit)
+        except OSError as error:
+            # A path that one member makes a file and another a directory, a name that the
+            # system cannot hold, a tree that does not fit: whatever the system refuses to
+            # write, the archive cannot be unpacked, and the answer is a code, never its words.
+            raise Refusal("too_large" if error.errno in NO_ROOM else "not_an_archive")
         shutil.copytree(tree, baseline, symlinks=True, dirs_exist_ok=True)
     except Refusal as refusal:
         report({"outcome": "refused", "code": refusal.code})
@@ -415,9 +434,218 @@ def do_export(config):
         do_diff(config["base"], out)
 
 
+# -- clone (phase 2c) ----------------------------------------------------------------------
+
+
+def pump(source, target):
+    try:
+        while True:
+            data = source.recv(65536)
+            if not data:
+                break
+            target.sendall(data)
+    except OSError:
+        pass
+    finally:
+        try:
+            target.shutdown(socket.SHUT_WR)
+        except OSError:
+            pass
+
+
+def bridge(client, path):
+    upstream = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        upstream.connect(path)
+    except OSError:
+        client.close()
+        upstream.close()
+        return
+    back = threading.Thread(target=pump, args=(upstream, client))
+    back.daemon = True
+    back.start()
+    pump(client, upstream)
+    back.join()
+    client.close()
+    upstream.close()
+
+
+def start_relay(port, path):
+    """The guest's loopback to the clone's git socket: it passes bytes and decides nothing."""
+    server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    server.bind(("127.0.0.1", port))
+    server.listen(16)
+
+    def serve():
+        while True:
+            client, _address = server.accept()
+            worker = threading.Thread(target=bridge, args=(client, path))
+            worker.daemon = True
+            worker.start()
+
+    thread = threading.Thread(target=serve)
+    thread.daemon = True
+    thread.start()
+
+
+def tree_bytes(root):
+    total = 0
+    for directory, subdirectories, names in os.walk(root, followlinks=False):
+        for name in names + subdirectories:
+            try:
+                total += os.lstat(os.path.join(directory, name)).st_size
+            except OSError:
+                pass
+    return total
+
+
+def git(arguments, cwd, env, deadline, limit=None, tree=None):
+    """One git command, killed past the deadline or when ``tree`` passes ``limit`` bytes."""
+    process = (
+        subprocess.Popen(  # nosec B603 - fixed git arguments, in this sandbox only
+            ["git"] + arguments,
+            cwd=cwd,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+        )
+    )
+    output = []
+
+    def read():
+        output.append(process.stdout.read())
+
+    reader = threading.Thread(target=read)
+    reader.daemon = True
+    reader.start()
+    while process.poll() is None:
+        if time.monotonic() > deadline:
+            process.kill()
+            process.wait()
+            raise Refusal("timeout")
+        if limit is not None and tree_bytes(tree) > limit:
+            process.kill()
+            process.wait()
+            raise Refusal("too_large")
+        time.sleep(0.5)
+    reader.join(5)
+    return process.returncode, (output[0] if output else b"").decode("utf-8", "replace")
+
+
+def do_clone(config):
+    base = config["base"]
+    tree = os.path.join(base, "tree")
+    baseline = os.path.join(base, "baseline")
+    limit = int(config["limit_bytes"])
+    deadline = time.monotonic() + float(config["seconds"])
+    repository, branch, start = config["repository"], config["branch"], config["start"]
+    host = config.get("host") or "github.com"
+    start_relay(int(config["relay_port"]), config["socket"])
+    relayed = "http://127.0.0.1:%d/%s/%s" % (
+        int(config["relay_port"]),
+        host,
+        repository,
+    )
+    env = dict(os.environ)
+    env.update(
+        {
+            "GIT_TERMINAL_PROMPT": "0",
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_LFS_SKIP_SMUDGE": "1",
+            "GIT_AUTHOR_NAME": "clone",
+            "GIT_AUTHOR_EMAIL": "clone@localhost",
+            "GIT_COMMITTER_NAME": "clone",
+            "GIT_COMMITTER_EMAIL": "clone@localhost",
+        }
+    )
+    try:
+        status, _out = git(
+            ["clone", "--no-checkout", "--quiet", relayed, tree],
+            base,
+            env,
+            deadline,
+            limit,
+            tree,
+        )
+        if status != 0:
+            raise Refusal("clone_failed")
+        # The session's own configuration sends this address through its git socket.
+        git(
+            ["remote", "set-url", "origin", "https://%s/%s" % (host, repository)],
+            tree,
+            env,
+            deadline,
+        )
+        exists, _out = git(
+            ["rev-parse", "--verify", "--quiet", "refs/remotes/origin/" + branch],
+            tree,
+            env,
+            deadline,
+        )
+        if exists == 0:
+            status, _out = git(
+                ["checkout", "--quiet", "-b", branch, "--track", "origin/" + branch],
+                tree,
+                env,
+                deadline,
+                limit,
+                tree,
+            )
+        else:
+            found, _out = git(
+                ["rev-parse", "--verify", "--quiet", "refs/remotes/origin/" + start],
+                tree,
+                env,
+                deadline,
+            )
+            if found != 0:
+                raise Refusal("base_missing")
+            status, _out = git(
+                ["checkout", "--quiet", "--no-track", "-b", branch, "origin/" + start],
+                tree,
+                env,
+                deadline,
+                limit,
+                tree,
+            )
+            for key, value in (
+                ("branch.%s.remote" % branch, "origin"),
+                ("branch.%s.merge" % branch, "refs/heads/" + branch),
+            ):
+                if status == 0:
+                    status, _out = git(["config", key, value], tree, env, deadline)
+        if status != 0:
+            raise Refusal("clone_failed")
+        status, head = git(["rev-parse", "HEAD"], tree, env, deadline)
+        head = head.strip()
+        if status != 0 or len(head) != 40:
+            raise Refusal("clone_failed")
+        if tree_bytes(tree) > limit:
+            raise Refusal("too_large")
+        shutil.copytree(
+            tree,
+            baseline,
+            symlinks=True,
+            dirs_exist_ok=True,
+            ignore=shutil.ignore_patterns(".git"),
+        )
+        files = len(entries(tree))
+    except Refusal as refusal:
+        report({"outcome": "refused", "code": refusal.code})
+        return
+    except OSError:
+        report({"outcome": "refused", "code": "clone_failed"})
+        return
+    report({"outcome": "ok", "files": files, "base_commit": head})
+
+
 def main(config):
     if config.get("action") == "import":
         do_import(config)
     elif config.get("action") == "export":
         do_export(config)
+    elif config.get("action") == "clone":
+        do_clone(config)
     sys.stdout.flush()

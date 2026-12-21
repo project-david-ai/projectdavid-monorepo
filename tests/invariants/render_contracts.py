@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Render the invariant catalogue and the kill list into the Spec Kit contracts.
 
-Writes, from ``invariants.yaml``, ``mutation/kill_list.yaml`` and the suite's markers:
+Writes, from ``invariants.yaml``, ``mutation/kill_list*.yaml`` and the suite's markers:
 
 * ``specs/001-platform-baseline/contracts/invariants.md``: the whole catalogue;
 * ``specs/001-platform-baseline/contracts/mutation-kill-list.md``: the whole kill list;
@@ -352,7 +352,7 @@ def render_context(key: str, catalogue: dict, mutants: list[dict], index: Index)
 
 
 def render_kill_list(mutants: list[dict]) -> str:
-    out = [HEADER.format(source="mutation/kill_list.yaml")]
+    out = [HEADER.format(source="mutation/kill_list.yaml and kill_list_*.yaml")]
     out.append("# Required mutation kill list\n")
     out.append(
         "Each mutant is one deliberate fault in production code that breaks one invariant. "

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "projectdavid"
-version = "1.126.0"
+version = "1.127.0"
 description = "Python SDK for interacting with the Project David Platform Assistant API."
 readme = "README.md"
 authors = [
@@ -36,6 +36,15 @@ classifiers = [
     "License :: Other/Proprietary License",
     "Operating System :: OS Independent"
 ]
+
+[project.optional-dependencies]
+# projectdavid-code --acp: the coding agent in editors, over the Agent Client Protocol.
+acp = ["agent-client-protocol>=1.1.0,<2"]
+# The SDK's tests need the protocol too (tools/ci/packages.json lists the other tools).
+dev = ["agent-client-protocol>=1.1.0,<2"]
+
+[project.scripts]
+projectdavid-code = "projectdavid.cli.code:main"
 
 [tool.setuptools.package-data]
 "projectdavid" = ["py.typed"]

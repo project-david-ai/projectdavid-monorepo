@@ -1,9 +1,11 @@
 # Contract: the SWE-bench comparison (phase 4)
 
-Proposed; nothing here exists yet. The comparison answers one question: on the same model and
-budgets, does Core's own coding agent resolve as many real tasks as an established open-source
-agent, and at what cost? It is a measurement for the maintainer, not a rule of the platform, so it
-has no invariant and does not run in CI (it costs money and needs Docker and a large disk).
+The tooling is built (phase 4, T042, `tools/eval/swebench/`); the runs and the report are the
+operator's step (T043). The comparison answers one question: on the same model and budgets, does
+Core's own coding agent resolve as many real tasks as an established open-source agent, and at what
+cost? It is a measurement for the maintainer, not a rule of the platform, so it has no invariant and
+does not run in CI (it costs money and needs Docker and a large disk); only the tests of the
+tooling's pure parts do. How each condition below is enforced in each arm is research D68 to D72.
 
 ## 1. Arms
 
@@ -19,8 +21,9 @@ optional. Versions, settings and the deployment's commit are written into the re
 
 - SWE-bench Verified (500 tasks). A development list of 50 task ids and a disjoint held-out list of
   100, drawn once with a recorded seed and stratified by repository, are committed under
-  `tools/eval/swebench/`. Only ids are committed, no dataset content (the dataset's own terms are
-  checked before anything else is stored).
+  `tools/eval/swebench/instances/` with the population they were drawn from (research O32, D68).
+  Only ids are committed, no dataset content (the dataset's own terms are checked before anything
+  else is stored).
 - Arm B is tuned (prompts, settings, condensation thresholds) on the development list only; the
   held-out list is run once per compared version.
 - Each task's text is its problem statement, with no hints and no test names, for both arms.
@@ -30,7 +33,7 @@ optional. Versions, settings and the deployment's commit are written into the re
 | Condition | Value (accepted on 2026-12-17; research M10) |
 |---|---|
 | model and completion cap | Qwen3 Coder Next, 16,384 tokens per call |
-| turn budget per task | 100 model calls |
+| turn budget per task | 100 model calls of the agent (a condensation's summary call is not one) |
 | wall time per task | 60 minutes |
 | attempts per task | 1 (pass@1) |
 | network | none beyond what the arm needs to reach the model (arm A's runtime is started without outside network; arm B's sessions use the `none` level) |
@@ -43,7 +46,7 @@ The official harness grades each arm's predictions offline:
 
 ```text
 python -m swebench.harness.run_evaluation \
-  --dataset_name princeton-nlp/SWE-bench_Verified \
+  --dataset_name SWE-bench/SWE-bench_Verified \
   --predictions_path <arm>.jsonl --max_workers 8 --run_id <arm>-<date>
 ```
 

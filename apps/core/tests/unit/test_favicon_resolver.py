@@ -2,6 +2,7 @@ import asyncio
 import base64
 import io
 import socket
+import ssl
 from unittest.mock import AsyncMock
 
 import httpx
@@ -9,6 +10,10 @@ import pytest
 from PIL import Image
 
 from src.api.entities_api.services import favicon_resolver as resolver
+from src.api.entities_api.services.agent_egress_client import (
+    backend_of,
+    is_gateway_backend,
+)
 
 
 def _png(size=(64, 64)):
@@ -158,7 +163,11 @@ def _mock_client(monkeypatch, handler):
     def client(**kwargs):
         assert kwargs["trust_env"] is False
         assert kwargs["follow_redirects"] is False
-        assert kwargs["verify"] is True
+        # Every connection is a tunnel of the agent egress plane (spec 017), and TLS is
+        # verified on it as before.
+        transport = kwargs.pop("transport")
+        assert is_gateway_backend(backend_of(transport))
+        assert transport._pool._ssl_context.verify_mode == ssl.CERT_REQUIRED
         return original(transport=httpx.MockTransport(handler), **kwargs)
 
     monkeypatch.setattr(resolver.httpx, "AsyncClient", client)

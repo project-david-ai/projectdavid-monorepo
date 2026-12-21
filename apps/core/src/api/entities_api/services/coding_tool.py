@@ -1,10 +1,11 @@
 """The coding tool of Agent Mode Runs (spec 016, phase 2a; contracts/coding-tools.md).
 
-An Assistant declares ``{"type": "coding", "mode": "plan" | "build"}`` (and optionally an
-``environment``). A Run snapshots its tools when it is created, and that snapshot alone decides
-what the Run is offered (INV-COD-01): the two tools ``terminal`` and ``file_editor``, the
-instruction block, and the mode. Nothing in a request switches them on or widens the mode, and
-a Run without the declaration is offered nothing new.
+An Assistant declares ``{"type": "coding", "mode": "plan" | "build" | "approve"}`` (and optionally
+an ``environment``). A Run snapshots its tools when it is created, and that snapshot alone decides
+what the Run is offered (INV-COD-01): the two tools ``terminal`` and ``file_editor`` (and
+``explore`` when it declares explorers, ``coding_explore``), the instruction block, and the mode.
+Nothing in a request switches them on or widens the mode, and a Run without the declaration is
+offered nothing new.
 
 This module holds the parts that do not depend on the engine: the declaration's rules and fixed
 texts, the definitions the model sees, the short-lived token of each call, Core's admission of a
@@ -26,6 +27,12 @@ import jwt
 
 from src.api.entities_api.egress import policy as egress_policy
 from src.api.entities_api.harness.activation import is_agent_mode, run_is_agent_mode
+from src.api.entities_api.services import (
+    coding_credentials,
+    coding_egress,
+    coding_explore,
+    coding_git,
+)
 
 log = logging.getLogger(__name__)
 
@@ -33,14 +40,28 @@ CODING_TYPE = "coding"
 TERMINAL = "terminal"
 FILE_EDITOR = "file_editor"
 CODING_TOOL_NAMES: frozenset[str] = frozenset({TERMINAL, FILE_EDITOR})
-MODES = ("plan", "build")
+#: Approve mode (tasks T045): build mode's tools and session, and each call but a ``view`` runs
+#: only after its owner's yes (``coding_approval``, INV-COD-27).
+APPROVE = "approve"
+MODES = ("plan", "build", APPROVE)
+#: The modes whose calls may change the workspace (approve mode's once approved).
+WRITE_MODES = ("build", APPROVE)
 DEFAULT_ENVIRONMENT = "standard"
 EDITOR_COMMANDS = {
     "build": ["view", "create", "str_replace", "insert", "undo_edit"],
     "plan": ["view"],
 }
 DECLARATION_FIELDS = frozenset(
-    {"type", "mode", "environment", "network", "allowed_hosts"}
+    {
+        "type",
+        "mode",
+        "environment",
+        "network",
+        "allowed_hosts",
+        "credentials",
+        "git",
+        "explore",
+    }
 )
 TOKEN_SECONDS = 60
 TOKEN_TYPE = "coding"  # nosec B105 - a token type, not a secret
@@ -48,7 +69,7 @@ TOKEN_SCOPE = "coding"  # nosec B105 - a scope name, not a secret
 
 # Fixed texts (contracts/coding-tools.md, sections 1, 5 and 6).
 TEXT_NEEDS_AGENT_MODE = "The coding tool needs Agent Mode."
-TEXT_MODE = "The coding tool needs a mode: plan or build."
+TEXT_MODE = "The coding tool needs a mode: plan, build or approve."
 TEXT_ENVIRONMENT = (
     "The coding tool names an environment that this deployment does not have."
 )
@@ -58,6 +79,8 @@ TEXT_NETWORK = egress_policy.TEXT_NETWORK
 TEXT_HOST_INVALID = egress_policy.TEXT_HOST_INVALID
 TEXT_HOST_COUNT = egress_policy.TEXT_HOST_COUNT
 TEXT_HOST_DENIED = egress_policy.TEXT_HOST_DENIED
+TEXT_GIT = coding_git.TEXT_NOT_ENABLED
+TEXT_GIT_BUILD = coding_git.TEXT_BUILD
 TEXT_RUN_OVERRIDE = "A Run cannot switch on or change the coding tool."
 TEXT_CHAT_ONLY = "The coding tool needs a model that can call tools."
 TEXT_CUT_OFF = (
@@ -175,6 +198,17 @@ def declaration_refusal(
     )
     if refusal is not None:
         return refusal
+    # Git through the git proxy (phase 2c): the operator's switch, the owner's permission and
+    # build mode (contracts/git-push.md, section 3).
+    refusal = coding_git.declaration_refusal(
+        entry, owner_id=owner_id, config=coding_git.git_config(environ)
+    )
+    if refusal is not None:
+        return refusal
+    # Explorer sub-runs (tasks T081): a boolean, the operator's number and the name.
+    refusal = coding_explore.declaration_refusal(entry, function_names(tools), environ)
+    if refusal is not None:
+        return refusal
     if CODING_TOOL_NAMES & set(function_names(tools)):
         return TEXT_NAME_TAKEN
     if not is_agent_mode(agent_mode):
@@ -200,7 +234,8 @@ def declaration(tools: Any) -> Optional[dict[str, Any]]:
 
     ``network`` is ``none`` or ``allowlist``; with ``allowlist``, ``allowed_hosts`` holds the
     owner's valid additions. Whether a session gets network is the EgressPolicy's decision,
-    taken when the session opens (``egress``).
+    taken when the session opens (``egress``). ``git`` is ``none``, ``fetch`` or ``push``
+    (phase 2c); whether a session gets it is the GitPolicy's decision, at each admission.
     """
     entries = coding_entries(tools)
     if len(entries) != 1:
@@ -217,8 +252,20 @@ def declaration(tools: Any) -> Optional[dict[str, Any]]:
         result["allowed_hosts"] = egress_policy.normalised_hosts(
             entry.get("allowed_hosts")
         )
+        credentials = egress_policy.normalised_hosts(entry.get("credentials"))
+        if credentials:
+            # Only a Run that names hosts for the owner's credentials carries the field
+            # (tasks T047): nothing changes for the others.
+            result["credentials"] = credentials
     else:
         result["network"] = egress_policy.NONE
+    git = coding_git.declared_level(entry)
+    if git != coding_git.NONE:
+        # Only a Run that asks for git carries the field: nothing changes for the others.
+        result["git"] = git
+    if entry.get(coding_explore.FIELD) is True:
+        # The same for explorers (tasks T081).
+        result[coding_explore.FIELD] = True
     return result
 
 
@@ -253,7 +300,26 @@ def load_run_declaration(run_id: str) -> Optional[dict[str, Any]]:
         coding = run_declaration(run)
         if coding is None:
             return None
-        return {**coding, "egress": egress(coding, getattr(run, "user_id", None))}
+        owner_id = getattr(run, "user_id", None)
+        policy = egress(coding, owner_id)
+        loaded = {
+            **coding,
+            "egress": policy,
+            # What the instruction block says of git (phase 2c): never a token.
+            "git_access": coding_git.instruction_access(
+                db,
+                coding,
+                owner_id=owner_id or "",
+                thread_id=getattr(run, "thread_id", None) or "",
+            ),
+        }
+        if policy.get("credentials"):
+            # The hosts that the owner has a credential for, from the rows alone (tasks T047):
+            # what the instruction block says, never a value.
+            loaded["credential_hosts"] = coding_credentials.present_hosts(
+                db, owner_id, policy["credentials"]
+            )
+        return loaded
 
 
 def run_tools_refusal(run_tools: Any, assistant_tools: Any) -> Optional[str]:
@@ -289,8 +355,23 @@ def has_network(coding: Optional[Mapping[str, Any]]) -> bool:
     )
 
 
-def tool_definitions(mode: str, *, network: bool = False) -> list[dict[str, Any]]:
-    commands = EDITOR_COMMANDS["build" if mode == "build" else "plan"]
+def session_mode(mode: Any) -> str:
+    """The mode that a session enforces: build for the modes that may write, else plan.
+
+    The sandbox knows plan and build only: an approve-mode call reaches it only once approved.
+    """
+    return "build" if mode in WRITE_MODES else "plan"
+
+
+def explorer_count(coding: Optional[Mapping[str, Any]]) -> int:
+    """How many explorers a call of the Run may start: 0 when it is offered no ``explore``."""
+    return coding_explore.explorers() if coding_explore.declared(coding) else 0
+
+
+def tool_definitions(
+    mode: str, *, network: bool = False, explorers: int = 0
+) -> list[dict[str, Any]]:
+    commands = EDITOR_COMMANDS[session_mode(mode)]
     terminal = {
         "type": "function",
         "function": {
@@ -346,19 +427,82 @@ def tool_definitions(mode: str, *, network: bool = False) -> list[dict[str, Any]
             },
         },
     }
+    if explorers > 0:
+        # Explorer sub-runs (tasks T081): only for a Run that declares them.
+        return [
+            terminal,
+            editor,
+            coding_explore.tool_definition(
+                explorers, coding_explore.explorer_seconds()
+            ),
+        ]
     return [terminal, editor]
 
 
 def network_line(coding: Mapping[str, Any]) -> str:
     """What the instruction block says of the network: none, or the hosts and the rules."""
     if not has_network(coding):
+        if git_level(coding) in ("fetch", "push"):
+            # The workspace's repository is the one way out (phase 2c), said on its own line.
+            return (
+                "There is no network apart from git for the workspace's repository: nothing "
+                "else can be downloaded or uploaded."
+            )
         return "There is no network: nothing can be downloaded or uploaded."
     hosts = [str(host) for host in coding["egress"]["hosts"]]
-    return (
+    line = (
         "Downloads over HTTPS work through the configured proxy from these hosts only: "
         + ", ".join(hosts)
-        + ". Nothing can be uploaded or pushed, no credential can be sent, and every other "
-        "host, address or protocol is refused."
+        + ". Nothing can be uploaded or pushed through it, no credential can be sent, and "
+        "every other host, address or protocol is refused."
+    )
+    held = [str(host) for host in coding.get("credential_hosts") or ()]
+    if held:
+        # The proxy adds the owner's stored credential (tasks T047): the session never has it.
+        line += (
+            " The proxy adds the owner's own credential to requests for "
+            + ", ".join(held)
+            + ", so do not look for one, ask for one or put one in a URL."
+        )
+    return line
+
+
+def git_level(coding: Mapping[str, Any]) -> str:
+    """The session's git as the instruction block knows it: ``none`` for a Run without it."""
+    access = coding.get("git_access")
+    if not isinstance(access, Mapping) or coding.get("git") not in ("fetch", "push"):
+        return "none"
+    level = access.get("git")
+    return level if level in ("fetch", "push") else "unavailable"
+
+
+def git_line(coding: Mapping[str, Any]) -> Optional[str]:
+    """What the instruction block says of git (phase 2c), or None for a Run without it."""
+    access = coding.get("git_access")
+    if git_level(coding) == "none" or not isinstance(access, Mapping):
+        return None
+    level = access.get("git")
+    if level not in ("fetch", "push"):
+        if access.get("bound") is False:
+            return (
+                "Git: this workspace was not created from a repository, so there is no "
+                "repository to fetch from or push to."
+            )
+        return "Git: access to the workspace's repository is not available now."
+    repository, branch = access.get("repository"), access.get("branch")
+    line = (
+        f"Git: the workspace is a clone of {repository}, on the branch {branch}. "
+        "`git fetch` of that repository works through the platform's git proxy, with no "
+        "credential in the session"
+    )
+    if level == "fetch":
+        return line + "; nothing can be pushed."
+    return (
+        line
+        + f". `git push` may only create or fast-forward the branch {branch}: never "
+        "force-push, delete a branch, push a tag or push another branch. Commit your work "
+        "and push it when the tests pass; if a push is refused as not a fast-forward, "
+        "fetch and merge instead of rewriting the branch."
     )
 
 
@@ -367,17 +511,27 @@ def instructions(coding: Mapping[str, Any], workspace_path: str = "/workspace") 
     mode = coding.get("mode")
     if mode == "build":
         mode_line = "You are in build mode: you may change files in the workspace and run commands."
+    elif mode == APPROVE:
+        mode_line = (
+            "You are in approve mode: you may change files in the workspace and run commands, "
+            "but each command and each change runs only after the user approves it, and one "
+            "that the user declines is not run; viewing a file needs no approval."
+        )
     else:
         mode_line = (
             "You are in plan mode: the workspace is read-only. Read, search and run "
             "commands to understand the code, and describe the change; do not try to "
             "write files."
         )
+    git = git_line(coding)
+    explorers = explorer_count(coding)
     return "\n".join(
         [
             "### CODING WORKSPACE",
             f"The workspace is at {workspace_path}. {network_line(coding)}",
+            *([git] if git else []),
             mode_line,
+            *([coding_explore.instruction_line(explorers)] if explorers else []),
             (
                 "The environment has bash, the core utilities, git, rg (ripgrep), diff, "
                 "patch, Python 3 and build tools."
@@ -395,11 +549,14 @@ def extend_system_message(content: str, coding: Mapping[str, Any]) -> str:
     """A system message with the coding tool's definitions and its instruction block.
 
     The builders end the message with ``tools:`` and a JSON list on one line (the workers that
-    call tools natively take the list from there). The two definitions join that list, in place
-    of any entry with the same names, and the instruction block goes before it.
+    call tools natively take the list from there). The two definitions (and ``explore`` for a
+    Run that declares explorers, tasks T081) join that list, in place of any entry with the same
+    names, and the instruction block goes before it.
     """
     marker = "tools:\n"
     at = content.rfind(marker)
+    explorers = explorer_count(coding)
+    names = CODING_TOOL_NAMES | ({coding_explore.TOOL} if explorers else set())
     tools: list[Any] = []
     tail = ""
     head = content
@@ -416,11 +573,15 @@ def extend_system_message(content: str, coding: Mapping[str, Any]) -> str:
             if not (
                 isinstance(tool, dict)
                 and isinstance(tool.get("function"), dict)
-                and tool["function"].get("name") in CODING_TOOL_NAMES
+                and tool["function"].get("name") in names
             )
         ]
     tools.extend(
-        tool_definitions(coding.get("mode", "plan"), network=has_network(coding))
+        tool_definitions(
+            coding.get("mode", "plan"),
+            network=has_network(coding),
+            explorers=explorers,
+        )
     )
     block = instructions(coding)
     head = head.rstrip()
@@ -527,6 +688,28 @@ async def stream_call(
 
 
 def _post_close(run_id: str, reason: str, attempt_id: Optional[str]) -> None:
+    try:
+        _post_sandbox_close(run_id, reason, attempt_id)
+    finally:
+        # The attempt's git sockets close with it, which revokes their tokens (phase 2c).
+        try:
+            coding_git.close_attempt(run_id, attempt_id)
+        except (
+            Exception
+        ):  # best effort, like the sandbox's notice; the hour bounds a token
+            log.warning(
+                "The git sockets of a coding attempt that ended were not closed."
+            )
+        # And its egress sockets, which the sandbox service also closes with the session (T059).
+        try:
+            coding_egress.close_attempt(run_id, attempt_id)
+        except Exception:  # best effort, like the sandbox's notice
+            log.warning(
+                "The egress sockets of a coding attempt that ended were not closed."
+            )
+
+
+def _post_sandbox_close(run_id: str, reason: str, attempt_id: Optional[str]) -> None:
     base, key = sandbox_base_url(), os.getenv("ADMIN_API_KEY")
     if not base or not key:
         return

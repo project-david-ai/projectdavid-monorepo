@@ -600,6 +600,12 @@ class VLLMDefaultBaseWorker(
             if self.assistant_id != _original_assistant_id:
                 await self._ensure_config_loaded()
 
+            # A coding Run's condensation (spec 016 phase 3) plans with the deployment's own
+            # window and makes its summary call on the server that the Run's calls use.
+            self._condensation_window = local_max_model_len
+            self._condensation_base_url = target_url
+            self._condensation_local_model = model
+
             ctx = await self._set_up_context_window(
                 assistant_id=self.assistant_id,
                 thread_id=thread_id,
@@ -624,11 +630,15 @@ class VLLMDefaultBaseWorker(
                     local_max_model_len,
                 )
 
-                ctx, _max_tokens = self._admit_local_context(
-                    ctx,
-                    context_window=local_max_model_len,
-                    completion_tokens=_max_tokens,
-                )
+                # A coding Run's context was fitted to this window by its condensation (spec 016
+                # phase 3), which keeps the task and every exchange whole (INV-COD-12); the local
+                # admission would leave out the oldest turns, the task among them.
+                if not getattr(self, "_coding", None):
+                    ctx, _max_tokens = self._admit_local_context(
+                        ctx,
+                        context_window=local_max_model_len,
+                        completion_tokens=_max_tokens,
+                    )
 
                 LOG.info(
                     "LOCAL CONTEXT BUDGET ? " "max_model_len=%d max_tokens=%d",
@@ -742,6 +752,30 @@ class VLLMDefaultBaseWorker(
             stop_event.set()
             self.assistant_id = _original_assistant_id
             self.max_context_window = self._configured_max_context_window
+
+    async def _condensation_complete(
+        self, messages: List[Dict[str, Any]], max_tokens: int
+    ) -> str:
+        """A coding Run's summary call (spec 016 phase 3): the deployment's own server that the
+        Run's calls use, the address the operator's registry resolved, and no tools."""
+        base_url = getattr(self, "_condensation_base_url", None)
+        model = getattr(self, "_condensation_local_model", None)
+        if not base_url or not model:
+            raise RuntimeError("The summary call has no deployment.")
+        return await self._condensation_text(
+            DeltaNormalizer.async_iter_deltas(
+                self._stream_vllm_raw(
+                    messages=messages,
+                    model=model,
+                    temperature=0.1,
+                    max_tokens=max_tokens,
+                    think=False,
+                    base_url=base_url,
+                    tools=[],
+                ),
+                self._active_run_id,
+            )
+        )
 
     # ─────────────────────────────────────────────────────────────────────
     # Synchronous wrapper — identical to Ollama worker

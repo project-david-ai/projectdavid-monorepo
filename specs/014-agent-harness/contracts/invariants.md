@@ -15,13 +15,13 @@ Aggregates: AgentSession, ExecutionLease, AgentCheckpoint.
 | process | 1 | 0 | 0 | 1 |
 | **all** | 11 | 0 | 0 | 11 |
 
-55 test functions prove them, 0 open gaps touch them (4 closed) and 103 mutants are required to be killed.
+57 test functions prove them, 0 open gaps touch them (4 closed) and 103 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_agent_harness.py
+python -m pytest test_agent_harness.py test_coding_agent.py
 python mutation/run_kill_list.py --context harness
 python -m pytest test_registry.py
 ```
@@ -75,10 +75,10 @@ No Agent Mode Run ends silently. Whichever way the engine stops (an answer, an e
 
 ### INV-HRN-06: aggregate AgentSession, enforced
 
-Cancellation is honoured from any process and is final. When the owner cancels an Agent Mode Run, or the client that streams it goes away, the Run is cancelled, its open Actions are cancelled, its attempt ends as cancelled with the reason code cancelled and its actor is retired; the engine stops at its next check, starts no Action after the cancel and records nothing after the outcome; a cancelled Run gets no session and cannot be revived.
+Cancellation is honoured from any process and is final. When the owner cancels an Agent Mode Run, or the client that streams it goes away (unless it is a coding Run streamed to keep running, PI-21), the Run is cancelled, its open Actions are cancelled, its attempt ends as cancelled with the reason code cancelled and its actor is retired; the engine stops at its next check, starts no Action after the cancel and records nothing after the outcome; a cancelled Run gets no session and cannot be revived.
 
 - Code: `apps/core/src/api/entities_api/harness/hooks.py::run_transitioned`, `apps/core/src/api/entities_api/harness/hooks.py::_close_unresolved`, `apps/core/src/api/entities_api/harness/session.py::_open`, `apps/core/src/api/entities_api/harness/session.py::HarnessSession`, `apps/core/src/api/entities_api/services/runs_service.py::RunService`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::OrchestratorCore`
-- Tests: `test_agent_harness.py::test_a_cancelled_run_is_never_opened_again_and_cannot_be_revived`, `test_agent_harness.py::test_a_client_that_goes_away_cancels_the_run_and_its_attempt`, `test_agent_harness.py::test_an_owner_cancel_from_another_process_stops_the_engine_and_ends_the_attempt`, `test_agent_harness.py::test_cancelling_a_run_closes_the_actions_it_left_open_and_retires_its_actor`
+- Tests: `test_agent_harness.py::test_a_cancelled_run_is_never_opened_again_and_cannot_be_revived`, `test_agent_harness.py::test_a_client_that_goes_away_cancels_the_run_and_its_attempt`, `test_agent_harness.py::test_an_owner_cancel_from_another_process_stops_the_engine_and_ends_the_attempt`, `test_agent_harness.py::test_cancelling_a_run_closes_the_actions_it_left_open_and_retires_its_actor`, `test_coding_agent.py::test_a_coding_run_streamed_to_keep_running_goes_on_when_its_stream_closes`, `test_coding_agent.py::test_only_a_streamed_coding_run_keeps_running_and_any_other_is_cancelled_when_its_stream_closes`
 - Closed gaps: GAP-29 (medium)
 - Mutants: M-HRN06-01, M-HRN06-02, M-HRN06-03, M-HRN06-04, M-HRN06-05
 
@@ -132,6 +132,8 @@ This context takes part in these cross-context rules; each is specified, proved 
 | Invariant | Owner | Spans | Status | Gaps |
 |---|---|---|---|---|
 | PI-16 | [Coding agent (workspaces and sessions)](../../../specs/016-coding-agent/spec.md) | coding, harness, sandbox | enforced | none |
+| PI-20 | [Coding agent (workspaces and sessions)](../../../specs/016-coding-agent/spec.md) | coding, runs, harness, ledger, identity | enforced | none |
+| PI-21 | [Coding agent (workspaces and sessions)](../../../specs/016-coding-agent/spec.md) | coding, runs, harness, identity | enforced | none |
 
 ## Gaps
 

@@ -1,8 +1,27 @@
-use_default_settings: true
-
+# SearxNG's settings, as the platform ships them (spec 017).
+#
+# SearxNG sits on a network that only Core's API shares, with no way out. Every request to an
+# engine goes to the relay beside it (127.0.0.1:3128, outgoing.proxies below), which passes it
+# to the agent egress plane; the plane lets through only CONNECT to port 443 of the engines'
+# hosts (AGENT_EGRESS_SEARCH_HOSTS, whose default is the hosts of the engines enabled here). An
+# engine that you enable may need its host added there.
+#
+# No secret key in this file: compose passes the deployment's generated key as SEARXNG_SECRET,
+# the name that SearxNG reads. No Valkey or Redis: SearxNG keeps no state.
+use_default_settings:
+  engines:
+    keep_only:
+      - google
+      - bing
+      - duckduckgo
+      - yahoo
+      - bing images
+      - duckduckgo images
+      - bing videos
+      - duckduckgo videos
+      - youtube
 
 server:
-  secret_key: "BEMQzzKgCuYr5Q_h09Y_lw85MNv5pg4BSYITui4PzuQ"
   bind_address: "0.0.0.0"
   port: 8080
   base_url: "http://searxng:8080/"
@@ -17,26 +36,43 @@ search:
   default_lang: "en"
   formats:
     - html
-    - json        # ← this is off by default, must explicitly enable
+    - json
 
 engines:
-  - name: duckduckgo
-    engine: duckduckgo
-    shortcut: ddg
-    enabled: true
+  - name: google
+    disabled: true
 
   - name: bing
-    engine: bing
-    shortcut: bi
-    enabled: true
+    disabled: true
 
-  - name: google
-    engine: google
-    shortcut: go
-    enabled: true
+  - name: duckduckgo
+    disabled: true
 
-redis:
-  url: redis://redis:6379/1   # DB 1 to avoid collision with your app on DB 0
+  - name: yahoo
+    disabled: false
+
+  - name: bing images
+    disabled: false
+    categories: [images]
+
+  - name: duckduckgo images
+    disabled: true
+    categories: [images]
+
+  - name: bing videos
+    disabled: true
+    categories: [videos]
+
+  - name: duckduckgo videos
+    disabled: true
+    categories: [videos]
+
+  - name: youtube
+    disabled: false
+    categories: [videos]
+
+valkey:
+  url: false
 
 outgoing:
   request_timeout: 15.0
@@ -44,3 +80,7 @@ outgoing:
   pool_connections: 100
   pool_maxsize: 20
   enable_http2: true
+  # Every request to an engine, through the relay to the agent egress plane.
+  proxies:
+    all://:
+      - http://127.0.0.1:3128

@@ -93,8 +93,9 @@ def principal(user_id: str, *, protected: bool = False) -> SimpleNamespace:
 
 #: Every file that ships the stack, and how each holds its compose file (the generator holds it
 #: as a string). The checks of the sandbox (INV-SBX-09, INV-SBX-11), of the coding workspaces'
-#: volume (INV-COD-04) and of the egress proxy (INV-COD-14, INV-COD-15) read these files;
-#: ``every_compose_document`` finds every other one, which may not start any of them.
+#: volume (INV-COD-04), of the egress proxy (INV-COD-14, INV-COD-15) and of the git proxy
+#: (INV-COD-19, INV-COD-23) read these files; ``every_compose_document`` finds every other one,
+#: which may not start any of them.
 COMPOSE_SOURCES = {
     "apps/core/docker-compose.dev.example.yml": "yaml",
     "packages/platform/docker-compose.yml": "yaml",

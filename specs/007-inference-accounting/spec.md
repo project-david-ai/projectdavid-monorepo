@@ -21,11 +21,16 @@ credentials behind them. It takes the owner and the erasure fence from Identity 
 the same managed transport as a Run. Since 2026-12-18 a managed call that its reader leaves
 runs to its end and settles, on the Run path as on the route, and the end of an attempt admitted
 before its account's quarantine is recorded while the erasure is pending, which waits for it
-(PI-18, owned by Identity and access). Its rules are the invariants
-`INV-INF-01` to `INV-INF-14` and the process invariants `PI-03`, `PI-04` and `PI-09` in
+(PI-18, owned by Identity and access). Since 2026-12-19 the route also speaks OpenAI's Responses
+API, as the same completion in a second dialect (INV-INF-15), and since 2026-12-20 Anthropic's
+Messages API, as a third dialect under a prefix and a switch of its own (INV-INF-16), and since
+2026-12-21 the bridge policy that the platform ships is held to Core's completion caps
+(INV-INF-17). Its rules
+are the invariants `INV-INF-01` to `INV-INF-17` and the process invariants `PI-03`, `PI-04` and `PI-09` in
 [contracts/invariants.md](contracts/invariants.md), proved by tests in
-`tests/invariants/test_inference_accounting.py`, `tests/invariants/test_credentials.py` and
-`tests/invariants/test_openai_compat.py`. The code keeps every rule today.
+`tests/invariants/test_inference_accounting.py`, `tests/invariants/test_credentials.py`,
+`tests/invariants/test_openai_compat.py` and `tests/invariants/test_managed_bridge_policy.py`. The
+code keeps every rule today.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -39,7 +44,7 @@ usage is summarised only from the owner's own attempts.
 billing errors that cannot be explained afterwards.
 
 **Independent Test**: `cd tests/invariants && python -m pytest test_inference_accounting.py -k
-"self_contradictory or inconsistent or belongs or lineage or summarised"`.
+"self_contradictory or inconsistent or belongs or lineage or summarised or bound_to"`.
 
 **Acceptance Scenarios**:
 
@@ -55,6 +60,12 @@ billing errors that cannot be explained afterwards.
 4. **Given** attempts of two tenants naming the same run, and a conflicted attempt, **When** the
    owner's run usage is summarised, **Then** only the owner's unconflicted attempts count and
    the run row is not written (INV-INF-03).
+5. **Given** a call of an Agent Mode Run, which executes under an attempt of its own, **When** its
+   usage attempt is reserved and claimed, **Then** it is verified under the live root actor that
+   the run's accounting is bound to: the harness's actor, which the engine binds when it opens the
+   attempt and before any call, or a supervisor that a role activates for its turn; an unbound
+   call, another actor, another run's attempt and a retired actor are refused (INV-INF-02; GAP-54,
+   high, every managed call of an Agent Mode Run was refused, closed 2026-12-19).
 
 ---
 
@@ -129,7 +140,9 @@ encryption and fingerprint keys, the platform refuses to store secrets.
 ### User Story 4 - The OpenAI-compatible route spends like a Run (Priority: P1)
 
 An agent that speaks OpenAI's API (OpenHands, the official clients) uses a Project David key to
-call `POST /v1/chat/completions`. A managed model's completion is one accounted attempt of the
+call `POST /v1/chat/completions`, or, since 2026-12-19, `POST /v1/responses` (Codex speaks nothing
+else, [016](../016-coding-agent/research.md) O36), or, since 2026-12-20 and where the operator
+turned it on, `POST /anthropic/v1/messages` (Claude Code speaks nothing else, 016 O37). A managed model's completion is one accounted attempt of the
 key's owner through the managed transport, admitted and settled by the billing service like a
 Run's call; nothing runs on the platform, nothing is stored, and every refusal is decided before
 anything is spent ([016](../016-coding-agent/spec.md), phase 1; the route is off unless the
@@ -169,6 +182,18 @@ bearer and not refused_key and not read_only and not fine_tuned"`.
 6. **Given** the operator's `local` source, **Then** active deployments of the deployment's own
    models and the models that `MODEL_LIMITS` names are served by the deployment's own inference,
    never by the managed billing service; a provider's model is never served (INV-INF-13).
+7. **Given** a request to `POST /v1/responses`, **Then** it is the same accounted completion as on
+   Chat Completions, its `response.completed` (or its body) comes only after settlement, the
+   caller's items reach the model in their order with each call's id, name and namespace kept, a
+   field that names stored state is refused by name, nothing is stored whatever `store` says, and
+   every field accepted without being applied is named (INV-INF-15).
+8. **Given** a request to `POST /anthropic/v1/messages`, where the operator turned the dialect
+   on, **Then** it is the same accounted completion as on Chat Completions, its `message_delta`
+   and `message_stop` (or its body) come only after settlement, the caller's messages reach the
+   model in their order with each call's id kept, each call comes back whole with the input the
+   model wrote, what only Anthropic's own service does and a tool reference are refused by name,
+   a deferred tool is never offered, and every field accepted without being applied is named
+   (INV-INF-16).
 
 ### User Story 5 - A managed call is never cut short by its reader (Priority: P1)
 
@@ -197,6 +222,11 @@ settles it at once at the price of the reply, within its budget.
 3. **Given** a client that leaves the route before the provider's final usage or after it,
    **When** the provider finishes, **Then** the call settles, and the owner's in-flight slot is
    held until it ends (INV-INF-09, INV-INF-14).
+4. **Given** a call to a model of the `local` source, which has no hold to settle, whose caller
+   waits for a reply that is sent whole, **When** the caller leaves or the request is cancelled,
+   **Then** the route ends the call and gives its slot back, and logs the request once as
+   `client_closed_request` (499); a managed call in the same case runs to its end as in the
+   scenario above (INV-INF-14).
 
 
 ### Edge Cases
@@ -222,7 +252,9 @@ settles it at once at the price of the reply, within its budget.
   and in the database. Invariant: INV-INF-01.
 - **FR-002** (attempt identity): An attempt MUST belong to one owner, its identity MUST be
   immutable (an exact replay returns it, any difference conflicts) and its lineage MUST be
-  verified against live rows the owner owns. Invariant: INV-INF-02.
+  verified against live rows the owner owns; a call of a run that executes under an attempt of its
+  own MUST be verified under the live root actor of that attempt that its accounting is bound to,
+  which the engine binds before the run's first call. Invariant: INV-INF-02.
 - **FR-003** (run usage): Run usage MUST be summarised only from the owner's attempt ledger,
   conflicted attempts MUST be excluded, and the summary MUST NOT write the run.
   Invariant: INV-INF-03.
@@ -276,7 +308,31 @@ settles it at once at the price of the reply, within its budget.
   route): its attempt MUST be finalised with what the provider reported and its hold settled, or
   released when the provider confirms the request invalid, also after its Run was cancelled;
   nothing more MUST reach the reader that left, and only a shutdown of the process MUST cancel it.
-  Invariant: INV-INF-14.
+  A call to a model of the `local` source has no hold to settle, and is the one that MUST NOT run
+  for nobody: the route of a reply that is sent whole MUST ask, at least once in every keepalive,
+  whether its caller is still there, and a caller that has left, or a request that is cancelled,
+  MUST end the call and give its slot back (tasks T016, 016: T091). Invariant: INV-INF-14.
+- **FR-018** (the Responses API): `POST /v1/responses` MUST be the route's own completion in a
+  second dialect: the same key, sources, checks before anything is spent, slot, admission and
+  settlement, with its terminal event or body only after settlement; it MUST send the caller's
+  items to the model in their order, keep each call's id, name and namespace, refuse stored state
+  by name, store nothing whatever `store` says, run no tool and name every field it accepts
+  without applying. Invariant: INV-INF-15.
+- **FR-019** (the Anthropic Messages API): `POST /anthropic/v1/messages` MUST be the route's own
+  completion in a third dialect, mounted only by its own switch and never in place of Core's own
+  `POST /v1/messages`: the same key, sources, checks before anything is spent, slot, admission
+  and settlement, with its stop reason, usage and end (or its body) only after settlement; it
+  MUST send the caller's messages to the model in their order, keep each call's id, return each
+  call whole with the input the model wrote, run no tool and load none on demand, store nothing,
+  and name every field it accepts without applying. Invariant: INV-INF-16.
+- **FR-020** (the shipped bridge policy; 016: T088, built on 2026-12-21): The managed bridge policy
+  that the platform ships, which `pdavid provision-billing` gives the billing service, MUST bound
+  each managed model's completion at exactly the cap that Core's catalogue states for it and its
+  prompt at no less than the model's context window, MUST name every public model of the
+  catalogue and no model that Core does not know. A call within a cap (the budget of a coding Run
+  whose Assistant leaves the maximum on Auto is the cap itself) is then never refused by the billing
+  service for a ceiling, and a call above it, which Core's client and the route refuse before
+  anything is spent, never reaches it. Invariant: INV-INF-17; INV-INF-08 and INV-INF-09 restated.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -292,14 +348,16 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 17 invariants of this context (14 aggregate, 3 process) are proved by at least
-  one test (40 test functions: 8 in `test_inference_accounting.py`, 6 in `test_credentials.py` and
-  26 in `test_openai_compat.py`); checked by `test_registry.py`.
-- **SC-002**: All 44 required accounting mutants are killed (M-INF-01 to M-INF-12, M-PI03-01,
-  M-PI03-02, M-PI04-01, M-PI09-01, M-INF08-01 to M-INF13-04, M-INF14-01 and M-INF14-02); checked
-  by `python mutation/run_kill_list.py --context accounting`.
+- **SC-001**: All 19 invariants of this context (16 aggregate, 3 process) are proved by at least
+  one test (64 test functions: 9 in `test_inference_accounting.py`, 6 in `test_credentials.py`, 47
+  in `test_openai_compat.py` and 2 in `test_coding_condensation.py`); checked by `test_registry.py`.
+- **SC-002**: All 108 required accounting mutants are killed (M-INF-01 to M-INF-12, M-PI03-01,
+  M-PI03-02, M-PI04-01, M-PI09-01, M-INF08-01 to M-INF13-04, M-INF14-01, M-INF14-02,
+  M-INF15-01 to M-INF15-21, M-INF16-01 to M-INF16-37 and M-INF02-01 to M-INF02-03); checked by
+  `python mutation/run_kill_list.py --context accounting`.
 - **SC-003**: The context keeps zero open gaps; any new gap fails the registry until it is
-  catalogued with a test.
+  catalogued with a test. GAP-52 (2026-12-19, the route) and GAP-54 (2026-12-19, an Agent Mode
+  Run's calls refused by the usage ledger) were found and closed the same day.
 
 ## Assumptions
 

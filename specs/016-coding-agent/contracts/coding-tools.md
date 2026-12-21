@@ -6,7 +6,7 @@ and `file_editor` tools (MIT, research O1), because they are proven and familiar
 on agent trajectories; the semantics below are Project David's. Rules: INV-COD-01 and INV-COD-06 to
 INV-COD-11 ([proposed-invariants.md](proposed-invariants.md)). Sessions and workspaces:
 [workspace-session.md](workspace-session.md). Network (phase 2b): [egress-and-abuse.md](egress-and-abuse.md).
-Pushes to the workspace's own repository (phase 2c, designed on 2026-12-19, not built):
+Pushes to the workspace's own repository (phase 2c, built on 2026-12-19):
 [git-push.md](git-push.md).
 
 ## 1. Declaration
@@ -17,16 +17,21 @@ An Assistant declares the coding tool in its `tools`:
 {"type": "coding", "mode": "build"}
 {"type": "coding", "mode": "plan", "environment": "standard"}
 {"type": "coding", "mode": "build", "network": "allowlist", "allowed_hosts": ["pkgs.example.org"]}
+{"type": "coding", "mode": "build", "network": "allowlist", "allowed_hosts": ["pkgs.example.org"], "credentials": ["pkgs.example.org"]}
 {"type": "coding", "mode": "build", "git": "push"}
+{"type": "coding", "mode": "approve"}
+{"type": "coding", "mode": "build", "explore": true}
 ```
 
 | Field | Rule |
 |---|---|
-| `mode` | required: `plan` or `build`; there is no default |
+| `mode` | required: `plan`, `build` or `approve` (tasks T045, section 7); there is no default |
 | `environment` | optional: a name from the operator's allow-list (`CODING_ENVIRONMENTS`); default `standard` |
 | `network` | optional, phase 2b: `none` (default) or `allowlist` (egress-and-abuse.md, section 1) |
 | `allowed_hosts` | optional, phase 2b, only with `allowlist`: at most `CODING_EGRESS_MAX_OWNER_HOSTS` (20) exact host names of the owner |
-| `git` | optional, phase 2c (proposed): `none` (default), `fetch` or `push`, the session's access to its workspace's own repository through the git proxy; anything but `none` needs `build` (git-push.md, section 3) |
+| `credentials` | optional, tasks T047, only with `allowlist`: at most 8 exact host names, each on the session's list and none denied, whose requests carry the owner's stored credential (network-credentials.md, section 3) |
+| `git` | optional, phase 2c: `none` (default), `fetch` or `push`, the session's access to its workspace's own repository through the git proxy; anything but `none` needs `build` or `approve` (git-push.md, section 3) |
+| `explore` | optional, tasks T081: `true` or `false` (default), whether a Run is also offered `explore`, which sends read-only explorers (section 10); any mode |
 
 Refused with 422 and a fixed text when the Assistant is created or updated (as built in phases 2a
 and 2b, `services/coding_tool.py` and `egress/policy.py`, checked in this order):
@@ -35,14 +40,20 @@ and 2b, `services/coding_tool.py` and `egress/policy.py`, checked in this order)
 |---|---|
 | more than one `coding` entry | `An Assistant can declare the coding tool only once.` |
 | a field other than those above | `The coding tool has a field that it does not know.` |
-| a missing or unknown mode | `The coding tool needs a mode: plan or build.` |
+| a missing or unknown mode | `The coding tool needs a mode: plan, build or approve.` |
 | an environment the deployment does not have | `The coding tool names an environment that this deployment does not have.` |
 | `network` other than `none` or `allowlist`; `allowlist` while the operator's switch is off or the Assistant's owner is not permitted; `allowed_hosts` without `allowlist` | `Network for coding sessions is not enabled.` |
 | a host in `allowed_hosts` that is not an exact name (lower case, a dot, no wildcard, IP literal, port or user information), or `allowed_hosts` that is not a list | `A host in allowed_hosts is not a valid host name.` |
 | more distinct hosts than `CODING_EGRESS_MAX_OWNER_HOSTS` | `Too many hosts in allowed_hosts.` |
 | a host on the operator's deny list | `A host in allowed_hosts is not allowed.` |
+| (T047) `credentials` while the operator's `CODING_EGRESS_CREDENTIALS` is 0 | `Network credentials for coding sessions are not enabled.` |
+| (T047) a name in `credentials` that is not an exact host name, that is not on the session's list or that is denied, or `credentials` that is not a list | `A host in credentials is not a valid host name, is not allowed or is not on the session's allow-list.` |
+| (T047) more than 8 distinct hosts in `credentials` | `Too many hosts in credentials.` |
 | (phase 2c) `git` other than `none`, `fetch` or `push`; `fetch` or `push` while the operator's git switch is off or the owner is not permitted | `Git for coding sessions is not enabled.` |
-| (phase 2c) `fetch` or `push` with `plan` | `The coding tool's git access needs build mode.` |
+| (phase 2c) `fetch` or `push` with `plan` | `The coding tool's git access needs build or approve mode.` |
+| (T081) `explore` that is not `true` or `false` | `The coding tool's explore field must be true or false.` |
+| (T081) `explore` `true` while the operator's `CODING_EXPLORERS` is 0 | `Explorers are not enabled on this deployment.` |
+| (T081) `explore` `true` beside a function of the Assistant's own named `explore` | `An Assistant that declares explorers cannot have a function named explore.` |
 | a function of the Assistant's own named `terminal` or `file_editor` | `An Assistant that declares the coding tool cannot have a function named terminal or file_editor.` |
 | an Assistant that is not in Agent Mode | `The coding tool needs Agent Mode.` |
 
@@ -72,6 +83,7 @@ research E32) is refused with the fixed text `The coding tool needs a model that
 |---|---|---|
 | `build` | all of it, workspace writable | `view`, `create`, `str_replace`, `insert`, `undo_edit` |
 | `plan` | all of it, workspace mounted read-only | `view` only |
+| `approve` | as in `build`, each command waiting for the owner's yes | as in `build`, each operation but `view` waiting for the owner's yes |
 
 And a short instruction block (the include list of the `coding` type): the workspace path, whether
 there is network and, if there is, the hosts it can download from, the mode, what the environment
@@ -95,7 +107,11 @@ the session may fetch or push, and that a push may only create or fast-forward t
 
 `{network}` is `There is no network.` for a session without network, and, for a session with the
 allow-list (phase 2b), `Downloads over HTTPS from the allowed hosts work through the configured
-proxy; nothing else on the network does.`
+proxy; nothing else on the network does.` Since T047, for each host of the Run's `credentials` that
+the owner has stored a credential for (read from the rows, never decrypted), the line adds that the
+proxy adds the owner's own credential to requests for it and that the model should not look for,
+ask for or put in a URL a credential; it names no value, kind or header (network-credentials.md,
+section 7).
 
 ### `file_editor`
 
@@ -191,7 +207,9 @@ workspace is refused, and the host never opens a path that the guest controls.
 | nothing to undo | `There is no edit of this file to undo.` |
 | a change in plan mode | `This Run is in plan mode: the workspace is read-only.` |
 | another Run's session holds the workspace | `The workspace is in use by another run.` |
-| the owner's live sessions are at their limit | `Too many coding sessions are open for this account.` |
+| the owner's live sessions are at their limit (counted by Run since T081: a Run's explorers count under it), or a Run's explorers hold 8 sessions | `Too many coding sessions are open for this account.` |
+| the service holds its total of sessions (INV-COD-33) | `The coding sandbox has no room for another session now.` |
+| the owner has their most workspaces and the thread has none (INV-COD-33) | `This account has the most coding workspaces that this deployment allows.` |
 | the session cannot start or failed | `The coding session is not available.` |
 | the session closed during the call | `The coding session ended.` |
 | a cut-off tool call (section 6) | `Your last reply was cut off before its tool call was complete. Make the change in smaller steps.` |
@@ -203,9 +221,12 @@ outcome only (INV-COD-10).
 
 - **Cut-off calls (INV-COD-11).** If the provider ended the reply because of its completion budget
   (`finish_reason` `length`) and the reply carries a tool call, no call of that reply is executed;
-  the model gets the fixed text above and the turn counts against the budget. A stream that
-  requires native tool calls refuses such a reply itself, before the engine sees a call, and the
-  Run fails (research E42, tasks T055).
+  the model gets the fixed text above and the turn counts against the budget. The engine learns
+  the finish reason whatever the worker: from the managed transport's own path, or from the last
+  frame of the stream normaliser that a worker passes on (research E52). A stream that requires
+  native tool calls hands a coding Run's cut-off reply to the engine, with each call's arguments
+  only when they are a complete JSON object, and still refuses the cut-off reply of every other
+  Run (research E42 and D74, tasks T055).
 - **Completion budget.** A coding Run whose Assistant leaves its maximum completion tokens on Auto
   asks for the model's completion cap (16,384 for Qwen3 Coder Next), not the worker's 2,048
   (research E8, D21); for the deployment's own models (`vllm/`, `ollama/`), the cap in the
@@ -229,5 +250,290 @@ outcome only (INV-COD-10).
   ([git-push.md](git-push.md)).
 - **What a client sees (INV-COD-18).** Each call reaches the stream of the request that drives the
   Run as `coding_call`, then `coding_output` or `coding_edit`, then `coding_result`, capped like
-  the text the model sees and never stored
-  ([clients-and-self-hosting.md](clients-and-self-hosting.md), section 3).
+  the text the model sees and never stored in a table or logged
+  ([clients-and-self-hosting.md](clients-and-self-hosting.md), section 3); in approve mode a call
+  that waits shows `coding_approval` between `coding_call` and the rest (section 7). For a Run that
+  keeps running when its stream closes, the frames also go to its buffer, which only its owner
+  follows (section 9).
+
+## 7. Approve mode (tasks T045, built on 2026-12-20)
+
+A Run whose snapshot declares `{"type": "coding", "mode": "approve"}` is offered build mode's tools
+and works in a build session: the sandbox knows plan and build only, and Core's admission answers
+`build` for such a Run. Each of its calls but a `view` runs only after the owner of the Run says yes
+(INV-COD-27; research D85):
+
+1. The engine marks the call's Action as waiting (status `pending`, result
+   `{"operation": ..., "approval": "required"}`), writes the Run `action_required` (it waits for its
+   client), and sends the owner's stream, after the call's `coding_call` frame:
+
+   ```json
+   {"type": "coding_approval", "run_id": "...", "action_id": "...", "tool": "terminal",
+    "operation": "command", "seconds": 600, "command": "pytest -q"}
+   ```
+
+   A `file_editor` call carries `path` and, as the call has them, `file_text`, `old_str`, `new_str`
+   and `insert_line`. Each text is capped like a call's output; none is stored or logged.
+2. The owner decides, once, while the call waits:
+
+   ```http
+   POST /v1/actions/{action_id}/decision
+   {"decision": "approve"}            (or "decline"; nothing else is accepted)
+   ```
+
+   | Case | Answer |
+   |---|---|
+   | the call waits and the caller owns its Run | 200 `{"action_id": "...", "decision": "approved"}` (or `declined`) |
+   | no such Action, or another owner's | 404 `Action not found.` |
+   | the call does not wait: decided already, its wait over, a Run that is not in approve mode or has ended, an Action that is not an open coding call | 409 `This call does not wait for a decision.` |
+   | the owner's erasure has begun | 401 at the key check, or 409 when it began after the check, as every write of such an owner |
+   | a read-only key | 403, as every write |
+
+   The decision is taken under the User's, the Run's and the Action's locks, kept in the Action's
+   result (`approval`), and recorded in the Run's ledger as `coding_call_decided` with the tool,
+   the outcome and the operation.
+3. The engine reads the decision every half second, at most `CODING_APPROVAL_SECONDS` (600; any
+   value is held between 10 and 3600), and stops at once when the Run is cancelled or, unless the
+   Run keeps running when its stream closes (section 9), its stream closes (research E31). A wait
+   that runs out ends under the same locks as a decision, so only one of them wins.
+4. After the wait, whatever its end, the Run is back in progress. An approved call runs as in build
+   mode and its facts carry `"approval": "approved"`. A declined call never reaches the sandbox:
+   its Action ends `cancelled`, with the facts `{"operation", "outcome": "declined", "output_chars":
+   0, "truncated": false, "duration_ms": 0, "approval": "declined"}`, its `coding_result` says
+   `declined`, and the model is told `The user declined this call, so it was not run.` A call that
+   nobody decided in time ends the same way, `expired`, with `No decision on this call came in
+   time, so it was not run.` The Run works on.
+
+Core's admission of an approve-mode call that is not a view refuses it unless its Action says
+`approved`, whatever the engine did. A coding call's Action is the engine's: the pending list of a
+Run (`GET /v1/actions/pending/{run_id}`) leaves coding calls out, so no client's tool runner
+picks one up, and an owner's `PUT` or `DELETE` of one through the Action routes is refused with 409
+`A coding call's Action is written only by the engine that runs it; decide a call that waits with
+POST /v1/actions/{action_id}/decision.` (research E56). Git is allowed in approve mode: `git push`
+is a command, and waits like any other.
+
+## 8. Steering (tasks T079, built on 2026-12-20)
+
+The owner of a coding Run that has not ended sends it messages while it works, and the Run reads
+them at its next turn boundary (PI-20; research D86):
+
+1. The owner sends a message:
+
+   ```http
+   POST /v1/runs/{run_id}/steering
+   {"content": "Use the helper that utils.py already has."}
+   ```
+
+   | Case | Answer |
+   |---|---|
+   | the Run is the caller's, declares the coding tool and has not ended | 202 `{"id": "steer_...", "run_id": "...", "waiting": 1}` |
+   | no such Run, or another owner's | 404 `Run not found.` |
+   | a Run that does not declare the coding tool, or that has ended | 409 `Only a coding Run that has not ended takes messages.` |
+   | eight messages wait already | 409 `This Run has 8 messages waiting already: send more once it took them in.` |
+   | the queue cannot be reached | 503 `Messages to a Run are not available now.` |
+   | the owner's erasure has begun | 401 at the key check, or 409 when it began after the check, as every write of such an owner |
+   | a read-only key | 403, as every write |
+   | an empty or blank text, one over 8,192 characters, or another field | 422 |
+
+   The Run is checked under its row lock, after the User's. The message waits in the Run's queue,
+   under the owner's id, until a boundary takes it in, for at most an hour after the queue's last
+   message; the owner's erasure removes it.
+2. After every tool result of a turn and the turn's checkpoint, before the next model call, the
+   engine takes in every message that waits, in the order sent: each becomes a `user` message of
+   the Run's thread, with the Run's id and the `meta_data` `{"coding_steering": {"id":
+   "steer_..."}}`, and the Run's ledger records `coding_steering_taken` with the turn and how many
+   (`steering_messages`), never the text, in the same transaction. The owner's stream gets:
+
+   ```json
+   {"type": "coding_steering", "run_id": "...", "action_id": null, "status": "taken",
+    "ids": ["steer_..."]}
+   ```
+
+   Only the attempt that holds the Run writes them: a superseded attempt writes nothing and puts
+   the messages back for the attempt that holds the Run, and an attempt that is over takes none in
+   (`"status": "left"`). A take-in that fails for any other reason (the database fails, or the
+   Run is cancelled while the messages are written) puts them back as well, so that the next
+   boundary takes them in, and the failure goes on (PI-20); only a queue that cannot be written
+   to loses them, with one fixed warning in the log.
+3. A Run ends with its first turn that has no tool call (research E57). The messages that came
+   after the last boundary are named on the stream when the Run completes, with `"status":
+   "left"`, and dropped; what waits for a Run that ended in any other way is dropped too. A client
+   that still wants them sends them as a new Run's prompt.
+
+A message that the Run took in is never the task or the Run's own request to the condensation
+(INV-COD-12): those stay the messages that started the Run.
+
+## 9. Runs that keep running when their stream closes (tasks T080, built on 2026-12-20)
+
+A Run whose stream closes is cancelled (research E31). The owner of a coding Run may ask instead,
+when they stream it, that the Run go on, and follow its stream again from any process (PI-21;
+research D88):
+
+1. The owner streams the Run with `keep_running`:
+
+   ```http
+   POST /v1/completions
+   {"run_id": "...", "thread_id": "...", "message_id": "...", "assistant_id": "...",
+    "model": "...", "stream": true, "keep_running": true}
+   ```
+
+   | Case | Answer |
+   |---|---|
+   | the caller's coding Run, streamed, that no worker executes | 200, the stream below |
+   | `stream` false | 422 `A Run keeps running only when it is streamed: set stream to true.` |
+   | a Run whose snapshot does not declare the coding tool | 422 `Only a coding Run keeps running when its stream closes.` |
+   | a worker executes the Run (it holds the Run's lease) | 409 `This Run is running already: follow its stream.` |
+   | the buffer cannot be opened | 503 `Runs that keep running are not available now.` |
+   | anything else | what the route answers any request |
+
+   Nothing runs after a refusal. `keep_running` is false by default, and a Run streamed without it
+   is cancelled when its stream closes, as before.
+2. The Run's attempt runs in a task of its own in the API's process, apart from the request: the
+   owner counts as active for account erasure until it ends (PI-18), and it ends only with the
+   Run's own end, the owner's cancel (`POST /v1/runs/{run_id}/cancel`, honoured at the engine's
+   next check from any process) or a stop of the process, which cancels it as it cancels a Run
+   whose stream is open (an orderly stop waits up to 10 seconds for them all). Each frame is
+   numbered, its id the stream's start in milliseconds and its number, and the request that started
+   the Run gets every frame whole with its id:
+
+   ```text
+   id: 1766000000123-1
+   data: {"type": "coding_call", "run_id": "...", "action_id": "act_...", ...}
+
+   id: 1766000000123-2
+   data: {"type": "coding_output", ...}
+   ```
+
+   Closing that stream leaves the Run going. A reader that falls more than 8 MiB of frames behind
+   gets `{"type": "coding_stream", "run_id": "...", "status": "behind"}` and its response ends; its
+   client follows the buffer from the last frame it read.
+3. Each frame is also written to the Run's buffer, a Redis stream under its owner's id and the
+   Run's (`coding:frames:{owner}:{run}`). The buffer holds the newest 8 MiB of frames (the oldest
+   go first), and a frame of more than 1 MiB as a note of its size (`{"type": "coding_stream",
+   "status": "omitted", "bytes": n}`); it expires an hour after its last frame and ten minutes
+   after its end; a new stream of the Run replaces it; the owner's erasure removes it. A write that
+   fails, or that takes more than five seconds, leaves a gap in the buffer and never stops the Run.
+4. The owner follows the buffer:
+
+   ```http
+   GET /v1/runs/{run_id}/stream?after=1766000000123-41
+   Last-Event-ID: 1766000000123-41
+   ```
+
+   | Case | Answer |
+   |---|---|
+   | the caller's Run, with a buffer | 200, the frames after `after` (or `Last-Event-ID`; `after` first), each with its id, or from the start of the buffer, until the Run's last frame |
+   | no such Run, or another owner's | 404 `Run not found` |
+   | no buffer (the Run was not streamed to keep running, or its buffer expired) | 404 `This Run has no stream to follow.` |
+   | an `after` that is no frame id | 422 `after must be the id of a frame of this Run's stream.` |
+   | the buffer cannot be read | 503 `Runs that keep running are not available now.` |
+
+   In place of frames a follower is told, with a `coding_stream` frame that has no id:
+
+   | `status` | When |
+   |---|---|
+   | `lost` | frames after the one asked for are gone (the cap, a failed write); `frames` says how many, and is left out when `after` names a frame of a stream that the buffer no longer holds |
+   | `omitted` | the frame was too long to hold; `bytes` says its size |
+   | `worker_lost` | the stream went quiet for 15 seconds and the Run's attempt has no worker (its lease stalled) |
+   | `ended` | the stream went quiet and the Run's attempt ended without the stream's end (seen twice, 15 seconds apart) |
+   | `gone` | the buffer expired, or a new stream of the Run replaced it |
+
+   After `worker_lost`, `ended` and `gone` the response ends. A follower that lost its connection
+   follows again after the last frame it read, and gets each frame once.
+
+The buffer holds what the owner's stream carries and nothing more, capped like the model's view
+(INV-COD-18); no table and no log keeps a frame.
+
+## 10. Explorer sub-runs (tasks T081, built on 2026-12-20)
+
+A coding Run may send read-only explorers to answer open questions about its code in parallel: each
+is a Run of its own that searches and reads the Run's workspace and answers with a short report
+(INV-COD-28; research D89, E60).
+
+1. The Assistant declares them with `"explore": true` in the coding tool (section 1). The
+   operator's settings, read as each context is built and each call runs:
+
+   | Setting | Default | Bounds | Meaning |
+   |---|---|---|---|
+   | `CODING_EXPLORERS` | 3 | 0 to 8 (0 switches explorers off) | the most explorers that one call starts |
+   | `CODING_EXPLORER_SECONDS` | 600 | 60 to 3600 | how long one explorer may run |
+
+   A value that is not a number means the default, and one outside the bounds the nearest bound.
+   The explorers reach Core's own completions route at `ASSISTANTS_BASE_URL`, the address that
+   research delegation uses.
+2. A Run whose own snapshot declares explorers is also offered `explore`, and the instruction block
+   gains one line about it:
+
+   ```json
+   {"type": "function", "function": {"name": "explore", "description": "Send read-only explorers ...",
+    "parameters": {"type": "object", "required": ["tasks"],
+     "properties": {"tasks": {"type": "array", "minItems": 1, "maxItems": 3,
+      "items": {"type": "string", "minLength": 1, "maxLength": 4000}}}}}}
+   ```
+
+   `maxItems` is the operator's number. No other Run is offered it, and another Run's function named
+   `explore` stays its Assistant's own, which its client runs as before.
+3. A call whose tasks are not 1 to that number of texts of 1 to 4000 characters starts no explorer,
+   and the model is told `explore needs tasks: a list of 1 to {count} questions, each of 1 to 4000
+   characters.`; a call of a Run whose explorers the operator switched off since it began is told
+   `Explorers are not available now.`
+4. Otherwise each task becomes an explorer. The engine creates for the call one Assistant (the
+   coding tool in plan mode with the Run's environment, in Agent Mode, with an explorer's
+   instructions; its metadata `is_coding_explorer` keeps it out of its owner's list of Assistants,
+   `GET /v1/assistants/summaries`, as research's ephemeral Assistants are), and for each task a
+   thread, the task as its message and a Run of the Run's owner with the request's model, whose
+   engine-owned metadata `coding_explorer` names the Run, the call's Action and the explorer's
+   number (no client writes that key, INV-AUT-03). Each explorer runs through Core's own `POST
+   /v1/completions`, streamed, with the owner's key and the Run's provider credential (a managed
+   model sends none, a registered key goes by its id), so that it is admitted, billed and recorded
+   like any other Run of its owner. The explorers run in parallel, each for at most the operator's
+   time.
+5. Core admits an explorer's call only while the Run is in progress and the call is open, and only
+   for an explorer of a Run of the same owner that declares explorers in the same environment, whose
+   own declaration is plan mode with no network, no git and no explorers. The answer names the Run's
+   thread, so that the sandbox mounts the Run's workspace, and `"explorer": {"parent_run_id": ...}`,
+   so that the explorer gets a session of its own beside the Run's. Anything else is refused (403),
+   and a call of an explorer whose call is over closes its session. The sandbox service mounts an
+   explorer's workspace read-only, with no network and no git whatever the answer says, counts its
+   session under its Run in the owner's limit, holds at most 8 explorer sessions for one Run, and
+   counts the workspace as in use while any of them is live.
+6. The owner's stream shows the call as `coding_explore` frames (INV-COD-18):
+
+   | `event` | Fields | When |
+   |---|---|---|
+   | `started` | `tasks` | the explorers start |
+   | `refused` | | the call's tasks were not valid |
+   | `explorer_started` | `explorer`, `explorer_run_id` | an explorer's Run exists |
+   | `explorer_call` | `explorer`, `tool`, `operation`, and `command` or `path` | an explorer runs a command or views a file |
+   | `explorer_finished` | `explorer`, `outcome`, `report_chars` | an explorer ended |
+   | `finished` | `outcome` (`ok` or `failed`), `explorers` (each one's `explorer` and `outcome`) | the call ended |
+
+   An explorer's outcome is `completed`, `failed`, `timed_out`, `cancelled` or `unavailable` (its
+   Run could not be started, or the route refused it).
+7. The model is told each explorer's last answer (what it said after its last call), its inline
+   reasoning left out, cut to its share of a call's output (the cap divided by the number of
+   explorers, never below 1000 characters) with `[the rest of this report, N characters, was left
+   out]`, or a fixed text of how it ended:
+
+   ```text
+   Explorer 1 of 2 reports:
+   add is defined in calc.py:1 ...
+
+   Explorer 2 of 2 did not finish within 600 seconds.
+   ```
+
+   The call is `ok` when an explorer completed with a report, and `failed` otherwise (the model is
+   told the texts all the same). In approve mode the call needs no approval: its explorers change
+   nothing.
+8. When the call ends, the explorers that still work are cancelled; when the Run's stream closes,
+   all are, even one that is being created then. An explorer's thread is deleted once its Run has
+   ended (the engine waits up to 10 seconds for that), never before, and the call's Assistant once
+   all have; an explorer whose Run does not end in time keeps both in place.
+9. The call is one Action of the Run (`tool_name` `explore`) whose arguments are `{"operation":
+   "explore", "tasks": n}` and whose result holds the outcome, the duration and, for each explorer,
+   its Run's id, its outcome and its report's length; the ledger's `coding_explore_finished` holds
+   the turn, the outcome (`ok`, `refused` or `failed`), how many explorers started and completed, and
+   the duration. No task is kept, and a report only in the answer that the model is told. An explore
+   call of a Run that declares explorers is never in the Run's pending list for a client's tool
+   runner, and an owner's write or delete of its Action is refused (409 `An explore call's Action is
+   written only by the engine that runs it.`).

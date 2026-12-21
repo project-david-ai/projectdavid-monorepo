@@ -16,18 +16,42 @@ The dispatcher reaches these handlers only for a Run whose own snapshot declares
    result (a capped output with its fact line, a numbered excerpt or a fixed refusal).
 
 A call that the sandbox cannot answer gets a fixed text and is not tried again (INV-COD-07).
+
+In approve mode (tasks T045) each call but a ``view`` first waits for its owner's decision,
+bounded in time, with the Run waiting for its client meanwhile; a call that is declined, or that
+nobody decides in time, is not run, and the model gets a fixed text (INV-COD-27).
+
+The owner's messages to a working Run (steering, tasks T079) are taken in by the engine at a turn
+boundary, after the turn's tool results and before its next model call (PI-20).
+
+A Run that declares explorers (tasks T081) is also offered ``explore``: its tasks become
+explorers, Runs of the same owner that read the Run's workspace in plan mode, in parallel, and
+whose reports are the call's answer (``coding_explore``, INV-COD-28).
 """
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import json
+import os
+import time
 from typing import Any, AsyncGenerator, Dict, List, Mapping, Optional
 
 import httpx
+from projectdavid_common import UtilsInterface
 from projectdavid_common.validation import StatusEnum
+from redis.exceptions import RedisError
 
-from src.api.entities_api.services import coding_tool
+from src.api.entities_api.services import (
+    coding_approval,
+    coding_explore,
+    coding_git,
+    coding_steering,
+    coding_tool,
+)
 from src.api.entities_api.services.logging_service import LoggingUtility
+from src.api.entities_api.services.request_activity import run_tracked_sync
 
 LOG = LoggingUtility()
 
@@ -40,6 +64,15 @@ _FACTS = (
     "truncated",
     "duration_ms",
 )
+
+#: What the model is told of an approve-mode call that did not run, by the decision.
+_NOT_RUN = {
+    coding_approval.DECLINED: coding_approval.TEXT_DECLINED,
+    coding_approval.EXPIRED: coding_approval.TEXT_NOT_DECIDED,
+}
+
+#: The arguments of a file_editor call that its approval frame shows, besides its path.
+_PROPOSED = ("file_text", "old_str", "new_str", "insert_line")
 
 
 def _refused_hosts(value: Any) -> list[str]:
@@ -213,6 +246,18 @@ class CodingMixin:
             )
             return
 
+        # A worker ends a turn with calls by leaving the Run waiting for their answers
+        # (``action_required``), and Core's admission says yes only to a Run in progress
+        # (INV-COD-05). The attempt puts its Run back in progress first, under the Run's row
+        # lock, and like a platform tool's own status write this one must succeed before the
+        # call has an Action (GAP-56). A call that waits for its owner's yes (approve mode)
+        # leaves the Run waiting for its client until the yes comes (INV-COD-27).
+        waits = coding_approval.needs_approval(coding, tool, arguments)
+        await self._native_exec.update_run_status(
+            run_id,
+            StatusEnum.pending_action.value if waits else StatusEnum.in_progress.value,
+        )
+
         action = await self._native_exec.create_action(
             tool_name=tool,
             run_id=run_id,
@@ -237,6 +282,42 @@ class CodingMixin:
             path = arguments.get("path")
             call_fields["path"] = _capped(path if isinstance(path, str) else "", 4096)
         yield self._coding_frame("coding_call", run_id, action_id, **call_fields)
+
+        if waits:
+            approval = coding_approval.REQUIRED
+            if action_id:
+                await self._native_exec.update_action_status(
+                    action_id,
+                    StatusEnum.pending.value,
+                    result={"operation": operation, "approval": approval},
+                )
+                yield self._coding_frame(
+                    "coding_approval",
+                    run_id,
+                    action_id,
+                    tool=tool,
+                    operation=operation,
+                    seconds=coding_approval.approval_seconds(),
+                    **self._proposed(tool, arguments, limit),
+                )
+                approval = await self._coding_decision(run_id, action_id)
+            # The wait is over, whatever its end: the attempt works again, and an approved
+            # call runs as in build mode.
+            await self._native_exec.update_run_status(
+                run_id, StatusEnum.in_progress.value
+            )
+            if approval != coding_approval.APPROVED:
+                async for frame in self._not_run(
+                    run_id,
+                    thread_id=thread_id,
+                    assistant_id=assistant_id,
+                    tool_call_id=tool_call_id,
+                    action_id=action_id,
+                    operation=operation,
+                    approval=approval,
+                ):
+                    yield frame
+                return
 
         result: Optional[Dict[str, Any]] = None
         budget = _Budget(limit)
@@ -298,6 +379,29 @@ class CodingMixin:
             )
 
         facts = self._coding_facts(result, operation)
+        if waits:
+            facts["approval"] = coding_approval.APPROVED
+        frame_fields: Dict[str, Any] = {}
+        if coding.get("git") in (coding_git.FETCH, coding_git.PUSH):
+            # The pushes that the session made during the call (phase 2c), read from the git
+            # proxy once the call has ended: their facts join the Action, and the ledger
+            # records one event each in the transaction that ends it (INV-COD-24); the client
+            # also sees the branch, which nothing stores.
+            pushes = await self._coding_pushes(run_id, harness)
+            if pushes:
+                facts["pushes"] = [
+                    {key: value for key, value in push.items() if key != "branch"}
+                    for push in pushes
+                ]
+            frame_fields["pushes"] = [
+                {
+                    "branch": push.get("branch"),
+                    "outcome": push["outcome"],
+                    "old_commit": push.get("old_commit"),
+                    "new_commit": push.get("new_commit"),
+                }
+                for push in pushes
+            ]
         yield self._coding_frame(
             "coding_result",
             run_id,
@@ -309,6 +413,7 @@ class CodingMixin:
             # The hosts that the egress proxy refused during the call (phase 2b): for the
             # client's view only, never the Action or the ledger (INV-COD-10).
             refused_hosts=_refused_hosts(result.get("refused_hosts")),
+            **frame_fields,
         )
 
         text = result.get("text")
@@ -329,6 +434,445 @@ class CodingMixin:
                 StatusEnum.failed.value if failed else StatusEnum.completed.value,
                 result=facts,
             )
+
+    async def handle_explore(
+        self,
+        thread_id: str,
+        run_id: str,
+        assistant_id: str,
+        arguments_dict: Any,
+        tool_call_id: Optional[str] = None,
+        decision: Optional[Dict] = None,
+        *,
+        model: Optional[str] = None,
+        api_key: Optional[str] = None,
+        provider_key_id: Optional[str] = None,
+        project_david_api_key: Optional[str] = None,
+    ) -> AsyncGenerator[str, None]:
+        """An ``explore`` call: its tasks become explorers, whose reports are its answer.
+
+        The call is one Action whose stored arguments hold the number of tasks only, never a
+        task (INV-COD-10). Each explorer is a Run of the Run's owner, with the Run's model and
+        provider credential, run through Core's own completions route with the owner's key: it
+        is admitted, billed and recorded like any other Run, and Core's admission gives its
+        calls a read-only session on this Run's workspace while this call is open
+        (INV-COD-28). The client of the request sees ``coding_explore`` frames: the call's
+        start, each explorer's start, calls and end, and the call's end. A call needs no
+        approval in approve mode: its explorers change nothing.
+        """
+        arguments = self._coding_arguments(arguments_dict)
+        coding = getattr(self, "_coding", None)
+        harness = getattr(self._native_exec, "harness", None)
+        count = coding_tool.explorer_count(coding)
+        tasks = coding_explore.tasks_of(arguments, count) if count else None
+        stored = {"operation": coding_explore.TOOL, "tasks": len(tasks or ())}
+
+        if harness is None or count == 0:
+            # The dispatcher routes the name only for a Run that declares explorers; a
+            # deployment that switched them off since the Run began gets the fixed text.
+            await self._native_exec.submit_failed_tool_execution(
+                tool_name=coding_explore.TOOL,
+                run_id=run_id,
+                thread_id=thread_id,
+                assistant_id=assistant_id,
+                tool_call_id=tool_call_id,
+                error_message=coding_explore.TEXT_UNAVAILABLE,
+                function_args=stored,
+                decision=decision,
+            )
+            return
+
+        # Like a coding call, the call has its Action only once the Run is in progress again
+        # (GAP-56): an explorer's admission reads both.
+        await self._native_exec.update_run_status(run_id, StatusEnum.in_progress.value)
+        action = await self._native_exec.create_action(
+            tool_name=coding_explore.TOOL,
+            run_id=run_id,
+            tool_call_id=tool_call_id,
+            function_args=stored,
+            decision=decision,
+        )
+        action_id = getattr(action, "id", None)
+        started = time.monotonic()
+
+        def frame(event: str, **fields: Any) -> str:
+            return self._coding_frame(
+                "coding_explore", run_id, action_id, event=event, **fields
+            )
+
+        if tasks is None:
+            yield frame("refused")
+            await self._native_exec.submit_tool_output(
+                thread_id=thread_id,
+                assistant_id=assistant_id,
+                tool_call_id=tool_call_id,
+                content=coding_explore.TEXT_TASKS.format(count=count),
+                action_id=action_id,
+                is_error=True,
+            )
+            if action_id:
+                await self._native_exec.update_action_status(
+                    action_id,
+                    StatusEnum.completed.value,
+                    result=coding_explore.facts([], "refused", 0),
+                )
+            return
+
+        explorers = [
+            coding_explore.Explorer(index=index, task=task)
+            for index, task in enumerate(tasks, 1)
+        ]
+        seconds = coding_explore.explorer_seconds()
+        yield frame("started", tasks=len(explorers))
+        # Closed with the call: a stream that closes stops the explorers at once (E31).
+        async with contextlib.aclosing(
+            self._explore(
+                run_id,
+                action_id,
+                explorers,
+                seconds=seconds,
+                model=model,
+                api_key=api_key,
+                provider_key_id=provider_key_id,
+                project_david_api_key=project_david_api_key,
+                frame=frame,
+            )
+        ) as exploring:
+            async for chunk in exploring:
+                yield chunk
+
+        outcome = (
+            "ok"
+            if any(
+                explorer.outcome == coding_explore.COMPLETED and explorer.report
+                for explorer in explorers
+            )
+            else "failed"
+        )
+        yield frame(
+            "finished",
+            outcome=outcome,
+            explorers=[
+                {"explorer": explorer.index, "outcome": explorer.outcome}
+                for explorer in explorers
+            ],
+        )
+        await self._native_exec.submit_tool_output(
+            thread_id=thread_id,
+            assistant_id=assistant_id,
+            tool_call_id=tool_call_id,
+            content=coding_explore.answer(
+                explorers, seconds, coding_tool.max_output_chars()
+            ),
+            action_id=action_id,
+            is_error=outcome != "ok",
+        )
+        if action_id:
+            await self._native_exec.update_action_status(
+                action_id,
+                (
+                    StatusEnum.completed.value
+                    if outcome == "ok"
+                    else StatusEnum.failed.value
+                ),
+                result=coding_explore.facts(
+                    explorers, outcome, int((time.monotonic() - started) * 1000)
+                ),
+            )
+
+    async def _explore(
+        self,
+        run_id: str,
+        action_id: Optional[str],
+        explorers: List[Any],
+        *,
+        seconds: int,
+        model: Optional[str],
+        api_key: Optional[str],
+        provider_key_id: Optional[str],
+        project_david_api_key: Optional[str],
+        frame: Any,
+    ) -> AsyncGenerator[str, None]:
+        """Run the explorers in parallel, passing on their frames as they come: with this
+        request's model, which the route stored on the Run before it began."""
+        base_url = os.getenv("ASSISTANTS_BASE_URL")
+        if not action_id or not project_david_api_key or not base_url:
+            # Nothing to run them with: each says that it could not start.
+            return
+        try:
+            run = await self._native_exec.retrieve_run(run_id)
+            model = (
+                model.strip()
+                if isinstance(model, str) and model.strip()
+                else str(run.model or "").strip()
+            )
+            owner_id = run.user_id
+            if not model or not owner_id:
+                raise ValueError("The Run has no model or no owner.")
+            assistant = await coding_explore.create_assistant(
+                self._native_exec,
+                owner_id=owner_id,
+                model=model,
+                environment=self._coding.get(
+                    "environment", coding_tool.DEFAULT_ENVIRONMENT
+                ),
+            )
+        except Exception as exc:
+            LOG.warning(
+                "CODING ▸ [Run: %s] explorers not started: %s",
+                run_id,
+                type(exc).__name__,
+            )
+            return
+        parent = coding_explore.Parent(
+            owner_id=owner_id,
+            run_id=run_id,
+            action_id=action_id,
+            model=model,
+            core_key=project_david_api_key,
+            base_url=base_url.rstrip("/"),
+            credential=coding_explore.credential(
+                model, api_key=api_key, provider_key_id=provider_key_id
+            ),
+        )
+        events: asyncio.Queue = asyncio.Queue()
+        workers = [
+            asyncio.ensure_future(
+                coding_explore.run_explorer(
+                    self._native_exec,
+                    parent,
+                    explorer,
+                    assistant_id=assistant.id,
+                    seconds=seconds,
+                    on_event=events.put_nowait,
+                )
+            )
+            for explorer in explorers
+        ]
+        try:
+            while True:
+                while not events.empty():
+                    event = events.get_nowait()
+                    yield frame(event.pop("event"), **event)
+                waiting = [worker for worker in workers if not worker.done()]
+                if not waiting:
+                    break
+                getter = asyncio.ensure_future(events.get())
+                done, _ = await asyncio.wait(
+                    [getter, *waiting], return_when=asyncio.FIRST_COMPLETED
+                )
+                if getter in done:
+                    event = getter.result()
+                    yield frame(event.pop("event"), **event)
+                else:
+                    getter.cancel()
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await getter
+        finally:
+            for worker in workers:
+                if not worker.done():
+                    worker.cancel()
+            await asyncio.gather(*workers, return_exceptions=True)
+            if all(explorer.ended for explorer in explorers):
+                # Every explorer's Run has ended, also when the stream closed: their
+                # Assistant goes too.
+                await coding_explore.delete_assistant(
+                    self._native_exec, owner_id, assistant.id
+                )
+
+    @staticmethod
+    def _proposed(
+        tool: str, arguments: Mapping[str, Any], limit: int
+    ) -> Dict[str, Any]:
+        """What an approve-mode call would do, for its owner's eyes only (INV-COD-18).
+
+        The command or the typed input of a terminal call; the path of a file_editor call and
+        the text that it would write or replace, each capped like a call's output.
+        """
+        if tool == coding_tool.TERMINAL:
+            command = arguments.get("command")
+            return {
+                "command": _capped(command if isinstance(command, str) else "", limit)
+            }
+        path = arguments.get("path")
+        proposed: Dict[str, Any] = {
+            "path": _capped(path if isinstance(path, str) else "", 4096)
+        }
+        for key in _PROPOSED:
+            value = arguments.get(key)
+            if key == "insert_line":
+                if isinstance(value, int) and not isinstance(value, bool):
+                    proposed[key] = value
+            elif isinstance(value, str):
+                proposed[key] = _capped(value, limit)
+        return proposed
+
+    async def _coding_decision(self, run_id: str, action_id: str) -> str:
+        """Wait for the owner's decision on a call: approved, declined, or expired at the end.
+
+        The wait is bounded (``CODING_APPROVAL_SECONDS``); a Run that is cancelled meanwhile
+        stops here like any other, and its stream's end cancels it as before (research E31).
+        """
+        deadline = time.monotonic() + coding_approval.approval_seconds()
+        while True:
+            decided = await asyncio.to_thread(coding_approval.decided, action_id)
+            if decided is not None:
+                return decided
+            if time.monotonic() >= deadline:
+                return await asyncio.to_thread(coding_approval.close_wait, action_id)
+            await self._native_exec.assert_execution_active(run_id)
+            await asyncio.sleep(coding_approval.POLL_SECONDS)
+
+    async def _not_run(
+        self,
+        run_id: str,
+        *,
+        thread_id: str,
+        assistant_id: str,
+        tool_call_id: Optional[str],
+        action_id: Optional[str],
+        operation: str,
+        approval: str,
+    ) -> AsyncGenerator[str, None]:
+        """An approve-mode call that its owner declined, or that nobody decided in time."""
+        approval = (
+            approval
+            if approval in (coding_approval.DECLINED, coding_approval.EXPIRED)
+            else coding_approval.EXPIRED
+        )
+        yield self._coding_frame(
+            "coding_result",
+            run_id,
+            action_id,
+            outcome=approval,
+            exit_code=None,
+            duration_ms=0,
+            truncated=False,
+            refused_hosts=[],
+        )
+        await self._native_exec.submit_tool_output(
+            thread_id=thread_id,
+            assistant_id=assistant_id,
+            tool_call_id=tool_call_id,
+            content=_NOT_RUN[approval],
+            action_id=action_id,
+            is_error=True,
+        )
+        if action_id:
+            await self._native_exec.update_action_status(
+                action_id,
+                (
+                    StatusEnum.cancelled.value
+                    if approval == coding_approval.DECLINED
+                    else StatusEnum.expired.value
+                ),
+                result={
+                    "operation": operation,
+                    "outcome": approval,
+                    "output_chars": 0,
+                    "truncated": False,
+                    "duration_ms": 0,
+                    "approval": approval,
+                },
+            )
+
+    async def _take_in_steering(
+        self, harness: Any, run_id: str, thread_id: str, turn: int
+    ) -> Optional[str]:
+        """Take in the owner's waiting messages at a turn boundary (PI-20).
+
+        The engine calls this after every tool result of the turn and before the next model
+        call: the messages become ``user`` messages of the thread, in the order they were sent,
+        written with the ledger's record of them by the attempt that holds the Run. A write that
+        fails, as a superseded attempt's does, puts them back for the attempt that holds the Run
+        and the failure goes on; an attempt that is over names them as not taken in. A queue that
+        cannot be read is read again at the next boundary.
+        """
+        owner = getattr(harness, "owner_id", None)
+        if not owner:
+            return None
+        # A Run that has ended takes nothing in: it stops here, and what waits is dropped.
+        await self._native_exec.assert_execution_active(run_id)
+        try:
+            messages = await run_tracked_sync(coding_steering.take, owner, run_id)
+        except RedisError:
+            LOG.warning("CODING ▸ [Run: %s] steering queue unavailable", run_id)
+            return None
+        if not messages:
+            return None
+        rows = coding_steering.message_rows(
+            messages,
+            run_id=run_id,
+            thread_id=thread_id,
+            assistant_id=getattr(self, "assistant_id", None),
+            message_id=UtilsInterface.IdentifierService.generate_message_id,
+        )
+        try:
+            taken = await harness.take_in(rows, turn)
+        except BaseException:
+            # The messages left the queue and nothing was written, whatever stopped the write: a
+            # superseded attempt (HarnessFenced), a database that failed, a Run that was
+            # cancelled. They are put back for the attempt that holds the Run, and the failure
+            # goes on.
+            try:
+                await run_tracked_sync(coding_steering.requeue, owner, run_id, messages)
+            except RedisError:
+                LOG.warning("CODING ▸ [Run: %s] steering not put back", run_id)
+            raise
+        return self._coding_frame(
+            "coding_steering",
+            run_id,
+            None,
+            status="taken" if taken else "left",
+            ids=[message["id"] for message in messages],
+        )
+
+    async def _steering_left(self, harness: Any, run_id: str) -> Optional[str]:
+        """Name the messages that the Run did not take in before it ended (PI-20)."""
+        owner = getattr(harness, "owner_id", None)
+        if not owner:
+            return None
+        try:
+            messages = await run_tracked_sync(coding_steering.take, owner, run_id)
+        except RedisError:
+            return None
+        if not messages:
+            return None
+        return self._coding_frame(
+            "coding_steering",
+            run_id,
+            None,
+            status="left",
+            ids=[message["id"] for message in messages],
+        )
+
+    async def _discard_steering(self, harness: Any, run_id: str) -> None:
+        """Drop what still waits for the Run once it has ended (a Run that goes on keeps it)."""
+        owner = getattr(harness, "owner_id", None)
+        if not owner:
+            return
+        try:
+            await run_tracked_sync(coding_steering.discard_if_ended, owner, run_id)
+        except Exception as exc:
+            LOG.warning(
+                "CODING ▸ [Run: %s] steering not discarded: %s",
+                run_id,
+                type(exc).__name__,
+            )
+
+    @staticmethod
+    async def _coding_pushes(run_id: str, harness: Any) -> List[Dict[str, Any]]:
+        """The attempt's pushes since the last read; none when the proxy cannot say."""
+        attempt_id = getattr(harness, "epoch_id", None)
+        if not attempt_id:
+            return []
+        try:
+            return await asyncio.to_thread(coding_git.take_pushes, run_id, attempt_id)
+        except Exception as exc:  # the record is best effort; the call's result stands
+            LOG.warning(
+                "CODING ▸ pushes of run %s not read: %s", run_id, type(exc).__name__
+            )
+            return []
 
     @staticmethod
     def _coding_arguments(arguments_dict: Any) -> Dict[str, Any]:

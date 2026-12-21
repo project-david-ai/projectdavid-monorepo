@@ -21,6 +21,7 @@ from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.dependencies import get_redis_sync
 from src.api.entities_api.models.models import Action, Message, Run, Thread, VectorStore
 from src.api.entities_api.services.actions_service import ActionService
+from src.api.entities_api.services.agent_egress_client import agent_egress_run
 from src.api.entities_api.services.assistants_service import AssistantService
 from src.api.entities_api.services.erasure_state import require_mutable_user
 from src.api.entities_api.services.execution_ledger_service import (
@@ -1117,6 +1118,28 @@ class NativeExecutionService:
             ),
         )
 
+    async def get_identified_messages(
+        self,
+        thread_id: str,
+        *,
+        strict_images: bool = False,
+        expected_owner_id: Optional[str] = None,
+    ) -> list:
+        """The LLM path's messages with their ids and roles: (id, role, payload) each.
+
+        FOR THE CONDENSATION OF CODING RUNS ONLY (spec 016 phase 3).
+        """
+        return await run_tracked_sync(
+            self.message_svc.get_identified_messages_internal,
+            thread_id,
+            strict_images=strict_images,
+            **(
+                {"expected_owner_id": expected_owner_id}
+                if expected_owner_id is not None
+                else {}
+            ),
+        )
+
     async def hydrate_messages(
         self, msgs: list, *, owner_id: Optional[str] = None
     ) -> list:
@@ -1302,7 +1325,9 @@ class NativeExecutionService:
     ) -> str:
         LOG.info(f"NativeExec ▸ read_url: {url} (force_refresh={force_refresh})")
         reader = await self._web_reader_for(run_id)
-        return await reader.read(url, force_refresh=force_refresh)
+        # The read's connections are the Run's, for the agent egress plane (spec 017).
+        with agent_egress_run(run_id):
+            return await reader.read(url, force_refresh=force_refresh)
 
     async def get_web_favicon(self, url: str, *, run_id: str) -> Optional[str]:
         """Return cached web presentation metadata without network retrieval."""
@@ -1322,7 +1347,8 @@ class NativeExecutionService:
     async def serp_search(self, query: str, *, run_id: str) -> str:
         LOG.info(f"NativeExec ▸ serp_search: '{query}'")
         reader = await self._web_reader_for(run_id)
-        return await reader.perform_serp_search(query)
+        with agent_egress_run(run_id):
+            return await reader.perform_serp_search(query)
 
     async def reserve_execution_actor(
         self,

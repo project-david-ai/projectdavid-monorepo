@@ -101,3 +101,23 @@ killed, no gap open.
 **Checkpoint (2026-12-18)**: 12 invariants proved by 36 test functions, 56 of 56 identity mutants
 killed, GAP-50 closed, no gap open. That the drain and a late end exclude each other under MySQL's
 row locks stays reviewed, not proved, until the harness of 001 T043 exists.
+
+## Phase 6: Erasure and the coding agent's git (spec 016, phase 2c)
+
+- [X] T016 Record what erasure does to the coding agent's git: the quarantine closes the git sockets of the owner's coding sessions, which revokes their tokens, and the later step deletes the owner's linked GitHub account and their workspaces' repository bindings before the threads; the rules are INV-COD-22 and INV-COD-23 in the context `coding` (016: T062, T068) [done 2026-12-19]
+
+## Phase 7: Erasure and the coding agent's steering (spec 016, T079)
+
+- [X] T017 Record what erasure does to the coding agent's steering: an owner under erasure sends a coding Run no message, and the later step removes the messages that still wait for the owner's Runs with the owner's other cached keys; the rule is PI-20 in the context `coding`, which spans this context, proved by `test_an_owners_erasure_removes_the_messages_that_wait_for_their_runs` with its mutants; this context gains no invariant (016: T079) [done 2026-12-20]
+
+## Phase 8: Erasure and the coding agent's Runs that keep running (spec 016, T080)
+
+- [X] T018 Record what erasure does to the coding agent's Runs that keep running when their stream closes: the Run's attempt runs in a task that counts its owner as active (`request_activity.create_account_task`), so the erasure is not finished while it runs, and the later step removes the buffers of the owner's Runs' frames with the owner's other cached keys; the rule is PI-21 in the context `coding`, which spans this context, proved by `test_an_owners_erasure_removes_the_buffers_of_their_runs` with its mutants; this context gains no invariant (016: T080) [done 2026-12-20]
+
+## Phase 9: Erasure and the coding agent's network credentials (spec 016, T047)
+
+- [X] T019 Record what erasure does to the coding agent's network credentials: the quarantine has the egress proxy forget the owner's credentials in every live session (`coding_credentials.forget_owner_later`, started by `begin_erasure` beside the git sockets' closing and never waited for), an owner under erasure stores no new credential (`require_mutable_user`, 409), and the later step deletes the owner's rows of the credentials table with their other credentials (`_erase_owned_credentials`); the rule is INV-COD-29 in the context `coding`, which spans this context, proved by `test_an_erased_account_loses_its_rows_and_the_proxy_forgets_its_credentials` and `test_an_account_that_is_being_erased_stores_nothing_more` with their mutants; this context gains no invariant (016: T047) [done 2026-12-20]
+
+## Phase 10: Erasure and the egress proxy's cache (spec 016, T083)
+
+- [X] T020 Record what erasure does to the egress proxy's cache of anonymous downloads: the `forget` that the quarantine sends for the owner's network credentials (`coding_credentials.forget_owner_later`, started by `begin_erasure` and never waited for) also drops every answer that the cache kept for the owner (`EgressCache.forget`, called by the proxy's `_forget` when the request names no host), and the cache, being memory alone, leaves nothing for the later step to delete; the rule is INV-COD-31 in the context `coding`, which spans this context, proved by `test_a_forget_of_an_owner_drops_the_answers_kept_for_that_owner_and_one_for_a_host_none` with its mutants; this context gains no invariant (016: T083) [done 2026-12-20]

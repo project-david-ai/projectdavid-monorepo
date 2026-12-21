@@ -8,7 +8,8 @@ its Actions ([005](../005-run-execution/data-model.md)), the thread's messages
 ([003](../003-conversation/data-model.md)) and the execution ledger's epochs, actors and events
 ([006](../006-execution-ledger/data-model.md)). The one new thing in a table is a vocabulary: fourteen
 event types, nine reason codes and two allow-listed detail keys (`turn`, `turn_budget`) in the
-ledger.
+ledger (the coding agent of [016](../016-coding-agent/data-model.md) adds its own events and a
+tenth reason code for a Run, `context_exhausted`).
 
 ## Where the harness sits
 
@@ -130,12 +131,19 @@ makes the step. Its `details` use only the ledger's allow-list of detail keys.
 
 Reason codes (the ledger's `reason_code`, machine-readable, never an exception text):
 `empty_reply`, `internal_error`, `max_turns`, `worker_lost`, `run_failed`, `cancelled`, `expired`,
-`lease_expired`, `outcome_unknown`. `run_failed` is the code for a failure that none of the others
-names; the Run's `last_error` is always one of the fixed texts of `utilities/safe_errors.py`.
+`lease_expired`, `outcome_unknown`, and, since the coding agent's phase 3, `context_exhausted` (a
+coding Run whose context cannot fit its model's window, [016](../016-coding-agent/data-model.md)).
+`run_failed` is the code for a failure that none of the others names; the Run's `last_error` is
+always one of the fixed texts of `utilities/safe_errors.py`. The coding agent's events (its calls,
+its sessions, its pushes and its context's condensation) are events of the attempt too, with
+their own vocabulary ([016](../016-coding-agent/data-model.md), "Ledger vocabulary").
 
 The actor of the attempt is one row in the ledger's actor table: slot `agent`, role
 `agent_harness`, not ephemeral (the Assistant belongs to its user and the harness never deletes
-it). It is retired when the attempt ends (INV-HRN-06, PI-15).
+it). It is retired when the attempt ends (INV-HRN-06, PI-15). Since 2026-12-19 the engine binds it
+to the Run's accounting when it opens the attempt, before any model call, so that the usage
+ledger accounts the Run's calls under it (INV-INF-02 of [007](../007-inference-accounting/data-model.md),
+GAP-54).
 
 ## What the client is told
 

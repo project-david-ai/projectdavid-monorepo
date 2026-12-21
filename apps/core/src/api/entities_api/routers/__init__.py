@@ -6,7 +6,14 @@ from src.api.entities_api.routers.admin_router import admin_router as admin_rout
 from src.api.entities_api.routers.api_key_router import auth_router
 from src.api.entities_api.routers.api_key_router import router as api_key_router
 from src.api.entities_api.routers.assistants_router import router as assistants_router
+from src.api.entities_api.routers.coding_capabilities_router import (
+    router as coding_capabilities_router,
+)
+from src.api.entities_api.routers.coding_credentials_router import (
+    router as coding_credentials_router,
+)
 from src.api.entities_api.routers.files_router import router as files_router
+from src.api.entities_api.routers.git_links_router import router as git_links_router
 from src.api.entities_api.routers.inference_router import router as inference_router
 from src.api.entities_api.routers.mcp_router import router as mcp_router
 from src.api.entities_api.routers.messages_router import router as messages_router
@@ -36,6 +43,11 @@ api_router.include_router(health_router, tags=["Health"])
 api_router.include_router(inference_router, tags=["Inference"])
 api_router.include_router(threads_router, tags=["Threads"])
 api_router.include_router(workspaces_router, tags=["Coding workspaces"])
+api_router.include_router(git_links_router, tags=["Git links"])
+api_router.include_router(
+    coding_credentials_router, tags=["Coding network credentials"]
+)
+api_router.include_router(coding_capabilities_router, tags=["Coding capabilities"])
 api_router.include_router(scratchpads_router, tags=["Scratchpads"])
 api_router.include_router(users_router, tags=["Users"])
 api_router.include_router(runs_router, tags=["Runs"])

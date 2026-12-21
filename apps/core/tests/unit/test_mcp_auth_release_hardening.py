@@ -365,6 +365,9 @@ def test_real_bearer_discovery_attachment_and_execution(
                 "PROJECT_DAVID_MCP_PRIVATE_ORIGINS",
                 json.dumps({url.rsplit("/", 1)[0]: ["127.0.0.1/32"]}),
             )
+            # The listener is on loopback, which the agent egress plane never reaches
+            # (spec 017): this test of credentials connects directly, a test-local setting.
+            monkeypatch.setenv("AGENT_EGRESS_UNSAFE_DIRECT", "true")
             registration = service.register_server(
                 validator.McpServerRegistrationCreate(
                     name=("secure-loopback"),

@@ -17,6 +17,20 @@ Since then the OpenAI-compatible route of [016](../016-coding-agent/plan.md) add
 INV-INF-14 (2026-12-17 and 2026-12-18): 17 invariants, 38 test functions and 42 required mutants.
 On 2026-12-19 running OpenHands against the route found that it refused the prompt cache key that
 OpenHands sends with every request (GAP-52, closed the same day): 40 test functions and 44 required
+mutants. The same day the coding agent's phase 3 found, while it proved its summary call accounted,
+that the usage ledger refused every managed call of an Agent Mode Run, because only a supervisor
+was ever bound to a run's accounting (GAP-54, high, closed the same day): the engine binds the
+harness's actor when it opens the attempt, INV-INF-02 is restated, and the context has 43 test
+functions and 47 required mutants (T012). Later that day the route gained OpenAI's Responses API
+for Codex, which speaks nothing else (INV-INF-15, T013): 18 invariants, 53 test functions and 69
+required mutants. On 2026-12-20 it gained Anthropic's Messages API for Claude Code, under a prefix
+and a switch of its own (INV-INF-16, T014): 19 invariants, 64 test functions and 108 required
+mutants. On 2026-12-21 the policy that the platform ships to the billing service was held to Core's
+completion caps, so that a coding call on Auto is never refused for a ceiling (INV-INF-17, T015): 20
+invariants, 67 test functions and 114 required mutants. The same day an independent review found
+that the caller of a reply that is sent whole was never looked for, so a call to a local model ran
+on for nobody and kept its slot: the route now asks at least once in every keepalive, and a caller
+who has left ends the call (INV-INF-14, T016): 20 invariants, 71 test functions and 128 required
 mutants.
 On 2026-12-18 the review of that pull request found that an erasure could delete the attempt of a
 managed call that ran on after its caller left, and refused the call's end: the end of an attempt
@@ -52,7 +66,7 @@ minute on 4 cores
 **Constraints**: no edit under `apps/` or `packages/`; offline; encryption and fingerprint keys
 generated at test time (gitleaks runs on every commit)
 
-**Scale/Scope**: 3 aggregates, 17 invariants (14 aggregate, 3 process), no open gap (GAP-52 closed)
+**Scale/Scope**: 3 aggregates, 17 invariants (14 aggregate, 3 process), no open gap (GAP-52 and GAP-54 closed)
 
 ## Constitution Check
 
@@ -61,14 +75,14 @@ v1.8.0 (principle II rechecked on 2026-12-18; the other rows unchanged since v1.
 
 | Principle | Today | Evidence |
 |---|---|---|
-| I Tenant isolation | Passes | INV-INF-02, INV-INF-03, INV-INF-05, INV-INF-06 enforced; foreign provider keys are not found |
+| I Tenant isolation | Passes | INV-INF-02, INV-INF-03, INV-INF-05, INV-INF-06 enforced; foreign provider keys are not found; since 2026-12-19 an Agent Mode Run's calls are verified under the live harness actor of its own attempt (INV-INF-02 restated, GAP-54 closed) |
 | II Erasure fenced and durable | Passes | PI-03 enforced: accounting admission takes the quarantine fence; since 2026-12-18 the end of an admitted attempt is recorded while erasure is pending, and erasure waits for it (PI-18, owned by identity) |
 | III Aggregates own their invariants | Passes | usage arithmetic held in the service and the database (INV-INF-01) |
 | IV Evidence append-only and verifiable | Passes | attempt identity is immutable; observations are written once (INV-INF-02, PI-03, PI-04) |
 | V Secrets never leave, errors say nothing | Passes | INV-INF-04, INV-INF-06, INV-INF-07, PI-09 enforced; keyed operations fail closed |
 | VI Outbound access policy-gated | Not applicable | provider calls are made by the run worker, outside this context |
 | VII One published language | Passes | no finding in this context |
-| VIII Invariants are executable | Passes | 17 of 17 invariants proved, 44 of 44 mutants killed |
+| VIII Invariants are executable | Passes | 17 of 17 invariants proved, 47 of 47 mutants killed |
 
 ## Project Structure
 

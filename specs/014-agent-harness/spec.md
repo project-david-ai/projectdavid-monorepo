@@ -156,10 +156,11 @@ keeps_an_action"`.
    with `--apply`, **Then** the Run is failed with the reason `worker_lost`, its open Actions are
    closed and its attempt ends in one transaction; run without `--apply` it only lists
    (INV-HRN-05, PI-15).
-6. **Given** an owner who cancels a Run from another process, or a client that goes away, **When**
-   the engine reaches its next check, **Then** it stops, starts no Action, records nothing after the
-   outcome, the Run's open Actions are cancelled with the reason `cancelled`, and its actor is
-   retired (INV-HRN-06, PI-15).
+6. **Given** an owner who cancels a Run from another process, or a client that goes away (unless
+   the Run is a coding Run that its owner streamed to keep running, 016 T080), **When** the engine
+   reaches its next check, **Then** it stops, starts no Action, records nothing after the outcome,
+   the Run's open Actions are cancelled with the reason `cancelled`, and its actor is retired
+   (INV-HRN-06, PI-15).
 7. **Given** a cancelled Run, **When** anyone asks the engine to execute it, **Then** no session
    opens and nothing is recorded (INV-HRN-06).
 8. **Given** the ledger cannot record the outcome, **When** a Run is moved to a terminal status,
@@ -267,6 +268,38 @@ only has to be shown, safely.
   engine with tools disabled; Agent Mode does not apply to it (research.md, M2).
 - **Delegated Runs.** The Run of a research worker is part of its parent's execution; it gets no
   session and the harness records nothing for it.
+- **The calls of an Agent Mode Run are accounted under the attempt's actor.** The engine binds the
+  actor of the attempt to the Run's accounting when it opens the attempt, before any model call,
+  and a supervisor that a role activates replaces it for its turn; the usage ledger verifies each
+  call against that live actor. Until 2026-12-19 only supervisors were bound, so the ledger refused
+  every managed call of an Agent Mode Run (GAP-54 of [007](../007-inference-accounting/spec.md),
+  INV-INF-02, closed by the coding agent's phase 3).
+- **A coding Run's context no longer fits** ([016](../016-coding-agent/spec.md), phase 3). The
+  condensation's records (`context_masked`, `context_truncated`, and `context_summarised`, which
+  the harness writes with the summary's message in one transaction) are events of the attempt like
+  any other; when the system message, the task, the request and the newest exchange alone do not
+  fit, no call is sent and the Run fails with its fixed text and the reason code
+  `context_exhausted` (016: INV-COD-12, INV-COD-13).
+- **The owner's messages to a working coding Run** ([016](../016-coding-agent/spec.md), T079,
+  steering). At a turn boundary, after the turn's checkpoint, the engine takes in the messages that
+  wait for the Run, and the harness writes them as `user` messages of the thread together with a
+  `coding_steering_taken` event of the attempt (`HarnessSession.take_in`), under the attempt's
+  fence: a superseded attempt writes nothing and leaves them for the attempt that holds the Run.
+  The queue is the coding tool's own, so the harness still adds no queue (016: PI-20).
+- **Coding Runs that keep running when their stream closes** ([016](../016-coding-agent/spec.md),
+  T080). A coding Run that its owner streams with `keep_running` is the one Run that a client
+  going away does not cancel (INV-HRN-06 restated): its attempt runs in a task of the API's
+  process, and the owner's cancel, the Run's own end or a stop of the process ends it, the cancel
+  honoured at the engine's next check from any process as before. The task and the buffer of its
+  frames are the coding tool's own; the harness package is unchanged and still adds no table, no
+  status, no queue and no process (016: PI-21).
+- **Explorer sub-runs** ([016](../016-coding-agent/spec.md), T081). An explorer of a coding Run is
+  an Agent Mode Run of its own, with its own attempt and lease, since the harness opens none for a
+  delegation's child and Core admits a coding call only under the Run's own attempt (016 E60); it
+  is bound to its Run by the engine's metadata, never by a delegation link. When the engine ends
+  an explore call's Action, the harness's Action hook writes a `coding_explore_finished` event of
+  the attempt with counts and the outcome. The harness still adds no table, no status, no queue
+  and no process: an explorer is an ordinary Run that the same engine runs (016: INV-COD-28).
 
 ## Requirements *(mandatory)*
 

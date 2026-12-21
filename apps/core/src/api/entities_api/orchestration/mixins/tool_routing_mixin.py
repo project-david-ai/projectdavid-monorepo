@@ -7,6 +7,7 @@ import uuid
 from contextlib import aclosing
 from typing import AsyncGenerator, Dict, List, Optional, Union
 
+from src.api.entities_api.services import coding_explore
 from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.tool_authority import (
     CODING_TOOL_NAMES,
@@ -633,6 +634,28 @@ class ToolRoutingMixin:
                     decision=decision,
                 ):
                     yield chunk
+
+            # Explorer sub-runs (spec 016 T081): only for a Run whose own snapshot declares
+            # them; for any other Run the name stays the Assistant's own function's.
+            elif name == coding_explore.TOOL and coding_explore.declared(
+                getattr(self, "_coding", None)
+            ):
+                async with aclosing(
+                    self.handle_explore(
+                        thread_id=thread_id,
+                        run_id=run_id,
+                        assistant_id=assistant_id,
+                        arguments_dict=args,
+                        tool_call_id=current_call_id,
+                        decision=decision,
+                        model=model,
+                        api_key=None if provider_key_id else api_key,
+                        provider_key_id=provider_key_id,
+                        project_david_api_key=project_david_api_key,
+                    )
+                ) as exploring:
+                    async for chunk in exploring:
+                        yield chunk
 
             # ----------------------------------------------------------
             # Consumer tools — handover to SDK

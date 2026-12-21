@@ -11,7 +11,9 @@ a page read, the first navigation included, and fetches it here instead:
 * the connection goes to the pinned address with the original Host header and TLS name;
 * redirects are followed here, each hop checked like the first, and the browser is never
   handed a redirect (Playwright lets the browser follow a redirect without interception);
-* each response, and the read as a whole, is bounded in size and in number of requests.
+* each response, and the read as a whole, is bounded in size and in number of requests;
+* every connection is a tunnel of the agent egress plane (spec 017), which checks the pinned
+  address again, bounds the read's connections per owner and per Run, and records each one.
 """
 
 from __future__ import annotations
@@ -23,6 +25,10 @@ from urllib.parse import urljoin
 
 import httpx
 
+from src.api.entities_api.services.agent_egress_client import (
+    current_run,
+    httpx_transport,
+)
 from src.api.entities_api.services.outbound_network_policy import (
     OutboundPolicyError,
     origin,
@@ -95,7 +101,13 @@ def request_key(url: str) -> tuple[str, bytes, Optional[int], bytes]:
 class PinnedWebEgress:
     """The only network path of one page read; see the module docstring."""
 
-    def __init__(self) -> None:
+    def __init__(
+        self, *, owner_id: Optional[str] = None, run_id: Optional[str] = None
+    ) -> None:
+        # Whose read this is, for the agent egress plane: the Run is the one whose tool call
+        # starts the read (the browser's requests arrive later, from other tasks).
+        self._owner_id = owner_id
+        self._run_id = run_id if run_id is not None else current_run()
         self._pins: dict[tuple[str, str, int], str] = {}
         self._clients: dict[tuple[str, str, int], httpx.AsyncClient] = {}
         self._cookies = httpx.Cookies()
@@ -248,9 +260,14 @@ class PinnedWebEgress:
         client = self._clients.get(target)
         if client is None:
             client = httpx.AsyncClient(
+                transport=httpx_transport(
+                    purpose="web",
+                    target=target,
+                    owner_id=self._owner_id,
+                    run_id=self._run_id,
+                ),
                 trust_env=False,
                 follow_redirects=False,
-                verify=True,
             )
             self._clients[target] = client
         return client

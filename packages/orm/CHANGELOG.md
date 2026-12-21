@@ -55,6 +55,14 @@
 
 * **orm:** add durable execution lineage and forensic audit models ([21f89d3](https://github.com/project-david-ai/projectdavid-orm/commit/21f89d385273d21e39fcc32911039fcde6457032))
 
+## [1.26.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/orm-v1.25.0...orm-v1.26.0) (2026-12-21)
+
+
+### Features
+
+* coding agent phases 2c and 3, phase 4's tooling, phase 2a's follow-ups, egress sockets opened by Core, the CLI with its ACP mode, private origins, pull requests, other GitHub hosts, the Responses and Messages APIs, approve mode, steering, safe repeats, Runs that keep running, explorer sub-runs, network credentials, a cache of anonymous downloads, what a deployment offers and bounds for coding (spec 016) and the outbound gateway (spec 017) ([b880041](https://github.com/project-david-ai/projectdavid-monorepo/commit/b880041ad52027b625260267456f8102418c5869))
+* **orm:** tables for the git links and workspace repositories of coding sessions ([a279d74](https://github.com/project-david-ai/projectdavid-monorepo/commit/a279d74592f949e85dcf38aed5a03062c76ac991))
+
 ## [1.25.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/orm-v1.24.0...orm-v1.25.0) (2026-12-19)
 
 

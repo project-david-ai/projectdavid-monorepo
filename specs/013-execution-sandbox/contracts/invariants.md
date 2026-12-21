@@ -15,13 +15,13 @@ Aggregates: ExecutionSandbox, SandboxWorkspace, IsolationPolicy.
 | process | 1 | 0 | 0 | 1 |
 | **all** | 12 | 0 | 0 | 12 |
 
-74 test functions prove them, 0 open gaps touch them (8 closed) and 126 mutants are required to be killed.
+75 test functions prove them, 0 open gaps touch them (8 closed) and 129 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_sandbox.py
+python -m pytest test_coding_agent.py test_sandbox.py
 python mutation/run_kill_list.py --context sandbox
 python -m pytest test_registry.py
 ```
@@ -83,12 +83,12 @@ An execution that passes a limit is stopped and the client is told in fixed word
 
 ### INV-SBX-07: aggregate SandboxWorkspace, enforced
 
-A workspace is disposed of completely, whatever the code left in it. Directories with no permission bits, links (never followed, including links into another tenant's workspace) and trees deeper than the interpreter's recursion limit are removed. A removal that fails is reported and never swallowed or raised into the request, and what it leaves is found again by the sweepers. The end of an execution, the idle sweepers and the account erasure drain use the same removal, and erasure is refused while any workspace of the account is left.
+A workspace is disposed of completely, whatever the code left in it. Directories with no permission bits, links (never followed, including links into another tenant's workspace) and trees deeper than the interpreter's recursion limit are removed. A removal that fails is reported and never swallowed or raised into the request, and what it leaves is found again by the sweepers. The end of an execution, the idle sweepers and the account erasure drain use the same removal, and erasure is refused while any workspace of the account is left. The idle sweepers remove nothing while any process but the service's own runs beside them, except the processes of live coding sessions, whose sandboxes mount only coding workspaces (spec 016, T053).
 
-- Code: `apps/core/src/api/sandbox/services/isolation/workspace.py::remove_tree`, `apps/core/src/api/sandbox/services/isolation/workspace.py::sweep_stale_executions`, `apps/core/src/api/sandbox/services/run_workspaces.py::sweep_idle_workspaces`, `apps/core/src/api/sandbox/services/run_workspaces.py::sweep_leftover_executions`, `apps/core/src/api/sandbox/services/account_drain.py::drain_account`, `apps/core/src/api/sandbox/services/code_execution_service.py::StreamingCodeExecutionHandler`
-- Tests: `test_sandbox.py::test_a_hostile_tree_is_removed_completely_and_nothing_it_links_to_is_touched`, `test_sandbox.py::test_a_link_in_place_of_a_workspace_is_removed_and_not_followed`, `test_sandbox.py::test_a_link_in_the_workspace_is_never_followed_when_its_size_is_measured`, `test_sandbox.py::test_a_workspace_a_hostile_program_leaves_is_disposed_of`, `test_sandbox.py::test_a_workspace_that_cannot_be_removed_does_not_break_the_execution`, `test_sandbox.py::test_a_workspace_that_cannot_be_removed_is_reported_and_not_raised`, `test_sandbox.py::test_the_erasure_drain_removes_a_hostile_tree_and_refuses_when_it_cannot`, `test_sandbox.py::test_the_sweepers_remove_what_a_request_could_not_and_leave_the_rest`
+- Code: `apps/core/src/api/sandbox/services/isolation/workspace.py::remove_tree`, `apps/core/src/api/sandbox/services/isolation/workspace.py::sweep_stale_executions`, `apps/core/src/api/sandbox/services/run_workspaces.py::sweep_idle_workspaces`, `apps/core/src/api/sandbox/services/run_workspaces.py::sweep_leftover_executions`, `apps/core/src/api/sandbox/services/run_workspaces.py::sweep_beside_coding_sessions`, `apps/core/src/api/sandbox/services/account_drain.py::drain_account`, `apps/core/src/api/sandbox/services/code_execution_service.py::StreamingCodeExecutionHandler`
+- Tests: `test_coding_agent.py::test_the_code_interpreters_sweeps_run_beside_live_coding_sessions_only`, `test_sandbox.py::test_a_hostile_tree_is_removed_completely_and_nothing_it_links_to_is_touched`, `test_sandbox.py::test_a_link_in_place_of_a_workspace_is_removed_and_not_followed`, `test_sandbox.py::test_a_link_in_the_workspace_is_never_followed_when_its_size_is_measured`, `test_sandbox.py::test_a_workspace_a_hostile_program_leaves_is_disposed_of`, `test_sandbox.py::test_a_workspace_that_cannot_be_removed_does_not_break_the_execution`, `test_sandbox.py::test_a_workspace_that_cannot_be_removed_is_reported_and_not_raised`, `test_sandbox.py::test_the_erasure_drain_removes_a_hostile_tree_and_refuses_when_it_cannot`, `test_sandbox.py::test_the_sweepers_remove_what_a_request_could_not_and_leave_the_rest`
 - Closed gaps: GAP-25 (medium)
-- Mutants: M-SBX07-01, M-SBX07-02, M-SBX07-03, M-SBX07-04, M-SBX07-05, M-SBX07-06, M-SBX07-07, M-SBX07-08
+- Mutants: M-SBX07-01, M-SBX07-02, M-SBX07-03, M-SBX07-04, M-SBX07-05, M-SBX07-06, M-SBX07-07, M-SBX07-08, M-SBX07-09, M-SBX07-10, M-SBX07-11
 
 ### INV-SBX-08: aggregate IsolationPolicy, enforced
 
@@ -237,6 +237,9 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-SBX07-06 | INV-SBX-07 | `apps/core/src/api/sandbox/services/run_workspaces.py` | The sweeper of run workspaces uses a plain rmtree that ignores errors, so a hostile tree stays and is counted as removed. | `test_the_sweepers_remove_what_a_request_could_not_and_leave_the_rest` |
 | M-SBX07-07 | INV-SBX-07 | `apps/core/src/api/sandbox/services/account_drain.py` | The erasure drain removes an account with a plain rmtree that ignores errors, so a hostile tree outlives erasure. | `test_the_erasure_drain_removes_a_hostile_tree_and_refuses_when_it_cannot` |
 | M-SBX07-08 | INV-SBX-07 | `apps/core/src/api/sandbox/services/account_drain.py` | Erasure goes on while a workspace of the account is left. | `test_the_erasure_drain_removes_a_hostile_tree_and_refuses_when_it_cannot` |
+| M-SBX07-09 | INV-SBX-07 | `apps/core/src/api/sandbox/services/run_workspaces.py` | The Code Interpreter's sweeps wait while any coding session lives, so its stale workspaces stay for as long as sessions keep the sandbox busy. | `test_the_code_interpreters_sweeps_run_beside_live_coding_sessions_only` |
+| M-SBX07-10 | INV-SBX-07 | `apps/core/src/api/sandbox/services/run_workspaces.py` | The sweep of run workspaces runs beside any process, one that still uses a workspace included. | `test_the_code_interpreters_sweeps_run_beside_live_coding_sessions_only` |
+| M-SBX07-11 | INV-SBX-07 | `apps/core/src/api/sandbox/services/run_workspaces.py` | The sweep of leftover executions runs beside any process, one that still uses a workspace included. | `test_the_code_interpreters_sweeps_run_beside_live_coding_sessions_only` |
 | M-SBX08-01 | INV-SBX-08 | `apps/core/src/api/sandbox/services/isolation/legacy.py` | The bare --net is back, which Firejail 0.9.72 rejects, so no code can start. | `test_the_firejail_options_never_use_the_forms_firejail_rejects` |
 | M-SBX08-02 | INV-SBX-08 | `apps/core/src/api/sandbox/services/isolation/legacy.py` | Firejail keeps the capabilities of the service. | `test_the_firejail_options_never_use_the_forms_firejail_rejects` |
 | M-SBX08-03 | INV-SBX-08 | `apps/core/src/api/sandbox/services/isolation/legacy.py` | Firejail runs the code without a seccomp filter. | `test_the_firejail_options_never_use_the_forms_firejail_rejects` |
