@@ -1,3 +1,9 @@
+## [1.52.2](https://github.com/project-david-ai/projectdavid-monorepo/compare/platform-v1.52.1...platform-v1.52.2) (2026-12-21)
+
+### Bug Fixes
+
+* **platform:** pin Core images to :1.79 (Core 1.79.0)
+
 ## [1.52.1](https://github.com/project-david-ai/projectdavid-monorepo/compare/platform-v1.52.0...platform-v1.52.1) (2026-12-20)
 
 ### Bug Fixes

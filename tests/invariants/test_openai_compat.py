@@ -463,15 +463,15 @@ def test_the_default_source_lists_only_public_and_commissioned_managed_models(
         entry = client.get(f"/v1/models/{MANAGED}", headers=_auth(world.key)).json()
         assert entry["id"] == MANAGED and entry["max_completion_tokens"] == 16384
         assert entry["created"] == listed["data"][0]["created"]
-        # A commissioned private model is listed for its owner only.
+        # Qwen3 VL is publicly listed for every authenticated caller once activated.
         stranger = world.make.user()
         stranger_key = ApiKeyService(world.db).create_key(stranger.id)[0]
-        monkeypatch.setenv("MANAGED_QWEN_VL_COMMISSIONING_USER_ID", world.owner.id)
         vision = "bedrock/qwen.qwen3-vl-235b-a22b"
         mine = client.get("/v1/models", headers=_auth(world.key)).json()["data"]
         theirs = client.get("/v1/models", headers=_auth(stranger_key)).json()["data"]
     assert vision in {model["id"] for model in mine}
-    assert vision not in {model["id"] for model in theirs}
+    assert vision in {model["id"] for model in theirs}
+    assert PRIVATE not in {model["id"] for model in theirs}
 
 
 @pytest.mark.invariant("INV-INF-08")
