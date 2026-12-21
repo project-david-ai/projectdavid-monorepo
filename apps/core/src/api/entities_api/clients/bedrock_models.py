@@ -112,13 +112,13 @@ MODELS = MappingProxyType(
             context_window=262_144,
             stop=True,
         ),
-        # Private candidate until storage, context and wallet acceptance.
+        # Verified native SSE, multimodal context, storage and wallet settlement.
         "qwen.qwen3-vl-235b-a22b": BedrockModel(
             "qwen",
             2048,
             r"aggregate-v1-[0-9a-f]{64}",
             _TOTALS,
-            public=False,
+            public=True,
             runtime_region="eu-west-1",
             vision=True,
             context_window=256_000,

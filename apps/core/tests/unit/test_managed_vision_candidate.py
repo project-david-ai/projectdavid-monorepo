@@ -62,11 +62,11 @@ def tool_exchange():
     ]
 
 
-def test_candidate_capability_is_exact_and_private():
+def test_candidate_capability_is_exact_and_public():
     assert MODELS[MODEL].family == "qwen"
     assert MODELS[MODEL].completion_cap == 2048
     assert MODELS[MODEL].runtime_region == "eu-west-1"
-    assert UNIFIED not in PUBLIC_MODELS
+    assert UNIFIED in PUBLIC_MODELS
     assert is_managed_vision_model(UNIFIED)
     assert {m for m, spec in MODELS.items() if spec.vision} == {MODEL}
     assert not is_managed_vision_model(MODEL)
@@ -322,7 +322,7 @@ def test_commissioning_owner_policy(monkeypatch, configured, caller, flag, allow
     "model,owner,allow_managed,key,reference,expected",
     [
         (UNIFIED, "owner", True, None, None, None),
-        (UNIFIED, "other", True, None, None, 503),
+        (UNIFIED, "other", True, None, None, None),
         (UNIFIED, "owner", False, None, None, 503),
         (UNIFIED, "owner", True, "caller-key", None, 422),
         (UNIFIED, "owner", True, None, "pkey", 422),
@@ -376,8 +376,15 @@ def test_commissioning_router(
 def test_private_vision_transport_denies_before_bridge(
     monkeypatch, configured, caller, flag
 ):
+    from dataclasses import replace
+
     from src.api.entities_api.clients import unified_async_client as transport
 
+    # Exercise the private-vision guard with a private candidate spec even though
+    # qwen.qwen3-vl-235b-a22b itself is now public.
+    monkeypatch.setattr(
+        transport, "MODELS", {MODEL: replace(MODELS[MODEL], public=False)}
+    )
     monkeypatch.setenv("MANAGED_BILLING_ROUTING_ENABLED", flag)
     if configured is None:
         monkeypatch.delenv("MANAGED_QWEN_VL_COMMISSIONING_USER_ID", raising=False)
