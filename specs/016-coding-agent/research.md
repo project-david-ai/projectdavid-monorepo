@@ -53,7 +53,8 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   `git grep -n 'if identity.run_id is None\|self._admit(db' -- $C/services/inference_usage_service.py`.
 - **E7** The managed registry gives each model a family, a completion cap and a public flag, and no
   context window: Ergo 1.0 131,072; GPT-OSS 120B and 20B 16,000; Kimi K3 and K3.1 2,048; Qwen3
-  Next 80B 8,192; Qwen3 Coder Next 16,384 (London region); the private vision model 2,048.
+  Next 80B 8,192; Qwen3 Coder Next 16,384 (London region); the vision model 2,048 (private when
+  this was read, public since its activation on 2026-12-21).
   `git grep -n -A 2 'BedrockModel(' -- $C/clients/bedrock_models.py`;
   `git grep -c context_window -- $C/clients/bedrock_models.py` (no match on `cb63f42`; phase 1
   added the field, and the windows that it holds since 2026-12-18 are those of O18).
@@ -117,7 +118,8 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   `git grep -n '"--network=none"\|"--ignore-cgroups"\|("RLIMIT_CPU"' -- $S/services/isolation/gvisor.py`;
   `git grep -n 'host-uds' -- $S` (no match).
 - **E25** Core already gates a capability to one owner by an operator setting (the commissioning of
-  the private vision model).
+  a private vision model, which Qwen3 VL 235B A22B was until its public activation on 2026-12-21;
+  the gate stays for the next private candidate).
   `git grep -n 'MANAGED_QWEN_VL_COMMISSIONING_USER_ID' -- $C/clients/bedrock_models.py`.
 - **E26** The SDK turns the frames of a Run's stream into typed events by their `type`
   (`hot_code_output`, `code_status` and `shell_status` among them, sent by Core's code interpreter
@@ -608,7 +610,8 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   [K3.1](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-moonshot-ai-kimi-k3-1-highspeed.html)).
   Qwen3 Next 80B A3B: 256K and 8K
   ([card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-qwen-qwen3-next-80b-a3b.html)).
-  Qwen3 Coder Next: 256K and 16K (O8). Qwen3 VL 235B A22B, the private vision model: 256K and 8K
+  Qwen3 Coder Next: 256K and 16K (O8). Qwen3 VL 235B A22B, the vision model (private when this
+  was read): 256K and 8K
   ([card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-qwen-qwen3-vl-235b-a22b.html)).
   The registry states each window as written, and a rounded one as its lower bound (256K as
   256,000, 1M as 1,000,000): a window stated too small makes a client condense a little early,
