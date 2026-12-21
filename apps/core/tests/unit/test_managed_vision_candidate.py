@@ -68,7 +68,13 @@ def test_candidate_capability_is_exact_and_public():
     assert MODELS[MODEL].runtime_region == "eu-west-1"
     assert UNIFIED in PUBLIC_MODELS
     assert is_managed_vision_model(UNIFIED)
-    assert {m for m, spec in MODELS.items() if spec.vision} == {MODEL}
+    assert is_managed_vision_model("bedrock/global.moonshotai.kimi-k3")
+    assert is_managed_vision_model("bedrock/global.moonshotai.kimi-k3.1")
+    assert {m for m, spec in MODELS.items() if spec.vision} == {
+        MODEL,
+        "global.moonshotai.kimi-k3",
+        "global.moonshotai.kimi-k3.1",
+    }
     assert not is_managed_vision_model(MODEL)
     assert not is_managed_vision_model(f"bedrock/{NEXT}")
     assert not is_managed_vision_model(None)
