@@ -53,6 +53,25 @@
 
 * **mcp:** expose server credential rotation ([62760ca](https://github.com/project-david-ai/projectdavid/commit/62760caebbe0cea5bf9d63dff1f150f74a633a72))
 
+## [1.127.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/sdk-v1.126.0...sdk-v1.127.0) (2026-12-21)
+
+
+### Features
+
+* coding agent phases 2c and 3, phase 4's tooling, phase 2a's follow-ups, egress sockets opened by Core, the CLI with its ACP mode, private origins, pull requests, other GitHub hosts, the Responses and Messages APIs, approve mode, steering, safe repeats, Runs that keep running, explorer sub-runs, network credentials, a cache of anonymous downloads, what a deployment offers and bounds for coding (spec 016) and the outbound gateway (spec 017) ([b880041](https://github.com/project-david-ai/projectdavid-monorepo/commit/b880041ad52027b625260267456f8102418c5869))
+* **sdk:** answer approve-mode coding calls (spec 016 T045) ([9d9c3a8](https://github.com/project-david-ai/projectdavid-monorepo/commit/9d9c3a8ddcd9541978429454b859e71e6cd18386))
+* **sdk:** explorer events, and --explore in the CLI and its ACP mode (spec 016 T081) ([07b2d1b](https://github.com/project-david-ai/projectdavid-monorepo/commit/07b2d1b856ed63d9a727a87dc2b754f78916c511))
+* **sdk:** follow a coding Run's stream again after a lost connection (spec 016 T080) ([5f103e5](https://github.com/project-david-ai/projectdavid-monorepo/commit/5f103e55ae461dff98d78c1378a540a4636c82b2))
+* **sdk:** frame ids of a kept Run's stream and the coding capabilities client (spec 016 T084, T085) ([33d4d01](https://github.com/project-david-ai/projectdavid-monorepo/commit/33d4d01c81b4dd1c32b9b419d8f5481f35ffb5e0))
+* **sdk:** network credentials, and --allow-host and --credential in the CLI and its ACP mode (spec 016 T047) ([a2aa20f](https://github.com/project-david-ai/projectdavid-monorepo/commit/a2aa20fddb6f67cd9efd545416f00626d9dda75d))
+* **sdk:** steer a working coding Run (spec 016 T079) ([96572ea](https://github.com/project-david-ai/projectdavid-monorepo/commit/96572ea8d190c7372add1acb2955517f036daacf))
+
+
+### Bug Fixes
+
+* **sdk:** keep steering messages whatever order their answers arrive in (spec 016 T079) ([9d98ec1](https://github.com/project-david-ai/projectdavid-monorepo/commit/9d98ec1e9c246d142bad28c1394c2b56f9971de5))
+* **sdk:** settle an apply that a crash cut short (spec 016 T082) ([b02f043](https://github.com/project-david-ai/projectdavid-monorepo/commit/b02f04386a336df235a931beb299f457aea25f84))
+
 ## [1.126.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/sdk-v1.125.1...sdk-v1.126.0) (2026-12-20)
 
 

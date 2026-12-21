@@ -30,6 +30,13 @@
 * **accounting:** integrate durable persistence into inference transport ([b7b473a](https://github.com/project-david-ai/projectdavid-core/commit/b7b473a734ba602ec29a2686e53f4bbf67fa3a09))
 * **db:** introduce durable inference usage ledger migration ([133a04f](https://github.com/project-david-ai/projectdavid-core/commit/133a04fd1c34f751908abeea4e534a6241858ae6))
 
+## [1.81.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.80.0...core-v1.81.0) (2026-12-21)
+
+
+### Features
+
+* coding agent phases 2c and 3, phase 4's tooling, phase 2a's follow-ups, egress sockets opened by Core, the CLI with its ACP mode, private origins, pull requests, other GitHub hosts, the Responses and Messages APIs, approve mode, steering, safe repeats, Runs that keep running, explorer sub-runs, network credentials, a cache of anonymous downloads, what a deployment offers and bounds for coding (spec 016) and the outbound gateway (spec 017) ([b880041](https://github.com/project-david-ai/projectdavid-monorepo/commit/b880041ad52027b625260267456f8102418c5869))
+
 ## [1.80.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.79.0...core-v1.80.0) (2026-12-21)
 
 
