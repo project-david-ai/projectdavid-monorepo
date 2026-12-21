@@ -208,6 +208,8 @@ workspace is refused, and the host never opens a path that the guest controls.
 | a change in plan mode | `This Run is in plan mode: the workspace is read-only.` |
 | another Run's session holds the workspace | `The workspace is in use by another run.` |
 | the owner's live sessions are at their limit (counted by Run since T081: a Run's explorers count under it), or a Run's explorers hold 8 sessions | `Too many coding sessions are open for this account.` |
+| the service holds its total of sessions (INV-COD-33) | `The coding sandbox has no room for another session now.` |
+| the owner has their most workspaces and the thread has none (INV-COD-33) | `This account has the most coding workspaces that this deployment allows.` |
 | the session cannot start or failed | `The coding session is not available.` |
 | the session closed during the call | `The coding session ended.` |
 | a cut-off tool call (section 6) | `Your last reply was cut off before its tool call was complete. Make the change in smaller steps.` |

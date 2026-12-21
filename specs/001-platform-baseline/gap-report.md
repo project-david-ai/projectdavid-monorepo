@@ -44,13 +44,13 @@ INV-COD-17 and INV-COD-30 restated, no amendment, no gap registered; the outboun
 context `gateway` with INV-GWY-01 to 06 and INV-ARC-04, GAP-59 to GAP-64 registered and closed
 with PI-06, INV-TOL-04, INV-TOL-05 and INV-AUT-18 restated, constitution v6.1.0) |
 **Constitution**: v6.1.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (175 invariants, 64 gaps: 1 open, 63 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` (179 invariants, 64 gaps: 1 open, 63 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 1600 of 1600 required mutants of those guards are killed by the suite. The
+enforced in code, and 1670 of 1670 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -2198,8 +2198,8 @@ a plane for the connections that only Core's own policy had guarded.
 
 ## What was verified and what was not
 
-- **Verified offline**: 1391 invariant test cases against the real production code (175 invariants,
-  17 contexts), 1600 required mutants (all killed), registry checks for catalogue, markers, kill
+- **Verified offline**: 1431 invariant test cases against the real production code (179 invariants,
+  17 contexts), 1670 required mutants (all killed), registry checks for catalogue, markers, kill
   list, closed gaps and rendered contracts. The tests take about 2 to 10 minutes on 4 cores
   (519 seconds as an unprivileged user for the 2110 after the outbound gateway on 2026-12-20,
   while the kill list ran beside it, 557 seconds for the 2033 after the cache of anonymous

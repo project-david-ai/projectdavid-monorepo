@@ -1135,6 +1135,48 @@ Every phase:
   answers at once. A request that the cache answers MUST be one log line with the outcome `cached`
   and no path, query or header. Contract: contracts/egress-and-abuse.md, section 9. Invariant:
   INV-COD-31; INV-COD-16, INV-COD-17 and INV-COD-30 restated.
+- **FR-059** (what a deployment offers; tasks T085, built on 2026-12-21): Core MUST answer
+  `GET /v1/coding/capabilities` for the caller alone, with the fields of contracts/capabilities.md
+  always present: whether a sandbox service can be reached, the modes and environments a declaration
+  may name, whether the network, the credentials, git and explorers are on for the caller's owner
+  and the bound of each, how many network credentials the caller holds (counted from their rows,
+  never read) and the limits of a session and a workspace. Each switch MUST be the result of the
+  rule that refuses the declaration (so the answer never says yes where a declaration is refused,
+  nor no where it is accepted) and each number the bound at which that rule refuses; the limits
+  MUST be those that the sandbox service reads, by its names and with its defaults. The answer MUST
+  hold no secret, no private origin or address of the operator's, nothing of another owner and one
+  address only: the installation page of the operator's GitHub App on github.com, and only where git
+  is on for the caller. It MUST need a key. The SDK MUST offer it. Contract:
+  contracts/capabilities.md. Invariant: INV-COD-32; INV-COD-01, INV-COD-14, INV-COD-19, INV-COD-28
+  and INV-COD-29 restated.
+- **FR-060** (the sandbox's total of sessions and an owner's workspaces; tasks T087, built on
+  2026-12-21): The sandbox service MUST hold at most `CODING_SESSIONS_TOTAL` live sessions at once
+  (default 8; explorers' sessions and the ones being opened counted, so that no number of calls at
+  once passes it) and an owner at most `CODING_WORKSPACES_PER_OWNER` workspaces (default 10, one for
+  each thread; a workspace that its thread replaces, a staging directory and a link are not
+  counted). A coding call past the first limit MUST be refused with `The coding sandbox has no room
+  for another session now.`, and a call for a thread with no workspace past the second with `This
+  account has the most coding workspaces that this deployment allows.`, neither opening anything; a
+  creation, an import or a clone past the second limit MUST be refused before anything is
+  transferred and again where it lands, and no two creations of one owner may both pass it; the
+  sandbox MUST answer 429 and Core MUST give the owner its own words on every route. Contracts:
+  contracts/workspace-session.md, sections 2, 3 and 6; contracts/coding-tools.md, section 5.
+  Invariant: INV-COD-33; INV-COD-04 and INV-COD-05 restated.
+- **FR-061** (erasure and coding Runs; tasks T086, built on 2026-12-21): The quarantine of an account
+  that is erased MUST cancel the account's Runs that have not ended and whose own snapshot declares
+  the coding tool, through the Run service as the owner's own cancel does, and no other Run, so that
+  an erasure does not wait hours for a task that the owner can no longer see. A Run that cannot be
+  cancelled, or that ended meanwhile, MUST stop neither the quarantine nor the others, and a failure
+  MUST leave a fixed log line only. Erasure MUST still delete nothing until every Run of the account
+  has recorded its end and the sandbox has drained. Invariant: INV-COD-34; PI-02, PI-16 and PI-18
+  restated.
+- **FR-063** (the policy that the platform ships to the billing service; tasks T088, built on
+  2026-12-21): The managed bridge policy that `pdavid provision-billing` writes MUST bound each
+  managed model's completion at exactly Core's cap for it and its prompt at no less than the model's
+  context window, MUST name every public model of the catalogue and no model that Core does not
+  know, so that a coding call on Auto is never refused for a ceiling and a call above a cap, which
+  Core refuses first, never reaches the billing service. Invariant: INV-INF-17 (accounting; spec
+  007, FR-020).
 
 Clients and self-hosted deployments (contract: contracts/clients-and-self-hosting.md):
 
@@ -1174,6 +1216,14 @@ Clients and self-hosted deployments (contract: contracts/clients-and-self-hostin
   of its own with its two volumes, mounted as contracts/git-push.md says, git off by default, and
   the steps for an operator's own GitHub App. No invariant: the platform package's tests and the
   shared check of every compose file (tasks.md).
+- **FR-062** (SDK frame ids and capabilities, built on 2026-12-21; tasks T084, T085): The SDK MUST
+  yield, when asked (`with_ids=True` on `stream_inference_response` with `keep_running=True` and on
+  `follow_run_stream`, and on the synchronous wrapper's `stream_chunks` and `follow_chunks`), the id
+  of each kept frame beside its chunk, so that a client that keeps its position reattaches with
+  `after=<id>`; the default MUST be unchanged and the argument without `keep_running` a `ValueError`.
+  It MUST offer `client.coding_capabilities.retrieve()` for FR-059. No invariant: the SDK's own tests
+  prove both (`packages/sdk/tests/unit/test_kept_runs.py`,
+  `test_coding_capabilities_client.py`).
 
 ### Key Entities *(include if feature involves data)*
 
@@ -1347,6 +1397,34 @@ the sandbox service nor a client can change (research D52). Full model:
   host every time; the cache writes no file; the size is read as whole megabytes up to 4,096 and a
   wrong value stops the proxy with a message that does not repeat it; and every compose file passes
   the setting to the proxy.
+- **SC-023** (tasks T085): For each of fourteen settings of the operator (everything off as shipped,
+  the network on for every owner or for one, with and without credentials and with few hosts, the
+  switch off beside owners and credentials, no host to add, git for every owner, for one or for none,
+  explorers off or held at eight, two environments), what the answer says is accepted by Core's own
+  refusal for the caller's owner and what it says is off is refused, each number is the bound at which
+  the refusal comes, the count of credentials in use is the caller's alone and of the network kind
+  alone, the limits equal what the sandbox service reads from the same settings, a setting that is no
+  positive whole number shows as its default, no secret or address of the operator's is in the
+  answer or in the log, the installation address is GitHub's own and only where git is on, the
+  application mounts the route under `/v1` and a request without a key is refused 401.
+- **SC-024** (tasks T087): With the sandbox service's total of sessions at 2 and an owner's workspaces
+  at 2: a third session is refused in its own words and opens nothing; five owners calling at once
+  open two and are refused three; a start that fails gives its place back; an owner's third
+  workspace is refused by an empty workspace, an import and a clone, before the transfer and again
+  where it lands; six creations or six imports at once of one owner leave two workspaces; a staging
+  directory, a link and another owner's workspaces are not counted; a thread that replaces its
+  workspace is not refused; and the owner reads 429 with Core's own words on every route.
+- **SC-025** (tasks T086): With coding Runs of an owner queued, in progress and waiting for an
+  action, an ordinary Run, a chat Run and a completed coding Run of the same account and a coding Run
+  of another: erasure's quarantine cancels the first three and asks the Run service for no other, closes
+  their sessions once the cancel commits, and leaves every other Run as it was; an erasure of an
+  account with only coding Runs working is no longer held up by them and one with an ordinary Run
+  working still is; a Run that fails to cancel or ended meanwhile stops neither the quarantine nor the
+  others, and the next attempt tries it again.
+- **SC-026** (tasks T088): The shipped policy's output ceiling of each managed model equals Core's
+  cap for it, its prompt ceiling covers the window, every public model has one and none names an
+  unknown model; each of six faults (a ceiling below or above a cap, a prompt ceiling below a window,
+  a cap changed on either side, a policy for a model that Core does not know) fails the test.
 
 ## Assumptions
 

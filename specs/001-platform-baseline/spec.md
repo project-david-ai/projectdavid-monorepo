@@ -328,9 +328,9 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: 100% of catalogued invariants (175) are proved by at least one test; checked by
+- **SC-001**: 100% of catalogued invariants (179) are proved by at least one test; checked by
   `test_registry.py`.
-- **SC-002**: 100% of required mutants (1600) are killed; checked by `test_kill_list.py` and
+- **SC-002**: 100% of required mutants (1670) are killed; checked by `test_kill_list.py` and
   `mutation/run_kill_list.py`.
 - **SC-003**: Every registered gap (64) is either open, and then encoded as a strict expected
   failure (one today, GAP-53), or closed (63), and then guarded by its regression tests and at

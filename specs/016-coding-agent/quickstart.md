@@ -533,6 +533,35 @@ works on a new workspace of the session's repository, with build, approve and pl
 (in approve mode the editor asks before each command and each change), and the editor shows the
 workspace's changes file by file before they are applied.
 
+### What a deployment offers, and what it bounds (built on 2026-12-21; T084 to T088)
+
+A client that builds a form for the coding agent asks which parts of the tool the operator has
+switched on for its user, instead of trying a declaration and reading the refusal
+([contracts/capabilities.md](contracts/capabilities.md)):
+
+```bash
+curl -s "$ENTITIES_BASE_URL/v1/coding/capabilities" -H "X-API-Key: $ENTITIES_API_KEY"
+```
+
+```python
+caps = client.coding_capabilities.retrieve()            # a dictionary; every field is always present
+if caps["network"]["enabled"]:
+    print("add up to", caps["network"]["max_hosts"], "hosts")
+print(caps["limits"])                                   # sessions, workspaces, bytes, retention, lifetimes
+```
+
+A client that follows a Run that keeps running keeps its own position: pass `with_ids=True` to
+`stream_inference_response(..., keep_running=True)` or to `follow_run_stream` and each item is
+`(frame_id, chunk)`; after a drop, `follow_run_stream(run_id, after=<the last frame_id>)` goes on
+from there.
+
+The sandbox holds at most `CODING_SESSIONS_TOTAL` sessions (8) and an owner at most
+`CODING_WORKSPACES_PER_OWNER` workspaces (10); past them a coding call is refused in fixed words and
+a workspace route answers 429 (INV-COD-33). Size them to the host: a session is bounded at 2 GiB of
+memory, so eight in all is a ceiling, and the capabilities route shows both numbers as they are
+set. An account's erasure cancels its coding Runs when it starts, so it no longer waits for a task
+that is still running (INV-COD-34).
+
 ## 7. Change the design
 
 Edit the documents in this folder. When a phase is built, its rules move from

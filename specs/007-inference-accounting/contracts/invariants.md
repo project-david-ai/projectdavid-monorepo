@@ -11,17 +11,17 @@ Aggregates: InferenceUsageAttempt, ProviderKey, Credential.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 16 | 0 | 0 | 16 |
+| aggregate | 17 | 0 | 0 | 17 |
 | process | 3 | 0 | 0 | 3 |
-| **all** | 19 | 0 | 0 | 19 |
+| **all** | 20 | 0 | 0 | 20 |
 
-64 test functions prove them, 0 open gaps touch them (2 closed) and 108 mutants are required to be killed.
+67 test functions prove them, 0 open gaps touch them (2 closed) and 114 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_coding_condensation.py test_credentials.py test_inference_accounting.py test_openai_compat.py
+python -m pytest test_coding_condensation.py test_credentials.py test_inference_accounting.py test_managed_bridge_policy.py test_openai_compat.py
 python mutation/run_kill_list.py --context accounting
 python -m pytest test_registry.py
 ```
@@ -159,6 +159,14 @@ The route's Anthropic Messages API, mounted only when its own switch is on and u
 - Code: `apps/core/src/api/entities_api/services/anthropic_messages_service.py::parse_messages_request`, `apps/core/src/api/entities_api/services/anthropic_messages_service.py::_messages`, `apps/core/src/api/entities_api/services/anthropic_messages_service.py::_tools`, `apps/core/src/api/entities_api/services/anthropic_messages_service.py::MessageReply`, `apps/core/src/api/entities_api/services/openai_compat_service.py::check_for_model`, `apps/core/src/api/entities_api/routers/anthropic_compat_router.py::create_message`, `apps/core/src/api/entities_api/app.py::create_app`
 - Tests: `test_openai_compat.py::test_a_caller_who_leaves_a_message_never_cuts_the_managed_call_short`, `test_openai_compat.py::test_a_local_models_message_is_served_without_billing`, `test_openai_compat.py::test_a_message_cut_off_or_left_unfinished_never_ends_as_finished`, `test_openai_compat.py::test_a_message_is_one_accounted_attempt_whose_end_follows_settlement`, `test_openai_compat.py::test_a_messages_request_is_checked_and_refused_like_a_completion`, `test_openai_compat.py::test_an_anthropic_parameter_the_route_cannot_honour_is_refused_by_name`, `test_openai_compat.py::test_everything_a_message_accepts_without_applying_is_named`, `test_openai_compat.py::test_reasoning_is_shown_only_when_thinking_is_asked_for_and_not_hidden`, `test_openai_compat.py::test_the_callers_messages_reach_the_model_in_order_and_its_calls_come_back_whole`, `test_openai_compat.py::test_the_dialect_is_mounted_only_when_switched_on_and_never_in_place_of_cores_own`, `test_openai_compat.py::test_the_messages_route_runs_nothing_and_stores_or_logs_no_text`
 - Mutants: M-INF16-01, M-INF16-02, M-INF16-03, M-INF16-04, M-INF16-05, M-INF16-06, M-INF16-07, M-INF16-08, M-INF16-09, M-INF16-10, M-INF16-11, M-INF16-12, M-INF16-13, M-INF16-14, M-INF16-15, M-INF16-16, M-INF16-17, M-INF16-18, M-INF16-19, M-INF16-20, M-INF16-21, M-INF16-22, M-INF16-23, M-INF16-24, M-INF16-25, M-INF16-26, M-INF16-27, M-INF16-28, M-INF16-29, M-INF16-30, M-INF16-31, M-INF16-32, M-INF16-33, M-INF16-34, M-INF16-35, M-INF16-36, M-INF16-37
+
+### INV-INF-17: aggregate InferenceUsageAttempt, enforced
+
+The managed bridge policy that the platform ships (the file that `pdavid provision-billing` gives the billing service) bounds each managed model's completion at exactly the cap that Core's catalogue states for it and its prompt at no less than the model's context window, it names every public model of the catalogue, and it names no model that Core does not know. So a call within the cap, which is what a coding Run whose Assistant leaves the maximum on Auto asks for, is never refused by the billing service for a ceiling, and a call above it, which Core's client and the OpenAI-compatible route refuse before anything is spent, never reaches it (INV-INF-08, INV-INF-09).
+
+- Code: `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json`, `packages/platform/projectdavid_platform/billing_provisioning.py::load_packaged_policy_text`, `apps/core/src/api/entities_api/clients/bedrock_models.py::MODELS`, `apps/core/src/api/entities_api/services/coding_tool.py::completion_cap`, `apps/core/src/api/entities_api/services/openai_compat_service.py::check_for_model`
+- Tests: `test_managed_bridge_policy.py::test_each_models_input_ceiling_covers_its_context_window`, `test_managed_bridge_policy.py::test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it`, `test_managed_bridge_policy.py::test_every_public_model_has_a_policy_and_no_policy_names_a_model_core_does_not_know`
+- Mutants: M-INF17-01, M-INF17-02, M-INF17-03, M-INF17-04, M-INF17-05, M-INF17-06
 
 ### PI-03: process across identity, runs, accounting, enforced
 
@@ -321,3 +329,9 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-INF16-37 | INV-INF-16 | `apps/core/src/api/entities_api/services/openai_compat_service.py` | Stop sequences refused for a model that takes none are named by Chat Completions' field, which the caller never sent. | `test_an_anthropic_parameter_the_route_cannot_honour_is_refused_by_name` |
 | M-INF10-03 | INV-INF-10 | `apps/core/src/api/entities_api/routers/anthropic_compat_router.py` | A debugging line logs the Messages request body, so prompts, tool output and secrets in it reach the logs. | `test_the_messages_route_runs_nothing_and_stores_or_logs_no_text` |
 | M-INF11-09 | INV-INF-11 | `apps/core/src/api/entities_api/services/openai_compat_service.py` | Every dialect's effort becomes a hint, so a Chat Completions or Responses request whose effort the model cannot take is answered without it instead of refused by name. | `test_a_responses_parameter_the_route_cannot_honour_is_refused_by_name` |
+| M-INF17-01 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped ceiling for Ergo is below Core's cap, so the billing service refuses every coding call on Auto. | `test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it` |
+| M-INF17-02 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped ceiling for Kimi K3.1 is above Core's cap, so the billing service would admit a call that Core never sends. | `test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it` |
+| M-INF17-03 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped prompt ceiling for Ergo is below its window, so the hold of a long prompt is smaller than its cost. | `test_each_models_input_ceiling_covers_its_context_window` |
+| M-INF17-04 | INV-INF-17 | `apps/core/src/api/entities_api/clients/bedrock_models.py` | Core's cap for a model is changed and the shipped policy is not, so the two disagree. | `test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it` |
+| M-INF17-05 | INV-INF-17 | `apps/core/src/api/entities_api/clients/bedrock_models.py` | Core raises a cap and the shipped policy still refuses what Core now asks for. | `test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it` |
+| M-INF17-06 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | A policy names a model that Core does not know, and the public model that it was for has none: the billing service refuses it. | `test_every_public_model_has_a_policy_and_no_policy_names_a_model_core_does_not_know` |

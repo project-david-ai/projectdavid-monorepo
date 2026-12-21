@@ -43,7 +43,10 @@ found`), and refuses import, export and delete with 409 (`The workspace is in us
 is live. As built (`routers/workspaces_router.py`, `services/coding_workspaces.py`): a workspace
 that does not exist is 404 `Workspace not found`, a workspace or an archive over the limit is 413
 `The workspace would be larger than this deployment allows.`, and a sandbox that cannot be reached
-is 503 `Coding workspaces are not available.`
+is 503 `Coding workspaces are not available.` An owner who has `CODING_WORKSPACES_PER_OWNER` (10)
+workspaces already is refused a workspace for another thread, by an empty workspace, an import or a
+clone, with 429 `You have the most coding workspaces that this deployment allows.`: the sandbox
+answers 429 and Core gives its own words on every route (tasks T087, INV-COD-33).
 
 | Route | Body | Answer |
 |---|---|---|
@@ -90,6 +93,13 @@ A session is opened by the first coding call of an attempt, after that call is a
   `The workspace is in use by another run.`;
 - if the owner already has `CODING_SESSIONS_PER_OWNER` (2) live sessions, the call is refused with
   `Too many coding sessions are open for this account.`;
+- if the service already holds `CODING_SESSIONS_TOTAL` (8) sessions, those that are being opened
+  counted too and explorers' included, the call is refused with
+  `The coding sandbox has no room for another session now.` and opens nothing (INV-COD-33);
+- if the call is for a thread that has no workspace yet and the owner already has
+  `CODING_WORKSPACES_PER_OWNER` (10) workspaces, the call is refused with
+  `This account has the most coding workspaces that this deployment allows.` and makes nothing
+  (INV-COD-33);
 - if the sandbox cannot start under gVisor, the call is refused with
   `The coding session is not available.` and no other runtime is tried (INV-COD-02);
 - with network on (phase 2b), Core opens the attempt's socket on the egress proxy's control socket
@@ -221,6 +231,8 @@ An environment is a prepared, read-only root filesystem that the operator lists 
 | private `/tmp` | 512 MiB | `CODING_SESSION_TMP_BYTES` |
 | workspace | 1 GiB | `CODING_WORKSPACE_BYTES` |
 | live sessions per owner | 2 | `CODING_SESSIONS_PER_OWNER` |
+| live sessions in all (the sessions being opened, and explorers', included) | 8 | `CODING_SESSIONS_TOTAL` |
+| workspaces per owner (one for each thread; a workspace that its thread replaces is not another) | 10 | `CODING_WORKSPACES_PER_OWNER` |
 | call timeout | 120 s default, 600 s at most | `CODING_CALL_TIMEOUT_SECONDS` |
 | retention after the last session closes | 72 hours | `CODING_WORKSPACE_RETENTION_SECONDS` |
 

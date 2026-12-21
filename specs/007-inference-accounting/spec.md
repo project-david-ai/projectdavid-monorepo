@@ -23,11 +23,14 @@ runs to its end and settles, on the Run path as on the route, and the end of an 
 before its account's quarantine is recorded while the erasure is pending, which waits for it
 (PI-18, owned by Identity and access). Since 2026-12-19 the route also speaks OpenAI's Responses
 API, as the same completion in a second dialect (INV-INF-15), and since 2026-12-20 Anthropic's
-Messages API, as a third dialect under a prefix and a switch of its own (INV-INF-16). Its rules
-are the invariants `INV-INF-01` to `INV-INF-16` and the process invariants `PI-03`, `PI-04` and `PI-09` in
+Messages API, as a third dialect under a prefix and a switch of its own (INV-INF-16), and since
+2026-12-21 the bridge policy that the platform ships is held to Core's completion caps
+(INV-INF-17). Its rules
+are the invariants `INV-INF-01` to `INV-INF-17` and the process invariants `PI-03`, `PI-04` and `PI-09` in
 [contracts/invariants.md](contracts/invariants.md), proved by tests in
-`tests/invariants/test_inference_accounting.py`, `tests/invariants/test_credentials.py` and
-`tests/invariants/test_openai_compat.py`. The code keeps every rule today.
+`tests/invariants/test_inference_accounting.py`, `tests/invariants/test_credentials.py`,
+`tests/invariants/test_openai_compat.py` and `tests/invariants/test_managed_bridge_policy.py`. The
+code keeps every rule today.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -314,6 +317,14 @@ settles it at once at the price of the reply, within its budget.
   MUST send the caller's messages to the model in their order, keep each call's id, return each
   call whole with the input the model wrote, run no tool and load none on demand, store nothing,
   and name every field it accepts without applying. Invariant: INV-INF-16.
+- **FR-020** (the shipped bridge policy; 016: T088, built on 2026-12-21): The managed bridge policy
+  that the platform ships, which `pdavid provision-billing` gives the billing service, MUST bound
+  each managed model's completion at exactly the cap that Core's catalogue states for it and its
+  prompt at no less than the model's context window, MUST name every public model of the
+  catalogue and no model that Core does not know. A call within a cap (the budget of a coding Run
+  whose Assistant leaves the maximum on Auto is the cap itself) is then never refused by the billing
+  service for a ceiling, and a call above it, which Core's client and the route refuse before
+  anything is spent, never reaches it. Invariant: INV-INF-17; INV-INF-08 and INV-INF-09 restated.
 
 ### Key Entities *(include if feature involves data)*
 

@@ -71,3 +71,8 @@ and 47 of 47 accounting mutants killed; GAP-54 is closed and the context has no 
 
 **Checkpoint (2026-12-20, the Anthropic Messages API)**: 19 invariants proved by 64 test functions
 and 108 of 108 accounting mutants killed; no gap.
+
+- [X] T015 [US4] The shipped bridge policy and Core's completion caps say the same (016: T088, research D95): `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json`, the file that `pdavid provision-billing` writes for the billing service, bounds each managed model's completion at the cap of Core's catalogue (Ergo 131,072, GPT-OSS 16,000, Qwen3 Coder Next 16,384, Qwen3 Next 8,192, Kimi and Qwen3 VL 2,048) and its prompt at no less than the model's window; catalogue INV-INF-17, prove it in `tests/invariants/test_managed_bridge_policy.py` (3 test functions, read through the platform's own loader and Core's catalogue) and add the required mutants M-INF17-01 to M-INF17-06 (a ceiling below a cap, above a cap, a prompt ceiling below a window, a changed cap on either side, a policy for a model that Core does not know) [done 2026-12-21, with no amendment of the constitution] (001: T136)
+
+**Checkpoint (2026-12-21, the shipped policy)**: 20 invariants proved by 67 test functions and 114
+of 114 accounting mutants killed; no gap.

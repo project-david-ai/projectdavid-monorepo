@@ -377,6 +377,7 @@ path, a name or a body. In phase 2c `coding_session_opened` also holds `git` and
 | `CODING_SESSION_IDLE_SECONDS`, `CODING_SESSION_LIFETIME_SECONDS` | 600, 14,400 | workspace-session |
 | `CODING_SESSION_MEMORY_BYTES`, `CODING_SESSION_PROCESSES`, `CODING_SESSION_TMP_BYTES` | 2 GiB, 256, 512 MiB | workspace-session |
 | `CODING_SESSIONS_PER_OWNER` | 2 | workspace-session |
+| `CODING_SESSIONS_TOTAL`, `CODING_WORKSPACES_PER_OWNER` | 8 sessions in all (explorers' and the ones being opened included), 10 workspaces for an owner | workspace-session (T087) |
 | `CODING_SESSION_CPUS`, `CODING_SESSION_CPU_SECONDS` | 2, 7,200 | workspace-session |
 | `CODING_EGRESS_ENABLED`, `CODING_EGRESS_OWNERS`, `CODING_EGRESS_DENIED_OWNERS` | `false`, nobody, nobody | egress-and-abuse |
 | `CODING_EGRESS_DEFAULT_HOSTS`, `CODING_EGRESS_DENIED_HOSTS`, `CODING_EGRESS_MAX_OWNER_HOSTS` | registries and git hosts, none, 20 | egress-and-abuse |

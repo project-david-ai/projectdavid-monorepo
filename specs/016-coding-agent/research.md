@@ -469,6 +469,40 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
     and keeps none that the connection's end delimits.
   `git grep -n 'ANSWER_VARIES' -- $C/egress/cache.py`;
   `git grep -n 'def settled' -- tests/invariants/test_coding_egress_cache.py`.
+- **E63** (found while the capabilities, the limits and the erasure of a workbench were designed,
+  2026-12-21) Four facts.
+  - Erasure waited for a coding Run for hours. `erase_user` refuses while any Run of the account is
+    not terminal; a coding Run keeps running when its stream closes (T080) and may work until its
+    session's lifetime, four hours, so an owner who was erased while a task ran waited for it. The
+    sandbox's account drain (`sandbox_drain`) already closes the owner's sessions and removes the
+    workspace directories of their account, so nothing of the sandbox needs a new step: the wait is
+    the Run's. The quarantine cancelled no Run.
+  - The sandbox service had no bound on its sessions in all and none on one owner's workspaces. It
+    bounded sessions per owner (2), memory, processes, time and each workspace's size, and swept a
+    workspace after its retention (72 hours after the last session closed). A host's memory was the
+    only bound of sessions in all, and a disk was the only bound of an owner's workspaces; one owner
+    with many threads could fill the volume.
+  - A client could not tell what it could ask for. The declaration's rules (`declaration_refusal`)
+    refuse a mode, an environment, the network, a credential, git or explorers that the deployment
+    does not serve, but only when a declaration is saved or a Run starts. The answer was in the
+    settings and in the owner's lists, and no route said it.
+  - The SDK read the frame id of each kept frame to resume after a drop, and gave it to no caller:
+    `follow_run_stream` could resume from a position that its own stream had held, but a client that
+    keeps its position (a console that reconnects after a page reload) could not know it.
+  `git grep -n 'def erase_user' -- $C/services/account_erasure.py`;
+  `git grep -n 'sessions_per_owner' -- $C/../sandbox/services/coding/service.py`;
+  `git grep -n 'def _kept_stream' -- packages/sdk/src/projectdavid/clients/inference_client.py`.
+- **E64** (found while the policy of the billing service was compared with Core's catalogue,
+  2026-12-21) The completion cap of each managed model is stated twice: in Core's catalogue
+  (`MODELS[...].completion_cap`), which refuses a larger request before anything is spent and which
+  a coding Run on Auto asks for exactly, and in the policy that the platform ships to the billing
+  service (`managed_bridge_policy.dev.json`, `output_token_ceiling`), where a request above the
+  ceiling is refused whatever its reason. Nothing compared them. The two agree today for every
+  model (Ergo 131,072; GPT-OSS 16,000; Qwen3 Coder Next 16,384; Qwen3 Next 8,192; Kimi and Qwen3 VL
+  2,048), and a change of one that does not follow in the other would refuse every coding call on
+  Auto of that model, or admit what Core never sends.
+  `git grep -n 'completion_cap' -- $C/clients/bedrock_models.py $C/services/coding_tool.py`;
+  `git grep -n 'output_token_ceiling' -- packages/platform/projectdavid_platform`.
 
 ## 3. Outside facts (read 2026-12-17)
 
@@ -1939,6 +1973,64 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   downloaded, which nothing deletes with an account without another path); a cache shared by every
   owner for the default list's hosts (M22); and refusing to keep any answer that sets a cookie
   (E62: it would keep nothing of npm's).
+- **D92 What a deployment offers: one read-only route made of the rules themselves (T085,
+  2026-12-21).** `GET /v1/coding/capabilities` answers, for the caller's owner, which parts of the
+  coding tool a declaration may use and within which limits (contracts/capabilities.md). Each switch
+  is the result of the function that refuses the declaration (`egress.policy.owner_permitted`, the
+  credentials count, `coding_git.owner_permitted`, `coding_explore.explorers`), not a second table
+  of the same facts, and the invariant's test proves each yes and each no against the real
+  `declaration_refusal`; the limits are read by the names and with the defaults that the sandbox
+  service reads them, and a test compares the two. It holds counts, names of switches and one
+  address (the GitHub App's installation page on github.com), no secret, no private origin and
+  nothing of another owner. Alternatives: a static document of the shipped defaults (it drifts from
+  the operator's settings at once); asking the sandbox service (it knows nothing of an owner's
+  lists, and Core must answer when it is down: `available` says so); one probe route for each
+  feature (more calls for the same facts); and putting the facts in the Assistant routes' refusals
+  only (a form still has to try to find out). Rule: INV-COD-32 (WorkspaceSession, no new
+  aggregate).
+- **D93 The sandbox's total of sessions and an owner's workspaces (T087, 2026-12-21).** Two settings
+  with bounded defaults, as every setting of the sandbox has: `CODING_SESSIONS_TOTAL` (8) and
+  `CODING_WORKSPACES_PER_OWNER` (10); a value that is no positive whole number stops the service
+  at start-up, as the others do (and Core's answer then shows the default, D92). The total counts
+  every live session, explorers' included, and the sessions being opened (a set that a start adds
+  its key to before it awaits and removes when it ends, whatever way), so that no number of calls
+  at once passes it; the refusal is a fixed text of its own, not the per-owner text, so that a model
+  and a person can tell a full host from their own limit. An owner's workspaces are the
+  `thread-` directories of their account, read and never followed (INV-COD-03); a staging directory
+  and a link are not workspaces; a thread that already has one replaces it without counting as
+  another. The count and the creation happen under one lock, so that two creations of one owner
+  cannot both pass the limit; an import or a clone is refused when it starts and again when it
+  lands (a workspace may have appeared meanwhile). The sandbox answers 429 and Core gives the owner
+  its own fixed words on every route. The defaults are bounds and not a promise of capacity (8
+  sessions of up to 2 GiB each is a ceiling, and twenty idle sessions took 577 MiB on a 4-vCPU
+  guest, section 10): the operator sets them to the host.
+  Alternatives: a limit that evicts the owner's oldest workspace (it deletes work without being
+  asked); a bound only on disk (the volume is shared and a full volume breaks every owner's
+  session); and a queue for a session (a call waits an unbounded time; the model can retry or
+  say so). Rule: INV-COD-33.
+- **D94 Erasure cancels the account's coding Runs (T086, 2026-12-21).** The quarantine asks the
+  Run service to cancel each of the owner's Runs that has not ended and whose own snapshot declares
+  the coding tool, as the owner's own cancel does, so that each attempt ends in the cancel's
+  transaction and its sessions are closed once it commits (PI-16). Erasure still deletes nothing
+  until every Run of the account has recorded its end and the sandbox has drained (PI-18), so the
+  cancel shortens the wait from hours to the time that a worker takes to see its cancel and removes
+  no check; a Run that cannot be cancelled now, or ended meanwhile, is left for the next attempt and
+  the quarantine goes on; nothing of a failure but a fixed log line is kept. Other Runs of the
+  account are not touched: their own bound is the existing wait. Alternative: cancel every Run of
+  the account (a plain Run may be completing a billed call that PI-18 lets end). Rule: INV-COD-34.
+- **D95 The policy of the billing service says Core's caps (T088, 2026-12-21).** The shipped
+  policy's `output_token_ceiling` of each model equals Core's `completion_cap`, its
+  `input_token_ceiling` is at least the model's context window, it names every public model of the
+  catalogue and no model that Core does not know; a test reads it through the platform's own loader
+  and the catalogue through Core's. A ceiling of a deployment's own (a policy file that an operator
+  edits) is the operator's; the guard is of what the platform ships, so a change of a cap in Core
+  that does not follow in the file fails in CI before a release. Rule: INV-INF-17 (accounting).
+- **D96 The SDK yields frame ids when asked (T084, 2026-12-21).** `stream_inference_response(...,
+  keep_running=True, with_ids=True)` and `follow_run_stream(..., with_ids=True)` yield
+  `(frame_id, chunk)` instead of the chunk, so that a client that keeps its position can reattach
+  after a drop with `after=<id>` as its own stream does; the default is unchanged, `with_ids`
+  without `keep_running` is a `ValueError`, and the synchronous wrapper has the same argument.
+  No invariant: the SDK's own tests prove it.
 
 ## 5. Relation to each bounded context
 
@@ -2116,6 +2208,34 @@ credentials were built on 2026-12-20 (T047).
   also reach; and a mirror service of the operator's own, which D79's private origins already let a
   session use. The answer changes the key, the bounds and the erasure, not the checks. Built as
   proposed by the pull request on 2026-12-20; the maintainer may still choose another.
+
+Decided on 2026-12-21. The maintainer asked that every question still open be decided by the
+people who build ("about all remaining decisions you decide autonomously"); each decision below
+is reversible by a later one and was taken with its proposal above:
+
+- **M1** No. A tenant's provider key does not use the route, on the hosted platform or elsewhere:
+  the route accepts no provider credential in a request (INV-INF-08), a tenant who wants a
+  provider of their own uses their own provider keys on Core's Run path, and nothing here holds a
+  key of theirs for the route. T077 is closed as decided and not built.
+- **M5** As proposed and as built: 72 hours after the last session closes, and 1 GiB for one
+  workspace, plus the owner's bound of workspaces (D93).
+- **M6** The defaults are confirmed by the measurement of section 10 and extended with the two
+  bounds of D93: two sessions per owner, eight in all, ten workspaces for an owner; the operator
+  sizes them to the host.
+- **M9** As built: reasoning text is forwarded as `reasoning_content` behind its one constant.
+- **M11** Not in this work. Ordinary Runs keep their present behaviour, and GAP-53 stays the one
+  open gap, as a recorded decision to take on its own: condensing every Run changes the context of
+  runs that no one asked about.
+- **M12** As proposed: the coding toolset image only; the evaluation's instance images only in the
+  evaluation deployment.
+- **M16** No VS Code extension now. The ACP mode serves the editors that speak it, and the
+  capabilities route (D92) and the frame ids (D96) are what a client of its own needs. T049 is
+  closed as decided and not built.
+- **M17** As proposed, with nothing to build: the route accounts the deployment's own models as
+  the Run path does, which records nothing, until the accounting scope covers them.
+- **M18, M19, M21, M22** As built.
+- **M20** Not served. GitLab and Bitbucket mint no token that principle IX allows (O35); T075 is
+  closed as decided and not built.
 
 ## 8. Risks
 
