@@ -135,8 +135,12 @@ class CredentialService:
         user_id: str,
         kind: str,
         payload: dict[str, Any],
+        credential_id: str | None = None,
     ) -> CredentialReference:
-        """Stage one encrypted credential in a caller-owned transaction."""
+        """Stage one encrypted credential in a caller-owned transaction. ``credential_id``
+        names a credential that the caller can find again without a lookup (a durable
+        reference derived from what identifies it); by default a new identifier is made.
+        """
 
         if not user_id:
             raise ValueError("Credential owner is required")
@@ -144,7 +148,10 @@ class CredentialService:
         normalized_kind = self._validate_kind(kind)
         ciphertext = self._encrypt_payload(payload)
 
-        credential_id = UtilsInterface.IdentifierService.generate_prefixed_id("cred")
+        if credential_id is None:
+            credential_id = UtilsInterface.IdentifierService.generate_prefixed_id(
+                "cred"
+            )
 
         row = Credential(
             id=credential_id,

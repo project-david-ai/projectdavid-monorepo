@@ -11,6 +11,9 @@ apps/core on a machine with Docker and internet access, once the sandbox image e
 
 It checks that
 
+* Core opens each attempt's socket on the proxy's control socket for Core, in a volume that the
+  sandbox service does not mount, and the sandbox service's own control socket refuses to open
+  one (tasks T059);
 * a session whose Run declares an allow-list downloads a package from PyPI with pip and clones a
   public repository from GitHub with git, through the proxy and nothing else;
 * the proxy refuses a host off the list, an IP literal, the metadata address, a name of the stack,
@@ -30,8 +33,10 @@ The egress service runs Core's API image in a deployment. Building that image is
 image job, so ``--egress-image`` stands the sandbox image in for it, with Core's source mounted
 read-only (the proxy needs only Python, h11, cryptography and certifi, which both images have).
 Everything else is the compose file's own: the service's user, capabilities, read-only root, DNS,
-volumes and network. The containers and volumes it starts are removed at the end. Run it in CI or
-on a test machine, never on a host where the stack serves.
+volumes and network. Core's API is not started either: Core's own code opens the attempts' sockets
+from the proxy's container, which mounts the control volume where the API does. The containers and
+volumes it starts are removed at the end. Run it in CI or on a test machine, never on a host where
+the stack serves.
 """
 
 from __future__ import annotations
@@ -55,6 +60,12 @@ HOSTS = ("pypi.org", "files.pythonhosted.org", "github.com", "codeload.github.co
 REPOSITORY = "https://github.com/octocat/Hello-World.git"
 PACKAGE = "six==1.17.0"
 READY = "The egress proxy of coding sessions is ready."
+OWNER = "owner_network_probe"
+#: The attempts that get a socket, and the variable that hands their names to the sandbox side.
+ONLINE = ("network", "measure")
+SOCKETS_VARIABLE = "CODING_NETWORK_SOCKETS"
+#: Where Core's API mounts the proxy's control volume (the sandbox service never does).
+CORE_CONTROL_DIR = "/run/coding-egress-control"
 #: What the measurement downloads: wheels of a few large, common packages with their
 #: dependencies, and a repository with a few thousand commits.
 MEASURED_PACKAGES = "'numpy==2.1.3' 'pandas==2.2.3' 'requests==2.32.3'"
@@ -107,9 +118,12 @@ def inside() -> int:
         print("FAIL coding sessions or their network are not ready")
         return 1
 
+    # The sockets that Core opened for the attempts, before their calls, on the host side.
+    sockets = json.loads(os.environ.get(SOCKETS_VARIABLE) or "{}")
+
     def admission(name: str, hosts: tuple[str, ...]) -> CallAdmission:
         return CallAdmission(
-            owner_id="owner_network_probe",
+            owner_id=OWNER,
             thread_id=f"thread_{name}",
             run_id=f"run_{name}",
             attempt_id=f"ep_{name}",
@@ -118,6 +132,7 @@ def inside() -> int:
             environment="standard",
             network="allowlist" if hosts else "none",
             hosts=hosts,
+            egress_socket=sockets.get(name, "") if hosts else "",
         )
 
     online, offline = admission("network", HOSTS), admission("no_network", ())
@@ -158,7 +173,37 @@ def inside() -> int:
             failures.append(name)
         return result
 
+    def verdict(name: str, problems: list[str]) -> None:
+        print(("FAIL " if problems else "ok   ") + name)
+        if problems:
+            print("     " + "; ".join(problems))
+            failures.append(name)
+
     async def scenario():
+        # The sandbox service only reads and closes sockets (T059): its control socket refuses
+        # to open one, and the control socket where Core opens them is not in its container.
+        assert service.egress is not None
+        forged = "f" * 32
+        problems = []
+        if await service.egress.ask({"op": "status"}) is None:
+            problems.append("its control socket does not answer")
+        opened = await service.egress.ask(
+            {"op": "open", "session": forged, "owner": "0" * 64, "hosts": list(HOSTS)}
+        )
+        if opened is not None or os.path.exists(service.egress.directory(forged)):
+            problems.append("its control socket opened a socket")
+        if os.path.exists(CORE_CONTROL_DIR):
+            problems.append(f"{CORE_CONTROL_DIR} is in the sandbox's container")
+        if sorted(sockets) != sorted(ONLINE) or not all(
+            os.path.isdir(service.egress.directory(name)) for name in sockets.values()
+        ):
+            problems.append(
+                f"the sockets that Core opened are not all there: {sockets}"
+            )
+        verdict(
+            "only Core opens a session's socket, on a control socket the sandbox cannot reach",
+            problems,
+        )
         started = time.monotonic()
         await check(
             "pip downloads a package from PyPI through the proxy",
@@ -341,9 +386,27 @@ def inside() -> int:
 
 # --- on the host -----------------------------------------------------------------------------------
 
+#: Core's side, run in the proxy's container, which mounts the control volume where Core's API
+#: does: each attempt's socket, opened the way Core opens it after an admission (T059).
+CORE_SIDE = r"""
+import json, sys
+from src.api.entities_api.services.coding_egress import session_egress
+owner, hosts, names = sys.argv[1], json.loads(sys.argv[2]), json.loads(sys.argv[3])
+answers = {
+    name: session_egress(
+        {"network": "allowlist", "hosts": hosts},
+        owner_id=owner,
+        run_id=f"run_{name}",
+        attempt_id=f"ep_{name}",
+    )
+    for name in names
+}
+print(json.dumps({name: answer.get("socket", "") for name, answer in answers.items()}))
+"""
+
 PROXY_SIDE = r"""
 import json, socket, time
-from src.api.entities_api.egress.wall import REFUSED_NETWORKS, refused, verify
+from src.api.entities_api.outbound.wall import REFUSED_NETWORKS, refused, verify
 status = dict(line.split(":", 1) for line in open("/proc/1/status") if ":" in line)
 result = {
     "uid": status["Uid"].split(),
@@ -420,7 +483,7 @@ class Stack:
 
     def close(self) -> None:
         self.compose("rm", "--stop", "--force", EGRESS, check=False)
-        for volume in ("coding_egress", "coding_egress_ca"):
+        for volume in ("coding_egress", "coding_egress_control", "coding_egress_ca"):
             subprocess.run(
                 ["docker", "volume", "rm", "--force", f"{self.project}_{volume}"],
                 capture_output=True,
@@ -449,6 +512,29 @@ def host(arguments: argparse.Namespace) -> int:
             time.sleep(1)
         print("the egress proxy is ready")
 
+        core = stack.compose(
+            "exec",
+            "-T",
+            EGRESS,
+            "python",
+            "-c",
+            CORE_SIDE,
+            OWNER,
+            json.dumps(HOSTS),
+            json.dumps(ONLINE),
+            check=False,
+        )
+        sockets = (
+            json.loads(core.stdout.strip().splitlines()[-1])
+            if core.returncode == 0 and core.stdout.strip()
+            else {}
+        )
+        verdict(
+            "Core opens the attempts' sockets on the proxy's control socket for Core",
+            sorted(sockets) == sorted(ONLINE) and all(sockets.values()),
+            (core.stdout + core.stderr).strip(),
+        )
+
         tests = (Path.cwd() / "tests").resolve()
         inner = stack.compose(
             "run",
@@ -463,6 +549,8 @@ def host(arguments: argparse.Namespace) -> int:
             # run by path has its own directory on the path instead.
             "--env",
             "PYTHONPATH=/app",
+            "--env",
+            f"{SOCKETS_VARIABLE}={json.dumps(sockets)}",
             "--entrypoint",
             "python",
             SANDBOX,

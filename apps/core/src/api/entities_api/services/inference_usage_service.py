@@ -19,10 +19,11 @@ from projectdavid_orm.projectdavid_orm.execution_ledger import (
     RunDelegation,
     RunExecutionEpoch,
 )
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from src.api.entities_api.harness import vocabulary as harness_vocabulary
 from src.api.entities_api.services.erasure_state import lock_user, require_mutable_user
 
 
@@ -421,14 +422,25 @@ class InferenceUsageService:
                 or identity.execution_actor_id is None
             ):
                 raise UsageConflict("Root execution requires its bound actor")
+            # The root actor: a supervisor that a role activated, or the harness's actor of
+            # an Agent Mode Run's attempt (spec 014), whichever the scope was bound to.
             actor = db.execute(
                 select(ExecutionActor.id)
                 .where(
                     ExecutionActor.id == identity.execution_actor_id,
                     ExecutionActor.epoch_id == epoch.id,
-                    ExecutionActor.slot == "supervisor",
-                    ExecutionActor.execution_role.in_(
-                        ("research_supervisor", "senior_engineer")
+                    or_(
+                        and_(
+                            ExecutionActor.slot == "supervisor",
+                            ExecutionActor.execution_role.in_(
+                                ("research_supervisor", "senior_engineer")
+                            ),
+                        ),
+                        and_(
+                            ExecutionActor.slot == harness_vocabulary.ACTOR_SLOT,
+                            ExecutionActor.execution_role
+                            == harness_vocabulary.ACTOR_ROLE,
+                        ),
                     ),
                     ExecutionActor.state == "active",
                     ExecutionActor.assistant_id_snapshot

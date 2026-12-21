@@ -1,0 +1,486 @@
+# Required mutation kill list, part 5: the eight minor points of the independent review of the
+# coding agent's pull request (2026-12-21), each fixed with its proofs: the linked GitHub account
+# is named by its id (INV-COD-23), a credential's removal from the egress proxy is tried again
+# (INV-COD-29), a compatible reply that is not streamed ends its call when its caller leaves or
+# the request is cancelled (INV-INF-14), the agent egress routing says at start-up whether it
+# holds (INV-GWY-01), an archive that cannot be unpacked is refused (INV-COD-03), the sandbox's
+# per-owner bound counts the sessions being opened (INV-COD-05) and steering messages whose saving
+# failed are put back (PI-20). Same schema as kill_list.yaml, whose header describes it; read
+# last.
+version: 1
+mutants:
+  # ---------------------------------------------------------------- INV-COD-23
+  - id: M-COD23-17
+    invariant: INV-COD-23
+    file: apps/core/src/api/entities_api/services/github_app.py
+    edits:
+      - find: "            or answered != account_id\n"
+        replace: ""
+    tests:
+      - test_coding_git.py::test_an_answer_for_another_account_than_the_linked_one_is_no_access
+      - test_coding_git.py::test_a_workspace_is_bound_by_its_owner_only_after_the_checks_in_their_order
+      - test_coding_git.py::test_a_pull_request_is_opened_from_the_workspaces_own_branch_only_after_the_checks_in_their_order
+      - test_coding_git.py::test_a_login_that_passed_to_another_account_gets_a_session_no_token
+    rationale: The permission of whoever holds the login now counts for the linked account, so a login that passed to another account lends its access.
+
+  - id: M-COD23-18
+    invariant: INV-COD-23
+    file: apps/core/src/api/entities_api/services/github_app.py
+    edits:
+      - find: "            isinstance(answered, bool)\n            or not isinstance(answered, int)\n"
+        replace: "            not isinstance(answered, int)\n"
+    tests: [test_coding_git.py::test_an_answer_for_another_account_than_the_linked_one_is_no_access]
+    rationale: A boolean true in the answer's user id counts as the account 1.
+
+  - id: M-COD23-19
+    invariant: INV-COD-23
+    file: apps/core/src/api/entities_api/services/github_app.py
+    edits:
+      - find: "            or not isinstance(answered, int)\n"
+        replace: ""
+    tests: [test_coding_git.py::test_an_answer_for_another_account_than_the_linked_one_is_no_access]
+    rationale: An id that is not a whole number but equals the account's (a float) is taken for the account's.
+
+  - id: M-COD23-20
+    invariant: INV-COD-23
+    file: apps/core/src/api/entities_api/services/github_app.py
+    edits:
+      - find: "        answered = user.get(\"id\") if isinstance(user, dict) else None\n"
+        replace: "        answered = user.get(\"id\") if isinstance(user, dict) else account_id\n"
+    tests: [test_coding_git.py::test_an_answer_for_another_account_than_the_linked_one_is_no_access]
+    rationale: An answer that names no account at all is taken for the linked account's.
+
+  - id: M-COD23-21
+    invariant: INV-COD-23
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "        account_id=want[\"account_id\"],\n"
+        replace: "        account_id=want[\"repository_id\"],\n"
+    tests:
+      - test_coding_git.py::test_a_login_that_passed_to_another_account_gets_a_session_no_token
+      - test_coding_git.py::test_a_sessions_token_is_kept_replaced_at_its_age_and_closed_when_access_ends
+    rationale: A session's check names the repository's id where the account's belongs, so no account has access.
+
+  - id: M-COD23-22
+    invariant: INV-COD-22
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "            account_id=int(link.account_id),\n            full_name=full_name,\n"
+        replace: "            account_id=0,\n            full_name=full_name,\n"
+    tests: [test_coding_git.py::test_a_workspace_is_bound_by_its_owner_only_after_the_checks_in_their_order]
+    rationale: The first check of a binding names no real account, so no repository can be bound.
+
+  - id: M-COD23-23
+    invariant: INV-COD-25
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "            account_id=int(link.account_id),\n            repository_id=binding.repository_id,\n"
+        replace: "            account_id=0,\n            repository_id=binding.repository_id,\n"
+    tests: [test_coding_git.py::test_a_pull_request_is_opened_from_the_workspaces_own_branch_only_after_the_checks_in_their_order]
+    rationale: The check before a pull request names no real account, so none is ever opened.
+
+  - id: M-COD23-24
+    invariant: INV-COD-23
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "        \"login\": link.login,\n        \"account_id\": int(link.account_id),\n    }\n"
+        replace: "        \"login\": link.login,\n        \"account_id\": 0,\n    }\n"
+    tests: [test_coding_git.py::test_a_session_gets_git_only_when_every_fact_holds_and_never_its_token]
+    rationale: The admission hands the session's check an account that is not the linked one, so no session gets git.
+
+  # ---------------------------------------------------------------- INV-COD-29
+  - id: M-COD29-63
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/services/coding_egress.py
+    edits:
+      - find: "FORGET_TRIES = 3\n"
+        replace: "FORGET_TRIES = 1\n"
+    tests:
+      - test_coding_credentials.py::test_a_removal_that_the_proxy_did_not_answer_is_tried_again_and_then_said
+      - test_coding_credentials.py::test_a_removal_the_proxy_cannot_take_never_fails_the_owners_call
+    rationale: A removal that the proxy did not answer is asked once, so a proxy that is busy for a moment keeps the deleted credential in its sessions.
+
+  - id: M-COD29-64
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/services/coding_egress.py
+    edits:
+      - find: "            if answer.get(\"ok\") is True:\n                return True\n            break\n"
+        replace: "            return True\n"
+    tests: [test_coding_credentials.py::test_a_removal_that_the_proxy_did_not_answer_is_tried_again_and_then_said]
+    rationale: An answer that refuses the removal counts as the removal being done.
+
+  - id: M-COD29-65
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/services/coding_egress.py
+    edits:
+      - find: "                return True\n            break\n"
+        replace: "                return True\n"
+    tests: [test_coding_credentials.py::test_a_removal_that_the_proxy_did_not_answer_is_tried_again_and_then_said]
+    rationale: A request that the proxy refused as invalid is sent again and again, with a pause each time, as if it had not been answered.
+
+  - id: M-COD29-66
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/services/coding_egress.py
+    edits:
+      - find: "    log.warning(TEXT_FORGET_FAILED)\n    return False\n"
+        replace: "    return False\n"
+    tests: [test_coding_credentials.py::test_a_removal_that_the_proxy_did_not_answer_is_tried_again_and_then_said]
+    rationale: A removal that never reached the proxy leaves no line for the operator to see.
+
+  - id: M-COD29-67
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/services/coding_egress.py
+    edits:
+      - find: "    log.warning(TEXT_FORGET_FAILED)\n    return False\n"
+        replace: "    log.warning(TEXT_FORGET_FAILED)\n    return True\n"
+    tests: [test_coding_credentials.py::test_a_removal_that_the_proxy_did_not_answer_is_tried_again_and_then_said]
+    rationale: A removal that never reached the proxy is reported as done.
+
+  - id: M-COD29-68
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/services/coding_egress.py
+    edits:
+      - find: "        answer = control.ask(request, timeout=FORGET_TRY_SECONDS)\n"
+        replace: "        answer = control.ask(request)\n"
+    tests: [test_coding_credentials.py::test_a_removal_that_the_proxy_did_not_answer_is_tried_again_and_then_said]
+    rationale: Each try waits a whole control request's time, so a proxy that does not answer holds the owner's call for most of half a minute.
+
+  - id: M-COD29-69
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/services/coding_egress.py
+    edits:
+      - find: "            _sleep(FORGET_PAUSES[number])\n"
+        replace: "            pass\n"
+    tests: [test_coding_credentials.py::test_a_removal_that_the_proxy_did_not_answer_is_tried_again_and_then_said]
+    rationale: The tries follow one another without a pause, so a proxy that is restarting is asked three times within a moment.
+
+  - id: M-COD29-70
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/services/coding_egress.py
+    edits:
+      - find: "    if not owner_id or control is None or not control.present():\n        return True\n"
+        replace: "    if not owner_id or control is None or not control.present():\n        return False\n"
+    tests: [test_coding_credentials.py::test_a_call_to_the_routes_does_not_need_a_proxy_to_be_there]
+    rationale: A deployment without an egress proxy is told that a credential could not be dropped.
+
+  # ---------------------------------------------------------------- INV-INF-14
+  - id: M-INF14-03
+    invariant: INV-INF-14
+    file: apps/core/src/api/entities_api/routers/openai_compat_router.py
+    edits:
+      - find: "                if await self._request.is_disconnected():\n                    raise client_closed()\n"
+        replace: "                if False:\n                    raise client_closed()\n"
+    tests:
+      - test_openai_compat.py::test_a_caller_who_leaves_a_whole_reply_ends_a_local_call_and_gives_its_slot_back
+      - test_openai_compat.py::test_a_caller_who_leaves_a_whole_reply_never_cuts_a_managed_call_short
+    rationale: The route never asks whether the caller of a reply that is not streamed is still there, so a call nobody waits for runs on, a local one to its end.
+
+  - id: M-INF14-04
+    invariant: INV-INF-14
+    file: apps/core/src/api/entities_api/routers/openai_compat_router.py
+    edits:
+      - find: "                return await producer.next(timeout=due)\n"
+        replace: "                item = await producer.next(timeout=due)\n                self._asked = time.monotonic()\n                return item\n"
+    tests: [test_openai_compat.py::test_a_caller_who_leaves_a_whole_reply_ends_a_local_call_and_gives_its_slot_back]
+    rationale: The look at the caller is put off by every event, so a model that keeps on talking is never asked about its caller.
+
+  - id: M-INF14-05
+    invariant: INV-INF-14
+    file: apps/core/src/api/entities_api/routers/openai_compat_router.py
+    edits:
+      - find: "        first = await _Waiting(request).next(producer)\n"
+        replace: "        first = await producer.next()\n"
+    tests:
+      - test_openai_compat.py::test_a_caller_who_leaves_a_whole_reply_ends_a_local_call_and_gives_its_slot_back
+      - test_openai_compat.py::test_a_caller_who_leaves_a_whole_reply_never_cuts_a_managed_call_short
+    rationale: The wait for the call's first event does not ask about the caller, so a caller who leaves before the first word ends nothing.
+
+  - id: M-INF14-06
+    invariant: INV-INF-14
+    file: apps/core/src/api/entities_api/routers/openai_compat_router.py
+    edits:
+      - find: "            reply.add(item)\n            item = await waiting.next(producer)\n"
+        replace: "            reply.add(item)\n            item = await producer.next()\n"
+    tests:
+      - test_openai_compat.py::test_a_caller_who_leaves_a_whole_reply_ends_a_local_call_and_gives_its_slot_back
+      - test_openai_compat.py::test_a_caller_who_leaves_a_whole_reply_never_cuts_a_managed_call_short
+    rationale: The Chat Completions reply that is not streamed waits for the call without asking about its caller.
+
+  - id: M-INF14-07
+    invariant: INV-INF-14
+    file: apps/core/src/api/entities_api/routers/openai_compat_router.py
+    edits:
+      - find: "                break\n            item = await waiting.next(producer)\n"
+        replace: "                break\n            item = await producer.next()\n"
+    tests:
+      - test_openai_compat.py::test_a_caller_who_leaves_a_whole_reply_ends_a_local_call_and_gives_its_slot_back
+      - test_openai_compat.py::test_a_caller_who_leaves_a_whole_reply_never_cuts_a_managed_call_short
+    rationale: The Responses reply that is not streamed waits for the call without asking about its caller.
+
+  - id: M-INF14-08
+    invariant: INV-INF-14
+    file: apps/core/src/api/entities_api/routers/anthropic_compat_router.py
+    edits:
+      - find: "            item = await waiting.next(producer)\n"
+        replace: "            item = await producer.next()\n"
+    tests:
+      - test_openai_compat.py::test_a_caller_who_leaves_a_whole_reply_ends_a_local_call_and_gives_its_slot_back
+      - test_openai_compat.py::test_a_caller_who_leaves_a_whole_reply_never_cuts_a_managed_call_short
+    rationale: The Messages reply that is not streamed waits for the call without asking about its caller.
+
+  - id: M-INF14-09
+    invariant: INV-INF-14
+    file: apps/core/src/api/entities_api/routers/openai_compat_router.py
+    edits:
+      - find: "        # However the request ends, a local call is not left to run for nobody (INV-INF-14).\n        producer.abandon()\n"
+        replace: "        # However the request ends, a local call is not left to run for nobody (INV-INF-14).\n"
+    tests:
+      - test_openai_compat.py::test_a_caller_who_leaves_a_whole_reply_ends_a_local_call_and_gives_its_slot_back
+      - test_openai_compat.py::test_a_cancelled_request_for_a_whole_reply_gives_its_local_call_up_and_logs_once
+    rationale: A Chat Completions request for a whole reply that ends leaves its local call running, holding the owner's slot.
+
+  - id: M-INF14-10
+    invariant: INV-INF-14
+    file: apps/core/src/api/entities_api/routers/openai_compat_router.py
+    edits:
+      - find: "    finally:\n        producer.abandon()\n        line.emit()\n    # Sent only now: after the provider's final usage and, for a managed model, settlement.\n    return JSONResponse(reply.body(), headers=headers)\n"
+        replace: "    finally:\n        line.emit()\n    # Sent only now: after the provider's final usage and, for a managed model, settlement.\n    return JSONResponse(reply.body(), headers=headers)\n"
+    tests:
+      - test_openai_compat.py::test_a_caller_who_leaves_a_whole_reply_ends_a_local_call_and_gives_its_slot_back
+      - test_openai_compat.py::test_a_cancelled_request_for_a_whole_reply_gives_its_local_call_up_and_logs_once
+    rationale: A Responses request for a whole reply that ends leaves its local call running, holding the owner's slot.
+
+  - id: M-INF14-11
+    invariant: INV-INF-14
+    file: apps/core/src/api/entities_api/routers/anthropic_compat_router.py
+    edits:
+      - find: "        # However the request ends, a local call is not left to run for nobody (INV-INF-14).\n        producer.abandon()\n"
+        replace: "        # However the request ends, a local call is not left to run for nobody (INV-INF-14).\n"
+    tests:
+      - test_openai_compat.py::test_a_caller_who_leaves_a_whole_reply_ends_a_local_call_and_gives_its_slot_back
+      - test_openai_compat.py::test_a_cancelled_request_for_a_whole_reply_gives_its_local_call_up_and_logs_once
+    rationale: A Messages request for a whole reply that ends leaves its local call running, holding the owner's slot.
+
+  - id: M-INF14-12
+    invariant: INV-INF-14
+    file: apps/core/src/api/entities_api/routers/openai_compat_router.py
+    edits:
+      - find: "    except asyncio.CancelledError:\n        line.fail(client_closed())\n        raise\n    finally:\n        # However the request ends, a local call is not left to run for nobody (INV-INF-14).\n"
+        replace: "    finally:\n        # However the request ends, a local call is not left to run for nobody (INV-INF-14).\n"
+    tests: [test_openai_compat.py::test_a_cancelled_request_for_a_whole_reply_gives_its_local_call_up_and_logs_once]
+    rationale: A Chat Completions request that is cancelled while it waits is logged as a success.
+
+  - id: M-INF14-13
+    invariant: INV-INF-14
+    file: apps/core/src/api/entities_api/routers/openai_compat_router.py
+    edits:
+      - find: "    except asyncio.CancelledError:\n        line.fail(client_closed())\n        raise\n    finally:\n        producer.abandon()\n"
+        replace: "    finally:\n        producer.abandon()\n"
+    tests: [test_openai_compat.py::test_a_cancelled_request_for_a_whole_reply_gives_its_local_call_up_and_logs_once]
+    rationale: A Responses request that is cancelled while it waits is logged as a success.
+
+  - id: M-INF14-14
+    invariant: INV-INF-14
+    file: apps/core/src/api/entities_api/routers/anthropic_compat_router.py
+    edits:
+      - find: "    except asyncio.CancelledError:\n        line.fail(client_closed())\n        raise\n    finally:\n"
+        replace: "    finally:\n"
+    tests: [test_openai_compat.py::test_a_cancelled_request_for_a_whole_reply_gives_its_local_call_up_and_logs_once]
+    rationale: A Messages request that is cancelled while it waits is logged as a success.
+
+  - id: M-INF14-15
+    invariant: INV-INF-14
+    file: apps/core/src/api/entities_api/routers/openai_compat_router.py
+    edits:
+      - find: "                if await self._request.is_disconnected():\n"
+        replace: "                if not await self._request.is_disconnected():\n"
+    tests:
+      - test_openai_compat.py::test_a_caller_who_stays_gets_the_whole_reply_of_a_model_slower_than_the_route_looks
+      - test_openai_compat.py::test_a_caller_who_leaves_a_whole_reply_ends_a_local_call_and_gives_its_slot_back
+    rationale: The route gives up the call of a caller who is still there and waits on for one who left.
+
+  - id: M-INF14-16
+    invariant: INV-INF-14
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "        if not self._task.done() and not self._managed:\n            self._task.cancel()"
+        replace: "        if False:\n            self._task.cancel()"
+    tests:
+      - test_openai_compat.py::test_a_caller_who_leaves_a_whole_reply_ends_a_local_call_and_gives_its_slot_back
+      - test_openai_compat.py::test_a_cancelled_request_for_a_whole_reply_gives_its_local_call_up_and_logs_once
+    rationale: A local call whose caller left is never cancelled, so it runs to its end for nobody and keeps the owner's slot.
+
+  # ---------------------------------------------------------------- INV-GWY-01
+  - id: M-GWY01-13
+    invariant: INV-GWY-01
+    file: apps/core/src/api/entities_api/services/agent_egress_client.py
+    edits:
+      - find: "        _unroutable()\n        raise OutboundPolicyError(REFUSED_TEXT[purpose])\n"
+        replace: "        raise OutboundPolicyError(REFUSED_TEXT[purpose])\n"
+    tests: [test_outbound_gateway.py::test_core_says_at_start_and_at_each_refusal_when_its_clients_cannot_be_routed]
+    rationale: A client whose pool cannot take the plane's backend is refused without a word in the log, so a new httpx or httpcore silently stops every connection that a tenant or a model directs.
+
+  - id: M-GWY01-14
+    invariant: INV-GWY-01
+    file: apps/core/src/api/entities_api/services/agent_egress_client.py
+    edits:
+      - find: "    if now - _unroutable_logged[0] >= UNREACHABLE_LOG_SECONDS:\n"
+        replace: "    if True:\n"
+    tests: [test_outbound_gateway.py::test_core_says_at_start_and_at_each_refusal_when_its_clients_cannot_be_routed]
+    rationale: Every refused client is said in the log, not once a minute.
+
+  - id: M-GWY01-15
+    invariant: INV-GWY-01
+    file: apps/core/src/api/entities_api/services/agent_egress_client.py
+    edits:
+      - find: "        httpx_transport(purpose=\"web\", target=PROBE_ORIGIN, owner_id=PROBE_OWNER)\n"
+        replace: "        pass\n"
+    tests: [test_outbound_gateway.py::test_core_says_at_start_and_at_each_refusal_when_its_clients_cannot_be_routed]
+    rationale: The check at start leaves out the clients of the web and the favicons, so a new httpx is not noticed until they are used.
+
+  - id: M-GWY01-16
+    invariant: INV-GWY-01
+    file: apps/core/src/api/entities_api/services/agent_egress_client.py
+    edits:
+      - find: "        McpOutboundTransport(\"https://routing-check.invalid/mcp\", owner_id=PROBE_OWNER)\n"
+        replace: "        pass\n"
+    tests: [test_outbound_gateway.py::test_core_says_at_start_and_at_each_refusal_when_its_clients_cannot_be_routed]
+    rationale: The check at start leaves out the client of MCP, so a new httpx2 is not noticed until a tool is used.
+
+  - id: M-GWY01-17
+    invariant: INV-GWY-01
+    file: apps/core/src/api/entities_api/services/agent_egress_client.py
+    edits:
+      - find: "    except OutboundPolicyError:\n        return False\n    return True\n"
+        replace: "    except OutboundPolicyError:\n        return True\n    return True\n"
+    tests: [test_outbound_gateway.py::test_core_says_at_start_and_at_each_refusal_when_its_clients_cannot_be_routed]
+    rationale: The check at start answers that all is well when a client cannot be routed.
+
+  - id: M-GWY01-18
+    invariant: INV-GWY-01
+    file: apps/core/src/api/entities_api/services/agent_egress_client.py
+    edits:
+      - find: "        log.error(TEXT_UNROUTABLE)\n"
+        replace: "        log.debug(TEXT_UNROUTABLE)\n"
+    tests: [test_outbound_gateway.py::test_core_says_at_start_and_at_each_refusal_when_its_clients_cannot_be_routed]
+    rationale: A client that cannot be routed is said as a debugging detail, which a deployment's log does not show.
+
+  - id: M-GWY01-19
+    invariant: INV-GWY-01
+    file: apps/core/src/api/entities_api/app.py
+    edits:
+      - find: "    app.add_event_handler(\"startup\", agent_egress_client.check_routing)\n"
+        replace: ""
+    tests: [test_outbound_gateway.py::test_core_checks_its_routing_when_it_starts]
+    rationale: Core never checks at start whether its clients can be routed through the plane.
+
+  # ---------------------------------------------------------------- INV-COD-03
+  - id: M-COD03-03
+    invariant: INV-COD-03
+    file: apps/core/src/api/sandbox/services/coding/transfer_guest.py
+    edits:
+      - find: "        except OSError as error:\n            # A path that one member makes"
+        replace: "        except ZeroDivisionError as error:\n            # A path that one member makes"
+    tests: [test_coding_agent.py::test_an_archive_that_cannot_be_unpacked_is_refused_with_a_code_and_never_crashes_the_guest, test_coding_agent.py::test_a_tree_that_cannot_hold_an_archive_is_too_large_and_any_other_write_failure_is_not_an_archive]
+    rationale: A write that the system refuses while an archive is unpacked ends the guest with an error, so the host sees a failure of its service for an archive that is only malformed.
+
+  - id: M-COD03-04
+    invariant: INV-COD-03
+    file: apps/core/src/api/sandbox/services/coding/transfer_guest.py
+    edits:
+      - find: "            raise Refusal(\"too_large\" if error.errno in NO_ROOM else \"not_an_archive\")\n"
+        replace: "            raise Refusal(\"not_an_archive\")\n"
+    tests: [test_coding_agent.py::test_a_tree_that_cannot_hold_an_archive_is_too_large_and_any_other_write_failure_is_not_an_archive]
+    rationale: A tree that cannot hold the archive is refused as an archive that cannot be read, not as too large.
+
+  - id: M-COD03-05
+    invariant: INV-COD-03
+    file: apps/core/src/api/sandbox/services/coding/transfer_guest.py
+    edits:
+      - find: "NO_ROOM = (errno.ENOSPC, errno.EDQUOT, errno.EFBIG)\n"
+        replace: "NO_ROOM = (errno.ENOSPC,)\n"
+    tests: [test_coding_agent.py::test_a_tree_that_cannot_hold_an_archive_is_too_large_and_any_other_write_failure_is_not_an_archive]
+    rationale: A quota or a file size limit that the tree reaches is refused as an archive that cannot be read.
+
+  - id: M-COD03-06
+    invariant: INV-COD-03
+    file: apps/core/src/api/sandbox/services/coding/transfer_guest.py
+    edits:
+      - find: "            raise Refusal(\"too_large\" if error.errno in NO_ROOM else \"not_an_archive\")\n"
+        replace: "            raise Refusal(\"too_large\")\n"
+    tests: [test_coding_agent.py::test_an_archive_that_cannot_be_unpacked_is_refused_with_a_code_and_never_crashes_the_guest, test_coding_agent.py::test_a_tree_that_cannot_hold_an_archive_is_too_large_and_any_other_write_failure_is_not_an_archive]
+    rationale: Every write that the system refuses is reported as an archive that is too large.
+
+  # ---------------------------------------------------------------- INV-COD-05
+  - id: M-COD05-13
+    invariant: INV-COD-05
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "        return {s.group for s in self.live_sessions() if s.owner_id == owner_id} | {\n            o.group for o in self._opening if o.owner_id == owner_id\n        }\n"
+        replace: "        return {s.group for s in self.live_sessions() if s.owner_id == owner_id}\n"
+    tests: [test_coding_agent.py::test_no_number_of_calls_at_once_passes_an_owners_runs_or_a_runs_explorers]
+    rationale: The Runs whose sessions are being opened do not count against the owner's limit, so Runs that begin together pass it together.
+
+  - id: M-COD05-14
+    invariant: INV-COD-05
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "        ) + sum(1 for o in self._opening if o.parent_run_id == parent_run_id)\n"
+        replace: "        )\n"
+    tests: [test_coding_agent.py::test_no_number_of_calls_at_once_passes_an_owners_runs_or_a_runs_explorers]
+    rationale: The explorers that are being opened do not count against a Run's, so explorers that begin together pass the bound together.
+
+  - id: M-COD05-15
+    invariant: INV-COD-05
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "                opening = Opening(\n                    admission.owner_id, group, admission.parent_run_id, key\n                )\n"
+        replace: "                opening = Opening(\"\", group, admission.parent_run_id, key)\n"
+    tests: [test_coding_agent.py::test_no_number_of_calls_at_once_passes_an_owners_runs_or_a_runs_explorers]
+    rationale: A session that is being opened is counted for no owner.
+
+  - id: M-COD05-16
+    invariant: INV-COD-05
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "                opening = Opening(\n                    admission.owner_id, group, admission.parent_run_id, key\n                )\n"
+        replace: "                opening = Opening(admission.owner_id, \"\", admission.parent_run_id, key)\n"
+    tests: [test_coding_agent.py::test_no_number_of_calls_at_once_passes_an_owners_runs_or_a_runs_explorers]
+    rationale: A session that is being opened is counted under no Run.
+
+  - id: M-COD05-17
+    invariant: INV-COD-05
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "                opening = Opening(\n                    admission.owner_id, group, admission.parent_run_id, key\n                )\n"
+        replace: "                opening = Opening(admission.owner_id, group, \"\", key)\n"
+    tests: [test_coding_agent.py::test_no_number_of_calls_at_once_passes_an_owners_runs_or_a_runs_explorers]
+    rationale: An explorer that is being opened is not counted under its parent.
+
+  # ---------------------------------------------------------------- PI-20
+  - id: M-PI20-27
+    invariant: PI-20
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "        except BaseException:\n            # The messages left the queue"
+        replace: "        except Exception:\n            # The messages left the queue"
+    tests: [test_coding_agent.py::test_a_take_in_that_fails_for_any_reason_leaves_the_messages_for_the_next_boundary]
+    rationale: The messages of a boundary whose write was cancelled are not put back, so a Run that is stopped loses what its owner sent.
+
+  - id: M-PI20-28
+    invariant: PI-20
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "                LOG.warning(\"CODING ▸ [Run: %s] steering not put back\", run_id)\n            raise\n"
+        replace: "                LOG.warning(\"CODING ▸ [Run: %s] steering not put back\", run_id)\n            return None\n"
+    tests: [test_coding_agent.py::test_a_take_in_that_fails_for_any_reason_leaves_the_messages_for_the_next_boundary, test_coding_agent.py::test_a_superseded_attempt_takes_no_message_in_and_leaves_them_for_the_current_one]
+    rationale: A write that fails is hidden after the messages are put back, so the engine goes on with a turn that took nothing in.
+
+  - id: M-PI20-29
+    invariant: PI-20
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "                await run_tracked_sync(coding_steering.requeue, owner, run_id, messages)\n            except RedisError:\n                LOG.warning(\"CODING ▸ [Run: %s] steering not put back\", run_id)\n            raise\n"
+        replace: "                pass\n            except RedisError:\n                LOG.warning(\"CODING ▸ [Run: %s] steering not put back\", run_id)\n            raise\n"
+    tests: [test_coding_agent.py::test_a_take_in_that_fails_for_any_reason_leaves_the_messages_for_the_next_boundary, test_coding_agent.py::test_a_superseded_attempt_takes_no_message_in_and_leaves_them_for_the_current_one]
+    rationale: The messages that a failed write took from the queue are not put back, so the owner's words are lost.

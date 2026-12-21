@@ -68,6 +68,9 @@ ACTION_OUTCOME_UNKNOWN = (
     "is unknown. It may or may not have taken effect. Check the current state before you "
     "repeat it."
 )
+# Stored in Run.last_error when a coding Run's system message, task, request and newest exchange
+# no longer fit the model's window: no call is sent (spec 016 phase 3, INV-COD-13).
+CONTEXT_EXHAUSTED = "The conversation no longer fits the model's context."
 # What a tool tells the model and the user when it fails unexpectedly.
 TOOL_FAILED = (
     "The tool failed because of an internal error. The details are in the server log."

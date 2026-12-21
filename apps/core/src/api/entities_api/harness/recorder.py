@@ -160,6 +160,8 @@ def failure_code(last_error: Optional[str]) -> str:
         return v.REASON_WORKER_LOST
     if text.startswith("Maximum conversation turns"):
         return v.REASON_MAX_TURNS
+    if text == safe_errors.CONTEXT_EXHAUSTED:
+        return v.REASON_CONTEXT_EXHAUSTED
     return v.REASON_RUN_FAILED
 
 

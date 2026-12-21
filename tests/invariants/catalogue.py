@@ -48,8 +48,17 @@ def load_catalogue(path: Path = CATALOGUE) -> dict:
     return yaml.safe_load(path.read_text(encoding="utf-8"))
 
 
-def load_kill_list(path: Path = KILL_LIST) -> list[dict]:
-    return yaml.safe_load(path.read_text(encoding="utf-8"))["mutants"]
+def kill_list_files() -> list[Path]:
+    """``kill_list.yaml``, then ``kill_list_*.yaml`` in name order: one list in several files,
+    each under the 500 KB that the repository's pre-commit check allows."""
+    return [KILL_LIST, *sorted(KILL_LIST.parent.glob("kill_list_*.yaml"))]
+
+
+def load_kill_list(paths: list[Path] | None = None) -> list[dict]:
+    mutants: list[dict] = []
+    for path in kill_list_files() if paths is None else paths:
+        mutants.extend(yaml.safe_load(path.read_text(encoding="utf-8"))["mutants"])
+    return mutants
 
 
 def _strings(call: ast.Call) -> tuple[str, ...]:

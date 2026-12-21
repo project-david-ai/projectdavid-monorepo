@@ -48,7 +48,9 @@
   occurrence counts, optionally across two files) to a temporary copy of the production trees,
   runs only the mapped tests with `INVARIANTS_CODE_ROOT` pointing at the copy, and requires
   pytest exit code 1. A pre-flight first proves that the mapped tests pass on an unmutated copy
-  and that the suite imports the copy (`test_harness.py`).
+  and that the suite imports the copy (`test_harness.py`); it runs them once, in parts of whole
+  test modules spread over the jobs' copies, each part with a limit of its own (30 minutes,
+  where one mutant's run has 5), because all the mapped tests in one process outgrew 5 minutes.
 - **Rationale**: the kill list is a contract ("this fault in this guard must be caught by these
   tests"), so each mutant must be deliberate, reviewable and stable. Exact counts make a
   refactor that moves the code fail the registry check instead of silently mutating nothing.

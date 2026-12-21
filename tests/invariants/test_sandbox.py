@@ -1817,7 +1817,7 @@ def test_a_workspace_that_cannot_be_removed_is_reported_and_not_raised(
 def test_the_sweepers_remove_what_a_request_could_not_and_leave_the_rest(
     tmp_path, monkeypatch, victim
 ):
-    monkeypatch.setattr(run_workspaces, "namespace_idle", lambda: True)
+    monkeypatch.setattr(run_workspaces, "namespace_idle", lambda **_: True)
     if not shutil.rmtree.avoids_symlink_attacks:
         pytest.skip("this platform cannot remove trees without following links")
     base = tmp_path / "account_executions"
@@ -2887,7 +2887,7 @@ def test_a_workspace_that_cannot_be_removed_does_not_break_the_execution(
     assert ended.final["status"] == "complete" and ended.socket.closes == 1
     assert ended.workspace.is_dir(), "what could not be removed is left to the sweeper"
     monkeypatch.setattr(os, "rmdir", real_rmdir)
-    monkeypatch.setattr(run_workspaces, "namespace_idle", lambda: True)
+    monkeypatch.setattr(run_workspaces, "namespace_idle", lambda **_: True)
     base = service.root / "account_executions"
     assert run_workspaces.sweep_leftover_executions(base, now=time.time() + 3600) == 1
     assert not ended.workspace.exists()

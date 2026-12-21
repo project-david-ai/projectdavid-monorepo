@@ -157,6 +157,33 @@ the other contexts are listed under GAP-10 in [contracts/invariants.md](contract
   of admitted work is not new work. A call whose process died leaves its attempt `streaming`: an
   operator closes it with `python -m src.api.entities_api.daemons.recover_inference_attempts`
   (a dry run unless `--confirmed-inactive`) after checking that it cannot run (PI-18, PI-04).
+- Erasure and the coding agent's git (016 phase 2c): the quarantine closes the git sockets of the
+  owner's coding sessions at once, which revokes their tokens, and the erasure's later step deletes
+  the owner's linked GitHub account and the repository bindings of their workspaces, before the
+  threads they point at. A link holds the account's id and login, never a token, so nothing else of
+  the owner's GitHub account is kept (016: INV-COD-22, INV-COD-23).
+- Erasure and the coding agent's steering (016 T079): an owner under erasure sends a coding Run no
+  message, as with every write of such an owner, and the erasure's later step removes the messages
+  that still wait for the owner's Runs (the Redis keys `coding:steering:{owner}:*`) with the
+  owner's other cached keys; a message that a Run took in is a message of its thread and goes with
+  it (016: PI-20).
+- Erasure and the coding agent's Runs that keep running when their stream closes (016 T080): such
+  a Run's attempt runs in a task of its own that counts its owner as active, so the erasure is not
+  finished while it runs, as with an open request of the owner; the erasure's later step removes
+  the buffers of the owner's Runs' frames (the Redis keys `coding:frames:{owner}:*`) with the
+  owner's other cached keys, and an owner under erasure starts and follows no such Run, as with
+  every request of such an owner (016: PI-21).
+- Erasure and the coding agent's network credentials (016 T047): the quarantine tells the egress
+  proxy to forget every network credential that it holds for the owner's live sessions (nothing
+  waits for it), an owner under erasure stores no new one (409, as with every write of such an
+  owner), and the erasure's later step deletes the owner's credentials with the rest of their
+  rows in the credentials table, so nothing of a secret that the owner chose outlives the
+  account (016: INV-COD-29).
+- Erasure and the egress proxy's cache (016 T083): the same `forget` that drops an owner's network
+  credentials drops every answer that the proxy's cache kept for the owner (nothing waits for it),
+  so nothing that the owner's sessions downloaded outlives the account in the proxy's memory; the
+  cache is memory alone, so no later step of the erasure has anything of it to delete (016:
+  INV-COD-31).
 - Core serves a call's usage record only to a key of its owner, and the quarantine revokes every
   key, so a billing service that holds credit for an account settles or releases it before it asks
   for the erasure; an erasure started in Core alone leaves such holds to the service's own

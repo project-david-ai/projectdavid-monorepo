@@ -9,8 +9,9 @@
 Specify the Run execution bounded context as it exists on `dev` and make its rules executable:
 7 aggregate invariants on Run and the process invariants PI-01 (quarantine-first admission),
 PI-12 (evidence-preserving purge), PI-13 (a turn with no reply and no tool call completes no
-run) and PI-17 (every tool exchange reaches a model whose prompt Core writes as text, or that
-Ollama serves), proved by 33 test functions and guarded by 80 required mutants. One invariant was only
+run), PI-17 (every tool exchange reaches a model whose prompt Core writes as text, or that
+Ollama serves) and PI-19 (a long run's context keeps its task, its request and whole tool
+exchanges; partial), proved by 35 test functions and guarded by 81 required mutants. One invariant was only
 partly kept (GAP-13); it became a remediation task and was closed in `apps/core` on 2026-12-12.
 The first convergence pass over the context then found proofs that
 let 20 plausible faults live (the other clocks and the failure text after a status change, the
@@ -35,7 +36,12 @@ T040), and eight test functions and 21 mutants guard it. Another feature gave it
 worker's) presented a tool call as an empty turn and, in six of the eight family templates,
 dropped the result, and that two calls written back to back were lost. PI-17 says what such a prompt must
 carry, GAP-46 and GAP-47 record the defects and their closure (T041 to T044), and three test
-functions and six mutants guard it. The shared method is recorded in
+functions and six mutants guard it. The coding agent's phase 3 gave it the fifth (2026-12-19):
+the condensation of a coding run's context ([016](../016-coding-agent/plan.md)) keeps the task, the
+request and whole exchanges, which the legacy truncation of every other run does not. PI-19 says
+what every context must keep; it is partial, because GAP-53 records the legacy truncation's faults,
+open by decision until the maintainers decide whether ordinary runs adopt the condensation (016
+research M11), with a strict expected failure (T049, T050). The shared method is recorded in
 [001 research](../001-platform-baseline/research.md).
 
 ## Technical Context
@@ -49,25 +55,25 @@ status vocabulary from `projectdavid_common` (`runs_schema.py`, `enums.py::Statu
 **Storage**: MySQL tables `runs` and `actions` (`projectdavid_orm`), read alongside the ledger
 tables for purge; the suite uses one SQLite database per test bound to Core's `SessionLocal`
 
-**Testing**: pytest (`tests/invariants/test_runs.py`, `test_run_completion.py` for PI-13 and
-`test_tool_history.py` for PI-17; GAP-13, GAP-19, GAP-46 and GAP-47 are closed, so no strict xfail
-is left), the required kill list
+**Testing**: pytest (`tests/invariants/test_runs.py`, `test_run_completion.py` for PI-13,
+`test_tool_history.py` for PI-17 and `test_coding_condensation.py` for PI-19; GAP-13, GAP-19,
+GAP-46, GAP-47 and GAP-51 are closed, and GAP-53 is open with one strict xfail), the required kill list
 (`python mutation/run_kill_list.py --context runs`)
 
 **Target Platform**: the Core API container and its purge daemon
 
 **Project Type**: web service (one bounded context of Core)
 
-**Performance Goals**: the context's tests in about twenty-five seconds; its 80 mutants in about
+**Performance Goals**: the context's tests in about twenty-five seconds; its 81 mutants in about
 90 seconds on 4 cores (85 s as an unprivileged user for 76, 2026-12-18)
 
 **Constraints**: the baseline made no edit under `apps/` or `packages/`; convergence tasks
 change `apps/core` on the maintainer's request to close every gap (T008 and T011, 2026-12-12);
 offline; no real inference provider
 
-**Scale/Scope**: 1 aggregate (Run with Action), 11 invariants (7 aggregate, 4 process), 5 gaps
-(closed: GAP-13, GAP-19, GAP-46, GAP-47 and GAP-51) and the run engine's share of GAP-18 (closed); the
-publisher of the run status language
+**Scale/Scope**: 1 aggregate (Run with Action), 12 invariants (7 aggregate, 5 process), 6 gaps
+(closed: GAP-13, GAP-19, GAP-46, GAP-47 and GAP-51; open: GAP-53) and the run engine's share of
+GAP-18 (closed); the publisher of the run status language
 
 ## Constitution Check
 
@@ -78,12 +84,12 @@ v1.0.0.*
 |---|---|---|
 | I Tenant isolation | Passes | INV-RUN-02 and INV-RUN-06 enforced, on the service and on every route; foreign run, thread and assistant ids answer like missing ones (GAP-10, owned by [002](../002-identity-access/spec.md), closed 2026-12-12) |
 | II Erasure fenced and durable | Passes | PI-01 enforced: admission takes the quarantine fence first |
-| III Aggregates own their invariants | Passes | INV-RUN-01 enforced at admission and when a finished run resumes; INV-RUN-04 enforced, for every status change and not only the common ones; GAP-13 (medium, a field patch wrote terminal timestamps without a status change) closed 2026-12-12; PI-13 enforced: a model turn with no reply and no tool call completes no run and saves nothing, the engine asks once more and then fails the run in fixed words (GAP-19, medium, closed 2026-12-13) |
+| III Aggregates own their invariants | Passes with a gap | INV-RUN-01 enforced at admission and when a finished run resumes; INV-RUN-04 enforced, for every status change and not only the common ones; GAP-13 (medium, a field patch wrote terminal timestamps without a status change) closed 2026-12-12; PI-13 enforced: a model turn with no reply and no tool call completes no run and saves nothing, the engine asks once more and then fails the run in fixed words (GAP-19, medium, closed 2026-12-13); PI-19 partial since 2026-12-19: a coding run's context keeps its task, its request and whole exchanges (016 phase 3), an ordinary run's does not yet (GAP-53, medium, open by decision, 016 research M11) |
 | IV Evidence append-only and verifiable | Passes | PI-12 enforced: purge keeps every evidence-bearing run |
 | V Secrets never leave, errors say nothing | Passes | the run engine stores a fixed text, or the words of a failure raised for the caller, in `Run.last_error` and streams the same in its error frame; the exception goes to the server log with the run id, the `failed` transition does not depend on writing the reason, and a refused transition does not stop the frame: GAP-18 (INV-ARC-03) closed 2026-12-12, tasks T011 and T032 to T034; the run list route and the creation of an action, which belong to this aggregate, answer an unexpected failure with a fixed message too (M-ARC03-24 and M-ARC03-25) |
 | VI Outbound access policy-gated | Passes (not owned here) | runs drive the web reader; PI-06 is enforced since GAP-04 closed on 2026-12-11 in [009](../009-tool-integration/spec.md) |
 | VII One published language | Passes here | the vocabulary is one `StatusEnum` (INV-ARC-02 in [001](../001-platform-baseline/spec.md)); the SDK's mismatch, GAP-09 in [012](../012-client-sdk/spec.md), was closed on 2026-12-12 |
-| VIII Invariants are executable | Passes | 11 of 11 invariants proved, 80 of 80 mutants killed |
+| VIII Invariants are executable | Passes | 12 of 12 invariants proved (PI-19 partly by its strict expected failure), 81 of 81 mutants killed |
 
 The baseline was allowed to fail principle III here because it described existing behaviour; the
 failure was a gap with a task in [tasks.md](tasks.md), closed on 2026-12-12.
@@ -127,6 +133,9 @@ apps/core/src/api/entities_api/
 │                                        # call's block at its end (PI-17, GAP-47)
 ├── clients/renderers/tool_history.py    # text_protocol_history: each call and result as text (PI-17, GAP-46)
 ├── clients/vllm_raw_stream.py           # render_prompt applies it before any family template
+├── orchestration/mixins/context_mixin.py  # _set_up_context_window: the legacy truncation for ordinary
+│                                        # runs (GAP-53), the condensation of 016 for coding runs (PI-19)
+├── utilities/conversation_truncator.py  # ConversationTruncator, the legacy truncation (GAP-53)
 ├── orchestration/workers/base_workers/  # deepseek_base.py, qwen_base.py, default_base.py: save nothing
 │                                        # and complete nothing when a turn is empty (PI-13)
 └── utilities/safe_errors.py             # fail_run, public_text, SafeError and the fixed texts (GAP-18,
@@ -137,8 +146,9 @@ tests/invariants/test_runs.py            # the proofs (new)
 tests/invariants/test_error_text.py      # the engine's three ways of failing a run (INV-ARC-03, GAP-18)
 tests/invariants/test_run_completion.py  # a turn with no reply and no tool call finishes nothing (PI-13, GAP-19)
 tests/invariants/test_tool_history.py    # every family sees each call and result; two calls back to back (PI-17)
+tests/invariants/test_coding_condensation.py  # a long run keeps its task and whole exchanges (PI-19; GAP-53 strict xfail)
 tests/invariants/mutation/kill_list.yaml # M-RUN-01 to M-RUN-42, M-PI01-01 and 02, M-PI12-01 to 05 (new),
-                                         # M-PI13-01 to 21, M-PI17-01 to 06; the engine's failure paths: M-ARC03-11 to 16
+                                         # M-PI13-01 to 21, M-PI17-01 to 10, M-PI19-01; the engine's failure paths: M-ARC03-11 to 16
                                          # and 42 to 47
 apps/core/tests/unit/test_run_field_patch_terminal_clocks.py   # a patch never writes a terminal clock (GAP-13)
 apps/core/tests/unit/test_run_resume_beside_active_run.py      # a resume is refused beside an active run; lock order

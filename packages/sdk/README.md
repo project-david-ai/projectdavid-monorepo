@@ -510,6 +510,41 @@ See the [Code Interpreter documentation](https://docs.projectdavid.co.uk/docs/sd
 
 ---
 
+## Coding Agent CLI
+
+`projectdavid-code` asks the platform's coding agent to change the repository you are in. The work runs in a sandbox on the platform; at the end you review its diff and apply it here. Nothing is committed or pushed from your machine.
+
+```bash
+export ENTITIES_API_KEY=<project_david_api_key>
+export ENTITIES_BASE_URL=<platform_address>
+projectdavid-code "make the failing test pass" --model <model>
+```
+
+| Option | What it does |
+|---|---|
+| `--plan` | plan mode: the agent reads and runs commands but changes no file |
+| `--approve` | approve mode: the agent asks you before each command and each change, and runs only what you allow |
+| `--network` | the session may download from the deployment's allow-listed hosts |
+| `--continue` | carry on the last thread of this directory, its workspace and its conversation |
+| `--push` | work on a clone of the checkout's GitHub remote; the session pushes its own branch |
+| `-y`, `--yes` | apply the diff without asking |
+
+The model is remembered after its first use (or set `PROJECTDAVID_CODE_MODEL`). Ctrl-C closes the Run's stream, which cancels the Run, and nothing is applied.
+
+While the agent works, type a line and press Enter to send it to the agent: it reads the line after its current step. A line that came after the agent's last step is offered as your next request on the same workspace. In code, `client.runs.steer(run_id, text)` sends such a message, and the Run's stream answers with a `CodingSteeringEvent` that names the messages it took in (`taken`) or did not take in before it ended (`left`).
+
+### In an editor
+
+`projectdavid-code --acp` is the same agent for editors that speak the Agent Client Protocol (Zed, JetBrains IDEs, and others through ACP client extensions):
+
+```bash
+pip install "projectdavid[acp]"
+```
+
+Give the editor the command `projectdavid-code` with the arguments `--acp --model <model>`, and `ENTITIES_API_KEY` and `ENTITIES_BASE_URL` in its environment. Each session works on a new workspace of the session's repository, with build, approve and plan as its modes (in approve mode the editor asks you before each command and each change in the sandbox); the editor shows the workspace's changes file by file, and they reach your files only after you allow them.
+
+---
+
 ## Files
 
 The SDK includes clients for working with files managed by the Project David platform.

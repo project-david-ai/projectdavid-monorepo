@@ -2,7 +2,7 @@ import asyncio
 import json
 import re
 from contextlib import suppress
-from typing import Any, Dict, Generator, Optional, Union, cast
+from typing import Any, Dict, Generator, List, Optional, Union, cast
 
 import nest_asyncio
 from projectdavid_common import ToolValidator, UtilsInterface
@@ -11,10 +11,14 @@ from projectdavid.events import (
     CodeExecutionGeneratedFileEvent,
     CodeExecutionOutputEvent,
     CodeStatusEvent,
+    CodingApprovalEvent,
     CodingCallEvent,
     CodingEditEvent,
+    CodingExploreEvent,
     CodingOutputEvent,
     CodingResultEvent,
+    CodingSteeringEvent,
+    CodingStreamEvent,
     ComputerExecutionOutputEvent,
     ComputerGeneratedFileEvent,
     ContentEvent,
@@ -39,8 +43,34 @@ LOG = UtilsInterface.LoggingUtility()
 
 # The frames of the coding tool's calls (spec 016, INV-COD-18).
 _CODING_FRAMES = frozenset(
-    {"coding_call", "coding_output", "coding_edit", "coding_result"}
+    {
+        "coding_call",
+        "coding_output",
+        "coding_edit",
+        "coding_result",
+        "coding_approval",
+        "coding_steering",
+        "coding_stream",
+        "coding_explore",
+    }
 )
+# The fields of one push in a coding result (phase 2c); an entry of another shape is skipped.
+_PUSH_FIELDS = ("branch", "outcome", "old_commit", "new_commit")
+
+
+def _coding_pushes(value: Any) -> List[Dict[str, Optional[str]]]:
+    """The call's pushes, each with its four fields as text or ``None``."""
+    found = []
+    for entry in value if isinstance(value, list) else []:
+        if not isinstance(entry, dict) or not isinstance(entry.get("outcome"), str):
+            continue
+        found.append(
+            {
+                key: entry.get(key) if isinstance(entry.get(key), str) else None
+                for key in _PUSH_FIELDS
+            }
+        )
+    return found
 
 
 class SynchronousInferenceStream:
@@ -155,18 +185,32 @@ class SynchronousInferenceStream:
         meta_data: Optional[Dict[str, Any]] = None,
         timeout_per_chunk: float = 600.0,
         suppress_fc: bool = True,
-    ) -> Generator[dict, None, None]:
+        keep_running: bool = False,
+        with_ids: bool = False,
+    ) -> Generator[Any, None, None]:
+        """The Run's stream, chunk by chunk. ``keep_running`` (a coding Run only, spec 016 T080):
+        the Run goes on when the stream closes, and a lost connection is followed again; see
+        ``InferenceClient.stream_inference_response``. ``with_ids`` (only with ``keep_running``,
+        spec 016 P1): each item is ``(frame_id, chunk)``, the id being what ``follow_chunks``
+        takes as ``after``."""
         resolved_api_key = api_key or self.api_key
         resolved_meta_data = meta_data or self.meta_data
         if resolved_api_key is not None and self.provider_key_id is not None:
             raise ValueError("Provide api_key or provider_key_id, not both")
 
         # Preserve the transport contract for callers that do not use BYOK IDs.
-        credential_kwargs = (
+        credential_kwargs: Dict[str, Any] = (
             {"provider_key_id": self.provider_key_id}
             if self.provider_key_id is not None
             else {}
         )
+
+        # Only a request that asks for it carries it, as before.
+        if keep_running:
+            credential_kwargs["keep_running"] = True
+        if with_ids:
+            # The client refuses it without keep_running; only a request that asks carries it.
+            credential_kwargs["with_ids"] = True
 
         thread_id = self.thread_id
         message_id = self.message_id
@@ -184,7 +228,53 @@ class SynchronousInferenceStream:
             timeout=timeout_per_chunk,
             **credential_kwargs,
         ).__aiter__()
+        yield from self._drive(
+            agen, run_id, timeout_per_chunk, suppress_fc, with_ids=with_ids
+        )
 
+    def follow_chunks(
+        self,
+        *,
+        after: Optional[str] = None,
+        timeout_per_chunk: float = 600.0,
+        suppress_fc: bool = True,
+        with_ids: bool = False,
+    ) -> Generator[Any, None, None]:
+        """Follow the stream of this coding Run, which keeps running when its stream closes (spec
+        016 T080), after the frame ``after`` or from its start; see
+        ``InferenceClient.follow_run_stream``. With ``with_ids`` each item is
+        ``(frame_id, chunk)`` (spec 016 P1)."""
+        agen = self.inference_client.follow_run_stream(
+            self.run_id, after=after, timeout=timeout_per_chunk, with_ids=with_ids
+        ).__aiter__()
+        yield from self._drive(
+            agen, self.run_id, timeout_per_chunk, suppress_fc, with_ids=with_ids
+        )
+
+    def follow_events(
+        self,
+        *,
+        after: Optional[str] = None,
+        timeout_per_chunk: float = 280.0,
+    ) -> Generator[StreamEvent, None, None]:
+        """``follow_chunks`` as the typed events of ``stream_events``."""
+        for chunk in self.follow_chunks(
+            after=after, timeout_per_chunk=timeout_per_chunk, suppress_fc=True
+        ):
+            event = self._map_chunk_to_event(chunk)
+            if event is not None:
+                yield event
+
+    def _drive(
+        self,
+        agen: Any,
+        run_id: Optional[str],
+        timeout_per_chunk: float,
+        suppress_fc: bool,
+        with_ids: bool = False,
+    ) -> Generator[Any, None, None]:
+        """Read an asynchronous stream of chunks from synchronous code; with ``with_ids`` the
+        stream's items are ``(frame_id, chunk)``, and so are the items this yields."""
         active_loop = None
         is_new_loop = False
 
@@ -199,9 +289,10 @@ class SynchronousInferenceStream:
         try:
             while True:
                 try:
-                    chunk = active_loop.run_until_complete(
+                    item = active_loop.run_until_complete(
                         asyncio.wait_for(agen.__anext__(), timeout=timeout_per_chunk)
                     )
+                    frame_id, chunk = item if with_ids else (None, item)
                     if chunk.get("type") == "web_media":
                         # Do not overwrite server correlation on native media.
                         if chunk.get("run_id") != run_id:
@@ -213,7 +304,7 @@ class SynchronousInferenceStream:
                         chunk["run_id"] = run_id
                     if suppress_fc and chunk.get("type") == "call_arguments":
                         continue
-                    yield chunk
+                    yield (frame_id, chunk) if with_ids else chunk
 
                 except StopAsyncIteration:
                     break
@@ -246,6 +337,7 @@ class SynchronousInferenceStream:
         meta_data: Optional[Dict[str, Any]] = None,
         timeout_per_chunk: float = 280.0,
         max_turns: int = 10,
+        keep_running: bool = False,
     ) -> Generator[Union[StreamEvent, Any], None, None]:
 
         schemas_unavailable = False
@@ -275,6 +367,7 @@ class SynchronousInferenceStream:
                 meta_data=meta_data or self.meta_data,
                 timeout_per_chunk=timeout_per_chunk,
                 suppress_fc=True,
+                keep_running=keep_running,
             ):
                 event = self._map_chunk_to_event(chunk)
                 if not event:
@@ -644,6 +737,53 @@ class SynchronousInferenceStream:
                 operation=text("operation") or "",
                 diff=text("diff") or "",
             )
+        if c_type == "coding_approval":
+            return CodingApprovalEvent(
+                run_id=run_id,
+                action_id=action_id,
+                tool=text("tool") or "",
+                operation=text("operation") or "",
+                seconds=number("seconds"),
+                command=text("command"),
+                path=text("path"),
+                file_text=text("file_text"),
+                old_str=text("old_str"),
+                new_str=text("new_str"),
+                insert_line=number("insert_line"),
+            )
+        if c_type == "coding_stream":
+            return CodingStreamEvent(
+                run_id=run_id,
+                status=text("status") or "",
+                frames=number("frames"),
+                size=number("bytes"),
+            )
+        if c_type == "coding_explore":
+            return CodingExploreEvent(
+                run_id=run_id,
+                action_id=action_id,
+                event=text("event") or "",
+                tasks=number("tasks"),
+                explorer=number("explorer"),
+                explorer_run_id=text("explorer_run_id"),
+                tool=text("tool"),
+                operation=text("operation"),
+                command=text("command"),
+                path=text("path"),
+                outcome=text("outcome"),
+                report_chars=number("report_chars"),
+            )
+        if c_type == "coding_steering":
+            ids = chunk.get("ids")
+            return CodingSteeringEvent(
+                run_id=run_id,
+                status=text("status") or "",
+                ids=[
+                    value
+                    for value in (ids if isinstance(ids, list) else [])
+                    if isinstance(value, str)
+                ],
+            )
         hosts = chunk.get("refused_hosts")
         return CodingResultEvent(
             run_id=run_id,
@@ -657,6 +797,7 @@ class SynchronousInferenceStream:
                 for host in (hosts if isinstance(hosts, list) else [])
                 if isinstance(host, str)
             ][:5],
+            pushes=_coding_pushes(chunk.get("pushes")),
         )
 
     def _map_web_media(self, chunk: dict) -> Optional[WebMediaEvent]:

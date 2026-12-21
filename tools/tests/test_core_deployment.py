@@ -29,6 +29,9 @@ MANIFEST = json.loads((ROOT / 'tools/deploy/core-1.74.1-bootstrap.json').read_te
 DIGESTS = {s: MANIFEST['images'][host.REPO + s] for s in host.SERVICES}
 BASE = ''.join(f'  {s}:\n    image: {host.REPO}{s}:1.72.0\n' for s in host.SERVICES)
 BASE += '  inference-worker:\n    image: thanosprime/projectdavid-core-inference-worker:1.70\n'
+# The services that run the API's image with an entry point of their own (spec 017).
+COMPANIONS = ('agent-egress', 'searxng-relay')
+WITH_PLANE = BASE + ''.join(f'  {s}:\n    image: {host.REPO}api:1.72.0\n' for s in COMPANIONS)
 
 
 class DeploymentTests(unittest.TestCase):
@@ -180,6 +183,89 @@ class DeploymentTests(unittest.TestCase):
                         host.deploy('1.74.1', DIGESTS, apply=True)
                         self.assertEqual(base.read_text(), host.replace_images(BASE, host.refs('1.74.1', DIGESTS)))
                         self.assertEqual(calls, ['sandbox', 'api', 'ingestion-worker'])
+
+    def test_companions_move_with_the_api(self):
+        config = {'services': {**{s: {'image': f'{host.REPO}{s}:1.72.0'} for s in host.SERVICES},
+                               **{s: {'image': f'{host.REPO}api:1.72.0'} for s in COMPANIONS},
+                               'searxng': {'image': 'searxng/searxng@sha256:' + 'a' * 64}}}
+        others = host.companions(config)
+        self.assertEqual(others, COMPANIONS)
+        targets = host.refs('1.74.1', DIGESTS)
+        result = host.replace_images(WITH_PLANE, targets, others)
+        self.assertEqual(result.count(f'    image: {targets["api"]}\n'), 3)
+        self.assertNotIn('core-api:1.72.0', result)
+        self.assertEqual(host.replace_images(result, targets, others), result)
+        # A pin that the configuration does not account for, or one that it lacks, is refused.
+        for text, listed in ((WITH_PLANE, ()), (WITH_PLANE, others + ('coding-egress',)),
+                             (BASE, others)):
+            with self.assertRaises(RuntimeError):
+                host.replace_images(text, targets, listed)
+
+    def test_a_companion_on_another_version_is_refused(self):
+        config = {'services': {**{s: {'image': f'{host.REPO}{s}:1.72.0'} for s in host.SERVICES},
+                               'agent-egress': {'image': f'{host.REPO}api:1.71.0'}}}
+        with self.assertRaisesRegex(RuntimeError, 'agent-egress: runs another version'):
+            host.companions(config)
+
+    def test_success_recreates_the_companions_with_the_api(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            base = root / 'docker-compose.yml'
+            base.write_bytes(WITH_PLANE.encode())
+            moving = host.SERVICES + COMPANIONS
+            targets = host.refs('1.74.1', DIGESTS)
+            before = {'services': {**{s: {'image': f'{host.REPO}{s}:1.72.0'} for s in host.SERVICES},
+                                   **{s: {'image': f'{host.REPO}api:1.72.0'} for s in COMPANIONS}}}
+            after = {'services': {**{s: {'image': ref} for s, ref in targets.items()},
+                                  **{s: {'image': targets['api']} for s in COMPANIONS}}}
+            # The companions run the API's image: the same image id, before and after.
+            old = {**{s: f'old-{s}' for s in host.SERVICES}, **{s: 'old-api' for s in COMPANIONS}}
+            ids = {**{f'{host.REPO}{s}:1.72.0': f'old-{s}' for s in host.SERVICES},
+                   targets['api']: 'new-api', targets['sandbox']: 'new-sandbox',
+                   targets['router']: 'old-router', targets['ingestion-worker']: 'new-ingestion-worker'}
+            calls = []
+
+            def fake_config():
+                return before if base.read_text() == WITH_PLANE else after
+
+            with (patch.object(host, 'ROOT', root), patch.object(host, 'STATE', root),
+                  patch.object(host, 'config', side_effect=fake_config),
+                  patch.object(host, 'live_id', side_effect=old.__getitem__),
+                  patch.object(host, 'image_id', side_effect=ids.__getitem__),
+                  patch.object(host, 'container', return_value='cid'), patch.object(host, 'healthy'),
+                  patch.object(host, 'db_revision', return_value='f2b7c91e4a63'),
+                  patch.object(host.shutil, 'disk_usage', return_value=type('Disk', (), {'free': 20 * 1024**3})()),
+                  patch.object(host, 'run', side_effect=['', '', '', '', '', '', 'hash', '', '', '', '', 'hash',
+                                                         'f2b7c91e4a63 (head)']),
+                  patch.object(host, 'recreate', side_effect=calls.append),
+                  patch.object(host, 'atomic_write', side_effect=lambda path, data: path.write_bytes(data)),
+                  patch.object(host, 'wait_healthy') as wait):
+                host.deploy('1.74.1', DIGESTS, apply=True)
+            self.assertEqual(calls, ['sandbox', 'api', 'ingestion-worker', 'agent-egress', 'searxng-relay'])
+            self.assertEqual(base.read_text(), host.replace_images(WITH_PLANE, targets, COMPANIONS))
+            self.assertEqual(wait.call_args.args[0],
+                             {'sandbox': 'new-sandbox', 'api': 'new-api', 'router': 'old-router',
+                              'ingestion-worker': 'new-ingestion-worker',
+                              'agent-egress': 'new-api', 'searxng-relay': 'new-api'})
+
+    def test_readiness_checks_the_plane_socket_only_where_the_plane_runs(self):
+        commands = []
+
+        def fake_run(*args, timeout=300):
+            commands.append(args)
+            if args[0] == 'curl':
+                return json.dumps({'status': 'healthy', 'database': True})
+            if any('supervisorctl' in a for a in args):
+                return 'fastapi RUNNING pid 1\ndocument_worker RUNNING pid 2\nquery_worker RUNNING pid 3'
+            return 'ok' if 'http://localhost:9100/_router/health' in args else ''
+
+        for expected, checked in (({'api': 'i'}, False), ({'api': 'i', host.PLANE: 'i'}, True)):
+            commands.clear()
+            with (patch.object(host, 'run', side_effect=fake_run),
+                  patch.object(host, 'live_id', return_value='i'),
+                  patch.object(host, 'container', return_value='cid')):
+                host.healthy(expected)
+            self.assertEqual(any(host.PLANE_SOCKET in ' '.join(c) for c in commands), checked)
 
     def test_manifest_binding(self):
         run = {'id': int(MANIFEST['run_id']), 'head_sha': 'a' * 40}

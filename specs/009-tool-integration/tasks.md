@@ -70,3 +70,23 @@ metadata and public addresses put no UDP or TCP on the wire through the producti
 ## Phase 6: A new caller of the outbound policy (spec 016, phase 2b)
 
 - [X] T014 Record the egress proxy of coding sessions as a caller of the outbound policy: it resolves each listed host name with `resolve_public_destination`, forwards only when every address is public, pins the checked address for the session, and does not offer the operator's allow-list of private origins (016: T033, T058; INV-COD-15 in the context `coding`) [done 2026-12-19: spec.md, Assumptions; no rule of this context changes. Later the same day (016 E47): a name that does not resolve raises `DestinationUnresolved`, a kind of `OutboundPolicyError`, so the other callers are unchanged]
+
+## Phase 7: The git proxy as a caller of the outbound policy (spec 016, phase 2c)
+
+- [X] T015 Record the git proxy of coding sessions as a caller of the outbound policy: it reaches only the operator's git host over HTTPS, resolves it through the egress proxy's use of `resolve_public_destination`, forwards only when every address is public, pins the checked address for the session and follows no redirect; the rule is INV-COD-20 in the context `coding` (016: T066) [done 2026-12-19]
+
+## Phase 8: The operator's private origins of coding sessions (spec 016, T058)
+
+- [X] T016 Record the egress proxy's use of the operator's allow-list per exact origin: `resolve_operator_destination` resolves a coding session's private origin with the networks that the operator listed for it, and `operator_address` holds the checks that MCP's operator networks already made (MCP's `resolve_mcp_destination` calls it, unchanged in behaviour; its mutants M-TOL-01 to 22 and Core's unit tests of the outbound policy pass as before) (016: T058, research D79; INV-COD-15) [done 2026-12-19: spec.md; no invariant of this context changes]
+
+## Phase 9: The operator's git host for coding sessions (spec 016, T072)
+
+- [X] T017 Record the git proxy's use of the operator's allow-list per exact origin for a GitHub Enterprise Server on the operator's network: `resolve_operator_destination` resolves the server's name with the networks that the operator listed for it, and without them `resolve_public_destination` as before; no function of this context changes (016: T072, research D81; INV-COD-26) [done 2026-12-19: spec.md; no invariant of this context changes]
+
+## Phase 10: The egress proxy adds an owner's credential (spec 016, T047)
+
+- [X] T018 Record that the egress proxy of coding sessions adds the credential that the session's owner stored for a host only after the outbound policy has passed for that request: `resolve_public_destination` and `resolve_operator_destination` are called as before, with the same arguments, and a refused request, a redirect's next host and a name other than the tunnel's own never carry a credential; no function of this context changes (016: T047, research D90; INV-COD-30) [done 2026-12-20: spec.md; no invariant of this context changes]
+
+## Phase 11: The agent egress plane as a caller of the outbound policy (spec 017)
+
+- [X] T019 Record the agent egress plane as a caller of the outbound policy, and restate PI-06, INV-TOL-04 and INV-TOL-05: Core's MCP transport, web egress and favicon resolver keep their policy, their pinning, the Host and the TLS name, and open each connection as a tunnel of the plane, which checks the pinned address again for the tunnel's purpose with `public_address` and the operator's MCP origins (`operator_origins`, which Core and the plane each read once), and whose search socket resolves SearxNG's engine hosts with `public_destination`; the plane's own rules are INV-GWY-01, INV-GWY-02 and INV-GWY-05 in the context `gateway` (017: T008 to T011, research D2 and D16). Register and close GAP-60 (medium: the web reader's browser shared the platform's network with its stores and had a route to the internet) under PI-06 and INV-GWY-06 [done 2026-12-20: the required mutants M-TOL-23 (a web read's requests leave around the plane) and M-TOL-24 (a pinned MCP connection leaves around the plane); no route's status or text changes]

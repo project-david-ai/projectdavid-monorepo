@@ -16,7 +16,7 @@ published request and response language), `apps/core` (the services that enforce
 | Agent configuration | Assistant: tools, MCP-managed tools, shares | `assistants_service.py`, `mcp_tool_config.py` | Customer of identity and tooling | [004](../004-agent-configuration/spec.md) |
 | Run execution | Run: Action | `runs_service.py`, `routers/runs_router.py`, `daemons/purge_expired_runs.py` | Customer of conversation and agent; publishes the run lifecycle language | [005](../005-run-execution/spec.md) |
 | Execution ledger | ExecutionEpoch; ExecutionActor; ExecutionEvent (hash chain); RunDelegation; evidence retention holds | `execution_ledger_service.py`, `execution_lifecycle_reconciler.py` | Conformist to runs (one epoch per run attempt); feeds accounting lineage | [006](../006-execution-ledger/spec.md) |
-| Inference accounting | InferenceUsageAttempt; ProviderKey; Credential | `inference_usage_service.py`, `inference_usage_query_service.py`, `provider_key_service.py`, `credential_service.py`, and the OpenAI-compatible route (`routers/openai_compat_router.py`, `services/openai_compat_service.py`) | Customer of runs and ledger (lineage), of identity (quarantine) | [007](../007-inference-accounting/spec.md) |
+| Inference accounting | InferenceUsageAttempt; ProviderKey; Credential | `inference_usage_service.py`, `inference_usage_query_service.py`, `provider_key_service.py`, `credential_service.py`, and the OpenAI-compatible route (`routers/openai_compat_router.py`, `services/openai_compat_service.py`, `services/openai_responses_service.py` for its Responses API, and `routers/anthropic_compat_router.py` with `services/anthropic_messages_service.py` for its Anthropic Messages API) | Customer of runs and ledger (lineage), of identity (quarantine) | [007](../007-inference-accounting/spec.md) |
 | Knowledge | File; VectorStore: VectorStoreFile associations, ingestion generations | `packages/services` FileService, `routers/files_router.py`, `services/ingestion/*` | Customer of identity; supplier of runs (retrieval) | [008](../008-knowledge/spec.md) |
 | Tool integration | McpServerRegistration; OutboundOrigin (value object); McpConnection (pinned session) | `outbound_network_policy.py`, `mcp_registration_service.py`, `orchestration/mcp_outbound_transport.py`, `web_reader.py` | Anti-corruption layer between tenants, models and the network | [009](../009-tool-integration/spec.md) |
 | Training | TrainingJob; FineTunedModel | `apps/core/src/api/training/services/training_service.py`, `services/inference_resolver.py` (the owner check on inference) | Customer of identity; supplier of inference (its fine-tuned models, to their owner only) | [010](../010-training/spec.md) |
@@ -25,16 +25,33 @@ published request and response language), `apps/core` (the services that enforce
 | Execution sandbox | ExecutionSandbox; SandboxWorkspace; IsolationPolicy (value object) | `apps/core/src/api/sandbox/services/isolation/*`, `code_execution_service.py`, `shell_session.py`, and the compose files that start the sandbox container | Supplier to runs (the code interpreter tool); anti-corruption layer between tenants and the code a model wrote | [013](../013-execution-sandbox/spec.md) |
 | Agent harness | AgentSession; ExecutionLease; AgentCheckpoint (rules over the Run, its Actions and the ledger's epochs, actors and events; no table of their own) | `harness/*`, `daemons/agent_run_recovery.py`, and the hooks in `orchestrator_core.py`, `runs_service.py`, `actions_service.py`, `native_execution_service.py`, `routers/runs_router.py` | Conformist to runs and the ledger: extends both through their own services and adds a read route; supplier of the operator's progress view | [014](../014-agent-harness/spec.md) |
 | Execution authority | ToolAuthority; RunBookkeeping; ExecutionBoundary (rules over the Assistant's `tools`, the Run's metadata and owner, and the routes; no table of their own) | `services/tool_authority.py`, `services/run_metadata_policy.py`, `services/api_key_policy.py`, `services/assistant_access.py`, and the places that read them: `orchestration/mixins/tool_routing_mixin.py`, `consumer_tool_handlers_mixin.py`, `services/runs_service.py`, `message_service.py`, `native_execution_service.py`, `dependencies.py`, `api/training/dependencies.py`, `cache/web_cache.py`, the workers, `assistants_service.py`, `utilities/mint_computer_ticket.py`, `daemons/run_metadata_audit.py` | Cross-cutting and decoupled: a leaf that every execution mode consumes (the harness included) and that imports none of them; conformist to the Assistant's declaration and the Run's owner | [015](../015-execution-authority/spec.md) |
-| Coding | CodingWorkspace; WorkspaceSession; ContextCondensation (phase 3, proposed) (a directory tree of the sandbox service and sandbox state whose lease is the Run's attempt; no table of their own) | `services/coding_tool.py`, `orchestration/mixins/coding_mixin.py`, `routers/workspaces_router.py`, `services/coding_workspaces.py`, the admission in `routers/sandbox_auth_router.py`, the egress proxy `egress/*` (phase 2b), and the sandbox's `services/coding/*` and `routers/coding.py` | Customer of the harness (a session's lease is the Run's attempt), of the execution sandbox (gVisor only) and of the outbound policy (the egress proxy's every address); supplier of runs (two tools of an Agent Mode Run) | [016](../016-coding-agent/spec.md) |
+| Coding | CodingWorkspace; WorkspaceSession; GitAccountLink (phase 2c); ContextCondensation (phase 3); NetworkCredential (T047, rows of the credentials table that already exists) (a directory tree of the sandbox service and sandbox state whose lease is the Run's attempt; since phase 2c two tables, an owner's linked account and a workspace's repository) | `services/coding_tool.py`, `orchestration/mixins/coding_mixin.py`, `routers/workspaces_router.py`, `services/coding_workspaces.py`, the admission in `routers/sandbox_auth_router.py`, the egress proxy `egress/*` (phase 2b), Core's opening of its sockets `services/coding_egress.py` (T059), the operator's private origins (T058, `outbound/private.py` since spec 017) and the owner's network credentials `services/coding_credentials.py`, `routers/coding_credentials_router.py` and `egress/credentials.py` (T047), the egress proxy's cache of anonymous downloads `egress/cache.py` (T083), the git proxy `gitproxy/*`, `services/coding_git.py`, `services/github_app.py` and `routers/git_links_router.py` (phase 2c), `services/coding_condensation.py` and `orchestration/mixins/condensation_mixin.py` (phase 3), and the sandbox's `services/coding/*` and `routers/coding.py` | Customer of the harness (a session's lease is the Run's attempt), of the execution sandbox (gVisor only), of the outbound policy (the egress proxy's and the git proxy's every address), of the operator's GitHub App (phase 2c) and of the credentials service (encryption of an owner's network credentials); supplier of runs (two tools of an Agent Mode Run) | [016](../016-coding-agent/spec.md) |
+| Outbound gateway | EgressPlane; EgressTunnel; NetworkPlacement (a container and its rules, a connection that Core opens through it, and where the browser and SearxNG sit; no table) | the agent egress plane `agentegress/*`, the outbound planes' shared core `outbound/*`, Core's side `services/agent_egress_client.py` and its callers (`orchestration/mcp_outbound_transport.py`, `services/web_egress.py`, `services/favicon_resolver.py`), and the compose files and their generator | Downstream of tooling: carries out the outbound policy's decisions and checks each pinned address again; shares one core with the coding egress proxy and the git proxy, whose planes stay apart | [017](../017-outbound-gateway/spec.md) |
 | Platform | (cross-cutting rules) | all of Core | Shared kernel: `projectdavid_orm` models and `projectdavid_common` schemas | this baseline |
 
 The coding agent's context (`coding`, [016](../016-coding-agent/spec.md)) entered the catalogue and
 this map with phase 2a of its plan on 2026-12-19 (016: T017): INV-COD-01 to INV-COD-11, INV-COD-18
-and PI-16, and with phase 2b the same day: INV-COD-14 to INV-COD-17; INV-COD-12 and INV-COD-13 stay
-allocated to phase 3. Its phase 1 added rules to
+and PI-16, with phase 2b the same day: INV-COD-14 to INV-COD-17, and with phase 2c the same day:
+INV-COD-19 to INV-COD-24, and with phase 3 the same day: INV-COD-12 and INV-COD-13, beside PI-19
+of runs, which every Run's context must keep, and with the pull requests from a session's branch
+the same day: INV-COD-25, and with the operator's git host the same day: INV-COD-26, and with
+approve mode on 2026-12-20: INV-COD-27, and with steering the same day: PI-20, and with Runs
+that keep running when their stream closes the same day: PI-21, and with explorer sub-runs the
+same day: INV-COD-28, and with the owner's network credentials the same day: INV-COD-29 and
+INV-COD-30, and with the egress proxy's cache of anonymous downloads the same day: INV-COD-31.
+Its phase 1
+added rules to
 existing contexts only: identity (INV-IAM-10), accounting (INV-INF-08 to INV-INF-14, the OpenAI-compatible route in
 the row of inference accounting, and a managed call that runs to its end whoever stops reading
-it) and training (INV-TRN-03, the owner check in the row of training).
+it) and training (INV-TRN-03, the owner check in the row of training); its route's Responses API
+added INV-INF-15 to accounting on 2026-12-19 (016: T048), and its Anthropic Messages API added
+INV-INF-16 on 2026-12-20 (016: T076).
+
+The outbound gateway's context (`gateway`, [017](../017-outbound-gateway/spec.md)) entered the
+catalogue and this map on 2026-12-20 (017: T016): INV-GWY-01 to INV-GWY-06, with INV-ARC-04 of
+the platform, which keeps the outbound planes on one shared core and apart from one another. It
+restates PI-06 and INV-TOL-04 and INV-TOL-05 of tooling (a web read's requests and an MCP
+connection leave through the plane) and INV-AUT-18 of authority (SearxNG's secret key).
 
 `projectdavid_orm` and `projectdavid_common` form a shared kernel: one database model and one
 validation language used by Core, the services package and the SDK. That kernel is why a
@@ -152,7 +169,9 @@ several contexts at once.
   Actions and the events of its attempts, not a table: the mode is the Run's snapshot of the
   Assistant's setting (the only input), the turn is the Run's `current_turn`, every step is an
   event of the attempt, and the end is a terminal status with a reason code (INV-HRN-01,
-  INV-HRN-02, INV-HRN-03, INV-HRN-05, INV-HRN-06, PI-15).
+  INV-HRN-02, INV-HRN-03, INV-HRN-05, INV-HRN-06, PI-15). A client that goes away cancels the
+  Run, except a coding Run that its owner streamed to keep running (016: PI-21, since
+  2026-12-20).
 - **ExecutionLease** (entity): who may execute the Run now: its newest attempt (ledger epoch),
   kept alive by a heartbeat; the attempt number is the generation and every write of the engine
   carries it and is refused under the attempt's lock once a newer one exists (INV-HRN-08,
@@ -195,13 +214,87 @@ several contexts at once.
   a terminal and the file editor, opened by the attempt's first admitted coding call, admitting a
   call only while that attempt is the Run's current one, and closed with it; only the Run's own
   snapshot of an Assistant in Agent Mode offers its tools (INV-COD-01, INV-COD-02, INV-COD-05 to
-  INV-COD-11, INV-COD-18, PI-16). Its network, when the Run's snapshot turns the allow-list on and
+  INV-COD-11, INV-COD-18, PI-16). In approve mode each call but a view waits, bounded by the
+  operator's setting, for its owner's yes, which Core's admission requires too, and a call that is
+  declined or that nobody decided in time never reaches the session (INV-COD-27, since
+  2026-12-20). The owner's messages to a working Run wait, bounded, under the owner's key and
+  enter its thread only at a turn boundary (PI-20, since 2026-12-20). A Run that its owner streams
+  to keep running goes on when its stream closes, its frames in a bounded buffer under the
+  owner's key that expires and that only the owner follows again (PI-21, since 2026-12-20). A Run
+  that declares explorers may send read-only explorers to search its workspace: each is a Run of
+  the same owner whose calls Core admits only on that workspace, while the call is open, in a
+  session of its own with no network and no git (INV-COD-28, since 2026-12-20). Its
+  network, when the Run's
+  snapshot turns the allow-list on and
   the operator permits its owner, is one socket of the platform's egress proxy, which forwards
   HTTPS downloads from the session's listed hosts only, each address checked by principle VI's
-  policy, with no credential and within bounds (INV-COD-14 to INV-COD-17). No new table: its record
-  is events of the attempt with no content and the proxy's log lines with no path, query, header
+  policy, with no credential of its own and within bounds, and from the operator's private origins
+  only at addresses inside the networks that the operator listed for them (INV-COD-14 to
+  INV-COD-17); for a listed host that the Run's snapshot names and whose credential its owner
+  stored, the proxy adds that credential to the request after every check, and the session never
+  holds it (INV-COD-30, since 2026-12-20); and, with a cache of the operator's size, the proxy
+  gives the sessions of one owner what they downloaded anonymously and the host made fit to keep,
+  from its memory, after the same checks and within the same bounds (INV-COD-31, since
+  2026-12-20). Its git, when the Run's
+  snapshot asks for it, the operator permits its owner and the owner bound its workspace to a
+  repository, is one socket of the platform's git proxy, which holds a token that Core minted for
+  that session alone, narrowed to that repository's contents for at most an hour, and forwards
+  only fetches and pushes that create or fast-forward the session's own branch, each push once,
+  telling git at once when the host's answer was lost and recording such a push as failed, its
+  result unknown (INV-COD-19 to INV-COD-21, INV-COD-23, INV-COD-24; since 2026-12-20 for the
+  push sent once). Its record is events of the attempt with no content, a
+  push's commit ids and sizes included, and the proxies' log lines with no path, query, header
   value or body; the model and the vocabulary are in [016](../016-coding-agent/data-model.md).
-- **ContextCondensation**: phase 3, proposed.
+- **GitAccountLink** (root, phase 2c): an owner's linked GitHub account, proved by GitHub's own
+  sign-in and kept as the account's id and login, never a token, beside each workspace's binding
+  to a repository and a branch; both answer another owner like missing ones and go with their
+  owner, and the binding with its thread and its workspace (INV-COD-22, INV-COD-04). Tables
+  `coding_git_links` and `coding_workspace_repositories`. Through them the owner asks Core for a
+  pull request from the workspace's branch, opened with a token for that request alone that never
+  reaches a session (INV-COD-25, since 2026-12-19), and asked again, after a crash, a race or a
+  lost answer too, gets the pull request that is open instead of a second one (since 2026-12-20);
+  it leaves no row. A link and a binding
+  record their git host and count only while it is the deployment's: github.com, a GHE.com
+  subdomain or a GitHub Enterprise Server that the operator names (INV-COD-26, since 2026-12-19).
+- **ContextCondensation** (phase 3): one recorded change to what a coding Run's model calls see,
+  never to the thread: a mask boundary, a summary or a truncation, each an event of the Run's
+  attempt with message ids and token counts only. Every context keeps the system message, the
+  task, the request and whole tool exchanges, the newest one among them, within the window that
+  the managed registry, the deployment's record, the operator's model limits or a default give; a
+  summary is a `user` message of the thread, made by one accounted call of the Run's own model with
+  no tools, written with its event in one transaction and trusted only while an event of a Run of
+  the same thread and owner records its digest (INV-COD-12, INV-COD-13). No table: the thread's
+  messages and the ledger's events hold it. Every other Run keeps the legacy truncation (PI-19,
+  GAP-53 open).
+- **NetworkCredential** (root, T047, since 2026-12-20): an owner's secret for one exact host name,
+  a bearer token, basic credentials or one header, stored with the owner's own key (a read-only
+  key stores none), encrypted in the credentials table (kind `network`, an id derived from the
+  owner and the host: no new table), shown to its owner as the host, the kind and the times and
+  never its value, answered to another owner like a missing one, bounded by the operator's
+  number, and deleted with the account (INV-COD-29). Core reads it only for the hosts that a
+  Run's snapshot names and hands it to the egress proxy alone, which adds one header for the
+  tunnel's own host and forgets it when it is replaced, deleted or erased (INV-COD-30).
+
+### Outbound gateway
+
+- **EgressPlane** (root): the agent egress plane, a container of its own on a network of its own,
+  whose routing rules refuse every private, shared, link-local, multicast and reserved
+  destination but the operator's listed MCP networks; it serves on Unix sockets only (Core's,
+  which only Core's API mounts, and the search socket of SearxNG's relay), only once its rules
+  are in place and checked, as an unprivileged user with no capability, no credential and a
+  read-only file system (INV-GWY-03). Its search socket forwards only `CONNECT` to port 443 of a
+  listed host name that it resolves itself, every answer public (INV-GWY-05).
+- **EgressTunnel** (entity): one connection that Core opens through the plane for an MCP call or
+  discovery, a web read or its page's requests, or a favicon, to the address that Core's policy
+  pinned; the plane checks that address again for the tunnel's purpose and origin, never
+  terminates TLS, adds no byte, bounds the tunnel per owner, per Run and in all and in its bytes,
+  life and idle time, and records it once with the owner's pseudonym and no content (INV-GWY-01,
+  INV-GWY-02, INV-GWY-04). Without the plane Core fails closed; only a named unsafe setting
+  connects directly.
+- **NetworkPlacement** (value object of the compose files and their generator): the browser and
+  SearxNG each share an internal network with Core's API alone, with no way out and no port;
+  SearxNG reaches its engines only through a relay in its own namespace and the plane, and keeps
+  nothing in the platform's stores (INV-GWY-06).
 
 ### Training, distribution, SDK
 
@@ -221,7 +314,7 @@ several contexts at once.
 | PI-03 | Dispatch once, observe once, fenced by quarantine | identity, runs, accounting | enforced |
 | PI-04 | Recovery only with proof of inactivity, never invented usage | runs, accounting | enforced |
 | PI-05 | Reconciliation classifies without treating inactivity as proof | runs, ledger | enforced |
-| PI-06 | Model-directed web reads pass the outbound policy | runs, tooling | enforced (GAP-04 closed) |
+| PI-06 | Model-directed web reads pass the outbound policy, and their connections leave through the agent egress plane | runs, tooling | enforced (GAP-04 and GAP-60 closed) |
 | PI-07 | Lineage readable only by the run owner | identity, runs, ledger | enforced |
 | PI-08 | Ingestion fenced by generation and lease, bounded retries | identity, knowledge | enforced |
 | PI-09 | Provider secret released only for an active matching key | identity, accounting | enforced |

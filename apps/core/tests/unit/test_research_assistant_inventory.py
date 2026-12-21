@@ -10,6 +10,7 @@ from sqlalchemy.dialects import mysql
 from sqlalchemy.engine.create import create_engine
 
 from src.api.entities_api.services import assistants_service as service
+from src.api.entities_api.services import coding_explore
 from src.api.entities_api.utilities.assistant_manager import AssistantManager
 
 OWNER = "user_inventory"
@@ -134,6 +135,13 @@ def inventory(monkeypatch):
                     meta_data={"is_research_worker": "true"},
                     created_at=24,
                 ),
+                row(
+                    "asst_coding_explorer",
+                    name="coding explorer",
+                    agent_mode=True,
+                    meta_data={"is_coding_explorer": "true"},
+                    created_at=25,
+                ),
                 row(PLAYGROUND, name="Playground", is_protected=True, created_at=6),
                 row("asst_other", owner_id="other", created_at=30),
                 row("asst_deleted", deleted_at=100, created_at=31),
@@ -182,6 +190,7 @@ def test_research_exclusion_precedes_pagination(inventory):
         "asst_supervisor",
         "asst_old_supervisor",
         "asst_legacy_worker",
+        "asst_coding_explorer",
     ],
 )
 def test_exact_id_cannot_reintroduce_internal_identity(inventory, identifier):
@@ -224,3 +233,17 @@ def test_research_factories_mark_new_identities():
     }
     asyncio.run(manager.create_primary_assistant(OWNER))
     assert "meta_data" not in native.create_assistant.call_args.kwargs
+
+
+def test_a_coding_runs_explorers_assistant_is_marked():
+    # The Assistant of a coding Run's explorers (spec 016 T081) lives for one call and is
+    # left out of its owner's list like research's.
+    native = SimpleNamespace(create_assistant=AsyncMock())
+    asyncio.run(
+        coding_explore.create_assistant(
+            native, owner_id=OWNER, model="test", environment="standard"
+        )
+    )
+    assert native.create_assistant.call_args.kwargs["meta_data"] == {
+        "is_coding_explorer": "true"
+    }

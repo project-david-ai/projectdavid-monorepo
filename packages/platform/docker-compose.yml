@@ -99,8 +99,11 @@ services:
     environment:
       - MAX_CONCURRENT_SESSIONS=10
       - CONNECTION_TIMEOUT=60000
+    # A network that only the API shares, with no way out (spec 017, INV-GWY-06): Core fetches
+    # every request of a page itself (PI-06), so a request that escapes the page's settings
+    # reaches nothing but the API.
     networks:
-      - my_custom_network
+      - web_render_network
 
   searxng:
     # 2026.4.3-c980fa1ef — upgrade tag to searxng/searxng:2026.4.3-c980fa1ef on next bump
@@ -111,11 +114,41 @@ services:
       - ./docker/searxng:/etc/searxng
     environment:
       - SEARXNG_BASE_URL=http://searxng:8080/
-      - SEARXNG_SECRET_KEY=${SEARXNG_SECRET_KEY:-changeme_use_a_real_secret}
-    depends_on:
-      - redis
+      # The deployment's generated key, under the name that SearxNG reads (spec 017).
+      - SEARXNG_SECRET=${SEARXNG_SECRET_KEY:?Generate the SearxNG key (SEARXNG_SECRET_KEY)}
+    # A network that only the API shares, with no way out (spec 017, INV-GWY-06). Every request
+    # to an engine goes through the relay beside it (its settings' outgoing proxy) to the agent
+    # egress plane, which lets through only the engines' hosts (INV-GWY-05). No Redis: it keeps
+    # no state.
     networks:
-      - my_custom_network
+      - search_network
+
+  # SearxNG's way out (spec 017): it shares SearxNG's network namespace and nothing else, listens
+  # on 127.0.0.1:3128 (SearxNG's outgoing proxy) and copies each connection to the agent egress
+  # plane's search socket, which checks it. It runs Core's API image as an unprivileged user,
+  # mounts only that socket's volume and decides nothing. Recreate it whenever SearxNG is
+  # recreated: it lives in SearxNG's namespace.
+  searxng-relay:
+    image: thanosprime/projectdavid-core-api:1.76
+    container_name: searxng_relay
+    restart: always
+    network_mode: "service:searxng"
+    user: "65534:65534"
+    entrypoint: ["python", "-m", "src.api.entities_api.agentegress.relay"]
+    command: []
+    working_dir: /app
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    volumes:
+      - agent_egress_search:/run/agent-egress-search
+    environment:
+      - AGENT_EGRESS_SEARCH_DIR
+    depends_on:
+      - searxng
+      - agent-egress
 
   otel-collector:
     # v0.149.0 — upgrade tag to otel/opentelemetry-collector-contrib:0.149.0 on next bump
@@ -181,6 +214,19 @@ services:
       retries: 30
     volumes:
       - ${SHARED_PATH:-./shared_data}:/app/shared_data
+      # The git proxy's control socket (spec 016, phase 2c): the API opens each coding
+      # session's git socket there with the session's grant, and only the API and the proxy
+      # mount it. The app's private key and client secret are files that the API alone mounts
+      # when an operator turns git on (CODING_GIT_GITHUB_PRIVATE_KEY_FILE, .env.example).
+      - coding_git_control:/run/coding-git-control
+      # The egress proxy's control socket for Core (spec 016, tasks T059): the API opens each
+      # coding session's egress socket there, for the host list of the session's admission,
+      # and only the API and the proxy mount it; the sandbox never does.
+      - coding_egress_control:/run/coding-egress-control
+      # The agent egress plane's socket for Core (spec 017): every connection whose destination
+      # a tenant or a model chooses (MCP, web reads, favicons) is a tunnel of the plane, and
+      # only the API and the plane mount it.
+      - agent_egress:/run/agent-egress
     depends_on:
       db:
         condition: service_healthy
@@ -194,11 +240,16 @@ services:
         condition: service_started
       searxng:
         condition: service_started
+      agent-egress:
+        condition: service_started
       otel-collector:
         condition: service_started
     networks:
       - my_custom_network
       - sandbox_network
+      # The browser's and SearxNG's own networks, which only the API shares with them (spec 017).
+      - web_render_network
+      - search_network
 
   ingestion-worker:
     image: thanosprime/projectdavid-core-ingestion-worker:1.80
@@ -239,8 +290,11 @@ services:
       # container until their retention ends; only the sandbox mounts it.
       - coding_workspaces:/app/coding_workspaces
       # The egress proxy's sockets (phase 2b), read-only: a session whose Run has network gets
-      # its own socket from here, and the service asks the proxy for it.
+      # its own socket from here, which the API opened for the session's admission.
       - coding_egress:/run/coding-egress:ro
+      # The git proxy's sockets (phase 2c), read-only: a session whose Run asks for git gets its
+      # own socket from here, which the API opened with the session's grant.
+      - coding_git:/run/coding-git:ro
     # Only the names that the sandbox service reads, never the whole .env (INV-SBX-11). A name
     # with no value takes it from .env or the shell, and stays unset when neither has it.
     # ADMIN_API_KEY is the one credential: the service calls the API's internal routes with it.
@@ -271,6 +325,8 @@ services:
       - CODING_WORKSPACE_BYTES
       - CODING_WORKSPACE_RETENTION_SECONDS
       - CODING_SESSIONS_PER_OWNER
+      - CODING_SESSIONS_TOTAL
+      - CODING_WORKSPACES_PER_OWNER
       - CODING_SESSION_IDLE_SECONDS
       - CODING_SESSION_LIFETIME_SECONDS
       - CODING_SESSION_MEMORY_BYTES
@@ -285,6 +341,7 @@ services:
       - CODING_MAX_EDIT_BYTES
       - CODING_UNDO_DEPTH
       - CODING_EGRESS_RUN_DIR
+      - CODING_GIT_RUN_DIR
     # A network of its own that only the API shares, with no route out (INV-SBX-11).
     networks:
       - sandbox_network
@@ -319,11 +376,13 @@ services:
       - /tmp
     volumes:
       - coding_egress:/run/coding-egress
+      - coding_egress_control:/run/coding-egress-control
       - coding_egress_ca:/var/lib/coding-egress-ca
     # Only the proxy's own settings, never the whole .env: it holds no credential.
     environment:
       - CODING_EGRESS_ENABLED
       - CODING_EGRESS_RUN_DIR
+      - CODING_EGRESS_CONTROL_DIR
       - CODING_EGRESS_CA_CERT_FILE
       - CODING_EGRESS_CA_KEY_FILE
       - CODING_EGRESS_REQUESTS_PER_MINUTE
@@ -331,6 +390,13 @@ services:
       - CODING_EGRESS_BYTES_IN
       - CODING_EGRESS_BYTES_OUT
       - CODING_EGRESS_REQUEST_SECONDS
+      # The size of the cache of anonymous downloads, in memory (T083); 0 is off.
+      - CODING_EGRESS_CACHE_MB
+      # The operator's private origins and its own CA for them (T058): an internal name that
+      # public resolvers do not know comes from the operator's own override (extra_hosts),
+      # and the CA file is mounted there too.
+      - CODING_EGRESS_PRIVATE_ORIGINS
+      - CODING_EGRESS_PRIVATE_CA_FILE
     # Public resolvers: its rules refuse the private addresses that a host's own resolver often
     # has, and a resolver inside a private network could answer a public name with an internal
     # address.
@@ -339,6 +405,115 @@ services:
       - 8.8.8.8
     networks:
       - coding_egress_network
+
+  # The git proxy of coding sessions (spec 016, phase 2c): a session whose Run asks for git
+  # fetches and pushes its workspace's repository through it, and the token that it adds lives
+  # here alone, in memory. It runs Core's API image with an entry point of its own, on a network
+  # that no other service joins. The API opens each session's socket on its control socket, in a
+  # volume that only the two mount; the sandbox reads the sessions' sockets from a second volume.
+  # It serves nothing until CODING_GIT_ENABLED is true.
+  coding-git:
+    image: thanosprime/projectdavid-core-api:1.76
+    container_name: coding_git
+    restart: always
+    # Root only to put its network rules in place (NET_ADMIN) and to give its volumes to the
+    # unprivileged user that it becomes before it serves anything (CHOWN, SETUID, SETGID); by
+    # then it holds no capability at all (INV-COD-19).
+    user: "0:0"
+    entrypoint: ["python", "-m", "src.api.entities_api.gitproxy"]
+    command: []
+    working_dir: /app
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_ADMIN
+      - CHOWN
+      - SETUID
+      - SETGID
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      - coding_git_control:/run/coding-git-control
+      - coding_git:/run/coding-git
+    # Only the proxy's own settings, never the whole .env: the app's key stays with the API.
+    environment:
+      - CODING_GIT_ENABLED
+      - CODING_GIT_CONTROL_DIR
+      - CODING_GIT_RUN_DIR
+      - CODING_GIT_REQUESTS_PER_MINUTE
+      - CODING_GIT_MAX_CONNECTIONS
+      - CODING_GIT_BYTES_IN
+      - CODING_GIT_PUSH_BYTES
+      - CODING_GIT_PUSHES_PER_SESSION
+      - CODING_GIT_REQUEST_SECONDS
+      # The operator's git host (spec 016, tasks T072): github.com unless it names a GHE.com
+      # subdomain or a GitHub Enterprise Server, with a server's private networks and CA file.
+      - CODING_GIT_GITHUB_URL
+      - CODING_GIT_GITHUB_NETWORKS
+      - CODING_GIT_GITHUB_CA_FILE
+    # Public resolvers, as for the egress proxy: its rules refuse private addresses.
+    dns:
+      - 1.1.1.1
+      - 8.8.8.8
+    networks:
+      - coding_git_network
+
+  # The agent egress plane (spec 017): every connection of Core whose destination a tenant or a
+  # model chooses (MCP calls and discovery, web reads and every request of a page, favicons) and
+  # every request of SearxNG to its engines leaves through it, and through nothing else. It runs
+  # Core's API image with an entry point of its own, on a network that no other service joins:
+  # it checks each tunnel's address again, bounds tunnels per owner, per Run and in all, keeps
+  # one record line per tunnel, and holds no credential. Core reaches it on a socket in a volume
+  # that only the two mount, SearxNG's relay on a socket in a second one. Without it those
+  # connections fail; they never leave from Core directly.
+  agent-egress:
+    image: thanosprime/projectdavid-core-api:1.76
+    container_name: agent_egress
+    restart: always
+    # Root only to put its network rules in place (NET_ADMIN) and to give its sockets' volumes
+    # to the unprivileged user that it becomes before it serves anything (CHOWN, SETUID,
+    # SETGID); by then it holds no capability at all (INV-GWY-03).
+    user: "0:0"
+    entrypoint: ["python", "-m", "src.api.entities_api.agentegress"]
+    command: []
+    working_dir: /app
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_ADMIN
+      - CHOWN
+      - SETUID
+      - SETGID
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      - agent_egress:/run/agent-egress
+      - agent_egress_search:/run/agent-egress-search
+    # Only the plane's own settings, never the whole .env: it holds no credential. The
+    # operator's private MCP origins are Core's own setting, which the plane reads at start.
+    environment:
+      - AGENT_EGRESS_RUN_DIR
+      - AGENT_EGRESS_SEARCH_DIR
+      - AGENT_EGRESS_SEARCH_HOSTS
+      - AGENT_EGRESS_OWNER_TUNNELS
+      - AGENT_EGRESS_OWNER_TUNNELS_PER_MINUTE
+      - AGENT_EGRESS_RUN_TUNNELS
+      - AGENT_EGRESS_TUNNELS
+      - AGENT_EGRESS_SEARCH_TUNNELS
+      - PROJECT_DAVID_MCP_PRIVATE_ORIGINS
+    # Public resolvers for the engines' hosts, which the plane resolves itself; Core's tunnels
+    # name an address, never a name.
+    dns:
+      - 1.1.1.1
+      - 8.8.8.8
+    networks:
+      - agent_egress_network
 
   samba:
     # WARNING: dperson/samba upstream is inactive. Evaluate replacement.
@@ -554,7 +729,12 @@ volumes:
   tailscale_state:
   coding_workspaces:
   coding_egress:
+  coding_egress_control:
   coding_egress_ca:
+  coding_git_control:
+  coding_git:
+  agent_egress:
+  agent_egress_search:
 
 networks:
   my_custom_network:
@@ -574,4 +754,36 @@ networks:
   # of the stack; no other service joins it. Inside its own namespace the proxy also refuses
   # private, link-local and metadata addresses (INV-COD-15).
   coding_egress_network:
+    driver: bridge
+
+  # The git proxy's network (spec 016, phase 2c): a way out to the internet and nothing else
+  # of the stack; no other service joins it. Inside its own namespace the proxy refuses
+  # private, link-local and metadata addresses as the egress proxy does (INV-COD-19).
+  coding_git_network:
+    driver: bridge
+
+  # The browser's network (spec 017): only the API and the browser join it, with no route to
+  # another network or the internet, and no gateway address on the host (INV-GWY-06).
+  web_render_network:
+    driver: bridge
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+      com.docker.network.bridge.gateway_mode_ipv6: isolated
+
+  # SearxNG's network (spec 017): only the API and SearxNG join it (its relay shares SearxNG's
+  # namespace), with no route out (INV-GWY-06); its engines are reached through the relay and
+  # the agent egress plane alone (INV-GWY-05).
+  search_network:
+    driver: bridge
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+      com.docker.network.bridge.gateway_mode_ipv6: isolated
+
+  # The agent egress plane's network (spec 017): a way out to the internet and nothing else of
+  # the stack; no other service joins it. Inside its own namespace the plane refuses private,
+  # link-local and metadata addresses, but for the networks that the operator listed for
+  # private MCP origins (INV-GWY-02).
+  agent_egress_network:
     driver: bridge

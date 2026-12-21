@@ -130,6 +130,7 @@ class McpRegistrationService:
         transport = McpOutboundTransport(
             url,
             resolution_timeout=min(timeout_seconds, 10.0),
+            owner_id=owner_id,
         )
         http_client = httpx2.AsyncClient(
             headers=headers,

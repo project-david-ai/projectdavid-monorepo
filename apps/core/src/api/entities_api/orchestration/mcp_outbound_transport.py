@@ -1,4 +1,7 @@
-"""Origin-bound HTTP transport for tenant-managed remote MCP connections."""
+"""Origin-bound HTTP transport for tenant-managed remote MCP connections.
+
+Every connection is a tunnel of the agent egress plane (spec 017): the plane checks the pinned
+address again for the origin, bounds the connections per owner and per Run, and records each."""
 
 from __future__ import annotations
 
@@ -6,6 +9,7 @@ import asyncio
 
 import httpx2
 
+from src.api.entities_api.services.agent_egress_client import route
 from src.api.entities_api.services.outbound_network_policy import (
     OutboundPolicyError,
     origin,
@@ -21,12 +25,20 @@ class McpOutboundTransport(httpx2.AsyncHTTPTransport):
     Each registration context owns a separate pool.
     """
 
-    def __init__(self, endpoint: str, *, resolution_timeout: float = 10.0) -> None:
+    def __init__(
+        self,
+        endpoint: str,
+        *,
+        resolution_timeout: float = 10.0,
+        owner_id: str | None = None,
+    ) -> None:
         self._allowed_origin = origin(endpoint)
         self._resolution_timeout = resolution_timeout
         self._pinned_address: str | None = None
         self._pin_lock = asyncio.Lock()
         super().__init__(verify=True, trust_env=False, retries=0)
+        # The Run is the one whose tool call opens this connection context, if any.
+        route(self, purpose="mcp", target=self._allowed_origin, owner_id=owner_id)
 
     async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
         if origin(str(request.url)) != self._allowed_origin:

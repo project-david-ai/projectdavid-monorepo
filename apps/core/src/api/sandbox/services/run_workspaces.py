@@ -38,11 +38,16 @@ def _directory(path):
         return False
 
 
-def sweep_idle_workspaces(base_dir, *, now=None):
-    """Fail closed if any socket/task/process may still own a workspace."""
+def sweep_idle_workspaces(base_dir, *, now=None, allowed_pids=frozenset()):
+    """Fail closed if any socket/task/process may still own a workspace.
+
+    ``allowed_pids`` are the processes of live coding sessions, whose sandboxes mount only
+    coding workspaces and never one of these (spec 016, T053): any other process still stops
+    the sweep.
+    """
     if (
         activity.is_busy()
-        or not namespace_idle()
+        or not namespace_idle(allowed=allowed_pids)
         or not shutil.rmtree.avoids_symlink_attacks
     ):
         return 0
@@ -62,7 +67,7 @@ def sweep_idle_workspaces(base_dir, *, now=None):
     return count
 
 
-def sweep_leftover_executions(base_dir, *, now=None):
+def sweep_leftover_executions(base_dir, *, now=None, allowed_pids=frozenset()):
     """Remove one-off ``execution-*`` workspaces that a request failed to dispose.
 
     Code can leave a tree that a plain ``rmtree`` cannot delete. Disposal now
@@ -71,11 +76,23 @@ def sweep_leftover_executions(base_dir, *, now=None):
     """
     if (
         activity.is_busy()
-        or not namespace_idle()
+        or not namespace_idle(allowed=allowed_pids)
         or not shutil.rmtree.avoids_symlink_attacks
     ):
         return 0
     return sweep_stale_executions(str(base_dir), now=now)
+
+
+def sweep_beside_coding_sessions(base_dir, coding=None, *, now=None):
+    """One pass of both sweeps, beside the live coding sessions of ``coding`` (the sandbox's
+    coding service, or None): their processes are the only ones the sweeps run beside
+    (spec 016, T053). Returns how many run workspaces and leftover executions were removed.
+    """
+    beside = frozenset(coding.session_pids()) if coding is not None else frozenset()
+    return (
+        sweep_idle_workspaces(base_dir, now=now, allowed_pids=beside),
+        sweep_leftover_executions(base_dir, now=now, allowed_pids=beside),
+    )
 
 
 def fingerprint(path):

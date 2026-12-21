@@ -8,22 +8,35 @@
 phase 2a (coding tools in gVisor sessions, no network) and phase 2b (an allow-listed network through
 the platform's egress proxy) are built by one pull request, which carries constitution 2.0.0 and
 3.0.0 and was merged into `dev` on 2026-12-19; phase 2c (pushes from sessions through a git proxy of
-the platform, decided on 2026-12-19), phases 3 and 4 and the later phases are design. The design
-changes themselves added no code, route, setting or image. The rules that the design needs are
-written as proposed invariants and two proposed gaps in
-[contracts/proposed-invariants.md](contracts/proposed-invariants.md). Each becomes a catalogued
-invariant, with its tests and required mutants, in the change that builds its phase (principle
-VIII): phase 1's in the contexts `identity`, `accounting` and `training`, phase 2a's and phase 2b's
-in the new context `coding` ([contracts/invariants.md](contracts/invariants.md)). The constitution
+the platform, decided on 2026-12-19) is built by the next pull request, which carries constitution
+4.0.0, and phase 3 (condensation for coding Runs) and phase 4's tooling (the SWE-bench comparison,
+whose runs are the operator's) joined that pull request the same day and need no amendment, as do
+pull requests from a session's branch that Core opens at the owner's request (tasks T074), the
+deployment's own GitHub host (tasks T072), OpenAI's Responses API on the route (tasks T048) and
+Anthropic's Messages API on it (tasks T076); the operator's private origins for the egress proxy
+(tasks T058) carry 5.0.0 and the owner's network credentials that the egress proxy adds (tasks
+T047) carry 6.0.0, and the cache of anonymous downloads that the egress proxy keeps in memory (tasks
+T083) needs no amendment; what remains of the later phases (tasks.md) is design. The design changes
+themselves added no code, route, setting or image. The rules that the design needs are written as proposed invariants and two
+proposed gaps in [contracts/proposed-invariants.md](contracts/proposed-invariants.md). Each becomes
+a catalogued invariant, with its tests and required mutants, in the change that builds its phase
+(principle VIII): phase 1's in the contexts `identity`, `accounting` and `training`, phase 2's in
+the new context `coding` ([contracts/invariants.md](contracts/invariants.md)). The constitution
 amendment that the design needs (principles IX and VI) is in [plan.md](plan.md), applied in steps by
-phase 2: step 1 is version 2.0.0, step 2 version 3.0.0, and step 3, proposed for phase 2c, would be
-version 4.0.0. The decisions that belong to the maintainer are M1 to M19 in
+phase 2: step 1 is version 2.0.0, step 2 version 3.0.0 and step 3 version 4.0.0, and step 4 (the
+operator's private origins, T058) version 5.0.0 and step 5 (the owner's credentials that the egress
+proxy adds, T047) version 6.0.0. The decisions that belong to the maintainer are M1 to M22 in
 [research.md](research.md); M4, network for sessions, was decided on 2026-12-17: an allow-list
 (research D17). M15 (a self-hosted route may also serve the open models the deployment runs itself)
 and M16 (an ACP mode of the CLI for editors) were decided the same day (research D31, D35). The
 review of this design approved it and its phased plan on 2026-12-17: it accepted M2, M3, the open
 parts of M4, M7, M10 and M14 as proposed, and the maintainer provides the model data of M8; M1, M5,
-M6, M9 and M11 to M13 stay open (research, section 7), and M17 to M19, added since, are open too.
+M6, M9, M11 and M12 stay open (research, section 7; M13's later phases were all built on
+2026-12-20), and M17 to M22, added since, are open too:
+phase 2c is built with the proposed answers of M18 and M19, the network credentials of T047 with
+that of M21 and the cache of T083 with that of M22, which the maintainer may still change,
+phase 3 leaves ordinary Runs on the legacy truncation, as FR-030 asks, until M11 is decided, and
+GitLab and Bitbucket are not served until M20 is.
 
 **Input**: The request to turn a coding-agent design, agreed in discussion, into a Spec Kit design.
 The design builds a coding agent on Core's own agent loop, harness ([014](../014-agent-harness/spec.md))
@@ -80,15 +93,19 @@ for the new context `coding` (this spec), `INV-INF-08` to `INV-INF-14` for `acco
 for the legacy truncation and `PG-02` for fine-tuned models, which Core's inference path resolves
 without checking their owner. The catalogued rules keep the proposed ids: phase 1's, phase 2a's
 `INV-COD-01` to `INV-COD-11`, `INV-COD-18` and `PI-16`, and phase 2b's `INV-COD-14` to
-`INV-COD-17`; `INV-COD-12` and `INV-COD-13` stay with phase 3 (research D40), and phase 2c's
-`INV-COD-19` to `INV-COD-24` are proposed.
+`INV-COD-17`, phase 2c's `INV-COD-19` to `INV-COD-24` and phase 3's `INV-COD-12` and
+`INV-COD-13` (research D40); phase 3 catalogued `PG-01` as the open gap `GAP-53` of `runs`, under
+the process invariant `PI-19`, and `PG-02` was catalogued by phase 1 as `GAP-45` of `training`,
+closed.
 
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - An external coding agent uses the managed models through an OpenAI-compatible route (Priority: P1, phase 1)
 
 An owner who runs a coding agent on their own machine (OpenHands, OpenCode, Aider or any client
-that speaks OpenAI Chat Completions) points it at Core with a Project David key and a managed model.
+that speaks OpenAI Chat Completions, since T048 Codex or any client that speaks OpenAI's
+Responses API, and since T076 Claude Code or any client that speaks Anthropic's Messages API)
+points it at Core with a Project David key and a managed model.
 The agent works as it does against any OpenAI-compatible service: streamed and not streamed
 replies, native tool calls, usage figures. Its files never leave the owner's machine except as
 prompts.
@@ -121,6 +138,27 @@ request, research O23).
    managed models the owner may use (the public ones, and any commissioned for the owner), each
    with its context window and completion cap; when the managed path is off the list is empty and
    completions answer 503.
+5. **Given** a client that speaks only OpenAI's Responses API, as Codex does (research O36),
+   **When** it sends `POST /v1/responses` with its instructions, its message items, its function
+   and namespace tools and the hosted web search that it declares with every request, **Then** the
+   request is the same accounted completion as on Chat Completions, the model receives the items
+   in their order with each namespace's functions under flat names, the reply's function calls come
+   back whole under their own names and namespaces, the web search is named in
+   `X-ProjectDavid-Ignored-Params` and never offered to the model, `response.completed` comes only
+   after settlement, and a request that names stored state (`previous_response_id`,
+   `conversation`) is refused by name before anything is spent (contracts/responses-api.md;
+   INV-INF-15, tasks T048).
+6. **Given** a client that speaks only Anthropic's Messages API, as Claude Code does (research
+   O37), and an operator who turned the dialect on, **When** it sends
+   `POST /anthropic/v1/messages` with its system text, its messages (system messages among them),
+   its tools (some deferred), thinking and an effort, **Then** the request is the same accounted
+   completion as on Chat Completions, the model receives the messages in their order and only the
+   tools that are not deferred, the reply's calls come back whole as `tool_use` blocks, the effort
+   that the model cannot take and the earlier thinking are named in
+   `X-ProjectDavid-Ignored-Params`, `message_stop` comes only after settlement, a tool reference
+   is refused by name before anything is spent, and an input longer than the model's window is
+   refused in words on which Claude Code compacts its conversation
+   (contracts/anthropic-messages.md; INV-INF-16, tasks T076).
 
 ---
 
@@ -209,6 +247,16 @@ exports the diff, and checks that the diff holds exactly the change.
 4. **Given** a finished Run, **When** the owner exports the workspace as a diff, **Then** the diff is
    computed inside a sandbox against the imported baseline and stored as a file of the owner
    (INV-COD-03, INV-COD-04).
+5. **Given** an Assistant that declares `{"type": "coding", "mode": "approve"}` (tasks T045), **When**
+   the model runs a command or changes a file, **Then** the owner's stream shows what the call would
+   do and the call runs only after the owner approves it; a call that the owner declines, or that
+   nobody decides in time, never reaches the sandbox, and the model is told so (INV-COD-27).
+6. **Given** an Assistant that declares `{"type": "coding", "mode": "build", "explore": true}`
+   (tasks T081), **When** the model calls `explore` with open questions about the code, **Then**
+   each question becomes a read-only explorer, a Run of the same owner that searches and reads the
+   Run's workspace in parallel with the others, and the model is told each explorer's short report;
+   no explorer changes a file or reaches the network, and no task or report is kept beyond the
+   answer (INV-COD-28).
 
 ---
 
@@ -256,10 +304,12 @@ with its result stay whole.
 **Why this priority**: coding Runs routinely exceed the window; the legacy truncation drops the task
 first, which makes a long Run work on the wrong problem.
 
-**Independent Test** (planned, phase 3): a scripted 300-turn transcript is replayed through the
-context builder with a small window; every built context is within budget, starts with the system
-message and the task, contains no tool result without its call and no call without its result, and
-uses a summary only when the ledger records it.
+**Independent Test** (phase 3, built on 2026-12-19): a scripted 300-turn transcript is replayed
+through the real engine's context builder, with a managed model's window and with a window from the
+operator's model limits, over two Runs of one thread and a summary model that fails now and then;
+every built context is within budget, starts with the system message and the task, contains no tool
+result without its call and no call without its result, and uses a summary only when the ledger
+records it (`tests/invariants/test_coding_condensation.py`).
 
 **Acceptance Scenarios**:
 
@@ -285,8 +335,11 @@ both, and a report gives resolve rates, tokens and cost per resolved task.
 **Why this priority**: the product path (Core's own loop) is only worth its cost if it is not worse
 than adopting an existing agent; this measures it instead of assuming it.
 
-**Independent Test** (planned, phase 4): a dry run over three instances with the harness's `gold`
-predictions and one instance per arm produces the report's every column.
+**Independent Test** (phase 4, tooling built 2026-12-19): the tooling's pure parts are tested in CI
+(`tools/tests/test_swebench_eval.py`: the lists against their recorded draw, the outcome rule, the
+statistics, both arms' drivers against scripted inputs, and a report with every column); a dry run
+over three instances with the harness's `gold` predictions and one instance per arm is the
+operator's first step of T043.
 
 **Acceptance Scenarios**:
 
@@ -304,8 +357,13 @@ predictions and one instance per arm produces the report's every column.
 An owner turns on network for a coding Assistant (`"network": "allowlist"`). Its sessions install
 the project's dependencies from the package registries and clone public repositories from the git
 hosts of the operator's default list, plus the few hosts the owner adds. They cannot reach any other
-host, upload, push, send a credential or go past their bounds. Without the declaration a session has
-no network at all.
+host, upload, push, send a credential of their own or go past their bounds. Where the owner stored
+a credential for a listed host and the Run names it (tasks T047), the egress proxy adds it to the
+requests for that host, so that a private registry works and the session never holds the secret.
+Where the operator gave the proxy a cache (tasks T083), what a session downloaded anonymously is
+kept in memory for that owner's other sessions while its host says that it is fresh, so that an
+owner's sessions do not each fetch the same files again from registries that see every session at
+the platform's shared addresses. Without the declaration a session has no network at all.
 
 **Why this priority**: most projects cannot run their tests without installing their dependencies,
 and an operator cannot prepare an environment for every project; but a session with open network
@@ -327,7 +385,9 @@ and clones a repository through the stack's proxy while every probe of
    literal or plain HTTP, **Then** it is refused with a fixed text and the name is never resolved
    (INV-COD-15).
 3. **Given** a listed name that resolves to a private, loopback or metadata address, **When** it is
-   requested, **Then** principle VI's policy refuses it (INV-COD-15).
+   requested, **Then** principle VI's policy refuses it (INV-COD-15), unless the operator listed its
+   exact origin with private networks (`CODING_EGRESS_PRIVATE_ORIGINS`, T058) and every address
+   lies inside them; an owner's addition never makes a name resolve that way.
 4. **Given** a `POST` that is not a git fetch negotiation, a `git push`, a request with an
    `Authorization` header or a `Host` that differs from the tunnel's name, **When** it reaches the
    proxy, **Then** it is refused with a fixed text (INV-COD-16).
@@ -339,6 +399,23 @@ and clones a repository through the stack's proxy while every probe of
 7. **Given** a declaration without `network`, or the operator's switch off, **When** a session
    starts, **Then** it has no socket and no proxy variables, and nothing in the Run can turn network
    on (INV-COD-14).
+8. **Given** an owner who stored a credential for a listed host (`PUT
+   /v1/coding/network-credentials/{host}`), the operator's `CODING_EGRESS_CREDENTIALS` above 0 and a
+   Run whose declaration names the host in `credentials` (tasks T047), **When** the session
+   downloads from that host, for example from a private package registry, **Then** the proxy adds the
+   owner's credential to the request after every check and the session never holds it; a request for
+   any other host, a refused request and a redirect's next host get none, a push is refused as
+   before, and the owner reads, replaces and deletes the credential without ever seeing its value
+   (INV-COD-29, INV-COD-30).
+9. **Given** the operator's `CODING_EGRESS_CACHE_MB` above 0 (tasks T083) and a session of an owner
+   that downloaded a file whose host named a lifetime for it, **When** another session of the same
+   owner asks for the same URL within that lifetime (at most an hour), **Then** the proxy answers
+   from memory, after the same checks of the host, the request and the rate and within the session's
+   byte budget, with the file's `Age`, and its log line says `cached`; the host is not asked and
+   its name is not resolved. A session of another owner, a host for which the session carries the
+   owner's credential, an operator's private origin, a request that asks something of a cache (a
+   `Cache-Control`, a range or a condition), a `HEAD` and an answer that its host did not make fit
+   to keep are all sent to the host, and nothing is kept for them (INV-COD-31).
 
 ---
 
@@ -367,10 +444,24 @@ ledger event or log line.
 2. **Given** a coding Run in progress, **When** the model runs a command or edits a file, **Then**
    the client receives `coding_call`, then `coding_output` or `coding_edit`, then `coding_result`,
    capped like the model's view (INV-COD-18).
-3. **Given** a client whose stream closed during a coding Run, **When** it comes back, **Then** the
-   Run was cancelled, as every Run is when its stream closes (research E31), the workspace holds
-   every change made so far, the thread's tool messages show what the model saw, and a new message
-   on the same thread continues the work; live output is not replayed (INV-COD-18).
+3. **Given** a client whose stream closed during a coding Run that it did not ask to keep running,
+   **When** it comes back, **Then** the Run was cancelled, as every Run is when its stream closes
+   (research E31), the workspace holds every change made so far, the thread's tool messages show
+   what the model saw, and a new message on the same thread continues the work; live output is not
+   replayed (INV-COD-18).
+4. **Given** a coding Run in progress (tasks T079), **When** its owner sends it a message
+   (`runs.steer`), **Then** the model reads it after the results of the turn in progress and before
+   its next call, the client is told which messages the Run took in, and a message that came after
+   the Run's last turn is named as not taken in when the Run ends (PI-20).
+5. **Given** a coding Run that its owner streams with `keep_running` (tasks T080), **When** the
+   client's connection is lost, **Then** the Run goes on, and the client follows its stream again
+   after the last frame it read, from this process or another, getting each frame once, told how
+   many frames are gone when some are, and told why a stream that went quiet brings nothing more;
+   only the owner's cancel, the Run's own end or the process's stop ends the Run (PI-21).
+6. **Given** a coding Run that declares explorers (tasks T081), **When** the model calls `explore`,
+   **Then** the client receives `coding_explore` frames: the call's start, each explorer's start,
+   its commands and views, and its end, and the call's end with each explorer's outcome
+   (INV-COD-18, INV-COD-28).
 
 ---
 
@@ -418,9 +509,12 @@ developer confirms. It never commits or pushes.
 **Why this priority**: it is the first ready-made client and proves the SDK surface, but every part
 of it rests on User Story 9, so it comes after phase 2a.
 
-**Independent Test** (planned, later phase): the CLI against a test deployment with a scripted
-model on a small repository: the confirmation is asked before `git apply`, a refusal leaves the
-checkout unchanged, and no commit or push is ever made.
+**Independent Test** (built on 2026-12-19, tasks T044 and T046): the CLI against a scripted
+deployment over real HTTP, on a small repository: the confirmation is asked before `git apply`, a
+refusal leaves the checkout unchanged, Ctrl-C closes the stream and applies nothing, and no commit
+or push is ever made (`packages/sdk/tests/unit/test_code_cli.py`); its ACP mode, in its own process,
+driven by a scripted editor: the events arrive as tool calls, `session/cancel` cancels the Run, and
+nothing changes on disk before the editor's permission (`packages/sdk/tests/unit/test_code_acp.py`).
 
 **Acceptance Scenarios**:
 
@@ -429,6 +523,23 @@ checkout unchanged, and no commit or push is ever made.
    applied only after the developer confirms (contracts/clients-and-self-hosting.md, section 5).
 2. **Given** `--continue`, **When** the developer sends a follow-up, **Then** the same thread and
    workspace are used.
+3. **Given** an editor that speaks the Agent Client Protocol and starts `projectdavid-code --acp`,
+   **When** the developer sends a prompt in build mode, **Then** the commands and edits appear as
+   tool calls as they happen, and the workspace's changes reach the files only after the developer
+   allows them in the editor (contracts/clients-and-self-hosting.md, section 6).
+4. **Given** `--approve` in a terminal, or the `approve` session mode in the editor (tasks T045),
+   **When** the agent wants to run a command or change a file in its sandbox, **Then** the developer
+   sees the command or the change first, and it runs only if the developer allows it.
+5. **Given** a CLI session in a terminal (tasks T079), **When** the developer types a line while the
+   agent works, **Then** the agent reads it at its next turn boundary, and a line that came too late
+   is offered as the next prompt.
+6. **Given** the CLI or its ACP mode (tasks T080), **When** the connection to the deployment drops
+   while the agent works, **Then** the Run goes on and the stream is followed again, each frame
+   shown once; Ctrl-C, or the editor's cancel, cancels the Run, and a stream that cannot be followed
+   again is said to leave the Run going.
+7. **Given** `--explore` (tasks T081), **When** the agent sends explorers, **Then** the CLI shows a
+   line for each explorer's commands, views and end, and the ACP mode shows the call as one search
+   tool call whose output lists them.
 
 ---
 
@@ -438,8 +549,9 @@ An owner links their GitHub account once, installs the operator's GitHub App on 
 creates a thread's workspace from that repository. Their coding Assistant declares
 `"git": "push"`. The model commits its work and runs `git push`, which creates or fast-forwards the
 session's own branch (`projectdavid/<name>` by default) on GitHub, and the owner reviews the branch
-and opens a pull request from it. The session never holds a credential, and cannot push to another
-repository or branch, delete or rewrite a branch, or push a tag.
+and opens a pull request from it, on GitHub or by asking Core (tasks T074). The session never holds
+a credential, cannot push to another repository or branch, delete or rewrite a branch, or push a
+tag, and reaches no API of the host's.
 
 **Why this priority**: a diff that the owner downloads and applies by hand is a step that coding
 agents on a git host usually spare their users; but a session that held a token for the owner's
@@ -447,7 +559,7 @@ repositories would let injected text push wherever the token reaches, delete bra
 history, which is why pushes waited for a design that keeps the credential outside the session
 (research D18, D49). The export of phase 2a stays for every other case.
 
-**Independent Test** (planned, phase 2c): over a stand-in git host behind the stack's git proxy, a
+**Independent Test** (phase 2c, built): over a stand-in git host behind the stack's git proxy, a
 workspace is cloned, a scripted Run commits and pushes a new branch and then a fast-forward; a
 deletion, a tag, another branch, a forced update and a push to another repository are refused with
 git's own report and leave the host's refs unchanged; a canary token is found nowhere in the guest,
@@ -475,6 +587,28 @@ the sandbox service, the logs, the ledger or the frames.
    minted and the session can no longer push (INV-COD-23).
 6. **Given** a declaration without `git`, or the operator's switch off, **When** a session starts,
    **Then** it has no git socket, and nothing in the Run can turn git on (INV-COD-19).
+7. **Given** a session that pushed its branch, a linked account that can write the repository and
+   an app with the Pull requests permission, **When** the owner asks Core for a pull request (the
+   CLI's `--pull-request`), **Then** Core opens one from the session's branch into the default
+   branch with a token minted for that request and revoked before the answer, answers the same one
+   when asked again, and refuses with a fixed text, before any such token is minted, an account
+   that can only read, a base that is the session's branch or an app without the permission
+   (INV-COD-25).
+8. **Given** a deployment whose operator named a GitHub Enterprise Server (or a GHE.com
+   subdomain) as its git host, with the server's networks and CA, **When** an owner links their
+   account there, creates a workspace from `<host>/<owner>/<name>` and a session pushes, **Then**
+   the sign-in, the tokens, the clone, the push and its proof go to that host's own addresses only
+   (its REST API under `/api/v3`, or at `api.<name>.ghe.com`), the git proxy reaches the server only
+   at addresses inside the listed networks and trusts the operator's CA for it alone, a repository
+   on another host is refused, and the links and bindings made on github.com before count for
+   nothing (INV-COD-26, tasks T072).
+9. **Given** a session whose push the host took, **When** the connection drops before the host's
+   answer, or the answer comes after the request's time, **Then** the push reaches the host once
+   (neither the git proxy nor git's HTTP client sends it again), git prints that the host's answer
+   was lost and the push may have landed, the push is recorded as failed, and git's next push
+   finds the branch up to date; and **When** the owner asks for a pull request while another
+   request opens one, or GitHub's answer to the opening is lost, **Then** Core answers the open
+   pull request and never opens a second (INV-COD-21, INV-COD-24, INV-COD-25, tasks T082).
 
 ---
 
@@ -499,9 +633,10 @@ the sandbox service, the logs, the ledger or the frames.
 - A coding Assistant leaves its maximum completion tokens on Auto: coding Runs use the model's
   completion cap (16,384 for Qwen3 Coder Next), not 2,048 (FR-021).
 - The model's reply is cut by its completion budget in the middle of a tool call: the call is not
-  executed, and the model is told to make the change in smaller steps (INV-COD-11). As built in
-  phase 2a, a stream with strict native tool calls (the managed transport's native-only workers)
-  refuses such a reply itself and the Run fails before any call runs (research E42, tasks T055).
+  executed, and the model is told to make the change in smaller steps (INV-COD-11), whatever the
+  worker: a stream with strict native tool calls (the managed transport's native-only workers)
+  hands such a reply of a coding Run to the engine instead of failing the Run, and still refuses
+  it for every other Run (research E42 and D74, tasks T055).
 - A command waits for input or never ends: the call returns at its timeout with the output so far
   and says that the command is still running; the model may send input, send `C-c`, or read more.
 - Two Runs on the same thread both want the workspace: the second one's coding calls are refused
@@ -523,11 +658,85 @@ the sandbox service, the logs, the ledger or the frames.
 - The operator stops the proxy in the middle of a download: the session's network fails closed and
   the session itself stays.
 - A host that the owner added resolves to a private address: refused when it is requested, by
-  principle VI's policy, whatever its name.
-- A client disconnects in the middle of a coding Run: the Run is cancelled, as every Run is today
-  when its stream closes (research E31); its session closes with the attempt, the workspace keeps
-  its changes, and nothing is replayed. A managed model call in progress runs to its end and
-  settles (INV-INF-14).
+  principle VI's policy, whatever its name, unless the operator lists the same name as one of its
+  private origins, which makes it the operator's entry (T058).
+- The operator's private origin resolves to one address inside its networks and one outside: the
+  whole name is refused; a name that only an internal resolver knows is given to the proxy in the
+  operator's own compose override (research D79).
+- A client disconnects in the middle of a coding Run that it did not stream to keep running: the Run
+  is cancelled, as every Run is when its stream closes (research E31); its session closes with the
+  attempt, the workspace keeps its changes, and nothing is replayed. A managed model call in
+  progress runs to its end and settles (INV-INF-14). A coding Run streamed with `keep_running`
+  (T080) goes on: its frames wait in its buffer, and the client follows them after the last frame
+  it read (PI-21).
+- The API's process that runs a coding Run that keeps running stops (T080): an orderly stop cancels
+  the Run, as it cancels a Run whose stream is open, and ends its buffer; a crash leaves the Run's
+  attempt without a worker, which the harness's recovery treats like any other, and a follower is
+  told that the worker was lost.
+- A follower of a Run that keeps running falls far behind, or comes back after the buffer let its
+  oldest frames go (T080): the buffer holds the newest 8 MiB of frames, so the follower is told how
+  many of the frames it asked for are gone; a frame longer than 1 MiB is held as a note of its size,
+  which the stream that started the Run still gets whole; the request that started the Run is let
+  go once it falls more than 8 MiB behind, and its client follows the buffer.
+- The owner streams a Run that keeps running again, asking again that it keep running (T080):
+  refused (409) while a worker executes it; once it is not executed, the new stream replaces the
+  Run's buffer, and a follower of the old one is told that its stream is gone. Two such requests in
+  the same moment, before either attempt takes the lease: the harness runs one attempt, and the
+  buffer may hold the other request's stream instead (research D88, its limit).
+- A Run's explorers still work when their time is up, when the call ends or when the Run's stream
+  closes (T081): each is cancelled, even one whose Run is being created then; its thread is deleted
+  once its Run has ended, and the call's Assistant once all have. An explorer whose Run does not end
+  within 10 seconds keeps its thread and the Assistant in place, so that nothing is deleted under a
+  Run that still works. A Run that keeps running (T080) keeps its explorers going with it.
+- The operator switches explorers off, or lowers their number, while a Run that declares them works
+  (T081): the next context offers no `explore` (or fewer tasks), and a call made before is told that
+  explorers are not available now, or that its tasks are not valid.
+- An explorer's call reaches Core after the Run stopped working or its call ended, or names a Run of
+  another owner, a Run that does not declare explorers or another environment (T081): refused, and
+  an explorer whose call is over has its session closed; an explorer never writes, never has network
+  or git, and never starts explorers of its own (INV-COD-28).
+- The Run and its explorers work on one workspace at once (T081): each explorer has a read-only
+  session of its own beside the Run's, counted under the Run in its owner's limit, at most 8 for one
+  Run; the workspace counts as in use while any of them is live, so it is not replaced, exported or
+  deleted under them.
+- An owner replaces or deletes a credential while a Run that names its host works (T047): the proxy
+  drops the old value at once, and the Run's next call hands it the new one or none. A call whose
+  admission read the old row just before the change can hand the proxy the old value until the
+  Run's next call (research R22).
+- A host that a Run names in `credentials` has no stored credential, or its credential cannot be read
+  because the operator replaced the platform's credential key (T047): the session's requests to it
+  go without a credential and the log says so in a fixed text; the instruction block names a host
+  only when a row exists.
+- The operator sets `CODING_EGRESS_CREDENTIALS` to 0, withdraws the owner's permission or denies a
+  host while a Run that names it works (T047): from the next call the proxy is handed no credential
+  for it, and a declaration that names one is refused; what the owner stored stays and can be read
+  and deleted.
+- A host that received the owner's credential redirects to another host, or answers with the
+  request's headers (T047): a redirect goes back to the session, whose next request gets the
+  credential of the host it names, if it has one, never the first host's; a host that reflects
+  headers shows the credential to the session, so the owner names only hosts they trust with it
+  (research R22).
+- The model or a file sets an `Authorization` header, or a header named like the stored credential's
+  (T047): `Authorization` and `Proxy-Authorization` are refused as before, and a header of the
+  session's with the credential's name is replaced by the credential for that host and left as it
+  is for every other (INV-COD-30).
+- A host replaces a file within the lifetime that it named (T083): the owner's sessions are given
+  the old answer until that lifetime ends, at most an hour, or the proxy restarts. An answer whose
+  host named no lifetime, or said `no-store`, `no-cache` or `private`, is never kept, so a host that
+  cannot afford this says so (research R23).
+- A session asks with `Cache-Control: max-age=0`, a range or a condition, as pip does to revalidate
+  an index page, or with `HEAD` (T083): the request goes to the host and nothing is kept; the cache
+  never answers a request that asks something of a cache.
+- The session carries the owner's credential for a host, or the host is one of the operator's
+  private origins (T083): its requests neither look in the cache nor leave anything in it, so an
+  answer that came with the owner's rights is never kept for a session that has none (INV-COD-30).
+- The proxy restarts, or the owner's account is erased (T083): the cache is empty after a restart,
+  since nothing is written; an erasure drops the owner's answers at once, with the owner's
+  credentials in the proxy.
+- The operator sets a size that the proxy's container cannot hold (T083): the cache counts what it
+  holds, and answers that are still arriving hold up to as much again, so the container needs about
+  twice the setting beside the proxy's own use; a proxy that its container's limit kills takes
+  every session's network with it (research R23).
 - A model of the deployment's own server that has no active deployment in the registry and is not
   in `MODEL_LIMITS`: the route does not list it and answers it `model_not_found`; the same holds for
   a deployment that stops being active.
@@ -546,6 +755,18 @@ the sandbox service, the logs, the ledger or the frames.
   the person's work is lost (INV-COD-21).
 - A push adds or changes a workflow file (phase 2c): GitHub refuses it, because the session's token
   never has the `workflows` permission, and git prints GitHub's reason (research D55).
+- The host takes a push and its answer is lost, because the connection drops or the answer comes
+  after the request's time (T082): the push reaches the host once, git is told at once that the
+  host's answer was lost and the push may have landed, and the push is recorded as failed; git's
+  next push reads the branch from the host and finds it up to date if the push landed
+  (INV-COD-21, INV-COD-24; GAP-57).
+- Two requests to open a pull request from the same branch race, or GitHub's answer to an opening
+  is lost (T082): GitHub keeps one open, and Core looks again and answers it with `created` false,
+  so a client that asks again after a crash or a retry gets the open one and never a second
+  (INV-COD-25; GAP-58).
+- The CLI stops in the middle of applying a diff to the user's checkout (a crash, a kill): before
+  its next apply it settles the last one from what the checkout holds, and says what it settled
+  (T082).
 - The bound repository is renamed or transferred (phase 2c): the binding keeps the repository's id
   and the name that the session's git configuration uses; each new token's answer gives the current
   full name, to which the git proxy sends; if the app or the account has lost access, the session's
@@ -598,6 +819,30 @@ Phase 1 (the route):
   published documentation, a rounded figure as its lower bound, or from a live check of the
   provider's endpoint; the model list MUST show the window and the completion cap, and a model
   whose window none of these gives is listed without it (research.md, M8, O18 and O22).
+- **FR-050** (the Responses API; tasks T048, built on 2026-12-19): Core MUST offer
+  `POST /v1/responses` behind the route's switch and key, as the same completion as Chat
+  Completions (FR-002 to FR-008 hold for it): it MUST check the request whole before anything is
+  spent, send the caller's items to the model in their order, keep each function call's id, name
+  and namespace, send an output only when it answers a call of the model's closest preceding turn,
+  and end with `response.completed` or `response.incomplete` (or the body) only after settlement;
+  it MUST refuse stored state (`previous_response_id`, `conversation`, `prompt`, `background`,
+  stored items) by name and store nothing whatever `store` says; it MUST refuse every hosted tool
+  but web search, which it MAY accept without offering it to the model, and MUST then name it in
+  the response header with every other field it accepts and does not apply. Contract:
+  contracts/responses-api.md. Invariant: INV-INF-15.
+- **FR-051** (the Anthropic Messages API; tasks T076, built on 2026-12-20): Core MUST offer
+  `POST /anthropic/v1/messages` behind a switch of its own and the route's key, as the same
+  completion as Chat Completions (FR-002 to FR-008 hold for it), and MUST NOT serve it at Core's
+  own `POST /v1/messages`: it MUST check the request whole before anything is spent, send the
+  system text and the caller's messages to the model in their order, keep each call's id, send a
+  tool result only when it answers a call of the closest preceding assistant message, return each
+  call whole with the input the model wrote, show reasoning only when thinking is asked for and
+  not hidden, and end with `message_delta` and `message_stop` (or the body) only after
+  settlement; it MUST refuse by name what only Anthropic's service does (a code container, an MCP
+  connector, a thread, fallbacks, server tools, stored files, structured output) and a tool
+  reference, MUST NOT offer a deferred tool, and MUST name in the response header every field it
+  accepts and does not apply, an effort that the model cannot take among them. Contract:
+  contracts/anthropic-messages.md. Invariant: INV-INF-16.
 
 Phase 2 (coding tools):
 
@@ -635,14 +880,36 @@ Phase 2 (coding tools):
   `create` MUST NOT overwrite; `insert` MUST name a line that exists; every refusal MUST use a fixed
   text. Proposed invariant: INV-COD-08.
 - **FR-018** (modes): Plan mode MUST mount the workspace read-only and offer only read operations;
-  build mode offers all; the mode MUST be the Run's snapshot. Proposed invariant: INV-COD-09.
+  build mode offers all, and approve mode offers build mode's (FR-052); the mode MUST be the Run's
+  snapshot. Proposed invariant: INV-COD-09.
+- **FR-052** (approve mode; tasks T045, built on 2026-12-20): In approve mode each coding call but a
+  view MUST run only after the owner of its Run approves it: until then the Run MUST wait for its
+  client, the owner's stream MUST show what the call would do (capped, never stored), and Core's
+  admission MUST refuse the call. Only the Run's owner MUST be able to decide, once, while the call
+  waits, and the decision MUST be recorded in the Run's ledger without the call's content. The
+  wait MUST be bounded by the operator's setting and MUST stop when the Run ends; a call that is
+  declined or not decided in time MUST NOT run, and the model MUST be told so in a fixed text.
+  Coding calls MUST NOT be handed to a client's tool runner, and an owner MUST NOT write them
+  through the Action routes. Contract: contracts/coding-tools.md, section 7. Invariant:
+  INV-COD-27.
+- **FR-053** (steering; tasks T079, built on 2026-12-20): The owner of a coding Run that has not
+  ended MUST be able to send it messages while it works, and nobody else: another tenant MUST be
+  told what a missing Run tells, and an owner under erasure MUST send nothing. Waiting messages
+  MUST be bounded in number, size and time, and MUST be removed by the owner's erasure. The Run
+  MUST take them in only at a turn boundary, after every tool result of the turn and before the
+  next model call, as `user` messages of its thread in the order sent, written with the ledger's
+  record of them (never their text) by the attempt that holds the Run; a superseded attempt MUST
+  write none, and a Run that has ended MUST take none in. The owner's stream MUST say which
+  messages a boundary took in and which the Run did not take in before it ended. A message that a
+  Run took in MUST NOT become the task or the Run's own request to the condensation. Contract:
+  contracts/coding-tools.md, section 8. Invariant: PI-20.
 - **FR-019** (record): Every coding call MUST be an Action of the Run, recorded by the harness with
   tool, operation, outcome, exit code, sizes and durations, and never the command, a path, file
   content or output. Proposed invariant: INV-COD-10.
 - **FR-020** (cut-off calls): A tool call in a reply that ended because of its completion budget
-  MUST NOT be executed; the model MUST get a fixed text. Proposed invariant: INV-COD-11. As built
-  in phase 2a, the fixed text does not reach the model on a stream with strict native tool calls,
-  where the Run fails instead (research E42, tasks T055).
+  MUST NOT be executed; the model MUST get a fixed text. Proposed invariant: INV-COD-11. Phase 2a
+  failed the Run instead on a stream with strict native tool calls; since tasks T055 the fixed
+  text reaches the model on every worker (research E42, D74 and E52).
 - **FR-021** (completion budget): A coding Run whose Assistant leaves its maximum on Auto MUST ask for
   the model's completion cap. No invariant: a test of the request options (tasks.md).
 - **FR-022** (results): The owner MUST be able to export the workspace as a diff against its
@@ -661,17 +928,23 @@ Phase 2b (network for sessions; contract: contracts/egress-and-abuse.md):
 - **FR-024** (path): A session's only path out MUST be the platform's egress proxy, through a socket
   made for that session; the guest MUST have no network interface but loopback and no resolver of
   its own; when the proxy is stopped, the session MUST have no network at all. Proposed invariant:
-  INV-COD-14.
+  INV-COD-14. As built since T059, only Core opens that socket, for exactly the host list of the
+  call's admission, on a control socket that the sandbox's container cannot reach; the sandbox
+  service mounts the socket that the admission names and never opens one (research D76).
 - **FR-025** (destinations): The proxy MUST forward a request only to a host name on the session's
-  list (the operator's default list less its deny list, plus at most 20 exact names of the owner),
-  checked before the name is resolved; never to an IP literal; over HTTPS on port 443 only; and only
-  when every address of the name passes principle VI's policy, pinned for the session. Proposed
-  invariant: INV-COD-15.
-- **FR-026** (downloads only, no credential): The proxy MUST allow only `GET`, `HEAD` and a git fetch
-  negotiation with a bounded body; it MUST refuse a push, any other method or body, a protocol
-  upgrade, a `Host` that differs from the tunnel's name and any credential header from the guest;
-  it MUST add no credential. A push leaves a session only through the git proxy of phase 2c
-  (FR-042). Proposed invariant: INV-COD-16.
+  list (the operator's default list less its deny list, plus the hosts of the operator's private
+  origins less its deny list, plus at most 20 exact names of the owner), checked before the name is
+  resolved; never to an IP literal; over HTTPS on port 443 only; and only when every address of the
+  name passes principle VI's policy, pinned for the session. For a host of the operator's private
+  origins that policy is the operator's allow-list for that exact origin, its networks inside the
+  private and shared ranges, and the operator's own CA may vouch for that host and no other (T058).
+  Proposed invariant: INV-COD-15.
+- **FR-026** (downloads only, no credential from the guest): The proxy MUST allow only `GET`, `HEAD`
+  and a git fetch negotiation with a bounded body; it MUST refuse a push, any other method or body,
+  a protocol upgrade, a `Host` that differs from the tunnel's name and any credential header from
+  the guest; it MUST add no credential of its own, and since T047 only the owner's, for the tunnel's
+  own host, under FR-057. A push leaves a session only through the git proxy of phase 2c (FR-042).
+  Proposed invariant: INV-COD-16.
 - **FR-027** (bounds and record): A session's requests per minute, open connections, bytes each way
   and time per request MUST be bounded by default; every proxied request MUST be logged with its
   session, owner hash, host, method, status and sizes, and never a path, query, header value or
@@ -679,7 +952,8 @@ Phase 2b (network for sessions; contract: contracts/egress-and-abuse.md):
   able to withdraw network from one owner and from every session at once. Proposed invariant:
   INV-COD-17.
 
-Phase 2c (pushes from sessions; contract: contracts/git-push.md; proposed on 2026-12-19):
+Phase 2c (pushes from sessions; contract: contracts/git-push.md; proposed and built on
+2026-12-19):
 
 - **FR-039** (link): An owner MUST be able to link one GitHub account, proved by GitHub's own
   sign-in for the operator's app and completed only in a request of the same owner with a state
@@ -720,17 +994,40 @@ Phase 2c (pushes from sessions; contract: contracts/git-push.md; proposed on 202
   a repository's or branch's name or a token; each push MUST be a `coding_push_finished` event of
   the call's attempt and an entry of the call's `coding_result` frame; the operator MUST be able to
   withdraw git from one owner and from every session at once. Proposed invariant: INV-COD-24.
+- **FR-048** (pull requests; tasks T074, built on 2026-12-19): An owner MUST be able to ask Core to
+  open a pull request on GitHub from their workspace's branch into another branch of the repository
+  (its default branch when none is named), only when git is on and the owner permitted, the
+  workspace is bound, the owner's account is linked and may write to the repository, and the app is
+  installed on it; its head MUST always be the binding's branch; Core MUST mint its token for that
+  request alone, after those checks, narrowed to the repository and to pull requests, revoke it
+  before answering and never hand it to the git proxy or a session; an open pull request from that
+  branch into that base MUST be answered instead of a second one; GitHub's answer MUST be used only
+  when it names that repository's pull request from that branch into that base. A session still
+  reaches no API of the host's (FR-043). Invariant: INV-COD-25.
+- **FR-049** (the operator's git host; tasks T072, built on 2026-12-19): The deployment's git host
+  MUST be the one that the operator names in one setting, read by Core's API and the git proxy:
+  github.com when none is named, a GHE.com subdomain or a GitHub Enterprise Server, each reached
+  at its own addresses only; a server MAY lie on the operator's network only at addresses inside
+  the networks that the operator listed for it, which the git proxy alone lets through, and the
+  operator's CA MUST be trusted for that server alone, beside the public roots; a setting that is
+  not valid MUST turn git off and stop the git proxy. A link and a binding MUST count only on the
+  host they were made on, a repository on another host MUST be refused, and an owner's deletion of
+  their link MUST remove their links on every host. GitLab and Bitbucket are not served (M20).
+  Invariant: INV-COD-26.
 
 Phase 3 (condensation):
 
 - **FR-028** (what stays): The context of every model call of a coding Run MUST keep the system
   message, the thread's first user message, the Run's own request and every tool exchange whole;
-  the thread MUST keep every stored message unchanged. Proposed invariant: INV-COD-12.
+  the thread MUST keep every stored message unchanged. Invariant: INV-COD-12 (catalogued with
+  phase 3).
 - **FR-029** (trust and cost): A summary MUST be used only if an engine ledger event records its
   message and digest; each summary call MUST be an accounted attempt of the Run's owner; when nothing
-  fits, the Run MUST end with a fixed text and `context_exhausted`. Proposed invariant: INV-COD-13.
+  fits, the Run MUST end with a fixed text and `context_exhausted`. Invariant: INV-COD-13
+  (catalogued with phase 3).
 - **FR-030** (ordinary Runs): Runs without the coding tool MUST keep the legacy truncation until the
-  maintainer decides otherwise (M11); its faults are the proposed gap PG-01.
+  maintainer decides otherwise (M11); its faults are the proposed gap PG-01, catalogued with phase
+  3 as the open gap GAP-53 of `runs` (PI-19), encoded as a strict expected failure.
 
 Phase 4 (evaluation):
 
@@ -746,6 +1043,140 @@ Every phase:
   009, 011, 012, 013, 014 and this one), and, for each pull request of phase 2 (2a, 2b and 2c),
   amend the constitution as proposed in plan.md, all in one pull request (the constitution's
   governance).
+- **FR-054** (safe to repeat; tasks T082, built on 2026-12-20): Every coding call and client step
+  that reaches outside the sandbox MUST be safe to repeat after a crash or a retry: a repeat MUST
+  NOT make a second outside effect, and what the model, the owner and the ledger are told MUST NOT
+  contradict what happened. A push MUST reach the host once; a push without a whole answer MUST be
+  recorded as failed with its result unknown, and git MUST be told that it may have landed; a
+  request to open a pull request MUST answer the open one, also after another request opened it or
+  the host's answer was lost; and the CLI and its ACP mode MUST settle an apply to the user's
+  checkout that a crash cut short before they apply another diff. Invariants: INV-COD-21,
+  INV-COD-24 and INV-COD-25 (restated); the SDK's tests prove the clients' part.
+- **FR-055** (Runs that keep running; tasks T080, built on 2026-12-20): The owner of a coding Run
+  MUST be able to ask, when they stream it, that the Run go on when its stream closes; Core MUST
+  refuse the request for any other Run and for a Run that is not streamed, and every other Run
+  MUST still be cancelled when its stream closes. The request MUST be refused while a worker
+  executes the Run and when the Run's buffer cannot be opened, and nothing MUST run then. The Run
+  MUST then run apart from the request that started it, counted as its owner's activity for
+  account erasure, and MUST end only at its owner's cancel, its own end or a stop of the process,
+  which MUST cancel it. Its frames MUST go to a buffer that belongs to the owner, holds at most 8
+  MiB of frames, expires, is replaced by a new stream of the Run and is removed by the owner's
+  erasure; a frame that the buffer cannot hold MUST leave a gap that a follower is told of, never
+  stop the Run. Only the owner MUST follow the buffer, from any process, after the last frame they
+  read; another tenant MUST be told what a missing Run tells. A follower MUST be told how many of
+  the frames it asked for are gone, and why a stream that went quiet brings nothing more. The SDK
+  MUST follow a lost connection again, and the CLI and its ACP mode MUST cancel the Run themselves
+  when their user stops it. Contract: contracts/coding-tools.md, section 9. Invariant: PI-21.
+- **FR-056** (explorer sub-runs; tasks T081, built on 2026-12-20): An Assistant MUST be able to
+  declare explorers in the coding tool (`explore`, a boolean), which the Assistant's routes MUST
+  refuse where the operator's number of explorers is 0 and beside a function named explore. A Run
+  whose own snapshot declares them MUST be offered `explore`, whose tasks are 1 to the operator's
+  number (at most 8) of texts of at most 4000 characters, and no other Run MUST be; another Run's
+  function of that name MUST stay its Assistant's own. Each task of a call MUST become an explorer:
+  a Run of the same owner with the Run's model, bound to the Run and its call by metadata that only
+  the engine writes, with an Assistant that declares the coding tool in plan mode with the Run's
+  environment, run through Core's own completions route with the owner's key and the Run's provider
+  credential (a managed model forwarding none), so that it is admitted, billed and recorded like any
+  other Run; the explorers MUST run in parallel, each for at most the operator's time. Core MUST
+  admit an explorer's call only while the Run is in progress and the call is open, in plan mode with
+  no network and no git, on the Run's workspace in a read-only session of its own that counts under
+  the Run in its owner's limit; anything else MUST be refused. The model MUST be told each explorer's
+  last report, without its reasoning and cut to its share of a call's output, or how it ended; the
+  explorers that still work MUST be cancelled when the call ends or the Run's stream closes, and
+  their threads and Assistant MUST be deleted once their Runs have ended, never before. The call
+  MUST be one Action that keeps the number of tasks and the explorers' Runs and outcomes, and the
+  ledger its outcome and counts; no task MUST be kept, and a report only in the answer. An explore
+  call MUST never be handed to a client's tool runner or written by its owner. The SDK MUST map
+  `coding_explore` frames to a typed event, and the CLI and its ACP mode MUST offer explorers and show
+  what each does. Contract: contracts/coding-tools.md, section 10. Invariant: INV-COD-28; INV-COD-01,
+  INV-COD-05, INV-COD-10 and INV-AUT-03 restated.
+- **FR-057** (network credentials; tasks T047, built on 2026-12-20): An owner MUST be able to store,
+  with their own key, one secret for each exact host name, as a bearer token, as basic credentials
+  or as one header of their choosing, up to the operator's number (`CODING_EGRESS_CREDENTIALS`, 0 to
+  50, default 0, which is off), to see what they stored and to delete it; no route and no client
+  MUST ever return a secret. It MUST be stored encrypted, shown by its host, kind and times only,
+  answered to another owner like a missing one, and deleted with the account. An Assistant MUST be
+  able to declare the hosts whose requests carry the owner's credential (`credentials`: at most 8
+  exact names, only with an allow-list, each on the session's list and none denied), which the
+  Assistant's routes MUST refuse otherwise and where the setting is 0; the Run's snapshot MUST carry
+  it only when it names a host, and the session's policy MUST name only the hosts that are still on
+  the list. Core, and only Core, MUST hand the credentials to the egress proxy with its request to
+  open the session's socket, after the admission's transaction, and MUST name no credential and no
+  host that has one to the sandbox service. The proxy MUST check each entry again, hold it in
+  memory for the session's life only and add exactly one header, the credential's, to a request for
+  the tunnel's own host after every check of FR-025 and FR-026 has passed, dropping the session's
+  own header of that name; it MUST add none to a refused request, a redirect's next host or another
+  name, MUST log that a request carried one and never what it was, and MUST drop a credential at
+  once when its owner replaces or deletes it or is erased. The model MUST be told which hosts carry
+  the owner's credential and nothing else about it. The SDK MUST offer the owner's routes, and the
+  CLI and its ACP mode MUST declare hosts and credentials, with no secret on a command line.
+  Contract: contracts/network-credentials.md. Invariants: INV-COD-29, INV-COD-30; INV-COD-01,
+  INV-COD-14 and INV-COD-16 restated; constitution 6.0.0 (principle IX).
+- **FR-058** (the cache of anonymous downloads; tasks T083, built on 2026-12-20): The egress proxy
+  MUST be able to keep, in its memory alone, the answers of anonymous downloads and give them again
+  to the same owner's sessions, up to the size that the operator sets (`CODING_EGRESS_CACHE_MB`,
+  whole megabytes from 0 to 4,096, default 0, which keeps nothing, read by the proxy alone); it MUST
+  write nothing to a file or a volume. It MUST answer a request from the cache only after every
+  check of FR-025 and FR-026 and the session's request, rate and byte bounds, MUST count the answer
+  against the session's bytes and refuse it as the download would be refused once they are spent,
+  and MUST send to the host a request that is not a `GET`, that carries `Authorization`,
+  `Proxy-Authorization`, `Cache-Control`, `Pragma`, `Range` or a conditional header, that has more
+  than one `Accept` or `Accept-Encoding` or a target over 2,048 characters, or whose host carries
+  the owner's credential in this session or is one of the operator's private origins. It MUST keep
+  an answer only when it is a 200 whose host named its lifetime (`s-maxage`, else `max-age`, less
+  its `Age`; never guessed), is not marked `no-store`, `no-cache` or `private`, varies by nothing
+  but `Accept`, `Accept-Encoding` and `Authorization`, arrived whole and is no larger than the
+  smaller of 64 MiB and a quarter of the cache less 1 KiB; MUST give it for no more than an hour,
+  whatever its host says, with its `Age` and no cookie; and MUST begin every key with the owner's
+  hash, so that no owner is given, or can tell by timing that another's session downloaded, what
+  another's session downloaded. One owner's answers MUST fill at most a quarter of the cache, the
+  owner's oldest going first and then the least recently used of all; answers that are still
+  arriving MUST hold at most the cache's size again; and an owner's erasure MUST drop the owner's
+  answers at once. A request that the cache answers MUST be one log line with the outcome `cached`
+  and no path, query or header. Contract: contracts/egress-and-abuse.md, section 9. Invariant:
+  INV-COD-31; INV-COD-16, INV-COD-17 and INV-COD-30 restated.
+- **FR-059** (what a deployment offers; tasks T085, built on 2026-12-21): Core MUST answer
+  `GET /v1/coding/capabilities` for the caller alone, with the fields of contracts/capabilities.md
+  always present: whether a sandbox service can be reached, the modes and environments a declaration
+  may name, whether the network, the credentials, git and explorers are on for the caller's owner
+  and the bound of each, how many network credentials the caller holds (counted from their rows,
+  never read) and the limits of a session and a workspace. Each switch MUST be the result of the
+  rule that refuses the declaration (so the answer never says yes where a declaration is refused,
+  nor no where it is accepted) and each number the bound at which that rule refuses; the limits
+  MUST be those that the sandbox service reads, by its names and with its defaults. The answer MUST
+  hold no secret, no private origin or address of the operator's, nothing of another owner and one
+  address only: the installation page of the operator's GitHub App on github.com, and only where git
+  is on for the caller. It MUST need a key. The SDK MUST offer it. Contract:
+  contracts/capabilities.md. Invariant: INV-COD-32; INV-COD-01, INV-COD-14, INV-COD-19, INV-COD-28
+  and INV-COD-29 restated.
+- **FR-060** (the sandbox's total of sessions and an owner's workspaces; tasks T087, built on
+  2026-12-21): The sandbox service MUST hold at most `CODING_SESSIONS_TOTAL` live sessions at once
+  (default 8; explorers' sessions and the ones being opened counted, so that no number of calls at
+  once passes it) and an owner at most `CODING_WORKSPACES_PER_OWNER` workspaces (default 10, one for
+  each thread; a workspace that its thread replaces, a staging directory and a link are not
+  counted). A coding call past the first limit MUST be refused with `The coding sandbox has no room
+  for another session now.`, and a call for a thread with no workspace past the second with `This
+  account has the most coding workspaces that this deployment allows.`, neither opening anything; a
+  creation, an import or a clone past the second limit MUST be refused before anything is
+  transferred and again where it lands, and no two creations of one owner may both pass it; the
+  sandbox MUST answer 429 and Core MUST give the owner its own words on every route. Contracts:
+  contracts/workspace-session.md, sections 2, 3 and 6; contracts/coding-tools.md, section 5.
+  Invariant: INV-COD-33; INV-COD-04 and INV-COD-05 restated.
+- **FR-061** (erasure and coding Runs; tasks T086, built on 2026-12-21): The quarantine of an account
+  that is erased MUST cancel the account's Runs that have not ended and whose own snapshot declares
+  the coding tool, through the Run service as the owner's own cancel does, and no other Run, so that
+  an erasure does not wait hours for a task that the owner can no longer see. A Run that cannot be
+  cancelled, or that ended meanwhile, MUST stop neither the quarantine nor the others, and a failure
+  MUST leave a fixed log line only. Erasure MUST still delete nothing until every Run of the account
+  has recorded its end and the sandbox has drained. Invariant: INV-COD-34; PI-02, PI-16 and PI-18
+  restated.
+- **FR-063** (the policy that the platform ships to the billing service; tasks T088, built on
+  2026-12-21): The managed bridge policy that `pdavid provision-billing` writes MUST bound each
+  managed model's completion at exactly Core's cap for it and its prompt at no less than the model's
+  context window, MUST name every public model of the catalogue and no model that Core does not
+  know, so that a coding call on Auto is never refused for a ceiling and a call above a cap, which
+  Core refuses first, never reaches the billing service. Invariant: INV-INF-17 (accounting; spec
+  007, FR-020).
 
 Clients and self-hosted deployments (contract: contracts/clients-and-self-hosting.md):
 
@@ -754,8 +1185,9 @@ Clients and self-hosted deployments (contract: contracts/clients-and-self-hostin
   uploaded. No invariant: SDK tests (tasks.md).
 - **FR-034** (stream, phase 2a): Core MUST show each coding call in the Run's stream as
   `coding_call`, `coding_output`, `coding_edit` and `coding_result` frames, capped like the model's
-  view, only in the stream of the request that drives the Run, and MUST NOT store or log them; the
-  SDK MUST map them to typed events. Proposed invariant: INV-COD-18.
+  view, only to the Run's owner: in the stream of the request that drives the Run and, for a Run
+  that keeps running when its stream closes, in its buffer (FR-055); it MUST NOT store them in a
+  table or log them. The SDK MUST map them to typed events. Invariant: INV-COD-18.
 - **FR-035** (route sources, phase 1): The route MUST serve only managed models unless the operator
   turns on `local`; then it MUST also serve the open models that the deployment serves itself (base
   models with an active deployment, fine-tuned models to their owner only, and models of its own
@@ -773,14 +1205,25 @@ Clients and self-hosted deployments (contract: contracts/clients-and-self-hostin
   its settings in the env example with network off, the egress proxy on a network of its own with
   the sessions' socket volume, and CA files that the launcher creates once. No invariant: the
   platform package's tests (tasks.md).
-- **FR-038** (CLI and editors, later phases): A reference CLI MUST apply an exported diff to the
-  local checkout only after the user confirms, and MUST never commit or push; its Agent Client
+- **FR-038** (CLI and editors, built on 2026-12-19): A reference CLI MUST apply an exported diff to
+  the local checkout only after the user confirms, and MUST never commit or push; its Agent Client
   Protocol mode, the step after it for editors (decided on 2026-12-17, research D35), MUST apply the
-  diff only through the editor's permission request and file writes. No invariant: later phases.
+  diff only after the editor's permission request, all of it or none (research D78: with
+  `git apply`, not with the editor's file writes). No invariant: the SDK's own tests prove it
+  (`packages/sdk/tests/unit/test_code_cli.py` and `test_code_acp.py`), since nothing of it runs in
+  Core.
 - **FR-047** (self-host stack, phase 2c): The self-host stack MUST carry the git proxy on a network
   of its own with its two volumes, mounted as contracts/git-push.md says, git off by default, and
   the steps for an operator's own GitHub App. No invariant: the platform package's tests and the
   shared check of every compose file (tasks.md).
+- **FR-062** (SDK frame ids and capabilities, built on 2026-12-21; tasks T084, T085): The SDK MUST
+  yield, when asked (`with_ids=True` on `stream_inference_response` with `keep_running=True` and on
+  `follow_run_stream`, and on the synchronous wrapper's `stream_chunks` and `follow_chunks`), the id
+  of each kept frame beside its chunk, so that a client that keeps its position reattaches with
+  `after=<id>`; the default MUST be unchanged and the argument without `keep_running` a `ValueError`.
+  It MUST offer `client.coding_capabilities.retrieve()` for FR-059. No invariant: the SDK's own tests
+  prove both (`packages/sdk/tests/unit/test_kept_runs.py`,
+  `test_coding_capabilities_client.py`).
 
 ### Key Entities *(include if feature involves data)*
 
@@ -793,22 +1236,40 @@ Clients and self-hosted deployments (contract: contracts/clients-and-self-hostin
   on and, from phase 2c, a git socket when its Run asks for git; its states and the reasons it
   closes.
 - **GitAccountLink** (aggregate, phase 2c): an owner's link to one account on the git host, proved
-  by the host's sign-in: the host, the account's id and its login, and no token.
+  by the host's sign-in: the host, the account's id and its login, and no token. Through it and a
+  workspace's binding the owner asks Core for a pull request from the session's branch (T074). A
+  link and a binding count only on the host they were made on, the deployment's (T072).
+- **NetworkCredential** (aggregate, T047): an owner's secret for one exact host name, which the
+  egress proxy adds to a session's requests for that host: the host, its kind (`bearer`, `basic` or
+  `header`), the user name or header name that the kind uses and the secret, encrypted and never
+  returned; at most one for an owner and a host, deleted with the account. It is a row of the
+  platform's credentials table of kind `network`.
 - **ContextCondensation** (aggregate): one recorded change to what a coding Run's model calls see:
   a mask boundary, or a summary that replaces the middle of the history.
-- Value objects: **PermissionMode** (`plan`, `build`; `approve` later), **ToolCallOutcome**,
-  **EnvironmentImage** (an operator's allow-listed guest toolset), **EgressPolicy** (a session's
-  network level, host list and bounds), **GitPolicy** and **GitGrant** (phase 2c: a session's git
-  level with its repository and branch, and what Core hands the git proxy for one session, the
-  token included), **CompletionRequest**, **ManagedModelCard** and
-  **ModelLimits** (a window and a completion cap for a model outside the managed registry; route
-  side, in the `accounting` context).
+- Value objects: **PermissionMode** (`plan`, `build` and, since T045, `approve`),
+  **ToolCallOutcome**, **EnvironmentImage** (an operator's allow-listed guest toolset),
+  **EgressPolicy** (a session's network level, host list and bounds), **GitPolicy** and
+  **GitGrant** (phase 2c: a session's git level with its repository and branch, and what Core
+  hands the git proxy for one session, the token included), **CompletionRequest**,
+  **ManagedModelCard**, **ModelLimits** (a window and a completion cap for a model outside the
+  managed registry; route side, in the `accounting` context), **SteeringMessage** (T079: the
+  owner's message to a working coding Run, which waits in the Run's bounded queue until a turn
+  boundary takes it in as a `user` message of the thread), **FrameBuffer** (T080: the numbered
+  frames of a coding Run that keeps running when its stream closes, which only its owner follows)
+  and **Explorer** (T081: a Run of the same owner that an `explore` call starts on a thread of its
+  own, bound by engine-owned metadata to the Run and the call, which reads the Run's workspace in a
+  read-only session of its own and answers with a report), **SessionCredential** (T047: the one
+  header that the proxy holds in memory for a session's requests to one host) and **CachedAnswer**
+  (T083: one answer to an anonymous download, which the proxy keeps in memory for one owner's
+  sessions for at most an hour).
 - Existing entities reused: the Run and its snapshot, the Action, the attempt (ledger epoch), the
   inference usage attempt, the file of the Files service, and the deployment's own models of the
   `training` context (base models, fine-tuned models and their deployments).
 
 Phases 1 to 2b add no table and no column: the workspace and the session are files and sandbox
-state, their lease is the attempt, and their record is ledger events. Phase 2c adds two tables, an
+state, their lease is the attempt, and their record is ledger events. The network credentials of
+T047 add none either: they are rows of the platform's credentials table, and the cache of T083 is
+memory alone. Phase 2c adds two tables, an
 owner's link and a workspace's binding, because both must be facts that Core holds and that neither
 the sandbox service nor a client can change (research D52). Full model:
 [data-model.md](data-model.md).
@@ -858,7 +1319,112 @@ the sandbox service nor a client can change (research D52). Full model:
   before any byte reaches the host; a session with `fetch` cannot push; a `git push` through the
   egress proxy is still refused; and a canary token appears in no guest, sandbox service, log line,
   ledger event or frame. Before git is offered, one push to a test repository through a test GitHub
-  App confirms the token's narrowing and the refusal of a workflow file.
+  App confirms the token's narrowing and the refusal of a workflow file. The same clone, push and
+  proof hold over a stand-in GitHub Enterprise Server whose certificate only the operator's CA
+  vouches for (tasks T072).
+- **SC-014** (tasks T048): Codex, configured with a provider whose wire API is `responses`, the
+  route's base URL and a key, completes a task that runs a command and writes a file through the
+  route, and the official OpenAI client completes a function round trip through
+  `POST /v1/responses`, streamed and not streamed, with every call admitted and settled once.
+- **SC-015** (tasks T076): Claude Code, pointed at the route's Anthropic base URL with a key and a
+  managed model, completes a task that runs a command and writes a file through the route, and
+  compacts its conversation and finishes when the route refuses an input as too long for the
+  model; the official Anthropic client completes a tool round trip through
+  `POST /anthropic/v1/messages`, streamed and not streamed; every call is admitted and settled
+  once, and the refused one is released.
+- **SC-016** (tasks T045): In approve mode, against Core's real engine and admission with a stand-in
+  sandbox, a command and a change run only after their owner's yes, a declined one and one that
+  nobody decides in time never reach the sandbox, a Run cancelled during a wait stops at once, and
+  another tenant cannot decide; the CLI and its ACP mode ask before each such call and send the
+  answer.
+- **SC-017** (tasks T079): Against Core's real engine with a stand-in sandbox, an owner's message to
+  a coding Run reaches the model after the results of the turn it arrived in and before the next
+  call, as a `user` message of the thread with its ledger record; a superseded attempt writes none
+  and the attempt that holds the Run takes it in; a message sent after the Run's last turn is named
+  when the Run ends and dropped; another tenant, a Run that has ended and a ninth waiting message
+  are refused; the owner's erasure removes what waits; the CLI sends what the developer types while
+  the agent works.
+- **SC-018** (tasks T082): Against the real git proxy and a stand-in host, a push whose answer is
+  lost, because the connection drops or because the answer comes after the request's time, reaches
+  the host once, git prints that it may have landed, the record says failed, and git's next push
+  finds the branch up to date; a pull request asked for while another request opens it, or whose
+  opening's answer is lost (an error, a dropped connection, GitHub gone), is answered with the open
+  one and never opened twice; and the CLI, stopped at each step of an apply, settles the checkout
+  before its next apply from what the checkout holds.
+- **SC-019** (tasks T080): Against Core's real route, harness and engine with a stand-in sandbox, a
+  coding Run streamed with `keep_running` runs to its end after its stream closes and its owner
+  follows every frame from the buffer, each once, after the last one read; every other Run is still
+  cancelled when its stream closes, and `keep_running` is refused for it; the owner's cancel and the
+  process's stop end such a Run; a follower is told exactly how many frames a failed write, the cap
+  or a slow reader cost it, and why a quiet stream stopped; another tenant follows nothing; the
+  owner's erasure removes the buffers. The SDK, the CLI and the ACP mode follow a cut connection
+  again and show each frame once, and the CLI and the ACP mode cancel the Run when their user stops
+  it.
+- **SC-020** (tasks T081): Against Core's real engine, admission, harness and ledger, with Core's
+  completions route and the sandbox stood in for, an `explore` call of a Run that declares explorers
+  starts one explorer per task, each a Run of the same owner on a thread of its own, through the
+  route with the owner's key and no deployment key for a managed model; Core admits each explorer's
+  call read-only on the Run's workspace while the call is open and refuses every other case; the
+  model is told each report without its reasoning, cut to its share, or how the explorer ended; no
+  task is kept and a report only in that answer; the explorers' threads and Assistant are gone once
+  their Runs have ended, also when the stream closes while an explorer is being created, and stay
+  while a Run still works. The sandbox service gives an explorer a read-only session of its own
+  beside the Run's, counted under the Run. The SDK, the CLI and the ACP mode show what each
+  explorer does.
+- **SC-021** (tasks T047): Against Core's real routes, service, admission and cipher, and the real
+  egress proxy on real Unix sockets with a local TLS upstream, an owner stores, lists, reads and
+  deletes credentials of each kind and never gets a value back, in an answer, a row, a log line or
+  a refusal; another owner finds nothing; the cap, the formats and every refusal hold at their
+  limits; a Run that names a host gets exactly one header, the credential's, on that host's
+  requests after every check, and none on a refused request, on a redirect's next host, on another
+  name or beside the session's own `Authorization`, and the session's own header of the
+  credential's name is replaced; the answer to the sandbox service names no credential; a replaced
+  or deleted credential is dropped from the live sessions at once; and the owner's erasure removes
+  the rows and the proxy's copies. The SDK, the CLI and the ACP mode declare the hosts and the
+  credentials.
+- **SC-022** (tasks T083): Against the real egress proxy on real Unix sockets with a local upstream
+  over TLS, with the cache on: a file that its host gave a lifetime is fetched once and given to the
+  owner's later sessions, through the same tunnel or another, with its `Age`, after the checks of
+  the host, the request and the rate and counted against the session's byte budget; nothing is kept
+  or given for another owner, for a host that carries the owner's credential or a private origin,
+  for a request that asks something of a cache or is not a `GET`, or for an answer that is not a
+  200, names no lifetime, says `no-store`, `no-cache` or `private`, varies by anything else, ends
+  with the connection, is cut short or is larger than an object may be; an answer is given for no
+  more than an hour and no longer than its host's lifetime less its age; the cache never holds more
+  than its size (answers that are still arriving included, up to as much again) nor an owner more
+  than a quarter of it, the owner's oldest answers going first; a cut answer leaves nothing held; an
+  owner's erasure drops its answers and no other's; a proxy with no size keeps nothing and asks the
+  host every time; the cache writes no file; the size is read as whole megabytes up to 4,096 and a
+  wrong value stops the proxy with a message that does not repeat it; and every compose file passes
+  the setting to the proxy.
+- **SC-023** (tasks T085): For each of fourteen settings of the operator (everything off as shipped,
+  the network on for every owner or for one, with and without credentials and with few hosts, the
+  switch off beside owners and credentials, no host to add, git for every owner, for one or for none,
+  explorers off or held at eight, two environments), what the answer says is accepted by Core's own
+  refusal for the caller's owner and what it says is off is refused, each number is the bound at which
+  the refusal comes, the count of credentials in use is the caller's alone and of the network kind
+  alone, the limits equal what the sandbox service reads from the same settings, a setting that is no
+  positive whole number shows as its default, no secret or address of the operator's is in the
+  answer or in the log, the installation address is GitHub's own and only where git is on, the
+  application mounts the route under `/v1` and a request without a key is refused 401.
+- **SC-024** (tasks T087): With the sandbox service's total of sessions at 2 and an owner's workspaces
+  at 2: a third session is refused in its own words and opens nothing; five owners calling at once
+  open two and are refused three; a start that fails gives its place back; an owner's third
+  workspace is refused by an empty workspace, an import and a clone, before the transfer and again
+  where it lands; six creations or six imports at once of one owner leave two workspaces; a staging
+  directory, a link and another owner's workspaces are not counted; a thread that replaces its
+  workspace is not refused; and the owner reads 429 with Core's own words on every route.
+- **SC-025** (tasks T086): With coding Runs of an owner queued, in progress and waiting for an
+  action, an ordinary Run, a chat Run and a completed coding Run of the same account and a coding Run
+  of another: erasure's quarantine cancels the first three and asks the Run service for no other, closes
+  their sessions once the cancel commits, and leaves every other Run as it was; an erasure of an
+  account with only coding Runs working is no longer held up by them and one with an ordinary Run
+  working still is; a Run that fails to cancel or ended meanwhile stops neither the quarantine nor the
+  others, and the next attempt tries it again.
+- **SC-026** (tasks T088): The shipped policy's output ceiling of each managed model equals Core's
+  cap for it, its prompt ceiling covers the window, every public model has one and none names an
+  unknown model; each of six faults (a ceiling below or above a cap, a prompt ceiling below a window,
+  a cap changed on either side, a policy for a model that Core does not know) fails the test.
 
 ## Assumptions
 
@@ -882,12 +1448,27 @@ the sandbox service nor a client can change (research D52). Full model:
   Python's own client).
 - A self-hosted deployment runs the same Core and sandbox images as the hosted platform; what
   differs is its configuration and which model providers it has.
+- A package registry or a git host that wants a token takes it as an HTTP header on each request
+  (a bearer or basic `Authorization` header, or one of its own), so that a proxy that adds the
+  header gives the tool the answer that it would have got with the token in its own settings and the
+  tool never sees a request for credentials; pip and npm document that they send such credentials
+  to their registry (research O38). This was read in their documentation, not run against a
+  private registry; each tool's own settings stay empty, and an owner whose host wants another
+  form stores the header it wants (kind `header`).
+- The registries of the default list name how long their answers may be kept, except Maven Central:
+  their headers were read on 2026-12-20 (research O39): PyPI's index and files, npm's registry,
+  crates.io's index and files, Go's module proxy, RubyGems and GitHub's raw files name lifetimes from
+  one minute to many years, and npm's registry and Maven Central set a bot-management cookie of their
+  CDN on every answer. A cache that keeps only answers whose host named a lifetime therefore keeps
+  most of what a project installs, and none of Maven Central's, whose answers name none.
 - GitHub's installation tokens can be narrowed to one repository and to the `contents` permission,
   last at most an hour and can be revoked, git over HTTPS takes them as `x-access-token`, and a push
   that changes a workflow file without the `workflows` permission is refused (research O25); git
   honours a push advertisement that adds `no-thin` and leaves out `delete-refs` and `push-options`
-  (O26); and gVisor lets a session hold its git socket beside its egress socket. These are read, not
-  measured; phase 2c measures them before git is offered (tasks T071).
+  (O26); and gVisor lets a session hold its git socket beside its egress socket. Phase 2c measured
+  the last two (git's own refusals in the invariant suite, the socket in the gVisor probes) and
+  fetches from GitHub through the git proxy in CI; the first is read, not measured, until the
+  operator's test push through a test app before git is offered (tasks T071).
 - Other bounded contexts reach this one through the Run, the Action, the ledger, the sandbox seam
   and the inference accounting that exist: [002](../002-identity-access/spec.md) (keys, erasure),
   [003](../003-conversation/spec.md) (threads and messages), [004](../004-agent-configuration/spec.md)
@@ -900,20 +1481,28 @@ the sandbox service nor a client can change (research D52). Full model:
 
 ## Out of scope (later phases, recorded so that phases 1 to 4 leave room)
 
-- An approve mode in which edits and commands wait for the client's approval (`action_required`),
-  read-only explorer sub-runs through delegation, and steering a Run with messages that arrive at
-  turn boundaries (M13).
+- Explorers that change the workspace, reach the network or outlive their call (T081 builds
+  read-only explorers, FR-056). M13's other later phases are built too: approve mode (T045,
+  FR-052), steering (T079, FR-053) and coding Runs that go on when their stream closes (T080,
+  FR-055).
 - Unrestricted network for sessions (no level like Claude Code's Full, research D17); uploads and
   other writes from a session, and pushes other than phase 2c's (to another repository or branch,
   tags, deletions, forced updates); git over SSH; pull requests, issues and other calls to the git
-  host's API from a session; git hosts other than github.com (GitHub Enterprise Server, GitLab,
-  Bitbucket) and pushes with an owner's own token (research D58).
-- Credentials for private registries, and for repositories other than a workspace's own (phase
-  2c), added by the egress proxy to requests for the hosts they belong to (like Claude Code's
-  network secrets, research O13), and a caching mirror in front of the default registries (research
-  R10).
-- The OpenAI Responses API and the Anthropic Messages API on the route; provider keys on the route,
-  on the hosted platform and on self-hosted deployments (M1, M15).
+  host's API from a session (Core opens a pull request from the session's branch at the owner's
+  request, T074, FR-048); git hosts other than GitHub's (GitLab and Bitbucket, M20, tasks T075;
+  GitHub Enterprise Server and GHE.com are served, T072, FR-049) and pushes with an owner's own token
+  (research D58).
+- A cache that owners share, one that survives a restart, the revalidation of a stale answer, a
+  cache for ranges, for `HEAD` or for a host that carries a credential, and a mirror service of the
+  operator's own in front of the registries (research R10, D91, M22). The cache of anonymous
+  downloads is built (T083, FR-058), for one owner's sessions and in memory. Credentials for
+  private registries, and for repositories other than a workspace's own (phase 2c), which the egress
+  proxy adds to requests for the hosts they belong to (like Claude Code's network secrets, research
+  O13), are built (T047, FR-057); a credential that writes, and pushes with an owner's own
+  credential, stay out (research D58, D90).
+- Provider keys on the route, on the hosted platform and on self-hosted deployments (M1, M15,
+  tasks T077); OpenAI's Responses API (T048, FR-050) and Anthropic's Messages API (T076, FR-051)
+  are built.
 - A TypeScript SDK, a VS Code extension (after the ACP mode, if needed), and tools that run on the
   user's own machine (M16).
 - Adopting condensation for Runs that do not use the coding tool (M11).

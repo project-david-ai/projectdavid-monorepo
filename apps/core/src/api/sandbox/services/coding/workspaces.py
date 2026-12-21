@@ -25,6 +25,7 @@ import json
 import os
 import secrets
 import stat
+import threading
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -47,7 +48,8 @@ IMPORT_REFUSALS = frozenset(
 
 
 class WorkspaceError(Exception):
-    """A refusal with a fixed code: ``missing``, ``busy``, ``state`` or an import code."""
+    """A refusal with a fixed code: ``missing``, ``busy``, ``limit``, ``state`` or an import
+    code."""
 
     def __init__(self, code: str):
         super().__init__(code)
@@ -80,6 +82,13 @@ class WorkspacePaths:
         return os.path.join(self.directory, "meta.json")
 
 
+def _repository_id(meta: dict[str, Any]) -> int | None:
+    value = meta.get("repository_id")
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        return None
+    return value
+
+
 def _real_directory(path: str) -> bool:
     """A directory that is not a link, at a path with no link in it."""
     try:
@@ -94,6 +103,9 @@ class WorkspaceStore:
     def __init__(self, settings: CodingSettings):
         self.settings = settings
         self.root = settings.workspace_root
+        #: Held from the owner's count to the workspace's directory, so that two creations
+        #: cannot both pass the owner's limit (INV-COD-33).
+        self._creating = threading.Lock()
 
     # -- paths and metadata (host side only) ----------------------------------------------
 
@@ -151,7 +163,35 @@ class WorkspaceStore:
             "expires_at": int(last_used + self.settings.retention_seconds),
             "session_live": bool(session_live),
             "source_sha256": meta.get("source_sha256"),
+            # Phase 2c: the repository the tree was cloned from, for Core to check its
+            # binding against (null for an empty or imported workspace).
+            "repository_id": _repository_id(meta),
         }
+
+    def count(self, owner_id: str) -> int:
+        """How many workspaces the owner has: the ``thread-`` directories of their account.
+        Entries are read, never followed (INV-COD-03)."""
+        account = os.path.join(self.root, digest(owner_id))
+        try:
+            entries = list(os.scandir(account))
+        except OSError:
+            return 0
+        return sum(
+            1
+            for entry in entries
+            if entry.name.startswith("thread-") and entry.is_dir(follow_symlinks=False)
+        )
+
+    def admit(self, owner_id: str, thread_id: str) -> None:
+        """Refuse a workspace that the thread does not have yet while the owner has
+        ``CODING_WORKSPACES_PER_OWNER`` of them: ``limit``. A thread that has one replaces it
+        (an import, a clone, a new empty one) without counting as another (INV-COD-33).
+        """
+        paths = self.paths(owner_id, thread_id)
+        if os.path.lexists(paths.directory):
+            return
+        if self.count(owner_id) >= self.settings.workspaces_per_owner:
+            raise WorkspaceError("limit")
 
     def _prepare(self, paths: WorkspacePaths) -> None:
         for directory in (self.root, paths.account):
@@ -175,8 +215,10 @@ class WorkspaceStore:
         """An empty workspace; an existing one is replaced."""
         paths = self.paths(owner_id, thread_id)
         self._prepare(paths)
-        self.delete(owner_id, thread_id)
-        os.makedirs(paths.directory, mode=0o700)
+        with self._creating:
+            self.admit(owner_id, thread_id)
+            self.delete(owner_id, thread_id)
+            os.makedirs(paths.directory, mode=0o700)
         for directory in (paths.tree, paths.baseline, paths.undo):
             os.mkdir(directory, 0o700)
         now = time.time()
@@ -204,6 +246,8 @@ class WorkspaceStore:
         """A directory of the service beside the workspace, for an import to fill."""
         paths = self.paths(owner_id, thread_id)
         self._prepare(paths)
+        # Before the transfer, so that a refused one costs nothing; the install checks again.
+        self.admit(owner_id, thread_id)
         staging = os.path.join(paths.account, "staging-" + secrets.token_hex(8))
         os.mkdir(staging, 0o700)
         for name in ("tree", "baseline"):
@@ -216,10 +260,12 @@ class WorkspaceStore:
         thread_id: str,
         staging: str,
         *,
-        source_sha256: str,
+        source_sha256: str | None,
         files: int,
+        repository_id: int | None = None,
     ) -> dict[str, Any]:
-        """Move an import's tree and baseline into place, replacing the workspace."""
+        """Move an import's (or a clone's) tree and baseline into place, replacing the
+        workspace."""
         paths = self.paths(owner_id, thread_id)
         tree = os.path.join(staging, "tree")
         baseline = os.path.join(staging, "baseline")
@@ -229,8 +275,10 @@ class WorkspaceStore:
         size = tree_usage(tree, limit_bytes=self.settings.workspace_bytes)
         if size > self.settings.workspace_bytes:
             raise WorkspaceError("too_large")
-        self.delete(owner_id, thread_id)
-        os.makedirs(paths.directory, mode=0o700)
+        with self._creating:
+            self.admit(owner_id, thread_id)
+            self.delete(owner_id, thread_id)
+            os.makedirs(paths.directory, mode=0o700)
         os.rename(tree, paths.tree)
         os.rename(baseline, paths.baseline)
         os.mkdir(paths.undo, 0o700)
@@ -245,6 +293,7 @@ class WorkspaceStore:
                 "created_at": int(now),
                 "last_used_at": int(now),
                 "source_sha256": source_sha256,
+                "repository_id": repository_id,
                 "undo": {},
             },
         )

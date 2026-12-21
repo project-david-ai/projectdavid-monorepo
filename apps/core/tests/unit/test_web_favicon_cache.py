@@ -101,7 +101,7 @@ def test_reader_acquires_and_reuses_icon(reader, monkeypatch, icon):
         await reader._cache_page_favicon(URL, URL, "/favicon.ico")
         await reader._cache_page_favicon(URL, URL, "/favicon.ico")
         assert await reader.get_favicon(URL) == icon
-        fetch.assert_awaited_once_with(URL, "/favicon.ico")
+        fetch.assert_awaited_once_with(URL, "/favicon.ico", owner_id=None)
 
     asyncio.run(scenario())
 

@@ -19,6 +19,7 @@ from sqlalchemy.orm import sessionmaker
 from src.api.entities_api.clients.inference_accounting_context import (
     InferenceAccountingError,
     InferenceIdentity,
+    bind_accounting_harness,
     bind_accounting_supervisor,
     current_accounting_scope,
     inference_accounting_scope,
@@ -49,6 +50,9 @@ _BIND = dict(
     actor_id="supervisor_actor",
     assistant_id="supervisor",
 )
+# The harness's actor of an Agent Mode Run's attempt (spec 014): the root actor until a
+# supervisor that a role activates replaces it.
+_HARNESS = dict(_BIND, actor_id="harness_actor", assistant_id="original")
 _STREAM = 'data: {"id":"response","usage":{"prompt_tokens":8,"completion_tokens":2}}\n\ndata: [DONE]\n\n'
 
 
@@ -126,6 +130,13 @@ def sessions(tmp_path, monkeypatch):
                         "research_worker",
                         "research_worker",
                         "worker",
+                    ),
+                    (
+                        "harness_actor",
+                        "root_epoch",
+                        "agent",
+                        "agent_harness",
+                        "original",
                     ),
                 )
             ],
@@ -371,5 +382,107 @@ def test_binding_is_turn_local_and_cannot_change_after_dispatch():
                     with pytest.raises(InferenceAccountingError):
                         bind_accounting_supervisor(**_BIND)
                 assert parent.identity == _ROOT
+
+    asyncio.run(main())
+
+
+def test_harness_actor_accounts_an_agent_mode_runs_calls(sessions):
+    """GAP-54: an Agent Mode Run's calls are claimed under the harness's actor of its attempt,
+    bound once for the Run; a supervisor that a role activates replaces it for its turn.
+    """
+
+    async def main():
+        writer = DurableInferenceAccounting(sessions)
+        async with _client(lambda _: httpx.Response(200, text=_STREAM)) as client:
+            async with inference_accounting_scope(_ROOT, writer=writer) as scope:
+                bind_accounting_harness(**_HARNESS)
+                bound = scope.identity
+                async with inference_accounting_turn():
+                    await _consume(client)
+                async with inference_accounting_turn():
+                    bind_accounting_supervisor(**_BIND)
+                    await _consume(client)
+                async with inference_accounting_turn():
+                    await _consume(client)
+                assert scope.identity == bound
+
+    asyncio.run(main())
+    rows = sorted(_rows(sessions), key=lambda row: row.created_at_us)
+    assert [row.execution_actor_id for row in rows] == [
+        "harness_actor",
+        "supervisor_actor",
+        "harness_actor",
+    ]
+    assert [row.effective_assistant_id for row in rows] == [
+        "original",
+        "supervisor",
+        "original",
+    ]
+    assert all(row.execution_epoch_id == "root_epoch" for row in rows)
+    assert all(row.root_run_id == row.run_id == "root" for row in rows)
+
+
+@pytest.mark.parametrize(
+    "case", ["unbound", "retired", "wrong_assistant", "other_role", "foreign_owner"]
+)
+def test_an_agent_mode_runs_call_needs_its_live_harness_actor(sessions, case):
+    identity = _ROOT
+    binding = dict(_HARNESS)
+    with sessions.begin() as db:
+        if case == "unbound":
+            binding = None
+        elif case == "retired":
+            db.get(ExecutionActor, "harness_actor").state = "retired"
+        elif case == "wrong_assistant":
+            binding["assistant_id"] = "forged"
+        elif case == "other_role":
+            db.get(ExecutionActor, "harness_actor").execution_role = "research_worker"
+        else:
+            identity = replace(_ROOT, owner_user_id="other")
+            binding["owner_user_id"] = "other"
+
+    async def main():
+        async with _client(
+            lambda _: pytest.fail("Provider dispatched with invalid lineage")
+        ) as client:
+            with pytest.raises(InferenceAccountingError):
+                async with inference_accounting_scope(
+                    identity, writer=DurableInferenceAccounting(sessions)
+                ):
+                    if binding is not None:
+                        bind_accounting_harness(**binding)
+                    async with inference_accounting_turn():
+                        await _consume(client)
+
+    asyncio.run(main())
+    assert _rows(sessions) == []
+
+
+def test_harness_binding_is_fixed_before_dispatch_and_yields_only_to_its_supervisor():
+    async def main():
+        bind_accounting_harness(**_HARNESS)  # No scope: legacy/non-accounted path.
+        async with _client(lambda _: httpx.Response(200, text=_STREAM)) as client:
+            async with inference_accounting_scope(_ROOT):
+                with pytest.raises(InferenceAccountingError):
+                    bind_accounting_harness(**{**_HARNESS, "run_id": "plain"})
+                bind_accounting_harness(**_HARNESS)
+                bind_accounting_harness(**_HARNESS)  # the same binding again
+                with pytest.raises(InferenceAccountingError):
+                    bind_accounting_harness(**{**_HARNESS, "actor_id": "other_actor"})
+                async with inference_accounting_turn():
+                    # A supervisor of another attempt does not replace the harness.
+                    with pytest.raises(InferenceAccountingError):
+                        bind_accounting_supervisor(
+                            **{**_BIND, "epoch_id": "child_epoch"}
+                        )
+                async with inference_accounting_turn():
+                    bind_accounting_supervisor(**_BIND)
+                    # ... and once a supervisor is bound, the harness cannot come back.
+                    with pytest.raises(InferenceAccountingError):
+                        bind_accounting_harness(**_HARNESS)
+                async with inference_accounting_turn():
+                    await _consume(client)
+                    with pytest.raises(InferenceAccountingError):
+                        bind_accounting_harness(**_HARNESS)
 
     asyncio.run(main())

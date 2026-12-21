@@ -313,6 +313,29 @@ class RunsClient(BaseAPIClient):
         except Exception:
             raise
 
+    def steer(self, run_id: str, content: str) -> Dict[str, Any]:
+        """Send a message to a coding Run while it works (steering, spec 016 tasks T079).
+
+        Core keeps the message for the Run, which takes it in at its next turn boundary: after
+        the results of the turn in progress and before its next model call, as a ``user`` message
+        of its thread. The Run's stream then names it in a ``CodingSteeringEvent`` (``taken``);
+        one that came after the Run's last turn is named ``left`` when the Run ends, and dropped.
+
+        Only the owner of a coding Run that has not ended sends it messages: Core answers 404 for
+        a Run that is not yours, 409 for one that does not use the coding tool or has ended, and
+        409 while eight messages wait; a text is 1 to 8,192 characters. The answer is
+        ``{"id": "steer_...", "run_id": ..., "waiting": n}``, whose ``id`` the event names.
+        """
+        if not isinstance(run_id, str) or not run_id or "/" in run_id:
+            raise ValueError("run_id must be a Run's id.")
+        if not isinstance(content, str) or not content.strip():
+            raise ValueError("content must be the message's text.")
+        response = self.client.post(
+            f"/v1/runs/{run_id}/steering", json={"content": content}
+        )
+        response.raise_for_status()
+        return response.json()
+
     def poll_and_execute_action(
         self,
         run_id: str,

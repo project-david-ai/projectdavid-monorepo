@@ -170,6 +170,32 @@ class ExecutionLedgerService:
             "egress_refused",
             "egress_bytes_in",
             "egress_bytes_out",
+            # The session's git (phase 2c, INV-COD-24): its level, the git proxy's totals and
+            # each push's facts, never a repository's or a branch's name, a path or a token.
+            "git",
+            "git_requests",
+            "git_refused",
+            "git_pushes",
+            "git_bytes_in",
+            "git_bytes_out",
+            "refusal_code",
+            "old_commit",
+            "new_commit",
+            "pack_bytes",
+            # Condensation of a coding Run's context (phase 3, INV-COD-12, INV-COD-13): message
+            # ids, token counts and the summary call's attempt, never a text.
+            "boundary_message_id",
+            "summary_message_id",
+            "tokens_before",
+            "tokens_after",
+            "usage_attempt_id",
+            # The owner's messages that a coding Run took in (spec 016 T079, PI-20): how
+            # many, never their text.
+            "steering_messages",
+            # An explore call (spec 016 T081, INV-COD-28): how many explorers it started and
+            # how many completed, never a task or a report.
+            "explorers",
+            "explorers_completed",
         }
     )
 

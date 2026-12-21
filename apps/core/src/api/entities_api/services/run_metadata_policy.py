@@ -31,6 +31,9 @@ ENGINE_OWNED_RUN_METADATA: frozenset[str] = frozenset(
         "parent_run_id",
         "parent_action_id",
         "delegated_model",
+        # An explorer of a coding Run (spec 016 T081): its parent Run and the parent's call,
+        # which give its calls a read-only session on the parent's workspace (INV-COD-28).
+        "coding_explorer",
     }
 )
 

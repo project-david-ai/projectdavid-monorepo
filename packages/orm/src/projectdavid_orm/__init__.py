@@ -24,6 +24,7 @@ from .ormInterface import (
     VectorStoreFile,
 )
 from .projectdavid_orm.base import Base
+from .projectdavid_orm.coding_git import CodingGitLink, CodingWorkspaceRepository
 from .projectdavid_orm.inference_usage import InferenceUsageAttempt
 from .projectdavid_orm.ingestion_activity import IngestionActivity
 from .projectdavid_orm.models import AccountErasure
@@ -39,6 +40,8 @@ __all__ = [
     "AccountErasure",
     "ApiKey",
     "ProviderKey",
+    "CodingGitLink",
+    "CodingWorkspaceRepository",
     "AuditLog",
     "Thread",
     "Message",

@@ -103,3 +103,15 @@ stranger's answer with a missing id's, word for word, while a participant is tol
 M-IAM-33 (identity mutants) guard the thread and message checks, and M-CNV-01, M-CNV-04, M-CNV-05
 and M-CNV-14 were rewritten against the moved lines. The counts of this context are unchanged: 9
 invariants proved by 20 test functions and 29 required mutants.
+
+## Phase 7: The workspace's repository goes with its thread (spec 016, phase 2c)
+
+- [X] T026 Record that deleting a thread deletes its workspace's repository binding, in the same transaction and by a foreign key that cascades; the rules are INV-COD-04 and INV-COD-22 in the context `coding`, and M-COD04-11 removes both layers together (016: T062) [done 2026-12-19]
+
+## Phase 8: A coding Run's summaries are messages of its thread (spec 016, phase 3)
+
+- [X] T027 Record that a coding Run's summary is a `user` message of its thread, written by the engine with its ledger event in one transaction and carrying the reserved metadata key `condensation`, which `create_message` and `submit_tool_output_internal` refuse with 422 before anything is stored; the rule is INV-COD-13 in the context `coding`, proved in `tests/invariants/test_coding_condensation.py` (016: T040) [done 2026-12-19]
+
+## Phase 9: The owner's messages to a working coding Run (spec 016, T079)
+
+- [X] T028 Record that the owner's messages that a working coding Run takes in are `user` messages of its thread, written by the engine at a turn boundary with the Run's id and the metadata key `coding_steering`; a client's message never carries a Run's id, so it is never taken for one, and the condensation never takes one for the Run's task or request; the rule is PI-20 in the context `coding`, proved in `tests/invariants/test_coding_agent.py` (016: T079) [done 2026-12-20]

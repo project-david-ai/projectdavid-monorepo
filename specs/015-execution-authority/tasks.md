@@ -93,6 +93,18 @@ section 8.
 - [ ] T043 (M14) Decide whether the training image should move to the current ORM, which needs `bcrypt==4.0.1` where the image pins `bcrypt==3.2.0` (the image resolves an ORM from before the erasure receipts; nothing in this change depends on a newer one)
 - [ ] T044 (M15) Bring the README, ARCHITECTURE, MIGRATION and RELEASING documents in line with the repository after the cutover (they still say `main` is frozen, that a release plan only prints and that a catch-up import is to come); they are not instruction files and were outside the decision on M10
 
+## The coding agent's explorers (spec 016 T081)
+
+- [X] T045 Reserve the key `coding_explorer` of a Run's metadata, which binds an explorer to the coding Run whose workspace it reads and to the call that started it: a client's create, replacement or patch that names it is refused (422, naming it) and the engine writes it through its trusted entry point; INV-AUT-03 restated, proved by `test_a_client_cannot_write_the_engines_bookkeeping_into_a_run` with the required mutant M-AUT03-12 (016: T081; INV-COD-28) [done 2026-12-20]
+
+## The coding agent's network credentials (spec 016 T047)
+
+- [X] T046 Record that the owner's network-credential routes are ordinary routes of the key dependency: a read-only key's `PUT` and `DELETE` answer the same 403 before anything changes, which the route walk of INV-AUT-11 proves without a change, and `host` joins the path parameters that INV-IAM-08's tenant walk leaves to the aggregate that proves them, INV-COD-29, since a credential has no identifier to guess (016: T047; INV-AUT-11, INV-IAM-08) [done 2026-12-20: `tests/invariants/test_iam.py`; no invariant of this context changes]
+
+## The outbound gateway (spec 017)
+
+- [X] T047 Restate INV-AUT-18: a shipped service's settings hold no secret key either; SearxNG's key is generated for each deployment and reaches SearxNG from the deployment's settings, under the name that SearxNG reads (`SEARXNG_SECRET`). Register and close GAP-64 (low: the key was fixed in the shipped settings, and the generated one was passed under a name that SearxNG does not read) (017: T014; research, section 11) [done 2026-12-20: the required mutants M-AUT18-03 to M-AUT18-05; the old key was public, so a deployment's operator rotates it as the migration plan says]
+
 ## Dependencies and execution order
 
 - Phase 1 is complete. T001 comes first: the catalogue names the invariants that every other task

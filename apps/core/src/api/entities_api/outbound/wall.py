@@ -1,15 +1,22 @@
-"""The proxy's second wall and its privileges (spec 016, contracts/egress-and-abuse.md, 2).
+"""A plane's second wall and its privileges (spec 016, contracts/egress-and-abuse.md, 2).
 
-Principle VI's policy is the proxy's first wall: it checks every address before a connection.
-The second does not depend on the proxy's own code: before it serves anything, the proxy puts
-routing rules in its container's network namespace that refuse private, shared, link-local
-(the cloud's metadata service included), multicast and reserved destinations, checks that they
-refuse, and then gives up root, every capability and any way back to them. Loopback stays
-reachable: the container's resolver listens there.
+Every outbound plane uses it (spec 017, contracts/shared-core.md). Principle VI's policy is a
+plane's first wall: it checks every address before a connection. The second does not depend on
+the plane's own code: before it serves anything, the plane puts routing rules in its
+container's network namespace that refuse private, shared, link-local (the cloud's metadata
+service included), multicast and reserved destinations, checks that they refuse, and then gives
+up root, every capability and any way back to them. Loopback stays reachable: the container's
+resolver listens there.
 
 Rules are written with netlink directly (``ip rule add to <net> prohibit``), so the image needs
 no network tool. A rule is evaluated before the routing tables, so it also covers the network
 that the container is attached to, its gateway (the host) included.
+
+The operator's private origins (``private.py``, tasks T058) are the only exception: for each of
+their networks, a rule ahead of the refusing ones sends a destination inside it to the main
+routing table (``ip rule add to <net> lookup main``). Those networks lie inside the private and
+shared ranges, so no exception can reach loopback, link-local (the metadata service), multicast
+or reserved addresses, and the check after the rules shows that everything else still refuses.
 """
 
 from __future__ import annotations
@@ -20,6 +27,8 @@ import ipaddress
 import os
 import socket
 import struct
+
+from .private import PRIVATE_RANGES
 
 #: Destinations that no egress request needs (IANA special-purpose registries).
 REFUSED_NETWORKS: tuple[str, ...] = (
@@ -61,10 +70,15 @@ _NLM_F_CREATE = 0x400
 _NLMSG_ERROR = 2
 _FRA_DST = 1
 _FRA_PRIORITY = 6
+_FR_ACT_TO_TBL = 1
 _FR_ACT_PROHIBIT = 8
 _RT_TABLE_UNSPEC = 0
+_RT_TABLE_MAIN = 254
 #: Rules go after the local table's rule (0) and before the main table's (32766).
 _FIRST_PRIORITY = 100
+#: The operator's exceptions come first, from this priority on, all before the refusing rules.
+_FIRST_EXCEPTION = 10
+MAX_EXCEPTIONS = _FIRST_PRIORITY - _FIRST_EXCEPTION
 _PR_SET_NO_NEW_PRIVS = 38
 
 
@@ -77,8 +91,11 @@ def _attribute(kind: int, data: bytes) -> bytes:
     return struct.pack("=HH", length, kind) + data + b"\0" * ((4 - length % 4) % 4)
 
 
-def rule_message(network: str, priority: int, sequence: int) -> bytes:
-    """``ip rule add to <network> prohibit priority <priority>`` as one netlink message."""
+def rule_message(
+    network: str, priority: int, sequence: int, *, exception: bool = False
+) -> bytes:
+    """``ip rule add to <network> prohibit priority <priority>`` as one netlink message; with
+    ``exception``, ``ip rule add to <network> lookup main priority <priority>``."""
     net = ipaddress.ip_network(network)
     family = socket.AF_INET if net.version == 4 else socket.AF_INET6
     header = struct.pack(
@@ -87,10 +104,10 @@ def rule_message(network: str, priority: int, sequence: int) -> bytes:
         net.prefixlen,
         0,
         0,
-        _RT_TABLE_UNSPEC,
+        _RT_TABLE_MAIN if exception else _RT_TABLE_UNSPEC,
         0,
         0,
-        _FR_ACT_PROHIBIT,
+        _FR_ACT_TO_TBL if exception else _FR_ACT_PROHIBIT,
         0,
     )
     body = (
@@ -104,8 +121,33 @@ def rule_message(network: str, priority: int, sequence: int) -> bytes:
     )
 
 
-def install(networks: tuple[str, ...] = REFUSED_NETWORKS) -> None:
-    """Put a ``prohibit`` rule for each network in this network namespace."""
+def exception_networks(exceptions: tuple[str, ...]) -> tuple[str, ...]:
+    """The operator's networks that the rules let through: inside the private and shared
+    ranges only, at most ``MAX_EXCEPTIONS``; raises ``WallError`` for any other."""
+    if len(exceptions) > MAX_EXCEPTIONS:
+        raise WallError("Too many private networks for the network rules.")
+    for network in exceptions:
+        net = ipaddress.ip_network(network)
+        if not any(
+            net.version == allowed.version and net.subnet_of(allowed)  # type: ignore[arg-type]
+            for allowed in PRIVATE_RANGES
+        ):
+            raise WallError("A private network is outside the private ranges.")
+    return tuple(exceptions)
+
+
+def install(
+    networks: tuple[str, ...] = REFUSED_NETWORKS, exceptions: tuple[str, ...] = ()
+) -> None:
+    """Put a ``prohibit`` rule for each network in this network namespace, after a rule for
+    each of the operator's private networks (``exceptions``) that lets it through."""
+    rules = [
+        (network, _FIRST_EXCEPTION + index, True)
+        for index, network in enumerate(exception_networks(exceptions))
+    ] + [
+        (network, _FIRST_PRIORITY + index, False)
+        for index, network in enumerate(networks)
+    ]
     try:
         channel = socket.socket(
             socket.AF_NETLINK, socket.SOCK_RAW, socket.NETLINK_ROUTE
@@ -114,9 +156,9 @@ def install(networks: tuple[str, ...] = REFUSED_NETWORKS) -> None:
         raise WallError("The network rules cannot be written here.") from error
     with channel:
         channel.bind((0, 0))
-        for index, network in enumerate(networks):
+        for index, (network, priority, exception) in enumerate(rules):
             sequence = index + 1
-            channel.send(rule_message(network, _FIRST_PRIORITY + index, sequence))
+            channel.send(rule_message(network, priority, sequence, exception=exception))
             answer = channel.recv(65536)
             if len(answer) < 20:
                 raise WallError("The network rules were not acknowledged.")
@@ -154,14 +196,50 @@ def refused(address: str) -> bool:
         return False
 
 
-def verify(networks: tuple[str, ...] = REFUSED_NETWORKS) -> None:
-    """Each refused network refuses its first and last address; raises ``WallError``."""
+def verify(
+    networks: tuple[str, ...] = REFUSED_NETWORKS,
+    exceptions: tuple[str, ...] = (),
+    own: tuple[str, ...] = (),
+) -> None:
+    """Each refused network refuses its first and last address outside the operator's private
+    networks, and the addresses next to each of those still refuse, so no exception is wider
+    than the operator's network; raises ``WallError``.
+
+    Whether a private network is reached also depends on a route to it, which the rules do not
+    give (a rule that sends an address to the main table falls through to the refusing rules
+    when that table has no route for it), so it is not checked here: an exception that does not
+    work refuses, it never opens more.
+
+    ``own`` are the namespace's own addresses. The kernel's local table reaches them before any
+    rule, and no packet leaves for them, so they are not checked: one of them is the neighbour of
+    an exception when the operator's server sits beside the plane on one network (spec 017).
+    """
+    allowed = [ipaddress.ip_network(network) for network in exceptions]
+    refusing = [ipaddress.ip_network(network) for network in networks]
+    local = {ipaddress.ip_address(value) for value in own}
+
+    def excepted(address) -> bool:
+        return address in local or any(address in network for network in allowed)
+
     for network in networks:
         net = ipaddress.ip_network(network)
         for address in {net.network_address, net.broadcast_address}:
             if address.is_unspecified:
                 continue  # connect() reads it as this host; its network is refused
+            if excepted(address):
+                continue  # inside one of the operator's private networks
             if not refused(str(address)):
+                raise WallError("A refused network is still reachable.")
+    for net in allowed:
+        # The exception is no wider than the operator's network: its neighbours still refuse.
+        for step in (-1, 1):
+            edge = net.network_address if step < 0 else net.broadcast_address
+            try:
+                neighbour = edge + step
+            except ipaddress.AddressValueError:
+                continue
+            inside = any(neighbour in network for network in refusing)
+            if inside and not excepted(neighbour) and not refused(str(neighbour)):
                 raise WallError("A refused network is still reachable.")
 
 

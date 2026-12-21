@@ -207,3 +207,29 @@ its tool, on the Run path and on the route, and a call whose arguments encode no
 sent. GAP-51 is closed with 2 test functions and 4 required mutants. T048: a Run whose Assistant
 sets `top_p` reaches Ollama with it instead of failing. T009 (the MySQL admission race) stays open
 on purpose.
+
+## Phase 11: A long run keeps its task (a process invariant that the coding agent's phase 3 found)
+
+- [X] T049 MEDIUM [US7]: catalogue PI-19 (process invariant; spans runs, conversation and coding; partial) and GAP-53 (medium, open) in `tests/invariants/invariants.yaml`: every context that a run sends its model keeps the task, the request and whole tool exchanges, the newest one among them, within the window; coding runs keep it by the condensation of 016 (INV-COD-12), and ordinary runs, still cut by the legacy truncation, do not (it leaves out the oldest messages first, counts message text only, may cut through an exchange and, for a worker given no settings, truncates at 128,000 tokens times 0.8 whatever the model's window); prove it in `tests/invariants/test_coding_condensation.py`, with the ordinary run's proof as GAP-53's strict expected failure, and require the mutant M-PI19-01, per FR-012 and PI-19 [done 2026-12-19; GAP-53 stays open by decision until the maintainers decide 016 research M11] (016: T041; 001: T102)
+- [X] T050 LOW: bring the counts (spec.md, plan.md, this file, the 001 documents, the contracts) in line with T049 [done 2026-12-19: this context has 12 invariants, 35 test functions and 81 required mutants, and one open gap]
+
+**Checkpoint (2026-12-19, a long run's context)**: T049 and T050 done. PI-19 is partial: a coding
+run keeps its task, its request and whole exchanges, and an ordinary run's proof is GAP-53's strict
+expected failure, which turns into an unexpected pass, and fails the suite, when the legacy
+truncation is fixed or replaced. T009 (the MySQL admission race) stays open on purpose.
+
+## Phase 12: Coding calls on the Action routes (the coding agent's approve mode)
+
+- [X] T051 LOW: record what 016's approve mode (T045) changes on this context's Action routes, for coding calls only (Actions named `terminal` or `file_editor`): a Run's pending list (`GET /v1/actions/pending/{run_id}`, which the SDK's tool runners read) leaves them out, so a call that waits for its owner's decision is never handed to a client's own function runner, and an owner's `PUT` or `DELETE` of one through `/v1/actions/{action_id}` is refused with 409 and a fixed text that names the decision route (`POST /v1/actions/{action_id}/decision`), since a coding call's Action is the engine's to write (016 research E56, D85). The rule is INV-COD-27 of the context `coding`; this context gains no invariant, test function or mutant, and other Actions are unchanged [done 2026-12-20] (016: T045)
+
+## Phase 13: The owner's messages to a working coding Run (the coding agent's steering)
+
+- [X] T052 LOW: record 016's steering route on this context's Runs (T079): `POST /v1/runs/{run_id}/steering` queues a message of the Run's owner for a coding Run that has not ended (202), under the User's and the Run's row locks; another tenant and a missing Run get the same 404, a Run that does not declare the coding tool or that has ended gets 409, as does a ninth waiting message, and a read-only key is refused like every write. The engine takes the waiting messages in at a turn boundary of the Run, and a Run that ends names on its stream those it did not take in; no Run status is added or changed (016 research D86, E57). The rule is PI-20 of the context `coding`, which spans this context; this context gains no invariant, test function or mutant [done 2026-12-20] (016: T079)
+
+## Phase 14: Coding Runs that keep running when their stream closes (the coding agent's T080)
+
+- [X] T053 LOW: record 016's Runs that keep running on this context's Runs (T080): the stream request (`POST /v1/completions`) takes `keep_running` for a streamed coding Run only (422 otherwise, 409 while a worker executes the Run, 503 when its buffer cannot be opened), and such a Run goes on when its stream closes until it ends or its owner cancels it (`POST /v1/runs/{run_id}/cancel`, honoured from any process); `GET /v1/runs/{run_id}/stream` follows its frames again for its owner only, after `after` or `Last-Event-ID`, another tenant and a missing Run getting the same 404 and a Run with no buffer 404 with its own text; every other Run is still cancelled when its stream closes, and no Run status is added or changed (016 research D88, E59). The rule is PI-21 of the context `coding`, which spans this context; this context gains no invariant, test function or mutant [done 2026-12-20] (016: T080)
+
+## Phase 15: Explorer sub-runs (the coding agent's T081)
+
+- [X] T054 LOW: record what 016's explorer sub-runs (T081) mean for this context's Runs and Actions: an explorer is a Run of the parent's owner, created by the engine through its trusted entry point (`NativeExecutionService.create_run(..., trusted_metadata=True)`) with the reserved key `coding_explorer` in its metadata and the request's model, streamed through `POST /v1/completions` with the owner's key like any Run, and cancelled through the Run service when the explore call ends or the parent's stream closes; a declaring Run's explore call is an Action that only the engine writes: the pending list (`GET /v1/actions/pending/{run_id}`) leaves it out and its owner's `PUT` or `DELETE` through `/v1/actions/{action_id}` gets 409 with a fixed text, while another Run's function named `explore` is its Assistant's own as before (016 research D89, E60). No Run status is added or changed. The rule is INV-COD-28 of the context `coding`; this context gains no invariant, test function or mutant [done 2026-12-20] (016: T081)

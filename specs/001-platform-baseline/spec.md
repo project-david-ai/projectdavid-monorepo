@@ -21,28 +21,30 @@ promise, the requirement still stands and the shortfall is a registered gap
 ## Bounded context specifications
 
 This baseline is the overview: the context map, the requirements that cut across contexts, the
-platform's architecture rules (INV-ARC-01, INV-ARC-02, INV-ARC-03), the gap report and the kill
-list. Each bounded context has its own Spec Kit spec, with its user stories, requirements, data
-model, plan, tasks and a generated contract of its invariants, gaps and mutants:
+platform's architecture rules (INV-ARC-01, INV-ARC-02, INV-ARC-03, INV-ARC-04), the gap report
+and the kill list. Each bounded context has its own Spec Kit spec, with its user stories,
+requirements, data model, plan, tasks and a generated contract of its invariants, gaps and
+mutants:
 
 | Spec | Bounded context | Invariants it owns | Open gaps |
 |---|---|---|---|
 | [002-identity-access](../002-identity-access/spec.md) | Identity and access | INV-IAM-01 to INV-IAM-10, PI-02, PI-18 | none (GAP-05, GAP-10 and GAP-50 closed) |
 | [003-conversation](../003-conversation/spec.md) | Conversation | INV-CNV-01 to INV-CNV-09 | none (GAP-01, GAP-02, GAP-03, GAP-11 and GAP-12 closed) |
 | [004-agent-configuration](../004-agent-configuration/spec.md) | Agent configuration | INV-AGT-01 to INV-AGT-05 | none (GAP-26 closed) |
-| [005-run-execution](../005-run-execution/spec.md) | Run execution | INV-RUN-01 to INV-RUN-07, PI-01, PI-12, PI-13, PI-17 | none (GAP-13, GAP-19, GAP-46, GAP-47 and GAP-51 closed) |
+| [005-run-execution](../005-run-execution/spec.md) | Run execution | INV-RUN-01 to INV-RUN-07, PI-01, PI-12, PI-13, PI-17, PI-19 | GAP-53 (open by decision; GAP-13, GAP-19, GAP-46, GAP-47 and GAP-51 closed) |
 | [006-execution-ledger](../006-execution-ledger/spec.md) | Execution ledger | INV-LED-01 to INV-LED-08, PI-05, PI-07 | none (GAP-17 closed) |
-| [007-inference-accounting](../007-inference-accounting/spec.md) | Inference accounting and credentials | INV-INF-01 to INV-INF-14, PI-03, PI-04, PI-09 | none (GAP-52 closed) |
+| [007-inference-accounting](../007-inference-accounting/spec.md) | Inference accounting and credentials | INV-INF-01 to INV-INF-16, PI-03, PI-04, PI-09 | none (GAP-52 and GAP-54 closed) |
 | [008-knowledge](../008-knowledge/spec.md) | Knowledge | INV-KNW-01 to INV-KNW-05, PI-08, PI-10 | none (GAP-06, GAP-07 and GAP-14 closed) |
-| [009-tool-integration](../009-tool-integration/spec.md) | Tool integration and outbound network | INV-TOL-01 to INV-TOL-05, PI-06 | none (GAP-04 closed) |
+| [009-tool-integration](../009-tool-integration/spec.md) | Tool integration and outbound network | INV-TOL-01 to INV-TOL-05, PI-06 | none (GAP-04 closed; GAP-60 closed under PI-06 and INV-GWY-06) |
 | [010-training](../010-training/spec.md) | Training | INV-TRN-01 to INV-TRN-03 | none (GAP-45 closed) |
 | [011-distribution-licensing](../011-distribution-licensing/spec.md) | Distribution and licensing | INV-DST-01, INV-DST-02 | none (GAP-08 closed) |
 | [012-client-sdk](../012-client-sdk/spec.md) | Client SDK | PI-11 | none (GAP-09 closed) |
 | [013-execution-sandbox](../013-execution-sandbox/spec.md) | Execution sandbox (Code Interpreter and computer shell isolation) | INV-SBX-01 to INV-SBX-11, PI-14 | none (GAP-20 to GAP-25, GAP-48 and GAP-49 closed) |
 | [014-agent-harness](../014-agent-harness/spec.md) | Agent harness (Agent Mode execution) | INV-HRN-01 to INV-HRN-10, PI-15 | none (GAP-27 to GAP-30 closed) |
-| [015-execution-authority](../015-execution-authority/spec.md) | Execution authority (who decides what an execution may do) | INV-AUT-01 to INV-AUT-22 | none (GAP-31 to GAP-35 and GAP-37 to GAP-44 closed; GAP-36 closed under INV-ARC-03) |
-| [016-coding-agent](../016-coding-agent/spec.md) | Coding (coding sessions and thread workspaces of the coding agent) | INV-COD-01 to INV-COD-11, INV-COD-18, PI-16 | none |
-| this spec | Platform architecture | INV-ARC-01, INV-ARC-02, INV-ARC-03 | none (GAP-15, GAP-16 and GAP-18 closed) |
+| [015-execution-authority](../015-execution-authority/spec.md) | Execution authority (who decides what an execution may do) | INV-AUT-01 to INV-AUT-22 | none (GAP-31 to GAP-35, GAP-37 to GAP-44 and GAP-64 closed; GAP-36 closed under INV-ARC-03) |
+| [016-coding-agent](../016-coding-agent/spec.md) | Coding (coding sessions, thread workspaces, their network and git, the condensation of a coding Run's context, approve mode, steering, Runs that keep running when their stream closes, explorer sub-runs, the owner's network credentials and the egress proxy's cache of anonymous downloads) | INV-COD-01 to INV-COD-31, PI-16, PI-20, PI-21 | none |
+| [017-outbound-gateway](../017-outbound-gateway/spec.md) | Outbound gateway (the agent egress plane, the browser's and SearxNG's networks, the outbound planes' shared core) | INV-GWY-01 to INV-GWY-06 | none (GAP-59 to GAP-62 closed) |
+| this spec | Platform architecture | INV-ARC-01, INV-ARC-02, INV-ARC-03, INV-ARC-04 | none (GAP-15, GAP-16, GAP-18 and GAP-63 closed) |
 
 A process invariant belongs to the context that owns its flow and is listed in the contract of
 every context it spans. `tests/invariants/invariants.yaml` names each context's spec, and
@@ -264,7 +266,11 @@ The platform CLI validates an offline license signed by Project David.
   ingestion is fenced and retried with backoff; download links are owner-minted, unalterable,
   bounded and fail closed. Invariants: INV-KNW-02 to 05, PI-08, PI-10.
 - **FR-013** (outbound): Every tenant- or model-influenced outbound access passes the outbound
-  policy and is pinned. Invariants: INV-TOL-01 to 05, PI-06.
+  policy and is pinned; the connections that Core opens for one leave only through the agent
+  egress plane, which checks each pinned address again; the browser and SearxNG reach no network
+  but Core's API's, SearxNG's engines only through the plane; the outbound planes share one core
+  and import nothing of one another. Invariants: INV-TOL-01 to 05, PI-06, INV-GWY-01 to 06,
+  INV-ARC-04.
 - **FR-014** (published language): One run vocabulary across contexts and the SDK; one import
   root in Core (the wheel's two entry points aside); fixed public error messages (what a client,
   a stream or a stored public field says about a failure that nobody planned is a fixed text and
@@ -313,8 +319,8 @@ The platform CLI validates an offline license signed by Project David.
 - **TrainingJob, FineTunedModel** (training), **License** (distribution), **RunMonitor** (SDK).
 - **ExecutionSandbox, SandboxWorkspace** (execution sandbox), **AgentSession, ExecutionLease,
   AgentCheckpoint** (agent harness), **ToolAuthority, RunBookkeeping, ExecutionBoundary**
-  (execution authority) and **CodingWorkspace, WorkspaceSession** (coding): rules over rows that
-  exist, or sandbox state, and no table of their own.
+  (execution authority) and **CodingWorkspace, WorkspaceSession, NetworkCredential** (coding):
+  rules over rows that exist, or sandbox state, and no table of their own.
 
 Full model: [data-model.md](data-model.md).
 
@@ -322,13 +328,13 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: 100% of catalogued invariants (148) are proved by at least one test; checked by
+- **SC-001**: 100% of catalogued invariants (179) are proved by at least one test; checked by
   `test_registry.py`.
-- **SC-002**: 100% of required mutants (832) are killed; checked by `test_kill_list.py` and
+- **SC-002**: 100% of required mutants (1719) are killed; checked by `test_kill_list.py` and
   `mutation/run_kill_list.py`.
-- **SC-003**: Every registered gap (52) is either open, and then encoded as a strict expected
-  failure (none today), or closed (52), and then guarded by its regression tests and at least one
-  required mutant; fixing an open gap is detected automatically.
+- **SC-003**: Every registered gap (64) is either open, and then encoded as a strict expected
+  failure (one today, GAP-53), or closed (63), and then guarded by its regression tests and at
+  least one required mutant; fixing an open gap is detected automatically.
 - **SC-004**: After remediation of the baseline's gaps, zero critical and zero high gaps remained
   (at baseline: 2 critical, 4 high; GAP-01 and GAP-04 closed on 2026-12-11 and GAP-02, GAP-03,
   GAP-06 and GAP-09 on 2026-12-12). The execution sandbox context registered on 2026-12-14 added
@@ -353,7 +359,14 @@ Full model: [data-model.md](data-model.md).
   registered no gap on 2026-12-19. Running OpenHands against phase 1 the same day registered and
   closed one high gap (GAP-52, the route refused the prompt cache key that OpenHands sends) and one
   medium gap (GAP-51, Ollama refused every history with a tool call): no gap of any severity is
-  open.
+  open. Phase 3 of the coding agent registered and closed one high gap the same day (GAP-54, the
+  usage ledger refused every managed call of an Agent Mode Run), and registered one medium gap
+  that stays open by decision (GAP-53, the legacy truncation of ordinary Runs, until the
+  maintainer decides 016 research M11). The outbound gateway
+  ([017](../017-outbound-gateway/spec.md)) registered and closed on 2026-12-20 three medium gaps
+  (GAP-59 to GAP-61, connections that left Core's API container with one wall, and a browser and a
+  search engine on the platform's network with a way out) and three low ones (GAP-62 to GAP-64):
+  zero critical and zero high gaps are open.
 - **SC-005**: The suite runs offline on a 4-core machine: the tests in about 2 to 3 minutes and
   the whole suite, kill list included, in under 20 minutes (the baseline's 5 minutes ended with the
   mutants that the fixes added, and the 15 minutes that followed ended with the extension of the

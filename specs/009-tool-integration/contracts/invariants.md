@@ -15,13 +15,13 @@ Aggregates: McpServerRegistration, OutboundOrigin, McpConnection.
 | process | 1 | 0 | 0 | 1 |
 | **all** | 6 | 0 | 0 | 6 |
 
-10 test functions prove them, 0 open gaps touch them (1 closed) and 22 mutants are required to be killed.
+16 test functions prove them, 0 open gaps touch them (2 closed) and 24 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_tooling.py
+python -m pytest test_outbound_gateway.py test_tooling.py
 python mutation/run_kill_list.py --context tooling
 python -m pytest test_registry.py
 ```
@@ -56,28 +56,28 @@ MCP registrations are owner-scoped.
 
 ### INV-TOL-04: aggregate McpServerRegistration, enforced
 
-An MCP destination must use HTTPS and resolve only to public addresses, unless an operator allow-list names its exact origin and networks.
+An MCP destination must use HTTPS and resolve only to public addresses, unless an operator allow-list names its exact origin and networks. The agent egress plane checks the pinned address again under the same rule (INV-GWY-02).
 
-- Code: `apps/core/src/api/entities_api/services/outbound_network_policy.py::resolve_mcp_destination`
-- Tests: `test_tooling.py::test_an_mcp_destination_must_resolve_only_to_permitted_addresses`
+- Code: `apps/core/src/api/entities_api/services/outbound_network_policy.py::resolve_mcp_destination`, `apps/core/src/api/entities_api/agentegress/plane.py::address_class`
+- Tests: `test_outbound_gateway.py::test_a_public_address_at_the_origins_port_is_forwarded_byte_for_byte`, `test_outbound_gateway.py::test_an_operators_mcp_origin_reaches_its_own_listed_networks_and_nothing_else`, `test_outbound_gateway.py::test_the_plane_refuses_every_address_that_is_not_public_for_each_purpose`, `test_tooling.py::test_an_mcp_destination_must_resolve_only_to_permitted_addresses`
 - Mutants: M-TOL-07, M-TOL-08
 
 ### INV-TOL-05: aggregate McpConnection, enforced
 
-An MCP connection is pinned to one authorised origin and one resolved address for its lifetime (one lookup, original Host and SNI kept, cross-origin requests blocked).
+An MCP connection is pinned to one authorised origin and one resolved address for its lifetime (one lookup, original Host and SNI kept, cross-origin requests blocked). In gateway mode the pinned connection is a tunnel of the agent egress plane; the lookup, the Host and the TLS name are unchanged.
 
-- Code: `apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py`
-- Tests: `test_tooling.py::test_an_mcp_connection_is_pinned_to_one_authorised_origin_and_address`
-- Mutants: M-TOL-09, M-TOL-10
+- Code: `apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py`, `apps/core/src/api/entities_api/services/agent_egress_client.py::route`
+- Tests: `test_outbound_gateway.py::test_mcp_web_and_favicon_connections_are_tunnels_of_the_plane_to_the_pinned_address`, `test_outbound_gateway.py::test_the_modules_that_open_outbound_clients_are_a_closed_list_and_the_gateway_ones_use_the_plane`, `test_tooling.py::test_an_mcp_connection_is_pinned_to_one_authorised_origin_and_address`
+- Mutants: M-TOL-09, M-TOL-10, M-TOL-24
 
 ### PI-06: process across runs, tooling, enforced
 
-A model-directed web read passes the outbound policy on every request it makes, the first navigation, its redirects and the page's own requests included: it reaches only public addresses, each origin over connections pinned for the whole read to the address that was checked, and never internal, loopback or metadata addresses. The browser that renders the page has no network of its own and no UDP of its own either: the page gets neither WebRTC nor a window in which to find it, and no other page gets anything.
+A model-directed web read passes the outbound policy on every request it makes, the first navigation, its redirects and the page's own requests included: it reaches only public addresses, each origin over connections pinned for the whole read to the address that was checked, and never internal, loopback or metadata addresses. The browser that renders the page has no network of its own and no UDP of its own either: the page gets neither WebRTC nor a window in which to find it, and no other page gets anything. In gateway mode each of those requests leaves through the agent egress plane (INV-GWY-01), and the browser shares a network only with Core's API (INV-GWY-06).
 
-- Code: `apps/core/src/api/entities_api/services/web_reader.py::UniversalWebReader`, `apps/core/src/api/entities_api/services/web_egress.py::PinnedWebEgress`, `apps/core/src/api/entities_api/services/outbound_network_policy.py::resolve_public_destination`
-- Tests: `test_tooling.py::test_a_model_directed_web_read_passes_the_outbound_policy`, `test_tooling.py::test_a_page_cannot_send_udp_from_the_browser`, `test_tooling.py::test_a_web_read_reaches_public_pages_over_pinned_connections_only`, `test_tooling.py::test_no_request_of_a_public_page_reaches_an_internal_address`
-- Closed gaps: GAP-04 (critical)
-- Mutants: M-TOL-11, M-TOL-12, M-TOL-13, M-TOL-14, M-TOL-15, M-TOL-16, M-TOL-17, M-TOL-18, M-TOL-19, M-TOL-20, M-TOL-21, M-TOL-22
+- Code: `apps/core/src/api/entities_api/services/web_reader.py::UniversalWebReader`, `apps/core/src/api/entities_api/services/agent_egress_client.py::route`, `packages/platform/projectdavid_platform/docker-compose.yml`, `apps/core/src/api/entities_api/services/web_egress.py::PinnedWebEgress`, `apps/core/src/api/entities_api/services/outbound_network_policy.py::resolve_public_destination`
+- Tests: `test_outbound_gateway.py::test_mcp_web_and_favicon_connections_are_tunnels_of_the_plane_to_the_pinned_address`, `test_outbound_gateway.py::test_the_browser_and_searxng_each_share_an_internal_network_with_cores_api_only`, `test_outbound_gateway.py::test_the_modules_that_open_outbound_clients_are_a_closed_list_and_the_gateway_ones_use_the_plane`, `test_tooling.py::test_a_model_directed_web_read_passes_the_outbound_policy`, `test_tooling.py::test_a_page_cannot_send_udp_from_the_browser`, `test_tooling.py::test_a_web_read_reaches_public_pages_over_pinned_connections_only`, `test_tooling.py::test_no_request_of_a_public_page_reaches_an_internal_address`
+- Closed gaps: GAP-04 (critical), GAP-60 (medium)
+- Mutants: M-TOL-11, M-TOL-12, M-TOL-13, M-TOL-14, M-TOL-15, M-TOL-16, M-TOL-17, M-TOL-18, M-TOL-19, M-TOL-20, M-TOL-21, M-TOL-22, M-TOL-23
 
 ## Gaps
 
@@ -90,6 +90,7 @@ No open gap: the code upholds every invariant of this context.
 | Gap | Severity | Invariants | Title | Resolution | Regression tests |
 |---|---|---|---|---|---|
 | GAP-04 | critical | PI-06 | Model-directed web reads reach internal and metadata addresses (SSRF) | Closed 2026-12-11: Core fetches every request of a read itself (web_egress.py): public addresses only, every DNS answer checked, one pinned address per origin, redirects checked hop by hop. The browser context has no network of its own (a dead proxy), blocks service workers and never connects WebSockets. WebRTC sends UDP from the browser around the proxy and the routes, and no Chrome flag or CSP directive stops it, so an init script on the context removes the WebRTC and WebTransport constructors from every document and frame and refuses window.open (a popup's first document has them before any init script runs), and every request of a page other than the reader's own is aborted (a window a link opens ran its script first on Playwright 1.48.0). | `test_tooling.py::test_a_model_directed_web_read_passes_the_outbound_policy`, `test_tooling.py::test_a_web_read_reaches_public_pages_over_pinned_connections_only`, `test_tooling.py::test_no_request_of_a_public_page_reaches_an_internal_address`, `test_tooling.py::test_a_page_cannot_send_udp_from_the_browser` |
+| GAP-60 | medium | INV-GWY-06, PI-06 | The web reader's browser shared the platform's network with its stores and had a route to the internet | Closed 2026-12-20 (spec 017): in every shipped compose file and generator the browser joins only web_render_network, internal with the isolated gateway modes, whose only other member is Core's API; it publishes no port. Its page's requests still pass Core's policy, and leave through the agent egress plane. | `test_outbound_gateway.py::test_the_browser_and_searxng_each_share_an_internal_network_with_cores_api_only`, `test_outbound_gateway.py::test_mcp_web_and_favicon_connections_are_tunnels_of_the_plane_to_the_pinned_address` |
 
 ## Required mutants
 
@@ -119,3 +120,5 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-TOL-20 | PI-06 | `apps/core/src/api/entities_api/services/web_reader.py` | A page opens a window and uses its native WebRTC constructor before the init script reaches it. | `test_a_page_cannot_send_udp_from_the_browser` |
 | M-TOL-21 | PI-06 | `apps/core/src/api/entities_api/services/web_reader.py` | A window that a link opens loads its document and runs its script before the init script reaches it. | `test_a_page_cannot_send_udp_from_the_browser` |
 | M-TOL-22 | PI-06 | `apps/core/src/api/entities_api/services/web_reader.py` | Every page, not only the reader's own, is handed on to the egress. | `test_a_page_cannot_send_udp_from_the_browser` |
+| M-TOL-23 | PI-06 | `apps/core/src/api/entities_api/services/web_egress.py` | A web read's requests leave Core directly, around the plane. | `test_the_modules_that_open_outbound_clients_are_a_closed_list_and_the_gateway_ones_use_the_plane` |
+| M-TOL-24 | INV-TOL-05 | `apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py` | An MCP connection is pinned but leaves Core directly, around the plane. | `test_the_modules_that_open_outbound_clients_are_a_closed_list_and_the_gateway_ones_use_the_plane` |

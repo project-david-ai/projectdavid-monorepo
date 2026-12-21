@@ -15,13 +15,13 @@ Aggregates: User, ApiKey, AccountErasure.
 | process | 2 | 0 | 0 | 2 |
 | **all** | 12 | 0 | 0 | 12 |
 
-36 test functions prove them, 0 open gaps touch them (3 closed) and 56 mutants are required to be killed.
+38 test functions prove them, 0 open gaps touch them (3 closed) and 56 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_assistants.py test_conversation.py test_execution_authority_boundaries.py test_iam.py test_inference_accounting.py test_knowledge.py test_openai_compat.py test_runs.py
+python -m pytest test_assistants.py test_coding_agent.py test_conversation.py test_execution_authority_boundaries.py test_iam.py test_inference_accounting.py test_knowledge.py test_openai_compat.py test_runs.py
 python mutation/run_kill_list.py --context identity
 python -m pytest test_registry.py
 ```
@@ -91,7 +91,7 @@ Only an administrator changes another user, and verification and privilege flags
 A tenant cannot learn whether another tenant's resource exists: a foreign id answers exactly like a missing id (404, in the same words), on every read, change and use of it. Only someone who can already see the resource (a participant of a thread, a user an assistant is shared with) is told 403 when it is not theirs to change, and nobody who has not authenticated is told whether an id exists.
 
 - Code: `apps/core/src/api/entities_api/services/runs_service.py::_assert_owner`, `apps/core/src/api/entities_api/services/runs_service.py::_assert_assistant_access`, `apps/core/src/api/entities_api/services/assistant_access.py::assert_assistant_access`, `apps/core/src/api/entities_api/services/message_service.py::_assert_may_name_assistant`, `apps/core/src/api/entities_api/services/threads_service.py::_assert_owner`, `apps/core/src/api/entities_api/services/threads_service.py::_is_reader`, `apps/core/src/api/entities_api/services/message_service.py::_assert_thread_owner`, `apps/core/src/api/entities_api/services/message_service.py::_assert_message_owner`, `apps/core/src/api/entities_api/services/assistants_service.py::_assert_owner`, `apps/core/src/api/entities_api/services/native_execution_service.py::assert_assistant_access`, `apps/core/src/api/entities_api/services/mcp_registration_service.py::_assert_assistant_owner`, `apps/core/src/api/entities_api/routers/files_router.py::generate_signed_url`, `apps/core/src/api/entities_api/routers/inference_router.py::completions`, `packages/services/src/projectdavid_services/services/file_service.py::_owned_by`
-- Tests: `test_assistants.py::test_an_assistant_that_is_not_shared_cannot_be_used_or_configured_by_anyone_else`, `test_assistants.py::test_only_an_owner_learns_whether_a_user_to_share_with_exists`, `test_assistants.py::test_only_the_owner_reads_changes_shares_or_deletes_an_assistant`, `test_conversation.py::test_messages_are_read_and_written_only_by_the_thread_owner`, `test_conversation.py::test_only_the_thread_owner_changes_or_deletes_a_thread`, `test_execution_authority_boundaries.py::test_a_message_names_only_an_assistant_its_writer_may_use`, `test_iam.py::test_cross_tenant_access_is_indistinguishable_from_a_missing_id`, `test_iam.py::test_every_route_that_names_a_resource_answers_a_foreign_id_like_a_missing_one`, `test_iam.py::test_the_inference_route_tells_nobody_whether_a_run_that_is_not_theirs_exists`, `test_knowledge.py::test_a_foreign_file_answers_exactly_like_a_missing_one`, `test_runs.py::test_every_run_route_acts_for_the_caller_it_authenticated`, `test_runs.py::test_only_the_owner_reads_patches_or_cancels_a_run`, `test_runs.py::test_run_admission_requires_thread_ownership_and_assistant_access`
+- Tests: `test_assistants.py::test_an_assistant_that_is_not_shared_cannot_be_used_or_configured_by_anyone_else`, `test_assistants.py::test_only_an_owner_learns_whether_a_user_to_share_with_exists`, `test_assistants.py::test_only_the_owner_reads_changes_shares_or_deletes_an_assistant`, `test_coding_agent.py::test_only_the_runs_owner_follows_its_stream`, `test_conversation.py::test_messages_are_read_and_written_only_by_the_thread_owner`, `test_conversation.py::test_only_the_thread_owner_changes_or_deletes_a_thread`, `test_execution_authority_boundaries.py::test_a_message_names_only_an_assistant_its_writer_may_use`, `test_iam.py::test_cross_tenant_access_is_indistinguishable_from_a_missing_id`, `test_iam.py::test_every_route_that_names_a_resource_answers_a_foreign_id_like_a_missing_one`, `test_iam.py::test_the_inference_route_tells_nobody_whether_a_run_that_is_not_theirs_exists`, `test_knowledge.py::test_a_foreign_file_answers_exactly_like_a_missing_one`, `test_runs.py::test_every_run_route_acts_for_the_caller_it_authenticated`, `test_runs.py::test_only_the_owner_reads_patches_or_cancels_a_run`, `test_runs.py::test_run_admission_requires_thread_ownership_and_assistant_access`
 - Closed gaps: GAP-10 (medium)
 - Mutants: M-IAM-28, M-IAM-29, M-IAM-30, M-IAM-31, M-IAM-32, M-IAM-33, M-IAM-34, M-IAM-35, M-IAM-36, M-IAM-37, M-IAM-38, M-IAM-39, M-IAM-40, M-IAM-41, M-IAM-42, M-IAM-43
 
@@ -109,7 +109,7 @@ A permitted profile update is persisted or rejected, never acknowledged and drop
 A key sent as `Authorization: Bearer` is accepted only on the OpenAI-compatible routes, and there it passes the one key check (hash, expiry, the erasure fence, the kind of key); a request that sends a key in both headers must send the same key; every refused key gets one fixed answer, and a read-only key may list the models but not ask for a completion.
 
 - Code: `apps/core/src/api/entities_api/routers/openai_compat_router.py::presented_key`, `apps/core/src/api/entities_api/routers/openai_compat_router.py::authenticate`, `apps/core/src/api/entities_api/dependencies.py::get_api_key`
-- Tests: `test_openai_compat.py::test_a_bearer_is_read_only_on_the_new_routes_and_both_headers_must_agree`, `test_openai_compat.py::test_a_read_only_key_lists_models_and_is_refused_completions`, `test_openai_compat.py::test_every_refused_key_gets_the_same_answer`
+- Tests: `test_openai_compat.py::test_a_bearer_is_read_only_on_the_new_routes_and_both_headers_must_agree`, `test_openai_compat.py::test_a_messages_request_is_checked_and_refused_like_a_completion`, `test_openai_compat.py::test_a_read_only_key_lists_models_and_is_refused_completions`, `test_openai_compat.py::test_every_refused_key_gets_the_same_answer`
 - Mutants: M-IAM10-01, M-IAM10-02, M-IAM10-03, M-IAM10-04
 
 ### PI-02: process across identity, runs, ledger, accounting, enforced
@@ -141,6 +141,8 @@ This context takes part in these cross-context rules; each is specified, proved 
 | PI-08 | [Knowledge (files, vector stores, ingestion)](../../../specs/008-knowledge/spec.md) | identity, knowledge | enforced | none |
 | PI-09 | [Inference accounting and credentials](../../../specs/007-inference-accounting/spec.md) | identity, accounting | enforced | none |
 | PI-10 | [Knowledge (files, vector stores, ingestion)](../../../specs/008-knowledge/spec.md) | identity, knowledge | enforced | none |
+| PI-20 | [Coding agent (workspaces and sessions)](../../../specs/016-coding-agent/spec.md) | coding, runs, harness, ledger, identity | enforced | none |
+| PI-21 | [Coding agent (workspaces and sessions)](../../../specs/016-coding-agent/spec.md) | coding, runs, harness, identity | enforced | none |
 
 ## Gaps
 

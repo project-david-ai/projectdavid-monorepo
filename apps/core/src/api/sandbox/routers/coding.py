@@ -21,8 +21,9 @@ from typing import Any, AsyncIterator, Literal
 
 from fastapi import APIRouter, Header, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sandbox.services.account_drain import activity
+from sandbox.services.coding import git as session_git
 from sandbox.services.coding.installed import service
 from sandbox.services.coding.service import CallAdmission, CodingService
 from sandbox.services.coding.session import TEXT_UNAVAILABLE
@@ -142,6 +143,26 @@ class ExportRequest(WorkspaceRef):
     format: Literal["diff", "archive"]
 
 
+class CloneRequest(WorkspaceRef):
+    """A clone (phase 2c): the names and the socket that Core opened for it, never a token."""
+
+    socket: str = Field(pattern=r"^[0-9a-f]{32}$")
+    #: The operator's git host (tasks T072), an exact name as Core's setting allows it.
+    host: str = Field(default=session_git.DEFAULT_HOST, min_length=3, max_length=64)
+    repository: str = Field(pattern=r"^[A-Za-z0-9._-]{1,100}/[A-Za-z0-9._-]{1,100}$")
+    repository_id: int = Field(gt=0)
+    branch: str = Field(pattern=r"^[A-Za-z0-9._/-]{1,255}$")
+    base: str = Field(pattern=r"^[A-Za-z0-9._/-]{1,255}$")
+    seconds: int = Field(gt=0, le=3600)
+
+    @field_validator("host")
+    @classmethod
+    def _exact_host(cls, value: str) -> str:
+        if not session_git.valid_host(value):
+            raise ValueError("not an exact host name")
+        return value
+
+
 class CloseRequest(BaseModel):
     run_id: str = Field(min_length=1, max_length=256)
     attempt_id: str | None = Field(default=None, max_length=256)
@@ -163,6 +184,14 @@ def _workspace_error(error: WorkspaceError) -> HTTPException:
         return HTTPException(status_code=404, detail="missing")
     if error.code == "too_large":
         return HTTPException(status_code=413, detail="too_large")
+    if error.code == "limit":
+        return HTTPException(status_code=429, detail="limit")
+    if error.code == "timeout":
+        return HTTPException(status_code=504, detail="timeout")
+    if error.code == "clone_failed":
+        return HTTPException(status_code=502, detail="clone_failed")
+    if error.code == "base_missing":
+        return HTTPException(status_code=422, detail="base_missing")
     if error.code in (
         "not_an_archive",
         "member_outside",
@@ -232,6 +261,27 @@ async def workspace_import(
             return await coding.import_archive(owner_id, thread_id, archive, size)
         except WorkspaceError as error:
             raise _workspace_error(error) from None
+
+
+@coding_router.post("/internal/coding/workspace/clone", include_in_schema=False)
+async def workspace_clone(request: CloneRequest, x_api_key: str = Header(default="")):
+    """The workspace cloned from its repository, through the clone's own git socket."""
+    _admin(x_api_key)
+    coding = _available()
+    try:
+        return await coding.clone_workspace(
+            request.owner_id,
+            request.thread_id,
+            socket=request.socket,
+            repository=request.repository,
+            repository_id=request.repository_id,
+            branch=request.branch,
+            base=request.base,
+            seconds=request.seconds,
+            host=request.host,
+        )
+    except WorkspaceError as error:
+        raise _workspace_error(error) from None
 
 
 @coding_router.post("/internal/coding/workspace/export", include_in_schema=False)

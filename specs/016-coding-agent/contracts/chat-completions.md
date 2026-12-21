@@ -7,18 +7,25 @@ the key's owner. A self-hosted deployment may also serve its own open models thr
 "The local source", and [clients-and-self-hosting.md](clients-and-self-hosting.md), section 4).
 Rules: INV-IAM-10, INV-INF-08 to INV-INF-14 and INV-TRN-03
 ([proposed-invariants.md](proposed-invariants.md)). Facts it rests on: research.md E1 to E7, E28,
-E33, E34, O2, O12.
+E33, E34, O2, O12. OpenAI's Responses API is the same completion in a second dialect, added by
+tasks T048 on 2026-12-19 ([responses-api.md](responses-api.md), INV-INF-15), and Anthropic's
+Messages API the same completion in a third dialect, under a prefix and a switch of its own,
+added by tasks T076 on 2026-12-20 ([anthropic-messages.md](anthropic-messages.md), INV-INF-16).
 
 ## 1. Routes and switches
 
 | Method and path | Purpose |
 |---|---|
 | `POST /v1/chat/completions` | one completion, streamed or not |
+| `POST /v1/responses` | the same completion in the Responses API's terms ([responses-api.md](responses-api.md); T048) |
+| `POST /anthropic/v1/messages` | the same completion in Anthropic's terms, mounted only when `ANTHROPIC_COMPAT_ENABLED` is `true` ([anthropic-messages.md](anthropic-messages.md); T076) |
 | `GET /v1/models` | the models the key's owner may use through the route |
 | `GET /v1/models/{model}` | one of them (the id may contain `/`) |
 
-- `OPENAI_COMPAT_ENABLED` (default `false`). When it is not `true` the three paths are not mounted
-  and answer like any unknown path.
+- `OPENAI_COMPAT_ENABLED` (default `false`). When it is not `true` the route's paths are not
+  mounted and answer like any unknown path. `ANTHROPIC_COMPAT_ENABLED` (default `false`) mounts
+  the Anthropic dialect alone, which uses the settings below as the other paths do
+  ([anthropic-messages.md](anthropic-messages.md)).
 - When it is `true` but the managed path is off (`BEDROCK_ENABLED`,
   `MANAGED_BILLING_TRANSPORT_ENABLED` and `MANAGED_BILLING_ROUTING_ENABLED` not all `true`),
   completions of managed models answer 503 `service_unavailable` and the list holds no managed
@@ -110,6 +117,18 @@ that nobody reads still count against the owner's limit (INV-INF-09, INV-INF-14)
 for a Run's call that its reader leaves. Only a shutdown of the process cancels such a call; its
 hold then stays for reconciliation, as for any call the process dies in.
 
+A caller who leaves a reply that is sent whole is looked for, because nothing tells the route: a
+stream ends when its client goes, the server stops its generator and the call is given up, but a
+body that is sent at the end has no such moment. While the route waits for the call (steps 5 to 7),
+it asks whether the caller is still there at least once in every keepalive
+(`OPENAI_COMPAT_KEEPALIVE_SECONDS`, 15), whether or not events keep coming, and also ends when the
+server cancels the request. A caller who has gone ends the wait and the call is abandoned: a call
+to a model of the `local` source is cancelled and gives its slot back at once, instead of running
+for nobody until its end, and a call to a managed model is never cut short, as above. The request
+is logged once, as a refusal with the code `client_closed_request` (499, in fixed words; nobody
+reads the answer), and a cancel goes on (INV-INF-14). The same holds for the Responses and the
+Messages dialects, whose non-streamed ends are the same wait.
+
 | Outcome | Claims | Admissions | Settlements | Rejections | Provider called |
 |---|---|---|---|---|---|
 | success | 1 | 1 | 1 | 0 | yes |
@@ -118,7 +137,7 @@ hold then stays for reconciliation, as for any call the process dies in.
 | provider confirms the request invalid | 1 | 1 | 0 | 1 | yes |
 | provider fails (other than a confirmed invalid request) | 1 | 1 | 0 | 0 (held for reconciliation, as on the Run path) | yes |
 | no final usage at the end of the stream | 1 | 1 | 0 | 0 (held for reconciliation) | yes |
-| client disconnects | 1 | 1 | as if the client had stayed: the call runs to its end (INV-INF-14) | as if the client had stayed | yes |
+| client disconnects (managed model) | 1 | 1 | as if the client had stayed: the call runs to its end (INV-INF-14) | as if the client had stayed | yes |
 
 ### The local source (self-hosted deployments)
 

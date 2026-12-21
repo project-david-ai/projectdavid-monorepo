@@ -108,3 +108,84 @@ Full model: [data-model.md](data-model.md).
   `read_only`, which makes a key that may only read (INV-AUT-11); the SDK does not send it yet
   (adding it releases the package, 015 research, M12). No status and no route is added, and PI-11
   is unchanged.
+- The coding agent ([016](../016-coding-agent/contracts/clients-and-self-hosting.md)) adds no
+  status either. Its SDK surface is the workspaces client and the typed events of a Run's coding
+  frames (phase 2a; the mapping is INV-COD-18, in the context `coding`), `refused_hosts` in
+  `CodingResultEvent` (phase 2b) and, since phase 2c (2026-12-19), `client.git` for the owner's
+  linked GitHub account (`start_github_link`, `complete_github_link`, `retrieve_github_link`,
+  `delete_github_link`), `workspaces.create_from_repository` and `pushes` in `CodingResultEvent`
+  (each push's branch, outcome and commit ids). Like the workspaces client, the git client is
+  synchronous; it never sees a token, since the sign-in's code goes to Core, which keeps none.
+  They reach users with the next release of the `projectdavid` package; an older SDK keeps
+  working, since Core's answers and frames only gain fields.
+- The package also ships the coding agent's command-line client (016 T044 and T046, 2026-12-19):
+  the console script `projectdavid-code` (`projectdavid.cli.code`) and its Agent Client Protocol
+  mode for editors (`projectdavid.cli.acp_agent`, behind the optional `acp` extra, which also
+  joins the `dev` extra so that CI tests it). With them come `workspaces.download_diff_bytes` (a
+  diff as it is, for binary patches) and a change to `stream_inference_response`: a stream that
+  Core refuses now raises with Core's text in its response, where the response had no body before.
+  `workspaces.upload_directory` and `workspaces.download_diff` now delete the file that each made
+  for its own use (the uploaded archive, the exported diff) once Core has answered; before, every
+  call left one in the owner's Files (016 research E54). No status and no route is added, and PI-11
+  is unchanged.
+- Pull requests from a coding session's branch (016 T074, 2026-12-19): `workspaces.open_pull_request`
+  asks Core to open one on GitHub from the workspace's branch (Core's route
+  `POST /v1/threads/{thread_id}/workspace/pull-request`, INV-COD-25 in the context `coding`) and
+  answers its number, address, branches and whether it was opened or found open; the CLI's
+  `--pull-request` uses it after a Run with `--push`. The SDK never sees a token for it. No status
+  is added, and PI-11 is unchanged.
+- The operator's git host (016 T072, 2026-12-19): a repository is named `<host>/<owner>/<name>` on
+  the deployment's git host, which `git.retrieve_github_link()` answers as the link's `host`
+  (github.com unless the operator serves a GHE.com subdomain or a GitHub Enterprise Server); the
+  CLI's `--push` takes a remote on that host (`https://`, `ssh://` or the `user@host:` form) and
+  refuses a remote on a host other than github.com that the owner's link is not on. No method, no
+  status and no route is added, and PI-11 is unchanged.
+- Approve mode (016 T045, 2026-12-20): a coding call of an approve-mode Run that waits for its
+  owner's decision arrives as `CodingApprovalEvent` (the `coding_approval` frame: the call's id,
+  tool and operation, how long it waits, and the command or the change it would make), and
+  `actions.decide_coding_call(action_id, approve)` answers it through Core's
+  `POST /v1/actions/{action_id}/decision` (INV-COD-27 in the context `coding`); a call that did not
+  run ends with the outcome `declined` or `expired` in `CodingResultEvent`. The CLI's `--approve`
+  and the ACP mode's `approve` session mode ask the user before each such call. No status is
+  added, and PI-11 is unchanged; an older SDK skips the new frame, so a Run in approve mode needs
+  this release to be answered.
+- Steering (016 T079, 2026-12-20): `runs.steer(run_id, content)` sends the owner's message to a
+  coding Run that works through Core's `POST /v1/runs/{run_id}/steering` (PI-20 in the context
+  `coding`), refusing an id that is not a Run's and blank content before any request, and the
+  `coding_steering` frame arrives as `CodingSteeringEvent` (`taken` with the ids of the messages
+  that a turn boundary took in, `left` with those that the Run did not take in before it
+  completed). The CLI sends the lines typed while the agent works, sends an answer other than yes
+  or no to an approve-mode question with the decline, and offers what the Run did not read as the
+  next request; the ACP mode sends none. No status is added, and PI-11 is unchanged; an older SDK
+  skips the new frame.
+- Runs that keep running when their stream closes (016 T080, 2026-12-20): `keep_running=True` on
+  `stream_inference_response`, `stream_chunks` and `stream_events` (a streamed coding Run only;
+  `ValueError` without a stream) asks Core that the Run go on when its stream closes, and the SDK
+  then follows the Run's stream again after a lost connection, from the last frame read
+  (`Last-Event-ID`), waiting 1, 2, 4, 8 and 16 seconds between tries and starting again after each
+  frame; a request that never left, a refusal and a Run with nothing to follow are raised at once.
+  `follow_run_stream(run_id, after=None)`, `follow_chunks` and `follow_events` follow such a Run
+  from any process of its owner, and the `coding_stream` frame arrives as `CodingStreamEvent`
+  (`lost` with how many frames, `omitted` with a frame's size, `worker_lost`, `ended`, `gone`). The
+  CLI and its ACP mode stream their Runs this way, follow them again and say what they could not
+  show, and cancel the Run themselves when the user stops it. No status is added, and PI-11 is
+  unchanged; without `keep_running` a request is sent as before.
+- Explorer sub-runs (016 T081, 2026-12-20): an Assistant declares explorers with `"explore": true`
+  in its coding tool, and the `coding_explore` frame of a Run's stream arrives as
+  `CodingExploreEvent` (`event`: `started`, `refused`, `explorer_started`, `explorer_call`,
+  `explorer_finished` or `finished`, with the fields of each: how many tasks, the explorer's number
+  and Run id, its command or path, its outcome and the length of its report, never a task or a
+  report); a field of the wrong type is left out. The CLI's `--explore` declares explorers and
+  shows one line for each step of an explorer, and the ACP mode's `--acp --explore` shows each
+  explore call as one tool call of kind `search`. No status is added, and PI-11 is unchanged; an
+  older SDK skips the new frame.
+- Network credentials (016 T047, 2026-12-20): `client.network_credentials` (the client
+  `NetworkCredentialsClient`, synchronous like the workspaces and git clients) stores, reads,
+  lists and deletes an owner's credentials for hosts (`put_credential(host, kind=..., value=...)`,
+  `retrieve_credential`, `list_credentials`, `delete_credential`); it never reads a value back,
+  since Core never returns one, and it checks only what it can without a Core (a host name, a
+  known kind, a value). An Assistant's coding tool names the hosts that carry a credential with
+  `"credentials"`. The CLI's `--allow-host HOST` adds a host to the session's list and
+  `--credential HOST` names a host whose stored credential the session's requests carry, each
+  implying the network level; the value of a credential is never on a command line. No status is
+  added, and PI-11 is unchanged.

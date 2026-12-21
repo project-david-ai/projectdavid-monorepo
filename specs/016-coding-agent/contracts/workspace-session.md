@@ -6,7 +6,7 @@ gVisor sandbox with a persistent shell that works on them for one attempt of one
 INV-COD-02 to INV-COD-05 and PI-16 ([proposed-invariants.md](proposed-invariants.md)). The tools that
 run in a session: [coding-tools.md](coding-tools.md). The aggregates: [data-model.md](../data-model.md).
 A session's network (phase 2b): [egress-and-abuse.md](egress-and-abuse.md). A workspace created from
-a repository and a session's git socket (phase 2c, designed on 2026-12-19, not built):
+a repository and a session's git socket (phase 2c, built on 2026-12-19):
 [git-push.md](git-push.md). The SDK's methods for the workspace routes:
 [clients-and-self-hosting.md](clients-and-self-hosting.md), section 2.
 
@@ -43,7 +43,10 @@ found`), and refuses import, export and delete with 409 (`The workspace is in us
 is live. As built (`routers/workspaces_router.py`, `services/coding_workspaces.py`): a workspace
 that does not exist is 404 `Workspace not found`, a workspace or an archive over the limit is 413
 `The workspace would be larger than this deployment allows.`, and a sandbox that cannot be reached
-is 503 `Coding workspaces are not available.`
+is 503 `Coding workspaces are not available.` An owner who has `CODING_WORKSPACES_PER_OWNER` (10)
+workspaces already is refused a workspace for another thread, by an empty workspace, an import or a
+clone, with 429 `You have the most coding workspaces that this deployment allows.`: the sandbox
+answers 429 and Core gives its own words on every route (tasks T087, INV-COD-33).
 
 | Route | Body | Answer |
 |---|---|---|
@@ -62,9 +65,17 @@ absolute member, a member that climbs out with `..`, a device or a link that lea
 is refused as a whole with 422 and a fixed text (`The file is not a tar or zip archive.`,
 `The archive has a member that lies outside the workspace.`,
 `The archive has a device or another special file.` or
-`The archive has a link that leads outside the workspace.`). The baseline is a copy of the imported
-tree made in the same execution. Core checks the archive's recorded size against the limit before
-it reads it, and holds it in memory while it streams it to the sandbox (research E43, tasks T056).
+`The archive has a link that leads outside the workspace.`). An archive that cannot be unpacked for
+another reason (a member that would be written under a file that an earlier member made, a name or
+a mode that the system refuses) is refused the same way, as `not_an_archive`, and an archive that
+the tree has no room for (the system answers that the disk, the quota or the file size limit is
+reached) as `too_large` (413); the guest never ends with an error of its own, which the service
+would have to take for a fault of the sandbox (INV-COD-03). The baseline is a copy of the imported
+tree made in the same execution. Core answers an import of any file but the owner's own live one
+like a missing file (404 `File not found`) and checks the archive's recorded size against the
+limit before it reads anything; it then reads the archive into a temporary file on its own disk,
+checks its size again and streams the file to the sandbox, so it never holds the archive in memory
+(research E43 and D75, tasks T056).
 
 Export rules: a diff is `git diff --no-index --binary` between the baseline and the tree, with
 paths relative to the workspace root and every `.git` directory left out; an archive is a `.tar.gz`
@@ -85,18 +96,34 @@ A session is opened by the first coding call of an attempt, after that call is a
   (`attempt_superseded`);
 - if a live session of the workspace belongs to another Run, the call is refused with
   `The workspace is in use by another run.`;
-- if the owner already has `CODING_SESSIONS_PER_OWNER` (2) live sessions, the call is refused with
-  `Too many coding sessions are open for this account.`;
+- if the owner already has `CODING_SESSIONS_PER_OWNER` (2) Runs that hold a session (a Run's
+  explorers count under it, and a session that is being opened counts as a live one, so that no
+  number of calls at once passes the limit), or the Run already has its eight explorers (counted the
+  same way), the call is refused with `Too many coding sessions are open for this account.`
+  (INV-COD-05);
+- if the service already holds `CODING_SESSIONS_TOTAL` (8) sessions, those that are being opened
+  counted too and explorers' included, the call is refused with
+  `The coding sandbox has no room for another session now.` and opens nothing (INV-COD-33);
+- if the call is for a thread that has no workspace yet and the owner already has
+  `CODING_WORKSPACES_PER_OWNER` (10) workspaces, the call is refused with
+  `This account has the most coding workspaces that this deployment allows.` and makes nothing
+  (INV-COD-33);
 - if the sandbox cannot start under gVisor, the call is refused with
   `The coding session is not available.` and no other runtime is tried (INV-COD-02);
-- with network on (phase 2b), the sandbox service asks the egress proxy, on its control socket, to
-  open the session's socket before the sandbox starts, mounts that session's directory alone at
-  `/run/egress` (read-only) and starts the session with gVisor's `--host-uds=open`; it asks the
-  proxy to close the socket when the session closes, which ends its tunnels at once. If the
-  deployment has no proxy, the environment has no `/run/egress`, or the proxy cannot open the
-  socket, the session opens without network, and the fact line of each `terminal` result says
-  `[network: not available]`; nothing is sent another way. The session's opening event says which
-  (`network`: `none`, `allowlist` or `unavailable`).
+- with network on (phase 2b), Core opens the attempt's socket on the egress proxy's control socket
+  for Core after the admission's transaction has ended, for the hosts of the session's
+  EgressPolicy, and gives the sandbox service the socket's name in the admission answer (tasks
+  T059); the sandbox service mounts that socket's directory alone at `/run/egress` (read-only) and
+  starts the session with gVisor's `--host-uds=open`; it asks the proxy, on its own control socket,
+  to close the socket when the session closes, which ends its tunnels at once, and can never ask it
+  to open one. When the Run names hosts for the owner's credentials (tasks T047), Core's open
+  request also carries the owner's credentials for those that are still on the list, which only the
+  proxy receives; the admission's answer names no credential and no host that has one
+  (network-credentials.md, section 4). If the deployment has no proxy, Core cannot reach its control socket, the
+  environment has no `/run/egress`, or the named socket is gone, the session opens without
+  network, and the fact line of each `terminal` result says `[network: not available]`; nothing is
+  sent another way. The session's opening event says which (`network`: `none`, `allowlist` or
+  `unavailable`).
 - with git (phase 2c), Core opens the session's git socket on the git proxy's control socket after
   the admission's transaction has ended, with the session's grant and token, and gives the sandbox
   service the socket's name in the admission answer; the sandbox service mounts that session's git
@@ -134,7 +161,9 @@ committed (as built, the Run's status change asks after its commit, and the engi
 older attempt's session once a takeover has committed);
 that request is best effort, so the sandbox service also refuses and closes on the next admission
 that fails, and sweeps idle and over-age sessions on its own. The erasure drain closes the owner's
-sessions first (`erasure`, research D41). In phase 2c Core also closes a session's git socket, which
+sessions first (`erasure`, research D41). The Code Interpreter's sweeps of its own run workspaces
+run beside live sessions, whose sandboxes mount only coding workspaces, and still wait for any
+other process (research D73, tasks T053). In phase 2c Core also closes a session's git socket, which
 revokes its token, when the attempt ends and when the sandbox service reports the session's closing,
 whatever its reason; the token's hour bounds a socket whose closing was never reported.
 
@@ -144,16 +173,27 @@ Core mints a short-lived token for each coding call (as it does for the Code Int
 most 60 seconds) naming the Run, its attempt, the Action and the scope `coding`. The sandbox service
 presents it to Core's admission endpoint, which answers yes only if, under the Run's row lock:
 
-1. the Run is `in_progress` and its owner is not under erasure (the fence of principle II);
+1. the Run is `in_progress` and its owner is not under erasure (the fence of principle II); a
+   worker ends a turn with tool calls by leaving the Run `action_required`, so the attempt puts its
+   Run back in progress before each call, through the status writer that refuses a superseded
+   attempt and a cancelled Run, before the call has its Action (GAP-56, research D84);
 2. the attempt named is the Run's newest attempt and its lease is held (INV-HRN-08);
 3. the Action named belongs to the Run and is open;
-4. the Run's snapshot declares the coding tool, and the Run's owner owns the thread.
+4. the Run's snapshot declares the coding tool, and the Run's owner owns the thread;
+5. in approve mode (task T045), the call is a view or its Action says that its owner approved it
+   (coding-tools.md, section 7; INV-COD-27). While a call waits, the Run is `action_required`, so
+   rule 1 refuses it too; after a decline or an expiry the Run is back in progress, and this rule
+   refuses the call until its Action ends, then rule 3. The rule does not rest on the engine: a
+   call is admitted only with the decision that Core holds.
 
 The answer carries the owner, the workspace, the mode and the environment taken from the Run's
-snapshot, and, in phase 2b, the session's EgressPolicy: `{"network": "none"}`, or `allowlist`
-with the session's hosts (the operator's default list less the deny list, plus the owner's
-additions less the deny list), after the operator's switch and owner gates as they are at that
-admission (egress-and-abuse.md, section 4), and, in phase 2c, the session's GitPolicy:
+snapshot (for an approve-mode Run the mode is `build`: the sandbox knows plan and build only),
+and, in phase 2b, the session's EgressPolicy: `{"network": "none"}`, or `allowlist` with the
+session's hosts (the operator's default list less the deny list, plus the owner's
+additions less the deny list) and the name of the socket that Core opened for them, or
+`{"network": "unavailable"}` when Core could not open one, after the operator's switch and owner
+gates as they are at that admission (egress-and-abuse.md, sections 2 and 4), and, in phase 2c, the
+session's GitPolicy:
 `{"git": "none"}`, or `fetch` or `push` with the repository's full name, the session's branch and
 the git socket's name, never the token. Core mints, checks and hands the token to the git proxy
 after the admission's transaction has ended, never under the Run's row lock (git-push.md, section
@@ -199,6 +239,8 @@ An environment is a prepared, read-only root filesystem that the operator lists 
 | private `/tmp` | 512 MiB | `CODING_SESSION_TMP_BYTES` |
 | workspace | 1 GiB | `CODING_WORKSPACE_BYTES` |
 | live sessions per owner | 2 | `CODING_SESSIONS_PER_OWNER` |
+| live sessions in all (the sessions being opened, and explorers', included) | 8 | `CODING_SESSIONS_TOTAL` |
+| workspaces per owner (one for each thread; a workspace that its thread replaces is not another) | 10 | `CODING_WORKSPACES_PER_OWNER` |
 | call timeout | 120 s default, 600 s at most | `CODING_CALL_TIMEOUT_SECONDS` |
 | retention after the last session closes | 72 hours | `CODING_WORKSPACE_RETENTION_SECONDS` |
 

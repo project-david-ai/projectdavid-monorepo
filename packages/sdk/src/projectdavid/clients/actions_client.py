@@ -437,3 +437,21 @@ class ActionsClient(BaseAPIClient):
             raise ValueError(
                 f"Unexpected error during pending actions retrieval for {run_id}: {str(e)}"
             ) from e
+
+    def decide_coding_call(self, action_id: str, approve: bool) -> Dict[str, str]:
+        """Approve or decline a coding call that waits for its owner (approve mode, tasks T045).
+
+        ``action_id`` is the call's, from its ``CodingApprovalEvent``. Only the owner of the call's
+        Run decides, once, while the call waits: Core answers 404 for a call that is not yours
+        and 409 for one that does not wait (decided already, its wait over, or not an approve-mode
+        call). The answer is ``{"action_id": ..., "decision": "approved" | "declined"}``; the Run
+        that waits reads it, runs an approved call and tells the model of a declined one.
+        """
+        if not isinstance(action_id, str) or not action_id or "/" in action_id:
+            raise ValueError("action_id must be a coding call's id.")
+        response = self.client.post(
+            f"/v1/actions/{action_id}/decision",
+            json={"decision": "approve" if approve else "decline"},
+        )
+        response.raise_for_status()
+        return response.json()

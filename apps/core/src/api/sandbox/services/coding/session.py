@@ -20,6 +20,7 @@ from typing import Any, Awaitable, Callable
 from sandbox.services.isolation import Launched, terminate_process
 from sandbox.services.isolation.watchdog import process_tree
 
+from . import git as session_git
 from . import helper
 from .egress import guest_network_environment, relay_config
 from .environments import CodingEnvironment
@@ -28,6 +29,10 @@ from .settings import CodingSettings
 # The texts given to the model (contracts/coding-tools.md, section 5).
 TEXT_IN_USE = "The workspace is in use by another run."
 TEXT_TOO_MANY = "Too many coding sessions are open for this account."
+TEXT_SANDBOX_FULL = "The coding sandbox has no room for another session now."
+TEXT_WORKSPACES = (
+    "This account has the most coding workspaces that this deployment allows."
+)
 TEXT_UNAVAILABLE = "The coding session is not available."
 TEXT_ENDED = "The coding session ended."
 TEXT_NO_UNDO = "There is no edit of this file to undo."
@@ -46,6 +51,8 @@ CLOSE_REASONS = frozenset(
         "limit",
         "sandbox_error",
         "network_changed",
+        # Phase 2c: the admission gives the session another git (level, binding or socket).
+        "git_changed",
     }
 )
 #: How long the sandbox and the shell in it may take to come up.
@@ -62,10 +69,15 @@ class SessionFailed(Exception):
 
 
 def guest_environment(
-    environment: CodingEnvironment, *, network: bool = False
+    environment: CodingEnvironment,
+    *,
+    network: bool = False,
+    git: dict[str, str] | None = None,
 ) -> dict[str, str]:
     """The whole environment of the guest: nothing of the host, no credential. A session with
-    network (phase 2b) also gets the proxy and CA variables, which point inside the guest.
+    network (phase 2b) also gets the proxy and CA variables, which point inside the guest; a
+    session with git (phase 2c) gets git's addresses of its one repository, which point at the
+    git relay, and the agent identity of its commits (``git.guest_git_environment``).
     """
     values = {
         "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
@@ -79,6 +91,8 @@ def guest_environment(
     }
     if network:
         values.update(guest_network_environment())
+    if git:
+        values.update(git)
     return values
 
 
@@ -88,13 +102,14 @@ def helper_config(
     mode: str,
     *,
     network: bool = False,
+    git: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     config: dict[str, Any] = {
         "workspace": environment.workspace_path,
         "mode": mode,
         "tmp": GUEST_TMP,
         "shell": environment.shell,
-        "env": guest_environment(environment, network=network),
+        "env": guest_environment(environment, network=network, git=git),
         "max_output_chars": settings.max_output_chars,
         "no_output_seconds": settings.no_output_seconds,
         "call_timeout_seconds": settings.call_timeout_seconds,
@@ -103,6 +118,8 @@ def helper_config(
     }
     if network:
         config["relay"] = relay_config()
+    if git:
+        config["git_relay"] = session_git.relay_config()
     return config
 
 
@@ -219,11 +236,31 @@ class CodingSession:
     #: The EgressPolicy that the session was opened under: a later admission that gives
     #: another one closes the session (``network_changed``) before its call runs.
     policy: tuple[str, tuple[str, ...]] = ("none", ())
+    #: ``none``, ``fetch`` or ``push`` (its socket is mounted) or ``unavailable`` (the Run
+    #: asks for git and has none): phase 2c. ``git_policy`` is the GitPolicy it opened under.
+    git: str = "none"
+    git_socket: str | None = None
+    git_policy: tuple = ("none",)
     calls: int = 0
     cpu_seconds: float = 0.0
     closed_reason: str | None = None
     watchdog: Any = None
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    #: For an explorer of another Run (spec 016 T081): that Run, whose workspace the session
+    #: mounts read-only beside the Run's own session, and under which it counts.
+    parent_run_id: str = ""
+
+    @property
+    def key(self) -> tuple[str, ...]:
+        """The session's place among the service's: the workspace's, or an explorer's own."""
+        if self.parent_run_id:
+            return (self.owner_id, self.thread_id, self.run_id)
+        return (self.owner_id, self.thread_id)
+
+    @property
+    def group(self) -> str:
+        """The Run that the session counts under in its owner's limit."""
+        return self.parent_run_id or self.run_id
 
     @property
     def alive(self) -> bool:

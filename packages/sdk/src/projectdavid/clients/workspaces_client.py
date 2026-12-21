@@ -2,7 +2,8 @@
 
 A Run whose Assistant declares the coding tool works on its thread's workspace: a directory that
 lives in Core's sandbox service, not on the client's machine. This client makes the workspace
-(empty, from an archive in the Files service, or from a local directory), reads its status,
+(empty, from an archive in the Files service, from a local directory, or, in phase 2c, cloned
+from a GitHub repository that the session may then push to on its own branch), reads its status,
 exports the result as a diff or an archive, and deletes it. Only the thread's owner reaches it;
 any other key gets the answer for a missing thread.
 """
@@ -134,6 +135,70 @@ class WorkspacesClient(BaseAPIClient):
         response.raise_for_status()
         return response.json()
 
+    def create_from_repository(
+        self,
+        thread_id: str,
+        repository: str,
+        branch: Optional[str] = None,
+        base: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """The workspace cloned from a GitHub repository, bound to it (phase 2c).
+
+        ``repository`` is ``<host>/<owner>/<name>`` on the deployment's git host: github.com
+        unless the operator serves a GHE.com subdomain or a GitHub Enterprise Server (the host
+        of ``client.git.retrieve_github_link()``). The operator's app must be installed on it
+        and the owner's linked account must be able to read it.
+        The session's branch is ``branch`` after the operator's prefix (``thread-<thread id>``
+        when it is left out): an existing branch of that name is checked out, otherwise it starts
+        from ``base`` (the repository's default branch when it is left out). A Run that asks for
+        git fetches, and in build mode pushes to that branch alone. The status names the
+        repository, the branch and the commit that the workspace started from.
+        """
+        if not isinstance(repository, str) or not repository:
+            raise ValueError("repository must be '<host>/<owner>/<name>'.")
+        body: Dict[str, Any] = {"repository": repository}
+        if branch is not None:
+            body["branch"] = branch
+        if base is not None:
+            body["base"] = base
+        response = self.client.put(
+            _path(thread_id), json=body, timeout=TRANSFER_TIMEOUT
+        )
+        response.raise_for_status()
+        return response.json()
+
+    def open_pull_request(
+        self,
+        thread_id: str,
+        title: str,
+        *,
+        body: Optional[str] = None,
+        base: Optional[str] = None,
+        draft: bool = False,
+    ) -> Dict[str, Any]:
+        """Open a pull request on GitHub from the workspace's own branch (tasks T074).
+
+        The workspace must have been cloned with ``create_from_repository``, its session must
+        have pushed its branch, your linked account must be able to write to the repository and
+        the operator's app must have the Pull requests permission. ``base`` is the branch it
+        goes into (the repository's default branch when it is left out). The answer holds the
+        pull request's ``number``, ``url``, ``head``, ``base`` and ``draft``, and ``created``,
+        which is false when one from that branch into that base was open already: it is
+        answered, not opened twice.
+        """
+        if not isinstance(title, str) or not title.strip():
+            raise ValueError("A pull request needs a title.")
+        request: Dict[str, Any] = {"title": title, "draft": draft}
+        if body is not None:
+            request["body"] = body
+        if base is not None:
+            request["base"] = base
+        response = self.client.post(
+            f"{_path(thread_id)}/pull-request", json=request, timeout=TRANSFER_TIMEOUT
+        )
+        response.raise_for_status()
+        return response.json()
+
     def upload_directory(
         self,
         thread_id: str,
@@ -148,7 +213,8 @@ class WorkspacesClient(BaseAPIClient):
         not ignored (``include_ignored=True`` takes every file); elsewhere every file. ``.git``
         is left out unless ``include_git=True``. ``max_bytes`` is the deployment's
         ``CODING_WORKSPACE_BYTES``: a directory that holds more is refused before anything is
-        uploaded (Core refuses it too).
+        uploaded (Core refuses it too). The uploaded archive is deleted from the Files service
+        once Core has answered the import, whatever the answer: the workspace holds its own copy.
         """
         directory = os.path.abspath(path)
         if not os.path.isdir(directory):
@@ -181,7 +247,10 @@ class WorkspacesClient(BaseAPIClient):
             uploaded.raise_for_status()
         file_id = uploaded.json()["id"]
         logging_utility.info("Workspace archive uploaded as file %s", file_id)
-        return self.import_archive(thread_id, file_id)
+        try:
+            return self.import_archive(thread_id, file_id)
+        finally:
+            self._discard(file_id)
 
     def retrieve(self, thread_id: str) -> Optional[Dict[str, Any]]:
         """The workspace's status (sizes and times), or ``None`` when the thread has none."""
@@ -207,14 +276,24 @@ class WorkspacesClient(BaseAPIClient):
         """The workspace's changes as a diff that ``git apply`` takes.
 
         A file that is not UTF-8 text keeps its exact bytes in the exported file: use
-        ``export`` and the Files service to get them unchanged.
+        ``download_diff_bytes`` to get them unchanged.
+        """
+        return self.download_diff_bytes(thread_id).decode("utf-8", "replace")
+
+    def download_diff_bytes(self, thread_id: str) -> bytes:
+        """The workspace's changes as a diff, byte for byte: what ``git apply`` should get.
+
+        The exported file is deleted from the Files service once read (``export`` keeps it).
         """
         file_id = self.export(thread_id, format="diff")
-        response = self.client.get(
-            f"/v1/files/{file_id}/base64", timeout=TRANSFER_TIMEOUT
-        )
-        response.raise_for_status()
-        return base64.b64decode(response.json()["base64"]).decode("utf-8", "replace")
+        try:
+            response = self.client.get(
+                f"/v1/files/{file_id}/base64", timeout=TRANSFER_TIMEOUT
+            )
+            response.raise_for_status()
+            return base64.b64decode(response.json()["base64"])
+        finally:
+            self._discard(file_id)
 
     def delete(self, thread_id: str) -> None:
         """Remove the workspace; refused (409) while a coding session works on it."""
@@ -223,6 +302,24 @@ class WorkspacesClient(BaseAPIClient):
             return None
         response.raise_for_status()
         return None
+
+    def _discard(self, file_id: str) -> None:
+        """Delete a file that this client made for its own use; a failure is logged, not raised.
+
+        Its caller never learns the file's id, so nobody else would delete it: every import from
+        a directory and every diff would otherwise stay in the owner's Files.
+        """
+        try:
+            response = self.client.delete(f"/v1/files/{file_id}")
+        except httpx.HTTPError as exc:
+            logging_utility.warning(
+                "File %s was not deleted: %s", file_id, type(exc).__name__
+            )
+            return
+        if response.is_error and response.status_code != 404:
+            logging_utility.warning(
+                "File %s was not deleted (HTTP %s)", file_id, response.status_code
+            )
 
 
 def _detail(response: httpx.Response) -> Optional[str]:

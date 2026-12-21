@@ -33,10 +33,12 @@ class McpClientStateError(RuntimeError):
 class RemoteMcpClient:
     """Single-use client for a remote MCP Streamable HTTP endpoint.
 
-    Authentication, headers, and TLS customization can be supplied through a
-    caller-owned ``httpx2.AsyncClient``. The official SDK does not close a client
-    supplied this way, and this wrapper preserves that ownership boundary. It
-    never accepts or persists raw credentials itself.
+    Authentication, headers, TLS customization and the connection itself come
+    from a caller-owned ``httpx2.AsyncClient``, which is required: given none,
+    the official SDK would open a client of its own, around the agent egress
+    plane (spec 017, INV-GWY-01). The SDK does not close a client supplied this
+    way, and this wrapper preserves that ownership boundary. It never accepts or
+    persists raw credentials itself.
 
     The values returned by ``list_tools`` and ``call_tool`` are the official MCP
     SDK result types. Adapting them to Project David's tool ABI is MCP-2/MCP-4
@@ -47,7 +49,7 @@ class RemoteMcpClient:
         self,
         url: str,
         *,
-        http_client: AsyncClient | None = None,
+        http_client: AsyncClient,
         read_timeout_seconds: float | None = 30.0,
         terminate_on_close: bool = True,
     ) -> None:

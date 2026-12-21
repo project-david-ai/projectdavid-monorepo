@@ -1,8 +1,11 @@
-"""OpenAI-compatible routes (spec 016, phase 1).
+"""OpenAI-compatible routes (spec 016, phase 1, and the Responses API of T048).
 
-`POST /v1/chat/completions`, `GET /v1/models` and `GET /v1/models/{model}`, mounted only when the
-operator sets OPENAI_COMPAT_ENABLED=true. The key comes from `Authorization: Bearer` or `X-API-Key`
-and goes through the one key check (INV-IAM-10); a bearer sent to any other route is ignored.
+`POST /v1/chat/completions`, `POST /v1/responses`, `GET /v1/models` and `GET /v1/models/{model}`,
+mounted only when the operator sets OPENAI_COMPAT_ENABLED=true. The key comes from
+`Authorization: Bearer` or `X-API-Key` and goes through the one key check (INV-IAM-10); a bearer
+sent to any other route is ignored. Both completion routes are the same completion in two
+dialects: a Responses request is checked into the request that Chat Completions makes, and the
+same events are written back as a Response (INV-INF-15).
 """
 
 from __future__ import annotations
@@ -32,6 +35,7 @@ from src.api.entities_api.services.openai_compat_service import (
     CompletionProducer,
     Observation,
     check_for_model,
+    client_closed,
     find_model,
     invalid_api_key,
     keepalive_seconds,
@@ -47,6 +51,10 @@ from src.api.entities_api.services.openai_compat_service import (
     service_unavailable,
     slot_seconds,
     upstream_error,
+)
+from src.api.entities_api.services.openai_responses_service import (
+    ResponseReply,
+    parse_responses_request,
 )
 
 LOG = logging.getLogger("projectdavid.openai_compat")
@@ -145,6 +153,12 @@ def _sse(data: dict) -> bytes:
     return b"data: " + json.dumps(data, separators=(",", ":")).encode("utf-8") + b"\n\n"
 
 
+def _sse_event(data: dict) -> bytes:
+    """A Responses or Anthropic Messages stream event, named in its `event:` line as each
+    service names it."""
+    return b"event: " + data["type"].encode("ascii") + b"\n" + _sse(data)
+
+
 async def _read_body(request: Request) -> bytes:
     limit = max_body_bytes()
     declared = request.headers.get("content-length")
@@ -234,6 +248,34 @@ class _Reply:
         return body
 
 
+class _Waiting:
+    """A caller who waits for one whole reply, and whether it is still there (INV-INF-14).
+
+    A stream ends when its client leaves, because the server stops it and its generator gives
+    the call up. Nothing tells a reply that is sent whole, so the route asks, at least once in
+    every keepalive and whether or not events keep coming, while it waits for the call; a caller
+    who has left ends the wait with `client_closed`, and the call is abandoned as the wait ends.
+    """
+
+    def __init__(self, request: Request):
+        self._request = request
+        self._asked = time.monotonic()
+
+    async def next(self, producer: CompletionProducer):
+        """The call's next event, a CompatError, or None at its end."""
+        while True:
+            due = self._asked + keepalive_seconds() - time.monotonic()
+            if due <= 0:
+                self._asked = time.monotonic()
+                if await self._request.is_disconnected():
+                    raise client_closed()
+                continue
+            try:
+                return await producer.next(timeout=due)
+            except asyncio.TimeoutError:
+                continue
+
+
 # --------------------------------------------------------------------------- the routes
 @router.get("/models")
 async def list_compatible_models(request: Request):
@@ -271,61 +313,67 @@ async def retrieve_compatible_model(model: str, request: Request):
     return JSONResponse(entry.describe(), headers=headers)
 
 
+async def _begin(request: Request, chat, line: _Line, headers: dict):
+    """The model, its checks and a slot of the owner, then the call in a task of its own.
+
+    Nothing is spent before the call (steps 4 to 8 of chat-completions.md, section 4); its first
+    event, or its refusal, decides the status of the answer, and a caller who leaves while it is
+    awaited ends the call. Return (entry, producer, first).
+    """
+    with SessionLocal() as db:
+        entry = find_model(db, line.owner, chat.model)
+    line.model = entry.id
+    budget = check_for_model(chat, entry)
+    if chat.ignored:
+        headers["X-ProjectDavid-Ignored-Params"] = ",".join(chat.ignored)
+    limiter = get_limiter()
+    try:
+        token = await limiter.acquire(line.owner)
+    except InFlightLimitUnavailable:
+        raise service_unavailable() from None
+    if token is None:
+        raise rate_limited()
+    release = partial(limiter.release, line.owner, token)
+    try:
+        line.observation = Observation()
+        if entry.source == "managed":
+            source = managed_events(entry, chat, budget, line.owner, line.observation)
+        else:
+            source = local_events(
+                entry, chat, budget, line.owner, line.request_id, SessionLocal
+            )
+        producer = CompletionProducer(
+            source, on_end=release, managed=entry.source == "managed"
+        )
+    except BaseException:
+        await release()
+        raise
+    try:
+        first = await _Waiting(request).next(producer)
+    except BaseException:
+        producer.abandon()
+        raise
+    if isinstance(first, CompatError):
+        raise first
+    if first is None:
+        raise upstream_error()
+    return entry, producer, first
+
+
 @router.post("/chat/completions")
 async def chat_completions(request: Request):
     line = _line("chat.completions")
     headers = {"X-Request-Id": line.request_id}
-    producer = None
     try:
         # 1. the key; 2. the request, checked whole; 3. a slot. Nothing is spent before 4.
         line.owner = await authenticate(request)
         chat = parse_request(await _read_body(request))
         line.stream = chat.stream
-        with SessionLocal() as db:
-            entry = find_model(db, line.owner, chat.model)
-        line.model = entry.id
-        budget = check_for_model(chat, entry)
-        if chat.ignored:
-            headers["X-ProjectDavid-Ignored-Params"] = ",".join(chat.ignored)
-        limiter = get_limiter()
-        try:
-            token = await limiter.acquire(line.owner)
-        except InFlightLimitUnavailable:
-            raise service_unavailable() from None
-        if token is None:
-            raise rate_limited()
-        release = partial(limiter.release, line.owner, token)
-        try:
-            # 4 to 8: the call runs in its own task; its first event (or refusal) decides the
-            # status of the answer.
-            line.observation = Observation()
-            if entry.source == "managed":
-                source = managed_events(
-                    entry, chat, budget, line.owner, line.observation
-                )
-            else:
-                source = local_events(
-                    entry, chat, budget, line.owner, line.request_id, SessionLocal
-                )
-            producer = CompletionProducer(
-                source, on_end=release, managed=entry.source == "managed"
-            )
-        except BaseException:
-            await release()
-            raise
-        first = await producer.next()
-        if isinstance(first, CompatError):
-            raise first
-        if first is None:
-            raise upstream_error()
+        entry, producer, first = await _begin(request, chat, line, headers)
     except CompatError as exc:
         line.fail(exc)
         line.emit()
         return _error(exc, headers)
-    except BaseException:
-        if producer is not None:
-            producer.abandon()
-        raise
 
     completion_id = f"chatcmpl-{secrets.token_hex(12)}"
     created = int(time.time())
@@ -337,6 +385,7 @@ async def chat_completions(request: Request):
         )
 
     reply = _Reply()
+    waiting = _Waiting(request)
     item = first
     try:
         while True:
@@ -347,12 +396,17 @@ async def chat_completions(request: Request):
             if item[0] == "done":
                 break
             reply.add(item)
-            item = await producer.next()
+            item = await waiting.next(producer)
     except CompatError as exc:
         line.fail(exc)
-        line.emit()
         return _error(exc, headers)
-    line.emit()
+    except asyncio.CancelledError:
+        line.fail(client_closed())
+        raise
+    finally:
+        # However the request ends, a local call is not left to run for nobody (INV-INF-14).
+        producer.abandon()
+        line.emit()
     # Sent only now: after the provider's final usage and, for a managed model, settlement.
     return JSONResponse(reply.body(completion_id, created, entry.id), headers=headers)
 
@@ -403,6 +457,86 @@ async def _stream(producer, first, chat, line, completion_id, created, model):
                 return
             else:
                 yield chunk(_delta(item))
+            while True:
+                try:
+                    item = await producer.next(timeout=keepalive)
+                    break
+                except asyncio.TimeoutError:
+                    yield b": keepalive\n\n"
+    finally:
+        producer.abandon()
+        line.emit()
+
+
+@router.post("/responses")
+async def create_response(request: Request):
+    """OpenAI's Responses API: the same completion in the other dialect (INV-INF-15)."""
+    line = _line("responses")
+    headers = {"X-Request-Id": line.request_id}
+    try:
+        line.owner = await authenticate(request)
+        asked = parse_responses_request(await _read_body(request))
+        line.stream = asked.chat.stream
+        entry, producer, first = await _begin(request, asked.chat, line, headers)
+    except CompatError as exc:
+        line.fail(exc)
+        line.emit()
+        return _error(exc, headers)
+
+    reply = ResponseReply(asked, entry.id)
+    if asked.chat.stream:
+        return StreamingResponse(
+            _response_stream(producer, first, reply, line),
+            media_type="text/event-stream",
+            headers={**headers, "Cache-Control": "no-cache"},
+        )
+
+    waiting = _Waiting(request)
+    item = first
+    try:
+        while True:
+            if item is None:
+                raise upstream_error()
+            if isinstance(item, CompatError):
+                raise item
+            reply.add(item)
+            if item[0] == "done":
+                break
+            item = await waiting.next(producer)
+    except CompatError as exc:
+        line.fail(exc)
+        return _error(exc, headers)
+    except asyncio.CancelledError:
+        line.fail(client_closed())
+        raise
+    finally:
+        producer.abandon()
+        line.emit()
+    # Sent only now: after the provider's final usage and, for a managed model, settlement.
+    return JSONResponse(reply.body(), headers=headers)
+
+
+async def _response_stream(producer, first, reply, line):
+    keepalive = keepalive_seconds()
+    item = first
+    try:
+        for event in reply.start():
+            yield _sse_event(event)
+        while True:
+            if item is None:
+                item = upstream_error()
+            if isinstance(item, CompatError):
+                # After the stream began: one `response.failed` event, then the stream ends
+                # without a terminal event.
+                line.fail(item)
+                yield _sse_event(reply.failed(item))
+                return
+            for event in reply.add(item):
+                yield _sse_event(event)
+            if item[0] == "done":
+                # The terminal event was the last one: after the final usage and, for a
+                # managed model, after settlement (INV-INF-09).
+                return
             while True:
                 try:
                     item = await producer.next(timeout=keepalive)

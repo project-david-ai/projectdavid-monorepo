@@ -1,7 +1,8 @@
 import asyncio
 import json
+import re
 import time
-from typing import Any, AsyncGenerator, Dict, List, Optional, cast
+from typing import Any, AsyncGenerator, AsyncIterator, Dict, List, Optional, Tuple, cast
 
 import httpx
 from dotenv import load_dotenv
@@ -14,6 +15,160 @@ from projectdavid.clients.base_client import BaseAPIClient
 
 load_dotenv()
 logging_utility = UtilsInterface.LoggingUtility()
+
+#: A coding Run that keeps running when its stream closes (spec 016 T080) is followed again after
+#: its connection is lost: this many times in a row at most, after these waits (seconds).
+FOLLOW_WAITS: Tuple[float, ...] = (1.0, 2.0, 4.0, 8.0, 16.0)
+#: The id of a frame of such a Run's stream.
+_FRAME_ID = re.compile(r"\d{1,20}-\d{1,20}")
+#: A connection lost while a stream was read, or before its answer came: the request may have
+#: reached the platform. The request of an error that is not one of these never left.
+_RESUMABLE = (httpx.NetworkError, httpx.TimeoutException, httpx.RemoteProtocolError)
+_NOT_SENT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
+
+
+class _LetGo(Exception):
+    """The platform let this reader of a Run's stream go: it fell behind. Its buffer is followed."""
+
+
+class _NothingToFollow(Exception):
+    """The Run has no stream to follow."""
+
+
+async def _sse(response: httpx.Response) -> AsyncIterator[Tuple[Optional[str], str]]:
+    """The events of a server-sent event stream: (id, data); comments are skipped."""
+    event_id: Optional[str] = None
+    data: List[str] = []
+    async for line in response.aiter_lines():
+        if not line:
+            if data:
+                yield event_id, "\n".join(data)
+            event_id, data = None, []
+            continue
+        if line.startswith(":"):
+            continue
+        name, _, value = line.partition(":")
+        value = value[1:] if value.startswith(" ") else value
+        if name == "id":
+            event_id = value
+        elif name == "data":
+            data.append(value)
+    if data:
+        yield event_id, "\n".join(data)
+
+
+async def _kept_stream(
+    client: httpx.AsyncClient,
+    run_id: str,
+    *,
+    payload: Optional[Dict[str, Any]],
+    after: Optional[str],
+    with_ids: bool = False,
+) -> AsyncGenerator[Any, None]:
+    """The stream of a coding Run that keeps running when its stream closes (spec 016 T080).
+
+    With ``payload`` the stream starts with the Run's request; without it, it follows the Run's
+    stream after the frame ``after``. When the connection is lost, or the platform lets this
+    reader go because it fell behind, the Run's stream is followed after the last frame read
+    (``GET /v1/runs/{run_id}/stream``), ``FOLLOW_WAITS`` times in a row at most. A Run with no
+    stream to follow ends the stream with the error that lost it.
+
+    With ``with_ids`` each item is ``(frame_id, chunk)``, so that a caller that relays the stream
+    can resume it from the last frame it passed on (spec 016 P1): the id of the frame as the
+    platform numbered it, or ``None`` for a chunk that has none (a ``coding_stream`` note).
+    Without it each item is the chunk, as before.
+    """
+    last_id, following = after, payload is None
+    lost: Optional[BaseException] = None
+    tries = 0
+    while True:
+        try:
+            if following:
+                request = client.stream(
+                    "GET",
+                    f"/v1/runs/{run_id}/stream",
+                    headers={"Last-Event-ID": last_id} if last_id else None,
+                )
+            else:
+                request = client.stream("POST", "/v1/completions", json=payload)
+            async with request as response:
+                if response.is_error:
+                    # Read the refusal so that the caller's error carries Core's detail.
+                    await response.aread()
+                if lost is not None and response.status_code == 404:
+                    # Nothing to follow: the Run never began, or the platform keeps none.
+                    raise _NothingToFollow()
+                response.raise_for_status()
+                async for event_id, data in _sse(response):
+                    if event_id is not None:
+                        last_id = event_id
+                    tries = 0
+                    if data == "[DONE]":
+                        return
+                    try:
+                        chunk = json.loads(data)
+                    except json.JSONDecodeError:
+                        continue
+                    if (
+                        isinstance(chunk, dict)
+                        and chunk.get("type") == "coding_stream"
+                        and chunk.get("status") == "behind"
+                    ):
+                        raise _LetGo()
+                    if with_ids:
+                        frame_id = (
+                            event_id
+                            if event_id is not None
+                            and _FRAME_ID.fullmatch(event_id) is not None
+                            else None
+                        )
+                        yield frame_id, chunk
+                    else:
+                        yield chunk
+                return
+        except _NothingToFollow:
+            raise cast(BaseException, lost) from None
+        except httpx.TransportError as exc:
+            if not isinstance(exc, _RESUMABLE) or (
+                not following and isinstance(exc, _NOT_SENT)
+            ):
+                raise
+            failure: BaseException = exc
+            lost = exc
+        except _LetGo as exc:
+            failure = exc
+        except httpx.HTTPStatusError as exc:
+            if not following or exc.response.status_code < 500:
+                raise
+            failure = exc
+        if tries >= len(FOLLOW_WAITS):
+            raise lost or failure
+        # A reader let go follows at once; a lost connection waits longer each time.
+        wait = 0.0 if isinstance(failure, _LetGo) else FOLLOW_WAITS[tries]
+        tries, following = tries + 1, True
+        logging_utility.warning(
+            "Following the stream of Run %s again (%s)", run_id, type(failure).__name__
+        )
+        await asyncio.sleep(wait)
+
+
+async def _logged(
+    chunks: AsyncGenerator[Any, None],
+) -> AsyncGenerator[Any, None]:
+    """The chunks of a stream, its failure logged as the plain stream's is."""
+    try:
+        async for chunk in chunks:
+            yield chunk
+    except httpx.HTTPStatusError as e:
+        logging_utility.error(
+            f"Inference Stream HTTP Error: {e.response.status_code} {e.request.url}"
+        )
+        raise
+    except Exception as e:
+        logging_utility.error(f"Inference Stream Unexpected Error: {e}")
+        raise
+    finally:
+        await chunks.aclose()
 
 
 class InferenceClient(BaseAPIClient):
@@ -152,7 +307,9 @@ class InferenceClient(BaseAPIClient):
         timeout: float = 600.0,
         stream: bool = True,
         provider_key_id: Optional[str] = None,
-    ) -> AsyncGenerator[Dict[str, Any], None]:
+        keep_running: bool = False,
+        with_ids: bool = False,
+    ) -> AsyncGenerator[Any, None]:
         """
         Streams or buffers inference depending on the `stream` flag.
 
@@ -175,7 +332,20 @@ class InferenceClient(BaseAPIClient):
         - api_key param → direct LLM provider key, sent in the JSON body.
         - provider_key_id → ID of a previously registered provider credential;
                             Core resolves it against the authenticated user.
+
+        keep_running=True (a streamed coding Run only, spec 016 T080): the Run goes on when its
+        stream closes, and a stream whose connection is lost is followed again after the last
+        frame read, so no frame is read twice. A Run that keeps running is cancelled only by
+        ``runs.cancel_run``. Core refuses it (422) for any other Run or without ``stream``, and
+        (409) while a worker executes the Run.
+
+        with_ids=True (only with ``keep_running``, spec 016 P1): each item is ``(frame_id, chunk)``
+        instead of the chunk, where ``frame_id`` is the id that the platform gave the frame (or
+        ``None`` for a ``coding_stream`` note), the value that ``follow_run_stream(after=...)``
+        takes to resume after that frame. Without it nothing changes.
         """
+        if with_ids and not (keep_running and stream):
+            raise ValueError("with_ids needs keep_running=True.")
         payload: Dict[str, Any] = {
             "model": model,
             "api_key": api_key,
@@ -194,6 +364,11 @@ class InferenceClient(BaseAPIClient):
 
         if provider_key_id is not None:
             payload["provider_key_id"] = provider_key_id
+
+        if keep_running:
+            if not stream:
+                raise ValueError("keep_running needs stream=True.")
+            payload["keep_running"] = True
 
         try:
             StreamRequest(**payload)
@@ -248,6 +423,20 @@ class InferenceClient(BaseAPIClient):
                     raise
             return
 
+        if keep_running:
+            async with httpx.AsyncClient(
+                base_url=self.base_url,
+                timeout=httpx.Timeout(timeout, connect=10.0),
+                headers=headers,
+            ) as client:
+                async for chunk in _logged(
+                    _kept_stream(
+                        client, run_id, payload=payload, after=None, with_ids=with_ids
+                    )
+                ):
+                    yield chunk
+            return
+
         # ── PATH B: STREAMING ─────────────────────────────────────────────────
         # SSE connection — yield each chunk as it arrives.
         async with httpx.AsyncClient(
@@ -259,6 +448,9 @@ class InferenceClient(BaseAPIClient):
                 async with client.stream(
                     "POST", "/v1/completions", json=payload
                 ) as response:
+                    if response.is_error:
+                        # Read the refusal so that the caller's error carries Core's detail.
+                        await response.aread()
                     response.raise_for_status()
                     lines = response.aiter_lines()
                     try:
@@ -287,6 +479,43 @@ class InferenceClient(BaseAPIClient):
             except Exception as e:
                 logging_utility.error(f"Inference Stream Unexpected Error: {e}")
                 raise
+
+    async def follow_run_stream(
+        self,
+        run_id: str,
+        *,
+        after: Optional[str] = None,
+        timeout: float = 600.0,
+        with_ids: bool = False,
+    ) -> AsyncGenerator[Any, None]:
+        """Follow the stream of a coding Run that keeps running when its stream closes (spec 016
+        T080), as ``stream_inference_response`` yields it: after the frame ``after`` (the id of
+        the last frame read) or from the start of what the platform keeps of it. With
+        ``with_ids`` each item is ``(frame_id, chunk)`` (spec 016 P1), see
+        ``stream_inference_response``.
+
+        Only the Run's owner follows it, from any process; a lost connection is followed again.
+        A ``coding_stream`` chunk says where frames are gone, and why a stream that went quiet
+        brings nothing more. Core answers 404 for a Run that is not yours or that has no stream
+        to follow (it was not streamed to keep running, or what was kept of it expired).
+        """
+        if not isinstance(run_id, str) or not run_id or "/" in run_id:
+            raise ValueError("run_id must be a Run's id.")
+        if after is not None and (
+            not isinstance(after, str) or _FRAME_ID.fullmatch(after) is None
+        ):
+            raise ValueError("after must be the id of a frame of the Run's stream.")
+        async with httpx.AsyncClient(
+            base_url=self.base_url,
+            timeout=httpx.Timeout(timeout, connect=10.0),
+            headers={"X-API-Key": self.api_key} if self.api_key else {},
+        ) as client:
+            async for chunk in _logged(
+                _kept_stream(
+                    client, run_id, payload=None, after=after, with_ids=with_ids
+                )
+            ):
+                yield chunk
 
     def close(self):
         if hasattr(self, "client") and self.client:

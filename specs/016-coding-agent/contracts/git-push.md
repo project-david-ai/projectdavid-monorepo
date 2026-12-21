@@ -7,10 +7,15 @@ proxy keeps the real credential outside the session's VM and refuses branch dele
 anything but a branch (research O13, O24), made narrower where a service that any owner with credit
 can use needs it: one repository that its owner bound, one branch that the platform names, created
 or fast-forwarded only, and a credential minted for each session that can write that repository's
-contents and nothing else. This is a design, not built: its rules are the proposed INV-COD-19 to
-INV-COD-24 ([proposed-invariants.md](proposed-invariants.md)), and the constitution change it needs
-is step 3 of the amendment in [plan.md](../plan.md). The egress proxy of phase 2b is unchanged: it
-still refuses every push and every credential ([egress-and-abuse.md](egress-and-abuse.md)).
+contents and nothing else. Built by the phase 2c pull request (2026-12-19): its rules are INV-COD-19
+to INV-COD-24 of the context `coding` ([invariants.md](invariants.md)), and the constitution change
+that it needed, step 3 of the amendment in [plan.md](../plan.md), is version 4.0.0. The egress proxy
+of phase 2b is unchanged: it still refuses every push and every credential
+([egress-and-abuse.md](egress-and-abuse.md)). Pull requests from the session's branch, which Core
+opens at the owner's request and the session never does, were added on 2026-12-19 (section 10,
+INV-COD-25, research D80), and the operator's choice of git host among GitHub's kinds (github.com,
+a GHE.com subdomain or a GitHub Enterprise Server) the same day (section 11, INV-COD-26, research
+D81).
 Sessions: [workspace-session.md](workspace-session.md). Tools: [coding-tools.md](coding-tools.md).
 
 ## 1. What changes
@@ -31,8 +36,9 @@ for a deployment that leaves the switch off (the default).
 
 The operator registers a GitHub App for the deployment: the hosted platform's own, or a self-hosted
 operator's own (contracts/clients-and-self-hosting.md, section 4). Its repository permissions are
-Contents (read and write) and Metadata (read, which GitHub always grants) and nothing else; it has
-no webhook and no device flow. Its private key and its client secret are files that only Core's API
+Contents (read and write) and Metadata (read, which GitHub always grants), and, for an operator who
+lets owners open pull requests from their sessions' branches (section 10), Pull requests (read and
+write); nothing else. It has no webhook and no device flow. Its private key and its client secret are files that only Core's API
 reads (`CODING_GIT_GITHUB_PRIVATE_KEY_FILE`, `CODING_GIT_GITHUB_CLIENT_SECRET_FILE`): the API signs
 the app's short-lived JSON Web Tokens with the key, and the key never reaches the git proxy, the
 sandbox service or a guest. A key that is missing or cannot be read turns git off for every session
@@ -57,8 +63,8 @@ The link: `{"host": "github.com", "account_id": 123, "login": "...", "linked_at"
 - `POST` makes a state of 32 random bytes and a PKCE code verifier (RFC 7636), kept under the
   state's SHA-256 with the owner and an expiry of `CODING_GIT_LINK_SECONDS` (600) in Redis, usable
   once, and answers GitHub's sign-in address for the app
-  (`https://github.com/login/oauth/authorize` with the app's client id, the state and the
-  verifier's `S256` challenge).
+  (`https://github.com/login/oauth/authorize`, or the same path on the deployment's git host,
+  section 11, with the app's client id, the state and the verifier's `S256` challenge).
   GitHub sends the browser back to the client's own page, the callback address that the operator
   registered for the app, and the client sends the code and the state to `complete` with the owner's
   own key.
@@ -89,7 +95,7 @@ The link: `{"host": "github.com", "account_id": 123, "login": "...", "linked_at"
 
 | Field | Rule |
 |---|---|
-| `repository` | required: `github.com/<owner>/<name>`, as GitHub spells names (letters, digits, `-`, `_`, `.`), with no `.git`, path, query or user information |
+| `repository` | required: `github.com/<owner>/<name>` (the deployment's git host in place of `github.com`, section 11), as GitHub spells names (letters, digits, `-`, `_`, `.`), with no `.git`, path, query or user information |
 | `branch` | optional: the session's branch, written after the operator's prefix (`CODING_GIT_BRANCH_PREFIX`, `projectdavid/` by default): letters, digits, `.`, `_`, `-` and `/`, at most 100 characters, no `..`, `//` or `@{`, not starting with `-`, `.` or `/`, not ending with `/`, `.` or `.lock`; default `thread-<thread id>` |
 | `base` | optional: the branch the work starts from when the session's branch does not exist yet; default the repository's default branch |
 
@@ -97,7 +103,10 @@ Core checks, in this order, each with a fixed text (section 8): git for coding s
 the owner is permitted; the owner has a link; the app is installed on the repository
 (`GET /repos/{owner}/{repo}/installation`) and the linked account can read it (its permission from
 `GET /repos/{owner}/{repo}/collaborators/{login}/permission` is `read`, `write` or `admin`, or the
-repository is public). The answers for a repository that does not exist, one without the app and
+repository is public). The permission counts only when the answer's `user.id` is the `account_id`
+that was linked: a login can pass to another account (a rename frees the old one), so an answer for
+another account, or one that names none, is `none`, at the clone, at each push's token and at a pull
+request. The answers for a repository that does not exist, one without the app and
 one that the account cannot read are the same, so the route tells an owner nothing about
 repositories they cannot read. Last, Core reads the repository (`GET /repos/{owner}/{repo}`) for
 the id and full name that the binding keeps, and refuses a session's branch that is the
@@ -130,12 +139,12 @@ refused and nothing is kept.
 
 | Field | Rule |
 |---|---|
-| `git` | optional, phase 2c: `none` (default), `fetch` or `push`; any value but `none` needs `build` mode (a plan-mode session's workspace is read-only, so it could not fetch either) |
+| `git` | optional, phase 2c: `none` (default), `fetch` or `push`; any value but `none` needs `build` or `approve` mode (a plan-mode session's workspace is read-only, so it could not fetch either; in approve mode, task T045, `git push` is a command that waits for the owner's yes like any other) |
 
 Refused with 422 and a fixed text when the Assistant is created or updated, after the refusals of
 coding-tools.md, section 1: a value other than the three, or `fetch` or `push` while the operator's
 switch is off or the owner is not permitted (`Git for coding sessions is not enabled.`); `fetch` or
-`push` with `plan` (`The coding tool's git access needs build mode.`). As for network, an Assistant
+`push` with `plan` (`The coding tool's git access needs build or approve mode.`). As for network, an Assistant
 that declares git while its owner is not permitted can be updated only with `git` removed.
 
 **GitPolicy.** At each admission Core computes, from the Run's snapshot, the operator's settings,
@@ -241,6 +250,16 @@ A push refused at step 5 is answered as git's own status report, in the form the
 (`unpack ok`, then `ng <ref> <reason>`), so that git prints ` ! [remote rejected] <ref> (<reason>)`
 and the model reads why. Every other refusal is a 403 or 429 with a fixed text.
 
+A push that passes the checks reaches the host once (tasks T082, research D87): the proxy sends it
+on a connection opened for it, closing the one kept from git's discovery, and never sends it again,
+since a connection that drops before the answer may have carried a push that the host took. When
+no whole answer comes back (the connection drops, or the request's time or a bound runs out), git
+is answered at once, while nothing of an answer has gone to it, with its own report, `ng <ref> the
+host's answer was lost, so the push may have landed: fetch before pushing again`; git prints it
+beside the branch, and its HTTP client, which sends a request again on a kept connection that
+closes without an answer, does not send the push again. git's next push reads the branch from what
+the host advertises, so a push that landed shows as up to date.
+
 What the host refuses on its own reaches git as the host's own report: a push that adds or changes a
 file under `.github/workflows/`, since the token never has the `workflows` permission (research
 O25, D55); a push that the repository's branch rules or rulesets refuse; a file over the host's size
@@ -270,7 +289,8 @@ limit; and a secret that the host's push protection finds, where the repository 
   frame or an error text.
 - **Revoked** when Core closes the session's socket: when the sandbox service reports the session's
   closing, when the attempt ends, when the link is deleted, when the owner enters erasure and when
-  the switch is turned off. The proxy also drops a token at its expiry, and Core revokes a clone's
+  the switch is turned off. The proxy also drops a token at its expiry, uses none for more than an
+  hour after it received it, whatever expiry Core gave (research D60), and Core revokes a clone's
   token as soon as the clone ends.
 
 ### Bounds (per session; as everywhere in this design, `0` does not mean unlimited)
@@ -293,14 +313,16 @@ sessions per owner and the other bounds of a session are those of workspace-sess
 - **The proxy's log**: one line per request (`coding_git_request`, JSON) with the session, the owner
   as the SHA-256 of the owner's id, the repository's id, the service, the method, the status, the
   outcome (`forwarded`, or the refusal's code), the bytes each way and the duration; for a push, its
-  old and new commit ids and the host's result (`ok` or `rejected`). Never a token, a header value,
+  old and new commit ids and the host's result (`ok`, `rejected`, or `unknown` when its answer was
+  unreadable or lost). Never a token, a header value,
   a body, a path, a repository's or branch's name, a commit message or the host's reason text. Over
   the request bound the log keeps one line a second with a count (research D47).
 - **The ledger**: after each coding call, Core reads from the proxy the pushes that the session made
   during the call and writes one `coding_push_finished` event for each, with the call's Action, in
   the transaction that records the call's end: `outcome` (`pushed`, `refused`, `rejected` by the
-  host, or `failed`), `refusal_code`, `old_commit`, `new_commit`, `pack_bytes` and `duration_ms`
-  (data-model.md). No event holds a repository's or branch's name: the thread's binding names them
+  host, or `failed`: the host's answer was unreadable or, since T082, lost after the push left
+  whole, so its result is unknown), `refusal_code`, `old_commit`, `new_commit`, `pack_bytes` and
+  `duration_ms` (data-model.md). No event holds a repository's or branch's name: the thread's binding names them
   for its owner. `coding_session_opened` gains `git` (`none`, `fetch`, `push` or `unavailable`) and
   `coding_session_closed` gains `git_requests`, `git_refused`, `git_pushes`, `git_bytes_in` and
   `git_bytes_out`.
@@ -341,6 +363,7 @@ that is not valid turns git off for every session and the log names the setting,
 | **A sandbox escape into the sandbox service's container** | The container holds no token, cannot reach the proxy's control socket and cannot open a git socket; the git sockets it can reach are those of live sessions, each serving one repository and one branch, fast-forward only, within bounds, each request logged. | Such an escape could push fast-forward commits to the branches of the sessions alive at that moment, as it could already read every workspace (spec 013's escape; research R20). |
 | **Abuse of the host** (floods, many pushes, huge packs) | The bounds of section 6, sessions per owner, the owner gates, the log with the owner's hash, the switch, and the host's own limits. | Pushes appear on GitHub as the operator's app's, so an owner's abuse touches the app's standing; the bounds and the record limit it (research R19). |
 | **The proxy as a target** (hostile requests and packs) | Its own container and network, no route to the platform, no privilege once it serves, the wall in its namespace, a pack reader with bounds on objects, inflated bytes and time, no content logged or stored, fail closed. | A flaw in the pack reader runs in an unprivileged container that holds live tokens (research R18). |
+| **Pull requests, comments and other calls to GitHub's API from the session** (injected text that opens, comments on or closes pull requests and issues) | The session reaches no API: the git proxy forwards git's smart HTTP protocol of one repository only, and its token has the contents permission alone. A pull request is opened only by Core, at the owner's request through Core's API, from the session's branch, with a token minted for that request, narrowed to the repository and to pull requests, and revoked before the answer (section 10). | The pull request's commits are what the session pushed; the owner reviews them before merging, as any pull request. |
 | **A hostile repository** (hooks, links, filters, a huge history) | The clone and every git command run in the guest under gVisor, never on the host; a clone installs no hooks and runs no filter that the session did not configure; the host never opens a path of the tree; the clone is bounded by the workspace limit and its time. | What any code can do inside a session (contracts above). |
 
 ## 8. Fixed texts
@@ -380,6 +403,7 @@ From Core's routes:
 | a state that is unknown to this owner, used or expired, or a code that GitHub refuses | 400 | `The sign-in could not be completed; start it again.` |
 | a binding without a link | 409 | `Link a GitHub account first.` |
 | a repository or branch that is not well formed | 422 | `The repository or branch name is not valid.` |
+| a repository on another host than the deployment's git host (section 11) | 422 | `The repository is not on this deployment's git host.` |
 | the session's branch is the repository's default branch | 422 | `The session's branch cannot be the repository's default branch.` |
 | no such repository, the app not installed, or the account cannot read it | 422 | `The repository is not available: install the app on it and check that your linked account can read it.` |
 | the clone fails | 502 | `The repository could not be cloned.` |
@@ -387,28 +411,222 @@ From Core's routes:
 | the clone takes longer than its bound | 504 | `The repository took too long to clone.` |
 | GitHub cannot be reached | 503 | `Git for coding sessions is not available.` |
 
-## 9. What phase 2c proves (planned)
+The texts of the pull request route are in section 10.
 
-- Offline (`tests/invariants/test_coding_git.py`, INV-COD-19 to 24): the real git proxy on real Unix
-  sockets with a local stand-in host over TLS (git's own `git http-backend` behind a test CA),
-  deciding a table of requests: one row for each check of section 5 and each fixed text of section
-  8; packs made by real git for a creation, a fast-forward, a merge, a fast-forward past a branch
-  that the host already holds (proved by the stand-in's compare answer), a forced update, a creation
-  over an existing branch, a deletion, a tag, two commands, `shallow` lines, push options, a signed
-  push and a thin pack, each forwarded or refused as written, the refused ones leaving the
-  stand-in's refs unchanged; a canary token that appears upstream and never in the guest's
-  environment or files, the admission answer, the sandbox service, a log line, a ledger event or a
-  frame; the token's narrowing, refresh and revocation over a scripted GitHub; the link's state
-  rules (another owner's state, a used one, an expired one, a code from another sign-in that fails
-  the verifier); a binding that another owner cannot read, use or delete; erasure and unlinking
-  revoke; every compose file that starts the sandbox runs the proxy as above, and no other mounts
-  its volumes.
-- In a real gVisor session (`apps/core/tests/sandbox_isolation/`, with a stand-in proxy): the
-  session sees its git socket alone, read-only, beside its egress socket when it has one; a session
-  without git has neither the socket nor the variables; the proxy's control socket is out of reach.
-- On a real engine (CI job `image`): a workspace cloned from the stand-in host through the stack's
-  git proxy; a session that commits, pushes a new branch, then a fast-forward; a forced update, a
-  deletion, a tag and a push to another repository refused with git's own report; a `git push`
-  through the egress proxy refused as before; the proxy's log lines with no path, name or token.
-- Not provable in CI: GitHub itself (no app is registered for CI). The build runs one push to a
-  test repository with a test app before the switch is offered, and records it (tasks T071).
+## 9. What phase 2c proves (as built)
+
+- Offline (`tests/invariants/test_coding_git.py`, INV-COD-19 to 24, with INV-COD-01, 02, 04 and 14
+  restated): the real git proxy on real Unix sockets with a local stand-in host over TLS (git's own
+  `git http-backend` behind a test CA, and a scripted compare route), deciding a table of requests:
+  one row for each check of section 5 and each fixed text of section 8; packs made by real git for a
+  creation, a fast-forward, a merge, a fast-forward past a branch that the host already holds
+  (proved by the stand-in's compare answer, at most eight questions a push), a forced update, a
+  creation over an existing branch, a deletion, a tag, two commands, `shallow` lines, push options
+  (with options sent, and asked for with none sent), a signed push, a SHA-256 push, a pack that is
+  not one, a pack of another version and a thin pack, each forwarded or refused as written, the
+  refused ones leaving the stand-in's refs unchanged; a canary token that reaches the stand-in host
+  and never the guest's environment or files, the admission answer, the sandbox service, a log
+  line, a ledger event or a frame; the token's narrowing, refresh, hour and revocation over a
+  scripted GitHub; the link's state rules (another owner's state, a used one, an expired one, a code
+  from another sign-in that fails the verifier); a binding that another owner cannot read, use or
+  delete, and that goes with the workspace, the thread and the owner; the clone, run in-process
+  through a fetch-only socket of the real proxy; the session's runsc flags and mounts; every compose
+  file that starts the sandbox runs the proxy alone on its own network and no other service mounts
+  its volumes; the proxy imports nothing of Core that could read the app's key, and puts its rules in
+  place and gives up root before it serves. 50 test functions (67 cases) and 66 required mutants,
+  with 6 more for the restated rules. Since T082: a push whose answer is lost, to a dropped
+  connection or to the request's time, reaching the host once, git told that it may have landed
+  and the push recorded as failed (1 test function, 2 cases, and 4 required mutants).
+- In a real gVisor session (`apps/core/tests/sandbox_isolation/test_coding_sessions.py`, with `git
+  http-backend` behind the session's socket in place of the proxy and the host): the workspace is
+  cloned through the socket in a one-off sandbox, on the session's branch made from `base`; the
+  session sees its git socket alone, read-only; git's own push sends the session's commit, with the
+  operator's agent identity, through the relay and nothing else; another repository's address has
+  no way out; the guest still has no interface but loopback and no resolver; a session without git
+  has neither the socket nor the variables; a session whose workspace is not the repository's clone
+  has no git and says `[git: not available]`.
+- On a real engine and the real GitHub (CI job `image`,
+  `apps/core/tests/sandbox_isolation/coding_git_network.py`): the compose file's git proxy, started
+  as the compose file starts it with git on, opens a fetch-only socket for GitHub's public sample
+  repository with a grant whose token is a value that is not a credential; the sandbox service in its
+  own container clones through that socket (where GitHub refuses the value, the clone's requests
+  still reach it), a session asks GitHub through the socket, another repository's address has no way
+  out and a push is refused before any byte of it reaches GitHub; the proxy runs as an unprivileged
+  user with no capability on its own network behind its rules, its control socket is in a volume
+  that the sandbox container does not mount, and its log holds no token, path or repository name.
+  No stand-in host is used there: the proxy trusts only the public roots, and a setting that made
+  it trust another authority would be a way around INV-COD-20 (research D62).
+- Not provable in CI: a push to GitHub itself (it needs a registered app and its key, which CI does
+  not hold). Before the switch is offered, the operator runs one push to a test repository through
+  a test app, which also checks the token's narrowing and the refusal of a workflow file (SC-013),
+  and measures a clone and a push against the bounds (tasks T071).
+
+## 10. Pull requests from the session's branch (tasks T074, INV-COD-25)
+
+Built on 2026-12-19, after phase 2c (research D80). The owner asks Core to open a pull request from
+the session's branch; the session itself still reaches no API of GitHub's (section 7).
+
+| Route (Core API, owner-scoped) | Body | Answer |
+|---|---|---|
+| `POST /v1/threads/{thread_id}/workspace/pull-request` | `{"title": "<1 to 256 characters>", "body": "<at most 65,536 characters>", "base": "<branch>", "draft": false}`; only `title` is needed, and any other field is refused (422), so a request cannot name the head | 201 and `{"number": 7, "url": "https://github.com/<owner>/<name>/pull/7", "head": "<prefix><branch>", "base": "main", "draft": false, "created": true}` when it is opened; 200 and the same fields with `"created": false` when a pull request from that branch into that base is open already |
+
+Core checks, in this order, each with its fixed text: git on and the owner permitted; the title
+(not blank) and the base (a valid branch name); the thread the caller's own (else answered like a
+missing thread); the workspace bound to a repository; the owner's link; the app's installation on
+the repository and the linked account's `write` or `admin` access to it; a base other than the
+session's branch. The base, when it is left out, is the repository's default branch as GitHub's
+answer about the repository gives it. Only then does Core mint an installation token for this
+request alone, with `repository_ids` of the binding's repository and `permissions` of
+`{"pull_requests": "write"}` (a token wider than asked is revoked and never used, as in section 6),
+and with it:
+
+1. asks GitHub for an open pull request from the session's branch into the base:
+   `GET /repos/{owner}/{repo}/pulls?state=open&head=<owner>:<branch>&base=<base>&per_page=1` (the
+   repository's own owner with the branch, so a fork's branch of the same name never matches);
+2. when there is none, opens one: `POST /repos/{owner}/{repo}/pulls` with `title`, `head` (the
+   binding's branch), `base`, `draft` and, when given, `body`.
+
+When GitHub refuses the opening because a pull request from the branch into the base is open
+(another request opened it after step 1), or its answer to the opening is lost (an error, a
+dropped connection, GitHub gone), Core asks step 1's question again and answers the open pull
+request with `created` false (tasks T082, research D87): a request repeated after a crash or a
+retry never opens a second pull request and never fails for the one that is open. When the second
+look finds none, the refusal or the failure stands. `created` is true only when GitHub answered
+this request's opening.
+
+The token is revoked before the answer, whatever GitHub answered. It is never stored, logged,
+answered, or handed to the git proxy or a session. GitHub's answer is used only when it is the pull
+request asked for: a positive `number`, `head.ref` the session's branch, `base.ref` the base,
+`draft` a boolean and `html_url` exactly `https://github.com/<owner>/<repo>/pull/<number>` of that
+repository; any other answer is treated as GitHub not being reachable. The pull request is the
+app's on GitHub, as the session's pushes are (research R19). Nothing is recorded in the ledger (no
+Run makes the request); Core's log names the thread and whether a pull request was opened or found
+open, never the repository, the branch or the token.
+
+The app's Pull requests permission is optional. Without it, or on an installation whose owner has
+not approved it after the operator added it (GitHub keeps an installation's old permissions until
+then, research O34), each request is refused with its text and nothing else changes.
+
+| Case | Status | Text |
+|---|---|---|
+| git is off, or the owner is not permitted | 403 | `Git for coding sessions is not enabled.` |
+| a blank title, or a title or text over its bound | 422 | `A pull request needs a title.` |
+| a base that is not a valid branch name | 422 | `The repository or branch name is not valid.` |
+| the thread's workspace was not cloned from a repository | 409 | `The thread's workspace was not cloned from a repository.` |
+| no link | 409 | `Link a GitHub account first.` |
+| no such repository, the app not installed, or the account cannot write to it | 422 | `The repository is not available: install the app on it and check that your linked account can write to it.` |
+| the base is the session's branch | 422 | `A pull request goes into another branch of the repository.` |
+| the app or the installation lacks the Pull requests permission | 409 | `The deployment's GitHub App cannot open pull requests on this repository.` |
+| GitHub: the head is not valid (the session has not pushed its branch) | 409 | `The session's branch is not on GitHub yet.` |
+| GitHub: the base is not valid (no such branch) | 422 | `The base branch does not exist.` |
+| GitHub: no commits between the base and the branch | 409 | `The session's branch has no commits that the base lacks.` |
+| GitHub: a pull request for those branches already exists (one that neither look found) | 409 | `A pull request from the session's branch into the base is already open.` |
+| any other refusal of GitHub's (a draft where the repository's plan offers none, or GitHub's answer to too many pull requests too quickly) | 422 | `GitHub refused the pull request.` |
+| GitHub cannot be reached (after an opening whose answer was lost, only when a second look finds none open), or its answer is not the pull request asked for | 503 | `Git for coding sessions is not available.` |
+
+Clients: the SDK's `workspaces.open_pull_request(thread_id, title, body=None, base=None,
+draft=False)`, and the CLI's `--pull-request`, which goes with `--push`: once the Run completes,
+it asks for a pull request into the default branch, titled with the request's first line, with the
+request as its text, and prints its number and address, or Core's text
+([clients-and-self-hosting.md](clients-and-self-hosting.md), section 5).
+
+Proved offline (`tests/invariants/test_coding_git.py`, INV-COD-25 with INV-COD-22, over the
+scripted GitHub of section 9): each check in its order with its text, every one before any token
+for pull requests is minted; the token's narrowing to the repository's id and pull requests, its
+use for the two calls alone and its revocation before the answer, on success and on GitHub's
+refusals; no proxy session, answer or log line with it; a second request answered with 200 and
+the open pull request, never a second one, and GitHub not asked to open another; a draft into
+another base; GitHub's refusals told apart by their fields; the search naming the repository's
+owner with the branch; an answer about another repository, branch or base, or with another
+address, refused; a request that names a head refused; since T082, a request that another one beat
+to the opening, and one whose opening's answer was lost to an error, a dropped connection or GitHub
+going away, answered with the open pull request (`created` false) and a failure that a second look
+cannot settle kept. 3 test functions and 21 required mutants. Not proved in CI: a pull request on GitHub
+itself, which needs a registered app as a push does (section 9); the operator's test push of tasks
+T071 can open one.
+
+## 11. The operator's git host (tasks T072, INV-COD-26)
+
+Built on 2026-12-19 (research D81). A deployment has one git host, which only the operator names,
+and every kind that it may name serves the same GitHub App model (research O35), so sections 2 to
+10 hold on each, at the host's own addresses:
+
+| `CODING_GIT_GITHUB_URL` (read by Core's API and the git proxy) | Git, the sign-in, pull requests' pages | REST API |
+|---|---|---|
+| left out, or `https://github.com` | `github.com` | `https://api.github.com` |
+| `https://<name>.ghe.com` (GitHub Enterprise Cloud with data residency) | `<name>.ghe.com` | `https://api.<name>.ghe.com` |
+| `https://<host>`, any other exact host name (GitHub Enterprise Server) | `<host>` | `https://<host>/api/v3` |
+
+The value is an exact HTTPS origin: no port but 443, no path, query or user information, no IP
+literal, and a host name of at most 64 characters (the host columns of a link and a binding). A
+name under `github.com` (such as `api.github.com`) is not a host of its own, nor is `ghe.com` or a
+name under a subdomain of it (such as `api.<name>.ghe.com`). A server may stand on the operator's
+network, as one of principle VI's operator allow-lists for an exact origin:
+
+- `CODING_GIT_GITHUB_NETWORKS`: a JSON list of at most 16 networks inside the private and shared
+  ranges (`10.0.0.0/8`, `100.64.0.0/10`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`), checked as
+  the egress proxy's private origins are (egress-and-abuse.md). The git proxy then resolves the
+  server's name with the policy for such an origin (every address inside those networks, one
+  pinned), and its own rules make an exception for exactly those networks, before the rules that
+  refuse private addresses. Without it, every address of the server must be public.
+- `CODING_GIT_GITHUB_CA_FILE`: the absolute path of a PEM file of the operator's CA certificates
+  (at most 1 MiB), which the git proxy reads as root before it gives root up and Core's API reads
+  at its start; both trust it for the server alone, beside the public roots, and still verify the
+  server's name.
+
+Both are refused for github.com and GHE.com, whose certificates are public. A setting that is not
+valid, or a CA file that cannot be read, turns git off in Core's API and stops the git proxy, and
+the log names the setting, never its value. The server is not one of the egress proxy's private
+origins: a session's downloads never reach it. Its name must resolve in the git proxy's container:
+the compose files give the proxy public resolvers, so an operator whose server has a name on a
+private DNS adds its address in their own override file, beside the CA file's mount for the `api`
+and `coding-git` services (clients-and-self-hosting.md, section 4).
+
+What follows from the host:
+
+- A link and a binding record the host they were made on, and count only while that host is the
+  deployment's: on another host, or while the setting is not valid, none admits a session, binds a
+  workspace, opens a pull request or is answered (`GET /v1/git/links/github` answers 404). After the
+  operator changes the host, an owner links their account there and creates their workspaces again.
+  `DELETE /v1/git/links/github` deletes the owner's links on every host, since those of an earlier
+  host can no longer be read; the owner's erasure deletes them all as before.
+- Repositories are named `<host>/<owner>/<name>` with the deployment's host; a repository on
+  another host is refused (`The repository is not on this deployment's git host.`) before the
+  owner's link is read.
+- The admission answer names the host beside the repository; a session's git configuration sends
+  the repository's addresses on that host to the relay (`https://<host>/...`, `git@<host>:...`,
+  `ssh://git@<host>/...`, and for GHE.com `<name>@<name>.ghe.com:...`, its own SSH user), the
+  workspace's clone sets its origin to `https://<host>/<owner>/<name>`, and a session whose host
+  changed is closed before its next call (`git_changed`).
+- The git proxy accepts only requests that name the deployment's host and the session's repository
+  (section 5), forwards them to the host's own name and asks the host's REST API about a commit's
+  ancestry (`/api/v3/repos/...` on a server).
+- PKCE: GitHub documents the sign-in's challenge for github.com and GHE.com, not for GitHub
+  Enterprise Server (research O35). Core sends it to every host; a server that ignores it still
+  exchanges the code only with the app's client secret, for the state that Core issued to the
+  owner, so a sign-in that one person started still cannot link another person's account.
+- The CLI's `--push` names the repository of the checkout's remote on whichever host the remote
+  names (`https://`, `ssh://` or the `user@host:` form). A remote on github.com goes to Core as
+  before; a remote on any other host goes only when Core answers that the owner's link is on that
+  host, and the CLI refuses it otherwise before it makes a thread. On a deployment whose host is
+  not github.com, Core refuses a github.com remote when it makes the workspace (the fixed text
+  above).
+
+GitLab and Bitbucket are not served: neither mints a credential that principle IX allows for a
+session (one repository's contents, at most an hour, minted for that session), so they wait for the
+maintainer's decision M20 (tasks T075).
+
+Proved offline (`tests/invariants/test_coding_git.py`, INV-COD-26 with INV-COD-19 to 23): the
+setting's kinds and refusals, the networks' and the CA file's checks; Core's calls to a GHE.com
+subdomain and to a server at their own addresses only, with a redirect out of the REST API refused;
+the operator's CA trusted for the server's own name and not instead of the name's check; the
+server's name resolved inside its networks only, and as a public host without them; the real git
+proxy cloning, pushing and proving a fast-forward against a stand-in server whose certificate only
+the operator's CA vouches for, its compare under `/api/v3`, a guest that names github.com refused;
+the git proxy's rules made with exactly the server's networks, its CA read before its rules and a
+CA that cannot be read stopping it; the host carried from Core's clone call through the sandbox to
+the clone; the links and bindings of github.com counting for nothing on a server, a link made on
+the server, a binding and a session there, and the owner's links deleted on every host. 10 test
+functions (7 of its own, and the restated tests of INV-COD-19, INV-COD-23 and INV-COD-24 that check
+the host too) and 45 required mutants. Not proved in CI: a real GitHub Enterprise Server or GHE.com
+enterprise, which needs a registered app there.

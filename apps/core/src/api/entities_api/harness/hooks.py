@@ -14,6 +14,7 @@ commits.
 
 from __future__ import annotations
 
+import re
 from typing import Any, List, Optional
 
 from sqlalchemy import or_, select
@@ -128,6 +129,66 @@ def action_status_changed(
             tool_call_id=action.tool_call_id,
             details=coding_call_facts(action),
         )
+        # The pushes that the session made during the call (phase 2c, INV-COD-24): one event
+        # each, in the same transaction, with no repository's or branch's name.
+        for push in coding_push_facts(action):
+            recorder.record(
+                db,
+                epoch.id,
+                v.CODING_PUSH_FINISHED,
+                action_id=action.id,
+                tool_call_id=action.tool_call_id,
+                details=push,
+            )
+    elif (
+        action.tool_name == v.CODING_EXPLORE
+        and epoch_id is not None
+        and _declares_explorers(run)
+    ):
+        # The engine's own write of an explore call's end (tasks T081, INV-COD-28): its
+        # outcome and how many explorers it started and completed, never a task or a report,
+        # in the same transaction.
+        recorder.record(
+            db,
+            epoch.id,
+            v.CODING_EXPLORE_FINISHED,
+            action_id=action.id,
+            tool_call_id=action.tool_call_id,
+            details=coding_explore_facts(action),
+        )
+
+
+#: At most this many pushes of one call reach the ledger (the git proxy bounds a session's).
+MAX_PUSH_EVENTS = 64
+_COMMIT_ID = re.compile(r"[0-9a-f]{40}")
+_REFUSAL_CODE = re.compile(r"[a-z_]{1,32}")
+
+
+def coding_push_facts(action: Action) -> List[dict]:
+    """The pushes of a coding call that the ledger keeps, each checked field by field."""
+    facts = action.result if isinstance(action.result, dict) else {}
+    pushes = facts.get("pushes")
+    found: List[dict] = []
+    for push in pushes if isinstance(pushes, list) else []:
+        if (
+            not isinstance(push, dict)
+            or push.get("outcome") not in v.CODING_PUSH_OUTCOMES
+        ):
+            continue
+        details: dict = {"outcome": push["outcome"]}
+        code = push.get("refusal_code")
+        if isinstance(code, str) and _REFUSAL_CODE.fullmatch(code):
+            details["refusal_code"] = code
+        for key in ("old_commit", "new_commit"):
+            value = push.get(key)
+            if isinstance(value, str) and _COMMIT_ID.fullmatch(value):
+                details[key] = value
+        for key in ("pack_bytes", "duration_ms"):
+            value = push.get(key)
+            if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+                details[key] = value
+        found.append(details)
+    return found[:MAX_PUSH_EVENTS]
 
 
 def coding_call_facts(action: Action) -> dict:
@@ -146,6 +207,45 @@ def coding_call_facts(action: Action) -> dict:
                 details[key] = value
     if isinstance(facts.get("truncated"), bool):
         details["truncated"] = facts["truncated"]
+    return details
+
+
+def _declares_explorers(run: Run) -> bool:
+    """Whether the Run's own snapshot offers ``explore``: another Run's function of that name
+    is the Assistant's, not the coding tool's."""
+    tools = run.tools if isinstance(run.tools, list) else []
+    return any(
+        isinstance(tool, dict)
+        and tool.get("type") == "coding"
+        and tool.get("explore") is True
+        for tool in tools
+    )
+
+
+def coding_explore_facts(action: Action) -> dict:
+    """The facts of an explore call that the ledger keeps: its outcome and how many explorers
+    it started and how many completed, checked one by one; never a task or a report (the
+    explorers' Runs are named by the call's Action and bound to it by their own metadata).
+    """
+    facts = action.result if isinstance(action.result, dict) else {}
+    outcome = facts.get("outcome")
+    found = facts.get("explorers")
+    explorers = [
+        explorer
+        for explorer in (found if isinstance(found, list) else [])
+        if isinstance(explorer, dict)
+    ][: v.CODING_EXPLORERS_MAX]
+    details: dict = {
+        "turn": int(action.turn_index or 0),
+        "outcome": outcome if outcome in v.CODING_EXPLORE_OUTCOMES else "failed",
+        "explorers": len(explorers),
+        "explorers_completed": sum(
+            1 for explorer in explorers if explorer.get("outcome") == "completed"
+        ),
+    }
+    duration = facts.get("duration_ms")
+    if isinstance(duration, int) and not isinstance(duration, bool) and duration >= 0:
+        details["duration_ms"] = duration
     return details
 
 

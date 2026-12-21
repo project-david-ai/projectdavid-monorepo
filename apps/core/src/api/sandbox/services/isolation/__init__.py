@@ -8,6 +8,7 @@ upgrade guide.
 
 from .base import (
     EGRESS_GUEST_PATH,
+    GIT_GUEST_PATH,
     SHELL_COMMAND,
     Launched,
     LaunchRequest,
@@ -45,6 +46,7 @@ __all__ = [
     "CHILD_ENV_ALLOWLIST",
     "DEFAULT_RUNTIME",
     "EGRESS_GUEST_PATH",
+    "GIT_GUEST_PATH",
     "HARDENED_LIMITS",
     "IsolationConfigError",
     "IsolationError",

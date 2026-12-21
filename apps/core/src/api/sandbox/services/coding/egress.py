@@ -1,26 +1,28 @@
 """A coding session's network (spec 016 phase 2b): the sandbox service's side of the proxy.
 
 The sandbox service never reaches the network for a session. When Core's admission answers the
-allow-list for a session, the service asks the egress proxy (Core's code, in a container of its
-own) to open a socket for that session in the volume that only the two of them mount, mounts that
-directory alone into the guest at ``/run/egress`` and starts the guest with gVisor's
-``--host-uds=open``, so that the guest can connect to that socket and to no other (INV-COD-14).
-The guest helper's relay listens on the guest's loopback, where the proxy variables point.
+allow-list for a session, it names the socket that Core opened for the session's attempt on the
+egress proxy (Core's code, in a container of its own), in the volume that only the proxy and this
+service mount. The service mounts that socket's directory alone into the guest at ``/run/egress``
+and starts the guest with gVisor's ``--host-uds=open``, so that the guest can connect to that
+socket and to no other (INV-COD-14). The guest helper's relay listens on the guest's loopback,
+where the proxy variables point. On the proxy's control socket in that volume this service only
+reads a socket's refusals and closes it with its session: it can never open one, so a process
+that escaped into this container cannot choose the hosts (tasks T059).
 
-A session without network gets none of it: no socket, no ``--host-uds``, no variable. When the
-proxy cannot open the socket, the session opens without network and each ``terminal`` result
-says ``[network: not available]``; nothing is ever sent another way.
+A session without network gets none of it: no socket, no ``--host-uds``, no variable. When Core
+could not open the socket, the session opens without network and each ``terminal`` result says
+``[network: not available]``; nothing is ever sent another way.
 """
 
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import json
 import logging
 import os
-import secrets
-from typing import Any, Iterable, Mapping, Optional
+import re
+from typing import Any, Mapping, Optional
 
 from sandbox.services.isolation import EGRESS_GUEST_PATH
 
@@ -29,6 +31,8 @@ log = logging.getLogger("sandbox.coding")
 DEFAULT_RUN_DIR = "/run/coding-egress"
 CONTROL_SOCKET = "control.sock"
 SESSIONS = "sessions"
+#: The name of a session's socket that Core opened (T059): never a path.
+SOCKET_NAME = re.compile(r"[0-9a-f]{32}")
 #: Where the session's socket and the CA's certificate appear in the guest.
 GUEST_DIR = EGRESS_GUEST_PATH
 GUEST_SOCKET = GUEST_DIR + "/egress.sock"
@@ -78,11 +82,6 @@ def guest_network_environment() -> dict[str, str]:
 
 def relay_config() -> dict[str, Any]:
     return {"port": RELAY_PORT, "socket": GUEST_SOCKET}
-
-
-def owner_hash(owner_id: str) -> str:
-    """The owner as the proxy's log lines show it: never the id itself."""
-    return hashlib.sha256(owner_id.encode("utf-8")).hexdigest()
 
 
 def network_fact(answer: Optional[Mapping[str, Any]]) -> tuple[str, list[str]]:
@@ -158,21 +157,6 @@ class EgressClient:
             if writer is not None:
                 writer.close()
         return answer if isinstance(answer, dict) and answer.get("ok") is True else None
-
-    async def open(self, owner_id: str, hosts: Iterable[str]) -> Optional[str]:
-        """A socket for a new session: its id, or None when the proxy cannot open one."""
-        session_id = secrets.token_hex(16)
-        answer = await self.ask(
-            {
-                "op": "open",
-                "session": session_id,
-                "owner": owner_hash(owner_id),
-                "hosts": list(hosts),
-            }
-        )
-        if answer is None or not os.path.isdir(self.directory(session_id)):
-            return None
-        return session_id
 
     async def take(self, session_id: str) -> Optional[dict[str, Any]]:
         return await self.ask({"op": "take", "session": session_id})

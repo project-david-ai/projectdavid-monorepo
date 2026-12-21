@@ -29,7 +29,7 @@ from src.api.entities_api.orchestration.engine.inference_arbiter import Inferenc
 from src.api.entities_api.orchestration.engine.inference_provider_selector import (
     InferenceProviderSelector,
 )
-from src.api.entities_api.services import coding_tool
+from src.api.entities_api.services import coding_frames, coding_tool
 from src.api.entities_api.services.credential_service import (
     CredentialConfigurationError,
 )
@@ -64,6 +64,15 @@ async def _closing_execution(iterator):
         # Shield explicit generator finalization from that cancellation scope.
         with CancelScope(shield=True):
             await iterator.aclose()
+
+
+#: The headers of an execution's event stream.
+SSE_HEADERS = {
+    "X-Accel-Buffering": "no",
+    "Cache-Control": "no-cache",
+    "Connection": "keep-alive",
+    "Content-Type": "text/event-stream",
+}
 
 
 class _ExecutionStreamingResponse(StreamingResponse):
@@ -174,6 +183,9 @@ class StatefulCompletionRequest(ValidationInterface.StreamRequest):
 
     stateless: Literal[False] = False
     provider_key_id: Optional[str] = Field(default=None, min_length=1, max_length=128)
+    # A coding Run that goes on when its stream closes (spec 016 T080, PI-21); every other
+    # Run is cancelled when its stream closes.
+    keep_running: bool = False
 
 
 CompletionRequest = StatelessCompletionRequest | StatefulCompletionRequest
@@ -476,6 +488,18 @@ async def completions(
         ):
             raise HTTPException(status_code=422, detail=coding_tool.TEXT_CHAT_ONLY)
 
+        # Only a coding Run that streams may keep running when its stream closes (spec 016
+        # T080, PI-21): any other Run is cancelled when its stream closes (INV-HRN-06).
+        if stream_request.keep_running:
+            if not stream_request.stream:
+                raise HTTPException(
+                    status_code=422, detail=coding_frames.TEXT_NEEDS_STREAM
+                )
+            if not coding_frames.is_coding_run(run.id):
+                raise HTTPException(
+                    status_code=422, detail=coding_frames.TEXT_CODING_ONLY
+                )
+
     except HTTPException:
         raise
     except Exception as e:
@@ -629,15 +653,18 @@ async def completions(
                     f"Stream finished: {chunk_count} chunks in {elapsed:.2f}s"
                 )
 
+        body = stream_generator()
+        if stream_request.keep_running:
+            # The attempt runs apart from this request: closing this stream releases its
+            # frames, which wait in the Run's buffer for its owner (spec 016 T080).
+            kept = await coding_frames.start(
+                authenticated_user_id, stream_request.run_id, body
+            )
+            body = kept.read()
         return _ExecutionStreamingResponse(
-            stream_generator(),
+            body,
             media_type="text/event-stream",
-            headers={
-                "X-Accel-Buffering": "no",
-                "Cache-Control": "no-cache",
-                "Connection": "keep-alive",
-                "Content-Type": "text/event-stream",
-            },
+            headers=SSE_HEADERS,
         )
 
     # ------------------------------------------------------------------
