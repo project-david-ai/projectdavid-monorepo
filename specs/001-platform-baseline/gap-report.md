@@ -2205,8 +2205,9 @@ a plane for the connections that only Core's own policy had guarded.
 - **Verified offline**: 1472 invariant test cases against the real production code (179 invariants,
   17 contexts), 1719 required mutants (all killed), registry checks for catalogue, markers, kill
   list, closed gaps and rendered contracts. The tests take about 2 to 10 minutes on 4 cores
-  (572 seconds as an unprivileged user for the 2167 after what a deployment offers and bounds for
-  coding on 2026-12-21, 519 seconds for the 2110 after the outbound gateway on 2026-12-20,
+  (698 seconds as an unprivileged user for the 2210 after the eight minor points of an
+  independent review on 2026-12-21, while the kill list ran beside it, 572 seconds for the 2167
+  after what a deployment offers and bounds for coding the same day, 519 seconds for the 2110 after the outbound gateway on 2026-12-20,
   while the kill list ran beside it, 557 seconds for the 2033 after the cache of anonymous
   downloads the same day, while the kill list ran beside it,
   540 seconds for the 1877 after network credentials the same day, while the
@@ -2236,7 +2237,10 @@ a plane for the connections that only Core's own policy had guarded.
   1092 before it; 166 seconds as root and 177 seconds as
   an unprivileged user for the 1090 of 2026-12-17; 124, 126, 141 and 133 seconds for 971 and then
   972 tests, and 165 to 188 seconds in four runs for the 1031 of the final tree, on 2026-12-16; 92
-  seconds for 931 on 2026-12-15) and the kill list 11 to 41 minutes (2442 seconds for the 1670 mutants after what a deployment
+  seconds for 931 on 2026-12-15) and the kill list 11 to 54 minutes (3232 seconds for the 1719 mutants after the eight minor
+  points of an independent review, all killed, as an unprivileged user with three jobs while the suite ran beside it for its
+  first twelve minutes and Core's unit tests and repeat runs of the new tests for part of the run, none timing out; 2442
+  seconds for the 1670 mutants after what a deployment
   offers and bounds for coding, all killed, as an unprivileged user with three jobs; 2679 seconds for the 1600
   mutants after the outbound gateway, 1599 of them killed in that run, as an unprivileged user with
   three jobs while the suite ran beside it for its first nine minutes and Core's unit tests and the

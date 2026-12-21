@@ -316,7 +316,10 @@ part of it (one mutant of the explorers, M-COD28-53, survived once under that lo
 test raced, and was killed in each of three runs of its own; the test now checks where the
 explorers' cleanup runs, and the mutant is killed on every run under the same load; see the gap
 report), and after what a deployment offers and bounds for coding 572 seconds for the 2167
-tests and 2442 seconds for the whole kill list of 1670 mutants, all with three jobs
+tests and 2442 seconds for the whole kill list of 1670 mutants, and after the eight minor
+points of an independent review 698 seconds for the 2210 tests and 3232 seconds for the whole
+kill list of 1719 mutants, run beside each other while Core's unit tests and repeat runs of the
+new tests shared the machine for part of it, all with three jobs
 (M-SBX07-02
 survives as root, as
 the quickstart warns, and is killed as an unprivileged user; 11 minutes 25 seconds for 579 before the extension, 8 minutes 11 seconds for
