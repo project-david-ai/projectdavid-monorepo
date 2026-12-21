@@ -41,6 +41,20 @@ class DeploymentTests(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, 'must run on Linux'):
                 host.main()
 
+    def test_host_entrypoint_parses_hyphenated_service_argument(self):
+        argv = ['core-production.py', '--version', '1.77.0']
+        for service, digest in DIGESTS.items():
+            argv.extend([f'--{service}', digest])
+        fake_fcntl = type('FakeFcntl', (), {'LOCK_EX': 1, 'LOCK_NB': 2, 'flock': staticmethod(lambda *_: None)})
+        with tempfile.TemporaryDirectory() as directory:
+            with (patch.object(host.sys, 'platform', 'linux'),
+                  patch.object(host.sys, 'argv', argv),
+                  patch.object(host, 'STATE', Path(directory)),
+                  patch.dict(sys.modules, {'fcntl': fake_fcntl}),
+                  patch.object(host, 'deploy') as deploy_mock):
+                host.main()
+        deploy_mock.assert_called_once_with('1.77.0', DIGESTS, False)
+
     @unittest.skipUnless(sys.platform == 'linux', 'Linux host filesystem contract')
     def test_atomic_write_preserves_permissions_and_ownership(self):
         with tempfile.TemporaryDirectory() as directory:

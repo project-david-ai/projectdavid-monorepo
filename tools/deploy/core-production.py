@@ -244,7 +244,7 @@ def main():
     STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (STATE / 'deploy.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        deploy(args.version, {s: getattr(args, s) for s in SERVICES}, args.apply)
+        deploy(args.version, {s: getattr(args, s.replace('-', '_')) for s in SERVICES}, args.apply)
 
 
 if __name__ == '__main__':
