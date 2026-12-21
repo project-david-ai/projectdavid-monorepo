@@ -18,6 +18,7 @@ import logging
 import os
 import re
 import socket
+import time
 from typing import Any, Callable, Mapping, Optional
 
 log = logging.getLogger(__name__)
@@ -27,6 +28,20 @@ CONTROL_SOCKET = "control.sock"
 CONTROL_SECONDS = 10
 CONTROL_LIMIT = 64 * 1024
 SOCKET_NAME = re.compile(r"[0-9a-f]{32}")
+
+#: A credential's removal is asked of the proxy this many times at most, each try waiting this
+#: long for an answer and pausing as listed before the next: the proxy answers in moments, so a
+#: try that gets no answer is a proxy that is restarting or busy, and the removal is worth
+#: another (INV-COD-29). The whole takes about as long as one control request was given before
+#: (``CONTROL_SECONDS``): 10.2 seconds at the most.
+FORGET_TRIES = 3
+FORGET_TRY_SECONDS = 3
+FORGET_PAUSES = (0.2, 1.0)
+TEXT_FORGET_FAILED = (
+    "The egress proxy could not be told to drop a credential; the sessions that hold it keep "
+    "it until they close."
+)
+_sleep = time.sleep
 
 #: The EgressPolicy without network, and with network that the proxy could not give.
 NONE = "none"
@@ -76,11 +91,13 @@ class EgressControl:
     def present(self) -> bool:
         return os.path.exists(self.path)
 
-    def ask(self, request: Mapping[str, Any]) -> Optional[dict[str, Any]]:
+    def ask(
+        self, request: Mapping[str, Any], timeout: float = CONTROL_SECONDS
+    ) -> Optional[dict[str, Any]]:
         data = b""
         try:
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
-                conn.settimeout(CONTROL_SECONDS)
+                conn.settimeout(timeout)
                 conn.connect(self.path)
                 conn.sendall(
                     (json.dumps(dict(request), separators=(",", ":")) + "\n").encode()
@@ -166,18 +183,32 @@ def session_egress(
     return {"network": "allowlist", "hosts": list(hosts), "socket": name}
 
 
-def forget(owner_id: str, host: Optional[str] = None) -> None:
+def forget(owner_id: str, host: Optional[str] = None) -> bool:
     """The proxy drops the owner's credential for ``host`` (or every credential of the owner's)
     from the sessions that hold it, at once: a credential that its owner deleted, replaced or
     erased stops being added to requests without waiting for the next call (tasks T047).
+
+    A try that gets no answer (the proxy is restarting or busy) is made again, ``FORGET_TRIES``
+    times in all; an answer that refuses the request is final. True when the proxy dropped it
+    or there is no proxy for a session to hold one; False, with one fixed log line that names
+    no owner and no host, when the proxy could not be told (INV-COD-29).
     """
     control = _control()
     if not owner_id or control is None or not control.present():
-        return
+        return True
     request: dict[str, Any] = {"op": "forget", "owner": owner_hash(owner_id)}
     if host is not None:
         request["host"] = host
-    control.ask(request)
+    for number in range(FORGET_TRIES):
+        answer = control.ask(request, timeout=FORGET_TRY_SECONDS)
+        if answer is not None:
+            if answer.get("ok") is True:
+                return True
+            break
+        if number < len(FORGET_PAUSES):
+            _sleep(FORGET_PAUSES[number])
+    log.warning(TEXT_FORGET_FAILED)
+    return False
 
 
 def close_attempt(run_id: str, attempt_id: Optional[str] = None) -> None:

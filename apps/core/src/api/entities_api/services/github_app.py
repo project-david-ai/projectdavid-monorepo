@@ -420,8 +420,16 @@ class GitHubApp:
             raise GitHubUnavailable("answer")
         return Repository(repository_id, name, private, default_branch)
 
-    def permission(self, full_name: str, login: str, token: str) -> str:
-        """The account's base permission on the repository (``none`` when it has none)."""
+    def permission(
+        self, full_name: str, account_id: int, login: str, token: str
+    ) -> str:
+        """The account's base permission on the repository (``none`` when it has none).
+
+        GitHub answers for whoever holds the login now, and a login can pass to another account
+        (a rename frees the old one), so the answer counts only when it names the linked account
+        by its id: an answer for another account, or one that names none, is no access
+        (INV-COD-23).
+        """
         response = self._api(
             "GET", f"/repos/{full_name}/collaborators/{login}/permission", bearer=token
         )
@@ -429,7 +437,16 @@ class GitHubApp:
             return "none"
         if response.status_code != 200:
             raise GitHubUnavailable("status")
-        value = self._json(response).get("permission")
+        answer = self._json(response)
+        user = answer.get("user")
+        answered = user.get("id") if isinstance(user, dict) else None
+        if (
+            isinstance(answered, bool)
+            or not isinstance(answered, int)
+            or answered != account_id
+        ):
+            return "none"
+        value = answer.get("permission")
         return value if isinstance(value, str) else "none"
 
     def access(
@@ -437,11 +454,13 @@ class GitHubApp:
         installation_id: int,
         login: str,
         *,
+        account_id: int,
         repository_id: Optional[int] = None,
         full_name: str,
     ) -> Access:
-        """The account's access to the repository, checked with a token narrowed to that
-        repository and to ``metadata`` (read), which is revoked before this returns."""
+        """The access of the linked account (its id and the login it was linked under) to the
+        repository, checked with a token narrowed to that repository and to ``metadata``
+        (read), which is revoked before this returns."""
         name = full_name.split("/", 1)[1]
         check = self.mint(
             installation_id,
@@ -453,7 +472,9 @@ class GitHubApp:
             repository = self.repository(check.full_name, check.token)
             if repository_id is not None and repository.id != repository_id:
                 raise NotAvailable()
-            permission = self.permission(repository.full_name, login, check.token)
+            permission = self.permission(
+                repository.full_name, account_id, login, check.token
+            )
         finally:
             self.revoke(check.token)
         return Access(repository=repository, permission=permission)

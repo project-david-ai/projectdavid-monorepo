@@ -24,6 +24,7 @@ never unpacks an archive or reads a tree that a tenant controls (INV-COD-03).
 Only the standard library (and ``git`` for a diff), nothing newer than Python 3.8.
 """
 
+import errno
 import json
 import os
 import shutil
@@ -39,6 +40,8 @@ import zipfile
 EXIT_TOO_LARGE = 3
 EXIT_NO_GIT = 4
 CHUNK = 1 << 16
+#: What the system answers when the tree cannot hold what an archive unpacks to.
+NO_ROOM = (errno.ENOSPC, errno.EDQUOT, errno.EFBIG)
 
 
 class Refusal(Exception):
@@ -189,10 +192,16 @@ def do_import(config):
         kind = sniff(archive)
         if kind is None:
             raise Refusal("not_an_archive")
-        if kind == "zip":
-            files = import_zip(archive, tree, limit)
-        else:
-            files = import_tar(archive, tree, limit)
+        try:
+            if kind == "zip":
+                files = import_zip(archive, tree, limit)
+            else:
+                files = import_tar(archive, tree, limit)
+        except OSError as error:
+            # A path that one member makes a file and another a directory, a name that the
+            # system cannot hold, a tree that does not fit: whatever the system refuses to
+            # write, the archive cannot be unpacked, and the answer is a code, never its words.
+            raise Refusal("too_large" if error.errno in NO_ROOM else "not_an_archive")
         shutil.copytree(tree, baseline, symlinks=True, dirs_exist_ok=True)
     except Refusal as refusal:
         report({"outcome": "refused", "code": refusal.code})

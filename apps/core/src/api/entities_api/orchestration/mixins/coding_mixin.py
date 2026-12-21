@@ -43,7 +43,6 @@ from projectdavid_common import UtilsInterface
 from projectdavid_common.validation import StatusEnum
 from redis.exceptions import RedisError
 
-from src.api.entities_api.harness.errors import HarnessFenced
 from src.api.entities_api.services import (
     coding_approval,
     coding_explore,
@@ -784,10 +783,10 @@ class CodingMixin:
 
         The engine calls this after every tool result of the turn and before the next model
         call: the messages become ``user`` messages of the thread, in the order they were sent,
-        written with the ledger's record of them by the attempt that holds the Run. A superseded
-        attempt puts them back for the attempt that holds the Run and stops; an attempt that is
-        over names them as not taken in. A queue that cannot be read is read again at the next
-        boundary.
+        written with the ledger's record of them by the attempt that holds the Run. A write that
+        fails, as a superseded attempt's does, puts them back for the attempt that holds the Run
+        and the failure goes on; an attempt that is over names them as not taken in. A queue that
+        cannot be read is read again at the next boundary.
         """
         owner = getattr(harness, "owner_id", None)
         if not owner:
@@ -810,7 +809,11 @@ class CodingMixin:
         )
         try:
             taken = await harness.take_in(rows, turn)
-        except HarnessFenced:
+        except BaseException:
+            # The messages left the queue and nothing was written, whatever stopped the write: a
+            # superseded attempt (HarnessFenced), a database that failed, a Run that was
+            # cancelled. They are put back for the attempt that holds the Run, and the failure
+            # goes on.
             try:
                 await run_tracked_sync(coding_steering.requeue, owner, run_id, messages)
             except RedisError:

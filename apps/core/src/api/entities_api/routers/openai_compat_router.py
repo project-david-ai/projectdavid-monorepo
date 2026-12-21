@@ -35,6 +35,7 @@ from src.api.entities_api.services.openai_compat_service import (
     CompletionProducer,
     Observation,
     check_for_model,
+    client_closed,
     find_model,
     invalid_api_key,
     keepalive_seconds,
@@ -247,6 +248,34 @@ class _Reply:
         return body
 
 
+class _Waiting:
+    """A caller who waits for one whole reply, and whether it is still there (INV-INF-14).
+
+    A stream ends when its client leaves, because the server stops it and its generator gives
+    the call up. Nothing tells a reply that is sent whole, so the route asks, at least once in
+    every keepalive and whether or not events keep coming, while it waits for the call; a caller
+    who has left ends the wait with `client_closed`, and the call is abandoned as the wait ends.
+    """
+
+    def __init__(self, request: Request):
+        self._request = request
+        self._asked = time.monotonic()
+
+    async def next(self, producer: CompletionProducer):
+        """The call's next event, a CompatError, or None at its end."""
+        while True:
+            due = self._asked + keepalive_seconds() - time.monotonic()
+            if due <= 0:
+                self._asked = time.monotonic()
+                if await self._request.is_disconnected():
+                    raise client_closed()
+                continue
+            try:
+                return await producer.next(timeout=due)
+            except asyncio.TimeoutError:
+                continue
+
+
 # --------------------------------------------------------------------------- the routes
 @router.get("/models")
 async def list_compatible_models(request: Request):
@@ -284,11 +313,12 @@ async def retrieve_compatible_model(model: str, request: Request):
     return JSONResponse(entry.describe(), headers=headers)
 
 
-async def _begin(chat, line: _Line, headers: dict):
+async def _begin(request: Request, chat, line: _Line, headers: dict):
     """The model, its checks and a slot of the owner, then the call in a task of its own.
 
     Nothing is spent before the call (steps 4 to 8 of chat-completions.md, section 4); its first
-    event, or its refusal, decides the status of the answer. Return (entry, producer, first).
+    event, or its refusal, decides the status of the answer, and a caller who leaves while it is
+    awaited ends the call. Return (entry, producer, first).
     """
     with SessionLocal() as db:
         entry = find_model(db, line.owner, chat.model)
@@ -319,7 +349,7 @@ async def _begin(chat, line: _Line, headers: dict):
         await release()
         raise
     try:
-        first = await producer.next()
+        first = await _Waiting(request).next(producer)
     except BaseException:
         producer.abandon()
         raise
@@ -339,7 +369,7 @@ async def chat_completions(request: Request):
         line.owner = await authenticate(request)
         chat = parse_request(await _read_body(request))
         line.stream = chat.stream
-        entry, producer, first = await _begin(chat, line, headers)
+        entry, producer, first = await _begin(request, chat, line, headers)
     except CompatError as exc:
         line.fail(exc)
         line.emit()
@@ -355,6 +385,7 @@ async def chat_completions(request: Request):
         )
 
     reply = _Reply()
+    waiting = _Waiting(request)
     item = first
     try:
         while True:
@@ -365,12 +396,17 @@ async def chat_completions(request: Request):
             if item[0] == "done":
                 break
             reply.add(item)
-            item = await producer.next()
+            item = await waiting.next(producer)
     except CompatError as exc:
         line.fail(exc)
-        line.emit()
         return _error(exc, headers)
-    line.emit()
+    except asyncio.CancelledError:
+        line.fail(client_closed())
+        raise
+    finally:
+        # However the request ends, a local call is not left to run for nobody (INV-INF-14).
+        producer.abandon()
+        line.emit()
     # Sent only now: after the provider's final usage and, for a managed model, settlement.
     return JSONResponse(reply.body(completion_id, created, entry.id), headers=headers)
 
@@ -441,7 +477,7 @@ async def create_response(request: Request):
         line.owner = await authenticate(request)
         asked = parse_responses_request(await _read_body(request))
         line.stream = asked.chat.stream
-        entry, producer, first = await _begin(asked.chat, line, headers)
+        entry, producer, first = await _begin(request, asked.chat, line, headers)
     except CompatError as exc:
         line.fail(exc)
         line.emit()
@@ -455,6 +491,7 @@ async def create_response(request: Request):
             headers={**headers, "Cache-Control": "no-cache"},
         )
 
+    waiting = _Waiting(request)
     item = first
     try:
         while True:
@@ -465,12 +502,16 @@ async def create_response(request: Request):
             reply.add(item)
             if item[0] == "done":
                 break
-            item = await producer.next()
+            item = await waiting.next(producer)
     except CompatError as exc:
         line.fail(exc)
-        line.emit()
         return _error(exc, headers)
-    line.emit()
+    except asyncio.CancelledError:
+        line.fail(client_closed())
+        raise
+    finally:
+        producer.abandon()
+        line.emit()
     # Sent only now: after the provider's final usage and, for a managed model, settlement.
     return JSONResponse(reply.body(), headers=headers)
 

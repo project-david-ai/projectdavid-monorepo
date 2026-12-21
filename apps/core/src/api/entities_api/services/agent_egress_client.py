@@ -11,6 +11,12 @@ Gateway mode is what happens when nothing is set. Without the plane, a connectio
 unreachable destination does, and Core never connects directly (research D6). Only
 ``AGENT_EGRESS_UNSAFE_DIRECT=true`` connects directly, and then Core says so when it starts and
 for each connection. A refusal of the plane keeps today's classes and texts (research D16).
+
+The routing reads two private attributes: the pool of an ``httpx`` transport and the network
+backend of that pool. A new version of either may rename them, and every connection that a tenant
+or a model directs would then be refused, as an unreachable destination is, with nobody told why.
+Core therefore builds one client of each kind when it starts (``check_routing``) and says so in
+its log, at start and then at most once a minute while a client is refused for it.
 """
 
 from __future__ import annotations
@@ -54,13 +60,23 @@ TEXT_DIRECT = (
     "Model- and tenant-directed connections leave without the agent egress plane "
     "(AGENT_EGRESS_UNSAFE_DIRECT)"
 )
-#: Seconds between two lines that say the plane cannot be reached.
+#: Said when a client's pool cannot take the plane's network backend: Core reads it from
+#: private attributes of httpx and httpcore, and a new version of either may rename them.
+TEXT_UNROUTABLE = (
+    "agent egress: an HTTP client's connection pool does not take the plane's network backend "
+    "(httpx or httpcore changed), so the connections that a tenant or a model directs are refused"
+)
+#: The destination and owner of the clients that ``check_routing`` builds: nothing connects.
+PROBE_ORIGIN = ("https", "routing-check.invalid", 443)
+PROBE_OWNER = "agent-egress-routing-check"
+#: Seconds between two lines that say the plane cannot be reached, or cannot be routed to.
 UNREACHABLE_LOG_SECONDS = 60.0
 #: A Run id as the head carries it (``run_`` and 22 letters or digits); any other goes as its
 #: pseudonym, so that the plane still bounds its connections per Run.
 RUN_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 _unreachable_logged = [float("-inf")]
+_unroutable_logged = [float("-inf")]
 _run: ContextVar[Optional[str]] = ContextVar(
     "projectdavid_agent_egress_run", default=None
 )
@@ -117,6 +133,13 @@ def _unreachable() -> None:
     if now - _unreachable_logged[0] >= UNREACHABLE_LOG_SECONDS:
         _unreachable_logged[0] = now
         log.error("agent egress plane unreachable")
+
+
+def _unroutable() -> None:
+    now = time.monotonic()
+    if now - _unroutable_logged[0] >= UNREACHABLE_LOG_SECONDS:
+        _unroutable_logged[0] = now
+        log.error(TEXT_UNROUTABLE)
 
 
 async def _read_exactly(stream: Any, size: int, timeout: Optional[float]) -> bytes:
@@ -296,6 +319,7 @@ def route(
         (core for core in _BACKENDS if type(pool) is core.AsyncConnectionPool), None
     )
     if core is None or not hasattr(pool, "_network_backend"):
+        _unroutable()
         raise OutboundPolicyError(REFUSED_TEXT[purpose])
     gateway, direct = _BACKENDS[core]
     origin = wire_origin(target)
@@ -326,6 +350,27 @@ def httpx_transport(
         owner_id=owner_id,
         run_id=run_id,
     )
+
+
+def check_routing() -> bool:
+    """Core's check at start that each kind of client it builds can be routed through the plane.
+
+    Core builds one client of each kind, as it does for a call (an ``httpx`` transport for the web
+    and the favicons, an ``httpx2`` transport for MCP), and routes it; nothing connects. When a
+    pool cannot take the plane's backend, ``route`` says so in the log and this returns False;
+    every connection of that kind is refused until Core is updated (it never connects around the
+    plane)."""
+    # Imported here: the MCP transport imports this module.
+    from src.api.entities_api.orchestration.mcp_outbound_transport import (
+        McpOutboundTransport,
+    )
+
+    try:
+        httpx_transport(purpose="web", target=PROBE_ORIGIN, owner_id=PROBE_OWNER)
+        McpOutboundTransport("https://routing-check.invalid/mcp", owner_id=PROBE_OWNER)
+    except OutboundPolicyError:
+        return False
+    return True
 
 
 def backend_of(transport: Any) -> Any:

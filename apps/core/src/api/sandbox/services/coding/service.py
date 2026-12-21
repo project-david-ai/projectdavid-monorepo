@@ -123,6 +123,17 @@ class CallAdmission:
 EXPLORERS_PER_RUN = 8
 
 
+@dataclass(frozen=True)
+class Opening:
+    """A session that is being opened: the bounds count it as if it were live (INV-COD-33)."""
+
+    owner_id: str
+    #: The Run that the session counts under in its owner's limit (an explorer's parent).
+    group: str
+    parent_run_id: str
+    key: tuple[str, ...]
+
+
 def egress_policy(admission: CallAdmission) -> tuple:
     """The EgressPolicy of an admission, in one comparable value (phase 2b): a session whose
     policy differs from the one it opened with closes with ``network_changed``. The socket's
@@ -181,9 +192,10 @@ class CodingService:
         self.store = WorkspaceStore(settings) if settings is not None else None
         self.sessions: dict[tuple[str, ...], CodingSession] = {}
         self.busy: set[tuple[str, str]] = set()
-        #: The sessions that are being opened: they count against ``sessions_total`` before
-        #: they are live, so that no number of calls at once passes it (INV-COD-33).
-        self._opening: set[tuple[str, ...]] = set()
+        #: The sessions that are being opened: they count against ``sessions_total``, the
+        #: owner's Runs and a Run's explorers before they are live, so that no number of calls
+        #: at once passes a bound (INV-COD-05, INV-COD-33).
+        self._opening: set[Opening] = set()
         self._locks: dict[tuple[str, ...], asyncio.Lock] = {}
 
     # -- start-up ---------------------------------------------------------------------------
@@ -284,9 +296,18 @@ class CodingService:
     def live_count(self, owner_id: str) -> int:
         return sum(1 for s in self.live_sessions() if s.owner_id == owner_id)
 
-    def live_groups(self, owner_id: str) -> set[str]:
-        """The Runs whose sessions an owner holds: a Run's explorers count under it."""
-        return {s.group for s in self.live_sessions() if s.owner_id == owner_id}
+    def held_groups(self, owner_id: str) -> set[str]:
+        """The Runs whose sessions an owner holds, or is opening: a Run's explorers count
+        under it."""
+        return {s.group for s in self.live_sessions() if s.owner_id == owner_id} | {
+            o.group for o in self._opening if o.owner_id == owner_id
+        }
+
+    def explorer_count(self, parent_run_id: str) -> int:
+        """The explorer sessions of a Run, the ones being opened included."""
+        return sum(
+            1 for s in self.live_sessions() if s.parent_run_id == parent_run_id
+        ) + sum(1 for o in self._opening if o.parent_run_id == parent_run_id)
 
     def session_live(self, owner_id: str, thread_id: str) -> bool:
         """Whether a session mounts the workspace: its Run's own or an explorer's."""
@@ -643,20 +664,18 @@ class CodingService:
             opened = False
             if session is None:
                 # The owner's limit counts Runs: a Run's explorers count under it, and a Run
-                # holds at most EXPLORERS_PER_RUN of them (T081).
+                # holds at most EXPLORERS_PER_RUN of them (T081); the sessions that are being
+                # opened count too, so that no number of calls at once passes either.
                 group = admission.parent_run_id or admission.run_id
-                groups = self.live_groups(admission.owner_id)
+                groups = self.held_groups(admission.owner_id)
                 if (
                     group not in groups
                     and len(groups) >= self.settings.sessions_per_owner
                 ):
                     return refused(TEXT_TOO_MANY, operation)
-                if admission.parent_run_id and (
-                    sum(
-                        1
-                        for live in self.live_sessions()
-                        if live.parent_run_id == admission.parent_run_id
-                    )
+                if (
+                    admission.parent_run_id
+                    and self.explorer_count(admission.parent_run_id)
                     >= EXPLORERS_PER_RUN
                 ):
                     return refused(TEXT_TOO_MANY, operation)
@@ -667,7 +686,10 @@ class CodingService:
                     >= self.settings.sessions_total
                 ):
                     return refused(TEXT_SANDBOX_FULL, operation)
-                self._opening.add(key)
+                opening = Opening(
+                    admission.owner_id, group, admission.parent_run_id, key
+                )
+                self._opening.add(opening)
                 try:
                     session = await self._open(admission, environment)
                 except WorkspaceError as error:
@@ -681,7 +703,7 @@ class CodingService:
                     )
                     return refused(TEXT_UNAVAILABLE, operation, "failed")
                 finally:
-                    self._opening.discard(key)
+                    self._opening.discard(opening)
                 self.sessions[key] = session
                 opened = True
         result = await self._run(session, tool, request, operation, on_output)

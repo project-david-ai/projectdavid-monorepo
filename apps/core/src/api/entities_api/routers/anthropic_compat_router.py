@@ -20,6 +20,7 @@ from src.api.entities_api.routers.openai_compat_router import (
     _line,
     _read_body,
     _sse_event,
+    _Waiting,
     authenticate,
 )
 from src.api.entities_api.services.anthropic_messages_service import (
@@ -29,6 +30,7 @@ from src.api.entities_api.services.anthropic_messages_service import (
 )
 from src.api.entities_api.services.openai_compat_service import (
     CompatError,
+    client_closed,
     keepalive_seconds,
     upstream_error,
 )
@@ -53,7 +55,7 @@ async def create_message(request: Request):
         line.owner = await authenticate(request)
         asked = parse_messages_request(await _read_body(request))
         line.stream = asked.chat.stream
-        entry, producer, first = await _begin(asked.chat, line, headers)
+        entry, producer, first = await _begin(request, asked.chat, line, headers)
     except CompatError as exc:
         line.fail(exc)
         line.emit()
@@ -67,6 +69,7 @@ async def create_message(request: Request):
             headers={**headers, "Cache-Control": "no-cache"},
         )
 
+    waiting = _Waiting(request)
     item = first
     try:
         while True:
@@ -77,12 +80,17 @@ async def create_message(request: Request):
             reply.add(item)
             if item[0] == "done":
                 break
-            item = await producer.next()
+            item = await waiting.next(producer)
     except CompatError as exc:
         line.fail(exc)
-        line.emit()
         return _error(exc, headers, line.request_id)
-    line.emit()
+    except asyncio.CancelledError:
+        line.fail(client_closed())
+        raise
+    finally:
+        # However the request ends, a local call is not left to run for nobody (INV-INF-14).
+        producer.abandon()
+        line.emit()
     # Sent only now: after the provider's final usage and, for a managed model, settlement.
     return JSONResponse(reply.body(), headers=headers)
 

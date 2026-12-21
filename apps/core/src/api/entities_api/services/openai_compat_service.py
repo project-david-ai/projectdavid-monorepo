@@ -274,6 +274,16 @@ def service_unavailable() -> CompatError:
     )
 
 
+def client_closed() -> CompatError:
+    """Nobody reads this answer: the caller of a reply that is not streamed has gone away."""
+    return CompatError(
+        499,
+        "invalid_request_error",
+        "client_closed_request",
+        "The client closed the request before the reply was complete.",
+    )
+
+
 class ProviderProtocolError(Exception):
     """A provider stream that cannot be read strictly. Carries no provider text."""
 

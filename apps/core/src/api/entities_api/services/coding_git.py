@@ -752,6 +752,7 @@ def admission_want(
         "full_name": binding.full_name,
         "branch": binding.branch,
         "login": link.login,
+        "account_id": int(link.account_id),
     }
 
 
@@ -764,6 +765,7 @@ def _checked_token(
     access = client.access(
         installation,
         want["login"],
+        account_id=want["account_id"],
         repository_id=want["repository_id"],
         full_name=want["full_name"],
     )
@@ -1060,7 +1062,12 @@ def prepare_binding(
     full_name = f"{parsed[1]}/{parsed[2]}"
     try:
         installation = client.installation_id(full_name)
-        access = client.access(installation, link.login, full_name=full_name)
+        access = client.access(
+            installation,
+            link.login,
+            account_id=int(link.account_id),
+            full_name=full_name,
+        )
     except NotAvailable:
         raise GitFailure(422, TEXT_REPOSITORY) from None
     except GitHubUnavailable:
@@ -1203,6 +1210,7 @@ def open_pull_request(
         access = client.access(
             installation,
             link.login,
+            account_id=int(link.account_id),
             repository_id=binding.repository_id,
             full_name=binding.full_name,
         )

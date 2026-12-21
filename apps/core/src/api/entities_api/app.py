@@ -52,6 +52,9 @@ def create_app(init_db: bool = True) -> FastAPI:
     # Spec 017: with AGENT_EGRESS_UNSAFE_DIRECT, Core says at start that the connections that a
     # tenant or a model directs leave without the agent egress plane.
     app.add_event_handler("startup", agent_egress_client.announce_mode)
+    # And whether its clients can be routed through the plane at all (httpx or httpcore may
+    # have changed what the routing reads): it says so, rather than refuse every call unseen.
+    app.add_event_handler("startup", agent_egress_client.check_routing)
 
     app.include_router(api_router, prefix="/v1")
 
