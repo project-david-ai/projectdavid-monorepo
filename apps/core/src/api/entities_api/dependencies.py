@@ -3,6 +3,8 @@ from datetime import datetime
 from typing import Optional
 
 import redis.asyncio as aioredis
+from anyio import CapacityLimiter, to_thread
+from anyio.lowlevel import RunVar
 from fastapi import Depends, HTTPException, Request, Security, status
 from fastapi.security import APIKeyHeader
 from redis.asyncio import Redis
@@ -61,11 +63,36 @@ async def get_redis() -> Redis:
 # -----------------------------------------------------------------------------
 # Auth & User Dependencies
 # -----------------------------------------------------------------------------
+# How many API keys are checked at the same time. The hash of a key takes a quarter of a second
+# of a processor on purpose, so more checks than processors would only share the same time; and
+# each check may hold two database connections, hence the ceiling on a large host.
+KEY_CHECKS_AT_ONCE = min(os.cpu_count() or 1, 8)
+
+_key_checks: RunVar[CapacityLimiter] = RunVar("projectdavid_key_checks")
+
+
+def _key_check_limiter() -> CapacityLimiter:
+    """The limiter of this event loop: the requests that wait at it belong to the loop."""
+    try:
+        return _key_checks.get()
+    except LookupError:
+        limiter = CapacityLimiter(KEY_CHECKS_AT_ONCE)
+        _key_checks.set(limiter)
+        return limiter
+
+
 async def get_api_key(
     api_key_header: Optional[str] = Security(_api_key_scheme),
     db: Session = Depends(get_db),
     request: Request = None,
 ) -> ApiKey:
+    """The one check of a presented key, never on the event loop (INV-IAM-11).
+
+    The loop serves every request and every stream of the process, so what a check waits for
+    (the database) and what it computes (the hash) run in a worker thread. The checks have a
+    limit of their own: a burst of them takes no thread from the routes and the Runs, and a
+    request that waits for its check holds no database connection yet.
+    """
     if not api_key_header:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -82,6 +109,20 @@ async def get_api_key(
             headers={"WWW-Authenticate": "APIKey"},
         )
 
+    return await to_thread.run_sync(
+        _check_api_key,
+        api_key_header,
+        prefix,
+        db,
+        request,
+        limiter=_key_check_limiter(),
+    )
+
+
+def _check_api_key(
+    api_key_header: str, prefix: str, db: Session, request: Optional[Request]
+) -> ApiKey:
+    """The part of ``get_api_key`` that waits and computes. Call it in a worker thread only."""
     key = (
         db.query(ApiKey)
         .filter(

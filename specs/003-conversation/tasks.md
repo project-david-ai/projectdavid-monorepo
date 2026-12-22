@@ -115,3 +115,10 @@ invariants proved by 20 test functions and 29 required mutants.
 ## Phase 9: The owner's messages to a working coding Run (spec 016, T079)
 
 - [X] T028 Record that the owner's messages that a working coding Run takes in are `user` messages of its thread, written by the engine at a turn boundary with the Run's id and the metadata key `coding_steering`; a client's message never carries a Run's id, so it is never taken for one, and the condensation never takes one for the Run's task or request; the rule is PI-20 in the context `coding`, proved in `tests/invariants/test_coding_agent.py` (016: T079) [done 2026-12-20]
+
+## Phase 10: Two requests to delete one thread
+
+- [X] T029 [US1] GAP-78 (medium, this context's part): the second of two requests to delete one thread found it, waited while the first deleted it and answered a plain 500; `delete_thread` locks the thread's row before it looks at it, so the second answers 404 like any other request for a missing thread. Proved in `tests/invariants/test_mysql_meetings.py` (2 test functions of 4 cases: the deletion beside the same request, a new run, the cancel of its run and the deletion of another thread) with the required mutant M-CNV-30, which needs the server [done in `apps/core`, 2026-12-22] (001: T146)
+
+**Checkpoint (2026-12-22)**: 9 invariants proved by 22 test functions and 30 of 30 conversation
+mutants killed; no gap open.

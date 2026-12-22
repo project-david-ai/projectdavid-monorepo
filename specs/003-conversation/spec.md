@@ -210,16 +210,17 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 9 conversation invariants are proved by at least one test (20 test functions);
-  checked by `test_registry.py`.
+- **SC-001**: All 9 conversation invariants are proved by at least one test (22 test functions, 2 of
+  them on a MySQL server); checked by `test_registry.py`.
 - **SC-002**: All required conversation mutants are killed (11 at baseline, 14 since GAP-01
   was closed, 22 since the other four gaps were, 29 since the side findings of the second
-  convergence pass were fixed); checked by
+  convergence pass were fixed, 30 since GAP-78 was closed); checked by
   `python mutation/run_kill_list.py --context conversation`.
 - **SC-003**: After remediation, the 5 gaps of the baseline (GAP-01 critical, GAP-02 and GAP-03
   high, GAP-11 medium, GAP-12 low) are closed, each detected by its strict expected failure
   turning into an unexpected pass. GAP-01 was closed on 2026-12-11 and the other four on
-  2026-12-12; none remains open.
+  2026-12-12. This context's part of GAP-78 (medium: the second of two requests to delete one thread
+  answered 500) was registered and closed on 2026-12-22; none remains open.
 - **SC-004**: A stranger's read, list, change or delete of a thread, and a stranger's use of its
   messages, is indistinguishable from the same call on a missing thread or message (INV-IAM-08;
   GAP-10 of [002](../002-identity-access/spec.md), closed on 2026-12-12).

@@ -3,20 +3,25 @@ name: Invariants (reusable)
 # Runs the domain invariant suite in tests/invariants (its README says what it proves). Two callers:
 #
 #   ci.yml                 scope "fast", on every change: every invariant, gap and registry test,
-#                          that is `pytest -m "not mutation"`, about a minute of tests
+#                          that is `pytest -m "not mutation"`, about ten minutes of tests
 #   invariants-nightly.yml scope "mutation", once a night: the required kill list, the deliberate
-#                          faults the suite must catch (a few minutes)
+#                          faults the suite must catch (more than an hour)
 #
-# Together they run the whole suite. The suite imports production code read-only and needs no
-# network, database or secret, and this workflow writes nothing to the repository or any registry.
-# Dependencies are installed as Core's own test job installs them: the locked, hash-checked
-# requirement files, then the sibling packages from this checkout (tools/ci/deps.py).
+# Each runs as two jobs beside each other. The suite needs no network, database or secret, except
+# for the tests (and their mutants) that let two requests meet on MySQL (marker `mysql`): the
+# second job starts a server for them, the image that the platform's compose file runs, which ends
+# with the job.
+#
+# Together they run the whole suite. It imports production code read-only, and this workflow
+# writes nothing to the repository or any registry. Dependencies are installed as Core's own test
+# job installs them: the locked, hash-checked requirement files, then the sibling packages from
+# this checkout (tools/ci/deps.py).
 
 on:
   workflow_call:
     inputs:
       scope:
-        description: "'fast' runs pytest -m 'not mutation'; 'mutation' runs the required kill list"
+        description: "'fast' runs everything but the kill list; 'mutation' runs the required kill list"
         type: string
         default: fast
       ref:
@@ -29,12 +34,34 @@ permissions:
 
 jobs:
   suite:
-    name: ${{ inputs.scope == 'mutation' && 'kill list' || 'fast suite' }}
+    name: ${{ inputs.scope == 'mutation' && 'kill list' || 'fast suite' }}${{ matrix.database == 'mysql' && ' on MySQL' || '' }}
     runs-on: ubuntu-latest
-    # The kill list took about 31 minutes for 719 mutants and 51 minutes for 1314 on a standard
-    # runner (4 CPUs); the limit leaves room for the list to grow and still stops a run that
-    # hangs. Past about 75 minutes, split the list over a matrix of jobs instead of raising it.
-    timeout-minutes: ${{ inputs.scope == 'mutation' && 90 || 15 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        database: [sqlite, mysql]
+    services:
+      mysql:
+        # The image of packages/platform/docker-compose.yml (test_harness.py keeps the two the
+        # same). An empty name starts no server.
+        image: ${{ matrix.database == 'mysql' && 'mysql:8.0@sha256:64756cc92f707eb504496d774353990bcb0f6999ddf598b6ad188f2da66bd000' || '' }}
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+        ports:
+          - "3306:3306"
+        options: >-
+          --tmpfs /var/lib/mysql
+          --health-cmd "mysqladmin ping -h 127.0.0.1"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 60
+    env:
+      INVARIANTS_MYSQL_URL: mysql+pymysql://root@127.0.0.1:3306
+    # The kill list took about 31 minutes for 719 mutants, 51 minutes for 1314 and 74 minutes for
+    # 1805 on a standard runner (4 CPUs); the limit leaves room for the list to grow and still
+    # stops a run that hangs. Past about 75 minutes, split the list over a matrix of jobs instead
+    # of raising it. The fast suite takes about 10 minutes there, with or without MySQL.
+    timeout-minutes: ${{ inputs.scope == 'mutation' && 90 || 25 }}
     steps:
       # Fail closed: an unknown scope would otherwise skip both test steps and report success.
       - name: Check the scope
@@ -86,12 +113,12 @@ jobs:
       - name: Fast suite (everything except the kill list)
         if: inputs.scope == 'fast'
         working-directory: tests/invariants
-        run: python -m pytest -m "not mutation"
+        run: python -m pytest -m "not mutation and ${{ matrix.database == 'mysql' && 'mysql' || 'not mysql' }}"
 
       - name: Required mutation kill list
         if: inputs.scope == 'mutation'
         working-directory: tests/invariants
-        run: python mutation/run_kill_list.py --json "$RUNNER_TEMP/kill-report.json"
+        run: python mutation/run_kill_list.py ${{ matrix.database == 'mysql' && '--mysql' || '' }} --json "$RUNNER_TEMP/kill-report.json"
 
       # The run page shows what failed without opening the log: one annotation and one line of the
       # summary per mutant that survived or errored.

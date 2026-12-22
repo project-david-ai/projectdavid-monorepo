@@ -2,17 +2,23 @@
 
 from __future__ import annotations
 
+import ast
 import asyncio
+import functools
 import hashlib
+import os
 import re
+import threading
 from datetime import datetime, timedelta
 from unittest.mock import MagicMock
 
+import httpx
 import pytest
+from anyio import to_thread
 from fastapi import HTTPException
 from projectdavid_orm import ApiKey, User
 from redis import Redis
-from sqlalchemy import select
+from sqlalchemy import event, select
 from sqlalchemy.exc import IntegrityError
 from src.api.entities_api.dependencies import get_api_key
 from src.api.entities_api.services.api_key_service import ApiKeyService
@@ -700,3 +706,199 @@ def test_erasure_first_quarantines_the_account_and_fences_every_admission_path(
     db.rollback()
     # ...while other tenants are untouched.
     assert _authenticate(db, bystander_plain).user_id == bystander.id
+
+
+# --- INV-IAM-11: a key check holds up nobody else ------------------------------------------------
+
+
+@functools.lru_cache(maxsize=1)
+def _core():
+    import importlib
+
+    return importlib.import_module("src.api.entities_api.app").create_app(init_db=False)
+
+
+@pytest.mark.invariant("INV-IAM-11")
+def test_another_request_is_answered_while_a_key_is_checked(db, make, monkeypatch):
+    """The hash of the key ends only when another request has had its answer.
+
+    On the event loop it never would: the loop that should answer is the one that computes.
+    """
+    user = make.user()
+    plain, _ = ApiKeyService(db).create_key(user.id)
+    checking, answered, freed = threading.Event(), threading.Event(), []
+
+    def held(key, presented):
+        checking.set()
+        freed.append(answered.wait(timeout=5))
+        return presented == plain
+
+    monkeypatch.setattr(ApiKey, "verify_key", held)
+
+    async def scenario():
+        transport = httpx.ASGITransport(app=_core())
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://core"
+        ) as http:
+            checked = asyncio.create_task(
+                http.get("/v1/auth/validate-key", headers={"X-API-Key": plain})
+            )
+            while not checking.is_set():
+                await asyncio.sleep(0.001)
+            other = await http.get("/")
+            answered.set()
+            return other, await checked
+
+    other, checked = asyncio.run(scenario())
+    assert freed == [True]
+    assert other.status_code == 200
+    assert (checked.status_code, checked.json()["user_id"]) == (200, user.id)
+
+
+@pytest.mark.invariant("INV-IAM-11")
+@pytest.mark.parametrize(
+    "scenario, status",
+    [("valid", 200), ("wrong", 401), ("expired", 401), ("erasure_pending", 401)],
+)
+def test_no_part_of_a_key_check_runs_on_the_event_loop(
+    engine, db, make, monkeypatch, scenario, status
+):
+    """Neither the hash nor one statement: a wait for the database holds the loop up too."""
+    user = make.user()
+    plain, key = ApiKeyService(db).create_key(user.id)
+    if scenario == "wrong":
+        plain = plain[:8] + "Z" * (len(plain) - 8)
+    elif scenario == "expired":
+        key.expires_at = datetime.utcnow() - timedelta(seconds=1)
+        db.commit()
+    elif scenario == "erasure_pending":
+        make.receipt(user, "pending")
+
+    places = []
+    verify = ApiKey.verify_key
+
+    def hashed(key, presented):
+        places.append(("hash", threading.get_ident()))
+        return verify(key, presented)
+
+    @event.listens_for(engine, "before_cursor_execute")
+    def _statement(*_):
+        places.append(("statement", threading.get_ident()))
+
+    monkeypatch.setattr(ApiKey, "verify_key", hashed)
+
+    async def ask():
+        transport = httpx.ASGITransport(app=_core())
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://core"
+        ) as http:
+            reply = await http.get(
+                "/v1/auth/validate-key", headers={"X-API-Key": plain}
+            )
+        return threading.get_ident(), reply.status_code
+
+    loop, answered = asyncio.run(ask())
+    assert answered == status
+    assert {what for what, _ in places} == {"hash", "statement"}
+    assert loop not in {thread for _, thread in places}
+
+
+@pytest.mark.invariant("INV-IAM-11")
+def test_a_burst_of_key_checks_takes_no_thread_and_no_connection_from_the_rest(
+    engine, session_factory, db, make, monkeypatch
+):
+    """At most as many checks at once as there are processors; the requests that wait for theirs
+    hold nothing that a route or a Run needs."""
+    from src.api.entities_api import dependencies
+
+    assert 1 <= dependencies.KEY_CHECKS_AT_ONCE <= min(os.cpu_count() or 1, 8)
+    monkeypatch.setattr(dependencies, "KEY_CHECKS_AT_ONCE", 2)
+
+    user = make.user()
+    plain, _ = ApiKeyService(db).create_key(user.id)
+    owner = user.id
+    db.rollback()
+    idle = engine.pool.checkedout()
+    ended, counting, running, peak = threading.Event(), threading.Lock(), [], []
+
+    def held(key, presented):
+        with counting:
+            running.append(key.id)
+            peak.append(len(running))
+        ended.wait(timeout=5)
+        with counting:
+            running.pop()
+        return presented == plain
+
+    monkeypatch.setattr(ApiKey, "verify_key", held)
+
+    async def one():
+        with session_factory() as own:
+            return (await get_api_key(api_key_header=plain, db=own)).user_id
+
+    async def scenario():
+        checks = [asyncio.create_task(one()) for _ in range(6)]
+        while len(running) < 2:
+            await asyncio.sleep(0.001)
+        await asyncio.sleep(0.2)  # the other four had every chance to start
+        shared = to_thread.current_default_thread_limiter()
+        held_now = (
+            len(running),
+            engine.pool.checkedout() - idle,
+            shared.borrowed_tokens,
+        )
+        ended.set()
+        return held_now, await asyncio.gather(*checks)
+
+    held_now, owners = asyncio.run(scenario())
+    assert held_now == (2, 2, 0)
+    assert owners == [owner] * 6
+    assert max(peak) == 2
+
+
+_FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
+
+
+def _called_by(function):
+    """The names that a function calls in its own body, not in the functions it defines."""
+    names, left = set(), list(ast.iter_child_nodes(function))
+    while left:
+        node = left.pop()
+        if isinstance(node, (*_FUNCTIONS, ast.Lambda)):
+            continue
+        if isinstance(node, ast.Call):
+            called = node.func
+            names.add(getattr(called, "attr", None) or getattr(called, "id", None))
+        left.extend(ast.iter_child_nodes(node))
+    return names
+
+
+@pytest.mark.invariant("INV-IAM-11")
+def test_no_coroutine_of_core_computes_the_hash_of_a_key(code_root):
+    """The rule for the code to come: whatever makes or verifies the hash of a key, and every
+    function that calls it, is a plain function, which a route runs in a worker thread. A
+    coroutine reaches one only by handing it to a thread, never by a call of its own."""
+    root = code_root / "apps/core/src/api"
+    functions = [
+        (f"{path.relative_to(root).as_posix()}::{node.name}", node, _called_by(node))
+        for path in sorted(root.rglob("*.py"))
+        for node in ast.walk(ast.parse(path.read_text("utf-8-sig")))
+        if isinstance(node, _FUNCTIONS)
+    ]
+    slow, found = {"verify_key", "hash_key"}, None
+    while found != slow:
+        found = set(slow)
+        slow |= {
+            node.name
+            for _, node, called in functions
+            if isinstance(node, ast.FunctionDef) and called & slow
+        }
+
+    reached = {name: node for name, node, called in functions if called & slow}
+    assert [n for n, f in reached.items() if isinstance(f, ast.AsyncFunctionDef)] == []
+    # the walk is not vacuous: the two applications' key checks and the route that makes a key
+    assert {
+        "entities_api/dependencies.py::_check_api_key",
+        "training/dependencies.py::get_current_user_id",
+        "entities_api/routers/api_key_router.py::create_api_key",
+    } <= set(reached)

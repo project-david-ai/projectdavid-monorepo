@@ -1290,8 +1290,7 @@ the sandbox service nor a client can change (research D52). Full model:
   network, and the isolation probes of spec 013 pass inside a coding session.
 - **SC-005** (phase 2a): After a takeover, the superseded attempt's session is closed and its late
   call executes nothing, in a test with two attempts over the suite's database and a real sandbox
-  (the row locking on MySQL was run by hand on 2026-12-22 and is not run with every change, as in
-  spec 014).
+  (each writer of a Run also meets a takeover on a MySQL server with every change, as in spec 014).
 - **SC-006** (phase 3): Over a replayed 300-turn transcript, every built context is within its
   budget, keeps the task and whole exchanges, and every summary is recorded and accounted.
 - **SC-007** (phase 4): The report of contracts/evaluation-protocol.md exists for both arms on the

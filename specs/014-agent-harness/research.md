@@ -95,8 +95,8 @@ chat is deliberately unchanged), and that an MCP server cannot be asked whether 
 - **D4. The generation is the epoch number, and fencing is a row lock.** A takeover ends the old
   attempt as failed, begins the next one and records both. Every engine write carries its epoch id;
   `hooks.assert_current` reads the attempt under its row lock and the newest attempt under a lock,
-  and refuses when a newer one exists. A write therefore lands before the takeover or waits for it
-  and is refused. The lock order is Run, then open Actions, then the attempt, the order of every
+  and refuses when a newer one exists (since 2026-12-22 under the Run's row lock first, D12). A write
+  therefore lands before the takeover or waits for it and is refused. The lock order is Run, then open Actions, then the attempt, the order of every
   writer, so a cancel and a client's answer that meet cannot wait for each other. Measured on
   SQLite, which has no row locks: the suite proves the refusal and the order of the writes, not the
   locking; the locking was read (M6). *Corrected on 2026-12-22: it had been read wrongly. On a MySQL
@@ -197,8 +197,11 @@ chat is deliberately unchanged), and that an MCP server cannot be asked whether 
   *On 2026-12-22 the lease, the fence and every meeting of two writers were run on a MySQL 8.0 server
   by hand: the order was not what this said, and two writers could each believe that a Run was
   theirs (GAP-73, GAP-74). On the changed code no meeting fails or leaves a wrong record, and the
-  suite now reads the order off the statements that Core sends (`test_run_record_locks.py`). What is
-  left to decide is a MySQL server in CI (001: T043), so that the next change is run too.*
+  suite now reads the order off the statements that Core sends (`test_run_record_locks.py`). Since the
+  same day it also runs them on a MySQL server in CI, with every change (`test_mysql_meetings.py`, 001:
+  T043): each writer beside the owner's cancel, another worker and itself, at each step of both. The
+  first run found one meeting that the runs by hand had missed, a tool's answer beside a takeover
+  (GAP-78), because `hooks.assert_current` came to the attempt's row from another side.*
 - **M7.** Exactly-once recovery of a tool with an external effect needs a contract with the tool
   (an idempotency key that the tool honours). MCP defines none.
 - **M8.** A scheduler for `agent_run_recovery` (cron, a Kubernetes CronJob or a supervisord program).

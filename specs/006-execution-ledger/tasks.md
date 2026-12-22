@@ -37,7 +37,7 @@ documented.
 ## Phase 2: Convergence (remediation of registered gaps)
 
 - [X] T008 [US2] GAP-17 (medium): anchor the latest digest of each epoch outside the database and ship a chain verifier; then encode the verifier in a test that proves INV-LED-05 against the anchor, and drop GAP-17's `doc_only` entry [done in `apps/core`, 2026-12-12: `execution_ledger_integrity.py`, the anchor daemon (a supervisord program) and the verify command, ten proofs and M-LED-14 to M-LED-36] (001: T041)
-- [ ] T009 [P] [US1] Prove the documented lock orders under MySQL once the concurrency harness exists (part of 001: T043). The orders of a Run's writers were run on a MySQL 8.0 server by hand on 2026-12-22 and hold (T015 to T018); a server in CI, which would run them with every change, is what is left
+- [X] T009 [P] [US1] Prove the documented lock orders under MySQL once the concurrency harness exists (part of 001: T043). The orders of a Run's writers were run on a MySQL 8.0 server by hand on 2026-12-22 and hold (T015 to T018); a server in CI, which would run them with every change, is what is left [done 2026-12-22: `tests/invariants/test_mysql_meetings.py`, in a job of `_invariants.yml` with a MySQL server; what it found is T019] (001: T146)
 
 **Checkpoint (2026-12-12)**: GAP-17 is closed with its regression tests (INV-LED-05 now also
 covers the anchors and the verifier): 23 test functions prove the context and 39 of 39 mutants
@@ -71,3 +71,8 @@ one Run went wrong in most of the ways in which they can meet.
 **Checkpoint (2026-12-22)**: GAP-73 to GAP-75 are closed and the context has no open gap. Its 11
 invariants are proved by 35 test functions, and its 71 mutants are killed. No table, column, route or
 setting changed.
+
+- [X] T019 MEDIUM [US5] GAP-78 (this context's part): the first run of every writer on a MySQL server in CI (T009) found two places that the runs by hand had not met. A tool's answer that was stored while another worker took the Run over could make MySQL end one of the two, because the check of the attempt and the takeover came to its row from two sides; `assert_current` takes the Run's row first. And a research worker that was handed out while its supervisor's Run was taken over was recorded in the attempt that had ended, without an error; `link_research_delegation` reads the attempt again once the Runs' rows are taken [done 2026-12-22: `hooks.py`, `native_execution_service.py`; 5 test functions of 116 cases in `test_mysql_meetings.py` (each of the 36 writers beside the owner's cancel, another worker and itself; two workers that start two Runs; seven first writes of two Runs); M-PI22-33 to M-PI22-37, of which the first three put GAP-73 to GAP-75 back] (001: T146)
+
+**Checkpoint (2026-12-22, a MySQL server in CI)**: T009 is done. The context's 11 invariants are proved
+by 41 test functions, its 76 mutants are killed, and it has no open gap.

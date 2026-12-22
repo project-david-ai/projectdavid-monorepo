@@ -532,7 +532,7 @@ mutants:
     invariant: INV-HRN-08
     file: apps/core/src/api/entities_api/services/message_service.py
     edits:
-      - find: "                # Last, because the binding takes the Run's lock (Run, then attempt).\n                harness_hooks.assert_current(db, run_id, harness_epoch_id)\n"
+      - find: "                # Last, because the check takes the attempt's lock too (Run, then attempt).\n                harness_hooks.assert_current(db, run_id, harness_epoch_id)\n"
         replace: ""
     tests: [test_agent_harness.py::test_a_worker_that_was_taken_over_can_no_longer_write_the_thread]
     rationale: The message service stores a reply whatever attempt it names.

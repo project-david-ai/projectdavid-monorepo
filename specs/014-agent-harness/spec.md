@@ -367,8 +367,8 @@ Full model: [data-model.md](data-model.md).
 ### Measurable Outcomes
 
 - **SC-001**: All eleven invariants of the context (`INV-HRN-01` to `INV-HRN-10`, `PI-15`) are proved
-  by at least one test (70 test functions, 104 cases, none an expected failure); checked by
-  `test_registry.py`.
+  by at least one test (73 test functions, 177 cases, 73 of them on a MySQL server, none an expected
+  failure); checked by `test_registry.py`.
 - **SC-002**: All 110 required harness mutants are killed, as an unprivileged user as in CI; checked
   by `python mutation/run_kill_list.py --context harness`.
 - **SC-003**: GAP-27 (high), GAP-28 (high), GAP-29 (medium) and GAP-30 (medium), and what was found
@@ -398,8 +398,9 @@ Full model: [data-model.md](data-model.md).
   window.
 - The suite's database is SQLite, which has no row locks: the refusal of an old generation, the
   order of the writes and the order of the row locks, read off the statements that Core sends
-  (PI-22), are proved; the locking itself, which makes them linearisable on MySQL, was run on a MySQL
-  8.0 server by hand on 2026-12-22 and is not run with every change ([research.md](research.md), M6).
+  (PI-22), are proved on it; the locking itself, which makes them linearisable, is proved on a MySQL
+  server, where each writer of a Run meets the owner's cancel, another worker and itself, two at a time
+  ([research.md](research.md), M6).
 - Other bounded contexts reach this one through the Run and Action services and the ledger:
   [002-identity-access](../002-identity-access/spec.md) (owner scoping, the erasure fence),
   [003-conversation](../003-conversation/spec.md) (the thread that a checkpoint commits to),

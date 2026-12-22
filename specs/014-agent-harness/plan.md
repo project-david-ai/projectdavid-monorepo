@@ -15,7 +15,7 @@ status (`RunService`, `ActionService`), and writes to the execution ledger that 
 (ledger epoch) of a Run is its lease, its number is the generation, and every write of the engine
 carries it and is refused once a newer one exists. Nothing is replayed: what a lost worker left open
 is closed as an unknown outcome. Ordinary chat gets no session, attempt, actor, ledger event or turn number. Make the rules executable: 11
-invariants (10 on the three aggregates, 1 process), proved by 70 test functions (104 cases) and
+invariants (10 on the three aggregates, 1 process), proved by 73 test functions (177 cases) and
 guarded by 110 required mutants, with every gap of the context closed (GAP-27 to GAP-30, GAP-65,
 GAP-71, GAP-73 and GAP-74). The investigation that preceded the design, with the classification of
 the twelve capabilities the request asked about, the decisions and what is left to the maintainer,

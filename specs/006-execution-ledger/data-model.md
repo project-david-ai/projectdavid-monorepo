@@ -112,9 +112,14 @@ together make "decide once the Run's row is yours" true.
 
 SQLite ignores `SELECT ... FOR UPDATE`. The suite reads the locks off the statements that Core sends
 (`test_run_record_locks.py`), for each of the writers, and a scan of the code finds a transaction
-that writes to the record without the request. What waiting itself does was run on a MySQL 8.0
-server by hand; a server in CI is task T043 in
-[001 tasks](../001-platform-baseline/tasks.md).
+that writes to the record without the request. What waiting itself does is run on a MySQL server
+(`test_mysql_meetings.py`): each writer beside the owner's cancel, another worker and itself, and the
+first writes of different Runs, at each step of both. Its first run corrected two places (GAP-78). The
+check of an attempt took that attempt by its id and then the newest one by the index of the Run's
+attempts, which MySQL locks before the row, so a writer and a takeover came to one row from two sides;
+it takes the Run's row first now (`hooks.assert_current`). And a delegation read its supervisor's
+attempt before it waited for the Runs' rows, so it could be recorded in the attempt that a takeover had
+just ended; it reads it again behind the wait (`link_research_delegation`).
 
 ## Use by the agent harness (014)
 

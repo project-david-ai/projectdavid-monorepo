@@ -7,7 +7,7 @@ from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from src.api.entities_api.models.models import ApiKey, User
-from src.api.entities_api.services.erasure_state import require_mutable_user
+from src.api.entities_api.services.erasure_state import lock_user, require_mutable_user
 
 logging_utility = UtilsInterface.LoggingUtility()
 validator = ValidationInterface()
@@ -199,8 +199,12 @@ class ApiKeyService:
 
         Protected keys behave as nonexistent through this interface.
         The guard applies to both active and already-inactive keys.
+
+        The user's row comes first, as when a key is issued and in an erasure. `is_active` is
+        part of the index that serves the key's reference to its user, so MySQL locks the
+        user's row for the change in any case, and there it would come last.
         """
-        user = self.db.query(User).filter(User.id == user_id).first()
+        user = lock_user(self.db, user_id)
 
         if not user:
             raise HTTPException(

@@ -20,7 +20,7 @@ RUN python -m pip install --no-cache-dir --require-hashes --only-binary=:all: \
         --extra-index-url https://download.pytorch.org/whl/cpu \
         -r /tmp/ingestion_reqs_hashed.txt \
     && python -m pip check \
-    && python -c "from importlib.metadata import version; from projectdavid_orm.projectdavid_orm import models; assert version('projectdavid-orm') == '1.25.0'; assert {'pd_native_bytes', 'pd_native_events', 'pd_raw_bytes', 'pd_raw_receipts', 'pd_inventory_pauses', 'pd_vector_erasure_cutoffs', 'pd_storage_billing_owners', 'pd_storage_billing_intents'} <= set(models.Base.metadata.tables)" \
+    && python -c "from importlib.metadata import version; from projectdavid_orm.projectdavid_orm import models; assert version('projectdavid-orm') == '1.26.0'; assert {'pd_native_bytes', 'pd_native_events', 'pd_raw_bytes', 'pd_raw_receipts', 'pd_inventory_pauses', 'pd_vector_erasure_cutoffs', 'pd_storage_billing_owners', 'pd_storage_billing_intents', 'coding_git_links', 'coding_workspace_repositories'} <= set(models.Base.metadata.tables)" \
     && rm /tmp/ingestion_reqs_hashed.txt
 
 COPY src /app/src

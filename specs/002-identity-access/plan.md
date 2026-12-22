@@ -20,8 +20,10 @@ Since then the context gained INV-IAM-10 (the bearer key of the OpenAI-compatibl
 inference call admitted before the quarantine has not ended, the end of such a call is recorded
 while erasure is pending, and only proof closes a call that died. PI-18 closes GAP-50 (medium),
 raised in the review of the coding agent's first pull request, once managed calls ran on after
-their caller left. The context now has 12 invariants, proved by 36 test functions and guarded by
-56 required mutants.
+their caller left. On 2026-12-22 INV-IAM-11 followed (the check of a key holds up no other request),
+which closes GAP-77 (medium), and the meetings of two requests on a MySQL server, which closed GAP-78
+(medium). The context now has 13 invariants, proved by 51 test functions and guarded by 67 required
+mutants.
 
 ## Technical Context
 
@@ -32,10 +34,11 @@ for key hashes, SQLAlchemy 2; Core's own `serializers.py` (`UserUpdate`) and
 `projectdavid_common` (`users_schema.py`, `api_key_schemas.py`)
 
 **Storage**: MySQL tables `users`, `api_keys`, `account_erasures` (`projectdavid_orm`); the suite
-uses one SQLite database per test bound to Core's `SessionLocal`
+uses one SQLite database per test bound to Core's `SessionLocal`, and a MySQL server for the
+requests that meet
 
-**Testing**: pytest (`tests/invariants/test_iam.py`), strict xfail for gaps, the required kill
-list (`python mutation/run_kill_list.py --context identity`)
+**Testing**: pytest (`tests/invariants/test_iam.py`, and `test_mysql_meetings.py` with a server),
+strict xfail for gaps, the required kill list (`python mutation/run_kill_list.py --context identity`)
 
 **Target Platform**: the Core API container
 
@@ -48,7 +51,7 @@ about a minute on 4 cores (measured 2026-12-12: 65 seconds)
 tasks edit `apps/core` with the maintainer's approval; offline; key secrets are generated at run
 time, never committed
 
-**Scale/Scope**: 3 aggregates, 12 invariants (10 aggregate, 2 process), 3 gaps (all closed);
+**Scale/Scope**: 3 aggregates, 13 invariants (11 aggregate, 2 process), 5 gaps (all closed);
 upstream of every other context
 
 ## Constitution Check
@@ -59,13 +62,13 @@ v1.8.0 (principle II extended on 2026-12-18; the other rows unchanged since v1.0
 | Principle | Today | Evidence |
 |---|---|---|
 | I Tenant isolation | Passes | INV-IAM-08 enforced: GAP-10 (medium, foreign ids answered 403 in runs, threads, messages, assistants and files) closed 2026-12-12; authentication itself is enforced (INV-IAM-02) |
-| II Erasure fenced and durable | Passes | PI-02, INV-IAM-04, INV-IAM-05 enforced; the other contexts' fences are PI-01, PI-03 and INV-LED-08; PI-18 enforced and GAP-50 (medium, erasure could delete the usage record of a call that had not ended) closed 2026-12-18 |
+| II Erasure fenced and durable | Passes | PI-02, INV-IAM-04, INV-IAM-05 enforced; the other contexts' fences are PI-01, PI-03 and INV-LED-08; PI-18 enforced and GAP-50 (medium, erasure could delete the usage record of a call that had not ended) closed 2026-12-18; GAP-78 (medium, on MySQL one of two erasures that began at the same moment failed) closed 2026-12-22 |
 | III Aggregates own their invariants | Passes | INV-IAM-07 and INV-IAM-09 enforced; GAP-05 (medium, profile updates acknowledged and dropped) closed 2026-12-12 |
 | IV Evidence append-only and verifiable | Not applicable | the receipt is state, not evidence |
 | V Secrets never leave, errors say nothing | Passes | hash-only key storage (INV-IAM-01); protected keys never revealed (INV-IAM-03) |
 | VI Outbound access policy-gated | Not applicable | no outbound access |
 | VII One published language | Passes | no finding in this context |
-| VIII Invariants are executable | Passes | 12 of 12 invariants proved, 56 of 56 mutants killed |
+| VIII Invariants are executable | Passes | 13 of 13 invariants proved, 67 of 67 mutants killed |
 
 The baseline was allowed to fail principles I and III here because it described existing
 behaviour; each failure is a gap with a task in [tasks.md](tasks.md). Principle III passes since

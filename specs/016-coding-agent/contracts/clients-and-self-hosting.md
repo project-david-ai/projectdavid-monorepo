@@ -341,8 +341,10 @@ deployment configuration:
 1. **Images and the app.** The API and sandbox images of the release that carries phase 2c (the git
    proxy is Core's code in the API image; the sandbox image's coding root has the `/run/git` mount
    point). Git also needs the ORM release that carries the tables of phase 2c in the API's image
-   (data-model.md, "Tables of phase 2c"); with an older one the API logs that git stays off. Run the
-   database migrations of the release (`b823c6d0a89a` adds the two tables). Register a GitHub App for
+   (data-model.md, "Tables of phase 2c"), which it pins since 2026-12-22 (1.26.0, T073); with an older
+   image the API logs that git stays off. Run the database migrations of the release
+   (`b823c6d0a89a` adds the two tables) before it starts, also where git stays off: the deletion of a
+   thread or an account removes its rows from the two tables whatever the switch says. Register a GitHub App for
    the deployment: repository permissions Contents (read and write) and nothing else (Metadata read
    comes with it), or, for owners to open pull requests from their sessions' branches, also Pull
    requests (read and write) (git-push.md, section 10; an installation approves a permission added

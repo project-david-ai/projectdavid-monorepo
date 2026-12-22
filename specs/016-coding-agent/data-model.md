@@ -413,7 +413,8 @@ The first tables of the context `coding`, in the ORM package
 facts that Core holds and that neither the sandbox service nor a client can change (research D52).
 Each foreign key deletes its rows with the owner or the thread, and Core deletes them itself as
 well, in the erasure's transaction and with the thread, so that a database that does not enforce
-foreign keys keeps no row either:
+foreign keys keeps no row either. It does so whether git is on or off, once its image pins an ORM
+release with the tables (1.26.0 since 2026-12-22, T073):
 
 | Table | Columns | Keys and deletion |
 |---|---|---|

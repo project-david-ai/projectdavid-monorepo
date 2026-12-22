@@ -16,6 +16,7 @@ from sqlalchemy.exc import IntegrityError
 
 from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.services.credential_service import CredentialService
+from src.api.entities_api.services.erasure_state import lock_user
 
 validator = ValidationInterface()
 
@@ -270,9 +271,15 @@ class ProviderKeyService:
         provider_key_id: str,
         user_id: str,
     ) -> None:
-        """Revoke a credential, retaining only its historical identity."""
+        """Revoke a credential, retaining only its historical identity.
+
+        The owner's row comes first, as in the claim of a model call and in an erasure. The
+        fingerprint is part of the index that serves the key's reference to its owner, so
+        MySQL locks the owner's row for the change in any case, and there it would come last.
+        """
 
         with self._session_factory() as db:
+            lock_user(db, user_id)
             row = self._owned(
                 db,
                 provider_key_id=provider_key_id,

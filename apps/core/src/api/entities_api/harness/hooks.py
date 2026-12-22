@@ -46,13 +46,16 @@ def assert_current(db: Session, run_id: str, epoch_id: Optional[str]) -> None:
     attempt that has merely ended (the Run is terminal) is not superseded: the Run's own state
     machine decides what a late write to a finished Run means.
 
-    The check reads under the attempt's row lock, the lock a takeover takes before it begins
-    the next attempt. A write therefore either lands before the takeover, or waits for it and
-    is refused: no write of the old generation lands after the new one began. A caller that
-    needs the Run's row too takes it first.
+    The check reads under the locks of the Run's row and then of the attempt's, the ones a
+    takeover takes before it begins the next attempt. A write therefore either lands before the
+    takeover, or waits for it and is refused: no write of the old generation lands after the new
+    one began. The attempt's row alone would not do: MySQL finds the newest attempt through an
+    index, locks the index before the row, and two transactions that come from different sides
+    wait for each other.
     """
     if epoch_id is None:
         return
+    recorder.lock_run(db, run_id)
     mine = recorder.lock_epoch(db, epoch_id)
     newest = recorder.latest_epoch(db, run_id, lock=True)
     if mine is None or newest is None or newest.id != mine.id:
