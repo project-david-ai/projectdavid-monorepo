@@ -32,6 +32,9 @@ class FakeSession:
     def filter(self, *_):
         return self
 
+    def with_for_update(self):
+        return self
+
     def first(self):
         return self.run
 
@@ -47,6 +50,7 @@ def run_session(monkeypatch):
     run = SimpleNamespace(
         id="run_1",
         user_id="owner",
+        status="in_progress",
         started_at=None,
         completed_at=None,
         failed_at=None,

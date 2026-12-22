@@ -622,7 +622,9 @@ class RunService:
         user_id is optional:
           - Pass it from the user-facing PATCH router to enforce ownership.
           - Omit it from internal orchestration callers (NativeExecutionService)
-            that update lifecycle fields on behalf of the run engine.
+            that update lifecycle fields on behalf of the run engine. The engine
+            is refused (409) once the Run is cancelled: what it would then report
+            as a failure is the cancel, and a cancelled Run has none (INV-RUN-04).
 
         Usage:
             svc.update_run_fields(run_id, user_id=uid, started_at=int(time.time()))
@@ -654,21 +656,17 @@ class RunService:
             return self.retrieve_run(run_id, user_id=user_id)
 
         with SessionLocal() as db:
-            run = self._get_run_or_404(run_id, db)
-            if harness_epoch_id is not None:
-                # Spec 014 lock order: the Run, then the attempt that the check takes.
-                run = (
-                    db.query(Run)
-                    .filter(Run.id == run_id)
-                    .populate_existing()
-                    .with_for_update()
-                    .one()
-                )
-                harness_hooks.assert_current(db, run_id, harness_epoch_id)
+            # The Run's row, and then the attempt that the check takes (PI-22).
+            run = db.query(Run).filter(Run.id == run_id).with_for_update().first()
+            if run is None:
+                raise HTTPException(status_code=404, detail="Run not found")
+            harness_hooks.assert_current(db, run_id, harness_epoch_id)
 
             # ── Ownership check (user-facing calls only) ─────────────────────
             if user_id is not None:
                 self._assert_owner(run, user_id)
+            elif run.status == StatusEnum.cancelled:
+                raise HTTPException(409, "Cancelled Run cannot transition")
 
             for field, value in safe.items():
                 # Special case: meta_data always merges, never replaces
