@@ -926,6 +926,19 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
     leaves to the host.
   Most of the default list names a lifetime and can be kept (npm's and Maven Central's carry a
   cookie, E62); Maven Central's answers name none, and a lifetime is never guessed.
+- **O40** (read 2026-12-22, after GitHub had refused a pull request that Core asked for in a private
+  repository, in the pull requests of three other projects that met or foresaw the same) What a token
+  needs to open a pull request, which GitHub's documentation does not say (O34 names "Pull requests"
+  (write) alone): it must also read the two branches. In a public repository anyone can, so a token
+  that carries `pull_requests` alone opens one there. In a private repository GitHub answers it 422
+  "Validation Failed", with one error of the resource `PullRequest`, the code `custom` and the message
+  "not all refs are readable", for every branch and base; with `contents` (read) beside
+  `pull_requests` (write) the request is accepted. The first of the three met it after every one of
+  its public repositories had worked. Core logs the kind of a refusal and never GitHub's words, so of
+  its own refused request the status and the private repository are known, and that its cause is this
+  one is concluded from them; the first pull request that a release with T107 opens in a private
+  repository settles it. Sources: https://github.com/devthenet-labs/patchy/pull/125,
+  https://github.com/DrHayt/ghapp/pull/7 and https://github.com/ajac-zero/pim/pull/179.
 
 ## 4. Decisions
 
@@ -1528,9 +1541,10 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   always the binding's branch, and no field of the request can name another. Core runs the
   binding's checks again (git on and the owner permitted, the binding, the link, the app's
   installation) and asks for the linked account's `write` access, as for a push; only then does it
-  mint a token for this request alone, narrowed to the repository's id and to `pull_requests`
-  (write), and revokes it before the answer, whatever GitHub answered; the token never reaches the
-  git proxy, a session, the database or a log line. The search for an open pull request names
+  mint a token for this request alone, narrowed to the repository's id, to `pull_requests` (write)
+  and, since T107, to `contents` (read), without which GitHub opens none in a private repository
+  (GAP-79, O40), and revokes it before the answer, whatever GitHub answered; the token never reaches
+  the git proxy, a session, the database or a log line. The search for an open pull request names
   `<owner>:<branch>`, so a fork's branch of the same name never matches, and GitHub's answer is
   used only when it is that repository's pull request from that branch into that base at GitHub's
   own address, since the answer holds a link that clients open. The pull request is the app's on

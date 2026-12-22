@@ -1996,7 +1996,8 @@ class ScriptedGitHub:
     and reach only the repository they were minted for; a sign-in's code is bound to its PKCE
     challenge and used once; user tokens are live until deleted. Pull requests (tasks T074) are
     listed and opened only with a live token that carries ``pull_requests``, which the
-    installation grants only while ``pull_requests`` is true; a branch is on GitHub once it is in
+    installation grants only while ``pull_requests`` is true, and in a private repository opened
+    only with one that also reads its contents (GAP-79); a branch is on GitHub once it is in
     ``branches``, and ``ahead`` says whether a branch has commits that its base lacks.
     """
 
@@ -2258,6 +2259,9 @@ class ScriptedGitHub:
                 },
             )
 
+        if repository["private"] and "contents" not in live["granted"]:
+            # GitHub's own answer to a token that cannot read the two branches it names.
+            return refused(code="custom", message="not all refs are readable")
         if head not in self.branches:
             return refused(field="head", code="invalid")
         if base not in self.branches:
@@ -3162,6 +3166,9 @@ def test_a_workspace_is_bound_by_its_owner_only_after_the_checks_in_their_order(
 
 # --- pull requests from a workspace's branch (tasks T074; INV-COD-25) ----------------------------
 
+#: What the token of a pull request may do, and no more.
+PULL_REQUEST_TOKEN = {"contents": "read", "pull_requests": "write"}
+
 
 @pytest.mark.invariant("INV-COD-25", "INV-COD-22", "INV-COD-23")
 def test_a_pull_request_is_opened_from_the_workspaces_own_branch_only_after_the_checks_in_their_order(
@@ -3223,7 +3230,7 @@ def test_a_pull_request_is_opened_from_the_workspaces_own_branch_only_after_the_
     assert ask(owner) == (503, coding_git.TEXT_UNAVAILABLE)
     github.down = False
     # Every check so far ran before a token for pull requests was minted.
-    assert github.tokens(pull_requests="write") == [] and github.pulls == []
+    assert github.tokens(**PULL_REQUEST_TOKEN) == [] and github.pulls == []
 
     # The session has not pushed its branch yet.
     assert ask(owner) == (409, coding_git.TEXT_NOT_PUSHED)
@@ -3245,14 +3252,15 @@ def test_a_pull_request_is_opened_from_the_workspaces_own_branch_only_after_the_
         "Fix the parser",
         "It parses again.",
     )
-    # Each token: minted for one request after its checks, for this repository and its pull
-    # requests only, used only for pull requests and revoked before the answer.
-    tokens = github.tokens(pull_requests="write")
+    # Each token: minted for one request after its checks, for this repository only, to write
+    # its pull requests and read its contents, used only for pull requests and revoked before
+    # the answer.
+    tokens = github.tokens(**PULL_REQUEST_TOKEN)
     assert len(tokens) == 2
     for minted in github.minted:
         if "pull_requests" in minted["body"]["permissions"]:
             assert minted["body"] == {
-                "permissions": {"pull_requests": "write"},
+                "permissions": {"contents": "read", "pull_requests": "write"},
                 "repository_ids": [REPOSITORY_ID],
             }
     assert set(tokens) <= set(github.revoked)
@@ -3283,7 +3291,7 @@ def test_a_pull_request_is_opened_from_the_workspaces_own_branch_only_after_the_
     assert ask(owner, base="missing") == (422, coding_git.TEXT_NO_BASE)
     github.ahead = False
     assert ask(owner, base="release") == (409, coding_git.TEXT_NO_COMMITS)
-    assert set(github.tokens(pull_requests="write")) <= set(github.revoked)
+    assert set(github.tokens(**PULL_REQUEST_TOKEN)) <= set(github.revoked)
     # The head is always the workspace's branch: a request cannot name another.
     assert {p["head"] for p in github.pulls} == {BRANCH}
     with pytest.raises(ValueError):
@@ -3363,7 +3371,7 @@ def test_a_pull_request_asked_for_again_after_a_race_or_a_lost_answer_is_the_ope
     assert (opened["number"], opened["created"]) == (4, True)
     assert statuses[-1].status_code is None  # the route's 201
     # Every token was revoked before its answer, a lost one's too.
-    assert set(github.tokens(pull_requests="write")) <= set(github.revoked)
+    assert set(github.tokens(**PULL_REQUEST_TOKEN)) <= set(github.revoked)
     # GitHub opens one and stops answering: the owner's retry, once it is back, gets that one.
     github.open_answer = "down"
     assert ask("next") == (503, coding_git.TEXT_UNAVAILABLE)
@@ -3375,6 +3383,69 @@ def test_a_pull_request_asked_for_again_after_a_race_or_a_lost_answer_is_the_ope
 
 
 @pytest.mark.invariant("INV-COD-25")
+@pytest.mark.parametrize("private", [True, False], ids=["private", "public"])
+def test_a_pull_request_opens_in_a_private_repository_as_in_a_public_one(
+    db, make, app_key, git_env, github, control, private
+):
+    """GitHub opens a pull request only for a token that can read the two branches it names.
+    Anyone reads those of a public repository; in a private one, a token that may only write
+    pull requests is refused, for every branch and base (GAP-79). Core's token is the same for
+    both, and opens one in both."""
+    from fastapi import Response
+    from src.api.entities_api.services import github_app
+
+    routes = importlib.import_module("src.api.entities_api.routers.workspaces_router")
+    owner = make.user()
+    thread = make.thread(owner)
+    _binding_row(db, owner.id, thread.id)
+    _link_row(db, owner.id)
+    github.repositories[REPOSITORY]["private"] = private
+    github.branches.add(BRANCH)
+
+    # GitHub's side: what it answers a token that may only write pull requests.
+    client = github_app.GitHubApp(_app(app_key))
+    narrow = client.mint(
+        INSTALLATION, {"pull_requests": "write"}, repository_id=REPOSITORY_ID
+    )
+    assert client.find_pull_request(REPOSITORY, BRANCH, "main", narrow.token) is None
+
+    def with_the_narrow_token():
+        return client.open_pull_request(
+            REPOSITORY,
+            head=BRANCH,
+            base="develop",
+            title="Fix the parser",
+            body=None,
+            draft=False,
+            token=narrow.token,
+        )
+
+    if private:
+        with pytest.raises(github_app.PullRequestRefused):
+            with_the_narrow_token()
+        assert github.pulls == []
+    else:
+        assert with_the_narrow_token().base == "develop"
+
+    # Core's side: the owner's request opens one, whichever the repository is.
+    response = Response()
+    response.status_code = None  # as FastAPI hands it to a route
+    refused, opened = answer(
+        routes.open_pull_request,
+        thread.id,
+        routes.PullRequestOpen(title="Fix the parser"),
+        response,
+        db=db,
+        auth_key=principal(owner.id),
+        asked=(thread.id,),
+    )
+    assert refused is None and response.status_code is None  # the route's 201
+    assert (opened["head"], opened["base"], opened["created"]) == (BRANCH, "main", True)
+    (token,) = github.tokens(**PULL_REQUEST_TOKEN)
+    assert token in github.revoked
+
+
+@pytest.mark.invariant("INV-COD-25")
 def test_githubs_answer_about_a_pull_request_counts_only_for_that_repository_branch_and_base(
     app_key,
 ):
@@ -3383,9 +3454,7 @@ def test_githubs_answer_about_a_pull_request_counts_only_for_that_repository_bra
     scripted = ScriptedGitHub(app_key[1])
     scripted.branches.add(BRANCH)
     client = github_app.GitHubApp(_app(app_key), transport=scripted.transport())
-    token = client.mint(
-        INSTALLATION, {"pull_requests": "write"}, repository_id=REPOSITORY_ID
-    )
+    token = client.mint(INSTALLATION, PULL_REQUEST_TOKEN, repository_id=REPOSITORY_ID)
     opened = client.open_pull_request(
         REPOSITORY,
         head=BRANCH,
@@ -4467,9 +4536,7 @@ def test_core_reaches_the_operators_git_host_at_its_own_api_and_sign_in_only(
         full_name=REPOSITORY,
     )
     assert access.allows("push")
-    token = client.mint(
-        installation, {"pull_requests": "write"}, repository_id=REPOSITORY_ID
-    )
+    token = client.mint(installation, PULL_REQUEST_TOKEN, repository_id=REPOSITORY_ID)
     # A pull request counts only at the host's own address.
     scripted.branches.add(BRANCH)
     opened = client.open_pull_request(
