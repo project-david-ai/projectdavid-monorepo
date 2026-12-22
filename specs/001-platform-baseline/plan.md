@@ -245,7 +245,7 @@ or later)
 **Storage**: MySQL in production (with Redis, Qdrant and Samba); the suite uses one SQLite
 database per test bound to Core's own `SessionLocal`, with two DDL adaptations (BIGINT keys as
 rowid aliases, `messages.sequence_no` assigned on insert) that emulate MySQL behaviour the code
-relies on
+relies on; the tests with the marker `mysql` use a MySQL server (research.md, D11)
 
 **Testing**: pytest with `--import-mode=importlib`, strict xfail for gaps, a fragment-based
 mutation runner (`tests/invariants/mutation/run_kill_list.py`)
@@ -321,7 +321,8 @@ points of an independent review 698 seconds for the 2210 tests and 3232 seconds 
 kill list of 1719 mutants, run beside each other while Core's unit tests and repeat runs of the
 new tests shared the machine for part of it, all with three jobs, and after the second reading of
 the merged coding agent 663 seconds for the 2273 tests, and after the writers of one Run on a
-MySQL server 688 seconds for the 2335 tests, while 242 mutants ran beside them for most of it
+MySQL server 688 seconds for the 2335 tests, while 242 mutants ran beside them for most of it, and
+the 156 tests that need that server 587 seconds in one process
 (M-SBX07-02
 survives as root, as
 the quickstart warns, and is killed as an unprivileged user; 11 minutes 25 seconds for 579 before the extension, 8 minutes 11 seconds for
@@ -331,13 +332,14 @@ with the mutants that the fixes added, the 15 minutes that followed ended with t
 execution authority change, the 20 minutes ended with phase 2b's network of the coding agent, and
 the kill list runs every night, not on every change)
 
-**Constraints**: offline (no network, no real infrastructure, no secrets in the source); no
+**Constraints**: offline (no network, no real infrastructure but the MySQL server of the tests that
+need one, no secrets in the source); no
 edit under `packages/` or `apps/` for the baseline itself (convergence tasks edit `apps/core`,
 `packages/services`, `packages/sdk` and `packages/platform` with the maintainer's approval); no
 change to the CI workflows without the maintainer's decision (they would run every package's CI;
 T042 added the job `invariants` to `ci.yml` and the nightly workflow on 2026-12-12)
 
-**Scale/Scope**: 17 contexts, 180 invariants, 1571 invariant test cases (4145 with the registry, harness and kill-list cases), 1805 mutants, 76 gaps (1 open, 75 closed)
+**Scale/Scope**: 17 contexts, 181 invariants, 1734 invariant test cases (4334 with the registry, harness and kill-list cases), 1825 mutants, 78 gaps (1 open, 77 closed)
 
 ## Constitution Check
 
@@ -353,7 +355,7 @@ v6.1.0.*
 | V Secrets never leave, errors say nothing | Passes | GAP-07, GAP-08, GAP-14, GAP-16 and GAP-18 (medium) closed 2026-12-12; GAP-21 (critical, the configuration the platform generated ran generated code with no isolation) closed 2026-12-14; GAP-35 (low, a signer fell back to a default secret) and GAP-36 (low, file search described a failing store) closed 2026-12-16 (INV-AUT-07, INV-ARC-03); GAP-37 (high, a database connection URL with a literal password in the source of a public repository) closed 2026-12-16 (INV-AUT-18); since v4.0.0 the credential of a coding session's pushes is minted for that session, held by the git proxy alone and never stored or logged (INV-COD-23); since v6.0.0 a network credential that an owner stores for a host is encrypted, write-only, never returned, logged or put in a refusal, and released only to the egress proxy of the owner's session (INV-COD-29, INV-COD-30); GAP-64 (low, SearxNG's secret key fixed in the shipped settings) closed 2026-12-20 (INV-AUT-18 restated) |
 | VI Outbound access policy-gated | Passes | PI-06 enforced; GAP-04 (critical) closed 2026-12-11; GAP-33 (critical, the destination of a vLLM or Ollama request could be set by a field of the Run) closed 2026-12-16 (INV-AUT-05); since v3.0.0 a coding session's requests through the egress proxy pass this policy and its allow-list (INV-COD-15), and since v4.0.0 the git proxy's requests for a session go only to the git host, over HTTPS, and pass it too (INV-COD-20); since v5.0.0 an origin that the operator listed with its own private networks is reached through the egress proxy only at addresses inside those networks, never because an owner named it (INV-COD-15); since 016 T072 a GitHub Enterprise Server that the operator listed with its own networks is reached by the git proxy only at addresses inside them (INV-COD-26); since 016 T083 an answer that the egress proxy's cache gives was fetched under this policy for the same owner and host and is given only after the same checks (INV-COD-31); since v6.1.0 the connections that Core opens for a model or a tenant leave only through the agent egress plane, which checks each pinned address again, the browser and SearxNG reach no network but Core's API's, and the outbound planes share one core and import nothing of one another (INV-GWY-01 to INV-GWY-06, INV-ARC-04): GAP-59 to GAP-61 (medium) and GAP-62 and GAP-63 (low) closed 2026-12-20 |
 | VII One published language | Passes | GAP-09 (high) and GAP-15 (medium) closed 2026-12-12 |
-| VIII Invariants are executable | Passes | every invariant has a test; 1805 of 1805 mutants killed; registry checks green |
+| VIII Invariants are executable | Passes | every invariant has a test; 1825 of 1825 mutants killed; registry checks green |
 | IX Untrusted code in a disposable least-privilege sandbox | Passes | INV-SBX-01 to INV-SBX-11 and PI-14: GAP-20 to GAP-25 closed 2026-12-14; GAP-48 (critical, the computer shell ran outside the sandbox) and GAP-49 (high, the sandbox container held the whole configuration and the stack's network) closed 2026-12-18 (see [013 plan](../013-execution-sandbox/plan.md)); INV-COD-02, INV-COD-05 and PI-16 enforced 2026-12-19: a coding session is created for one attempt, under gVisor only, and its workspace is never mounted for another owner; INV-COD-14, INV-COD-16 and INV-COD-17 enforced the same day: a session's network, when its Run turns it on, is downloads through the egress proxy only, and the sandbox's container reaches nothing but the proxy's sockets; INV-COD-19, INV-COD-21 and INV-COD-24 enforced the same day: a session's pushes go through the git proxy only, to its own branch of its workspace's repository, created or fast-forwarded, with a credential that it never sees; since v5.0.0 the egress proxy's sockets may also reach the operator's private origins, at addresses inside the networks listed for them only, and the proxy's rules let through exactly those networks (INV-COD-15); since v6.0.0 the proxy may also add the one credential that the session's owner stored for the exact host of a tunnel, after every check, while the session never holds it and nothing it sends can carry its own (INV-COD-30; see [016 plan](../016-coding-agent/plan.md)) |
 | X Agent execution explicit, bounded and durable | Passes | INV-HRN-01 to INV-HRN-10 and PI-15: GAP-27 and GAP-28 (high), GAP-29 and GAP-30 (medium) closed 2026-12-15 (see [014 plan](../014-agent-harness/plan.md)); GAP-65 (high, the engine never opened the attempt of a Run that was asked for at the route) and GAP-71 (medium, a worker that had lost its Run could still write into its thread) closed 2026-12-21 (INV-HRN-01 and INV-HRN-08 restated); PI-22 enforced and GAP-73 and GAP-74 (high, on MySQL a cancel failed beside a write of the Run's worker, and a writer that had waited decided from an old read) and GAP-75 (medium, the first writes of different Runs refused each other) closed 2026-12-22; PI-16 enforced 2026-12-19: a coding session lives inside one attempt and is closed with it |
 | XI Authority decided by the platform | Passes | INV-AUT-01 to INV-AUT-22: GAP-33 (critical), GAP-32 and GAP-37 (high), GAP-31 and GAP-44 (medium), GAP-34, GAP-35, GAP-36 and GAP-38 to GAP-43 (low) closed 2026-12-16 (see [015 plan](../015-execution-authority/plan.md)) |
@@ -410,7 +412,9 @@ change that made it (T134). The second reading of the merged coding agent (2026-
 amendment: v6.1.0 passes as it stands, with GAP-65 to GAP-72 registered and closed (T140). Nor does
 what a MySQL server showed the day after: PI-22 passes v6.1.0 as it stands and says how principle X's
 one worker, final cancel and fenced writes hold between processes, with GAP-73 to GAP-75 registered
-and closed (T142), and GAP-76, which the same runs showed, with INV-RUN-04 restated (T144).
+and closed (T142), and GAP-76, which the same runs showed, with INV-RUN-04 restated (T144). Nor do
+the check of a key beside the event loop and the MySQL server in CI (2026-12-22): INV-IAM-11 is new
+and passes v6.1.0 as it stands, with GAP-77 and GAP-78 registered and closed (T145, T043).
 
 ## Project Structure
 
@@ -444,21 +448,24 @@ specs/002-identity-access/ ... specs/016-coding-agent/   # one spec per bounded 
 .claude/skills/speckit-*/        # SpecKit agent skills (Claude integration)
 tests/invariants/                # the domain invariant suite (new; imports production code read-only)
 ├── pytest.ini                   # local configuration, never the packages' own
-├── conftest.py                  # SQLite harness, factories, code-root switch
+├── conftest.py                  # SQLite harness, factories, code-root switch, the database of the tests on MySQL
+├── mysql_server.py              # two parties that meet on a MySQL server, at every point of each one's work
+├── run_writers.py               # one Run and everyone who writes to its record, for the two modules that prove PI-22
 ├── invariant_support.py         # gap() strict-xfail helper, outcome/http_status helpers
 ├── invariants.yaml              # the catalogue (single source of truth)
 ├── catalogue.py                 # reads the catalogue, the kill list and the markers
 ├── render_contracts.py          # writes contracts/*.md here and each context's contracts/invariants.md
 ├── error_text_scan.py           # the scan behind INV-ARC-03: handlers that catch everything and send the exception's text
-├── test_<context>.py            # 31 modules proving the invariants (test_run_record_locks.py proves PI-22 from the statements that Core sends to a database, test_error_text.py proves INV-ARC-03 by behaviour, test_run_completion.py PI-13, test_sandbox.py INV-SBX-01 to 09 and PI-14, test_agent_harness.py INV-HRN-01 to 10 and PI-15, test_execution_authority.py INV-AUT-01 to 10, test_execution_authority_boundaries.py INV-AUT-11 to 22, test_openai_compat.py INV-IAM-10, INV-INF-08 to 14, INV-TRN-03 and, with test_inference_accounting.py, PI-18, test_coding_agent.py INV-COD-01 to 11, INV-COD-18 and PI-16, test_outbound_gateway.py INV-GWY-01 to 06 and INV-ARC-04)
+├── test_<context>.py            # 32 modules proving the invariants (test_run_record_locks.py proves PI-22 from the statements that Core sends to a database, test_mysql_meetings.py proves it and the other lock orders on a MySQL server, test_error_text.py proves INV-ARC-03 by behaviour, test_run_completion.py PI-13, test_sandbox.py INV-SBX-01 to 09 and PI-14, test_agent_harness.py INV-HRN-01 to 10 and PI-15, test_execution_authority.py INV-AUT-01 to 10, test_execution_authority_boundaries.py INV-AUT-11 to 22, test_openai_compat.py INV-IAM-10, INV-INF-08 to 14, INV-TRN-03 and, with test_inference_accounting.py, PI-18, test_coding_agent.py INV-COD-01 to 11, INV-COD-18 and PI-16, test_outbound_gateway.py INV-GWY-01 to 06 and INV-ARC-04)
 ├── test_registry.py             # traceability checks
 ├── test_harness.py              # the suite imports the configured code root; the error text scan finds what it should
 ├── test_kill_list.py            # the required kill list as part of the suite
 └── mutation/
-    ├── kill_list.yaml           # the required mutants: 1805 with the next four files
+    ├── kill_list.yaml           # the required mutants: 1825 with the next five files
     ├── kill_list_coding.yaml    # the coding agent's (spec 016), read after it
     ├── kill_list_gateway.yaml   # the outbound gateway's (spec 017), read after them
     ├── kill_list_limits.yaml    # what a deployment offers and bounds for coding (016 phase 5) and the shipped policy's ceilings, read after them
+    ├── kill_list_mysql.yaml     # the faults that only a MySQL server shows, run by `--mysql`
     ├── kill_list_review.yaml    # the eight minor points of the independent review of the pull request (016 phase 6) and what a second reading of the merged code (016 phase 7) and a MySQL server (006 phase 4) showed, read last
     └── run_kill_list.py         # applies one mutant to a temporary copy and runs its tests
 apps/core/, packages/*           # production code: unchanged by the baseline; convergence edits apps/core, packages/services, packages/sdk and packages/platform
@@ -468,12 +475,12 @@ apps/core/, packages/*           # production code: unchanged by the baseline; c
 mirrored legacy code nor joins any package's CI matrix (`tools/ci/changes.py` maps only package
 paths and CI tooling). It runs in CI through its own jobs instead (task T042): the fast part on every
 change (`ci.yml`, job `invariants`, required by `ci-gate`) and the kill list every night
-(`invariants-nightly.yml`).
+(`invariants-nightly.yml`), each beside a second job for what needs a MySQL server (T043).
 
 ## Complexity Tracking
 
 | Decision | Why needed | Simpler alternative rejected because |
 |---|---|---|
 | Own mutation runner instead of mutmut or cosmic-ray | Each mutant must target a specific guard of a specific invariant, defeat layered guards together, run against a copy (the checkout is read-only by rule) and fail loudly when the code moves | Generic operators produce thousands of unrelated mutants, cannot express "remove both layers of this guard", and edit or instrument the source tree |
-| SQLite instead of MySQL | Offline, per-test isolation in milliseconds | A MySQL container needs network and Docker in CI and still would not exercise multi-session races without a concurrency harness. What this cost showed on 2026-12-22 (GAP-73 to GAP-75); the harness is T043 |
+| SQLite for all but the row locks | Offline, per-test isolation in milliseconds; what only MySQL shows has tests of its own on a server since 2026-12-22 (T043) | MySQL for every test needs a server on every machine and builds a database some 2,300 times; SQLite alone let four faults through (GAP-73 to GAP-75 and GAP-78) |
 | Strict xfail for gaps | Encodes the requirement now, flips automatically when fixed | Skipping hides the gap; a failing test blocks the suite and gets deleted |

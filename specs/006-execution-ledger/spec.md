@@ -172,7 +172,8 @@ two workers on one Run spend its owner's money twice and write two answers.
   statements that Core sends to it as to a MySQL server, for every writer, and lets the other
   writer commit where this one would wait. The same meetings were run on a MySQL 8.0 server by hand
   on 2026-12-22, before and after the fix ([gap report](../001-platform-baseline/gap-report.md),
-  GAP-73 to GAP-75); nothing runs them there in CI yet (T009).
+  GAP-73 to GAP-75), and since then with every change: each writer beside the owner's cancel, another
+  worker and itself, at each step of both (T009), which found two more (GAP-78).
 - Evidence retention holds pin a root run against purge (PI-12, owned by
   [005](../005-run-execution/spec.md)).
 
@@ -239,16 +240,16 @@ Full model: [data-model.md](data-model.md).
 ### Measurable Outcomes
 
 - **SC-001**: All 11 invariants of this context (8 aggregate, 3 process) are proved by at least
-  one test (36 test functions); checked by `test_registry.py`.
-- **SC-002**: All 71 required ledger mutants are killed; checked by
-  `python mutation/run_kill_list.py --context ledger`.
+  one test (41 test functions, 5 of them on a MySQL server); checked by `test_registry.py`.
+- **SC-002**: All 76 required ledger mutants are killed; checked by
+  `python mutation/run_kill_list.py --context ledger`, and with `--mysql` for M-PI22-33 to M-PI22-37.
 - **SC-003**: GAP-17 is closed (2026-12-12): the latest digest of each epoch is anchored
   outside the database and a verifier ships with the product; proved by the ten anchor and
   verifier test functions and guarded by M-LED-14 to M-LED-36.
-- **SC-004**: GAP-73, GAP-74 and GAP-75 are closed (2026-12-22): on a MySQL server no cancel fails
-  because the Run is busy, no writer decides from what it read before it waited, and no Run fails
-  because another one began; proved by the 13 test functions of `test_run_record_locks.py` and
-  guarded by M-PI22-01 to M-PI22-32.
+- **SC-004**: GAP-73, GAP-74, GAP-75 and this context's part of GAP-78 are closed (2026-12-22): on a
+  MySQL server no cancel fails because the Run is busy, no writer decides from what it read before it
+  waited, and no Run fails because another one began; proved by the 13 test functions of
+  `test_run_record_locks.py` and 5 of `test_mysql_meetings.py`, and guarded by M-PI22-01 to M-PI22-37.
 
 ## Assumptions
 
@@ -260,7 +261,7 @@ Full model: [data-model.md](data-model.md).
   level but for the writers of a Run's record, which ask for READ COMMITTED for their one
   transaction (PI-22). A server whose binary log is set to statements (`binlog_format=STATEMENT`)
   refuses a write at that level; row-based, MySQL's default since 5.7, and mixed do not. The suite
-  proves the rules on SQLite.
+  proves the rules on SQLite, and what two writers do to each other on MySQL.
 - The reconciler runs only when an operator selects dry run or ledger-only apply; there is no
   scheduler.
 - The agent harness ([014](../014-agent-harness/spec.md)) uses the ledger as it is: an attempt of

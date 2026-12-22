@@ -60,7 +60,7 @@ Each is a decision or an operation for the maintainer; the number is the item in
 - [ ] T021 (M5) An SDK method for `GET /v1/runs/{run_id}/harness`; an SDK change releases a package
 - [ ] T022 (M3, M9) Decide the retention of Agent Mode Runs and of the Actions that a completed Run keeps: the purge daemon skips Runs that have ledger events (their structured events are kept 365 days), so an Assistant that already has Agent Mode on now keeps its Runs; and a `completed` Run keeps an Action that still waits for its client
 - [X] T023 (M10) Correct the stale rule in the root `AGENTS.md` ("Do not edit anything under `packages/` or `apps/`", the cutover is done and every pull request of this series edits `apps/core`) and the pointers of `apps/core/AGENTS.md` to governance documents in a private repository that this work could not read. Done on 2026-12-16 in the execution-authority change, on the maintainer's decision: the root file, the constitution's workflow section and the four package instruction files now say how the repository works ([015 research.md](../015-execution-authority/research.md), D25 and M10)
-- [ ] T024 (M6, M7) Run the lease and the fence against MySQL, the engine that Core uses (a concurrency harness; the suite's SQLite has no row locks, so it proves the refusal and the order of the writes but not the locking), and, where a tool has an external effect, agree an idempotency key with it before recovery may repeat a call. The first half was done by hand on 2026-12-22 and found GAP-73 and GAP-74 (T031); a server in CI (001: T043) and the idempotency key are left
+- [ ] T024 (M6, M7) Run the lease and the fence against MySQL, the engine that Core uses (a concurrency harness; the suite's SQLite has no row locks, so it proves the refusal and the order of the writes but not the locking), and, where a tool has an external effect, agree an idempotency key with it before recovery may repeat a call. The first half is done: by hand on 2026-12-22, which found GAP-73 and GAP-74 (T031), and since then in CI with every change (001: T043), whose first run found GAP-78 (006: T019). The idempotency key is left
 
 **Checkpoint (2026-12-15)**: all eleven invariants are enforced; GAP-27 to GAP-30 are closed and
 none is open. Nothing in this context needs a table, a column, a status, a process or a
@@ -104,6 +104,10 @@ gap. Its 11 invariants are proved by 70 test functions (the last one came with G
 its 110 mutants are killed; the mutants of PI-22 are counted in the ledger. What this spec says of
 two workers on one Run and of a cancel from another process holds on MySQL too.
 
+**Checkpoint (2026-12-22, a MySQL server in CI)**: the first half of T024 runs with every change. The 11
+invariants are proved by 73 test functions (3 of them on MySQL, where each of the 36 writers of a Run
+meets the owner's cancel and another worker), the 110 mutants are killed, and no gap is open.
+
 ## Dependencies and execution order
 
 - Phase 1 is complete. T001 comes first: the catalogue names the invariants that every other task
@@ -113,5 +117,5 @@ two workers on one Run and of a cancel from another process holds on MySQL too.
   registered, then closed with its resolution, its regression tests and its required mutants in
   the same change.
 - T017 to T024 are independent of each other. T018 and T021 release other packages (`projectdavid-common`,
-  the SDK) and follow their release flow; T020 and T024 need infrastructure that this repository
-  does not hold.
+  the SDK) and follow their release flow; T020 needs infrastructure that this repository does not
+  hold, and what is left of T024 a tool that honours such a key.

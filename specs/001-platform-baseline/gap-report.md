@@ -51,15 +51,16 @@ INV-HRN-01, INV-HRN-08, INV-COD-01, INV-COD-04 to INV-COD-07, INV-COD-12, INV-CO
 INV-COD-28, INV-COD-31, PI-21 and INV-INF-11 restated, no amendment), 2026-12-22 (the writers of one
 Run on a MySQL server: PI-22, GAP-73 to GAP-75 registered and closed, no amendment; a cancel that
 the engine meets at its own write: GAP-76 registered and closed with INV-RUN-04 restated, no
-amendment) |
+amendment; the check of an API key beside the event loop: INV-IAM-11, GAP-77 registered and closed,
+no amendment; a MySQL server in CI: GAP-78 registered and closed, no amendment) |
 **Constitution**: v6.1.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (180 invariants, 76 gaps: 1 open, 75 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` (181 invariants, 78 gaps: 1 open, 77 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 1805 of 1805 required mutants of those guards are killed by the suite. The
+enforced in code, and 1825 of 1825 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -247,8 +248,14 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   sends. The same runs showed that a cancel which the engine met at its own write left the text of a
   failure in the cancelled Run (GAP-76, low, run execution context), on every database, and that was
   closed with them.
+- **2 found after them, both closed** (2026-12-22): Core computed the hash of an API key on its event
+  loop, so one check held up every other request and every stream of the process for a quarter of a
+  second (GAP-77, medium, identity context). And when the meetings that had been run by hand became
+  tests on a MySQL server in CI, with requests that write to no Run's record among them, seven more
+  places showed in which two requests that met ended with an error for one of them, or in one place
+  with a wrong record (GAP-78, medium; identity, conversation, ledger and accounting contexts).
 
-All 76 gaps are registered: 75 are closed, and GAP-53 is open by decision, encoded as a strict
+All 78 gaps are registered: 77 are closed, and GAP-53 is open by decision, encoded as a strict
 expected failure. GAP-21 to GAP-24, all of the sandbox context,
 were first left open on purpose (the story that asked for the work forbade replacing production
 before acceptance, and each of them changes what operators run today); on 2026-12-14 the
@@ -258,7 +265,7 @@ what a deployer must do about it is in
 [../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md). A gap
 that is registered and not yet fixed is encoded as a strict expected failure
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated. The 75 closed ones keep their entries
+catalogue is updated. The 77 closed ones keep their entries
 (`status: closed`, resolution, regression tests), and required mutants that reopen them are
 killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
 release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
@@ -1237,7 +1244,7 @@ that loops longest and calls tools with side effects.
   effect needs an idempotency key that the tool honours, and MCP defines none. The refusal of an
   old generation and the order of the writes are proved on SQLite; that they are linearisable on
   MySQL (row locks) was read, not run, until 2026-12-22, when a MySQL server showed that they were
-  not (GAP-73, GAP-74). The stall window (120 s) and the heartbeat (15 s) were not
+  not (GAP-73, GAP-74); since then the suite runs it on one (T043). The stall window (120 s) and the heartbeat (15 s) were not
   measured against production latencies. Nothing schedules the recovery program.
 
 ### GAP-29: a failed or cancelled Run left its Actions and its attempt open (closed)
@@ -1752,7 +1759,8 @@ first left alone, were corrected on the maintainer's decision (M10).
   quarantine revokes every key, so a billing service that holds credit for an account settles or
   releases it before it asks Core to erase the account; an erasure started in Core alone leaves the
   service's holds to its own reconciliation. That the drain and a late end exclude each other under
-  MySQL's row locks (both take the user row first) is reviewed, not proved (T043). A call whose
+  MySQL's row locks (both take the user row first) was reviewed, not proved, until 2026-12-22, when
+  the suite ran the two on a MySQL server and found it right (T043). A call whose
   process dies leaves its attempt `streaming` until an operator closes it.
 
 ## OpenAI-compatible route gaps (closed on 2026-12-19)
@@ -2365,10 +2373,9 @@ otherwise, on the code before the change and after it.
 - **Regression tests**: `test_run_record_locks.py::test_a_worker_that_starts_a_run_takes_its_row_first`
   and `test_no_transaction_of_core_writes_to_a_runs_record_without_the_request`.
 - **Guard**: M-PI22-01, M-PI22-03, M-PI22-19, M-PI22-22 and M-PI22-28.
-- **What these three do not do**: nothing in the repository runs a MySQL server, so the next change to
-  a Run's writers is held to the order of the locks and to the request, and what the locks then do is
-  read again until a server runs in CI (T043). The orders that do not concern a Run's record
-  (erasure and admission, revocation and resolution) are read, as before.
+- **What these three did not do**: nothing in the repository ran a MySQL server, and the orders that do
+  not concern a Run's record (erasure and admission, revocation and resolution) were still only read.
+  Both ended the same day with T043, which found GAP-78.
 
 ### GAP-76: a cancelled run could carry the text of a failure (closed)
 
@@ -2389,6 +2396,71 @@ otherwise, on the code before the change and after it.
   `test_agent_harness.py::test_a_cancel_that_the_engine_meets_at_its_own_write_is_no_failure_of_the_run`
   and `test_run_record_locks.py::test_a_failure_that_waited_for_the_cancel_is_not_written`.
 - **Guard**: M-RUN-43 and M-RUN-44.
+
+## Key check gap (closed on 2026-12-22)
+
+### GAP-77: while Core checked an API key, it answered nobody else (closed)
+
+- **Where it was**: `get_api_key` in `dependencies.py`, the one check behind every route that takes a
+  key.
+- **Impact**: the hash of a key is slow on purpose, about 230 milliseconds of a processor. The check is
+  a coroutine and computed it there, on the event loop, the one thread that serves every request and
+  every stream of the process. For that time no Run streamed a word and no other request was answered,
+  and checks that came together stood in a queue. With twelve at once, on two processors, the process
+  answered nobody for 3.3 seconds. A coding agent sends its key with every turn, so its turns, which
+  are requests of their own and otherwise run side by side, held up each other and everyone else.
+- **Resolution**: the check runs in a worker thread, at most one per processor at once and eight in all,
+  and the requests beyond that wait without a thread and without a database connection. The same twelve
+  checks hold up another request for 35 milliseconds at most and end in 1.9 seconds instead of 3.4,
+  since both processors work on them. A missing or malformed key is still refused at once, with the same
+  answers.
+- **Regression tests**: `test_iam.py::test_another_request_is_answered_while_a_key_is_checked`,
+  `test_no_part_of_a_key_check_runs_on_the_event_loop`,
+  `test_a_burst_of_key_checks_takes_no_thread_and_no_connection_from_the_rest`, and
+  `test_no_coroutine_of_core_computes_the_hash_of_a_key`, which reads Core's code for the next place.
+- **Guard**: M-IAM11-01 to M-IAM11-06.
+- **What it does not do**: a check costs a processor what it did before. A deployment that has to check
+  more keys in a second than its processors can, about four for each, needs what research D12 leaves
+  open.
+
+## Gaps of requests that meet on MySQL (closed on 2026-12-22)
+
+### GAP-78: two requests that met on MySQL could end with an error for one of them (closed)
+
+T043 made the meetings of GAP-73 to GAP-75 into tests that run on a MySQL server with every change
+([research D11](research.md)), and let the requests that write to no Run's record meet too. On the code
+that had passed the review and the runs by hand, seven places were still wrong. All need two requests
+within a few milliseconds, so one of them in production would have looked like chance; MySQL's error
+reached the caller as a plain 500, and the work of that caller was undone.
+
+| Where | What met | What happened |
+|---|---|---|
+| `ensure_user_api_key` in `services/admin_provisioning_service.py` | an application asks for two new accounts with a key, or twice for one | each search for an account that does not exist locked the gap where the other wrote its own; one of the two requests failed |
+| `begin_erasure` in `services/account_erasure.py` | the deletions of two accounts begin | the same, at the erasure's receipt; one deletion failed |
+| `revoke` in `services/provider_key_service.py` | an owner revokes a provider key, and a model call that uses it begins | the change of the fingerprint made MySQL check the key's reference to its owner, whose row the call held; the revocation failed and the key stayed in use |
+| `revoke_key` in `services/api_key_service.py` | an owner revokes an API key, and the deletion of the account begins | the same, at the key's state; one of the two failed |
+| `assert_current` in `harness/hooks.py` | a tool's answer is stored, and another worker takes the Run over | the write took the attempt by its id and the takeover by its number, so the two came to one row from two sides; one of them failed |
+| `link_research_delegation` in `services/native_execution_service.py` | a research worker is handed out, and another worker takes the supervisor's Run over | the attempt was read before the wait for the Run; the worker was recorded under the attempt that had just ended, without an error |
+| `delete_thread` in `services/threads_service.py` | a thread is deleted twice | the second found the thread, waited, and deleted what was gone; it answered 500 instead of 404 |
+
+- **Resolution**: the owner's row comes before a key's, and the Run's before the attempt's, also where
+  no line of Core reads the first one; the search for a row that may not exist yet begins with READ
+  COMMITTED, which locks no gap (`db/isolation.py`), in a transaction of its own; and what a write
+  depends on is read, or read again, under the lock.
+- **Regression tests**: `test_mysql_meetings.py`, 156 cases: each of the 36 writers of a Run beside the
+  owner's cancel, another worker and itself, and 48 meetings of the first writes of different Runs and
+  of the requests that start work on a thread, delete one, ask for an account, issue, register and
+  revoke keys, record a model call and delete an account.
+- **Guard**: M-PI22-33 to M-PI22-37, M-RUN-45, M-CNV-30, M-IAM-44, M-IAM-45, M-PI02-03, M-PI02-04,
+  M-PI18-08, M-INF02-04 and M-INF-13, which put back these seven faults, those of GAP-73 to GAP-75 and
+  four that the code never had (a finished Run that goes back to work beside an admission on its thread,
+  a key issued while the deletion of its account begins, a call's end that takes its record before its
+  owner, and a repair that overwrites an end).
+- **What it does not do**: more than two requests at once are not run, and the limits of research D11
+  apply. Two faults were left: `UserService.find_or_create_oauth_user` has the one of the first line and
+  no caller in Core, and of two requests that create an account with the same email at the same moment
+  (`UserService.create_user`) the second is answered 500 instead of 409, on any database, while the
+  first one's account stands.
 
 ## Other observations (not invariant violations)
 
@@ -2545,9 +2617,10 @@ otherwise, on the code before the change and after it.
 
 ## What was verified and what was not
 
-- **Verified offline**: 1571 invariant test cases against the real production code (180 invariants,
-  17 contexts), 1805 required mutants (all killed), registry checks for catalogue, markers, kill
-  list, closed gaps and rendered contracts. The tests take about 2 to 13 minutes on 4 cores
+- **Verified offline**: 1734 invariant test cases against the real production code (181 invariants,
+  17 contexts), 1825 required mutants (all killed), registry checks for catalogue, markers, kill
+  list, closed gaps and rendered contracts. 156 of the cases and 14 of the mutants need a MySQL server
+  on the same machine: about 10 minutes and 2 minutes. The other tests take about 2 to 13 minutes on 4 cores
   (688 seconds as an unprivileged user for the 2335 after the writers of one Run on a MySQL server
   on 2026-12-22, while 242 mutants ran beside it for most of it, 663 seconds for the 2273 after the second reading of the merged coding agent the
   same day, 698 seconds for the 2210 after the eight minor points of an
@@ -2650,11 +2723,11 @@ otherwise, on the code before the change and after it.
   the extension while other commands ran, 8 minutes 11 seconds for the 539 of 2026-12-15 and 7
   minutes 22 seconds for the 436 of 2026-12-14; both vary with the load of the machine), so the
   whole suite takes about 18 to 36 minutes; the kill list runs every night, the tests on every change.
-- **Verified by hand on a MySQL 8.0 server (2026-12-22)**: every meeting of two writers of one Run,
-  then all of them at once, on new tables and on full ones, and cancels of busy Runs through the
-  application's own routes (GAP-73 to GAP-75). Nothing in the repository repeats it.
-- **Not verified**: MySQL row locks and lock ordering outside a Run's record (SQLite ignores
-  `FOR UPDATE`), Redis,
+- **Verified by hand on a MySQL 8.0 server (2026-12-22)**: all the writers of one Run at once, on new
+  tables and on full ones, cancels of busy Runs through the application's own routes (GAP-73 to
+  GAP-75), and the 630 pairs of different writers of one Run at every point (research D11). The meetings
+  of two that the suite repeats are in `test_mysql_meetings.py` (GAP-78).
+- **Not verified**: three or more transactions that wait for each other in a circle, Redis,
   Samba, Qdrant filters at the server, real HTTP and browser traffic (except the one-off
   Chromium and browserless checks of GAP-04's fix above), GPU training workers,
   Core's Rust extensions (the invariant suite does not run them), and the private portal and
@@ -2685,7 +2758,7 @@ otherwise, on the code before the change and after it.
   refers to are in a private repository and were not read.
 - **Not verified (agent harness, 2026-12-15)**: that the lease and the fence are linearisable on
   MySQL (the suite proves the refusal of an old generation and the order of the writes on SQLite,
-  and the lock order is read; it was run on 2026-12-22, see above), the stall window and the
+  and the lock order is read; the suite runs it on MySQL since 2026-12-22), the stall window and the
   heartbeat against production latencies, a Run executed by two real Core processes, the recovery
   program under a scheduler, and exactly-once recovery of a tool that has an external effect
   (recovery is at most once by design). The

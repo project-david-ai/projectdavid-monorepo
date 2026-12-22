@@ -259,9 +259,9 @@ closed.
 
 - Concurrent admissions on one thread: admission locks the user row, the erasure receipt, then
   the thread before reading active runs, and a status write that makes a run active locks the
-  same three before the run. SQLite ignores these locks, so the race is reviewed, not proved
-  (task T043 in [001 tasks](../001-platform-baseline/tasks.md)); a Core unit test pins the order
-  of the locking statements and the session of the check.
+  same three before the run. SQLite ignores these locks, so the two meet on a MySQL server, at each
+  step of both, each beside itself, the other and the erasure of the account (`test_mysql_meetings.py`);
+  a Core unit test pins the order of the locking statements and the session of the check.
 - A finished run may re-enter an active status for a new execution attempt, which the ledger
   records as a new epoch (INV-LED-01 in [006](../006-execution-ledger/spec.md)), but not while
   another run of its thread is active: the write answers 409 as admission does (mutants M-RUN-39
@@ -368,10 +368,10 @@ Full model: [data-model.md](data-model.md).
 ### Measurable Outcomes
 
 - **SC-001**: All 12 invariants of this context (7 aggregate, 5 process) are proved by at least
-  one test (37 test functions); checked by `test_registry.py`. PI-19 is partial: its proofs for
+  one test (39 test functions, 2 of them on a MySQL server); checked by `test_registry.py`. PI-19 is partial: its proofs for
   coding runs pass and its proof for ordinary runs is the strict expected failure of GAP-53.
-- **SC-002**: All 83 required run mutants are killed; checked by
-  `python mutation/run_kill_list.py --context runs`.
+- **SC-002**: All 84 required run mutants are killed; checked by
+  `python mutation/run_kill_list.py --context runs`, and with `--mysql` for M-RUN-45.
 - **SC-003**: After remediation, GAP-13 (medium) is closed and detected by its strict expected
   failure turning into an unexpected pass. It was closed on 2026-12-12. GAP-19 (medium, a model
   turn with no reply and no tool call completed the run) was found while the rule PI-13 was

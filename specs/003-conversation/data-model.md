@@ -60,10 +60,16 @@ unique constraint on `scratchpads`. Mutant M-CNV-11 removes both.
   status field; deletion removes the thread and, through foreign keys, its scratchpad.
 - Message: written once by the owner or by a run; tool and assistant messages carry run linkage.
 
-## Locks (reviewed, not tested)
+## Locks (proved on MySQL)
 
-The conversation services take no row locks. Run admission locks the thread third, after the
-user row and the erasure receipt (`runs_service.py`: "Canonical lock order: User -> erasure
-receipt -> Thread"), so at most one active run starts per thread
-([005 data model](../005-run-execution/data-model.md)). The suite runs on SQLite, which ignores
-`SELECT ... FOR UPDATE`, so this order is reviewed rather than proved.
+The deletion of a thread locks the thread's row before anything else, so a second request to delete it
+waits, finds it gone and answers 404 like any other missing thread; the other conversation services take
+no row locks. Run admission locks the thread third, after the user row and the erasure receipt
+(`runs_service.py`: "Canonical lock order: User -> erasure receipt -> Thread"), so at most one active
+run starts per thread ([005 data model](../005-run-execution/data-model.md)), and a run is admitted on
+a thread before its deletion or not at all.
+
+SQLite ignores `SELECT ... FOR UPDATE`, so `test_mysql_meetings.py` lets the deletion of a thread meet
+the same request, the admission of a run, the cancel of its run and the deletion of another thread on a
+MySQL server, at each step of both. Until its first run (2026-12-22) the deletion took no lock, and the
+second of two requests answered 500 (GAP-78).

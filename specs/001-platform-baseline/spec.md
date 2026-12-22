@@ -213,8 +213,9 @@ The platform CLI validates an offline license signed by Project David.
 ### Edge Cases
 
 - Concurrency: two run admissions on one thread, revocation during resolution, erasure during
-  admission. The code serialises them with row locks (`SELECT ... FOR UPDATE`); the suite runs on
-  SQLite, which ignores those locks, so lock ordering is reviewed, not tested (see research.md).
+  admission. The code serialises them with row locks (`SELECT ... FOR UPDATE`), which SQLite
+  ignores, so these pairs and the others like them meet on a MySQL server, at each step of both
+  (research.md, D11).
 - Replays: an exact replay of an attempt reservation returns the original; any difference
   conflicts.
 - Defense in depth: several guards exist twice (a query filter and a post-check, a service
@@ -329,12 +330,12 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: 100% of catalogued invariants (180) are proved by at least one test; checked by
+- **SC-001**: 100% of catalogued invariants (181) are proved by at least one test; checked by
   `test_registry.py`.
-- **SC-002**: 100% of required mutants (1805) are killed; checked by `test_kill_list.py` and
-  `mutation/run_kill_list.py`.
-- **SC-003**: Every registered gap (76) is either open, and then encoded as a strict expected
-  failure (one today, GAP-53), or closed (75), and then guarded by its regression tests and at
+- **SC-002**: 100% of required mutants (1825, 14 of them on MySQL) are killed; checked by
+  `test_kill_list.py` and `mutation/run_kill_list.py`.
+- **SC-003**: Every registered gap (78) is either open, and then encoded as a strict expected
+  failure (one today, GAP-53), or closed (77), and then guarded by its regression tests and at
   least one required mutant; fixing an open gap is detected automatically.
 - **SC-004**: After remediation of the baseline's gaps, zero critical and zero high gaps remained
   (at baseline: 2 critical, 4 high; GAP-01 and GAP-04 closed on 2026-12-11 and GAP-02, GAP-03,
@@ -377,9 +378,11 @@ Full model: [data-model.md](data-model.md).
   cannot stand in for, registered and closed on 2026-12-22 two more high gaps (GAP-73, a cancel failed
   when it met a write of the Run's worker; GAP-74, a writer that had waited for a Run decided from
   what it had read before), one medium one (GAP-75, the first writes of different Runs refused each
-  other) and one low one (GAP-76, a cancelled Run could carry the text of a failure): zero critical
-  and zero high gaps are open.
-- **SC-005**: The suite runs offline on a 4-core machine: the tests in about 12 minutes and the
+  other) and one low one (GAP-76, a cancelled Run could carry the text of a failure). The server that
+  then went into CI, and a check of an API key that held up every other request, registered and closed
+  the same day two medium gaps more (GAP-77, GAP-78): zero critical and zero high gaps are open.
+- **SC-005**: The suite runs offline on a 4-core machine (the tests on MySQL against a server on it,
+  in about 9 minutes more): the tests in about 12 minutes and the
   whole suite, kill list included, in about 80 (the baseline's 5 minutes ended with the mutants that
   the fixes added, the 15 minutes that followed with the extension of the execution authority change,
   and the 20 minutes with the network of the coding agent; the kill list runs every night, not on
@@ -406,10 +409,9 @@ Full model: [data-model.md](data-model.md).
   E34), closed by its first phase.
 - Owner-scoped 404 for foreign ids is the intended contract: the services package's own
   docstring promises non-disclosure and the training context already behaves that way.
-- Infrastructure (MySQL, Redis, Samba, Qdrant, the browser, GPUs) is replaced by in-process
-  stand-ins; behaviour that only exists in that infrastructure (row locks, Qdrant filters,
-  network) is specified but verified by review, not by this suite. The order in which the writers of
-  a Run take their row locks is proved (PI-22), and what the locks then do was run by hand on a MySQL
-  8.0 server.
+- Infrastructure (Redis, Samba, Qdrant, the browser, GPUs) is replaced by in-process stand-ins;
+  behaviour that only exists in that infrastructure (Qdrant filters, network) is specified but
+  verified by review, not by this suite. MySQL is replaced by SQLite, except for what its row locks
+  do, which the tests with the marker `mysql` prove on a server.
 - Private portal repositories and the private governance repository are out of scope and were
   not read.

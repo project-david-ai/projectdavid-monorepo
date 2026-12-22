@@ -176,7 +176,7 @@ training image's import boundary). No gap remains open.
 ### Suite operations (this repository)
 
 - [X] T042 Run `tests/invariants` in CI (a job in `.github/workflows/ci.yml` or a separate workflow); a maintainer decision because a change to `ci.yml` runs every package's CI [done 2026-12-12: job `invariants` in `ci.yml` runs `pytest -m "not mutation"` on every change and `ci-gate` requires it; `invariants-nightly.yml` runs the kill list every night against `dev`; both call `_invariants.yml`]
-- [ ] T043 Add a MySQL concurrency harness for the documented lock orders (erasure versus admission, revocation versus resolution, run admission per thread) [context tasks: 005: T009, 006: T009, 007: T007]. A MySQL server run by hand on 2026-12-22 found three faults that a reading of the locks had passed (T142): the harness should run the meetings of a Run's writers too
+- [X] T043 Add a MySQL concurrency harness for the documented lock orders (erasure versus admission, revocation versus resolution, run admission per thread) [context tasks: 005: T009, 006: T009, 007: T007]. A MySQL server run by hand on 2026-12-22 found three faults that a reading of the locks had passed (T142): the harness should run the meetings of a Run's writers too [done 2026-12-22 with T146: `test_mysql_meetings.py` on the MySQL image that the platform ships, in a job of `_invariants.yml` on every change and with the kill list every night]
 - [ ] T044 [P] Fix the side findings in gap-report.md (duplicate `api_key_router` mount, unmounted `samba_router`, ~~`create_thread` with `participant_ids=None`~~ done 2026-12-12 with M-CNV-22 (five more conversation side findings, M-CNV-23 to M-CNV-29, were found and fixed the same day), ~~naive license timestamps~~ done 2026-12-12 with M-DST-13) [context tasks: 003: T013, 011: T007]
 
 ## Dependencies and execution order
@@ -711,3 +711,15 @@ server in CI is left to T043.
 GAP-53 is encoded as an expected failure; 1805 of 1805 mutants are killed (2 of them new). The counts
 are 180 invariants in 17 contexts, 1571 invariant test cases, 2340 without the mutants, 4145
 collected, 1805 mutants and 76 gaps (1 open, 75 closed).
+
+## Phase 46: the check of an API key, and a MySQL server in CI (no amendment)
+
+- [X] T145 MEDIUM [US1] Take the check of an API key off the event loop, on the maintainer's request of 2026-12-22: GAP-77 (medium, INV-IAM-11, a new invariant: while Core computed the hash of a key, a quarter of a second, it served no other request and no stream; 002: T021). `get_api_key` stays the one check, with the same answers, and hands what waits or computes to a worker thread behind a limit of its own (research D12). Rejected: a plain dependency in the pool that the routes and the Runs share, and a cache of verified keys. Tests: 4 functions of 7 cases in `test_iam.py`, which fail on the code before the change; the required mutants M-IAM11-01 to M-IAM11-06 [done 2026-12-22]
+- [X] T146 MEDIUM [US1] [US2] [US4] Run the meetings of T142 in CI, on a MySQL server, with every change (T043), and let the requests that write to no Run's record meet too: 156 cases in the new `test_mysql_meetings.py`, over `mysql_server.py`, which stops one party at each of its points, lets the other run until it ends or waits, and compares what the two leave with what they leave in turns (research D11). Close what it found: GAP-78 (medium, PI-22, PI-02, INV-IAM-06, INV-INF-05 and INV-CNV-01, in seven places: two accounts asked for with a key, two account deletions, the revocation of a provider key beside a model call and of an API key beside the account's deletion, a tool's answer and a delegation beside another worker, a thread deleted twice; 002: T022, 003: T029, 006: T019, 007: T019). 14 required mutants in the new `kill_list_mysql.yaml`, which `run_kill_list.py --mysql` runs. The writers of a Run move from `test_run_record_locks.py` to `run_writers.py`, which both modules use. No table, column, route or setting changes; a second request to delete a thread is answered 404 instead of 500 [done 2026-12-22]
+- [X] T147 LOW Bring the documents in line: what the lock sections of 001, 002, 003, 005, 006, 007 and 014 say, decisions D11 and D12 and the coverage limits of `research.md`, the counts in `spec.md`, `plan.md`, `quickstart.md`, `gap-report.md` and `tests/invariants/README.md`, how to run the tests that need the server, the tasks of 002, 003, 005, 006, 007, 014 and 016, and the rendered contracts [done 2026-12-22]
+
+**Checkpoint (2026-12-22, MySQL in CI)**: INV-IAM-11 is added and enforced; GAP-77 and GAP-78 are
+registered and closed; none but GAP-53 is encoded as an expected failure; 1825 of 1825 mutants are
+killed (20 of them new, 14 on MySQL). The counts are 181 invariants in 17 contexts, 1734 invariant
+test cases, 2509 without the mutants (156 of them on MySQL), 4334 collected, 1825 mutants and 78 gaps
+(1 open, 77 closed).

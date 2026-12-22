@@ -14,13 +14,13 @@ Aggregates: Thread, Scratchpad.
 | aggregate | 9 | 0 | 0 | 9 |
 | **all** | 9 | 0 | 0 | 9 |
 
-20 test functions prove them, 0 open gaps touch them (5 closed) and 29 mutants are required to be killed.
+22 test functions prove them, 0 open gaps touch them (6 closed) and 30 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_conversation.py
+python -m pytest test_conversation.py test_mysql_meetings.py
 python mutation/run_kill_list.py --context conversation
 python -m pytest test_registry.py
 ```
@@ -34,9 +34,9 @@ The first command runs the modules that hold this context's proofs, the second a
 Ownership of a thread is fixed at creation (the creator, who is also a participant) and cannot be reassigned. Only the owner changes or deletes the thread, every accepted change is persisted (the metadata sent at creation, and later the metadata, tool resources and participant list the owner sends), and reads report the owner.
 
 - Code: `apps/core/src/api/entities_api/services/threads_service.py::_assert_owner`, `apps/core/src/api/entities_api/services/threads_service.py::create_thread`, `apps/core/src/api/entities_api/services/threads_service.py::update_thread`, `apps/core/src/api/entities_api/services/threads_service.py::_resolve_participants`, `apps/core/src/api/entities_api/services/threads_service.py::_create_thread_read_detailed`
-- Tests: `test_conversation.py::test_a_participant_list_sent_with_an_update_is_stored`, `test_conversation.py::test_a_thread_keeps_the_metadata_it_is_created_with`, `test_conversation.py::test_an_update_applies_only_the_fields_of_the_update_schema`, `test_conversation.py::test_every_accepted_thread_update_is_persisted`, `test_conversation.py::test_only_the_thread_owner_changes_or_deletes_a_thread`, `test_conversation.py::test_the_create_route_answers_a_refused_participant_list_with_its_refusal`, `test_conversation.py::test_the_detailed_thread_read_reports_the_owner`, `test_conversation.py::test_thread_ownership_is_fixed_at_creation_and_includes_the_creator`
-- Closed gaps: GAP-11 (medium), GAP-12 (low)
-- Mutants: M-CNV-01, M-CNV-02, M-CNV-20, M-CNV-21, M-CNV-22, M-CNV-23, M-CNV-24, M-CNV-25, M-CNV-26, M-CNV-27, M-CNV-29
+- Tests: `test_conversation.py::test_a_participant_list_sent_with_an_update_is_stored`, `test_conversation.py::test_a_thread_keeps_the_metadata_it_is_created_with`, `test_conversation.py::test_an_update_applies_only_the_fields_of_the_update_schema`, `test_conversation.py::test_every_accepted_thread_update_is_persisted`, `test_conversation.py::test_only_the_thread_owner_changes_or_deletes_a_thread`, `test_conversation.py::test_the_create_route_answers_a_refused_participant_list_with_its_refusal`, `test_conversation.py::test_the_detailed_thread_read_reports_the_owner`, `test_conversation.py::test_thread_ownership_is_fixed_at_creation_and_includes_the_creator`, `test_mysql_meetings.py::test_the_deletion_of_a_thread_meets`, `test_mysql_meetings.py::test_the_deletion_of_a_thread_meets_the_cancel_of_its_run`
+- Closed gaps: GAP-11 (medium), GAP-12 (low), GAP-78 (medium)
+- Mutants: M-CNV-01, M-CNV-02, M-CNV-20, M-CNV-21, M-CNV-22, M-CNV-23, M-CNV-24, M-CNV-25, M-CNV-26, M-CNV-27, M-CNV-29, M-CNV-30
 
 ### INV-CNV-02: aggregate Thread, enforced
 
@@ -130,6 +130,7 @@ No open gap: the code upholds every invariant of this context.
 | GAP-03 | high | INV-CNV-07 | A message's sender_id is taken from the request body | Closed 2026-12-12: create_message and the HTTP path of save_assistant_message_chunk record the authenticated caller as the sender and ignore the body's sender_id; only the run engine, which has no caller, records an assistant as the sender of its replies. | `test_conversation.py::test_a_user_message_is_attributed_to_the_authenticated_principal`, `test_conversation.py::test_the_run_engine_still_records_the_assistant_as_the_sender_of_its_replies` |
 | GAP-11 | medium | INV-CNV-01 | PUT /v1/threads/{id} drops every metadata change after the first | Closed 2026-12-12: update_thread assigns a new merged dict, so the ORM sees every change. | `test_conversation.py::test_every_accepted_thread_update_is_persisted` |
 | GAP-12 | low | INV-CNV-01 | The detailed thread read never reports the thread's owner | Closed 2026-12-12: every detailed thread read (create, get, update) carries the owner. | `test_conversation.py::test_the_detailed_thread_read_reports_the_owner` |
+| GAP-78 | medium | PI-22, PI-02, INV-IAM-06, INV-INF-05, INV-CNV-01 | Two requests that met on MySQL could end with an error for one of them | Closed 2026-12-22 (001 T043, spec 002 T022, 003 T029, 006 T019, 007 T019): every pair of these requests, and every writer of a Run beside the owner's cancel, another worker and itself, now meets at each step of both, on the MySQL image that the platform ships, with every change to the repository. What the two leave must be what they leave one after the other. | `test_mysql_meetings.py::test_a_writer_of_a_run_meets_another_worker`, `test_mysql_meetings.py::test_an_application_asks_for_accounts_twice_at_a_time`, `test_mysql_meetings.py::test_the_deletions_of_two_accounts_begin`, `test_mysql_meetings.py::test_a_deletion_begins_while_its_owner_works`, `test_mysql_meetings.py::test_the_revocation_of_a_provider_key_meets`, `test_mysql_meetings.py::test_the_deletion_of_a_thread_meets` |
 
 ## Required mutants
 
@@ -166,3 +167,4 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-CNV-27 | INV-CNV-01 | `apps/core/src/api/entities_api/services/threads_service.py` | An update writes every field it carries onto the thread row, so a field added to the update schema later can reassign the owner. | `test_an_update_applies_only_the_fields_of_the_update_schema` |
 | M-CNV-28 | INV-CNV-07 | `apps/core/src/api/entities_api/services/message_service.py` | A tool output submitted over HTTP is stored without an author, so no caller answers for it and erasure cannot find it by sender. | `test_a_tool_output_is_attributed_to_the_authenticated_principal` |
 | M-CNV-29 | INV-CNV-01 | `apps/core/src/api/entities_api/routers/threads_router.py` | The create route turns the service's refusal of an unknown participant into a 500 again, so a client cannot tell its own mistake from a server fault. | `test_the_create_route_answers_a_refused_participant_list_with_its_refusal` |
+| M-CNV-30 | INV-CNV-01 | `apps/core/src/api/entities_api/services/threads_service.py` | The second of two requests to delete a thread finds its rows gone half way and answers 500. | `test_the_deletion_of_a_thread_meets[the same request]` |

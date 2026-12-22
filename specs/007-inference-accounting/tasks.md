@@ -29,7 +29,7 @@ as the code changes. Phase 3 adds the rules of the OpenAI-compatible route
 
 ## Phase 2: Keep the rules held
 
-- [ ] T007 [P] [US3] Prove revocation versus resolution and duplicate claims under MySQL once the concurrency harness exists (part of 001: T043). Claims of different Runs were run on a MySQL 8.0 server by hand on 2026-12-22 (T018, GAP-75); revocation and a claim that comes twice were not
+- [X] T007 [P] [US3] Prove revocation versus resolution and duplicate claims under MySQL once the concurrency harness exists (part of 001: T043). Claims of different Runs were run on a MySQL 8.0 server by hand on 2026-12-22 (T018, GAP-75); revocation and a claim that comes twice were not [done 2026-12-22: `test_the_revocation_of_a_provider_key_meets`, `test_a_model_call_is_recorded_once` and `test_a_provider_key_is_registered_twice_at_a_time` in `tests/invariants/test_mysql_meetings.py`; what they found is T019] (001: T146)
 
 ## Dependencies and execution order
 
@@ -92,3 +92,8 @@ Mode that is asked for at the completions route is accounted under its attempt o
 
 **Checkpoint (2026-12-22, claims on MySQL)**: 20 invariants proved by 73 test functions and 133 of 133
 accounting mutants killed; the proof and the mutant of T018 are counted in the ledger. No gap.
+
+- [X] T019 MEDIUM [US3] GAP-78 (this context's part): the revocation of a provider key that met a claim of a call with that key was ended by MySQL, answered a plain 500 and left the secret in place. The revocation took the key's row and then, for the foreign key that its change touches, the owner's; the claim takes them the other way round. `ProviderKeyService.revoke` locks the owner's row first [done 2026-12-22: `provider_key_service.py`; 4 test functions of 8 cases in `tests/invariants/test_mysql_meetings.py`, one of them shared with identity (the revocation beside the deletion of the account); the required mutants M-INF-13 and M-INF02-04, which need the server] (001: T146)
+
+**Checkpoint (2026-12-22, calls and keys on MySQL)**: 20 invariants proved by 77 test functions and 135
+of 135 accounting mutants killed; no gap open.

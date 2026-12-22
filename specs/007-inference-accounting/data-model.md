@@ -64,14 +64,22 @@ fails closed (INV-INF-06). MCP registrations also reference credentials
 | Run execution ([005](../005-run-execution/spec.md)) and Execution ledger ([006](../006-execution-ledger/spec.md)) | Upstream: lineage an attempt must match; usage flows back to runs as a read model |
 | Tool integration ([009](../009-tool-integration/spec.md)) | Shares the Credential aggregate for MCP authentication |
 
-## Locks (reviewed, not tested)
+## Locks (proved on MySQL)
 
 Provider key resolution locks the key row against concurrent revocation; attempt operations lock
-the attempt row (`_locked`). SQLite ignores `SELECT ... FOR UPDATE`, so these are reviewed rather
-than proved (task T043 in [001 tasks](../001-platform-baseline/tasks.md)).
+the attempt row (`_locked`). Each of these takes the owner's row before: a claim and an attempt's end in
+their fences, and the revocation because MySQL locks that row for it in any case. The fingerprint, which
+a revocation clears, is part of the index that serves the key's reference to its owner, so without the
+lock at the start (`revoke`) the owner's row would come last, behind the key's, and a claim that begins
+with the key takes the two the other way round.
 
 The claim of a model call writes to its Run's record, so it keeps that record's order and asks for
 what is committed before its first statement (PI-22, [006](../006-execution-ledger/data-model.md),
 "Locks"): the owner's row, the erasure receipt, the Run's (a research worker's before its root's) and
-the attempt's. The suite reads this off the statements that Core sends, and claims of different Runs
-that come at one moment were run on a MySQL 8.0 server by hand (GAP-75).
+the attempt's. The suite reads this off the statements that Core sends.
+
+SQLite ignores `SELECT ... FOR UPDATE`, so since 2026-12-22 `test_mysql_meetings.py` lets these requests
+meet on a MySQL server, two at a time and at each step of both: a call's claim, its end and its closure
+with proof, a revocation beside a resolution, a claim and itself, a key registered twice, and claims of
+different Runs. Until its first run the order of the revocation was reviewed only, and was wrong
+(GAP-78).

@@ -13,12 +13,13 @@
 Identity and access owns users, their API keys and account erasure. It is upstream of every
 other context: it authenticates each request, resolves the owner every other rule is decided
 against, and holds the erasure quarantine that every admission path must honour. Its rules are
-the invariants `INV-IAM-01` to `INV-IAM-10` and the process invariants `PI-02` and `PI-18` in
+the invariants `INV-IAM-01` to `INV-IAM-11` and the process invariants `PI-02` and `PI-18` in
 [contracts/invariants.md](contracts/invariants.md), proved by tests in
 `tests/invariants/test_iam.py` (INV-IAM-10, the key of the OpenAI-compatible routes, in
 `tests/invariants/test_openai_compat.py`; PI-18, erasure and the inference calls still running,
-in `tests/invariants/test_inference_accounting.py` and `tests/invariants/test_openai_compat.py`). Where the code does not keep a rule, the rule still stands and
-the shortfall is a registered gap.
+in `tests/invariants/test_inference_accounting.py` and `tests/invariants/test_openai_compat.py`;
+requests that meet, on a MySQL server, in `tests/invariants/test_mysql_meetings.py`). Where the code
+does not keep a rule, the rule still stands and the shortfall is a registered gap.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -49,6 +50,9 @@ authentication or protected_keys"`.
    a key that is unknown, expired, revoked or of an account being erased, **Then** it gets one
    fixed answer; **When** a read-only key asks for a completion, **Then** it is refused with 403
    (INV-IAM-10).
+5. **Given** a key that is being checked, which takes a quarter of a second of a processor, **When**
+   another request or a stream needs the process, **Then** it is served meanwhile, and a burst of
+   checks takes neither the threads nor the database connections that the others need (INV-IAM-11).
 
 ---
 
@@ -192,8 +196,11 @@ the other contexts are listed under GAP-10 in [contracts/invariants.md](contract
   fine-tuned models: completion is refused (409) and the receipt stays pending; nothing is
   deleted half-way.
 - Concurrency between erasure and key issuance: both lock the user row, then the receipt, then
-  the keys. The suite runs on SQLite, which ignores row locks, so this order is reviewed, not
-  proved.
+  the keys, and so does a key's revocation. SQLite ignores row locks, so these requests, two accounts
+  that an application asks for with a key and two erasures meet on a MySQL server, at each step of
+  both. The first run found that the last three still failed there now and then (GAP-78).
+- Many requests with a key at once: the checks take turns at a limit of their own, one for each
+  processor, and only the checks wait (INV-IAM-11; GAP-77).
 - Keys share an 8-character lookup prefix; admission always verifies the full secret against the
   hash (mutant M-IAM-03 trusts the prefix and is killed).
 - The protected-key listing guard is layered (query filter and post-check); M-IAM-07 removes
@@ -254,6 +261,10 @@ the other contexts are listed under GAP-10 in [contracts/invariants.md](contract
   fence, the kind of key); a request that sends a key in both headers MUST send the same key, and
   every refused key MUST get one fixed answer. Invariant: INV-IAM-10 (since 2026-12-17, spec 016
   phase 1).
+- **FR-013** (a check holds up nobody): Nothing in the check of a key that waits or computes MUST run
+  on the event loop, and a burst of checks MUST NOT take the threads or the database connections of
+  the other requests; no coroutine of Core MUST compute the hash of a key. Invariant: INV-IAM-11
+  (since 2026-12-22; was violated: GAP-77).
 - **FR-012** (erasure waits for calls): Erasure MUST delete nothing while an inference call
   admitted before the quarantine has not ended, in any process; a managed call that runs on after
   its caller left MUST keep its owner active until it has recorded its end and its request to
@@ -272,19 +283,23 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 12 invariants of this context (10 aggregate, 2 process) are proved by at least
-  one test (36 test functions: 20 in `test_iam.py`; 10 more that prove INV-IAM-08 on the routes of
+- **SC-001**: All 13 invariants of this context (11 aggregate, 2 process) are proved by at least
+  one test (51 test functions: 24 in `test_iam.py`; 11 more that prove INV-IAM-08 on the routes of
   the other contexts, in `test_conversation.py`, `test_runs.py`, `test_assistants.py`,
-  `test_knowledge.py` and `test_execution_authority_boundaries.py`; 3 that prove INV-IAM-10 in
-  `test_openai_compat.py`; and 3 that prove PI-18, 1 in `test_inference_accounting.py` and 2 in
-  `test_openai_compat.py`); checked by `test_registry.py`.
-- **SC-002**: All 56 required identity mutants are killed (M-IAM-01 to M-IAM-43, M-IAM10-01 to
-  M-IAM10-04, M-PI02-01, M-PI02-02 and M-PI18-01 to M-PI18-07); checked by
-  `python mutation/run_kill_list.py --context identity`.
-- **SC-003**: After remediation, the 3 gaps of this context (GAP-05, GAP-10 and GAP-50, all
-  medium) are closed. GAP-05 and GAP-10 were detected by their strict expected failures turning
-  into unexpected passes and closed on 2026-12-12; GAP-50 was raised in a review and registered and
-  closed together on 2026-12-18. None is open.
+  `test_knowledge.py`, `test_coding_agent.py` and `test_execution_authority_boundaries.py`; 4 that
+  prove INV-IAM-10 in `test_openai_compat.py`; 3 that prove PI-18, 1 in
+  `test_inference_accounting.py` and 2 in `test_openai_compat.py`; and 9 in
+  `test_mysql_meetings.py`, in which two requests meet on a MySQL server); checked by
+  `test_registry.py`.
+- **SC-002**: All 67 required identity mutants are killed (M-IAM-01 to M-IAM-45, M-IAM10-01 to
+  M-IAM10-04, M-IAM11-01 to M-IAM11-06, M-PI02-01 to M-PI02-04 and M-PI18-01 to M-PI18-08; M-IAM-44,
+  M-IAM-45, M-PI02-03, M-PI02-04 and M-PI18-08 on MySQL); checked by
+  `python mutation/run_kill_list.py --context identity`, and with `--mysql` for those five.
+- **SC-003**: After remediation, the 5 gaps of this context (GAP-05, GAP-10, GAP-50, GAP-77 and
+  GAP-78, all medium) are closed. GAP-05 and GAP-10 were detected by their strict expected failures
+  turning into unexpected passes and closed on 2026-12-12; GAP-50 was raised in a review and
+  registered and closed together on 2026-12-18, and GAP-77, raised in another, and GAP-78, which the
+  first run on a MySQL server showed, on 2026-12-22. None is open.
 - **SC-004**: Zero admission paths accept an account under erasure (PI-02 together with PI-01,
   PI-03 and INV-LED-08 in the contexts that own them).
 

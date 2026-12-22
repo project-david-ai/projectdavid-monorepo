@@ -334,31 +334,38 @@ PI-19 (what every Run's context keeps), PI-20 (the owner's messages to a coding 
 coding Run that keeps running) are in the contracts of [005](../005-run-execution/contracts/invariants.md)
 and [016](../016-coding-agent/contracts/invariants.md).
 
-## Lock order (a Run's writers proved, the rest reviewed)
+## Lock order (proved on MySQL)
 
 The code documents one canonical lock order for work that can race with erasure: **User row,
 erasure receipt, then the resource** (thread, run, credential). Run admission additionally locks
 the thread before reading active runs, and provider key resolution locks the key row against
-revocation. The suite runs on SQLite, which ignores `SELECT ... FOR UPDATE`, so these orders are
-recorded here and in research.md rather than proved.
+revocation. A transaction that looks for a row that may not exist yet, and then writes it, asks for
+READ COMMITTED first, because at MySQL's default level the search locks the gap where the row would
+go.
+
+Until 2026-12-22 these orders were recorded and reviewed, because the suite's SQLite ignores
+`SELECT ... FOR UPDATE`. Since then `test_mysql_meetings.py` runs them on the MySQL image that the
+platform ships, with every change: two parties meet at each step of each one's work, and must leave
+what they leave when they take turns. The first run found seven places where the review had been
+wrong (GAP-78). One of them shows what a reading misses: MySQL checks a foreign key again when a change
+touches the index that serves it, so the revocation of a key locks its owner's row last, although no
+line of Core asks for it.
 
 Erasure's wait for inference calls (PI-18) keeps that order: under the user row and the receipt,
 `erase_user` locks the account's unfinished attempts, and the end of an attempt (its terminal
 observation or its recovery with proof) locks the user row before the attempt row, so a late end
-and the erasure's check take turns instead of interleaving. On SQLite this too is reviewed, not
-proved.
+and the erasure's check take turns instead of interleaving.
 
 The agent harness adds one order inside the run context: the Run, then its open Actions, then the
 attempt (the ledger epoch). The engine's fenced writes, the takeover of a stalled lease, the end
 of a Run and a client's tool output take the locks in that order, so a cancel and a completion
-that meet cannot wait for each other. The suite proves that a write of an old generation is
-refused and in which order the writes happen. That the locks hold on MySQL was read and not run
-until 2026-12-22, and the reading was wrong: an event names its Run by a foreign key, so MySQL
+that meet cannot wait for each other. That this holds on MySQL was read and not run until
+2026-12-22, and the reading was wrong: an event names its Run by a foreign key, so MySQL
 locked the Run's row last where the code meant to have it first, and a writer that had waited
 decided from what it had read before (GAP-73 to GAP-75). Since then PI-22 states the whole order
-([006](../006-execution-ledger/data-model.md), "Locks"), the suite reads it off the statements that
-Core sends, for each of the writers, and lets another writer commit where one would wait; the same
-meetings were run on a MySQL 8.0 server by hand, which nothing in the repository repeats (T043).
+([006](../006-execution-ledger/data-model.md), "Locks"). The suite proves it twice: it reads the
+order off the statements that Core sends, for each of the writers, and it lets each writer meet the
+owner's cancel, another worker and itself on MySQL.
 
 The coding context adds no order of its own: its admission, the owner's decision on a call and the
 sandbox's reports lock the Run, then the Action, then the attempt, the harness's order, and answer

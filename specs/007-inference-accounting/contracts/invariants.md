@@ -15,13 +15,13 @@ Aggregates: InferenceUsageAttempt, ProviderKey, Credential.
 | process | 3 | 0 | 0 | 3 |
 | **all** | 20 | 0 | 0 | 20 |
 
-73 test functions prove them, 0 open gaps touch them (3 closed) and 133 mutants are required to be killed.
+77 test functions prove them, 0 open gaps touch them (4 closed) and 135 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_coding_condensation.py test_credentials.py test_inference_accounting.py test_managed_bridge_policy.py test_openai_compat.py
+python -m pytest test_coding_condensation.py test_credentials.py test_inference_accounting.py test_managed_bridge_policy.py test_mysql_meetings.py test_openai_compat.py
 python mutation/run_kill_list.py --context accounting
 python -m pytest test_registry.py
 ```
@@ -43,9 +43,9 @@ Usage evidence is never self-contradictory (total = input + output, components w
 An attempt belongs to one owner, its identity is immutable (an exact replay returns it, any difference conflicts) and its lineage is verified against live rows the owner owns. A call of a Run that executes under an attempt of its own (an Agent Mode Run) is verified under the live root actor of that attempt that its accounting is bound to: the harness's actor, which the engine binds when it opens the attempt and before any call, or a supervisor that a role activates, which replaces it for its turn.
 
 - Code: `apps/core/src/api/entities_api/services/inference_usage_service.py::reserve_attempt`, `apps/core/src/api/entities_api/services/inference_usage_service.py::_validate_lineage`, `apps/core/src/api/entities_api/services/inference_usage_service.py::resolve_execution_lineage`, `apps/core/src/api/entities_api/clients/inference_accounting_context.py::bind_accounting_harness`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation`
-- Tests: `test_coding_condensation.py::test_a_summary_is_one_accounted_call_of_the_runs_own_model_without_tools`, `test_coding_condensation.py::test_an_agent_mode_run_asked_for_at_the_route_is_accounted_on_every_managed_family`, `test_coding_condensation.py::test_an_agent_mode_runs_managed_call_is_accounted_under_the_harness_actor_of_its_attempt`, `test_inference_accounting.py::test_a_root_runs_call_is_verified_under_the_live_root_actor_it_is_bound_to`, `test_inference_accounting.py::test_an_attempt_belongs_to_its_owner_and_its_identity_is_immutable`, `test_inference_accounting.py::test_attempt_lineage_is_verified_against_live_owned_rows`
+- Tests: `test_coding_condensation.py::test_a_summary_is_one_accounted_call_of_the_runs_own_model_without_tools`, `test_coding_condensation.py::test_an_agent_mode_run_asked_for_at_the_route_is_accounted_on_every_managed_family`, `test_coding_condensation.py::test_an_agent_mode_runs_managed_call_is_accounted_under_the_harness_actor_of_its_attempt`, `test_inference_accounting.py::test_a_root_runs_call_is_verified_under_the_live_root_actor_it_is_bound_to`, `test_inference_accounting.py::test_an_attempt_belongs_to_its_owner_and_its_identity_is_immutable`, `test_inference_accounting.py::test_attempt_lineage_is_verified_against_live_owned_rows`, `test_mysql_meetings.py::test_a_model_call_is_recorded_once`
 - Closed gaps: GAP-54 (high)
-- Mutants: M-INF-04, M-INF-05, M-INF02-01, M-INF02-02, M-INF02-03
+- Mutants: M-INF-04, M-INF-05, M-INF02-01, M-INF02-02, M-INF02-03, M-INF02-04
 
 ### INV-INF-03: aggregate InferenceUsageAttempt, enforced
 
@@ -68,8 +68,9 @@ A provider key fingerprint is an HMAC under a configured 32-byte key, bound to o
 Provider keys are owner-scoped and revocation is permanent (the secret is destroyed).
 
 - Code: `apps/core/src/api/entities_api/services/provider_key_service.py::ProviderKeyService`
-- Tests: `test_credentials.py::test_provider_keys_are_owner_scoped_and_revocation_is_permanent`
-- Mutants: M-INF-08
+- Tests: `test_credentials.py::test_provider_keys_are_owner_scoped_and_revocation_is_permanent`, `test_mysql_meetings.py::test_a_deletion_meets_the_revocation_of_a_provider_key`, `test_mysql_meetings.py::test_a_provider_key_is_registered_twice_at_a_time`, `test_mysql_meetings.py::test_the_revocation_of_a_provider_key_meets`
+- Closed gaps: GAP-78 (medium)
+- Mutants: M-INF-08, M-INF-13
 
 ### INV-INF-06: aggregate Credential, enforced
 
@@ -191,7 +192,7 @@ Recovery of a stuck attempt needs explicit proof that the worker is inactive, ne
 A provider secret is released only for the owner's active key of the requested provider, and usage lineage refuses revoked or mismatched keys.
 
 - Code: `apps/core/src/api/entities_api/services/provider_key_service.py::ProviderKeyService`
-- Tests: `test_credentials.py::test_a_provider_secret_is_released_only_for_an_active_matching_key`
+- Tests: `test_credentials.py::test_a_provider_secret_is_released_only_for_an_active_matching_key`, `test_mysql_meetings.py::test_the_revocation_of_a_provider_key_meets`
 - Mutants: M-PI09-01
 
 ## Process invariants owned by other contexts
@@ -218,6 +219,7 @@ No open gap: the code upholds every invariant of this context.
 | GAP-52 | high | INV-INF-11 | The route refused the prompt cache key that OpenHands sends with every request | Closed 2026-12-19 (spec 016, found while OpenHands was run against phase 1): `prompt_cache_key`, `prompt_cache_retention` and `safety_identifier` are in `IGNORED`, so the route answers such a request and names them in `X-ProjectDavid-Ignored-Params`; none reaches the provider. | `test_openai_compat.py::test_the_prompt_cache_and_safety_hints_that_clients_send_are_accepted` |
 | GAP-54 | high | INV-INF-02 | Every managed call of an Agent Mode Run was refused by the usage ledger | Closed 2026-12-19 (spec 016 phase 3, found while the summary call was proved accounted): the engine binds the harness's actor (`bind_accounting_harness`) when it opens an Agent Mode Run's attempt; each turn's scope inherits the binding, and a supervisor that a role activates in the same attempt replaces it for its turn. The ledger accepts the live harness actor of the Run's current attempt as a root actor, as it accepts a live supervisor; an unbound call, another actor, another Run's attempt and a retired actor are still refused. | `test_coding_condensation.py::test_an_agent_mode_runs_managed_call_is_accounted_under_the_harness_actor_of_its_attempt`, `test_coding_condensation.py::test_a_summary_is_one_accounted_call_of_the_runs_own_model_without_tools`, `test_inference_accounting.py::test_a_root_runs_call_is_verified_under_the_live_root_actor_it_is_bound_to` |
 | GAP-70 | low | INV-INF-11, INV-INF-15, INV-INF-16, INV-COD-29 | A body with an unexpected JSON value answered a plain 500 instead of the route's refusal | Closed 2026-12-21 (spec 016 T101, spec 007 T017): the three routes read a body and test a word through one helper each, and the credentials' route and the Messages reply take the same error as they take a body that is no JSON. | `test_openai_compat.py::test_a_body_with_any_json_anywhere_gets_the_dialects_refusal_and_never_a_plain_500`, `test_openai_compat.py::test_the_callers_messages_reach_the_model_in_order_and_its_calls_come_back_whole`, `test_coding_credentials.py::test_a_body_that_is_not_valid_is_refused_in_fixed_words_that_never_repeat_it` |
+| GAP-78 | medium | PI-22, PI-02, INV-IAM-06, INV-INF-05, INV-CNV-01 | Two requests that met on MySQL could end with an error for one of them | Closed 2026-12-22 (001 T043, spec 002 T022, 003 T029, 006 T019, 007 T019): every pair of these requests, and every writer of a Run beside the owner's cancel, another worker and itself, now meets at each step of both, on the MySQL image that the platform ships, with every change to the repository. What the two leave must be what they leave one after the other. | `test_mysql_meetings.py::test_a_writer_of_a_run_meets_another_worker`, `test_mysql_meetings.py::test_an_application_asks_for_accounts_twice_at_a_time`, `test_mysql_meetings.py::test_the_deletions_of_two_accounts_begin`, `test_mysql_meetings.py::test_a_deletion_begins_while_its_owner_works`, `test_mysql_meetings.py::test_the_revocation_of_a_provider_key_meets`, `test_mysql_meetings.py::test_the_deletion_of_a_thread_meets` |
 
 ## Required mutants
 
@@ -339,6 +341,8 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-INF17-04 | INV-INF-17 | `apps/core/src/api/entities_api/clients/bedrock_models.py` | Core's cap for a model is changed and the shipped policy is not, so the two disagree. | `test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it` |
 | M-INF17-05 | INV-INF-17 | `apps/core/src/api/entities_api/clients/bedrock_models.py` | Core raises a cap and the shipped policy still refuses what Core now asks for. | `test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it` |
 | M-INF17-06 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | A policy names a model that Core does not know, and the public model that it was for has none: the billing service refuses it. | `test_every_public_model_has_a_policy_and_no_policy_names_a_model_core_does_not_know` |
+| M-INF02-04 | INV-INF-02 | `apps/core/src/api/entities_api/services/erasure_state.py`, `apps/core/src/api/entities_api/services/inference_usage_service.py` | A call's end is overwritten by the repair that had found it open. | `test_a_model_call_is_recorded_once[ends-is_closed_with_proof]` |
+| M-INF-13 | INV-INF-05 | `apps/core/src/api/entities_api/services/provider_key_service.py` | The revocation takes the key and then its owner, a call that begins with the key the other way round, and MySQL ends the revocation, so the secret stays. | `test_the_revocation_of_a_provider_key_meets[a call begins with it]` |
 | M-INF14-03 | INV-INF-14 | `apps/core/src/api/entities_api/routers/openai_compat_router.py` | The route never asks whether the caller of a reply that is not streamed is still there, so a call nobody waits for runs on, a local one to its end. | `test_a_caller_who_leaves_a_whole_reply_ends_a_local_call_and_gives_its_slot_back`, `test_a_caller_who_leaves_a_whole_reply_never_cuts_a_managed_call_short` |
 | M-INF14-04 | INV-INF-14 | `apps/core/src/api/entities_api/routers/openai_compat_router.py` | The look at the caller is put off by every event, so a model that keeps on talking is never asked about its caller. | `test_a_caller_who_leaves_a_whole_reply_ends_a_local_call_and_gives_its_slot_back` |
 | M-INF14-05 | INV-INF-14 | `apps/core/src/api/entities_api/routers/openai_compat_router.py` | The wait for the call's first event does not ask about the caller, so a caller who leaves before the first word ends nothing. | `test_a_caller_who_leaves_a_whole_reply_ends_a_local_call_and_gives_its_slot_back`, `test_a_caller_who_leaves_a_whole_reply_never_cuts_a_managed_call_short` |

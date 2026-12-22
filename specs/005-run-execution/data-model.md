@@ -115,7 +115,7 @@ writes, because the service keeps them redundant with the epoch guard; the datab
 | Client SDK ([012](../012-client-sdk/spec.md)) | Downstream conformist: polls runs and must recognise every status |
 | Agent harness ([014](../014-agent-harness/spec.md)) | Downstream extension, for a Run in Agent Mode only: the Run and Action services call it (the attempt's end in `_transition_with_artifact_recovery`, the fence and the record in `create_action` and `update_action_status`, `current_turn`, `Action.turn_index`); no table, column or status is added; PI-15 spans both contexts |
 
-## Locks (reviewed, not tested)
+## Locks (proved on MySQL)
 
 Admission takes **User row -> erasure receipt -> Thread** (`runs_service.py`: "Canonical lock
 order"), then reads the thread's active runs. A status write that makes a run active takes the
@@ -125,13 +125,14 @@ status, and so whether the write is a resume, is only known once the run is lock
 reads the thread's other runs in a session of its own, begun after the Thread lock, so that they
 are current whatever the isolation level of the locking session is: under REPEATABLE READ its
 snapshot began with its first read of the run, before the lock, and would not show a run admitted
-in between. SQLite ignores `SELECT ... FOR UPDATE`, so the locks are reviewed rather than proved
-(task T043 in [001 tasks](../001-platform-baseline/tasks.md)); the Core unit test
-`test_run_resume_beside_active_run.py` pins the order of the locking statements and the session
-of the check. For an Agent Mode Run the harness takes two more locks after the Run row, the Run's
+in between. SQLite ignores `SELECT ... FOR UPDATE`, so `test_mysql_meetings.py` lets an admission and a
+resume meet each other, themselves and the erasure of the account on a MySQL server, at each step of
+both (T009); the Core unit test `test_run_resume_beside_active_run.py` pins the order of the locking
+statements and the session of the check. For an Agent Mode Run the harness takes two more locks after the Run row, the Run's
 open Actions and then the attempt (the ledger epoch), in that order everywhere
 ([014](../014-agent-harness/data-model.md)). Since 2026-12-22 every transaction that writes to such a
 Run's record, a status write and an Action's among them, asks for what is committed before its first
 statement and takes the Run's row before the Run's Actions and its attempt (PI-22,
 [006](../006-execution-ledger/data-model.md), "Locks"); the suite reads that order off the statements,
-and its meetings were run on a MySQL 8.0 server by hand (GAP-73 to GAP-75).
+and lets each writer meet the owner's cancel, another worker and itself on MySQL (GAP-73 to GAP-75,
+GAP-78).

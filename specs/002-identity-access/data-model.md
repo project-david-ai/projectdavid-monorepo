@@ -73,11 +73,30 @@ GAP-03 in [003](../003-conversation/spec.md) once weakened erasure; since 2026-1
 the authenticated caller as the sender, so a body cannot put another tenant's messages in an
 erasure's reach.
 
-## Locks (reviewed, not tested)
+## Locks (proved on MySQL)
 
 `account_erasure.py` documents the order shared with credential issuance: **user row, erasure
 receipt, then API credentials**. The wait for inference calls keeps it: `erase_user` locks the
 account's unfinished attempts after the user row and the receipt, and the end of an attempt locks
-the user row before the attempt row. The suite runs on SQLite, which ignores `SELECT ... FOR UPDATE`,
-so the order is reviewed rather than proved (task T043 in
-[001 tasks](../001-platform-baseline/tasks.md) adds a MySQL concurrency harness).
+the user row before the attempt row. A key's revocation keeps it too (`revoke_key`): `is_active` is
+part of the index that serves the key's reference to its user, so MySQL locks the user's row for the
+change in any case, and without the lock at the start it would come last.
+
+`begin_erasure` and `ensure_user_api_key`, with which an application asks for a user's account and a
+key of it, look for a row that may not exist yet, and then write it. At MySQL's default isolation
+level such a search locks the gap where the row would go, for everyone else whose row goes there, so
+both ask for READ COMMITTED first (`db/isolation.py`), and the second begins a transaction of its own
+for it.
+
+SQLite ignores `SELECT ... FOR UPDATE`, so until 2026-12-22 the order was reviewed rather than proved.
+Since then `test_mysql_meetings.py` lets these requests meet on a MySQL server, two at a time and at
+each step of both, with every change (T043 in [001 tasks](../001-platform-baseline/tasks.md)). Its
+first run found that a revocation, two accounts asked for with a key and two erasures did not keep the
+rule (GAP-78).
+
+## The check of a key
+
+`get_api_key` answers a missing or malformed key itself and hands the rest (the look-up, the bcrypt
+hash of about 230 milliseconds, the erasure fence, the clocks) to a worker thread. A limiter of its own admits
+one check for each processor, eight at most; a request that waits there holds no thread and no
+database connection (INV-IAM-11, GAP-77).

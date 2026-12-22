@@ -7,7 +7,7 @@
 ## Summary
 
 Specify the Conversation bounded context as it exists on `dev` and make its rules executable:
-9 aggregate invariants on Thread and Scratchpad, proved by 20 test functions and guarded by 29
+9 aggregate invariants on Thread and Scratchpad, proved by 22 test functions and guarded by 30
 required mutants. At baseline four invariants were only partly kept or not kept at all; their 5
 gaps became remediation tasks for the legacy `projectdavid-core` repository. Convergence,
 2026-12-11: the critical gap (GAP-01) was fixed in `apps/core` here at the maintainer's request,
@@ -18,7 +18,9 @@ open. Two more converge passes the same day found five defects the baseline had 
 and fixed them (the metadata sent at creation was dropped, a participant list sent with an
 update was dropped, an update wrote any field it carried onto the row, a tool output submitted
 over HTTP had no author, and the create route answered a refused participant list with a 500),
-which adds 7 required mutants (M-CNV-23 to M-CNV-29). The
+which adds 7 required mutants (M-CNV-23 to M-CNV-29). On 2026-12-22 the first run of the suite on a
+MySQL server found that the second of two requests to delete a thread answered 500 (GAP-78), which
+adds M-CNV-30. The
 method (read-only import of production code, strict expected failures for gaps, the
 fragment-based kill list) is shared with every context and recorded in
 [001 research](../001-platform-baseline/research.md).
@@ -41,13 +43,13 @@ required kill list (`python mutation/run_kill_list.py --context conversation`)
 
 **Project Type**: web service (one bounded context of Core)
 
-**Performance Goals**: the context's tests in a few seconds; its 29 mutants in about a minute
+**Performance Goals**: the context's tests in a few seconds; its 30 mutants in about a minute
 on 4 cores
 
 **Constraints**: the baseline made no edit under `apps/` or `packages/`; convergence tasks
 change `apps/core` only where the maintainer approves (T008, 2026-12-11); offline; no secrets in tests
 
-**Scale/Scope**: 2 aggregates (Thread with Message, Scratchpad), 9 invariants, 5 gaps (all closed), 5 side findings fixed
+**Scale/Scope**: 2 aggregates (Thread with Message, Scratchpad), 9 invariants, 5 gaps and a share of GAP-78 (all closed), 5 side findings fixed
 
 ## Constitution Check
 
@@ -63,7 +65,7 @@ v1.0.0.*
 | V Secrets never leave, errors say nothing | Passes | no secret is handled; no finding |
 | VI Outbound access policy-gated | Not applicable | no outbound access |
 | VII One published language | Passes | no finding; schemas come from `projectdavid_common` |
-| VIII Invariants are executable | Passes | 9 of 9 invariants proved, 29 of 29 mutants killed; INV-CNV-02 lost its mutation exemption when GAP-01's read check was added (M-CNV-12 to M-CNV-14); M-CNV-15 to M-CNV-22 guard the other four gaps and M-CNV-23 to M-CNV-29 the side findings |
+| VIII Invariants are executable | Passes | 9 of 9 invariants proved, 30 of 30 mutants killed; INV-CNV-02 lost its mutation exemption when GAP-01's read check was added (M-CNV-12 to M-CNV-14); M-CNV-15 to M-CNV-22 guard the other four gaps, M-CNV-23 to M-CNV-29 the side findings and M-CNV-30 GAP-78 |
 
 The baseline may fail principles I to III here because it describes existing behaviour; each
 failure is a gap with a task in [tasks.md](tasks.md).

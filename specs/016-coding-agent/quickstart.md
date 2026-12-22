@@ -338,9 +338,9 @@ first owners in `CODING_GIT_OWNERS`, and restarts the API and the git proxy
 [contracts/clients-and-self-hosting.md](contracts/clients-and-self-hosting.md), section 4). A
 deployment with a compose file of its own adds the `coding-git` service, its network and its two
 volumes, and the two mounts of the API and the sandbox, as that section's steps say. The API's image
-pins the ORM release that it was built with: git stays off for every session until an ORM release
-that carries the two tables of phase 2c is pinned, and the API's log says so at start-up (data
-model, "Tables of phase 2c"). An owner installs the app on the repository, links their GitHub
+has the two tables of phase 2c since it pins the ORM release 1.26.0 (T073, 2026-12-22); with an older
+image git stays off for every session, and the API's log says so at start-up (data model, "Tables of
+phase 2c"). An owner installs the app on the repository, links their GitHub
 account once, and creates the thread's workspace from the repository:
 
 ```python

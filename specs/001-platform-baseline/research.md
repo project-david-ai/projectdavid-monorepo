@@ -31,8 +31,9 @@
   unchanged on SQLite. Two DDL-only adaptations emulate MySQL behaviour the code relies on
   (BIGINT auto-increment keys, `messages.sequence_no` assigned on insert), and SQLite foreign
   keys are switched on.
-- **Alternatives**: MySQL in Docker (needs network and Docker, still no concurrency harness);
-  mocking services (would test the mocks).
+- **Alternatives**: MySQL for every test (needs a server, and a database built anew for each of
+  some 2,300 tests); mocking services (would test the mocks). What only MySQL shows, its row locks,
+  has tests of its own since 2026-12-22 (D11).
 
 ### D2. Gaps as strict expected failures
 
@@ -169,11 +170,56 @@ killed through the error type).
   whose text holds a database URL, a host and a credential; 40 mutants put the text back on
   each path or break what keeps a run's failure honest.
 
+### D11. What two requests do to each other is proved on MySQL, against the code's own turns (T043)
+
+- **Decision**: `test_mysql_meetings.py` runs Core's own services on the MySQL image that the
+  platform ships, in a database that Core's migrations build, and lets two parties meet. The first
+  stops at one of its points (behind each statement, and where each transaction begins), the second
+  runs until it has ended or waits for a lock, and then the first goes on; then every other point,
+  and the other way round. A meeting is right when both answers and all rows are what they are when
+  the second party's work comes before one of the first one's transactions or after the last, and
+  when MySQL ended neither. The tests that need the server carry the marker `mysql`, are skipped
+  without the address in `INVARIANTS_MYSQL_URL`, and run in a CI job that always has one.
+- **Rationale**: transactions that lock what they decide on are as good as transactions one after
+  the other, so the code's own result without a race says what its result in one must be. No test
+  states what a writer should do, so none can state it wrongly, and a new pair of parties is a line.
+  Stopping at every point leaves nothing to luck: each fault that the first run found shows on every
+  run, where a load of requests found it once in some hundred.
+- **Alternatives**: a load of random requests (finds a race once in a while and cannot say that
+  there is none); assertions on each race by hand (as many judgements as pairs, 630 of a Run's
+  writers alone); `SKIP LOCKED` or a retry of what MySQL ended (hides the order instead of keeping
+  it; 014 research D12).
+- **Evidence**: on the code before GAP-73 to GAP-75 were closed, 13 of the 36 writers of a Run went
+  wrong beside the owner's cancel, with every one of the faults that a server run by hand had shown.
+  On the code after it the first run found seven more places, outside what had been run by hand
+  (GAP-78).
+- **Limit**: two parties at a time; three that wait in a circle, and what a long transaction does
+  to many, are not run. CI lets each writer of a Run meet the owner's cancel, another worker and
+  itself. All 630 pairs of different writers were run once by hand, and one leaves what no two turns
+  leave: a research worker that is linked while its tree is cancelled is stopped by its own check of
+  the root (`assert_execution_active`), not by the cancel. That is also what happens when it is
+  linked after the cancel; only the two events stand in the other order.
+
+### D12. A key is checked in a thread, with a limit of its own (GAP-77)
+
+- **Decision**: `get_api_key` stays the one check and a coroutine, refuses a missing or short key
+  itself, and hands everything that waits or computes to a worker thread. A limiter that belongs to
+  the event loop admits one check per processor, eight at most.
+- **Rationale**: bcrypt lets go of Python's lock while it computes, so the loop goes on at once and
+  the checks use the processors side by side. In the pool that Starlette shares among all routes a
+  burst of checks would take the threads that routes and Runs wait for, and each check a database
+  connection; a request that waits at the limiter holds neither.
+- **Alternatives**: a plain dependency (FastAPI would run it in the shared pool, 40 at once, each
+  with a connection of 60); a cache of keys that were verified (a revoked key would live on for a
+  while, or every hit would ask the database again, and a verified secret would stay in memory); a
+  cheaper hash (weakens what a stolen table gives away). The first two are open to the maintainer,
+  should the cost of a check itself, about 230 milliseconds of a processor, become the bottleneck.
+
 ## Coverage limits
 
 | Area | Status | Why |
 |---|---|---|
-| Row locks and lock order (MySQL `FOR UPDATE`) | Order proved for the writers of a Run's record, the rest reviewed, no lock taken | SQLite ignores row locks. For a Run's writers the suite reads the locks off the statements that Core sends (PI-22), since a MySQL server showed on 2026-12-22 that a review had missed three faults (GAP-73 to GAP-75); a concurrency harness on MySQL in CI is follow-up work (T043) |
+| Row locks and lock order (MySQL `FOR UPDATE`) | Proved for two parties at a time | Every writer of a Run's record, and the requests that admit, issue, register, revoke, record and erase, meet at each step on a MySQL server (D11); on SQLite the suite also reads the order off the statements that Core sends (PI-22). Three parties in a circle and the load of many are not run |
 | Redis (request activity, caches), Samba, Qdrant | Stand-ins | Infrastructure behaviour is out of the suite's scope; the domain rules around them are tested |
 | Real HTTP, DNS and browser traffic | Stand-ins | The policy decisions are tested; nothing leaves the machine. The web reader's egress was also checked once against a real Chromium over CDP (not the browserless image) |
 | Column widths under MySQL strict mode (`Run.last_error` is `VARCHAR(256)`) | Emulated | SQLite does not enforce widths; the proofs check the length of what is stored and that a refused write cannot stop the `failed` transition |

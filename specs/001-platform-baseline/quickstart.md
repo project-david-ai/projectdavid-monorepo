@@ -12,8 +12,22 @@ pip install -r /tmp/core-reqs.txt pytest pyyaml
 
 cd tests/invariants
 python -m pytest -m "not mutation"     # invariants, gaps and registry checks (about 12 min on 4 cores)
-python -m pytest                       # everything, including the 1805 required mutants (about 80 min on 4 cores)
+python -m pytest                       # everything, including the 1825 required mutants (about 80 min on 4 cores)
 ```
+
+The tests that let two requests meet on MySQL (marker `mysql`, and 14 of the mutants) are skipped
+without a server. CI always runs them; to run them here, start one that lasts as long as you need it:
+
+```bash
+docker run --rm -d --name invariants-mysql -p 127.0.0.1:3306:3306 --tmpfs /var/lib/mysql \
+  -e MYSQL_ALLOW_EMPTY_PASSWORD=yes mysql:8.0
+export INVARIANTS_MYSQL_URL=mysql+pymysql://root@127.0.0.1:3306
+python -m pytest -m mysql                      # about 9 min
+python mutation/run_kill_list.py --mysql       # their mutants, about 3 min
+```
+
+A run makes a database of its own there and drops it at the end. One that was killed leaves its
+database, named `invariants_` and twelve characters, behind.
 
 Run it as a normal user, as CI does: the sandbox proofs include directories without permission
 bits and files that another user owns, which root ignores, so a sandbox mutant can survive as root.
@@ -30,7 +44,7 @@ and not yet fixed is a strict expected failure; an `XPASS(strict)` failure means
 
 ```bash
 python mutation/run_kill_list.py --check             # fragments still match the code
-python mutation/run_kill_list.py                     # all mutants, one job per CPU (max 4)
+python mutation/run_kill_list.py                     # all that need no server, one job per CPU (max 4)
 python mutation/run_kill_list.py M-RUN-01 M-IAM-03   # selected mutants
 python mutation/run_kill_list.py --json /tmp/kill.json
 ```
@@ -45,8 +59,9 @@ invisible, mutate both layers in one mutant.
 2. Add or change the tests; mark them `@pytest.mark.invariant("INV-...")`, and gap tests with
    `@gap("GAP-..", "...")` from `invariant_support`.
 3. Add a mutant to `mutation/kill_list.yaml` (or, for the coding agent's context,
-   `mutation/kill_list_coding.yaml`, and for the outbound gateway's,
-   `mutation/kill_list_gateway.yaml`) for every enforced invariant.
+   `mutation/kill_list_coding.yaml`, for the outbound gateway's,
+   `mutation/kill_list_gateway.yaml`, and for a fault that only MySQL shows,
+   `mutation/kill_list_mysql.yaml`) for every enforced invariant.
 4. `python render_contracts.py` to refresh `specs/001-platform-baseline/contracts/` and the
    `contracts/invariants.md` of every context spec.
 5. Update the context's spec if a requirement, a gap or a task changed (`test_registry.py`
