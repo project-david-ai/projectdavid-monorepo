@@ -15,7 +15,6 @@ keeps the caller's call id and name, and a function of a namespace keeps its nam
 
 from __future__ import annotations
 
-import json
 import secrets
 import time
 from dataclasses import dataclass, field
@@ -28,6 +27,8 @@ from src.api.entities_api.services.openai_compat_service import (
     ChatRequest,
     CompatError,
     _count,
+    _json_object,
+    _one_of,
     _unset,
     invalid,
     max_messages,
@@ -246,7 +247,7 @@ def _input(raw, instructions, spaced, limit) -> tuple[list, Optional[str], set]:
             raise unknown(f"{where}.{sorted(extra)[0]}")
         if kind == "message":
             role = item.get("role")
-            if role not in _INPUT_ROLES:
+            if not _one_of(role, _INPUT_ROLES):
                 raise invalid(f"{where}.role")
             if item.get("phase") is not None:
                 if role != "assistant" or item["phase"] not in (
@@ -356,7 +357,7 @@ def _tools(raw, limit: int) -> tuple[list, dict, set]:
         if not isinstance(tool, dict):
             raise invalid(where)
         kind = tool.get("type")
-        if kind in _SEARCH:
+        if _one_of(kind, _SEARCH):
             ignored.add(f"tools.{kind}")
             continue
         if kind == "function":
@@ -407,7 +408,11 @@ def _tool_choice(raw, tools: list, spaced: dict):
     if isinstance(raw, dict) and raw.get("type") == "function":
         name = raw.get("name")
         offered = {tool["function"]["name"] for tool in tools}
-        if set(raw) == {"type", "name"} and name in offered and name not in spaced:
+        if (
+            set(raw) == {"type", "name"}
+            and _one_of(name, offered)
+            and name not in spaced
+        ):
             return {"type": "function", "function": {"name": name}}
         raise invalid("tool_choice")
     if isinstance(raw, dict) and isinstance(raw.get("type"), str):
@@ -425,13 +430,13 @@ def _reasoning(raw, ignored: list) -> tuple[Optional[str], Optional[str]]:
     if extra:
         raise unknown(f"reasoning.{sorted(extra)[0]}")
     effort = raw.get("effort")
-    if effort is not None and effort not in _EFFORTS:
+    if effort is not None and not _one_of(effort, _EFFORTS):
         raise invalid("reasoning.effort")
     summary = None
     for key in ("summary", "generate_summary"):
         value = raw.get(key)
         if value is not None:
-            if value not in _SUMMARIES:
+            if not _one_of(value, _SUMMARIES):
                 raise invalid(f"reasoning.{key}")
             summary = value
             ignored.append(f"reasoning.{key}")
@@ -450,19 +455,14 @@ def _text_config(raw, ignored: list) -> None:
         raise unsupported("text.format")  # structured output, as `response_format`
     verbosity = raw.get("verbosity")
     if verbosity is not None:
-        if verbosity not in _VERBOSITY:
+        if not _one_of(verbosity, _VERBOSITY):
             raise invalid("text.verbosity")
         ignored.append("text.verbosity")
 
 
 def parse_responses_request(body: bytes) -> ResponsesRequest:
     """Check a Responses request body (INV-INF-11, INV-INF-15); nothing is spent on a refusal."""
-    try:
-        data = json.loads(body)
-    except (ValueError, UnicodeDecodeError):
-        raise invalid(None) from None
-    if not isinstance(data, dict):
-        raise invalid(None)
+    data = _json_object(body)
     ignored: list = []
     for key, value in data.items():
         if key in _HONOURED:

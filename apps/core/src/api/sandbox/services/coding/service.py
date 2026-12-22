@@ -310,11 +310,12 @@ class CodingService:
         ) + sum(1 for o in self._opening if o.parent_run_id == parent_run_id)
 
     def session_live(self, owner_id: str, thread_id: str) -> bool:
-        """Whether a session mounts the workspace: its Run's own or an explorer's."""
+        """Whether a session mounts the workspace, or is being opened on it: its Run's own or an
+        explorer's."""
         return any(
             s.owner_id == owner_id and s.thread_id == thread_id
             for s in self.live_sessions()
-        )
+        ) or any(o.key[:2] == (owner_id, thread_id) for o in self._opening)
 
     def _lock(self, key: tuple[str, ...]) -> asyncio.Lock:
         lock = self._locks.get(key)
@@ -605,6 +606,9 @@ class CodingService:
                 if any(
                     s.workspace_dir.startswith(directory + os.sep)
                     for s in self.live_sessions()
+                ) or any(
+                    self.store.paths(*key).directory == directory
+                    for key in {o.key[:2] for o in self._opening} | self.busy
                 ):
                     continue
                 await loop.run_in_executor(None, _remove, directory)

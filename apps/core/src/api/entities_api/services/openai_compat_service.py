@@ -358,6 +358,23 @@ def _unset(value: Any) -> bool:
     return value is None or value is False or value == [] or value == ""
 
 
+def _one_of(value: Any, names) -> bool:
+    """Whether a JSON value is one of ``names``. A list or an object is not, and cannot even be
+    looked up in a set."""
+    return isinstance(value, str) and value in names
+
+
+def _json_object(body: bytes) -> dict:
+    """The request body as the JSON object that it must be, nested no deeper than can be read."""
+    try:
+        data = json.loads(body)
+    except (ValueError, RecursionError):
+        raise invalid(None) from None
+    if not isinstance(data, dict):
+        raise invalid(None)
+    return data
+
+
 @dataclass
 class ChatRequest:
     model: str
@@ -466,7 +483,7 @@ def _messages(raw, limit: int) -> tuple[list, Optional[int], bool]:
         role = message.get("role")
         if role == "function":
             raise unsupported(f"{where}.role")
-        if role not in _ROLES:
+        if not _one_of(role, _ROLES):
             raise invalid(f"{where}.role")
         for key, value in message.items():
             if key in ("role", "content", "name", "tool_calls", "tool_call_id"):
@@ -588,7 +605,7 @@ def _tool_choice(raw, tools: list):
         and raw["type"] == "function"
         and isinstance(raw["function"], dict)
         and set(raw["function"]) == {"name"}
-        and raw["function"]["name"] in names
+        and _one_of(raw["function"]["name"], names)
     ):
         return {"type": "function", "function": {"name": raw["function"]["name"]}}
     raise invalid("tool_choice")
@@ -614,12 +631,7 @@ def _stop(value) -> tuple:
 
 def parse_request(body: bytes) -> ChatRequest:
     """Check a request body (INV-INF-11, INV-INF-12). Nothing is spent on a refusal."""
-    try:
-        data = json.loads(body)
-    except (ValueError, UnicodeDecodeError):
-        raise invalid(None) from None
-    if not isinstance(data, dict):
-        raise invalid(None)
+    data = _json_object(body)
     ignored = []
     for key, value in data.items():
         if key in _HONOURED:
@@ -670,7 +682,7 @@ def parse_request(body: bytes) -> ChatRequest:
     budget = completion if completion is not None else legacy
     budget_param = "max_completion_tokens" if completion is not None else "max_tokens"
     effort = data.get("reasoning_effort")
-    if effort is not None and effort not in _EFFORTS:
+    if effort is not None and not _one_of(effort, _EFFORTS):
         raise invalid("reasoning_effort")
     stop = _stop(data.get("stop"))
     if named:

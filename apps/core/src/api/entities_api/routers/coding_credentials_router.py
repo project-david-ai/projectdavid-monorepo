@@ -57,7 +57,7 @@ async def _body(request: Request) -> dict[str, Any]:
         raise _refused(invalid)
     try:
         document = json.loads(data)
-    except ValueError:
+    except (ValueError, RecursionError):
         raise _refused(invalid) from None
     if not isinstance(document, dict) or set(document) - FIELDS:
         raise _refused(invalid)

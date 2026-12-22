@@ -35,6 +35,14 @@ from sandbox.services.isolation.workspace import remove_tree, tree_usage
 from .settings import CodingSettings
 
 STATES = ("importing", "ready", "deleting")
+#: The undo history of a workspace holds at most this many changes and this many bytes of what
+#: they replaced, whatever ``CODING_UNDO_DEPTH`` lets each file keep: the file edited longest ago
+#: loses its oldest change first, and the newest change always stays.
+UNDO_CHANGES = 1000
+UNDO_BYTES = 64 * 1024 * 1024
+#: The longest record (``meta.json``) that is read: several times what a full history takes, so
+#: that a workspace never writes a record that it cannot read back.
+RECORD_BYTES = 1024 * 1024
 #: The fixed refusals of an import; Core turns each code into a fixed text (422).
 IMPORT_REFUSALS = frozenset(
     {
@@ -125,7 +133,7 @@ class WorkspaceStore:
             return None
         try:
             with os.fdopen(descriptor, "rb") as handle:
-                meta = json.loads(handle.read(65536))
+                meta = json.loads(handle.read(RECORD_BYTES))
         except (OSError, ValueError):
             return None
         return meta if isinstance(meta, dict) else None
@@ -238,9 +246,14 @@ class WorkspaceStore:
         return self.status(owner_id, thread_id) or {}
 
     def ensure(self, owner_id: str, thread_id: str) -> None:
-        """The workspace a coding call needs: an empty one when the thread has none."""
-        if self.meta(owner_id, thread_id) is None:
-            self.create_empty(owner_id, thread_id)
+        """The workspace a coding call needs: an empty one when the thread has none. One whose
+        record is there and cannot be read may hold work: it is refused, never replaced.
+        """
+        if self.meta(owner_id, thread_id) is not None:
+            return
+        if os.path.lexists(self.paths(owner_id, thread_id).meta):
+            raise WorkspaceError("state")
+        self.create_empty(owner_id, thread_id)
 
     def staging(self, owner_id: str, thread_id: str) -> str:
         """A directory of the service beside the workspace, for an import to fill."""
@@ -323,7 +336,9 @@ class WorkspaceStore:
         return remove_tree(paths.directory)
 
     def expired(self, now: float | None = None) -> list[tuple[str, str]]:
-        """(account directory, workspace directory) of every workspace past its retention."""
+        """(account directory, workspace directory) of every workspace past its retention. One
+        without a record that can be read (it is being made, or its record was damaged) was last
+        used when its directory last changed, which every write of the record does."""
         now = time.time() if now is None else now
         found = []
         try:
@@ -352,6 +367,11 @@ class WorkspaceStore:
                     WorkspacePaths(account=account.path, directory=entry.path)
                 )
                 last_used = float((meta or {}).get("last_used_at") or 0)
+                if not last_used:
+                    try:
+                        last_used = entry.stat(follow_symlinks=False).st_mtime
+                    except OSError:
+                        continue
                 if last_used + self.settings.retention_seconds < now:
                     found.append((account.path, entry.path))
         return found
@@ -384,20 +404,39 @@ class WorkspaceStore:
         with os.fdopen(descriptor, "wb") as handle:
             handle.write(data)
         history = meta.setdefault("undo", {})
-        stack = history.setdefault(key, [])
+        # The files stay in the order of their last edit: the first was edited longest ago.
+        stack = history[key] = history.pop(key, [])
         stack.append({"id": entry_id, "absent": absent})
         while len(stack) > self.settings.undo_depth:
             dropped = stack.pop(0)
             self._remove_entry(paths, dropped["id"])
+        self._trim_undo(paths, history)
         self._write_meta(paths, meta)
 
-    def _remove_entry(self, paths: WorkspacePaths, entry_id: str) -> None:
+    def _trim_undo(self, paths: WorkspacePaths, history: dict[str, Any]) -> None:
+        """Keep the whole history within ``UNDO_CHANGES`` and ``UNDO_BYTES``."""
+        changes = sum(len(stack) for stack in history.values())
+        size = tree_usage(paths.undo)
+        while changes > 1 and (changes > UNDO_CHANGES or size > UNDO_BYTES):
+            oldest = next(iter(history))
+            if history[oldest]:
+                dropped = history[oldest].pop(0)
+                size -= self._remove_entry(paths, dropped["id"])
+                changes -= 1
+            if not history[oldest]:
+                del history[oldest]
+
+    def _remove_entry(self, paths: WorkspacePaths, entry_id: str) -> int:
+        """Remove what one change replaced; the disk bytes that it gave back."""
         if not all(character in "0123456789abcdef" for character in entry_id):
-            return
+            return 0
+        path = os.path.join(paths.undo, entry_id)
         try:
-            os.unlink(os.path.join(paths.undo, entry_id))
+            size = os.lstat(path).st_blocks * 512
+            os.unlink(path)
         except OSError:
-            pass
+            return 0
+        return size
 
     def peek_undo(
         self, owner_id: str, thread_id: str, guest_path: str
@@ -429,9 +468,12 @@ class WorkspaceStore:
         meta = self._read_meta(paths)
         if meta is None:
             return
-        stack = (meta.get("undo") or {}).get(digest(guest_path)) or []
+        history = meta.get("undo") or {}
+        stack = history.get(digest(guest_path)) or []
         if not stack:
             return
         entry = stack.pop()
+        if not stack:
+            del history[digest(guest_path)]
         self._remove_entry(paths, str(entry.get("id") or ""))
         self._write_meta(paths, meta)

@@ -13,6 +13,7 @@ from src.api.entities_api.services.message_service import MessageService
 @pytest.fixture
 def service(monkeypatch):
     instance = native.NativeExecutionService.__new__(native.NativeExecutionService)
+    instance.harness = None  # no Agent Mode Run
     instance.val_interface = native.ValidationInterface()
     instance.message_svc = SimpleNamespace(submit_tool_output_internal=Mock())
     cache = SimpleNamespace(append_message_sync=Mock())

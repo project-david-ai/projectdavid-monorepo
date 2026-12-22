@@ -1198,8 +1198,15 @@ class NativeExecutionService:
             tool_call_id=tool_call_id,
             meta_data=metadata,
         )
+        harness = self.harness
         result = await run_tracked_sync(
-            self.message_svc.submit_tool_output_internal, msg_req
+            self.message_svc.submit_tool_output_internal,
+            msg_req,
+            **(
+                {"run_id": harness.run_id, "harness_epoch_id": harness.epoch_id}
+                if harness is not None
+                else {}
+            ),
         )
 
         # Push to Redis so next turn's context build sees this tool message.
