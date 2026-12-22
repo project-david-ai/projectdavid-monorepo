@@ -175,10 +175,8 @@ def test_protected_key_cannot_be_revoked(active):
 
     query = query_returning(first=protected)
     db = MagicMock()
-    db.query.side_effect = [
-        query_returning(first=user),
-        query,
-    ]
+    db.execute.side_effect = [scalar_result(user)]  # the lock of the user's row
+    db.query.side_effect = [query]
 
     result = ApiKeyService(db).revoke_key(
         user_id=user.id,
@@ -196,10 +194,8 @@ def test_ordinary_key_can_still_be_revoked():
     ordinary = make_key("ea_normal")
 
     db = MagicMock()
-    db.query.side_effect = [
-        query_returning(first=user),
-        query_returning(first=ordinary),
-    ]
+    db.execute.side_effect = [scalar_result(user)]  # the lock of the user's row
+    db.query.side_effect = [query_returning(first=ordinary)]
 
     result = ApiKeyService(db).revoke_key(
         user_id=user.id,

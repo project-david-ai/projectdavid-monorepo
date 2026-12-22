@@ -587,6 +587,13 @@ class NativeExecutionService:
     ) -> str:
         """Persist parent Action to child epoch and worker identity."""
 
+        newest_parent_epoch = (
+            select(RunExecutionEpoch)
+            .where(RunExecutionEpoch.run_id == parent_run_id)
+            .order_by(RunExecutionEpoch.epoch_number.desc())
+            .limit(1)
+        )
+
         def _link() -> str:
             ledger = ExecutionLedgerService()
             with SessionLocal.begin() as db:
@@ -601,18 +608,15 @@ class NativeExecutionService:
                 if parent_run.user_id != child_run.user_id:
                     raise RuntimeError("Delegation Run ownership mismatch")
 
-                parent_epoch = db.execute(
-                    select(RunExecutionEpoch)
-                    .where(RunExecutionEpoch.run_id == parent_run_id)
-                    .order_by(RunExecutionEpoch.epoch_number.desc())
-                    .limit(1)
-                ).scalar_one()
-
                 child_epoch = ledger.reserve_epoch(
                     db,
                     run_id=child_run_id,
-                    root_run_id=parent_epoch.root_run_id,
+                    root_run_id=db.execute(newest_parent_epoch)
+                    .scalar_one()
+                    .root_run_id,
                 )
+                # Only now, with the Runs' rows taken: another worker may have begun an attempt.
+                parent_epoch = db.execute(newest_parent_epoch).scalar_one()
 
                 child_meta = child_run.meta_data or {}
                 if (

@@ -7,6 +7,7 @@ from projectdavid_common import UtilsInterface
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from src.api.entities_api.db.isolation import read_committed
 from src.api.entities_api.models.models import ApiKey, User
 from src.api.entities_api.services.erasure_state import erasure_state
 
@@ -80,6 +81,10 @@ class AdminProvisioningService:
         key_name: str,
     ) -> ProvisionedUserApiKey:
         try:
+            # Two accounts that are new at the same moment must not lock the gaps in which
+            # they look for themselves, so this is a transaction of its own.
+            self.db.rollback()
+            read_committed(self.db)
             by_reference = (
                 self.db.query(User)
                 .filter(

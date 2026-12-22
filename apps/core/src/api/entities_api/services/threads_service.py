@@ -137,7 +137,8 @@ class ThreadService:
         logging_utility.info("Deleting thread and clearing history: %s", thread_id)
         with SessionLocal() as db:
             try:
-                db_thread = self._get_thread_or_404(thread_id, db)
+                # Locked, so that a second request to delete it waits and then finds it gone.
+                db_thread = self._get_thread_or_404(thread_id, db, lock=True)
 
                 # ── Ownership check ──────────────────────────────────────────
                 self._assert_owner(db_thread, user_id)
@@ -308,8 +309,11 @@ class ThreadService:
             db.query(Thread).join(Thread.participants).filter(User.id == user_id).all()
         )
 
-    def _get_thread_or_404(self, thread_id: str, db: Session) -> Thread:
-        db_thread = db.query(Thread).filter(Thread.id == thread_id).first()
+    def _get_thread_or_404(
+        self, thread_id: str, db: Session, *, lock: bool = False
+    ) -> Thread:
+        found = db.query(Thread).filter(Thread.id == thread_id)
+        db_thread = (found.with_for_update() if lock else found).first()
         if not db_thread:
             raise HTTPException(status_code=404, detail="Thread not found")
         return db_thread

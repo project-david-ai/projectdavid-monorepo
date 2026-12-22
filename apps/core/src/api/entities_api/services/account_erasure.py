@@ -9,6 +9,7 @@ from redis import Redis
 from sqlalchemy import delete, or_, select, update
 
 from src.api.entities_api.db.database import SessionLocal
+from src.api.entities_api.db.isolation import read_committed
 from src.api.entities_api.models.models import (
     ApiKey,
     Assistant,
@@ -144,6 +145,9 @@ def begin_erasure(user_id: str) -> str:
     receipt_id = subject_hash(user_id)
 
     with SessionLocal() as db:
+        # The receipt that is looked for and then written must not lock the gap between the
+        # receipts of others: two accounts can be erased at the same moment.
+        read_committed(db)
         user = lock_user(db, user_id)
         state = erasure_state(
             db,

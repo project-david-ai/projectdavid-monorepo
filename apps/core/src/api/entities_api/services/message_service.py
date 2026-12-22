@@ -907,7 +907,7 @@ class MessageService:
                     bind_pending_generated_artifacts(db, db_message)
                 else:
                     db.add(db_message)
-                # Last, because the binding takes the Run's lock (Run, then attempt).
+                # Last, because the check takes the attempt's lock too (Run, then attempt).
                 harness_hooks.assert_current(db, run_id, harness_epoch_id)
                 db.commit()
                 db.refresh(db_message)
