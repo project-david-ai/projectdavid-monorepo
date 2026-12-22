@@ -78,9 +78,18 @@ def create_app(init_db: bool = True) -> FastAPI:
         def validate_mcp_credential_configuration() -> None:
             CredentialService().validate_runtime_configuration()
 
+        def validate_storage_runtime_configuration() -> None:
+            from projectdavid_services.storage import validate_storage_configuration
+
+            validate_storage_configuration()
+
         app.add_event_handler(
             "startup",
             validate_mcp_credential_configuration,
+        )
+        app.add_event_handler(
+            "startup",
+            validate_storage_runtime_configuration,
         )
 
         def close_git_sockets_when_off() -> None:

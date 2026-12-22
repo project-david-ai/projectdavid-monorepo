@@ -253,14 +253,24 @@ def process_job(job_id: str, user_id: str):
         job.started_at = int(_time.time())
         db.commit()
 
+        from projectdavid_services.storage import (
+            get_storage_backend as _get_storage_backend,
+        )
+
         storage = (
             db.query(_FileStorage)
             .filter(_FileStorage.file_id == dataset.file_id)
             .first()
         )
         local_data_path = _os.path.join(_LOCAL_SCRATCH, f"{job_id}.jsonl")
-        smb = _get_samba_client()
-        smb.download_file(storage.storage_path, local_data_path)
+        storage_backend = _get_storage_backend(
+            storage.storage_system,
+            samba_client_factory=_get_samba_client,
+        )
+        try:
+            storage_backend.download_to_path(storage.storage_path, local_data_path)
+        finally:
+            storage_backend.close()
 
         model_uuid = _IdentifierService.generate_prefixed_id("ftm")
         model_rel_path = f"models/{model_uuid}"
