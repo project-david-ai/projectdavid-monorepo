@@ -349,8 +349,6 @@ class CodingAcpAgent:
             raise RequestError(INTERNAL_ERROR, str(exc)) from None
         except (httpx.HTTPError, CodeError) as exc:
             raise self._failure(exc) from None
-        finally:
-            self.coding.state.save()
         self.sessions[thread_id] = _Session(root, thread_id, self.initial_mode)
         return NewSessionResponse(
             session_id=thread_id,
@@ -392,7 +390,6 @@ class CodingAcpAgent:
         finally:
             session.turn = None
             session.stream = None
-            self.coding.state.save()
 
     async def cancel(self, session_id: str, **kwargs: Any) -> None:
         session = self.sessions.get(session_id)
@@ -1008,5 +1005,4 @@ def serve(
         asyncio.run(run_agent(cast(Agent, agent)))
     finally:
         sys.stdout = saved
-        state.save()
     return EXIT_OK
