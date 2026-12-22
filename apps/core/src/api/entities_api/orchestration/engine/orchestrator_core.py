@@ -820,6 +820,9 @@ class OrchestratorCore(
 
         _original_assistant_id = assistant_id
 
+        # The call names its Assistant: the arbiter builds each worker without one, and what
+        # follows (is this an Agent Mode Run?) is decided from that Assistant's settings.
+        self.assistant_id = assistant_id
         await self._ensure_config_loaded()
 
         tool_validator = ToolValidator()

@@ -53,6 +53,19 @@
 
 * **mcp:** expose server credential rotation ([62760ca](https://github.com/project-david-ai/projectdavid/commit/62760caebbe0cea5bf9d63dff1f150f74a633a72))
 
+## [1.127.1](https://github.com/project-david-ai/projectdavid-monorepo/compare/sdk-v1.127.0...sdk-v1.127.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **core:** run Agent Mode and the coding tool for Runs asked for at the route ([bf3b5ec](https://github.com/project-david-ai/projectdavid-monorepo/commit/bf3b5ec76056669940b8283f3184cda7c9e01e56))
+* **sdk:** show what projectdavid-code asks, stop at one Ctrl-C and save what it learns at once ([1186585](https://github.com/project-david-ai/projectdavid-monorepo/commit/1186585b8910d4d53b3486b9fae787c97abb097f))
+
+
+### Documentation
+
+* **specs:** record the second reading of the merged coding agent ([dac9476](https://github.com/project-david-ai/projectdavid-monorepo/commit/dac947602b7aea13154d6a25e13c2ad6f67dccc4))
+
 ## [1.127.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/sdk-v1.126.0...sdk-v1.127.0) (2026-12-21)
 
 

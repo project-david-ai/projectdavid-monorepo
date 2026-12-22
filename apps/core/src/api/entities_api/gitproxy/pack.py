@@ -76,28 +76,36 @@ def _inflate(
     return (b"".join(kept) if keep else None), position
 
 
-def apply_delta(base: bytes, delta: bytes, limit: int) -> bytes:
-    """git's delta format: the result of ``delta`` on ``base``, at most ``limit`` bytes."""
+def delta_sizes(delta: bytes) -> tuple[int, int, int]:
+    """What a delta says first: the size of its base and of its result, and where its
+    instructions start."""
     position = 0
-
-    def number() -> int:
-        nonlocal position
-        result = shift = 0
-        while True:
-            byte = delta[position]
-            position += 1
-            result |= (byte & 0x7F) << shift
-            shift += 7
-            if not byte & 0x80:
-                return result
-            if shift > 63:
-                raise PackError("delta header")
-
+    sizes: list[int] = []
     try:
-        source_size, result_size = number(), number()
-        if source_size != len(base) or result_size > limit:
-            raise PackError("delta sizes")
-        out = bytearray()
+        for _ in range(2):
+            size = shift = 0
+            while True:
+                byte = delta[position]
+                position += 1
+                size |= (byte & 0x7F) << shift
+                shift += 7
+                if not byte & 0x80:
+                    break
+                if shift > 63:
+                    raise PackError("delta header")
+            sizes.append(size)
+    except IndexError:
+        raise PackError("delta truncated") from None
+    return sizes[0], sizes[1], position
+
+
+def apply_delta(base: bytes, delta: bytes) -> bytes:
+    """git's delta format: the result of ``delta`` on ``base``."""
+    source_size, result_size, position = delta_sizes(delta)
+    if source_size != len(base):
+        raise PackError("delta sizes")
+    out = bytearray()
+    try:
         while position < len(delta):
             op = delta[position]
             position += 1
@@ -180,7 +188,8 @@ def read_commits(
     contents: dict[int, bytes] = {}
     by_id: dict[str, int] = {}
     commits: dict[str, tuple[str, ...]] = {}
-    pending: list[tuple[int, str, bytes]] = []
+    #: The deltas on an id, by that id: the base may come after them.
+    waiting: dict[str, list[tuple[int, bytes]]] = {}
 
     def keep(size: int) -> bool:
         if kept_budget[0] < size:
@@ -188,12 +197,20 @@ def read_commits(
         kept_budget[0] -= size
         return True
 
-    def add_commit(at: int, content: bytes) -> None:
+    def add_commit(at: int, content: bytes) -> str:
         identifier = object_id(COMMIT, content)
         kinds[at] = COMMIT
         contents[at] = content
         by_id[identifier] = at
         commits[identifier] = commit_parents(content)
+        return identifier
+
+    def add_delta(at: int, base_at: int, delta: bytes) -> Optional[str]:
+        # A delta of a few bytes can make as much as may be kept, so the size that it states is
+        # asked for before a byte is built.
+        if not keep(delta_sizes(delta)[1]):
+            return None
+        return add_commit(at, apply_delta(contents[base_at], delta))
 
     offset = 12
     try:
@@ -229,14 +246,9 @@ def read_commits(
                 base_kind = kinds[base_at]
                 wanted = base_kind == COMMIT and keep(size)
                 delta, offset = _inflate(view, offset, end, size, wanted, budget)
+                kinds[start] = base_kind if base_kind != COMMIT else None
                 if wanted and delta is not None:
-                    content = apply_delta(contents[base_at], delta, limits.max_kept)
-                    if keep(len(content)):
-                        add_commit(start, content)
-                    else:
-                        kinds[start] = None
-                else:
-                    kinds[start] = base_kind if base_kind != COMMIT else None
+                    add_delta(start, base_at, delta)
             elif kind == REF_DELTA:
                 base = bytes(view[offset : offset + 20]).hex()
                 offset += 20
@@ -244,7 +256,7 @@ def read_commits(
                 delta, offset = _inflate(view, offset, end, size, wanted, budget)
                 kinds[start] = None
                 if wanted and delta is not None:
-                    pending.append((start, base, delta))
+                    waiting.setdefault(base, []).append((start, delta))
             elif kind in NAMES:
                 wanted = kind == COMMIT and keep(size)
                 content, offset = _inflate(view, offset, end, size, wanted, budget)
@@ -261,20 +273,15 @@ def read_commits(
         raise PackError("truncated pack") from None
     if offset != end:
         raise PackError("trailing bytes")
-    # Deltas on an id: only those whose base is a commit of this pack become commits.
-    progress = True
-    while pending and progress:
-        progress = False
-        for item in list(pending):
-            at, base, delta = item
-            base_at = by_id.get(base)
-            if base_at is None:
-                continue
-            pending.remove(item)
-            progress = True
-            content = apply_delta(contents[base_at], delta, limits.max_kept)
-            if keep(len(content)):
-                add_commit(at, content)
+    # Deltas on an id: only those whose base is a commit of this pack become commits. Each is
+    # applied once, when its base is known, whatever the order of the pack.
+    ready = list(by_id)
+    while ready:
+        base = ready.pop()
+        for at, delta in waiting.pop(base, ()):
+            made = add_delta(at, by_id[base], delta)
+            if made is not None:
+                ready.append(made)
     return commits
 
 

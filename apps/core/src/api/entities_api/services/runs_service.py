@@ -12,6 +12,7 @@ from projectdavid_common.validation import StatusEnum
 from sqlalchemy.orm import Session
 
 from src.api.entities_api.db.database import SessionLocal
+from src.api.entities_api.db.isolation import read_committed
 from src.api.entities_api.harness import hooks as harness_hooks
 from src.api.entities_api.models.models import Assistant, Run, Thread
 from src.api.entities_api.services import coding_tool
@@ -489,9 +490,9 @@ class RunService:
         """A finished Run resumes only when no Run of its Thread is active (INV-RUN-01).
 
         The caller holds the Thread lock. The Thread's Runs are read in a transaction of their
-        own, begun after that lock: under REPEATABLE READ the snapshot of the caller's
-        transaction began with its first read, before the lock, and would not show a Run that
-        was admitted in between.
+        own, begun after that lock, so that they are current whatever the caller's isolation
+        level is: under REPEATABLE READ its snapshot began with its first read, before the lock,
+        and would not show a Run that was admitted in between.
         """
         if run.thread_id is None:
             return
@@ -531,6 +532,7 @@ class RunService:
         Run with 409 and so does a resume.
         """
         with SessionLocal() as db:
+            read_committed(db)
             run = self._get_run_or_404(run_id, db)
 
             try:
@@ -620,7 +622,9 @@ class RunService:
         user_id is optional:
           - Pass it from the user-facing PATCH router to enforce ownership.
           - Omit it from internal orchestration callers (NativeExecutionService)
-            that update lifecycle fields on behalf of the run engine.
+            that update lifecycle fields on behalf of the run engine. The engine
+            is refused (409) once the Run is cancelled: what it would then report
+            as a failure is the cancel, and a cancelled Run has none (INV-RUN-04).
 
         Usage:
             svc.update_run_fields(run_id, user_id=uid, started_at=int(time.time()))
@@ -652,21 +656,17 @@ class RunService:
             return self.retrieve_run(run_id, user_id=user_id)
 
         with SessionLocal() as db:
-            run = self._get_run_or_404(run_id, db)
-            if harness_epoch_id is not None:
-                # Spec 014 lock order: the Run, then the attempt that the check takes.
-                run = (
-                    db.query(Run)
-                    .filter(Run.id == run_id)
-                    .populate_existing()
-                    .with_for_update()
-                    .one()
-                )
-                harness_hooks.assert_current(db, run_id, harness_epoch_id)
+            # The Run's row, and then the attempt that the check takes (PI-22).
+            run = db.query(Run).filter(Run.id == run_id).with_for_update().first()
+            if run is None:
+                raise HTTPException(status_code=404, detail="Run not found")
+            harness_hooks.assert_current(db, run_id, harness_epoch_id)
 
             # ── Ownership check (user-facing calls only) ─────────────────────
             if user_id is not None:
                 self._assert_owner(run, user_id)
+            elif run.status == StatusEnum.cancelled:
+                raise HTTPException(409, "Cancelled Run cannot transition")
 
             for field, value in safe.items():
                 # Special case: meta_data always merges, never replaces
@@ -767,6 +767,7 @@ class RunService:
 
     def cancel_run(self, run_id: str, *, user_id: str) -> validator.Run:
         with SessionLocal() as db:
+            read_committed(db)
             run = (
                 db.query(Run)
                 .filter(Run.id == run_id)

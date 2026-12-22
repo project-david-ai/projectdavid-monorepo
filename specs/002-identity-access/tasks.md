@@ -121,3 +121,12 @@ row locks stays reviewed, not proved, until the harness of 001 T043 exists.
 ## Phase 10: Erasure and the egress proxy's cache (spec 016, T083)
 
 - [X] T020 Record what erasure does to the egress proxy's cache of anonymous downloads: the `forget` that the quarantine sends for the owner's network credentials (`coding_credentials.forget_owner_later`, started by `begin_erasure` and never waited for) also drops every answer that the cache kept for the owner (`EgressCache.forget`, called by the proxy's `_forget` when the request names no host), and the cache, being memory alone, leaves nothing for the later step to delete; the rule is INV-COD-31 in the context `coding`, which spans this context, proved by `test_a_forget_of_an_owner_drops_the_answers_kept_for_that_owner_and_one_for_a_host_none` with its mutants; this context gains no invariant (016: T083) [done 2026-12-20]
+
+## Phase 11: The check of a key, and the requests that meet on MySQL
+
+- [X] T021 [US1] GAP-77 (medium): while Core computed the hash of a key, it served no other request and no stream; catalogue INV-IAM-11 (nothing in the check of a key that waits or computes runs on the event loop, and a burst of checks takes neither the threads nor the connections of the rest), prove it in `tests/invariants/test_iam.py` (4 test functions of 7 cases) and add the required mutants M-IAM11-01 to M-IAM11-06 [done in `apps/core`, 2026-12-22: `get_api_key` in `dependencies.py` hands `_check_api_key` to a worker thread behind a limiter of its own; the same answers for every key] (001: T145)
+- [X] T022 [US1] [US2] GAP-78 (medium): on MySQL one of two accounts that an application asks for with a key, one of two erasures, and a key's revocation or the erasure that it met failed with a plain 500; prove the order in `tests/invariants/test_mysql_meetings.py` (9 test functions of this context: accounts asked for, keys issued and revoked, erasures beside each of them, beside each other and beside the end of a model call) and add the required mutants M-IAM-44, M-IAM-45, M-PI02-03, M-PI02-04 and M-PI18-08, which need the server [done in `apps/core`, 2026-12-22: `ensure_user_api_key` and `begin_erasure` ask for READ COMMITTED first, `revoke_key` locks the owner's row first] (001: T043, T146)
+
+**Checkpoint (2026-12-22)**: 13 invariants proved by 51 test functions, 67 of 67 identity mutants
+killed, GAP-77 and GAP-78 closed, no gap open. The erasure lock order (INV-IAM-04, PI-02) and the
+drain beside a late end (PI-18), which the checkpoints above left reviewed, are proved on MySQL.

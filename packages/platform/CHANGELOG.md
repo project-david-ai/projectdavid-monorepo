@@ -4,6 +4,18 @@
 
 * **platform:** pin Core images to :1.80 (Core 1.80.0)
 
+## [1.53.1](https://github.com/project-david-ai/projectdavid-monorepo/compare/platform-v1.53.0...platform-v1.53.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **core:** run Agent Mode and the coding tool for Runs asked for at the route ([bf3b5ec](https://github.com/project-david-ai/projectdavid-monorepo/commit/bf3b5ec76056669940b8283f3184cda7c9e01e56))
+
+
+### Documentation
+
+* **specs:** record the second reading of the merged coding agent ([dac9476](https://github.com/project-david-ai/projectdavid-monorepo/commit/dac947602b7aea13154d6a25e13c2ad6f67dccc4))
+
 ## [1.53.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/platform-v1.52.3...platform-v1.53.0) (2026-12-21)
 
 ### Core image reconciliation

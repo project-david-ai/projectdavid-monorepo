@@ -49,12 +49,13 @@ class CodingEnvironment:
 
 
 def parse_environments(environ: Mapping[str, str]) -> dict[str, CodingEnvironment]:
+    """The environments that the operator names; none (``{}``) keeps the coding tool off."""
     raw = (environ.get("CODING_ENVIRONMENTS") or "").strip()
     try:
         document = json.loads(raw) if raw else DEFAULT_ENVIRONMENTS
     except ValueError:
         raise CodingConfigError("CODING_ENVIRONMENTS must be a JSON object.") from None
-    if not isinstance(document, dict) or not document:
+    if not isinstance(document, dict):
         raise CodingConfigError("CODING_ENVIRONMENTS must be a JSON object.")
     found: dict[str, CodingEnvironment] = {}
     for name, entry in document.items():

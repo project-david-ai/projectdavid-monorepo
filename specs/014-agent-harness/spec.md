@@ -192,9 +192,10 @@ second_recovery or did_write or between_the_scan"`.
 3. **Given** a lease that nobody renewed for the stall window (120 seconds, never less than three
    heartbeats of 15), **When** the next call arrives, **Then** it takes over: the old attempt ends
    as failed, a new attempt begins, and the expiry and the recovery are recorded (INV-HRN-08).
-4. **Given** a worker that was taken over and wakes up, **When** it writes the Run or an Action,
-   **Then** the write is refused under the attempt's row lock, the engine stops without writing,
-   and a write that names no attempt (an owner's, a client's) is never refused (INV-HRN-08).
+4. **Given** a worker that was taken over and wakes up, **When** it writes the Run, an Action or a
+   message of the thread (a tool's answer, the model's reply), **Then** the write is refused under
+   the attempt's row lock, the engine stops without writing, and a write that names no attempt (an
+   owner's, a client's) is never refused (INV-HRN-08; GAP-71 closed).
 5. **Given** a worker that works, **When** a turn takes longer than the stall window, **Then** its
    heartbeat keeps the lease, and it stops renewing when the engine stops (INV-HRN-08).
 6. **Given** an account under erasure, **When** its Agent Mode Run is executed, **Then** the ledger
@@ -366,12 +367,13 @@ Full model: [data-model.md](data-model.md).
 ### Measurable Outcomes
 
 - **SC-001**: All eleven invariants of the context (`INV-HRN-01` to `INV-HRN-10`, `PI-15`) are proved
-  by at least one test (55 test functions, 72 cases, none an expected failure); checked by `test_registry.py`.
-- **SC-002**: All 103 required harness mutants are killed, as an unprivileged user as in CI; checked
+  by at least one test (73 test functions, 177 cases, 73 of them on a MySQL server, none an expected
+  failure); checked by `test_registry.py`.
+- **SC-002**: All 110 required harness mutants are killed, as an unprivileged user as in CI; checked
   by `python mutation/run_kill_list.py --context harness`.
-- **SC-003**: GAP-27 (high), GAP-28 (high), GAP-29 (medium) and GAP-30 (medium) are closed with
-  regression tests and required mutants; no gap of the context is open and none is encoded as a
-  strict expected failure.
+- **SC-003**: GAP-27 (high), GAP-28 (high), GAP-29 (medium) and GAP-30 (medium), and what was found
+  later (GAP-65, GAP-73 and GAP-74, high, and GAP-71, medium), are closed with regression tests and
+  required mutants; no gap of the context is open and none is encoded as a strict expected failure.
 - **SC-004**: Ordinary chat is the same: every other test of the invariant suite (run as a whole,
   including the rest of the context suites) passes unchanged, and so do the Core unit tests. Four
   of those, which copy the engine's loop with a stand-in for `self`, gained the attribute that the
@@ -394,8 +396,10 @@ Full model: [data-model.md](data-model.md).
   production latencies.
 - Core processes that share a database agree on the time to within a small fraction of the stall
   window.
-- The suite's database is SQLite, which has no row locks: the refusal of an old generation and the
-  order of the writes are proved; the locking that makes them linearisable on MySQL is read, not run
+- The suite's database is SQLite, which has no row locks: the refusal of an old generation, the
+  order of the writes and the order of the row locks, read off the statements that Core sends
+  (PI-22), are proved on it; the locking itself, which makes them linearisable, is proved on a MySQL
+  server, where each writer of a Run meets the owner's cancel, another worker and itself, two at a time
   ([research.md](research.md), M6).
 - Other bounded contexts reach this one through the Run and Action services and the ledger:
   [002-identity-access](../002-identity-access/spec.md) (owner scoping, the erasure fence),

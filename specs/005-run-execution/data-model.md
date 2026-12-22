@@ -17,7 +17,7 @@ Invariant ids refer to [contracts/invariants.md](contracts/invariants.md).
 | `started_at`, `completed_at`, `failed_at`, `cancelled_at` | lifecycle clocks | exactly the current terminal status's timestamp, written only by a status transition (INV-RUN-04; GAP-13 closed 2026-12-12); `started_at` is also a lifecycle field a patch may write |
 | `expires_at` | the deadline, stamped by the server at admission one hour after `created_at` | server-assigned (INV-RUN-02); not a terminal timestamp, and no status change moves it (INV-RUN-04); informational: the run's read model returns it and no Core code decides on it (the purge looks at the status and at `created_at`) |
 | `usage` | token usage | read model fed by the usage attempt ledger; never patched (INV-RUN-06) |
-| `current_turn`, `last_error`, `incomplete_details`, `meta_data` | lifecycle fields | the only fields a patch may write (`MUTABLE_RUN_FIELDS`), together with `started_at`; a patch that carries `completed_at`, `failed_at` or `usage` is refused (422), whole. `last_error` and `incomplete_details` are the failure text: a failure keeps it, as does a change between two active statuses, and completion, cancellation, expiry and the return to an active status from a terminal one clear it (INV-RUN-04). `last_error` is a 256-character column: the engine stores a fixed message in it, or the words of a failure raised for the caller cut to the width, never the text of an exception, and the `failed` transition does not wait for that write (INV-ARC-03; GAP-18 closed 2026-12-12). A run that reaches its turn limit stores `Maximum conversation turns exceeded` there, and the turn limit and the size of the last tool batch in `incomplete_details`; a run whose model ends two turns in a row with no reply and no tool call stores `EMPTY_REPLY` (PI-13) |
+| `current_turn`, `last_error`, `incomplete_details`, `meta_data` | lifecycle fields | the only fields a patch may write (`MUTABLE_RUN_FIELDS`), together with `started_at`; a patch that carries `completed_at`, `failed_at` or `usage` is refused (422), whole. `last_error` and `incomplete_details` are the failure text: a failure keeps it, as does a change between two active statuses, and completion, cancellation, expiry and the return to an active status from a terminal one clear it; the engine writes none of these fields into a cancelled run (409; INV-RUN-04, GAP-76 closed 2026-12-22). `last_error` is a 256-character column: the engine stores a fixed message in it, or the words of a failure raised for the caller cut to the width, never the text of an exception, and the `failed` transition does not wait for that write (INV-ARC-03; GAP-18 closed 2026-12-12). A run that reaches its turn limit stores `Maximum conversation turns exceeded` there, and the turn limit and the size of the last tool batch in `incomplete_details`; a run whose model ends two turns in a row with no reply and no tool call stores `EMPTY_REPLY` (PI-13) |
 | instructions, tools, generation settings, `required_action`, `tool_resources` | execution inputs and outputs | written by admission and the worker |
 
 **Action** (entity inside Run, table `actions`): a tool call (`tool_call_id`, `tool_name`,
@@ -54,6 +54,11 @@ What the code enforces:
   `completed`, `cancelled`, `expired` and the return to an active status from a terminal one also
   clear `last_error` and `incomplete_details`; `failed` keeps them, and so does a change between
   two active statuses. No transition moves `expires_at` (INV-RUN-04).
+- `update_run_fields` takes the run's row for every caller, so what it decides from the status still
+  holds when it writes. It refuses the engine once the run is cancelled (409, as the status write
+  does): an engine that checked the status just before the cancel gets its next write refused and
+  reports the refusal as a failure, which a cancelled run does not have (INV-RUN-04, GAP-76). The
+  owner's own patch is taken as before.
 - A model turn finishes a run only when it gave something. The workers that save what a model
   said (DeepSeek, Qwen and the default worker) ask `_flag_empty_turn` when their stream ends: a
   turn with no tool call and no text that a reader can read (reasoning, a plan and white space
@@ -110,19 +115,24 @@ writes, because the service keeps them redundant with the epoch guard; the datab
 | Client SDK ([012](../012-client-sdk/spec.md)) | Downstream conformist: polls runs and must recognise every status |
 | Agent harness ([014](../014-agent-harness/spec.md)) | Downstream extension, for a Run in Agent Mode only: the Run and Action services call it (the attempt's end in `_transition_with_artifact_recovery`, the fence and the record in `create_action` and `update_action_status`, `current_turn`, `Action.turn_index`); no table, column or status is added; PI-15 spans both contexts |
 
-## Locks (reviewed, not tested)
+## Locks (proved on MySQL)
 
 Admission takes **User row -> erasure receipt -> Thread** (`runs_service.py`: "Canonical lock
 order"), then reads the thread's active runs. A status write that makes a run active takes the
 same three and then the **Run** row (`update_run_status`), so a run that resumes and a run that
 is admitted cannot both pass their check; it does so for every active target, because the run's
 status, and so whether the write is a resume, is only known once the run is locked. A resume
-reads the thread's other runs in a session of its own, begun after the Thread lock: under
-REPEATABLE READ the snapshot of the locking session began with its first read of the run, before
-the lock, and would not show a run admitted in between. SQLite ignores `SELECT ... FOR UPDATE`,
-so the locks are reviewed rather than proved (task T043 in
-[001 tasks](../001-platform-baseline/tasks.md)); the Core unit test
-`test_run_resume_beside_active_run.py` pins the order of the locking statements and the session
-of the check. For an Agent Mode Run the harness takes two more locks after the Run row, the Run's
+reads the thread's other runs in a session of its own, begun after the Thread lock, so that they
+are current whatever the isolation level of the locking session is: under REPEATABLE READ its
+snapshot began with its first read of the run, before the lock, and would not show a run admitted
+in between. SQLite ignores `SELECT ... FOR UPDATE`, so `test_mysql_meetings.py` lets an admission and a
+resume meet each other, themselves and the erasure of the account on a MySQL server, at each step of
+both (T009); the Core unit test `test_run_resume_beside_active_run.py` pins the order of the locking
+statements and the session of the check. For an Agent Mode Run the harness takes two more locks after the Run row, the Run's
 open Actions and then the attempt (the ledger epoch), in that order everywhere
-([014](../014-agent-harness/data-model.md)).
+([014](../014-agent-harness/data-model.md)). Since 2026-12-22 every transaction that writes to such a
+Run's record, a status write and an Action's among them, asks for what is committed before its first
+statement and takes the Run's row before the Run's Actions and its attempt (PI-22,
+[006](../006-execution-ledger/data-model.md), "Locks"); the suite reads that order off the statements,
+and lets each writer meet the owner's cancel, another worker and itself on MySQL (GAP-73 to GAP-75,
+GAP-78).

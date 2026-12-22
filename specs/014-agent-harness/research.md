@@ -95,11 +95,14 @@ chat is deliberately unchanged), and that an MCP server cannot be asked whether 
 - **D4. The generation is the epoch number, and fencing is a row lock.** A takeover ends the old
   attempt as failed, begins the next one and records both. Every engine write carries its epoch id;
   `hooks.assert_current` reads the attempt under its row lock and the newest attempt under a lock,
-  and refuses when a newer one exists. A write therefore lands before the takeover or waits for it
-  and is refused. The lock order is Run, then open Actions, then the attempt, the order of every
+  and refuses when a newer one exists (since 2026-12-22 under the Run's row lock first, D12). A write
+  therefore lands before the takeover or waits for it and is refused. The lock order is Run, then open Actions, then the attempt, the order of every
   writer, so a cancel and a client's answer that meet cannot wait for each other. Measured on
   SQLite, which has no row locks: the suite proves the refusal and the order of the writes, not the
-  locking; the locking is read (M6).
+  locking; the locking was read (M6). *Corrected on 2026-12-22: it had been read wrongly. On a MySQL
+  8.0 server the engine's own writes broke that order through the foreign key of each event, and a
+  writer that had waited went on with what it had read before it waited; both are closed (GAP-73,
+  GAP-74), the rule is PI-22 and D12 says how.*
 - **D5. Recovery never replays.** An Action that was open when its worker was lost has an unknown
   outcome (the tool may have run). It is closed, the model is told once, the ledger says so, and no
   tool runs again. An Action whose tool the client runs and that still waits for the client is left
@@ -133,6 +136,13 @@ chat is deliberately unchanged), and that an MCP server cannot be asked whether 
 - **D11. Nothing schedules the recovery program.** `daemons/agent_run_recovery.py` lists by
   default and fails stalled Runs with `--apply`; like the other daemons it is started by the
   operator's scheduler. A Run that its owner continues is taken over without it.
+- **D12. The writers of one Run take turns at its row, and read what is committed (2026-12-22).**
+  Every transaction that writes to a Run's record asks MySQL for READ COMMITTED before its first
+  statement (`db/isolation.py`) and takes the Run's row before the attempt's (PI-22). Rejected: a
+  retry of a transaction that MySQL ended (it hides the wrong order, repeats what the caller has
+  begun, and does nothing for a decision that rested on an old read, which fails nobody); READ
+  COMMITTED for the whole engine (it changes every route of Core for a rule about one table's rows,
+  and no reader of a page asked for it); and a lock in Redis (a second source of truth, D3).
 
 ## 4. Relation to each bounded context
 
@@ -184,6 +194,14 @@ chat is deliberately unchanged), and that an MCP server cannot be asked whether 
 - **M6.** The fence is linearisable on MySQL because every check reads under row locks and the lock
   order is fixed; the suite's database (SQLite) cannot prove locking. A concurrency harness on MySQL
   would (the same gap exists for the rest of Core, see the notes on the portal's PostgreSQL harness).
+  *On 2026-12-22 the lease, the fence and every meeting of two writers were run on a MySQL 8.0 server
+  by hand: the order was not what this said, and two writers could each believe that a Run was
+  theirs (GAP-73, GAP-74). On the changed code no meeting fails or leaves a wrong record, and the
+  suite now reads the order off the statements that Core sends (`test_run_record_locks.py`). Since the
+  same day it also runs them on a MySQL server in CI, with every change (`test_mysql_meetings.py`, 001:
+  T043): each writer beside the owner's cancel, another worker and itself, at each step of both. The
+  first run found one meeting that the runs by hand had missed, a tool's answer beside a takeover
+  (GAP-78), because `hooks.assert_current` came to the attempt's row from another side.*
 - **M7.** Exactly-once recovery of a tool with an external effect needs a contract with the tool
   (an idempotency key that the tool honours). MCP defines none.
 - **M8.** A scheduler for `agent_run_recovery` (cron, a Kubernetes CronJob or a supervisord program).

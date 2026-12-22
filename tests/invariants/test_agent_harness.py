@@ -34,6 +34,8 @@ from src.api.entities_api.services.execution_ledger_service import (
 )
 from src.api.entities_api.utilities import safe_errors
 
+from invariant_support import SharedRedis
+
 TERMINAL = {"completed", "failed", "cancelled", "expired"}
 
 # Text that a tool call carries in and out. The harness records that a step happened, never what
@@ -424,6 +426,78 @@ def test_a_delegated_child_of_an_agent_run_gets_no_session_and_no_events(db, mak
     assert build_progress(db, db.get(Run, child.id))["attempt"] is None
     # the parent's attempt goes on, as it was
     assert _types(db, parent.run.id) == ["agent_session_started"]
+
+
+#: A model of each provider whose workers run the engine's loop (DeepSeek's own route answers
+#: without one: no tools, no turns).
+WORKER_MODELS = {
+    "bedrock/": "bedrock/qwen.qwen3-coder-next",
+    "hyperbolic/": "hyperbolic/meta-llama/Llama-3.3-70B-Instruct",
+    "ollama/": "ollama/qwen3:4b",
+    "together-ai/": "together-ai/Qwen/Qwen3-Coder-Next-FP8",
+    "vllm/": "vllm/Qwen/Qwen3-4B",
+}
+
+
+@pytest.mark.invariant("INV-HRN-01")
+@pytest.mark.parametrize("agent_mode", [True, False])
+@pytest.mark.parametrize("provider", sorted(WORKER_MODELS))
+def test_the_worker_core_builds_for_each_provider_runs_an_agent_mode_run_in_the_harness(
+    db, make, monkeypatch, provider, agent_mode
+):
+    """Core's arbiter builds a worker for each call and tells it no Assistant: the engine takes
+    it from the call, before it decides whether the harness applies."""
+    from src.api.entities_api.orchestration.engine import inference_provider_selector
+    from src.api.entities_api.orchestration.engine.inference_arbiter import (
+        InferenceArbiter,
+    )
+
+    assert set(inference_provider_selector.TOP_LEVEL_ROUTING_MAP) == {
+        *WORKER_MODELS,
+        "deepseek-ai/",
+    }
+    model = WORKER_MODELS[provider]
+    bundle = _bundle(make, agent_mode=agent_mode)
+    bundle.assistant.agent_mode = agent_mode
+    db.commit()
+    selector = inference_provider_selector.InferenceProviderSelector(
+        InferenceArbiter(redis=SharedRedis())
+    )
+    handler, _ = selector.select_provider(model)
+    worker = type(handler._get_specific_handler_instance(model))
+    models: list = []
+
+    async def answers(self, thread_id, message_id, run_id, assistant_id, model, **kw):
+        models.append(model)
+        yield json.dumps({"type": "content", "content": "Done.", "run_id": run_id})
+        yield json.dumps({"type": "status", "status": "complete", "run_id": run_id})
+
+    monkeypatch.setattr(worker, "stream", answers)
+
+    async def go():
+        async for _ in handler.process_conversation(
+            thread_id=bundle.thread.id,
+            message_id=None,
+            run_id=bundle.run.id,
+            assistant_id=bundle.assistant.id,
+            model=model,
+            api_key="key",
+        ):
+            pass
+
+    asyncio.run(go())
+
+    db.expire_all()
+    assert models == [model]
+    assert _status(db.get(Run, bundle.run.id)) == "completed"
+    attempts = db.execute(select(RunExecutionEpoch)).scalars().all()
+    if agent_mode:
+        assert [(a.run_id, a.state) for a in attempts] == [
+            (bundle.run.id, "completed")
+        ]
+        assert v.TURN_STARTED in _types(db, bundle.run.id)
+    else:
+        assert attempts == [] and _types(db, bundle.run.id) == []
 
 
 # --- INV-HRN-02 --------------------------------------------------------------------------------
@@ -1047,6 +1121,34 @@ def test_an_owner_cancel_from_another_process_stops_the_engine_and_ends_the_atte
 
 
 @pytest.mark.invariant("INV-HRN-06")
+@pytest.mark.invariant("INV-RUN-04")
+@pytest.mark.parametrize("agent_mode", [True, False])
+def test_a_cancel_that_the_engine_meets_at_its_own_write_is_no_failure_of_the_run(
+    db, make, monkeypatch, agent_mode
+):
+    """The engine checks that nobody cancelled the Run, and the cancel comes before it writes."""
+    from src.api.entities_api.services.native_execution_service import (
+        NativeExecutionService,
+    )
+    from src.api.entities_api.services.runs_service import RunService
+
+    bundle = _bundle(make, agent_mode=agent_mode)
+    check = NativeExecutionService.assert_execution_active
+
+    async def cancelled_after_the_check(self, run_id):
+        await check(self, run_id)
+        RunService().cancel_run(run_id, user_id=bundle.owner.id)
+
+    monkeypatch.setattr(
+        NativeExecutionService, "assert_execution_active", cancelled_after_the_check
+    )
+    frames, run, engine = _play(db, bundle, ["answer"], assistant_mode=agent_mode)
+
+    assert engine.played == []
+    assert (_status(run), run.last_error) == ("cancelled", None)
+
+
+@pytest.mark.invariant("INV-HRN-06")
 @pytest.mark.invariant("PI-15")
 def test_cancelling_a_run_closes_the_actions_it_left_open_and_retires_its_actor(
     db, make
@@ -1158,6 +1260,7 @@ ALLOWED_IMPORTS = {
     "sqlalchemy",
     "projectdavid_orm",
     "src.api.entities_api.db.database",
+    "src.api.entities_api.db.isolation",
     "src.api.entities_api.models.models",
     # the ledger the harness writes to, and what every service uses to run a blocking call
     "src.api.entities_api.services.execution_ledger_service",
@@ -1475,6 +1578,71 @@ def test_every_write_the_engine_makes_carries_its_attempt(db, make):
     assert (run.current_turn or 0) != 99 and _status(run) == "queued"
     assert db.query(Action).count() == 1
     assert db.get(Action, action.id).status == "processing"
+
+
+@pytest.mark.invariant("INV-HRN-08")
+def test_a_worker_that_was_taken_over_can_no_longer_write_the_thread(db, make):
+    # The call that the worker was busy with has its answer, the recovery's. A second answer, or
+    # the reply of a model call that the new attempt knows nothing of, would leave a thread that
+    # providers refuse from then on.
+    from src.api.entities_api.services.runs_service import RunService
+
+    bundle = _bundle(make)
+    old = asyncio.run(open_session(bundle.run.id, budget=200)).session
+    action = _open_action(bundle, old, "perform_web_search", "call_w", processing=True)
+    _stale(db, old.epoch_id)
+    opened = asyncio.run(open_session(bundle.run.id, budget=200))
+    current, late = (
+        _engine(True, bundle.thread, bundle.assistant, []) for _ in range(2)
+    )
+    current._native_exec.harness = opened.session
+    late._native_exec.harness = old  # the engine that was presumed lost
+    asyncio.run(
+        opened.session.resolve_unresolved(
+            current._native_exec, opened.unresolved, is_client_tool=lambda name: False
+        )
+    )
+
+    row = {"thread_id": bundle.thread.id, "assistant_id": bundle.assistant.id}
+    call, reply = {**row, "tool_call_id": "call_w"}, {**row, "run_id": bundle.run.id}
+    writes = (
+        lambda engine: engine._native_exec.submit_tool_output(
+            **call, content="an answer", action_id=action.id
+        ),
+        # the path that most handlers share, which tells the thread about its own failure too
+        lambda engine: engine.submit_tool_output(
+            **call, content="an answer", action=action
+        ),
+        lambda engine: engine._native_exec.submit_failed_tool_execution(
+            tool_name="perform_web_search",
+            run_id=bundle.run.id,
+            **call,
+            error_message="a refusal",
+        ),
+        lambda engine: engine.finalize_conversation("a reply", **reply),
+        lambda engine: engine.handle_error("an error", **reply),
+    )
+    for write in writes:
+        with pytest.raises(HarnessFenced):
+            asyncio.run(write(late))
+
+    def thread():
+        db.expire_all()
+        rows = db.query(Message).order_by(Message.sequence_no).all()
+        return [(row.role, row.content) for row in rows]
+
+    recovered = ("tool", safe_errors.ACTION_OUTCOME_UNKNOWN)
+    assert thread() == [recovered]
+
+    # the attempt that holds the Run writes as before
+    asyncio.run(writes[0](current))
+    asyncio.run(writes[3](current))
+    written = [recovered, ("tool", "an answer"), ("assistant", "a reply")]
+    assert thread() == written
+    # and an attempt that has merely ended was not superseded: its last answer is kept
+    RunService().update_run_status(bundle.run.id, "cancelled")
+    asyncio.run(writes[0](current))
+    assert thread() == [*written, ("tool", "an answer")]
 
 
 @pytest.mark.invariant("INV-HRN-08")

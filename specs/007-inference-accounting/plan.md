@@ -31,7 +31,11 @@ invariants, 67 test functions and 114 required mutants. The same day an independ
 that the caller of a reply that is sent whole was never looked for, so a call to a local model ran
 on for nobody and kept its slot: the route now asks at least once in every keepalive, and a caller
 who has left ends the call (INV-INF-14, T016): 20 invariants, 71 test functions and 128 required
-mutants.
+mutants. A second reading of the merged coding agent then found bodies whose JSON answered a plain
+500 (GAP-70, low, closed the same day; T017): 20 invariants, 73 test functions and 133 required
+mutants. On 2026-12-22 the first run of the suite on a MySQL server found that the revocation of a
+provider key failed when it met a call that uses it (GAP-78, medium, closed the same day; T019): 20
+invariants, 77 test functions and 135 required mutants.
 On 2026-12-18 the review of that pull request found that an erasure could delete the attempt of a
 managed call that ran on after its caller left, and refused the call's end: the end of an attempt
 admitted before the quarantine is now recorded while the erasure is pending, the erasure waits for
@@ -50,7 +54,7 @@ schemas `usage_schema.py` and `provider_keys_schemas.py` from `projectdavid_comm
 
 **Storage**: MySQL tables `inference_usage_attempts` (with check constraints for the usage
 arithmetic, transport status and authority), `provider_keys`, `credentials`; the suite uses one
-SQLite database per test bound to Core's `SessionLocal`
+SQLite database per test bound to Core's `SessionLocal`, and a MySQL server for the requests that meet
 
 **Testing**: pytest (`tests/invariants/test_inference_accounting.py`,
 `tests/invariants/test_credentials.py`), the required kill list

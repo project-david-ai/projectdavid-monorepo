@@ -15,13 +15,13 @@ Aggregates: Run.
 | process | 4 | 1 | 0 | 5 |
 | **all** | 11 | 1 | 0 | 12 |
 
-35 test functions prove them, 1 open gap touches them (5 closed) and 81 mutants are required to be killed.
+39 test functions prove them, 1 open gap touches them (6 closed) and 84 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_coding_condensation.py test_run_completion.py test_runs.py test_tool_history.py
+python -m pytest test_agent_harness.py test_coding_condensation.py test_mysql_meetings.py test_run_completion.py test_run_record_locks.py test_runs.py test_tool_history.py
 python mutation/run_kill_list.py --context runs
 python -m pytest test_registry.py
 ```
@@ -35,8 +35,8 @@ The first command runs the modules that hold this context's proofs, the second a
 A thread has at most one non-terminal run, whether a run is admitted or a finished run is set back to an active status; a finished run never blocks the next.
 
 - Code: `apps/core/src/api/entities_api/services/runs_service.py::RunService`, `apps/core/src/api/entities_api/services/runs_service.py::update_run_status`
-- Tests: `test_runs.py::test_a_finished_run_cannot_resume_beside_an_active_run`, `test_runs.py::test_a_finished_run_does_not_block_the_next_one`, `test_runs.py::test_a_finished_run_resumes_once_no_other_run_of_its_thread_is_active`, `test_runs.py::test_a_thread_has_at_most_one_non_terminal_run`
-- Mutants: M-RUN-01, M-RUN-02, M-RUN-39, M-RUN-40, M-RUN-41, M-RUN-42
+- Tests: `test_mysql_meetings.py::test_two_that_start_work_on_a_thread_meet`, `test_runs.py::test_a_finished_run_cannot_resume_beside_an_active_run`, `test_runs.py::test_a_finished_run_does_not_block_the_next_one`, `test_runs.py::test_a_finished_run_resumes_once_no_other_run_of_its_thread_is_active`, `test_runs.py::test_a_thread_has_at_most_one_non_terminal_run`
+- Mutants: M-RUN-01, M-RUN-02, M-RUN-39, M-RUN-40, M-RUN-41, M-RUN-42, M-RUN-45
 
 ### INV-RUN-02: aggregate Run, enforced
 
@@ -56,12 +56,12 @@ The effective model is resolved once at admission (explicit override, else the a
 
 ### INV-RUN-04: aggregate Run, enforced
 
-Status and terminal timestamps move together: a run carries exactly the timestamp of its current terminal status and none while active, and writing the status it already has leaves that timestamp as it was; no status change moves the deadline (expires_at). The failure text (last_error, incomplete_details) survives a failure and a change between two active statuses, and is cleared when a run completes, is cancelled or expires, or leaves a terminal status.
+Status and terminal timestamps move together: a run carries exactly the timestamp of its current terminal status and none while active, and writing the status it already has leaves that timestamp as it was; no status change moves the deadline (expires_at). The failure text (last_error, incomplete_details) survives a failure and a change between two active statuses, and is cleared when a run completes, is cancelled or expires, or leaves a terminal status; an engine that the cancel overtook writes none into the cancelled run.
 
 - Code: `apps/core/src/api/entities_api/services/runs_service.py::_apply_status_transition`, `apps/core/src/api/entities_api/services/runs_service.py::update_run_fields`
-- Tests: `test_runs.py::test_a_field_patch_cannot_contradict_the_run_status`, `test_runs.py::test_a_status_change_leaves_exactly_the_terminal_time_of_its_status`, `test_runs.py::test_status_and_terminal_timestamps_move_together`
-- Closed gaps: GAP-13 (medium)
-- Mutants: M-RUN-07, M-RUN-08, M-RUN-15, M-RUN-16, M-RUN-17, M-RUN-19, M-RUN-20, M-RUN-21, M-RUN-22, M-RUN-23, M-RUN-24, M-RUN-25, M-RUN-26, M-RUN-27, M-RUN-28, M-RUN-29, M-RUN-38
+- Tests: `test_agent_harness.py::test_a_cancel_that_the_engine_meets_at_its_own_write_is_no_failure_of_the_run`, `test_run_record_locks.py::test_a_failure_that_waited_for_the_cancel_is_not_written`, `test_runs.py::test_a_field_patch_cannot_contradict_the_run_status`, `test_runs.py::test_a_status_change_leaves_exactly_the_terminal_time_of_its_status`, `test_runs.py::test_status_and_terminal_timestamps_move_together`
+- Closed gaps: GAP-13 (medium), GAP-76 (low)
+- Mutants: M-RUN-07, M-RUN-08, M-RUN-15, M-RUN-16, M-RUN-17, M-RUN-19, M-RUN-20, M-RUN-21, M-RUN-22, M-RUN-23, M-RUN-24, M-RUN-25, M-RUN-26, M-RUN-27, M-RUN-28, M-RUN-29, M-RUN-38, M-RUN-43, M-RUN-44
 
 ### INV-RUN-05: aggregate Run, enforced
 
@@ -92,7 +92,7 @@ Only an administrator sets a run's status through the API.
 Run admission takes the account quarantine fence before any other check (lock order user, receipt, thread), so an account under erasure cannot start work.
 
 - Code: `apps/core/src/api/entities_api/services/runs_service.py::create_run`
-- Tests: `test_runs.py::test_admission_is_fenced_by_account_quarantine_before_anything_else`
+- Tests: `test_mysql_meetings.py::test_a_deletion_begins_while_its_owner_works`, `test_mysql_meetings.py::test_two_that_start_work_on_a_thread_meet`, `test_runs.py::test_admission_is_fenced_by_account_quarantine_before_anything_else`
 - Mutants: M-PI01-01, M-PI01-02
 
 ### PI-12: process across runs, ledger, enforced
@@ -147,6 +147,7 @@ This context takes part in these cross-context rules; each is specified, proved 
 | PI-15 | [Agent harness (Agent Mode execution)](../../../specs/014-agent-harness/spec.md) | runs, ledger, harness | enforced | none |
 | PI-20 | [Coding agent (workspaces and sessions)](../../../specs/016-coding-agent/spec.md) | coding, runs, harness, ledger, identity | enforced | none |
 | PI-21 | [Coding agent (workspaces and sessions)](../../../specs/016-coding-agent/spec.md) | coding, runs, harness, identity | enforced | none |
+| PI-22 | [Execution ledger](../../../specs/006-execution-ledger/spec.md) | ledger, runs, harness, coding, accounting | enforced | none |
 
 ## Gaps
 
@@ -165,6 +166,7 @@ Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-ba
 | GAP-46 | medium | PI-17 | A prompt that Core rendered itself hid tool calls and dropped tool results | Closed 2026-12-18 (spec 016, phase 1, found while the local source was checked): the shared template entry point rewrites every exchange first (`text_protocol_history`), so the Run path's vLLM worker, the Sovereign Forge deployments and the route's local source all send each call and each result, for every family. | `test_tool_history.py::test_every_family_sees_each_call_and_each_result_of_the_run_path`, `test_tool_history.py::test_the_route_sends_a_clients_tool_exchange_to_a_local_model` |
 | GAP-47 | medium | PI-17 | Two tool calls written back to back were lost | Closed 2026-12-18 (spec 016, phase 1): `_handle_chunk_accumulation` and `_update_stream_state` close the block on the normaliser's call report, so each call gets a block of its own whatever the size of the deltas. | `test_tool_history.py::test_two_calls_written_back_to_back_are_two_calls` |
 | GAP-51 | medium | PI-17 | An Ollama model failed the turn after every tool call | Closed 2026-12-19 (spec 016, found while OpenHands was run against phase 1): the Ollama client rewrites the history before it posts (`ollama_chat_history` in `stream_ollama_raw`), so the route's local source and the Run path's Ollama worker send each call with its id, name and arguments as an object and each result with its `tool_name`. Arguments that encode no JSON object raise `OllamaHistoryError` before any request, which the route answers 400 `invalid_value` naming `messages`. | `test_tool_history.py::test_an_ollama_model_gets_each_call_as_an_object_and_each_result_named`, `test_tool_history.py::test_arguments_that_ollama_cannot_read_are_never_sent` |
+| GAP-76 | low | INV-RUN-04 | A cancelled run could carry the text of a failure | Closed 2026-12-22 (spec 005 T056): the writer of a run's fields takes the run's row for every caller and refuses the engine once the run is cancelled, as the status write does. The engine logs what it could not store. None of the same 120 runs carried a text. | `test_agent_harness.py::test_a_cancel_that_the_engine_meets_at_its_own_write_is_no_failure_of_the_run`, `test_run_record_locks.py::test_a_failure_that_waited_for_the_cancel_is_not_written` |
 
 ## Required mutants
 
@@ -253,3 +255,6 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-PI17-09 | PI-17 | `apps/core/src/api/entities_api/clients/ollama_client.py` | A result reaches Ollama without the name of the tool whose call it answers (GAP-51). | `test_an_ollama_model_gets_each_call_as_an_object_and_each_result_named` |
 | M-PI17-10 | PI-17 | `apps/core/src/api/entities_api/clients/ollama_client.py` | Arguments that encode no JSON object are sent as `{}`, so the model's history shows a call it did not write (GAP-51). | `test_arguments_that_ollama_cannot_read_are_never_sent` |
 | M-PI19-01 | PI-19 | `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py` | A coding Run's context goes through the legacy truncation, which leaves out the task first. | `test_every_context_of_two_coding_runs_keeps_the_task_the_request_and_whole_exchanges` |
+| M-RUN-45 | INV-RUN-01 | `apps/core/src/api/entities_api/services/erasure_state.py`, `apps/core/src/api/entities_api/services/runs_service.py` | A finished Run goes back to work beside one that is being admitted, so the thread has two active Runs. | `test_two_that_start_work_on_a_thread_meet[admission-return_to_work]` |
+| M-RUN-43 | INV-RUN-04 | `apps/core/src/api/entities_api/services/runs_service.py` | The refusal that the engine met is stored as the failure of a Run that its owner cancelled. | `test_a_cancel_that_the_engine_meets_at_its_own_write_is_no_failure_of_the_run`, `test_a_failure_that_waited_for_the_cancel_is_not_written` |
+| M-RUN-44 | INV-RUN-04 | `apps/core/src/api/entities_api/services/runs_service.py` | The write does not wait for the cancel that is under way, so it finds the Run at work and leaves the text of a failure in the cancelled Run. | `test_a_failure_that_waited_for_the_cancel_is_not_written` |

@@ -14,7 +14,8 @@ no network. Two SQLite-only adaptations emulate MySQL behaviour the code relies 
 ``BIGINT`` primary keys become rowid aliases (MySQL ``AUTO_INCREMENT``), and
 ``messages.sequence_no`` is assigned on insert (MySQL ``AUTO_INCREMENT`` on that column,
 see ``apps/core/migrations/versions/6f4c2d8a91b7_add_message_sequence_ordering.py``).
-SQLite ignores ``SELECT ... FOR UPDATE``, so lock ordering and concurrency are out of scope.
+SQLite ignores ``SELECT ... FOR UPDATE``, so what two requests do to each other is proved on a
+MySQL server, by the tests that ask for ``mysql_database``.
 """
 
 from __future__ import annotations
@@ -101,7 +102,8 @@ _SEQUENCE = itertools.count(1)
 
 @event.listens_for(orm_models.Message, "before_insert")
 def _emulate_message_sequence(mapper, connection, target):  # pragma: no cover - hook
-    if target.sequence_no is None:
+    # by its driver: a test may let an SQLite engine pass for MySQL under its dialect's name
+    if connection.dialect.driver == "pysqlite" and target.sequence_no is None:
         target.sequence_no = next(_SEQUENCE)
 
 
@@ -135,6 +137,23 @@ def engine(tmp_path):
     finally:
         core_database.SessionLocal.configure(bind=previous)
         eng.dispose()
+
+
+@pytest.fixture(scope="session")
+def mysql_database():
+    """A database of this run's own on the MySQL server that ``INVARIANTS_MYSQL_URL`` names, as
+    Core's migrations build it (``mysql_server.py``). Without the variable its tests are
+    skipped; CI's job for them always sets it."""
+    from mysql_server import URL, Server
+
+    if not os.environ.get(URL):
+        pytest.skip(f"needs a MySQL server in {URL}")
+    server = Server(os.environ[URL])
+    try:
+        server.build(REPO_ROOT / "apps/core", [CODE_ROOT / d for d in SOURCE_DIRS])
+        yield server
+    finally:
+        server.drop()
 
 
 @pytest.fixture

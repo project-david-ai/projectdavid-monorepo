@@ -771,6 +771,7 @@ class ConsumerToolHandlersMixin:
         web_media_run_id: Optional[str] = None,
         bind_generated_artifacts: bool = False,
     ) -> Any:
+        harness = getattr(self._native_exec, "harness", None)
         message = self._native_exec.message_svc.save_assistant_message_chunk(
             thread_id=thread_id,
             content=content,
@@ -779,6 +780,7 @@ class ConsumerToolHandlersMixin:
             sender_id=assistant_id,
             is_last_chunk=True,
             run_id=run_id,
+            **({"harness_epoch_id": harness.epoch_id} if harness is not None else {}),
             **({"bind_generated_artifacts": True} if bind_generated_artifacts else {}),
             **({"web_media_run_id": web_media_run_id} if web_media_run_id else {}),
         )

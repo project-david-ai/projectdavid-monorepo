@@ -51,7 +51,7 @@ Every field is always present, so a client never guesses.
 |---|---|---|
 | `available` | Core can reach a sandbox service: its address and the service key are set. Where it is false every workspace route and every coding call is refused (503) | `coding_workspaces.configured` |
 | `modes` | the modes that a declaration may name | `coding_tool.MODES` (INV-COD-01) |
-| `environments` | the environments that the operator defined and that a declaration may name | `coding_tool.environment_names` |
+| `environments` | the environments that the operator defined and that a declaration may name; an empty list where the operator keeps the coding tool off (workspace-session.md, section 5), and Core then refuses every declaration | `coding_tool.environment_names` |
 | `network.enabled` | a declaration of the allow-list level is accepted for this owner: the operator's switch is on and the owner is permitted and not denied | `egress.policy.owner_permitted` (INV-COD-14) |
 | `network.max_hosts` | how many hosts of their own an owner may add to the list; 0 where the network is off for them | `CODING_EGRESS_MAX_OWNER_HOSTS` |
 | `network.credentials.enabled` | the network is on for them and the operator's number of credentials is above 0 | `CODING_EGRESS_CREDENTIALS` (INV-COD-29) |

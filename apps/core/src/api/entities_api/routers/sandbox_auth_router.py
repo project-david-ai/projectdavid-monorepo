@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from src.api.entities_api.db.database import SessionLocal
+from src.api.entities_api.db.isolation import read_committed
 from src.api.entities_api.dependencies import get_api_key, get_db
 from src.api.entities_api.harness import lease, recorder
 from src.api.entities_api.harness import vocabulary as harness_vocabulary
@@ -548,9 +549,11 @@ def record_coding_session_event(
             coding_git.close_socket(report.run_id, report.attempt_id, socket_name)
         )
     with SessionLocal.begin() as ledger_db:
+        read_committed(ledger_db)
         run = ledger_db.get(Run, report.run_id)
         if run is None or coding_tool.run_declaration(run) is None:
             raise HTTPException(status_code=404, detail="Attempt not found.")
+        recorder.lock_run(ledger_db, run.id)
         epoch = recorder.lock_epoch(ledger_db, report.attempt_id)
         if epoch is None or epoch.run_id != run.id or epoch.root_run_id != run.id:
             raise HTTPException(status_code=404, detail="Attempt not found.")

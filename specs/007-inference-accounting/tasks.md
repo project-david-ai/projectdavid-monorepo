@@ -29,7 +29,7 @@ as the code changes. Phase 3 adds the rules of the OpenAI-compatible route
 
 ## Phase 2: Keep the rules held
 
-- [ ] T007 [P] [US3] Prove revocation versus resolution and duplicate claims under MySQL once the concurrency harness exists (part of 001: T043)
+- [X] T007 [P] [US3] Prove revocation versus resolution and duplicate claims under MySQL once the concurrency harness exists (part of 001: T043). Claims of different Runs were run on a MySQL 8.0 server by hand on 2026-12-22 (T018, GAP-75); revocation and a claim that comes twice were not [done 2026-12-22: `test_the_revocation_of_a_provider_key_meets`, `test_a_model_call_is_recorded_once` and `test_a_provider_key_is_registered_twice_at_a_time` in `tests/invariants/test_mysql_meetings.py`; what they found is T019] (001: T146)
 
 ## Dependencies and execution order
 
@@ -80,3 +80,20 @@ of 114 accounting mutants killed; no gap.
 
 **Checkpoint (2026-12-21, a caller who leaves)**: 20 invariants proved by 71 test functions and 128
 of 128 accounting mutants killed; no gap.
+
+- [X] T017 LOW [US4] GAP-70: a body with any JSON in it gets its dialect's refusal, never a plain 500 (016: T101): on the routes of Chat Completions, Responses and Messages a list or an object where one word belongs (a role, a tool's type, an effort) was looked up in a set, which Python refuses with an error that nothing caught, and a body that nests deeper than JSON can be read raised another; both are now refused with the dialect's error object that names the parameter (`_one_of` and `_json_object` in `openai_compat_service.py`, used by the three dialects), before anything is spent. A model's call whose input nests as deep fails a Messages reply like any input that is not a JSON object, with the stream's `error` event where it ended without a word. INV-INF-11 is restated and INV-INF-15 and INV-INF-16 are proved for it [done 2026-12-21: 1 new test function (3 cases) and 1 extended in `test_openai_compat.py`; M-INF11-10, M-INF11-11, M-INF15-22, M-INF16-38 and M-INF16-39] (016: T101; 001: T140)
+
+**Checkpoint (2026-12-21, any JSON)**: 20 invariants proved by 73 test functions and 133 of 133
+accounting mutants killed; GAP-70 is closed and the context has no open gap. A managed Run in Agent
+Mode that is asked for at the completions route is accounted under its attempt on every managed worker
+(INV-INF-02, `test_coding_condensation.py`), which no Run could be before GAP-65 was closed (014: T029).
+
+- [X] T018 MEDIUM [US2] GAP-75: model calls that are claimed at one moment no longer refuse each other on MySQL. The claim looks for its attempt before it writes it, with a locking read that finds nothing; at MySQL's default isolation level that locks the gap where the row would go, for every call whose row would go there too, and 30 of 120 claims that came six at a time failed on a server with new tables, each with the Run that made it. `DurableInferenceAccounting._claim` asks for READ COMMITTED before its first statement, whose locking reads lock no gap. What it locks, and in which order, is unchanged: the owner, the erasure receipt, the Run (a research worker's before its root's) and the attempt. The rule is PI-22, owned by the ledger (006: T017) [done 2026-12-22: `inference_usage_persistence.py`; `test_run_record_locks.py`, with a claim of an ordinary Run and one of a research worker among its writers; M-PI22-19] (001: T142)
+
+**Checkpoint (2026-12-22, claims on MySQL)**: 20 invariants proved by 73 test functions and 133 of 133
+accounting mutants killed; the proof and the mutant of T018 are counted in the ledger. No gap.
+
+- [X] T019 MEDIUM [US3] GAP-78 (this context's part): the revocation of a provider key that met a claim of a call with that key was ended by MySQL, answered a plain 500 and left the secret in place. The revocation took the key's row and then, for the foreign key that its change touches, the owner's; the claim takes them the other way round. `ProviderKeyService.revoke` locks the owner's row first [done 2026-12-22: `provider_key_service.py`; 4 test functions of 8 cases in `tests/invariants/test_mysql_meetings.py`, one of them shared with identity (the revocation beside the deletion of the account); the required mutants M-INF-13 and M-INF02-04, which need the server] (001: T146)
+
+**Checkpoint (2026-12-22, calls and keys on MySQL)**: 20 invariants proved by 77 test functions and 135
+of 135 accounting mutants killed; no gap open.

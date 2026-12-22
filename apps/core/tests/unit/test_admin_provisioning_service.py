@@ -1,4 +1,4 @@
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, call
 
 from src.api.entities_api.models.models import ApiKey, User
 from src.api.entities_api.services.admin_provisioning_service import (
@@ -13,6 +13,14 @@ def query_returning(*, first=None, all_items=None):
     query.first.return_value = first
     query.all.return_value = all_items or []
     return query
+
+
+def assert_one_transaction_of_its_own(db):
+    """What the caller had read is let go of first, and the work is committed once."""
+    ends = [made for made in db.mock_calls if made in (call.rollback(), call.commit())]
+    assert ends == [call.rollback(), call.commit()]
+    first_query = next(i for i, made in enumerate(db.mock_calls) if made[0] == "query")
+    assert db.mock_calls.index(call.rollback()) < first_query
 
 
 class TestAdminProvisioningService:
@@ -66,8 +74,7 @@ class TestAdminProvisioningService:
         assert result.user.full_name == "Current Name"
 
         db.execute.assert_called_once()
-        db.commit.assert_called_once()
-        db.rollback.assert_not_called()
+        assert_one_transaction_of_its_own(db)
 
     def test_creates_verified_mapped_user(self) -> None:
         db = MagicMock()
@@ -96,5 +103,4 @@ class TestAdminProvisioningService:
         assert result.api_key.is_protected is False
 
         db.execute.assert_not_called()
-        db.commit.assert_called_once()
-        db.rollback.assert_not_called()
+        assert_one_transaction_of_its_own(db)

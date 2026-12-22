@@ -1304,7 +1304,9 @@ class GitProxy:
             except pack.PackError:
                 code = rules.PUSH_KIND
         if code is None and old != rules.ZERO_ID:
-            proved, leaves = pack.fast_forward(new, old, commits)
+            proved, leaves = await asyncio.to_thread(
+                pack.fast_forward, new, old, commits
+            )
             if not proved:
                 proved = await self._ancestor(session, upstream, old, leaves, counted)
             if not proved:

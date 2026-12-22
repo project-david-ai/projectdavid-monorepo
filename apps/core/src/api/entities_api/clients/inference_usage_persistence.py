@@ -12,6 +12,7 @@ from dataclasses import asdict
 from anyio import CancelScope
 from sqlalchemy.exc import DBAPIError, InterfaceError, OperationalError
 
+from src.api.entities_api.db.isolation import read_committed
 from src.api.entities_api.services.inference_usage_service import (
     AttemptOutcome,
     AttemptReservation,
@@ -85,6 +86,7 @@ class DurableInferenceAccounting:
 
     def _claim(self, reservation):
         with self._session_factory() as db, db.begin():
+            read_committed(db)
             reservation = self._service.resolve_execution_lineage(
                 db, identity=reservation
             )

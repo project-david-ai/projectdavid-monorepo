@@ -368,7 +368,9 @@ async def stream_run(
 
 def clean_report(text: str) -> str:
     """An explorer's last answer without any reasoning that its model wrote inline."""
-    return _THINK.sub("", text).strip()
+    # Up to the last close only: past it, every open would be searched to the text's end.
+    end = text.rfind("</think>") + len("</think>")
+    return (_THINK.sub("", text[:end]) + text[end:]).strip()
 
 
 def cut(text: str, limit: int) -> str:

@@ -11,6 +11,10 @@ import textwrap
 from pathlib import Path
 
 import pytest
+import yaml
+
+import mysql_server
+from catalogue import REPO_ROOT, SUITE_DIR, load_module
 from error_text_scan import error_text_sites, sites_in
 from invariant_support import answer
 
@@ -32,6 +36,36 @@ def test_production_code_is_imported_from_the_code_root(module, code_root):
     assert origin.is_relative_to(
         code_root
     ), f"{module} came from {origin}, not {code_root}"
+
+
+def test_ci_gives_the_mysql_tests_the_server_that_the_platform_ships():
+    """Without a server those tests are skipped, so a job that starts none would prove nothing;
+    and what holds on another image than the platform's need not hold for the platform.
+    """
+    workflow = REPO_ROOT / ".github/workflows/_invariants.yml"
+    job = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]["suite"]
+    compose = REPO_ROOT / "packages/platform/docker-compose.yml"
+    shipped = yaml.safe_load(compose.read_text(encoding="utf-8"))["services"]
+    image = shipped["db"]["image"]
+    assert "@sha256:" in image
+    assert job["services"]["mysql"]["image"] == (
+        f"${{{{ matrix.database == 'mysql' && '{image}' || '' }}}}"
+    )
+    assert "mysql" in job["strategy"]["matrix"]["database"]
+
+    # its address, under the name that the suite and the kill list's runner read, for every step
+    runner = load_module("run_kill_list", SUITE_DIR / "mutation/run_kill_list.py")
+    assert job["env"][mysql_server.URL] and runner.MYSQL_URL == mysql_server.URL
+    # and the runner knows the tests that need it by their modules' names
+    marked = {
+        module.name
+        for module in SUITE_DIR.glob("test_*.py")
+        if "\npytestmark = pytest.mark.mysql\n" in module.read_text(encoding="utf-8")
+    }
+    assert marked == {
+        path.name for path in SUITE_DIR.glob(f"{runner.MYSQL_MODULES}*.py")
+    }
+    assert marked
 
 
 def test_answer_blanks_the_longest_asked_id_first_and_ignores_empty_ones():

@@ -202,22 +202,29 @@ class KeptRun:
             text if size <= MAX_FRAME_BYTES else note(self.run_id, OMITTED, bytes=size)
         )
         weight = len(held.encode())
-        kept = list(self._held) + [(number, weight)]
-        total = self._bytes + weight
-        while total > MAX_BYTES and len(kept) > 1:
-            total -= kept.pop(0)[1]
+        # Only the frames that go are looked at: a full buffer holds many thousands.
+        total, gone = self._bytes + weight, 0
+        for _number, oldest_weight in self._held:
+            if total <= MAX_BYTES:
+                break
+            total -= oldest_weight
+            gone += 1
         pipe = self._client.pipeline(transaction=True)
         pipe.xadd(self.key, {_FRAME: held}, id=self.frame_id(number))
-        if kept[0][0] != (self._held[0][0] if self._held else number):
+        if gone:
+            oldest = self._held[gone][0] if gone < len(self._held) else number
             # Exactly: the default trims only whole nodes of the stream.
-            pipe.xtrim(self.key, minid=self.frame_id(kept[0][0]), approximate=False)
+            pipe.xtrim(self.key, minid=self.frame_id(oldest), approximate=False)
         pipe.pexpire(self.key, TTL_SECONDS * 1000)
         try:
             await _write(pipe)
         except RedisError:
             LOG.warning("CODING_FRAME_NOT_HELD run=%s frame=%s", self.run_id, number)
             return
-        self._held, self._bytes = deque(kept), total
+        for _ in range(gone):
+            self._held.popleft()
+        self._held.append((number, weight))
+        self._bytes = total
 
     async def _end(self) -> None:
         pipe = self._client.pipeline(transaction=True)

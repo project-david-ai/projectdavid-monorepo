@@ -69,11 +69,11 @@ attempt in the database, so any Core process that reads the epoch reaches the sa
 
 | Part | Meaning | Rule |
 |---|---|---|
-| generation | the epoch number of the attempt, counted from 1 | the fencing token: every write of the engine to the Run, to an Action or to the thread's tool messages carries the epoch id of its attempt (INV-HRN-08) |
+| generation | the epoch number of the attempt, counted from 1 | the fencing token: every write of the engine to the Run, to an Action or to the thread's messages (a tool's answer, the model's reply) carries the epoch id of its attempt (INV-HRN-08) |
 | heartbeat | `run_execution_epochs.last_seen_at`, renewed while the engine works | every 15 s (`AGENT_HARNESS_HEARTBEAT_SECONDS`, at least 1 s); renewing an epoch that has ended returns false and stops the worker |
 | stall window | how long without a renewal makes a worker presumed lost | 120 s (`AGENT_HARNESS_STALL_SECONDS`), never less than three heartbeats so that one late renewal is not a lost worker |
 | state | derived: `none`, `held`, `released`, `stalled`, `ended` | from the newest session event and the age of the heartbeat (table below); nothing stores it |
-| fence | the check under the attempt's row lock | a write whose attempt is not the newest is refused with `HarnessFenced`; the refused engine stops without writing to the Run, its Actions or the thread (INV-HRN-08) |
+| fence | the check under the attempt's row lock | a write whose attempt is not the newest is refused with `HarnessFenced`; the refused engine stops without writing to the Run, its Actions or the thread (INV-HRN-08). A new Action in a Run that ended while the write waited is refused with `HarnessEnded`, and the engine stops as it does for a cancelled Run (PI-22) |
 
 | State | Meaning | What the next call does |
 |---|---|---|
@@ -83,8 +83,13 @@ attempt in the database, so any Core process that reads the epoch reaches the sa
 | `stalled` | nobody renewed for longer than the window and nobody released | takes over: the old attempt ends as failed (`agent_lease_expired`), a new one begins (`agent_session_recovered`), the Actions that were open are closed as unknown, never re-run (INV-HRN-09) |
 | `ended` | the attempt is over (the Run is terminal) | nothing: a terminal Run gets no session |
 
-Lock order, everywhere: the Run, then its open Actions, then the attempt. A takeover and every
-fenced write take them in that order, so two workers cannot deadlock on them.
+Lock order, everywhere: the Run, then its open Actions, then the attempt. A takeover, a cancel and
+every write of the harness take them in that order, each after it has asked for what is committed
+(`db/isolation.py`), and decide once the Run's row is theirs, so two parties that meet on one Run
+take turns: PI-22, with the whole order in [006](../006-execution-ledger/data-model.md), "Locks".
+Until 2026-12-22 this paragraph said so and the code did not do it: a turn, a checkpoint and a new
+Action took the attempt first, and came to the Run's row only with their event, whose foreign key
+locks it (GAP-73, GAP-74).
 
 The recovery program (`daemons/agent_run_recovery.py`) is the only process that ends a Run for a
 worker that no longer exists. It is a dry run by default; `--apply` closes the Runs whose

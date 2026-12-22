@@ -1169,8 +1169,8 @@ projectdavid-common==0.81.0 \
     # via
     #   -r ingestion_requirements.in
     #   projectdavid-services
-projectdavid-orm==1.25.0 \
-    --hash=sha256:cc2e0034fe7d5e20646c4725fa8e99189809eb1e6b469a7f2906cb95ffe43b2c
+projectdavid-orm==1.26.0 \
+    --hash=sha256:76a90551af55846bcd66974749890b136962600628be236389ad30b58be32f71
     # via
     #   -r ingestion_requirements.in
     #   projectdavid-common

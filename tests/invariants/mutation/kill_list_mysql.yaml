@@ -1,0 +1,147 @@
+# Required mutation kill list, the part that only a MySQL server can catch: faults in how two
+# requests take turns, which SQLite, where nobody waits for a lock, does not show
+# (specs/001-platform-baseline, T043; GAP-78). `run_kill_list.py --mysql` runs it, against the
+# server that INVARIANTS_MYSQL_URL names. The tests are in test_mysql_meetings.py; a mutant names
+# the one case of a test that meets it. Same schema as kill_list.yaml, whose header describes it.
+version: 1
+mutants:
+  # ---------------------------------------------------------------- PI-22: a Run's writers
+  - id: M-PI22-33
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/db/isolation.py
+    edits:
+      - find: "    if db.get_bind().dialect.name == \"mysql\":\n"
+        replace: "    if False:\n"
+    tests:
+      - test_mysql_meetings.py::test_two_workers_start_two_runs
+      - test_mysql_meetings.py::test_the_first_writes_of_two_runs_meet[a model call is claimed]
+    rationale: The first writes of two Runs lock the gap where their rows go, and MySQL ends one of them (GAP-75).
+
+  - id: M-PI22-34
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/harness/session.py
+    edits:
+      - find: "        recorder.lock_run(db, self.run_id)\n"
+        replace: ""
+    tests: ["test_mysql_meetings.py::test_a_writer_of_a_run_meets_the_owners_cancel[a turn starts]"]
+    rationale: A turn that starts holds its attempt and waits for the Run, which the owner's cancel holds while it waits for the attempt, and MySQL ends the cancel (GAP-73).
+
+  - id: M-PI22-35
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/harness/session.py
+    edits:
+      - find: "    run = _LEDGER.lock_run_for_admission(db, run_id=run_id)\n"
+        replace: ""
+    tests: ["test_mysql_meetings.py::test_a_writer_of_a_run_meets_the_owners_cancel[a worker continues the Run]"]
+    rationale: A worker decides from the Run as it was before it waited, and begins an attempt in a cancelled one (GAP-74).
+
+  - id: M-PI22-36
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/harness/hooks.py
+    edits:
+      - find: "    recorder.lock_run(db, run_id)\n    mine = recorder.lock_epoch(db, epoch_id)\n"
+        replace: "    mine = recorder.lock_epoch(db, epoch_id)\n"
+    tests: ["test_mysql_meetings.py::test_a_writer_of_a_run_meets_another_worker[a tool's answer is stored]"]
+    rationale: The check of a tool's answer takes the attempt by its id and then the newest one by the index, a takeover the other way round, and MySQL ends one of them.
+
+  - id: M-PI22-37
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/services/native_execution_service.py
+    edits:
+      - find: "                child_epoch = ledger.reserve_epoch(\n                    db,\n                    run_id=child_run_id,\n                    root_run_id=db.execute(newest_parent_epoch)\n                    .scalar_one()\n                    .root_run_id,\n                )\n                # Only now, with the Runs' rows taken: another worker may have begun an attempt.\n                parent_epoch = db.execute(newest_parent_epoch).scalar_one()\n"
+        replace: "                parent_epoch = db.execute(newest_parent_epoch).scalar_one()\n                child_epoch = ledger.reserve_epoch(\n                    db,\n                    run_id=child_run_id,\n                    root_run_id=parent_epoch.root_run_id,\n                )\n"
+    tests: ["test_mysql_meetings.py::test_a_writer_of_a_run_meets_another_worker[a worker is delegated to]"]
+    rationale: A delegation that waited for a takeover is recorded in the attempt that the takeover had ended.
+
+  # ---------------------------------------------------------------- INV-RUN-01: one Run per thread
+  - id: M-RUN-45
+    invariant: INV-RUN-01
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "                self._lock_thread_for_status_write(db, run.thread_id)\n"
+        replace: ""
+      - file: apps/core/src/api/entities_api/services/erasure_state.py
+        find: "        .where(User.id == user_id)\n        .with_for_update()\n"
+        replace: "        .where(User.id == user_id)\n"
+    tests: ["test_mysql_meetings.py::test_two_that_start_work_on_a_thread_meet[admission-return_to_work]"]
+    rationale: A finished Run goes back to work beside one that is being admitted, so the thread has two active Runs.
+
+  # ---------------------------------------------------------------- INV-CNV-01: threads
+  - id: M-CNV-30
+    invariant: INV-CNV-01
+    file: apps/core/src/api/entities_api/services/threads_service.py
+    edits:
+      - find: "                db_thread = self._get_thread_or_404(thread_id, db, lock=True)\n"
+        replace: "                db_thread = self._get_thread_or_404(thread_id, db)\n"
+    tests: ["test_mysql_meetings.py::test_the_deletion_of_a_thread_meets[the same request]"]
+    rationale: The second of two requests to delete a thread finds its rows gone half way and answers 500.
+
+  # ---------------------------------------------------------------- INV-IAM-04, 06, PI-02, PI-18: accounts
+  - id: M-IAM-44
+    invariant: INV-IAM-04
+    file: apps/core/src/api/entities_api/services/erasure_state.py
+    edits:
+      - find: "        .where(User.id == user_id)\n        .with_for_update()\n"
+        replace: "        .where(User.id == user_id)\n"
+      - find: "    if erasure_state(db, user_id, for_update=True) is not None:\n"
+        replace: "    if erasure_state(db, user_id) is not None:\n"
+    tests: ["test_mysql_meetings.py::test_a_deletion_begins_while_its_owner_works[a key is issued]"]
+    rationale: A key is issued while the deletion of its account begins, and outlives the revocation of all keys.
+
+  - id: M-IAM-45
+    invariant: INV-IAM-06
+    file: apps/core/src/api/entities_api/services/admin_provisioning_service.py
+    edits:
+      - find: "            self.db.rollback()\n            read_committed(self.db)\n"
+        replace: ""
+    tests: ["test_mysql_meetings.py::test_an_application_asks_for_accounts_twice_at_a_time[two accounts-new]"]
+    rationale: Two accounts that an application asks for at the same moment lock the gap where the other one goes, and MySQL ends one of the two requests.
+
+  - id: M-PI02-03
+    invariant: PI-02
+    file: apps/core/src/api/entities_api/services/account_erasure.py
+    edits:
+      - find: "        read_committed(db)\n        user = lock_user(db, user_id)\n"
+        replace: "        user = lock_user(db, user_id)\n"
+    tests: ["test_mysql_meetings.py::test_the_deletions_of_two_accounts_begin"]
+    rationale: Two accounts whose deletion begins at the same moment lock the gap where the other's receipt goes, and MySQL ends one of the two.
+
+  - id: M-PI02-04
+    invariant: PI-02
+    file: apps/core/src/api/entities_api/services/api_key_service.py
+    edits:
+      - find: "        user = lock_user(self.db, user_id)\n"
+        replace: "        user = self.db.query(User).filter(User.id == user_id).first()\n"
+    tests: ["test_mysql_meetings.py::test_a_deletion_begins_while_its_owner_works[a key is revoked]"]
+    rationale: The revocation of a key takes the key and then its owner, the deletion of the account the other way round, and MySQL ends one of them.
+
+  - id: M-PI18-08
+    invariant: PI-18
+    file: apps/core/src/api/entities_api/services/inference_usage_service.py
+    edits:
+      - find: "        _validate_outcome(outcome)\n        self._admit_end(db, owner_user_id)\n        row = self._locked(db, owner_user_id, attempt_id)\n"
+        replace: "        _validate_outcome(outcome)\n        row = self._locked(db, owner_user_id, attempt_id)\n        self._admit_end(db, owner_user_id)\n"
+    tests: ["test_mysql_meetings.py::test_a_deletion_meets_the_end_of_a_model_call[ends]"]
+    rationale: The end of a call takes its record and then the owner, the deletion that waits for it the other way round, and MySQL ends one of them.
+
+  # ---------------------------------------------------------------- INV-INF-02, 05, PI-09: calls and their keys
+  - id: M-INF02-04
+    invariant: INV-INF-02
+    file: apps/core/src/api/entities_api/services/inference_usage_service.py
+    edits:
+      - find: "        if lock:\n            stmt = stmt.with_for_update().execution_options(populate_existing=True)\n"
+        replace: ""
+      - file: apps/core/src/api/entities_api/services/erasure_state.py
+        find: "        .where(User.id == user_id)\n        .with_for_update()\n"
+        replace: "        .where(User.id == user_id)\n"
+    tests: ["test_mysql_meetings.py::test_a_model_call_is_recorded_once[ends-is_closed_with_proof]"]
+    rationale: A call's end is overwritten by the repair that had found it open.
+
+  - id: M-INF-13
+    invariant: INV-INF-05
+    file: apps/core/src/api/entities_api/services/provider_key_service.py
+    edits:
+      - find: "            lock_user(db, user_id)\n"
+        replace: ""
+    tests: ["test_mysql_meetings.py::test_the_revocation_of_a_provider_key_meets[a call begins with it]"]
+    rationale: The revocation takes the key and then its owner, a call that begins with the key the other way round, and MySQL ends the revocation, so the secret stays.

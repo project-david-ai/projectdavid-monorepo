@@ -77,7 +77,9 @@ cancelled, and a cancelled run stays cancelled.
 **Independent Test**: `cd tests/invariants && python -m pytest test_runs.py -k "timestamps or
 status_change or contradict or cannot_be_cancelled or irreversible"`, and for scenario 5
 `python -m pytest test_error_text.py -k "provider_stream or engine or cannot_be_stored or
-turn_limit or planned_for_the_caller"`.
+turn_limit or planned_for_the_caller"`. For the engine that a cancel overtakes in scenario 1:
+`python -m pytest test_agent_harness.py test_run_record_locks.py -k "its_own_write or
+failure_that_waited"`.
 
 **Acceptance Scenarios**:
 
@@ -88,7 +90,9 @@ turn_limit or planned_for_the_caller"`.
    as it was; **When** it completes, is cancelled or expires, or leaves a terminal status,
    **Then** it carries no failure text (`last_error`, `incomplete_details`), while a run that
    fails keeps the text the engine wrote just before, and a change between two active statuses
-   leaves the text alone (INV-RUN-04).
+   leaves the text alone; **When** its engine reports a failure after the run was cancelled,
+   **Then** the report is refused and the run carries none (INV-RUN-04; GAP-76 closed
+   2026-12-22).
 2. **Given** an in-progress run, **When** a field patch carries `completed_at` or `failed_at`,
    **Then** the patch is refused whole (422) and the run does not claim a terminal status
    (INV-RUN-04; GAP-13 closed 2026-12-12).
@@ -255,9 +259,9 @@ closed.
 
 - Concurrent admissions on one thread: admission locks the user row, the erasure receipt, then
   the thread before reading active runs, and a status write that makes a run active locks the
-  same three before the run. SQLite ignores these locks, so the race is reviewed, not proved
-  (task T043 in [001 tasks](../001-platform-baseline/tasks.md)); a Core unit test pins the order
-  of the locking statements and the session of the check.
+  same three before the run. SQLite ignores these locks, so the two meet on a MySQL server, at each
+  step of both, each beside itself, the other and the erasure of the account (`test_mysql_meetings.py`);
+  a Core unit test pins the order of the locking statements and the session of the check.
 - A finished run may re-enter an active status for a new execution attempt, which the ledger
   records as a new epoch (INV-LED-01 in [006](../006-execution-ledger/spec.md)), but not while
   another run of its thread is active: the write answers 409 as admission does (mutants M-RUN-39
@@ -313,10 +317,13 @@ closed.
   its timestamp as it was, and no status change moves the deadline (`expires_at`). The failure
   text (`last_error`, `incomplete_details`) MUST survive a failure and a change between two
   active statuses, and MUST be cleared when a run completes, is cancelled or expires, or leaves
-  a terminal status. The text that the engine stores in `last_error` is a fixed message or
-  words written for the caller (cut to the 256 characters of the column), never the text of an
-  exception, and the `failed` transition MUST NOT depend on writing it (INV-ARC-03, GAP-18).
-  Invariant: INV-RUN-04 (enforced since 2026-12-12; was partial: GAP-13).
+  a terminal status. Once a run is cancelled its engine MUST NOT write a field of it, the failure
+  text above all: what it would report is the cancel. The text that the engine stores in
+  `last_error` is a fixed message or words written for the caller (cut to the 256 characters of
+  the column), never the text of an exception, and the `failed` transition MUST NOT depend on
+  writing it (INV-ARC-03, GAP-18).
+  Invariant: INV-RUN-04 (enforced since 2026-12-12; was partial: GAP-13; GAP-76 closed
+  2026-12-22).
 - **FR-005** (cancellation): The owner's cancellation MUST refuse a finished run, and
   cancellation MUST be irreversible: no status write moves a cancelled run to another status. The
   status write itself (the administrator's route, the engine) is a trusted path that moves a
@@ -361,10 +368,10 @@ Full model: [data-model.md](data-model.md).
 ### Measurable Outcomes
 
 - **SC-001**: All 12 invariants of this context (7 aggregate, 5 process) are proved by at least
-  one test (35 test functions); checked by `test_registry.py`. PI-19 is partial: its proofs for
+  one test (39 test functions, 2 of them on a MySQL server); checked by `test_registry.py`. PI-19 is partial: its proofs for
   coding runs pass and its proof for ordinary runs is the strict expected failure of GAP-53.
-- **SC-002**: All 81 required run mutants are killed; checked by
-  `python mutation/run_kill_list.py --context runs`.
+- **SC-002**: All 84 required run mutants are killed; checked by
+  `python mutation/run_kill_list.py --context runs`, and with `--mysql` for M-RUN-45.
 - **SC-003**: After remediation, GAP-13 (medium) is closed and detected by its strict expected
   failure turning into an unexpected pass. It was closed on 2026-12-12. GAP-19 (medium, a model
   turn with no reply and no tool call completed the run) was found while the rule PI-13 was

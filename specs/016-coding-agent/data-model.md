@@ -61,7 +61,7 @@ The files of one thread's coding work.
 | thread | the thread it belongs to (one workspace per thread) |
 | tree | the working files; mounted at the environment's workspace path, read-write in build mode and read-only in plan mode |
 | baseline | the tree as imported; never changed after the import; mounted read-only, and only for an export |
-| undo | the previous content of each file the editor changed, for `undo_edit`; never mounted |
+| undo | the previous content of each file the editor changed, for `undo_edit`, bounded per file and over all files; never mounted |
 | source digest | SHA-256 of the archive it was imported from, or none for an empty workspace |
 | bytes, files | sizes, bounded by the workspace limit |
 | created, last used, expires | times; `expires` is `last used` plus the retention |
@@ -74,12 +74,13 @@ Host layout, outside every guest except as stated:
 ├── tree/        # the only directory a session mounts
 ├── baseline/    # mounted read-only by the export sandbox only
 ├── undo/        # host-side only
-└── meta.json    # host-side only: the fields above, no content
+└── meta.json    # host-side only: the fields above and the index of undo/, no content
 ```
 
-States: `absent`, `importing`, `ready`, `in use` (a session is live), `deleting`. Import, export and
-delete are refused (409) while it is `in use`. It is deleted when it expires, when its owner deletes
-it, when its thread is deleted and by the owner's erasure (principle II's later deletion step).
+States: `absent`, `importing`, `ready`, `in use` (a session is live or is being opened on it),
+`deleting`. Import, export and delete are refused (409) while it is `in use`. It is deleted when it
+expires, when its owner deletes it, when its thread is deleted and by the owner's erasure (principle
+II's later deletion step), and never because its record cannot be read.
 
 Rules: INV-COD-03 (the guest does every path operation; the baseline and the undo history are out
 of the guest's reach), INV-COD-04 (owner, thread, routes, erasure); in phase 2c, INV-COD-22 (only
@@ -398,7 +399,7 @@ path, a name or a body. In phase 2c `coding_session_opened` also holds `git` and
 | `CODING_GIT_GITHUB_URL`, `CODING_GIT_GITHUB_NETWORKS`, `CODING_GIT_GITHUB_CA_FILE` (T072) | `https://github.com`, none, none (a GHE.com subdomain or a GitHub Enterprise Server as an exact HTTPS origin; a server's networks inside the private and shared ranges and its CA file; read by the API and the git proxy) | git-push |
 | `CODING_GIT_CONTROL_DIR`, `CODING_GIT_RUN_DIR` (phase 2c) | `/run/coding-git-control` (the volume `coding_git_control`), `/run/coding-git` (the volume `coding_git`) | git-push |
 | `CODING_CALL_TIMEOUT_SECONDS` (default, maximum), `CODING_NO_OUTPUT_SECONDS` | 120 and 600, 30 | coding-tools |
-| `CODING_MAX_OUTPUT_CHARS`, `CODING_MAX_EDIT_BYTES`, `CODING_UNDO_DEPTH` | 30,000, 1 MiB, 10 per file | coding-tools |
+| `CODING_MAX_OUTPUT_CHARS`, `CODING_MAX_EDIT_BYTES`, `CODING_UNDO_DEPTH` | 30,000, 1 MiB, 10 per file (1,000 changes and 64 MiB over all files are fixed) | coding-tools |
 | `CODING_APPROVAL_SECONDS` (T045) | 600 (held between 10 and 3,600) | coding-tools |
 | `CODING_EXPLORERS`, `CODING_EXPLORER_SECONDS` (T081) | 3 (held between 0, which switches explorers off, and 8), 600 (held between 60 and 3,600) | coding-tools |
 | `CODING_CONDENSE_AT`, `CODING_CONDENSE_TARGET`, `CODING_KEEP_RECENT_EXCHANGES`, `CODING_SUMMARY_MAX_TOKENS` | 0.8, 0.5, 10, 4,096 | context-condensation |
@@ -412,7 +413,8 @@ The first tables of the context `coding`, in the ORM package
 facts that Core holds and that neither the sandbox service nor a client can change (research D52).
 Each foreign key deletes its rows with the owner or the thread, and Core deletes them itself as
 well, in the erasure's transaction and with the thread, so that a database that does not enforce
-foreign keys keeps no row either:
+foreign keys keeps no row either. It does so whether git is on or off, once its image pins an ORM
+release with the tables (1.26.0 since 2026-12-22, T073):
 
 | Table | Columns | Keys and deletion |
 |---|---|---|

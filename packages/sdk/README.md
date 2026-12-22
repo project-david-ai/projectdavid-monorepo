@@ -529,7 +529,7 @@ projectdavid-code "make the failing test pass" --model <model>
 | `--push` | work on a clone of the checkout's GitHub remote; the session pushes its own branch |
 | `-y`, `--yes` | apply the diff without asking |
 
-The model is remembered after its first use (or set `PROJECTDAVID_CODE_MODEL`). Ctrl-C closes the Run's stream, which cancels the Run, and nothing is applied.
+The model is remembered after its first use (or set `PROJECTDAVID_CODE_MODEL`). Ctrl-C cancels the Run, and nothing is applied.
 
 While the agent works, type a line and press Enter to send it to the agent: it reads the line after its current step. A line that came after the agent's last step is offered as your next request on the same workspace. In code, `client.runs.steer(run_id, text)` sends such a message, and the Run's stream answers with a `CodingSteeringEvent` that names the messages it took in (`taken`) or did not take in before it ended (`left`).
 

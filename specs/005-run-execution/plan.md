@@ -11,7 +11,7 @@ Specify the Run execution bounded context as it exists on `dev` and make its rul
 PI-12 (evidence-preserving purge), PI-13 (a turn with no reply and no tool call completes no
 run), PI-17 (every tool exchange reaches a model whose prompt Core writes as text, or that
 Ollama serves) and PI-19 (a long run's context keeps its task, its request and whole tool
-exchanges; partial), proved by 35 test functions and guarded by 81 required mutants. One invariant was only
+exchanges; partial), proved by 39 test functions and guarded by 84 required mutants. One invariant was only
 partly kept (GAP-13); it became a remediation task and was closed in `apps/core` on 2026-12-12.
 The first convergence pass over the context then found proofs that
 let 20 plausible faults live (the other clocks and the failure text after a status change, the
@@ -41,7 +41,9 @@ the condensation of a coding run's context ([016](../016-coding-agent/plan.md)) 
 request and whole exchanges, which the legacy truncation of every other run does not. PI-19 says
 what every context must keep; it is partial, because GAP-53 records the legacy truncation's faults,
 open by decision until the maintainers decide whether ordinary runs adopt the condensation (016
-research M11), with a strict expected failure (T049, T050). The shared method is recorded in
+research M11), with a strict expected failure (T049, T050). Since 2026-12-22 two that start work on one
+thread also meet on a MySQL server (T009), which found nothing to change here. The shared method is
+recorded in
 [001 research](../001-platform-baseline/research.md).
 
 ## Technical Context
@@ -53,7 +55,8 @@ research M11), with a strict expected failure (T049, T050). The shared method is
 status vocabulary from `projectdavid_common` (`runs_schema.py`, `enums.py::StatusEnum`)
 
 **Storage**: MySQL tables `runs` and `actions` (`projectdavid_orm`), read alongside the ledger
-tables for purge; the suite uses one SQLite database per test bound to Core's `SessionLocal`
+tables for purge; the suite uses one SQLite database per test bound to Core's `SessionLocal`, and a
+MySQL server for the requests that meet
 
 **Testing**: pytest (`tests/invariants/test_runs.py`, `test_run_completion.py` for PI-13,
 `test_tool_history.py` for PI-17 and `test_coding_condensation.py` for PI-19; GAP-13, GAP-19,
@@ -64,7 +67,7 @@ GAP-46, GAP-47 and GAP-51 are closed, and GAP-53 is open with one strict xfail),
 
 **Project Type**: web service (one bounded context of Core)
 
-**Performance Goals**: the context's tests in about twenty-five seconds; its 81 mutants in about
+**Performance Goals**: the context's tests in about twenty-five seconds; its 84 mutants in about
 90 seconds on 4 cores (85 s as an unprivileged user for 76, 2026-12-18)
 
 **Constraints**: the baseline made no edit under `apps/` or `packages/`; convergence tasks
@@ -84,12 +87,12 @@ v1.0.0.*
 |---|---|---|
 | I Tenant isolation | Passes | INV-RUN-02 and INV-RUN-06 enforced, on the service and on every route; foreign run, thread and assistant ids answer like missing ones (GAP-10, owned by [002](../002-identity-access/spec.md), closed 2026-12-12) |
 | II Erasure fenced and durable | Passes | PI-01 enforced: admission takes the quarantine fence first |
-| III Aggregates own their invariants | Passes with a gap | INV-RUN-01 enforced at admission and when a finished run resumes; INV-RUN-04 enforced, for every status change and not only the common ones; GAP-13 (medium, a field patch wrote terminal timestamps without a status change) closed 2026-12-12; PI-13 enforced: a model turn with no reply and no tool call completes no run and saves nothing, the engine asks once more and then fails the run in fixed words (GAP-19, medium, closed 2026-12-13); PI-19 partial since 2026-12-19: a coding run's context keeps its task, its request and whole exchanges (016 phase 3), an ordinary run's does not yet (GAP-53, medium, open by decision, 016 research M11) |
+| III Aggregates own their invariants | Passes with a gap | INV-RUN-01 enforced at admission and when a finished run resumes; INV-RUN-04 enforced, for every status change and not only the common ones; GAP-13 (medium, a field patch wrote terminal timestamps without a status change) closed 2026-12-12 and GAP-76 (low, a cancelled run could carry the text of a failure) closed 2026-12-22; PI-13 enforced: a model turn with no reply and no tool call completes no run and saves nothing, the engine asks once more and then fails the run in fixed words (GAP-19, medium, closed 2026-12-13); PI-19 partial since 2026-12-19: a coding run's context keeps its task, its request and whole exchanges (016 phase 3), an ordinary run's does not yet (GAP-53, medium, open by decision, 016 research M11) |
 | IV Evidence append-only and verifiable | Passes | PI-12 enforced: purge keeps every evidence-bearing run |
 | V Secrets never leave, errors say nothing | Passes | the run engine stores a fixed text, or the words of a failure raised for the caller, in `Run.last_error` and streams the same in its error frame; the exception goes to the server log with the run id, the `failed` transition does not depend on writing the reason, and a refused transition does not stop the frame: GAP-18 (INV-ARC-03) closed 2026-12-12, tasks T011 and T032 to T034; the run list route and the creation of an action, which belong to this aggregate, answer an unexpected failure with a fixed message too (M-ARC03-24 and M-ARC03-25) |
 | VI Outbound access policy-gated | Passes (not owned here) | runs drive the web reader; PI-06 is enforced since GAP-04 closed on 2026-12-11 in [009](../009-tool-integration/spec.md) |
 | VII One published language | Passes here | the vocabulary is one `StatusEnum` (INV-ARC-02 in [001](../001-platform-baseline/spec.md)); the SDK's mismatch, GAP-09 in [012](../012-client-sdk/spec.md), was closed on 2026-12-12 |
-| VIII Invariants are executable | Passes | 12 of 12 invariants proved (PI-19 partly by its strict expected failure), 81 of 81 mutants killed |
+| VIII Invariants are executable | Passes | 12 of 12 invariants proved (PI-19 partly by its strict expected failure), 84 of 84 mutants killed |
 
 The baseline was allowed to fail principle III here because it described existing behaviour; the
 failure was a gap with a task in [tasks.md](tasks.md), closed on 2026-12-12.
@@ -121,7 +124,7 @@ apps/core/src/api/entities_api/
 │                                        # each route's hand-over of the caller's id (INV-RUN-06)
 ├── services/runs_service.py             # create_run, _apply_status_transition, cancel_run,
 │                                        # update_run_status (the thread lock and the resume check,
-│                                        # INV-RUN-01), update_run_fields,
+│                                        # INV-RUN-01), update_run_fields (the run lock),
 │                                        # TERMINAL_TIMESTAMP_FIELDS (INV-RUN-04),
 │                                        # list_runs, list_runs_by_assistant_id, _assert_owner
 ├── daemons/purge_expired_runs.py        # _batch_delete_runs (PI-12)

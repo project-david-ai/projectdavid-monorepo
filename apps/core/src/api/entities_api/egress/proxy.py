@@ -192,6 +192,8 @@ class Session:
     pending: dict = field(default_factory=dict)
     pending_total: int = 0
     closed: bool = False
+    #: The owner's account is being erased: no download of the session's is kept any more.
+    forgotten: bool = False
     #: When the last refusal over the request bound was logged, and how many are unlogged.
     throttled_logged_at: float = 0.0
     throttled_unlogged: int = 0
@@ -468,7 +470,7 @@ class EgressProxy:
     def _forget(self, owner: Any, host: Any) -> dict[str, Any]:
         """The credential for ``host`` (or every credential) of an owner's sessions is dropped
         at once: its owner deleted, replaced or erased it. An erased owner's kept downloads go
-        with them."""
+        with them, and the owner's sessions, which Core cancels next, keep no other."""
         if not isinstance(owner, str) or not OWNER_HASH.fullmatch(owner):
             return {"ok": False, "error": "owner"}
         if host is not None and not exact_name(host):
@@ -484,6 +486,7 @@ class EgressProxy:
             }
             dropped += len(session.credentials) - len(kept)
             session.credentials = kept
+            session.forgotten = session.forgotten or host is None
         if host is None and self.cache is not None:
             self.cache.forget(owner)  # T083, INV-COD-31
         return {"ok": True, "dropped": dropped}
@@ -875,11 +878,9 @@ class EgressProxy:
             self._record(session, host, method, status, code, 0, 0, started)
             return False
         path = _origin_form(target)
-        forwarded = [
-            (name, value)
-            for name, value in headers
-            if name not in REQUEST_DROPPED and name not in _connection_tokens(headers)
-        ]
+        # Read once: a head may hold thousands of headers, and every session waits meanwhile.
+        dropped = REQUEST_DROPPED | _connection_tokens(headers)
+        forwarded = [(name, value) for name, value in headers if name not in dropped]
         forwarded.insert(0, ("host", host))
         credential = session.credentials.get(host)
         if credential is not None:
@@ -892,7 +893,10 @@ class EgressProxy:
         if method == "POST":
             forwarded.append(("content-length", str(len(body))))
         counted = {"in": 0, "out": 0, "sent": 0}
-        capture = self.cache.begin(key) if key is not None else None
+        # A credential that arrived while the name was resolved: the answer is not anonymous.
+        capture = (
+            self.cache.begin(key) if key is not None and credential is None else None
+        )
 
         def carried() -> bool:
             """Whether the request was written to the host with the owner's credential."""
@@ -1182,7 +1186,7 @@ class EgressProxy:
                 elif isinstance(event, h11.EndOfMessage):
                     writer.write(conn.send(h11.EndOfMessage()))
                     await writer.drain()
-                    if capture is not None:
+                    if capture is not None and not session.forgotten:
                         capture.finish()
                     break
                 else:

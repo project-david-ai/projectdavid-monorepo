@@ -16,12 +16,17 @@ Before any mutant runs, the mapped tests must pass against an unmutated copy (th
 so a kill can only come from the mutation. The pre-flight runs them once, in parts of whole test
 modules spread over the jobs' copies, each part with a limit of its own.
 
+The mutants of ``kill_list_mysql.yaml`` are caught only on a MySQL server (``../mysql_server.py``).
+``--mysql`` runs them, against the one that ``INVARIANTS_MYSQL_URL`` names, and nothing else; a run
+of the others says how many it left out.
+
 Examples
   python mutation/run_kill_list.py                    # every mutant, one job per CPU (max 4)
   python mutation/run_kill_list.py --check            # validate the list, run nothing
   python mutation/run_kill_list.py M-IAM-01 M-RUN-03  # selected mutants
   python mutation/run_kill_list.py --context runs     # the mutants of one bounded context
   python mutation/run_kill_list.py --jobs 2 --json /tmp/kill-report.json
+  python mutation/run_kill_list.py --mysql            # those that need the MySQL server
 """
 
 from __future__ import annotations
@@ -69,6 +74,9 @@ CODE_TREES = (
 PREFLIGHT_TESTS = (
     "test_harness.py::test_production_code_is_imported_from_the_code_root",
 )
+#: What names the MySQL server, and the modules whose tests need it (their marker is ``mysql``).
+MYSQL_URL = "INVARIANTS_MYSQL_URL"
+MYSQL_MODULES = "test_mysql_"
 TIMEOUT_SECONDS = 300
 # One part of the pre-flight holds the tests of many mutants (all of them with one job), so it
 # gets a longer limit than one mutant's run; it is still a limit, so a hang fails the run.
@@ -133,6 +141,16 @@ def load(paths: list[Path] | None = None) -> list[dict]:
     return mutants
 
 
+def needs_mysql(mutant: dict) -> bool:
+    """Whether a mutant is caught on the MySQL server. Its tests need the server or none does."""
+    need = {node.startswith(MYSQL_MODULES) for node in mutant["tests"]}
+    if len(need) > 1:
+        raise KillListError(
+            f"{mutant['id']}: some of its tests need MySQL and some do not"
+        )
+    return need.pop()
+
+
 def edits_by_file(mutant: dict) -> dict[str, list[dict]]:
     """A mutant's edits grouped by file; an edit may name its own ``file`` (layered guards)."""
     grouped: dict[str, list[dict]] = {}
@@ -176,6 +194,7 @@ def check(mutants: list[dict], root: Path = REPO_ROOT) -> None:
             module = node.split("::", 1)[0]
             if not (SUITE_DIR / module).is_file() or "::" not in node:
                 raise KillListError(f"{mutant['id']}: test {node} does not exist")
+        needs_mysql(mutant)
 
 
 def _copy_code(destination: Path) -> None:
@@ -335,13 +354,21 @@ def context_mutants(context: str, mutants: list[dict]) -> list[str]:
 def run(
     selected: list[str] | None = None, jobs: int | None = None, echo=None
 ) -> dict[str, Result]:
-    """Run the selected mutants (all by default) and return their results by id."""
+    """Run the selected mutants (by default all that need no MySQL server) and return their
+    results by id."""
     mutants = load()
     if selected:
         unknown = set(selected) - {m["id"] for m in mutants}
         if unknown:
             raise KillListError(f"unknown mutants: {sorted(unknown)}")
         mutants = [m for m in mutants if m["id"] in set(selected)]
+    else:
+        mutants = [m for m in mutants if not needs_mysql(m)]
+    if not os.environ.get(MYSQL_URL) and any(map(needs_mysql, mutants)):
+        raise KillListError(
+            f"{MYSQL_URL} names no server, and these mutants need one: "
+            + ", ".join(m["id"] for m in mutants if needs_mysql(m))
+        )
     check(mutants)
     jobs = max(1, min(jobs or min(os.cpu_count() or 1, 4), len(mutants)))
     before = _digest({path for m in mutants for path in edits_by_file(m)})
@@ -385,6 +412,11 @@ def main(argv: list[str] | None = None) -> int:
         help="add the mutants of this bounded context (invariants.yaml); repeatable",
     )
     parser.add_argument(
+        "--mysql",
+        action="store_true",
+        help=f"run the mutants that need the MySQL server of {MYSQL_URL}, not the others",
+    )
+    parser.add_argument(
         "--check", action="store_true", help="validate the list and exit"
     )
     parser.add_argument(
@@ -399,17 +431,24 @@ def main(argv: list[str] | None = None) -> int:
             check(mutants)
             print(f"kill list OK: {len(mutants)} mutants match the code")
             return 0
+        mutants = load()
+        half = [m for m in mutants if needs_mysql(m) == args.mysql]
         selected = list(args.mutants)
         for context in args.context:
-            ids = context_mutants(context, load())
+            ids = context_mutants(context, half)
             if not ids:
                 print(f"context {context} has no required mutants")
             selected += [i for i in ids if i not in selected]
         if args.context and not selected:
             return 0
+        if not selected:
+            selected = [m["id"] for m in half]
+            if not args.mysql and len(half) < len(mutants):
+                left = len(mutants) - len(half)
+                print(f"left out: {left} mutants that need a MySQL server (--mysql)")
         started = time.monotonic()
         results = run(
-            selected or None,
+            selected,
             args.jobs,
             echo=lambda r: print(r.describe(), flush=True),
         )

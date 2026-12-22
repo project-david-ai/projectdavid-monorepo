@@ -32,6 +32,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from src.api.entities_api.db.database import SessionLocal
+from src.api.entities_api.db.isolation import read_committed
 from src.api.entities_api.harness import lease, recorder
 from src.api.entities_api.harness import vocabulary as v
 from src.api.entities_api.harness.activation import run_is_agent_mode
@@ -112,6 +113,7 @@ def close(
     current = int(time.time()) if now is None else now
     older_than = max(int(older_than_seconds), lease.stall_seconds())
     with SessionLocal() as db:
+        read_committed(db)
         run = db.execute(
             select(Run)
             .where(Run.id == run_id)

@@ -409,7 +409,7 @@ mutants:
     invariant: INV-COD-07
     file: apps/core/src/api/sandbox/services/coding/workspaces.py
     edits:
-      - find: "        entry = stack.pop()\n        self._remove_entry(paths, str(entry.get(\"id\") or \"\"))\n"
+      - find: "        entry = stack.pop()\n        if not stack:\n            del history[digest(guest_path)]\n        self._remove_entry(paths, str(entry.get(\"id\") or \"\"))\n"
         replace: "        entry = stack[-1]\n"
     tests: [test_coding_agent.py::test_an_edit_can_be_undone_once_from_a_history_the_guest_cannot_reach]
     rationale: An undone edit stays in the history, so a second undo restores it again.
@@ -4099,8 +4099,8 @@ mutants:
     invariant: PI-21
     file: apps/core/src/api/entities_api/services/coding_frames.py
     edits:
-      - find: "        while total > MAX_BYTES and len(kept) > 1:\n"
-        replace: "        while False:\n"
+      - find: "            if total <= MAX_BYTES:\n                break\n"
+        replace: "            break\n"
     tests: [test_coding_agent.py::test_the_buffer_is_bounded_and_a_follower_is_told_what_it_lost]
     rationale: "A Run's buffer grows without bound in Redis while the Run goes on."
 
@@ -4108,8 +4108,8 @@ mutants:
     invariant: PI-21
     file: apps/core/src/api/entities_api/services/coding_frames.py
     edits:
-      - find: "            pipe.xtrim(self.key, minid=self.frame_id(kept[0][0]), approximate=False)\n"
-        replace: "            pipe.xtrim(self.key, minid=self.frame_id(kept[0][0]))\n"
+      - find: "            pipe.xtrim(self.key, minid=self.frame_id(oldest), approximate=False)\n"
+        replace: "            pipe.xtrim(self.key, minid=self.frame_id(oldest))\n"
     tests: [test_coding_agent.py::test_the_buffer_is_bounded_and_a_follower_is_told_what_it_lost]
     rationale: "The buffer is trimmed by whole nodes only (Redis's default), which leaves a short stream untrimmed: it grows past its bound."
 
@@ -7116,7 +7116,7 @@ mutants:
     invariant: INV-COD-31
     file: apps/core/src/api/entities_api/egress/proxy.py
     edits:
-      - find: "        capture = self.cache.begin(key) if key is not None else None\n"
+      - find: "        capture = (\n            self.cache.begin(key) if key is not None and credential is None else None\n        )\n"
         replace: "        capture = None\n"
     tests:
       - test_coding_egress_cache.py::test_a_download_is_kept_and_given_again_to_the_same_owners_later_sessions
@@ -7156,7 +7156,7 @@ mutants:
     invariant: INV-COD-31
     file: apps/core/src/api/entities_api/egress/proxy.py
     edits:
-      - find: "                    if capture is not None:\n                        capture.finish()\n"
+      - find: "                    if capture is not None and not session.forgotten:\n                        capture.finish()\n"
         replace: "                    pass\n"
     tests:
       - test_coding_egress_cache.py::test_a_download_is_kept_and_given_again_to_the_same_owners_later_sessions

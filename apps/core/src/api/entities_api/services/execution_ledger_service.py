@@ -46,7 +46,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from src.api.entities_api.models.models import Action, Run
-from src.api.entities_api.services.erasure_state import require_mutable_user
+from src.api.entities_api.services.erasure_state import lock_user, require_mutable_user
 
 # The fields a record digest covers, in the order ``append_event`` builds them. The digest
 # is computed over a canonical JSON text, so the order here is documentation; the set is the
@@ -110,6 +110,7 @@ class ExecutionLedgerService:
 
     Lock ordering:
         Admission prefix:    User -> erasure receipt
+        lock_run_for_admission: User -> Run
         reserve_epoch:       prefix -> Run -> root Run (if distinct) -> latest epoch
         reserve_actor:       prefix -> epoch -> actor
         activate_actor:      prefix -> epoch -> actor
@@ -119,7 +120,9 @@ class ExecutionLedgerService:
         retire_actor:        epoch -> actor
 
     Callers coordinating multiple operations must preserve a
-    consistent lock ordering.
+    consistent lock ordering. An event names its Run by a foreign key, so the database locks
+    that Run's row for each: a caller of append_event holds the Run's row already, or a cancel
+    that holds it and waits for the epoch is a deadlock.
 
     MySQL/InnoDB is the intended concurrency engine.
     """
@@ -358,6 +361,14 @@ class ExecutionLedgerService:
             raise LedgerNotFound(f"Execution actor not found: {actor_id}")
 
         return actor
+
+    def lock_run_for_admission(self, db: Session, *, run_id: str) -> Run:
+        """The Run as it is now, locked for a caller that may go on to ``reserve_epoch``.
+
+        The owner's row and then the Run's, the order in which every admission takes them.
+        """
+        lock_user(db, self._require_run(db, run_id).user_id)
+        return self._require_run(db, run_id, lock=True)
 
     def reserve_epoch(
         self,

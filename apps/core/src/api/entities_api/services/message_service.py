@@ -8,6 +8,8 @@ from projectdavid_common import UtilsInterface, ValidationInterface
 from projectdavid_orm import File
 
 from src.api.entities_api.db.database import SessionLocal
+from src.api.entities_api.harness import hooks as harness_hooks
+from src.api.entities_api.harness.errors import HarnessFenced
 from src.api.entities_api.models.models import Assistant, Message, Run, Thread
 from src.api.entities_api.services.assistant_access import assert_assistant_access
 from src.api.entities_api.services.logging_service import LoggingUtility
@@ -598,8 +600,16 @@ class MessageService:
     def submit_tool_output_internal(
         self,
         message: validator.MessageCreate,
+        *,
+        run_id: Optional[str] = None,
+        harness_epoch_id: Optional[str] = None,
     ) -> validator.MessageRead:
-        """FOR INTERNAL/TRUSTED CALLERS ONLY."""
+        """FOR INTERNAL/TRUSTED CALLERS ONLY.
+
+        ``harness_epoch_id`` is the attempt of the Agent Mode Run ``run_id`` that the writer
+        executes under: once a newer attempt exists the write is refused with
+        ``HarnessFenced`` (INV-HRN-08).
+        """
         with SessionLocal() as db:
             db_thread = db.query(Thread).filter(Thread.id == message.thread_id).first()
             if not db_thread:
@@ -619,8 +629,12 @@ class MessageService:
             )
             try:
                 db.add(db_message)
+                harness_hooks.assert_current(db, run_id, harness_epoch_id)
                 db.commit()
                 db.refresh(db_message)
+            except HarnessFenced:
+                db.rollback()
+                raise
             except Exception:
                 db.rollback()
                 raise HTTPException(status_code=500, detail="Failed to create message")
@@ -813,6 +827,7 @@ class MessageService:
         is_protected_key: bool = False,
         web_media_run_id: Optional[str] = None,
         run_id: Optional[str] = None,
+        harness_epoch_id: Optional[str] = None,
         bind_generated_artifacts: bool = False,
     ) -> Optional[validator.MessageRead]:
         if bind_generated_artifacts and (
@@ -892,8 +907,13 @@ class MessageService:
                     bind_pending_generated_artifacts(db, db_message)
                 else:
                     db.add(db_message)
+                # Last, because the check takes the attempt's lock too (Run, then attempt).
+                harness_hooks.assert_current(db, run_id, harness_epoch_id)
                 db.commit()
                 db.refresh(db_message)
+            except HarnessFenced:
+                db.rollback()
+                raise
             except Exception:
                 db.rollback()
                 raise HTTPException(status_code=500, detail="Failed to save message")

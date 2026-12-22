@@ -30,6 +30,21 @@
 * **accounting:** integrate durable persistence into inference transport ([b7b473a](https://github.com/project-david-ai/projectdavid-core/commit/b7b473a734ba602ec29a2686e53f4bbf67fa3a09))
 * **db:** introduce durable inference usage ledger migration ([133a04f](https://github.com/project-david-ai/projectdavid-core/commit/133a04fd1c34f751908abeea4e534a6241858ae6))
 
+## [1.81.1](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.81.0...core-v1.81.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **core:** check an API key beside the event loop, not on it ([7c7a69a](https://github.com/project-david-ai/projectdavid-monorepo/commit/7c7a69a1f2d037ffc5a40eec1a3d520302cdfd4c))
+* **core:** check API keys beside the event loop, and let requests meet on MySQL in CI ([4d31b7c](https://github.com/project-david-ai/projectdavid-monorepo/commit/4d31b7c150602f45d0014dd39e9e66aa776b750b))
+* **core:** keep deleting workspaces when the coding tool is switched off ([3f505bb](https://github.com/project-david-ai/projectdavid-monorepo/commit/3f505bb89eff03ce6f845c3b65375e5cb4f07e27))
+* **core:** keep the text of a failure out of a cancelled Run ([c112639](https://github.com/project-david-ai/projectdavid-monorepo/commit/c1126395a1f758ab1761233a1229dc4af4f5dcfb))
+* **core:** let requests that meet on MySQL take turns ([63d15fc](https://github.com/project-david-ai/projectdavid-monorepo/commit/63d15fccef8c633bd9eacd26fecabf6bbee2b0d2))
+* **core:** let the writers of one Run take turns on MySQL ([0dab636](https://github.com/project-david-ai/projectdavid-monorepo/commit/0dab636904566a80b94509efcbbdcdfa4ab9ee4e))
+* **core:** pin the ORM release that carries the git tables ([fe3dce0](https://github.com/project-david-ai/projectdavid-monorepo/commit/fe3dce0ae80f9b40f567b66f91f304d95621fc6d))
+* **core:** run Agent Mode and the coding tool for Runs asked for at the route ([bf3b5ec](https://github.com/project-david-ai/projectdavid-monorepo/commit/bf3b5ec76056669940b8283f3184cda7c9e01e56))
+* **core:** run Agent Mode and the coding tool for Runs asked for at the route ([038d7f4](https://github.com/project-david-ai/projectdavid-monorepo/commit/038d7f4c20fe4f1d272143655cf248e3766a31ec))
+
 ## [1.81.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.80.0...core-v1.81.0) (2026-12-21)
 
 

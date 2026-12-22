@@ -85,15 +85,41 @@ caller selects apply over dry run.
 `_ledger_owned_root` resolves a run to its root and checks the owner before and after the
 resolution; anyone else gets 404, like a missing run.
 
-## Locks (reviewed, not tested)
+## Locks (PI-22)
 
 From the service's own documentation: admission prefix **User -> erasure receipt**; then
 `reserve_epoch`: Run -> root Run -> latest epoch; `reserve_actor` and `activate_actor`: epoch ->
 actor; `link_delegation`: parent epoch -> child epoch; `append_event`: epoch -> latest event.
-SQLite ignores `SELECT ... FOR UPDATE`, so these orders are reviewed rather than proved (task
-T043 in [001 tasks](../001-platform-baseline/tasks.md)). The agent harness
-([014](../014-agent-harness/data-model.md)) takes the Run, then the Run's open Actions, then the
-epoch, for the fence of every engine write and for the end of a Run.
+
+An event and an Action name their Run by a foreign key, so MySQL locks the Run's row for each,
+whatever the code locks. Every transaction that writes to a Run's record therefore keeps one order
+over its rows, and holds the Run's row before it writes:
+
+| Place | Row | Taken before it by |
+|---|---|---|
+| 1 | the owner's (`users`), then its erasure receipt | an admission, a claim, an owner's decision |
+| 2 | the thread's | a status write that makes the Run active, a tool's answer |
+| 3 | the Run's; of a research tree, a worker's Run before its root's | every writer of the record but one that changes an attempt's row alone (a supervisor goes to work or leaves, an attempt is completed) |
+| 4 | the attempt's (the epoch) | the fence of every engine write, the record itself |
+| none | an Action, a generated file (with the Run's row), an actor, an event, a delegation (with the attempt's) | only whoever holds the row above it |
+
+Each of these transactions begins with `read_committed` (`db/isolation.py`), which asks MySQL for
+READ COMMITTED for that one transaction. At the default, REPEATABLE READ, a transaction's plain
+reads go on showing the rows as they were at the first one, also after it waited for a lock, and a
+locking read that finds no row locks the gap where the row would go, so that two transactions
+that each look for a row before they write it refuse each other. A row lock and the level
+together make "decide once the Run's row is yours" true.
+
+SQLite ignores `SELECT ... FOR UPDATE`. The suite reads the locks off the statements that Core sends
+(`test_run_record_locks.py`), for each of the writers, and a scan of the code finds a transaction
+that writes to the record without the request. What waiting itself does is run on a MySQL server
+(`test_mysql_meetings.py`): each writer beside the owner's cancel, another worker and itself, and the
+first writes of different Runs, at each step of both. Its first run corrected two places (GAP-78). The
+check of an attempt took that attempt by its id and then the newest one by the index of the Run's
+attempts, which MySQL locks before the row, so a writer and a takeover came to one row from two sides;
+it takes the Run's row first now (`hooks.assert_current`). And a delegation read its supervisor's
+attempt before it waited for the Runs' rows, so it could be recorded in the attempt that a takeover had
+just ended; it reads it again behind the wait (`link_research_delegation`).
 
 ## Use by the agent harness (014)
 

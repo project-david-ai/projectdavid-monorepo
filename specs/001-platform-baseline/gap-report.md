@@ -46,15 +46,21 @@ with PI-06, INV-TOL-04, INV-TOL-05 and INV-AUT-18 restated, constitution v6.1.0)
 a deployment offers and bounds for coding: INV-COD-32 to 34 and INV-INF-17, no amendment, no gap
 registered; the eight minor points of an independent review of the pull request: INV-COD-23,
 INV-COD-29, INV-INF-14, INV-GWY-01, INV-COD-03, INV-COD-05 and PI-20 restated, no amendment, no
-gap registered) |
+gap registered; a second reading of the merged code: GAP-65 to GAP-72 registered and closed with
+INV-HRN-01, INV-HRN-08, INV-COD-01, INV-COD-04 to INV-COD-07, INV-COD-12, INV-COD-16, INV-COD-21,
+INV-COD-28, INV-COD-31, PI-21 and INV-INF-11 restated, no amendment), 2026-12-22 (the writers of one
+Run on a MySQL server: PI-22, GAP-73 to GAP-75 registered and closed, no amendment; a cancel that
+the engine meets at its own write: GAP-76 registered and closed with INV-RUN-04 restated, no
+amendment; the check of an API key beside the event loop: INV-IAM-11, GAP-77 registered and closed,
+no amendment; a MySQL server in CI: GAP-78 registered and closed, no amendment) |
 **Constitution**: v6.1.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (179 invariants, 64 gaps: 1 open, 63 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` (181 invariants, 78 gaps: 1 open, 77 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 1719 of 1719 required mutants of those guards are killed by the suite. The
+enforced in code, and 1825 of 1825 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -66,8 +72,9 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   outbound policy (GAP-33, execution authority context), and the computer shell ran the commands a
   model chose outside the sandbox, with the sandbox service's whole environment (GAP-48, sandbox
   context).
-- **14 high, all closed** (four on 2026-12-12, two on 2026-12-14, two on 2026-12-15, two on
-  2026-12-16, one on 2026-12-18, two on 2026-12-19, one on 2026-12-20): thread
+- **19 high, all closed** (four on 2026-12-12, two on 2026-12-14, two on 2026-12-15, two on
+  2026-12-16, one on 2026-12-18, two on 2026-12-19, one on 2026-12-20, three on 2026-12-21, two on
+  2026-12-22): thread
   enumeration of any user (GAP-02), forgeable message senders that also corrupt erasure (GAP-03),
   soft-deleted files that stayed readable (GAP-06), an SDK run monitor that never saw tool calls
   or completion (GAP-09), the two runtimes that an operator could select besides gVisor, which did
@@ -81,11 +88,19 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   refused every request of OpenHands, the client its spec names first, over a prompt cache hint
   (GAP-52), a usage ledger that refused every managed call of a Run in Agent Mode, a coding
   Run's among them, because only a supervisor had ever been bound to a Run's accounting (GAP-54),
-  and an admission that refused every command and edit of a coding Run on every worker, because
-  each worker leaves a turn with calls waiting for their answers (GAP-56).
-- **31 medium** and **14 low**, all closed but one medium, GAP-53, open by decision since
+  an admission that refused every command and edit of a coding Run on every worker, because
+  each worker leaves a turn with calls waiting for their answers (GAP-56), an engine that read
+  its Assistant's settings before it knew its Assistant, so that no Run which a client asked for
+  at the route got its Agent Mode attempt or its coding tool (GAP-65), a coding Run's context
+  that sent a call without its answer to the provider, which refused every later Run of the
+  thread (GAP-66), a sandbox that took a workspace whose record it could not read back for
+  one that does not exist, and emptied it (GAP-67), a worker whose writes took their rows against
+  the order of the owner's cancel, so that on MySQL the cancel failed (GAP-73), and writers that had
+  waited for a Run and went on with what they had read before, so that two workers could execute one
+  Run (GAP-74).
+- **35 medium** and **17 low**, all closed but one medium, GAP-53, open by decision since
   2026-12-19: the legacy truncation of every Run that is not a coding Run leaves out the task
-  first and may cut through a tool exchange (GAP-57 to GAP-64 on 2026-12-20, GAP-51 and GAP-55 on 2026-12-19, GAP-46, GAP-47 and GAP-50 on
+  first and may cut through a tool exchange (GAP-72, GAP-75 and GAP-76 on 2026-12-22, GAP-68 to GAP-71 on 2026-12-21, GAP-57 to GAP-64 on 2026-12-20, GAP-51 and GAP-55 on 2026-12-19, GAP-46, GAP-47 and GAP-50 on
   2026-12-18, GAP-45 on
   2026-12-17,
   GAP-31, GAP-34 to GAP-36 and
@@ -103,8 +118,10 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   or a tenant chooses that left Core's API container with Core's own policy as their only wall,
   a browser and a search engine that shared the platform's network with its stores and reached
   the internet directly, no bound or record per owner of what a tenant's tools fetched, two
-  outbound planes that imported each other's modules, and a search engine's secret key fixed in
-  the shipped settings. The dropped
+  outbound planes that imported each other's modules, a search engine's secret key fixed in
+  the shipped settings, a request or a push of one guest that could hold up every session of a
+  shared proxy, a cache that could keep an answer to a credential, and a body with an unexpected
+  JSON value that answered a plain 500. The dropped
   thread metadata updates (GAP-11), the owner missing from the detailed thread read (GAP-12,
   the low one), the unbounded and forgeable download links (GAP-07, GAP-14), the raw error text
   of the services file service (GAP-16), the profile updates that were acknowledged and dropped
@@ -204,9 +221,41 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   (GAP-64, low, authority context). All six were closed in the same change: a new agent egress
   plane checks every such connection again behind network rules of its own, the browser and
   SearxNG each share an internal network with Core's API alone, and SearxNG's engines reach only
-  their listed hosts through the plane.
+  their listed hosts through the plane. The maintainer asked on 2026-12-21, after the coding agent
+  and the gateway had been merged, for the merged code to be evaluated once more. Started as a
+  deployment starts it and asked at its routes, with a scripted model behind it, the application
+  never opened an attempt for an Agent Mode Run and never offered a coding Run its tool: the
+  engine read its Assistant's settings before it took its Assistant from the call, and the
+  arbiter gives it none, which every proof had done in its place (GAP-65, high, agent harness and
+  coding contexts). With that fixed, the same application showed that a call which nothing had
+  answered made every later coding Run of its thread fail (GAP-66, high, coding context), and
+  the second reading found that a workspace could be emptied or removed while it was in use
+  (GAP-67, high), that one request of a guest could hold up a proxy that every session shares
+  (GAP-68, medium), that the egress proxy's cache could keep an answer to a credential or an
+  erased owner's download (GAP-69, low), that a JSON value of an unexpected kind answered a
+  plain 500 on the compatible routes and the network credentials' (GAP-70, low, accounting and
+  coding contexts), that a worker which had lost its Run could still write what it was working
+  on into the Run's thread (GAP-71, medium, agent harness context), and that once an operator had
+  switched the coding tool off nothing deleted the workspaces that were kept, not even an erasure
+  that was reported as done (GAP-72, medium, coding context). All eight were closed in the same
+  change. Because the first of them had kept every Run that a deployment executed out of the
+  harness, the harness was then run on a MySQL server, which no proof had done: the suite's SQLite
+  has no row locks. There the owner's cancel failed when it met a write of the Run's worker (GAP-73,
+  high), writers that had waited for each other decided from what they had read before, so that two
+  workers could execute one Run (GAP-74, high), and the first writes of different Runs refused each
+  other (GAP-75, medium; ledger, harness and accounting contexts). They were closed in the same pull
+  request, with a rule of their own (PI-22) whose proof reads the locks off the statements that Core
+  sends. The same runs showed that a cancel which the engine met at its own write left the text of a
+  failure in the cancelled Run (GAP-76, low, run execution context), on every database, and that was
+  closed with them.
+- **2 found after them, both closed** (2026-12-22): Core computed the hash of an API key on its event
+  loop, so one check held up every other request and every stream of the process for a quarter of a
+  second (GAP-77, medium, identity context). And when the meetings that had been run by hand became
+  tests on a MySQL server in CI, with requests that write to no Run's record among them, seven more
+  places showed in which two requests that met ended with an error for one of them, or in one place
+  with a wrong record (GAP-78, medium; identity, conversation, ledger and accounting contexts).
 
-All 64 gaps are registered: 63 are closed, and GAP-53 is open by decision, encoded as a strict
+All 78 gaps are registered: 77 are closed, and GAP-53 is open by decision, encoded as a strict
 expected failure. GAP-21 to GAP-24, all of the sandbox context,
 were first left open on purpose (the story that asked for the work forbade replacing production
 before acceptance, and each of them changes what operators run today); on 2026-12-14 the
@@ -216,7 +265,7 @@ what a deployer must do about it is in
 [../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md). A gap
 that is registered and not yet fixed is encoded as a strict expected failure
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated. The 63 closed ones keep their entries
+catalogue is updated. The 77 closed ones keep their entries
 (`status: closed`, resolution, regression tests), and required mutants that reopen them are
 killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
 release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
@@ -247,6 +296,11 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-52 | high | closed 2026-12-19 | VII | INV-INF-11 | The route refused the prompt cache key that OpenHands sends with every request |
 | GAP-54 | high | closed 2026-12-19 | I | INV-INF-02 | Every managed call of an Agent Mode Run was refused by the usage ledger |
 | GAP-56 | high | closed 2026-12-20 | IX, X | INV-COD-05 | Every coding call of a Run on a real worker was refused by Core's admission |
+| GAP-65 | high | closed 2026-12-21 | IX, X | INV-HRN-01, INV-COD-01 | No Run that was asked for at the completions route got its Agent Mode attempt or its coding tool |
+| GAP-66 | high | closed 2026-12-21 | III | INV-COD-12 | A call that was never answered made every later coding Run of its thread fail |
+| GAP-67 | high | closed 2026-12-21 | III, IX | INV-COD-04, INV-COD-05, INV-COD-06, INV-COD-07 | A workspace could be emptied or removed while it was in use |
+| GAP-73 | high | closed 2026-12-22 | X | PI-22, INV-HRN-06 | On MySQL a cancel failed when it met a write of the Run's worker |
+| GAP-74 | high | closed 2026-12-22 | III, X | PI-22, INV-HRN-03, INV-HRN-06, INV-HRN-08, PI-15 | On MySQL a writer that had waited for a Run decided from what it had read before |
 | GAP-05 | medium | closed 2026-12-12 | III | INV-IAM-09 | `PUT /v1/users/{id}` answers 200 and persists nothing |
 | GAP-07 | medium | closed 2026-12-12 | V | PI-10 | The caller chooses a signed link's lifetime without an upper bound |
 | GAP-08 | medium | closed 2026-12-12 | V | INV-DST-02 | `PDAVID_PUBLIC_KEY_B64` and a future-dated grace marker defeat licensing |
@@ -277,6 +331,10 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-59 | medium | closed 2026-12-20 | VI | INV-GWY-01, INV-GWY-02, INV-GWY-03 | Core's tenant- and model-directed connections had one wall, Core's own in-process policy |
 | GAP-60 | medium | closed 2026-12-20 | VI | INV-GWY-06, PI-06 | The web reader's browser shared the platform's network with its stores and had a route to the internet |
 | GAP-61 | medium | closed 2026-12-20 | VI | INV-GWY-05, INV-GWY-06 | SearxNG shared the platform's network, reached the internet directly and kept its cache in the platform's Redis |
+| GAP-68 | medium | closed 2026-12-21 | I, IX | INV-COD-16, INV-COD-21 | One request of a guest could stop a proxy that every session shares |
+| GAP-71 | medium | closed 2026-12-21 | X | INV-HRN-08 | A worker that had lost its Run could still write into its thread |
+| GAP-72 | medium | closed 2026-12-22 | II, IX | INV-COD-04 | With the coding tool switched off, nothing deleted the workspaces that were kept |
+| GAP-75 | medium | closed 2026-12-22 | X | PI-22 | On MySQL the first writes of different Runs refused each other |
 | GAP-12 | low | closed 2026-12-12 | III | INV-CNV-01 | The detailed thread read never reports the owner |
 | GAP-34 | low | closed 2026-12-16 | I | INV-AUT-06 | Updating an Assistant read back another tenant's vector store |
 | GAP-35 | low | closed 2026-12-16 | V | INV-AUT-07 | The sandbox ticket signer had a default secret |
@@ -291,6 +349,9 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-62 | low | closed 2026-12-20 | VI, X | INV-GWY-04 | Outside coding sessions no bound per owner or per Run limited what a tenant's tools fetched, and no record named the connections |
 | GAP-63 | low | closed 2026-12-20 | VI | INV-ARC-04 | The git proxy imported the coding egress proxy's modules for its wall, privileges, destinations and private networks |
 | GAP-64 | low | closed 2026-12-20 | V | INV-AUT-18 | SearxNG's secret key was fixed in the shipped settings, and the generated key was passed under a name that SearxNG does not read |
+| GAP-69 | low | closed 2026-12-21 | I, II | INV-COD-31 | The egress proxy's cache could keep an answer to a credential, and an erased owner's download |
+| GAP-70 | low | closed 2026-12-21 | V, VII | INV-INF-11, INV-INF-15, INV-INF-16, INV-COD-29 | A body with an unexpected JSON value answered a plain 500 instead of the route's refusal |
+| GAP-76 | low | closed 2026-12-22 | III | INV-RUN-04 | A cancelled run could carry the text of a failure |
 
 ## Critical gaps (both closed on 2026-12-11)
 
@@ -1182,7 +1243,8 @@ that loops longest and calls tools with side effects.
 - **What it does not do**: recovery is at most once. Exactly-once for a tool with an external
   effect needs an idempotency key that the tool honours, and MCP defines none. The refusal of an
   old generation and the order of the writes are proved on SQLite; that they are linearisable on
-  MySQL (row locks) is read, not run. The stall window (120 s) and the heartbeat (15 s) were not
+  MySQL (row locks) was read, not run, until 2026-12-22, when a MySQL server showed that they were
+  not (GAP-73, GAP-74); since then the suite runs it on one (T043). The stall window (120 s) and the heartbeat (15 s) were not
   measured against production latencies. Nothing schedules the recovery program.
 
 ### GAP-29: a failed or cancelled Run left its Actions and its attempt open (closed)
@@ -1697,7 +1759,8 @@ first left alone, were corrected on the maintainer's decision (M10).
   quarantine revokes every key, so a billing service that holds credit for an account settles or
   releases it before it asks Core to erase the account; an erasure started in Core alone leaves the
   service's holds to its own reconciliation. That the drain and a late end exclude each other under
-  MySQL's row locks (both take the user row first) is reviewed, not proved (T043). A call whose
+  MySQL's row locks (both take the user row first) was reviewed, not proved, until 2026-12-22, when
+  the suite ran the two on a MySQL server and found it right (T043). A call whose
   process dies leaves its attempt `streaming` until an operator closes it.
 
 ## OpenAI-compatible route gaps (closed on 2026-12-19)
@@ -1766,7 +1829,10 @@ the legacy truncation for coding Runs only.
   refuse; and a worker given no settings truncates at 128,000 tokens times 0.8, counted with the
   tokenizer of another model where one is available locally, whatever the model's window. A long
   Agent Mode Run can lose what it was asked to do, or fail on a call that the provider refuses
-  (016 research E17, the proposed PG-01).
+  (016 research E17, the proposed PG-01). A call that was never answered, because its Run was
+  cancelled or its worker was lost, also stays without an answer in an ordinary Run's context, and
+  one that was answered late or twice stays as it is stored, which providers refuse too; a coding
+  Run's context completes them (GAP-66).
 - **Why it is open**: spec 016 (FR-030) keeps the legacy truncation for ordinary Runs until the
   maintainer decides whether they adopt the condensation (016 research M11); coding Runs keep their
   task, their request and whole exchanges since phase 3 (INV-COD-12). PI-19, the rule for every
@@ -2047,6 +2113,355 @@ a plane for the connections that only Core's own policy had guarded.
 - **Guard**: M-AUT18-03 to M-AUT18-05 (the key back in the shipped settings, passed under the
   name that SearxNG does not read, or no longer generated).
 
+## Gaps of the second reading of the coding agent (closed on 2026-12-21)
+
+The maintainer asked, after the coding agent (016) and the outbound gateway (017) had been merged, for
+the merged code to be evaluated once more. It was read again as it stood, and the real application was
+started with a scripted model behind it and asked at its routes. Every new test fails on the code
+before its fix; the guards are in `tests/invariants/mutation/kill_list_review.yaml`.
+
+### GAP-65: no Run that was asked for at the completions route got its Agent Mode attempt or its coding tool (closed)
+
+- **Where it was**: `orchestration/engine/orchestrator_core.py` (`process_conversation`), which
+  loaded its Assistant's settings before it took its Assistant from the call, and
+  `orchestration/engine/inference_arbiter.py`, which builds the worker of every Run that is asked
+  for at `POST /v1/completions` and gives it no Assistant.
+- **Impact**: the settings were always empty, so an Agent Mode Run ran as ordinary chat, with no
+  attempt, lease, checkpoint, turn budget over its calls or record of its actions (INV-HRN-01), and
+  a coding Run's model was offered no tool and answered as if it had none (INV-COD-01), on every
+  provider. Nothing ran outside a rule: the sandbox admits no call without an attempt. The proofs of
+  the harness and of the coding tool gave the worker its Assistant when they built it, which the
+  application does not.
+- **Resolution**: the engine takes its Assistant from the call before it reads any setting. The
+  activation is proved on the worker that Core's own route, arbiter and selector build.
+- **What a deployment sees**: from the first Core release that holds this, every Run of an Assistant
+  in Agent Mode runs in the harness of spec 014, which none did before, and the coding tool works
+  for every owner whose Assistant declares it, within the deployment's limits
+  (`CODING_ENVIRONMENTS={}` keeps it off; 016 contracts/workspace-session.md, sections 5 and 6).
+- **Regression tests**: `test_agent_harness.py::test_the_worker_core_builds_for_each_provider_runs_an_agent_mode_run_in_the_harness`,
+  `test_coding_agent.py::test_a_coding_run_asked_for_at_the_route_reaches_its_model_and_its_sandbox`
+  and `test_coding_condensation.py::test_an_agent_mode_run_asked_for_at_the_route_is_accounted_on_every_managed_family`.
+- **Guard**: M-HRN01-07.
+
+### GAP-66: a call that was never answered made every later coding Run of its thread fail (closed)
+
+- **Where it was**: `services/coding_condensation.py` (`Conversation`), which builds what each model
+  call of a coding Run sees.
+- **Impact**: a Run that its owner cancels while a command works leaves the call without an answer,
+  the command may still answer behind the owner's next message, and a worker that had lost its Run
+  could answer a call that recovery had answered (GAP-71). Providers refuse a call without its
+  answer, an answer in another place and a second one, and the context sent such a thread as it was
+  stored: every later Run of the thread failed at its first model call, with its workspace out of
+  reach (INV-COD-12).
+- **Resolution**: the context orders each answer directly behind its call, counts the first one,
+  gives a call that has none the words that recovery stores for an unknown outcome (INV-HRN-09) and
+  leaves out a tool message that answers nothing, in what is sent, in its measured size and in what
+  a summary is written from. The thread keeps what happened. An ordinary Run's context is unchanged
+  (GAP-53).
+- **Regression tests**: `test_coding_condensation.py::test_each_call_is_sent_with_its_one_answer_right_behind_it_whatever_the_thread_holds`
+  and `test_exchanges_without_an_answer_or_with_a_late_one_are_condensed_as_whole_ones`.
+- **Guard**: M-COD12-09 to M-COD12-18.
+
+### GAP-67: a workspace could be emptied or removed while it was in use (closed)
+
+- **Where it was**: `sandbox/services/coding/workspaces.py` (the record's reader, `ensure`, `expired`
+  and `push_undo`) and `sandbox/services/coding/service.py` (`session_live`, `sweep`).
+- **Impact**: at most 64 KiB of a workspace's record were read, and the record holds the undo history
+  of every edited file, bounded for each file only, so past some hundreds of edited files it could
+  not be read back. The next call then took the workspace for one that does not exist and replaced
+  it with an empty one, and the next sweep took it for one that was last used in 1970 and removed
+  it: work that no push or export had taken out was lost (INV-COD-04). The sweep, a deletion and an
+  import also took a workspace for free while a session was being opened on it, and the sweep while
+  a transfer worked on it (INV-COD-05).
+- **Resolution**: the undo history holds at most 1,000 changes and 64 MiB over all files, the file
+  edited longest ago giving up its oldest change first (INV-COD-06, INV-COD-07); a record of up to
+  1 MiB, several times what a full history takes, is read; one that is there and cannot be read
+  refuses the call in fixed words and keeps the workspace until its retention has passed since its
+  directory last changed; a session that is being opened holds its workspace, and the sweep passes
+  over one that is in use in any way.
+- **Regression tests**: `test_coding_agent.py::test_a_workspace_reads_its_record_back_however_many_files_a_run_edits`,
+  `test_a_workspace_whose_record_cannot_be_read_is_refused_and_never_emptied`,
+  `test_a_workspace_without_a_record_that_can_be_read_is_kept_as_long_as_any_other`,
+  `test_a_workspace_is_in_use_while_a_session_opens_on_it_or_a_transfer_fills_it` and
+  `test_the_undo_history_is_bounded_and_the_file_edited_longest_ago_forgets_first`.
+- **Guard**: M-COD04-15 to M-COD04-19, M-COD05-18, M-COD06-06, M-COD06-07, M-COD07-03 and M-COD07-04.
+
+### GAP-68: one request of a guest could stop a proxy that every session shares (closed)
+
+- **Where it was**: `egress/proxy.py` (`_exchange`), `gitproxy/pack.py` (`read_commits`,
+  `apply_delta`) and `gitproxy/proxy.py` (`_receive`).
+- **Impact**: the egress proxy read the whole head of a request again for each of its headers, on
+  the event loop that serves every session, so a head of thousands of headers held all of them for
+  seconds (INV-COD-16). The git proxy looked through all the deltas of a pushed pack once for each
+  link of a chain, so a small pack whose deltas come backwards held a thread for minutes; it built a
+  delta before it asked whether what the delta makes may be kept, so some kilobytes could make it
+  build gigabytes; and it walked the pushed history on its event loop (INV-COD-21). One owner's
+  guest could so slow or stop the network and the git of every other owner's sessions.
+- **Resolution**: what a head's `Connection` names is read once; each delta waits for its base by the
+  base's id and is applied once, whatever the order of the pack; the size that a delta states is
+  asked of the bytes that may be kept before a byte is built, and a delta that makes more than it
+  states is refused at that step; the history is walked on a thread.
+- **Regression tests**: `test_coding_egress.py::test_the_work_on_a_requests_headers_grows_with_their_number_and_no_faster`,
+  `test_coding_git.py::test_the_pack_readers_work_grows_with_the_pack_in_whatever_order_it_comes`,
+  `test_a_delta_is_asked_for_its_size_before_a_byte_of_it_is_built` and
+  `test_a_push_is_read_and_proved_beside_the_proxys_other_connections`. They count the work, not the
+  time.
+- **Guard**: M-COD16-09, M-COD16-10 and M-COD21-15 to M-COD21-19.
+
+### GAP-69: the egress proxy's cache could keep an answer to a credential, and an erased owner's download (closed)
+
+- **Where it was**: `egress/proxy.py` (`_exchange`, `_forward`, `_forget`).
+- **Impact**: whether an answer may be kept was decided before the host's name was resolved, and
+  Core may hand a session its owner's credential in between: the answer to a request that left with
+  the credential was then kept and given to the same owner's sessions that carry none. The `forget`
+  of an erased account dropped what was kept, while a download that was arriving, or that an open
+  session of the account began afterwards, was kept, for at most an hour. No other owner was ever
+  given either (INV-COD-31).
+- **Resolution**: an answer is kept only when its request left without a credential, and the sessions
+  of an owner whose account is forgotten keep nothing more. The guest is served as before.
+- **Regression tests**: `test_coding_egress_cache.py::test_a_download_whose_credential_came_while_it_began_is_not_kept`
+  and `test_an_erased_owners_sessions_keep_no_download_that_ends_or_begins_after_the_forget`.
+- **Guard**: M-COD31-111 to M-COD31-113.
+
+### GAP-70: a body with an unexpected JSON value answered a plain 500 instead of the route's refusal (closed)
+
+- **Where it was**: `services/openai_compat_service.py`, `services/openai_responses_service.py`,
+  `services/anthropic_messages_service.py` and `routers/coding_credentials_router.py`.
+- **Impact**: a list or an object where one word belongs was looked up in a set, which Python refuses
+  with an error that nothing caught, and a body that nests deeper than JSON can be read raised
+  another: the caller got a plain 500 in place of the dialect's error object that names the
+  parameter, or of the fixed text (INV-INF-11, INV-INF-15, INV-INF-16, INV-COD-29). Nothing was spent
+  and nothing leaked. A model that nested a call's input as deep ended a streamed Messages reply
+  without its `error` event.
+- **Resolution**: the three dialects read a body and compare a word in one way that takes any JSON,
+  and a call's input that cannot be read fails the reply like any input that is not a JSON object.
+- **Regression tests**: `test_openai_compat.py::test_a_body_with_any_json_anywhere_gets_the_dialects_refusal_and_never_a_plain_500`
+  and `test_the_callers_messages_reach_the_model_in_order_and_its_calls_come_back_whole`, and
+  `test_coding_credentials.py::test_a_body_that_is_not_valid_is_refused_in_fixed_words_that_never_repeat_it`.
+- **Guard**: M-INF11-10, M-INF11-11, M-INF15-22, M-INF16-38, M-INF16-39 and M-COD29-71.
+
+### GAP-71: a worker that had lost its Run could still write into its thread (closed)
+
+- **Where it was**: `services/message_service.py` (`submit_tool_output_internal` and
+  `save_assistant_message_chunk`), which store what the engine adds to a thread, and their callers in
+  `services/native_execution_service.py` and `orchestration/mixins/consumer_tool_handlers_mixin.py`.
+- **Impact**: the engine's writes to the Run and to its Actions name the attempt that writes and are
+  refused once a newer one exists, but its messages named none. A worker that was only slow, and was
+  taken over meanwhile, so still stored what it was working on beside what the new attempt wrote
+  (INV-HRN-08): its tool's answer to a call that recovery had closed, its model's reply, the text of
+  a refused call and the error that it met. Providers refuse the second answer, so the new attempt
+  and every later ordinary Run of the thread would fail. No deployment met it, because no Run that
+  was asked for at the route had an attempt to lose (GAP-65).
+- **Resolution**: a message of the engine names its attempt too, and is checked under the attempt's
+  row lock in the transaction that stores it: it lands before the takeover or not at all, and the
+  engine that is refused stops with its fixed text. A message that an owner or a client writes names
+  no attempt and is never refused.
+- **Regression test**: `test_agent_harness.py::test_a_worker_that_was_taken_over_can_no_longer_write_the_thread`.
+- **Guard**: M-HRN08-29 to M-HRN08-34.
+
+### GAP-72: with the coding tool switched off, nothing deleted the workspaces that were kept (closed)
+
+- **Where it was**: `from_env` in the sandbox's `services/coding/service.py`, which built a service
+  without its settings whenever one of them was not valid, `services/coding/environments.py`, which
+  took `CODING_ENVIRONMENTS={}` for such a setting, and the account drain of `routers/v1.py`, which
+  looks at the coding workspaces only when it has the settings.
+- **Impact**: `CODING_ENVIRONMENTS={}` is how an operator keeps the coding tool off, and it did start
+  nothing. But a workspace that an owner had from before was then kept for good (INV-COD-04): the
+  sweep at the end of the retention did nothing, the owner's own deletion was answered with a 503, the
+  deletion of the thread left it to the retention, and the erasure of the owner's account was
+  reported as drained while the owner's files stayed on the volume, against principle II. Any other
+  coding setting that is not valid did the same until it was corrected. Found by trying the switch
+  that this change documents. A deployment that never had a workspace lost nothing.
+- **Resolution**: `{}` is an empty list of environments and no error; a service that starts no
+  session keeps its settings as long as the limits can be read, and goes on deleting: at the end of
+  the retention, for the owner, with the thread and for an erasure. With a limit that is not valid it
+  removes nothing for a retention that it may not know and refuses an owner's deletion in words, but
+  the drain still finds the workspaces, because their directory is read apart from the limits. When
+  that directory is what is not valid, the erasure stays pending and says so.
+- **Regression tests**: `test_coding_agent.py::test_an_erasure_reaches_the_workspaces_whatever_the_coding_settings_say`,
+  asked at the sandbox's own route, and
+  `test_a_coding_tool_that_is_off_starts_nothing_and_still_deletes_what_it_kept`.
+- **Guard**: M-COD04-20 to M-COD04-24.
+
+## Gaps of a Run's writers on MySQL (closed on 2026-12-22)
+
+With GAP-65 closed, every Agent Mode Run of a deployment gets an attempt, which several parties write
+to at the same moment: the engine, the owner, a client that answers a tool, another worker, the
+recovery program, the sandbox and, in a research tree, its workers. The suite runs on SQLite, which
+ignores row locks, and the documents said of their order that it was read and not run (014 research,
+M6). So it was run: the services of the real application, then the application itself with a scripted
+model, on a MySQL 8.0 server set up as its official image runs it (REPEATABLE READ, row-based binary
+log). Each line below is one meeting of two of those parties on one Run, 40 times unless it says
+otherwise, on the code before the change and after it.
+
+| Meeting | Before | After |
+|---|---|---|
+| the owner's cancel and the engine's new Action, the start of its turn or its checkpoint | the cancel failed 40 times of 40, in each of the three | it never failed |
+| the owner's cancel and a coding session's report | the cancel failed 39 times | it never failed |
+| the owner's cancel and a client's answer | the cancel failed 17 times, and the answer was recorded after the Run's end the other 23 | neither happened |
+| the owner's cancel and a worker that begins the Run | an attempt was left running in the cancelled Run, 40 times | none was |
+| another worker's takeover of a silent worker's Run, and that worker's late write, or a client's answer | the takeover failed 30 times, and 34 | it never failed; where the write came first, it was told that a worker holds the Run |
+| one answer from two callers | it was recorded twice, 40 times | once, each time |
+| two workers that ask for one Run that waited for its client (60 times) | both executed it, 60 times | one did, and the other was told so |
+| two workers that ask for one new or abandoned Run (60 times each) | the second got an error that nobody had planned, for which its engine fails the Run that the first had begun, 120 times | it was told that a worker holds the Run |
+| the cancel of a research tree and a worker's model call (60 times) | the cancel failed 16 times | it never failed |
+| eight equal calls of a research tree at one moment, where the budget allows three (10 trees) | all eight were admitted, in each tree | three, in each |
+| cancels of 120 Runs whose workers write without a pause | 87 failed | none did |
+| cancels of 120 busy Runs through the application's own route, eight at a time | 16 answered a plain 500, and the Run went on | each answered 200 and ended its Run |
+
+### GAP-73: on MySQL a cancel failed when it met a write of the Run's worker (closed)
+
+- **Where it was**: every write of the engine's session (`harness/session.py`) and the hooks of the
+  Run and Action services (`harness/hooks.py`), the sandbox's report
+  (`routers/sandbox_auth_router.py`), and the retirement of a research worker and the cancel of its
+  tree (`services/native_execution_service.py`).
+- **Impact**: an event and an Action name their Run by a foreign key, so MySQL locks the Run's row
+  for each. These writes took the attempt first and came to the Run's row with their event, while a
+  cancel holds the Run's row and waits for the attempt. MySQL ends one of two transactions that wait
+  for each other, and it ended the cancel: the owner got a plain 500, and the Run went on
+  (INV-HRN-06). A takeover, an owner's decision, a client's answer and the cancel of a research tree
+  failed the same way. No Agent Mode Run that was asked for at the route had met it, because none
+  had an attempt (GAP-65); a research tree could.
+- **Resolution**: every transaction that writes to a Run's record takes the Run's row before the
+  attempt's, and the cancel of a research tree takes the workers' Runs before their root's, as a
+  worker's own delegation and model calls do (PI-22).
+- **Regression tests**: `test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order`
+  (36 writers, each read off the statements that it sends) and
+  `test_a_session_that_opened_while_its_run_was_cancelled_is_not_recorded`.
+- **Guard**: M-PI22-05 to M-PI22-07, M-PI22-21, M-PI22-24 and M-PI22-26.
+
+### GAP-74: on MySQL a writer that had waited for a Run decided from what it had read before (closed)
+
+- **Where it was**: the start of a session (`_open` in `harness/session.py`), a new Action
+  (`action_created` in `harness/hooks.py`), an answer (`update_action_status` in
+  `services/actions_service.py`) and the budget of a research tree (`research_control` in
+  `services/native_execution_service.py`).
+- **Impact**: at MySQL's default isolation level a transaction goes on seeing the rows as they were at
+  its first plain read, also after it has waited for a lock, and some of these did not look again at
+  all. Two workers could execute one Run (INV-HRN-08), a Run that its owner had just cancelled got an
+  attempt that nothing ever ended (PI-15), an engine began an Action in a Run that had ended
+  (INV-HRN-06), one answer was recorded twice or after the Run's end (INV-HRN-03), and a research tree
+  went past its budget.
+- **Resolution**: each of these transactions asks for READ COMMITTED before its first statement
+  (`db/isolation.py`), takes the Run's row and then looks again. An engine whose new Action waited
+  for its Run's end is told so (`HarnessEnded`) and stops as it does at its own check of the status.
+  A server whose binary log is set to statements refuses a write at that level; row-based, MySQL's
+  default since 5.7, and mixed do not.
+- **Regression tests**: eight of `test_run_record_locks.py`, in each of which another writer commits at
+  the moment when this one would wait: a worker that waited for a cancel, two workers for one Run, a
+  new Action after a cancel, an answer after a cancel, one answer from two callers, a cancel that finds
+  what began while it waited (an Action, an attempt), and a write after a takeover.
+- **Guard**: M-PI22-01 to M-PI22-04, M-PI22-08 to M-PI22-18, M-PI22-20, M-PI22-23, M-PI22-25,
+  M-PI22-27 and M-PI22-29 to M-PI22-32.
+
+### GAP-75: on MySQL the first writes of different Runs refused each other (closed)
+
+- **Where it was**: `reserve_epoch` in `services/execution_ledger_service.py`, `reserve_attempt` in
+  `services/inference_usage_service.py`, and `link_research_delegation` and
+  `reserve_execution_actor` in `services/native_execution_service.py`.
+- **Impact**: each looks for a row with a locking read before it writes it. One that finds nothing
+  locks the gap where the row would go, at MySQL's default isolation level, for every other
+  transaction whose row would go there too, and two that did so ended one of them, although they
+  belonged to different Runs of different owners, whose caller was told that the Run had failed. The
+  fewer rows a table holds, the wider the gaps. On new tables 26 of 120 starts of Runs and 30 of 120
+  claims of model calls that came six at a time failed, and 27 of 80 supervisors and 14 of 80
+  delegations of research trees that came eight at a time; on tables of some thousand rows none of as
+  many did. An ordinary Run's model calls are claimed too, so this one did not need Agent Mode.
+- **Resolution**: the same request for READ COMMITTED, whose locking reads lock the rows they find and
+  no gap. After it none failed, on new tables and on full ones. A scan of Core's code fails when a
+  transaction that writes to a Run's record begins without it.
+- **Regression tests**: `test_run_record_locks.py::test_a_worker_that_starts_a_run_takes_its_row_first`
+  and `test_no_transaction_of_core_writes_to_a_runs_record_without_the_request`.
+- **Guard**: M-PI22-01, M-PI22-03, M-PI22-19, M-PI22-22 and M-PI22-28.
+- **What these three did not do**: nothing in the repository ran a MySQL server, and the orders that do
+  not concern a Run's record (erasure and admission, revocation and resolution) were still only read.
+  Both ended the same day with T043, which found GAP-78.
+
+### GAP-76: a cancelled run could carry the text of a failure (closed)
+
+- **Where it was**: `update_run_fields` in `services/runs_service.py`, as `fail_run` in
+  `utilities/safe_errors.py` calls it.
+- **Impact**: the engine checks that nobody cancelled its run, and then writes the start of a turn, a
+  wait or the end. A cancel that came between the two refused that write (409, INV-RUN-05). The
+  engine took the refusal for a failure of the run and stored its words, `Cancelled Run cannot
+  transition`, as `last_error`, after the cancel had cleared the field. The run stayed cancelled, but
+  its owner was shown an error of it, in the run and in the progress of an Agent Mode run. Of the 120
+  busy runs in the last line of the table above, 48 ended so after the other three gaps were closed.
+  It needs no MySQL server and no Agent Mode: an ordinary run takes the same path.
+- **Resolution**: `update_run_fields` takes the run's row for every caller and refuses the engine once
+  the run is cancelled, as the status write does; the engine logs what it could not store. None of
+  the same 120 runs carried a text. The client that reads the stream of such a run is still told
+  `Cancelled Run cannot transition`, which is what happened.
+- **Regression tests**:
+  `test_agent_harness.py::test_a_cancel_that_the_engine_meets_at_its_own_write_is_no_failure_of_the_run`
+  and `test_run_record_locks.py::test_a_failure_that_waited_for_the_cancel_is_not_written`.
+- **Guard**: M-RUN-43 and M-RUN-44.
+
+## Key check gap (closed on 2026-12-22)
+
+### GAP-77: while Core checked an API key, it answered nobody else (closed)
+
+- **Where it was**: `get_api_key` in `dependencies.py`, the one check behind every route that takes a
+  key.
+- **Impact**: the hash of a key is slow on purpose, about 230 milliseconds of a processor. The check is
+  a coroutine and computed it there, on the event loop, the one thread that serves every request and
+  every stream of the process. For that time no Run streamed a word and no other request was answered,
+  and checks that came together stood in a queue. With twelve at once, on two processors, the process
+  answered nobody for 3.3 seconds. A coding agent sends its key with every turn, so its turns, which
+  are requests of their own and otherwise run side by side, held up each other and everyone else.
+- **Resolution**: the check runs in a worker thread, at most one per processor at once and eight in all,
+  and the requests beyond that wait without a thread and without a database connection. The same twelve
+  checks hold up another request for 35 milliseconds at most and end in 1.9 seconds instead of 3.4,
+  since both processors work on them. A missing or malformed key is still refused at once, with the same
+  answers.
+- **Regression tests**: `test_iam.py::test_another_request_is_answered_while_a_key_is_checked`,
+  `test_no_part_of_a_key_check_runs_on_the_event_loop`,
+  `test_a_burst_of_key_checks_takes_no_thread_and_no_connection_from_the_rest`, and
+  `test_no_coroutine_of_core_computes_the_hash_of_a_key`, which reads Core's code for the next place.
+- **Guard**: M-IAM11-01 to M-IAM11-06.
+- **What it does not do**: a check costs a processor what it did before. A deployment that has to check
+  more keys in a second than its processors can, about four for each, needs what research D12 leaves
+  open.
+
+## Gaps of requests that meet on MySQL (closed on 2026-12-22)
+
+### GAP-78: two requests that met on MySQL could end with an error for one of them (closed)
+
+T043 made the meetings of GAP-73 to GAP-75 into tests that run on a MySQL server with every change
+([research D11](research.md)), and let the requests that write to no Run's record meet too. On the code
+that had passed the review and the runs by hand, seven places were still wrong. All need two requests
+within a few milliseconds, so one of them in production would have looked like chance; MySQL's error
+reached the caller as a plain 500, and the work of that caller was undone.
+
+| Where | What met | What happened |
+|---|---|---|
+| `ensure_user_api_key` in `services/admin_provisioning_service.py` | an application asks for two new accounts with a key, or twice for one | each search for an account that does not exist locked the gap where the other wrote its own; one of the two requests failed |
+| `begin_erasure` in `services/account_erasure.py` | the deletions of two accounts begin | the same, at the erasure's receipt; one deletion failed |
+| `revoke` in `services/provider_key_service.py` | an owner revokes a provider key, and a model call that uses it begins | the change of the fingerprint made MySQL check the key's reference to its owner, whose row the call held; the revocation failed and the key stayed in use |
+| `revoke_key` in `services/api_key_service.py` | an owner revokes an API key, and the deletion of the account begins | the same, at the key's state; one of the two failed |
+| `assert_current` in `harness/hooks.py` | a tool's answer is stored, and another worker takes the Run over | the write took the attempt by its id and the takeover by its number, so the two came to one row from two sides; one of them failed |
+| `link_research_delegation` in `services/native_execution_service.py` | a research worker is handed out, and another worker takes the supervisor's Run over | the attempt was read before the wait for the Run; the worker was recorded under the attempt that had just ended, without an error |
+| `delete_thread` in `services/threads_service.py` | a thread is deleted twice | the second found the thread, waited, and deleted what was gone; it answered 500 instead of 404 |
+
+- **Resolution**: the owner's row comes before a key's, and the Run's before the attempt's, also where
+  no line of Core reads the first one; the search for a row that may not exist yet begins with READ
+  COMMITTED, which locks no gap (`db/isolation.py`), in a transaction of its own; and what a write
+  depends on is read, or read again, under the lock.
+- **Regression tests**: `test_mysql_meetings.py`, 156 cases: each of the 36 writers of a Run beside the
+  owner's cancel, another worker and itself, and 48 meetings of the first writes of different Runs and
+  of the requests that start work on a thread, delete one, ask for an account, issue, register and
+  revoke keys, record a model call and delete an account.
+- **Guard**: M-PI22-33 to M-PI22-37, M-RUN-45, M-CNV-30, M-IAM-44, M-IAM-45, M-PI02-03, M-PI02-04,
+  M-PI18-08, M-INF02-04 and M-INF-13, which put back these seven faults, those of GAP-73 to GAP-75 and
+  four that the code never had (a finished Run that goes back to work beside an admission on its thread,
+  a key issued while the deletion of its account begins, a call's end that takes its record before its
+  owner, and a repair that overwrites an end).
+- **What it does not do**: more than two requests at once are not run, and the limits of research D11
+  apply. Two faults were left: `UserService.find_or_create_oauth_user` has the one of the first line and
+  no caller in Core, and of two requests that create an account with the same email at the same moment
+  (`UserService.create_user`) the second is answered 500 instead of 409, on any database, while the
+  first one's account stands.
+
 ## Other observations (not invariant violations)
 
 - `api_key_router` is included twice in `routers/__init__.py` (lines 45 and 47): duplicate
@@ -2202,10 +2617,13 @@ a plane for the connections that only Core's own policy had guarded.
 
 ## What was verified and what was not
 
-- **Verified offline**: 1472 invariant test cases against the real production code (179 invariants,
-  17 contexts), 1719 required mutants (all killed), registry checks for catalogue, markers, kill
-  list, closed gaps and rendered contracts. The tests take about 2 to 10 minutes on 4 cores
-  (698 seconds as an unprivileged user for the 2210 after the eight minor points of an
+- **Verified offline**: 1734 invariant test cases against the real production code (181 invariants,
+  17 contexts), 1825 required mutants (all killed), registry checks for catalogue, markers, kill
+  list, closed gaps and rendered contracts. 156 of the cases and 14 of the mutants need a MySQL server
+  on the same machine: about 13 minutes and 2 minutes. The other tests take about 2 to 13 minutes on 4 cores
+  (688 seconds as an unprivileged user for the 2335 after the writers of one Run on a MySQL server
+  on 2026-12-22, while 242 mutants ran beside it for most of it, 663 seconds for the 2273 after the second reading of the merged coding agent the
+  same day, 698 seconds for the 2210 after the eight minor points of an
   independent review on 2026-12-21, while the kill list ran beside it, 572 seconds for the 2167
   after what a deployment offers and bounds for coding the same day, 519 seconds for the 2110 after the outbound gateway on 2026-12-20,
   while the kill list ran beside it, 557 seconds for the 2033 after the cache of anonymous
@@ -2305,7 +2723,11 @@ a plane for the connections that only Core's own policy had guarded.
   the extension while other commands ran, 8 minutes 11 seconds for the 539 of 2026-12-15 and 7
   minutes 22 seconds for the 436 of 2026-12-14; both vary with the load of the machine), so the
   whole suite takes about 18 to 36 minutes; the kill list runs every night, the tests on every change.
-- **Not verified**: MySQL row locks and lock ordering (SQLite ignores `FOR UPDATE`), Redis,
+- **Verified by hand on a MySQL 8.0 server (2026-12-22)**: all the writers of one Run at once, on new
+  tables and on full ones, cancels of busy Runs through the application's own routes (GAP-73 to
+  GAP-75), and the 630 pairs of different writers of one Run at every point (research D11). The meetings
+  of two that the suite repeats are in `test_mysql_meetings.py` (GAP-78).
+- **Not verified**: three or more transactions that wait for each other in a circle, Redis,
   Samba, Qdrant filters at the server, real HTTP and browser traffic (except the one-off
   Chromium and browserless checks of GAP-04's fix above), GPU training workers,
   Core's Rust extensions (the invariant suite does not run them), and the private portal and
@@ -2336,9 +2758,10 @@ a plane for the connections that only Core's own policy had guarded.
   refers to are in a private repository and were not read.
 - **Not verified (agent harness, 2026-12-15)**: that the lease and the fence are linearisable on
   MySQL (the suite proves the refusal of an old generation and the order of the writes on SQLite,
-  and the lock order is read), the stall window and the heartbeat against production latencies, a
-  Run executed by two real Core processes, the recovery program under a scheduler, and exactly-once
-  recovery of a tool that has an external effect (recovery is at most once by design). The
+  and the lock order is read; the suite runs it on MySQL since 2026-12-22), the stall window and the
+  heartbeat against production latencies, a Run executed by two real Core processes, the recovery
+  program under a scheduler, and exactly-once recovery of a tool that has an external effect
+  (recovery is at most once by design). The
   private repositories were not read; the governance documents that `apps/core/AGENTS.md` refers
   to are still unreachable.
 - **Not verified (execution authority, 2026-12-16)**: any deployment (no network, no cloud

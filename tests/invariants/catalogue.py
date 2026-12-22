@@ -61,6 +61,11 @@ def load_kill_list(paths: list[Path] | None = None) -> list[dict]:
     return mutants
 
 
+def function_of(node: str) -> str:
+    """``test_module.py::test_name[case]`` without its case: a mutant may name one of them."""
+    return node.split("[", 1)[0]
+
+
 def _strings(call: ast.Call) -> tuple[str, ...]:
     return tuple(
         arg.value
