@@ -16,6 +16,13 @@ from projectdavid_common.utilities.logging_service import LoggingUtility
 from projectdavid_orm import File, FileStorage, User
 from sqlalchemy.orm import Session
 
+from ..storage import (
+    StorageBackend,
+    compute_file_sha256,
+    get_storage_backend,
+    load_storage_config,
+)
+from ..storage.samba_backend import SambaStorageBackend
 from ..utilities.samba_client import SambaClient
 
 logging_utility = LoggingUtility()
@@ -29,14 +36,50 @@ _DOWNLOAD_PATH = "/v1/files/download"
 
 class FileService:
 
-    def __init__(self, db: Session):
+    def __init__(self, db: Session, storage_backend: Optional[StorageBackend] = None):
         self.identifier_service = UtilsInterface.IdentifierService()
         self.db = db
-        self.samba_client = SambaClient(
+        self.storage_config = load_storage_config()
+        self.storage_backend = storage_backend
+        self.samba_client = None
+
+    def _samba_client_factory(self):
+        return SambaClient(
             os.getenv("SMBCLIENT_SERVER"),
             os.getenv("SMBCLIENT_SHARE"),
             os.getenv("SMBCLIENT_USERNAME"),
             os.getenv("SMBCLIENT_PASSWORD"),
+            port=int(os.getenv("SMBCLIENT_PORT", "445")),
+        )
+
+    def _resolve_write_backend(self) -> StorageBackend:
+        backend = getattr(self, "storage_backend", None)
+        if backend is not None:
+            return backend
+        legacy_client = getattr(self, "samba_client", None)
+        if legacy_client is not None:
+            return SambaStorageBackend(client=legacy_client, owns_client=False)
+        config = getattr(self, "storage_config", None) or load_storage_config()
+        return get_storage_backend(
+            config.backend,
+            config=config,
+            samba_client_factory=self._samba_client_factory,
+        )
+
+    def _backend_for(self, storage_system: Optional[str]) -> StorageBackend:
+        target = (storage_system or "samba").strip().lower()
+        backend = getattr(self, "storage_backend", None)
+        if backend is not None and backend.backend_name == target:
+            return backend
+        if target == "samba":
+            legacy_client = getattr(self, "samba_client", None)
+            if legacy_client is not None:
+                return SambaStorageBackend(client=legacy_client, owns_client=False)
+        config = getattr(self, "storage_config", None) or load_storage_config()
+        return get_storage_backend(
+            target,
+            config=config,
+            samba_client_factory=self._samba_client_factory,
         )
 
     # ──────────────────────────────────────────────────────────────────
@@ -124,6 +167,7 @@ class FileService:
         remote_path = None
         upload_attempted = False
         commit_attempted = False
+        write_backend = None
         try:
             filename = file.filename
             if (
@@ -138,16 +182,18 @@ class FileService:
             mime_type = self.validate_file_type(
                 filename, getattr(file, "content_type", None)
             )
+            write_backend = self._resolve_write_backend()
             # Never use the caller's filename as a local temporary path.
             with tempfile.TemporaryDirectory(prefix="pd-upload-") as temp_dir:
                 temp_file_path = os.path.join(temp_dir, "payload")
                 with open(temp_file_path, "wb") as f:
                     file.file.seek(0)
                     shutil.copyfileobj(file.file, f)
+                sha256_hex, file_size = compute_file_sha256(temp_file_path)
                 file_metadata = File(
                     id=self.identifier_service.generate_file_id(),
                     object="file",
-                    bytes=os.path.getsize(temp_file_path),
+                    bytes=file_size,
                     created_at=datetime.now(),
                     expires_at=None,
                     filename=filename,
@@ -161,7 +207,7 @@ class FileService:
                 self.db.add(
                     FileStorage(
                         file_id=file_metadata.id,
-                        storage_system="samba",
+                        storage_system=write_backend.backend_name,
                         storage_path=remote_path,
                         is_primary=True,
                         created_at=datetime.now(),
@@ -169,21 +215,32 @@ class FileService:
                 )
                 if before_commit is not None:
                     before_commit(self.db, file_metadata)
-                # Detect database constraint failures before writing to SMB.
+                # Detect database constraint failures before writing to storage.
                 self.db.flush()
                 upload_attempted = True
-                result = self.samba_client.upload_file(temp_file_path, remote_path)
-                if result is False:
-                    raise RuntimeError("Storage upload failed.")
+                write_backend.put_file(
+                    temp_file_path,
+                    remote_path,
+                    content_type=mime_type,
+                    sha256_hex=sha256_hex,
+                    expected_size=file_size,
+                )
             commit_attempted = True
             self.db.commit()
             self.db.refresh(file_metadata)
             return file_metadata
         except Exception as exc:
             self.db.rollback()
-            if upload_attempted and not commit_attempted:
+            if upload_attempted and not commit_attempted and write_backend is not None:
                 try:
-                    self.samba_client.delete_file(remote_path)
+                    legacy_client = getattr(self, "samba_client", None)
+                    if (
+                        write_backend.backend_name == "samba"
+                        and legacy_client is not None
+                    ):
+                        legacy_client.delete_file(remote_path)
+                    else:
+                        write_backend.delete(remote_path, missing_ok=True)
                 except Exception:
                     logging_utility.error("Failed to clean up incomplete file upload.")
             elif commit_attempted:
@@ -199,6 +256,13 @@ class FileService:
                 status_code=500, detail="Failed to upload file."
             ) from exc
         finally:
+            if write_backend is not None and write_backend is not getattr(
+                self, "storage_backend", None
+            ):
+                try:
+                    write_backend.close()
+                except Exception:
+                    logging_utility.warning("Failed to close storage backend.")
             try:
                 file.file.close()
             except Exception:
@@ -228,13 +292,26 @@ class FileService:
                 self.db.query(FileStorage).filter(FileStorage.file_id == file_id).all()
             )
             for storage_location in storage_locations:
-                if storage_location.storage_system == "samba":
-                    try:
-                        self.samba_client.delete_file(storage_location.storage_path)
-                    except Exception as e:
-                        logging_utility.error(
-                            f"Failed to delete file from Samba: {str(e)}"
-                        )
+                try:
+                    legacy_client = getattr(self, "samba_client", None)
+                    if (
+                        storage_location.storage_system == "samba"
+                        and legacy_client is not None
+                    ):
+                        legacy_client.delete_file(storage_location.storage_path)
+                    else:
+                        backend = self._backend_for(storage_location.storage_system)
+                        try:
+                            backend.delete(
+                                storage_location.storage_path, missing_ok=True
+                            )
+                        finally:
+                            if backend is not getattr(self, "storage_backend", None):
+                                backend.close()
+                except Exception as e:
+                    logging_utility.error(
+                        f"Failed to delete file from storage ({storage_location.storage_system}): {type(e).__name__}"
+                    )
             self.db.delete(file_record)
             self.db.commit()
             return True
@@ -330,9 +407,12 @@ class FileService:
         if not file_storage:
             raise HTTPException(status_code=404, detail="File storage record not found")
         try:
-            file_bytes = self.samba_client.download_file_to_bytes(
-                file_storage.storage_path
-            )
+            backend = self._backend_for(getattr(file_storage, "storage_system", None))
+            try:
+                file_bytes = backend.get_bytes(file_storage.storage_path)
+            finally:
+                if backend is not getattr(self, "storage_backend", None):
+                    backend.close()
             return io.BytesIO(file_bytes)
         except Exception as e:
             logging_utility.error(
@@ -368,18 +448,21 @@ class FileService:
         if not file_storage:
             raise HTTPException(status_code=404, detail="File storage record not found")
         try:
-            if max_bytes is None:
-                file_bytes = self.samba_client.download_file_to_bytes(
-                    file_storage.storage_path
-                )
-            else:
-                file_bytes = self.samba_client.download_file_to_bytes_bounded(
-                    file_storage.storage_path, max_bytes=expected_bytes
-                )
-                if len(file_bytes) != expected_bytes:
-                    raise HTTPException(
-                        status_code=422, detail="Image storage size mismatch."
+            backend = self._backend_for(getattr(file_storage, "storage_system", None))
+            try:
+                if max_bytes is None:
+                    file_bytes = backend.get_bytes(file_storage.storage_path)
+                else:
+                    file_bytes = backend.get_bytes_bounded(
+                        file_storage.storage_path, max_bytes=expected_bytes
                     )
+                    if len(file_bytes) != expected_bytes:
+                        raise HTTPException(
+                            status_code=422, detail="Image storage size mismatch."
+                        )
+            finally:
+                if backend is not getattr(self, "storage_backend", None):
+                    backend.close()
             return base64.b64encode(file_bytes).decode("utf-8")
         except HTTPException:
             raise
@@ -426,9 +509,12 @@ class FileService:
                 )
                 return None
 
-            file_bytes = self.samba_client.download_file_to_bytes(
-                file_storage.storage_path
-            )
+            backend = self._backend_for(getattr(file_storage, "storage_system", None))
+            try:
+                file_bytes = backend.get_bytes(file_storage.storage_path)
+            finally:
+                if backend is not getattr(self, "storage_backend", None):
+                    backend.close()
             return base64.b64encode(file_bytes).decode("utf-8")
 
         except Exception as e:

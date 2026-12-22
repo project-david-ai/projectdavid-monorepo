@@ -34,7 +34,7 @@ from src.api.entities_api.services.generated_artifact_registration import (
 )
 from src.api.entities_api.services.ingestion.source_deletion import (
     delete_source,
-    remove_samba_replicas,
+    remove_storage_replicas,
     soft_delete_source,
 )
 from src.api.entities_api.services.request_activity import track_authenticated_request
@@ -361,7 +361,7 @@ def retrieve_file_metadata(
 @router.delete(
     "/files/{file_id}",
     response_model=FileDeleteResponse,
-    summary="Hard-delete a file (removes DB row and Samba bytes)",
+    summary="Hard-delete a file (removes DB row and durable storage bytes)",
 )
 def delete_file_endpoint(
     file_id: str,
@@ -382,7 +382,7 @@ def delete_file_endpoint(
             user_id,
             file_id,
             eligible=lambda source, replicas: True,
-            remove_replicas=remove_samba_replicas,
+            remove_replica_rows=remove_storage_replicas,
         )
         if not removed:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "File not found")
@@ -415,7 +415,7 @@ def delete_file_endpoint(
 @router.patch(
     "/files/{file_id}/soft-delete",
     response_model=FileDeleteResponse,
-    summary="Soft-delete a file (preserves Samba bytes, hides from normal queries)",
+    summary="Soft-delete a file (preserves durable bytes, hides from normal queries)",
 )
 def soft_delete_file_endpoint(
     file_id: str,
