@@ -65,6 +65,11 @@ class UserService:
 
     def _erase_physical_files(self, db: Session, user_id: str) -> None:
         """Keep database locators intact unless every physical deletion succeeds."""
+        from projectdavid_services.storage import (
+            SUPPORTED_STORAGE_BACKENDS,
+            get_storage_backend,
+        )
+
         storage_rows = (
             db.query(FileStorage)
             .join(File, File.id == FileStorage.file_id)
@@ -75,28 +80,50 @@ class UserService:
         if not storage_rows:
             return
         if any(
-            row.storage_system != "samba" or not row.storage_path
+            row.storage_system not in SUPPORTED_STORAGE_BACKENDS or not row.storage_path
             for row in storage_rows
         ):
             raise HTTPException(409, "Account erasure requires storage reconciliation.")
-        samba = None
-        try:
-            samba = SambaClient(
-                os.getenv("SMBCLIENT_SERVER"),
-                os.getenv("SMBCLIENT_SHARE"),
-                os.getenv("SMBCLIENT_USERNAME"),
-                os.getenv("SMBCLIENT_PASSWORD"),
-            )
-            for row in storage_rows:
-                samba.delete_file(row.storage_path, missing_ok=True)
-        except Exception:
-            # Do not log exception strings: storage errors can contain private paths.
-            raise HTTPException(
-                503, "Physical file erasure is incomplete; retry required."
-            ) from None
-        finally:
-            if samba is not None and samba.conn is not None:
-                samba.conn.close()
+
+        samba_rows = [row for row in storage_rows if row.storage_system == "samba"]
+        other_rows = [row for row in storage_rows if row.storage_system != "samba"]
+
+        if samba_rows:
+            samba = None
+            try:
+                samba = SambaClient(
+                    os.getenv("SMBCLIENT_SERVER"),
+                    os.getenv("SMBCLIENT_SHARE"),
+                    os.getenv("SMBCLIENT_USERNAME"),
+                    os.getenv("SMBCLIENT_PASSWORD"),
+                )
+                for row in samba_rows:
+                    samba.delete_file(row.storage_path, missing_ok=True)
+            except Exception:
+                # Do not log exception strings: storage errors can contain private paths.
+                raise HTTPException(
+                    503, "Physical file erasure is incomplete; retry required."
+                ) from None
+            finally:
+                if samba is not None and samba.conn is not None:
+                    samba.conn.close()
+
+        grouped = {}
+        for row in other_rows:
+            grouped.setdefault(row.storage_system, []).append(row.storage_path)
+        for storage_system, paths in grouped.items():
+            backend = None
+            try:
+                backend = get_storage_backend(storage_system)
+                for path in paths:
+                    backend.delete(path, missing_ok=True)
+            except Exception:
+                raise HTTPException(
+                    503, "Physical file erasure is incomplete; retry required."
+                ) from None
+            finally:
+                if backend is not None:
+                    backend.close()
 
     def _erase_vector_store_collections(self, db: Session, user_id: str) -> None:
         """Abort before deleting locators if Qdrant cleanup is unconfirmed."""

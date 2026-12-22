@@ -45,13 +45,24 @@ def mark_association_deleted(store, row, now):
     # Retain source_file_id, generation, store and association ID.
 
 
-def delete_source(db, owner_id, file_id, *, eligible, remove_replicas, dry_run=False):
+def delete_source(
+    db,
+    owner_id,
+    file_id,
+    *,
+    eligible,
+    remove_replicas=None,
+    remove_replica_rows=None,
+    dry_run=False,
+):
     """Remove an eligible owned source. No commit or rollback inside this helper.
 
     Returns False when absent or no longer eligible. Raises on any unconfirmed
     removal. Every caller must roll back on failure. The owner lock serializes
     admission, publication, batch writes and deletion for the entire tenant.
     """
+    from projectdavid_services.storage import SUPPORTED_STORAGE_BACKENDS
+
     require_mutable_user(db, owner_id)
     associations = db.execute(
         select(VectorStore, VectorStoreFile)
@@ -83,15 +94,25 @@ def delete_source(db, owner_id, file_id, *, eligible, remove_replicas, dry_run=F
     if not eligible(source, replicas):
         return False
     if not replicas or any(
-        r.storage_system != "samba" or not r.storage_path for r in replicas
+        r.storage_system not in SUPPORTED_STORAGE_BACKENDS or not r.storage_path
+        for r in replicas
     ):
         raise SourceDeletionError(
             "Source storage locators are incomplete or unsupported."
         )
     paths = tuple(dict.fromkeys(r.storage_path for r in replicas))
+    replica_targets = tuple(
+        dict.fromkeys((r.storage_system, r.storage_path) for r in replicas)
+    )
     if dry_run:
         return True
-    if remove_replicas(paths) is not True:
+    if remove_replica_rows is not None:
+        confirmed = remove_replica_rows(replica_targets)
+    elif remove_replicas is not None:
+        confirmed = remove_replicas(paths)
+    else:
+        raise SourceDeletionError("No replica removal handler configured.")
+    if confirmed is not True:
         raise SourceDeletionError("Physical source deletion was not confirmed.")
     now = int(datetime.now(timezone.utc).timestamp())
     for store, row in associations:
@@ -171,3 +192,60 @@ def remove_samba_replicas(paths, *, client_factory=None):
     finally:
         if client.conn is not None:
             client.conn.close()
+
+
+def remove_storage_replicas(
+    targets,
+    *,
+    backend_factory=None,
+    local_root_override=None,
+):
+    """Validate every locator and confirm exact object absence across backends.
+
+    ``targets`` is an iterable of ``(storage_system, storage_path)`` pairs.
+    Raises ``SourceDeletionError`` if any locator is invalid, unsupported, or
+    still present after deletion.
+    """
+    from projectdavid_services.storage import (
+        SUPPORTED_STORAGE_BACKENDS,
+        StorageInvalidKeyError,
+        get_storage_backend,
+        normalize_storage_key,
+    )
+
+    validated = []
+    for storage_system, path in targets:
+        if storage_system not in SUPPORTED_STORAGE_BACKENDS:
+            raise SourceDeletionError("Unsupported storage system for source deletion.")
+        try:
+            normalized = normalize_storage_key(path)
+        except StorageInvalidKeyError as exc:
+            raise SourceDeletionError("Invalid storage locator.") from exc
+        validated.append((storage_system, normalized))
+
+    if backend_factory is None:
+
+        def backend_factory(system):
+            return get_storage_backend(system, local_root_override=local_root_override)
+
+    grouped = {}
+    for storage_system, path in validated:
+        grouped.setdefault(storage_system, []).append(path)
+
+    for storage_system, paths in grouped.items():
+        backend = backend_factory(storage_system)
+        try:
+            for path in paths:
+                if backend.exists(path):
+                    backend.delete(path, missing_ok=True)
+                if backend.exists(path):
+                    raise SourceDeletionError("Source deletion was not confirmed.")
+        except SourceDeletionError:
+            raise
+        except Exception as exc:
+            raise SourceDeletionError(
+                "Source deletion could not be confirmed."
+            ) from exc
+        finally:
+            backend.close()
+    return True

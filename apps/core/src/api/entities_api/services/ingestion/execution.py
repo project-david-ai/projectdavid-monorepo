@@ -12,10 +12,11 @@ from .processor import iter_chunks, source_suffix
 
 def download_source(lifecycle, claim, destination):
     """Resolve the trusted storage locator under the existing tenant fence."""
-    import os
-
     from projectdavid_orm import File, FileStorage
-    from projectdavid_services.utilities.samba_client import SambaClient
+    from projectdavid_services.storage import (
+        SUPPORTED_STORAGE_BACKENDS,
+        get_storage_backend,
+    )
     from sqlalchemy import select
     from sqlalchemy.orm import object_session
 
@@ -26,24 +27,19 @@ def download_source(lifecycle, claim, destination):
             select(FileStorage).where(
                 FileStorage.file_id == claim.source_file_id,
                 FileStorage.is_primary.is_(True),
-                FileStorage.storage_system == "samba",
+                FileStorage.storage_system.in_(SUPPORTED_STORAGE_BACKENDS),
             )
         ).scalar_one_or_none()
         if storage is None or not storage.storage_path:
             raise ValueError("Primary document storage unavailable.")
         remote_path = storage.storage_path
+        storage_system = storage.storage_system
         expected_bytes = source.bytes
-    client = SambaClient(
-        os.getenv("SMBCLIENT_SERVER"),
-        os.getenv("SMBCLIENT_SHARE"),
-        os.getenv("SMBCLIENT_USERNAME"),
-        os.getenv("SMBCLIENT_PASSWORD"),
-    )
+    backend = get_storage_backend(storage_system)
     try:
-        client.download_file(remote_path, str(destination))
+        backend.download_to_path(remote_path, str(destination))
     finally:
-        if client.conn is not None:
-            client.conn.close()
+        backend.close()
     if destination.stat().st_size != expected_bytes:
         raise ValueError("Downloaded document size mismatch.")
     lifecycle.heartbeat(claim)

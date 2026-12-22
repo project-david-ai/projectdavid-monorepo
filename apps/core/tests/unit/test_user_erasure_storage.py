@@ -70,7 +70,7 @@ def test_samba_failure_keeps_user_and_locator(storage_db, monkeypatch):
 
 def test_unsupported_storage_keeps_locator(storage_db, monkeypatch):
     with storage_db() as db:
-        db.query(FileStorage).update({"storage_system": "s3"})
+        db.query(FileStorage).update({"storage_system": "unknown-backend"})
         db.commit()
     connect = Mock()
     monkeypatch.setattr(module, "SambaClient", connect)
@@ -80,6 +80,46 @@ def test_unsupported_storage_keeps_locator(storage_db, monkeypatch):
     connect.assert_not_called()
     with storage_db() as db:
         assert db.query(FileStorage).count() == 1
+
+
+@pytest.mark.parametrize("backend_name", ["local", "s3"])
+def test_non_samba_backend_erasure_uses_storage_abstraction(
+    storage_db, monkeypatch, backend_name
+):
+    with storage_db() as db:
+        db.query(FileStorage).update({"storage_system": backend_name})
+        db.commit()
+    backend = Mock()
+    get_backend = Mock(return_value=backend)
+    monkeypatch.setattr(
+        "projectdavid_services.storage.get_storage_backend", get_backend
+    )
+    service = module.UserService()
+    with storage_db() as db:
+        service._erase_physical_files(db, "owner")
+    get_backend.assert_called_once_with(backend_name)
+    backend.delete.assert_called_once_with("private/path", missing_ok=True)
+    backend.close.assert_called_once_with()
+
+
+def test_non_samba_backend_erasure_failure_retains_locator(storage_db, monkeypatch):
+    with storage_db() as db:
+        db.query(FileStorage).update({"storage_system": "s3"})
+        db.commit()
+    backend = Mock()
+    backend.delete.side_effect = ConnectionError("bucket details")
+    monkeypatch.setattr(
+        "projectdavid_services.storage.get_storage_backend", lambda system: backend
+    )
+    service = module.UserService()
+    with storage_db() as db:
+        with pytest.raises(HTTPException) as error:
+            service._erase_physical_files(db, "owner")
+    assert error.value.status_code == 503
+    assert "bucket" not in error.value.detail
+    backend.close.assert_called_once_with()
+    with storage_db() as db:
+        assert db.query(FileStorage).one().storage_path == "private/path"
 
 
 def test_retry_reuses_all_locators_after_partial_cleanup(storage_db, monkeypatch):

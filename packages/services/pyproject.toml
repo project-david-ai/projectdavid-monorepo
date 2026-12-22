@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "projectdavid-services"
-version = "1.4.0"
+version = "1.5.0"
 description = "Shared service classes for ProjectDavid services"
 readme = "README.md"
 authors = [
@@ -29,6 +29,9 @@ dependencies = [
 
 
 [project.optional-dependencies]
+s3 = [
+  "boto3>=1.34,<2"
+]
 dev = [
   "pytest>=7.0.0",
   "black==24.1.1",

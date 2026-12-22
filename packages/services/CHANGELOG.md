@@ -5,6 +5,14 @@
 
 * **files:** default uploads to permanent retention ([a3ec5f1](https://github.com/project-david-ai/projectdavid-services/commit/a3ec5f1180eb7a2c8904bd108e02ee6ac8c04f62))
 
+## [1.5.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/services-v1.4.0...services-v1.5.0) (2026-12-22)
+
+
+### Features
+
+* **storage:** add configurable local/S3 storage backend for FileStorage ([c302706](https://github.com/project-david-ai/projectdavid-monorepo/commit/c3027069eaf45e15ade18b9599e8bf22090affe4))
+* **storage:** add configurable local/S3 storage backend for FileStorage ([54ae9d9](https://github.com/project-david-ai/projectdavid-monorepo/commit/54ae9d98e88d0ffd60e95d824d66c4aa8f1113c0))
+
 ## [1.4.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/services-v1.3.1...services-v1.4.0) (2026-12-14)
 
 

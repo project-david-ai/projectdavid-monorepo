@@ -43,7 +43,10 @@ from sqlalchemy import text
 load_dotenv()
 
 from src.api.entities_api.db.database import SessionLocal, wait_for_databases
-from src.api.entities_api.services.ingestion.source_deletion import delete_source
+from src.api.entities_api.services.ingestion.source_deletion import (
+    delete_source,
+    remove_storage_replicas,
+)
 
 # ─── Logging ──────────────────────────────────────────────────────────────────
 
@@ -115,9 +118,17 @@ def purge_soft_deleted(session) -> tuple[int, int]:
     def eligible(source, replicas):
         return source.deleted_at is not None and source.deleted_at < cutoff
 
-    def remove(paths):
-        resolved = [samba_path(path) for path in paths]
-        return all(delete_physical_file(path) for path in resolved)
+    def remove(targets):
+        from projectdavid_services.storage import get_storage_backend
+
+        def _factory(system):
+            if system == "samba":
+                if os.getenv("STORAGE_BACKEND", "local").strip().lower() == "local":
+                    return get_storage_backend("local", local_root_override=SHARED_PATH)
+                return get_storage_backend("samba", local_root_override=SHARED_PATH)
+            return get_storage_backend(system, local_root_override=SHARED_PATH)
+
+        return remove_storage_replicas(targets, backend_factory=_factory)
 
     attempted = deleted = 0
     for file_id, owner_id in candidates:
@@ -127,7 +138,7 @@ def purge_soft_deleted(session) -> tuple[int, int]:
                 owner_id,
                 file_id,
                 eligible=eligible,
-                remove_replicas=remove,
+                remove_replica_rows=remove,
                 dry_run=DRY_RUN,
             )
             if result:

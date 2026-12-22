@@ -381,14 +381,24 @@ async def _run_preparation(
             raise SafeError(f"No storage record found for file_id {file_id}")
 
         logging_utility.info(
-            "🚀 Internal Prep: Fetching %s from Samba", storage_record.storage_path
+            "🚀 Internal Prep: Fetching %s from storage (%s)",
+            storage_record.storage_path,
+            storage_record.storage_system,
         )
 
-        smb = _get_samba_client()
-        loop = asyncio.get_event_loop()
-        file_bytes = await loop.run_in_executor(
-            None, smb.download_file_to_bytes, storage_record.storage_path
+        from projectdavid_services.storage import get_storage_backend
+
+        backend = get_storage_backend(
+            storage_record.storage_system,
+            samba_client_factory=_get_samba_client,
         )
+        loop = asyncio.get_event_loop()
+        try:
+            file_bytes = await loop.run_in_executor(
+                None, backend.get_bytes, storage_record.storage_path
+            )
+        finally:
+            backend.close()
 
         train_samples, eval_samples = _split_and_validate(
             file_bytes, fmt=fmt, eval_ratio=0.1
