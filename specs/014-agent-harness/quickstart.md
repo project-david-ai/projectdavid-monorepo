@@ -7,9 +7,9 @@ the invariant suite is in [001 quickstart](../001-platform-baseline/quickstart.m
 
 ```bash
 cd tests/invariants
-python -m pytest test_agent_harness.py                 # 72 passed (55 functions), none expected to fail
+python -m pytest test_agent_harness.py                 # 85 passed (58 functions), none expected to fail
 python -m pytest test_registry.py                      # catalogue, tests, kill list and specs agree
-python mutation/run_kill_list.py --context harness     # 103 mutants, about 2.5 min with 3 jobs
+python mutation/run_kill_list.py --context harness     # 110 mutants, about 2.5 min with 3 jobs
 python mutation/run_kill_list.py --check               # fragments still match the code
 ```
 

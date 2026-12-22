@@ -348,16 +348,18 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 19 invariants of this context (16 aggregate, 3 process) are proved by at least
-  one test (64 test functions: 9 in `test_inference_accounting.py`, 6 in `test_credentials.py`, 47
-  in `test_openai_compat.py` and 2 in `test_coding_condensation.py`); checked by `test_registry.py`.
-- **SC-002**: All 108 required accounting mutants are killed (M-INF-01 to M-INF-12, M-PI03-01,
-  M-PI03-02, M-PI04-01, M-PI09-01, M-INF08-01 to M-INF13-04, M-INF14-01, M-INF14-02,
-  M-INF15-01 to M-INF15-21, M-INF16-01 to M-INF16-37 and M-INF02-01 to M-INF02-03); checked by
-  `python mutation/run_kill_list.py --context accounting`.
+- **SC-001**: All 20 invariants of this context (17 aggregate, 3 process) are proved by at least
+  one test (73 test functions: 9 in `test_inference_accounting.py`, 6 in `test_credentials.py`, 52
+  in `test_openai_compat.py`, 3 in `test_coding_condensation.py` and 3 in
+  `test_managed_bridge_policy.py`); checked by `test_registry.py`.
+- **SC-002**: All 133 required accounting mutants are killed (M-INF-01 to M-INF-12, M-PI03-01,
+  M-PI03-02, M-PI04-01, M-PI09-01, M-INF02-01 to M-INF02-03, M-INF08-01 to M-INF13-04, M-INF14-01
+  to M-INF14-16, M-INF15-01 to M-INF15-22, M-INF16-01 to M-INF16-39 and M-INF17-01 to M-INF17-06);
+  checked by `python mutation/run_kill_list.py --context accounting`.
 - **SC-003**: The context keeps zero open gaps; any new gap fails the registry until it is
-  catalogued with a test. GAP-52 (2026-12-19, the route) and GAP-54 (2026-12-19, an Agent Mode
-  Run's calls refused by the usage ledger) were found and closed the same day.
+  catalogued with a test. GAP-52 (2026-12-19, the route), GAP-54 (2026-12-19, an Agent Mode
+  Run's calls refused by the usage ledger) and GAP-70 (2026-12-21, a body with an unexpected JSON
+  value) were found and closed the same day.
 
 ## Assumptions
 

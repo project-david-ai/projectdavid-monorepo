@@ -99,10 +99,11 @@ several contexts at once.
   {completed | failed | cancelled | expired}`; a terminal run may re-enter an active epoch only
   through the ledger's explicit new attempt, and a cancelled run never transitions again
   (INV-RUN-05). Status writes go through `_apply_status_transition`, which moves timestamps with
-  the status (INV-RUN-04). A model turn of the DeepSeek, Qwen or default worker that ends with
-  no reply and no tool call completes no run: the engine asks once more and then fails the run
-  (PI-13). A prompt that Core writes as text itself carries every tool call and result of the run,
-  and two calls written back to back stay two calls (PI-17).
+  the status, and its engine writes no field of a cancelled run (INV-RUN-04). A model turn of the
+  DeepSeek, Qwen or default worker that ends with no reply and no tool call completes no run: the
+  engine asks once more and then fails the run (PI-13). A prompt that Core writes as text itself
+  carries every tool call and result of the run, and two calls written back to back stay two calls
+  (PI-17).
 
 ### Execution ledger
 

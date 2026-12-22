@@ -31,7 +31,7 @@ mutants:
 | [002-identity-access](../002-identity-access/spec.md) | Identity and access | INV-IAM-01 to INV-IAM-10, PI-02, PI-18 | none (GAP-05, GAP-10 and GAP-50 closed) |
 | [003-conversation](../003-conversation/spec.md) | Conversation | INV-CNV-01 to INV-CNV-09 | none (GAP-01, GAP-02, GAP-03, GAP-11 and GAP-12 closed) |
 | [004-agent-configuration](../004-agent-configuration/spec.md) | Agent configuration | INV-AGT-01 to INV-AGT-05 | none (GAP-26 closed) |
-| [005-run-execution](../005-run-execution/spec.md) | Run execution | INV-RUN-01 to INV-RUN-07, PI-01, PI-12, PI-13, PI-17, PI-19 | GAP-53 (open by decision; GAP-13, GAP-19, GAP-46, GAP-47 and GAP-51 closed) |
+| [005-run-execution](../005-run-execution/spec.md) | Run execution | INV-RUN-01 to INV-RUN-07, PI-01, PI-12, PI-13, PI-17, PI-19 | GAP-53 (open by decision; GAP-13, GAP-19, GAP-46, GAP-47, GAP-51 and GAP-76 closed) |
 | [006-execution-ledger](../006-execution-ledger/spec.md) | Execution ledger | INV-LED-01 to INV-LED-08, PI-05, PI-07, PI-22 | none (GAP-17 and GAP-73 to GAP-75 closed) |
 | [007-inference-accounting](../007-inference-accounting/spec.md) | Inference accounting and credentials | INV-INF-01 to INV-INF-17, PI-03, PI-04, PI-09 | none (GAP-52, GAP-54 and GAP-70 closed) |
 | [008-knowledge](../008-knowledge/spec.md) | Knowledge | INV-KNW-01 to INV-KNW-05, PI-08, PI-10 | none (GAP-06, GAP-07 and GAP-14 closed) |
@@ -331,10 +331,10 @@ Full model: [data-model.md](data-model.md).
 
 - **SC-001**: 100% of catalogued invariants (180) are proved by at least one test; checked by
   `test_registry.py`.
-- **SC-002**: 100% of required mutants (1803) are killed; checked by `test_kill_list.py` and
+- **SC-002**: 100% of required mutants (1805) are killed; checked by `test_kill_list.py` and
   `mutation/run_kill_list.py`.
-- **SC-003**: Every registered gap (75) is either open, and then encoded as a strict expected
-  failure (one today, GAP-53), or closed (74), and then guarded by its regression tests and at
+- **SC-003**: Every registered gap (76) is either open, and then encoded as a strict expected
+  failure (one today, GAP-53), or closed (75), and then guarded by its regression tests and at
   least one required mutant; fixing an open gap is detected automatically.
 - **SC-004**: After remediation of the baseline's gaps, zero critical and zero high gaps remained
   (at baseline: 2 critical, 4 high; GAP-01 and GAP-04 closed on 2026-12-11 and GAP-02, GAP-03,
@@ -376,8 +376,9 @@ Full model: [data-model.md](data-model.md).
   two low ones (GAP-69 and GAP-70). Running the same Runs on a MySQL server, which the suite's SQLite
   cannot stand in for, registered and closed on 2026-12-22 two more high gaps (GAP-73, a cancel failed
   when it met a write of the Run's worker; GAP-74, a writer that had waited for a Run decided from
-  what it had read before) and one medium one (GAP-75, the first writes of different Runs refused each
-  other): zero critical and zero high gaps are open.
+  what it had read before), one medium one (GAP-75, the first writes of different Runs refused each
+  other) and one low one (GAP-76, a cancelled Run could carry the text of a failure): zero critical
+  and zero high gaps are open.
 - **SC-005**: The suite runs offline on a 4-core machine: the tests in about 12 minutes and the
   whole suite, kill list included, in about 80 (the baseline's 5 minutes ended with the mutants that
   the fixes added, the 15 minutes that followed with the extension of the execution authority change,

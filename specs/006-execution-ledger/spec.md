@@ -239,7 +239,7 @@ Full model: [data-model.md](data-model.md).
 ### Measurable Outcomes
 
 - **SC-001**: All 11 invariants of this context (8 aggregate, 3 process) are proved by at least
-  one test (35 test functions); checked by `test_registry.py`.
+  one test (36 test functions); checked by `test_registry.py`.
 - **SC-002**: All 71 required ledger mutants are killed; checked by
   `python mutation/run_kill_list.py --context ledger`.
 - **SC-003**: GAP-17 is closed (2026-12-12): the latest digest of each epoch is anchored
@@ -247,7 +247,7 @@ Full model: [data-model.md](data-model.md).
   verifier test functions and guarded by M-LED-14 to M-LED-36.
 - **SC-004**: GAP-73, GAP-74 and GAP-75 are closed (2026-12-22): on a MySQL server no cancel fails
   because the Run is busy, no writer decides from what it read before it waited, and no Run fails
-  because another one began; proved by the 12 test functions of `test_run_record_locks.py` and
+  because another one began; proved by the 13 test functions of `test_run_record_locks.py` and
   guarded by M-PI22-01 to M-PI22-32.
 
 ## Assumptions

@@ -31,6 +31,8 @@ invariants, 67 test functions and 114 required mutants. The same day an independ
 that the caller of a reply that is sent whole was never looked for, so a call to a local model ran
 on for nobody and kept its slot: the route now asks at least once in every keepalive, and a caller
 who has left ends the call (INV-INF-14, T016): 20 invariants, 71 test functions and 128 required
+mutants. A second reading of the merged coding agent then found bodies whose JSON answered a plain
+500 (GAP-70, low, closed the same day; T017): 20 invariants, 73 test functions and 133 required
 mutants.
 On 2026-12-18 the review of that pull request found that an erasure could delete the attempt of a
 managed call that ran on after its caller left, and refused the call's end: the end of an attempt

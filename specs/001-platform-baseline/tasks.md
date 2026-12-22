@@ -702,3 +702,12 @@ registered and closed; none but GAP-53 is encoded as an expected failure; 1803 o
 killed (32 of them new). The counts are 180 invariants in 17 contexts, 1567 invariant test cases,
 2335 without the mutants, 4138 collected, 1803 mutants and 75 gaps (1 open, 74 closed). A MySQL
 server in CI is left to T043.
+
+## Phase 45: a cancel that the engine meets at its own write (no amendment)
+
+- [X] T144 LOW [US2] Close what the same Runs also showed: GAP-76 (low, INV-RUN-04: a cancel that came between the engine's check and its write was stored as a failure of the cancelled Run; 005: T056), with INV-RUN-04 restated, 2 test functions of 4 cases that fail on the code before the change, and the required mutants M-RUN-43 and M-RUN-44. Every scenario of the application over a scripted model (a coding Run, its explorers, approve mode, steering, a Run that keeps running, a cancelled Run and the next one on its thread, two drivers, a client's function, research delegation, recovery after a killed worker) was run on SQLite and on a MySQL 8.0 server, with the same results. The counts in `spec.md`, `plan.md`, `quickstart.md`, `gap-report.md`, `tests/invariants/README.md` and the documents of 005, 006 and 014, and the rendered contracts, follow [done 2026-12-22]
+
+**Checkpoint (2026-12-22, a cancel at the engine's own write)**: no invariant is added and none but
+GAP-53 is encoded as an expected failure; 1805 of 1805 mutants are killed (2 of them new). The counts
+are 180 invariants in 17 contexts, 1571 invariant test cases, 2340 without the mutants, 4145
+collected, 1805 mutants and 76 gaps (1 open, 75 closed).

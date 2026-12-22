@@ -100,9 +100,9 @@ functions, and its 110 mutants are killed.
 - [X] T031 HIGH [US3] [US5] GAP-73 and GAP-74: make true what T007 and T010 said about the locks. The engine's turns, checkpoints and new Actions took the attempt before the Run, whose row the foreign key of their event locks, so MySQL ended the owner's cancel that met one; and the start of a session, a new Action and a client's answer rested on what their transaction had read before it waited, so that two workers could execute one Run, a Run that had just been cancelled got an attempt that nothing ended, and one answer was recorded twice. Every hook and every write of the session now takes the Run's row first (`recorder.lock_run`), asks for what is committed before that (`db/isolation.py`) and decides afterwards; `HarnessEnded` tells the engine that its Run ended while a new Action waited, and the engine stops as it does at its own check. The rule is PI-22, owned by the ledger, where the work is recorded (006: T015 to T018) [done 2026-12-22: `recorder.py`, `hooks.py`, `session.py`, `errors.py`; `test_run_record_locks.py`; M-PI22-01 to M-PI22-08, M-PI22-10, M-PI22-11] (001: T142)
 
 **Checkpoint (2026-12-22, a MySQL server)**: GAP-73 and GAP-74 are closed and the context has no open
-gap. Its 11 invariants are proved by 69 test functions, and its 110 mutants are killed; the mutants of
-PI-22 are counted in the ledger. What this spec says of two workers on one Run and of a cancel from
-another process holds on MySQL too.
+gap. Its 11 invariants are proved by 70 test functions (the last one came with GAP-76, 005 T056), and
+its 110 mutants are killed; the mutants of PI-22 are counted in the ledger. What this spec says of
+two workers on one Run and of a cancel from another process holds on MySQL too.
 
 ## Dependencies and execution order
 

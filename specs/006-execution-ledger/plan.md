@@ -9,7 +9,7 @@
 Specify the Execution ledger bounded context as it exists on `dev` and make its rules
 executable: 8 aggregate invariants on ExecutionEpoch, ExecutionActor, ExecutionEvent and
 RunDelegation, and the process invariants PI-05 (conservative reconciliation), PI-07
-(lineage privacy) and PI-22 (the writers of one Run take turns), proved by 35 test functions and
+(lineage privacy) and PI-22 (the writers of one Run take turns), proved by 36 test functions and
 guarded by 71 required mutants. Every rule is enforced; GAP-17 (an external anchor and a verifier
 for the hash chain) was closed on 2026-12-12 with a new integrity service, an anchor daemon and a
 verify command, and GAP-73 to GAP-75 (what the writers of one Run did to each other on MySQL) on

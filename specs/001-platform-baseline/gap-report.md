@@ -49,15 +49,17 @@ INV-COD-29, INV-INF-14, INV-GWY-01, INV-COD-03, INV-COD-05 and PI-20 restated, n
 gap registered; a second reading of the merged code: GAP-65 to GAP-72 registered and closed with
 INV-HRN-01, INV-HRN-08, INV-COD-01, INV-COD-04 to INV-COD-07, INV-COD-12, INV-COD-16, INV-COD-21,
 INV-COD-28, INV-COD-31, PI-21 and INV-INF-11 restated, no amendment), 2026-12-22 (the writers of one
-Run on a MySQL server: PI-22, GAP-73 to GAP-75 registered and closed, no amendment) |
+Run on a MySQL server: PI-22, GAP-73 to GAP-75 registered and closed, no amendment; a cancel that
+the engine meets at its own write: GAP-76 registered and closed with INV-RUN-04 restated, no
+amendment) |
 **Constitution**: v6.1.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (180 invariants, 75 gaps: 1 open, 74 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` (180 invariants, 76 gaps: 1 open, 75 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 1803 of 1803 required mutants of those guards are killed by the suite. The
+enforced in code, and 1805 of 1805 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -95,9 +97,9 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   the order of the owner's cancel, so that on MySQL the cancel failed (GAP-73), and writers that had
   waited for a Run and went on with what they had read before, so that two workers could execute one
   Run (GAP-74).
-- **35 medium** and **16 low**, all closed but one medium, GAP-53, open by decision since
+- **35 medium** and **17 low**, all closed but one medium, GAP-53, open by decision since
   2026-12-19: the legacy truncation of every Run that is not a coding Run leaves out the task
-  first and may cut through a tool exchange (GAP-72 and GAP-75 on 2026-12-22, GAP-68 to GAP-71 on 2026-12-21, GAP-57 to GAP-64 on 2026-12-20, GAP-51 and GAP-55 on 2026-12-19, GAP-46, GAP-47 and GAP-50 on
+  first and may cut through a tool exchange (GAP-72, GAP-75 and GAP-76 on 2026-12-22, GAP-68 to GAP-71 on 2026-12-21, GAP-57 to GAP-64 on 2026-12-20, GAP-51 and GAP-55 on 2026-12-19, GAP-46, GAP-47 and GAP-50 on
   2026-12-18, GAP-45 on
   2026-12-17,
   GAP-31, GAP-34 to GAP-36 and
@@ -242,9 +244,11 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   workers could execute one Run (GAP-74, high), and the first writes of different Runs refused each
   other (GAP-75, medium; ledger, harness and accounting contexts). They were closed in the same pull
   request, with a rule of their own (PI-22) whose proof reads the locks off the statements that Core
-  sends.
+  sends. The same runs showed that a cancel which the engine met at its own write left the text of a
+  failure in the cancelled Run (GAP-76, low, run execution context), on every database, and that was
+  closed with them.
 
-All 75 gaps are registered: 74 are closed, and GAP-53 is open by decision, encoded as a strict
+All 76 gaps are registered: 75 are closed, and GAP-53 is open by decision, encoded as a strict
 expected failure. GAP-21 to GAP-24, all of the sandbox context,
 were first left open on purpose (the story that asked for the work forbade replacing production
 before acceptance, and each of them changes what operators run today); on 2026-12-14 the
@@ -254,7 +258,7 @@ what a deployer must do about it is in
 [../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md). A gap
 that is registered and not yet fixed is encoded as a strict expected failure
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated. The 74 closed ones keep their entries
+catalogue is updated. The 75 closed ones keep their entries
 (`status: closed`, resolution, regression tests), and required mutants that reopen them are
 killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
 release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
@@ -340,6 +344,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-64 | low | closed 2026-12-20 | V | INV-AUT-18 | SearxNG's secret key was fixed in the shipped settings, and the generated key was passed under a name that SearxNG does not read |
 | GAP-69 | low | closed 2026-12-21 | I, II | INV-COD-31 | The egress proxy's cache could keep an answer to a credential, and an erased owner's download |
 | GAP-70 | low | closed 2026-12-21 | V, VII | INV-INF-11, INV-INF-15, INV-INF-16, INV-COD-29 | A body with an unexpected JSON value answered a plain 500 instead of the route's refusal |
+| GAP-76 | low | closed 2026-12-22 | III | INV-RUN-04 | A cancelled run could carry the text of a failure |
 
 ## Critical gaps (both closed on 2026-12-11)
 
@@ -2365,6 +2370,26 @@ otherwise, on the code before the change and after it.
   read again until a server runs in CI (T043). The orders that do not concern a Run's record
   (erasure and admission, revocation and resolution) are read, as before.
 
+### GAP-76: a cancelled run could carry the text of a failure (closed)
+
+- **Where it was**: `update_run_fields` in `services/runs_service.py`, as `fail_run` in
+  `utilities/safe_errors.py` calls it.
+- **Impact**: the engine checks that nobody cancelled its run, and then writes the start of a turn, a
+  wait or the end. A cancel that came between the two refused that write (409, INV-RUN-05). The
+  engine took the refusal for a failure of the run and stored its words, `Cancelled Run cannot
+  transition`, as `last_error`, after the cancel had cleared the field. The run stayed cancelled, but
+  its owner was shown an error of it, in the run and in the progress of an Agent Mode run. Of the 120
+  busy runs in the last line of the table above, 48 ended so after the other three gaps were closed.
+  It needs no MySQL server and no Agent Mode: an ordinary run takes the same path.
+- **Resolution**: `update_run_fields` takes the run's row for every caller and refuses the engine once
+  the run is cancelled, as the status write does; the engine logs what it could not store. None of
+  the same 120 runs carried a text. The client that reads the stream of such a run is still told
+  `Cancelled Run cannot transition`, which is what happened.
+- **Regression tests**:
+  `test_agent_harness.py::test_a_cancel_that_the_engine_meets_at_its_own_write_is_no_failure_of_the_run`
+  and `test_run_record_locks.py::test_a_failure_that_waited_for_the_cancel_is_not_written`.
+- **Guard**: M-RUN-43 and M-RUN-44.
+
 ## Other observations (not invariant violations)
 
 - `api_key_router` is included twice in `routers/__init__.py` (lines 45 and 47): duplicate
@@ -2520,8 +2545,8 @@ otherwise, on the code before the change and after it.
 
 ## What was verified and what was not
 
-- **Verified offline**: 1567 invariant test cases against the real production code (180 invariants,
-  17 contexts), 1803 required mutants (all killed), registry checks for catalogue, markers, kill
+- **Verified offline**: 1571 invariant test cases against the real production code (180 invariants,
+  17 contexts), 1805 required mutants (all killed), registry checks for catalogue, markers, kill
   list, closed gaps and rendered contracts. The tests take about 2 to 13 minutes on 4 cores
   (688 seconds as an unprivileged user for the 2335 after the writers of one Run on a MySQL server
   on 2026-12-22, while 242 mutants ran beside it for most of it, 663 seconds for the 2273 after the second reading of the merged coding agent the
