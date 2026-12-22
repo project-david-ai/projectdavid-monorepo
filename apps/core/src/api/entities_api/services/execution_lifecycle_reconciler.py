@@ -18,6 +18,7 @@ from projectdavid_orm.projectdavid_orm.execution_ledger import (
 from sqlalchemy import select
 
 from src.api.entities_api.db.database import SessionLocal
+from src.api.entities_api.db.isolation import read_committed
 from src.api.entities_api.models.models import Assistant, Run
 from src.api.entities_api.services.execution_ledger_service import (
     ExecutionLedgerService,
@@ -204,6 +205,7 @@ class ExecutionLifecycleReconciler:
                 return self._finding(db, actor_id, 3600)
 
         with self.session_factory.begin() as db:
+            read_committed(db)
             current = self._finding(db, actor_id, 3600, lock=True)
             if current.kind != "TERMINAL_LEDGER_REPAIR":
                 return current

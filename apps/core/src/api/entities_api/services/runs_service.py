@@ -12,6 +12,7 @@ from projectdavid_common.validation import StatusEnum
 from sqlalchemy.orm import Session
 
 from src.api.entities_api.db.database import SessionLocal
+from src.api.entities_api.db.isolation import read_committed
 from src.api.entities_api.harness import hooks as harness_hooks
 from src.api.entities_api.models.models import Assistant, Run, Thread
 from src.api.entities_api.services import coding_tool
@@ -489,9 +490,9 @@ class RunService:
         """A finished Run resumes only when no Run of its Thread is active (INV-RUN-01).
 
         The caller holds the Thread lock. The Thread's Runs are read in a transaction of their
-        own, begun after that lock: under REPEATABLE READ the snapshot of the caller's
-        transaction began with its first read, before the lock, and would not show a Run that
-        was admitted in between.
+        own, begun after that lock, so that they are current whatever the caller's isolation
+        level is: under REPEATABLE READ its snapshot began with its first read, before the lock,
+        and would not show a Run that was admitted in between.
         """
         if run.thread_id is None:
             return
@@ -531,6 +532,7 @@ class RunService:
         Run with 409 and so does a resume.
         """
         with SessionLocal() as db:
+            read_committed(db)
             run = self._get_run_or_404(run_id, db)
 
             try:
@@ -767,6 +769,7 @@ class RunService:
 
     def cancel_run(self, run_id: str, *, user_id: str) -> validator.Run:
         with SessionLocal() as db:
+            read_committed(db)
             run = (
                 db.query(Run)
                 .filter(Run.id == run_id)

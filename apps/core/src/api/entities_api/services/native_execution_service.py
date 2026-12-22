@@ -18,7 +18,9 @@ from sqlalchemy import select
 from src.api.entities_api.cache.scratchpad_cache import ScratchpadCache
 from src.api.entities_api.cache.web_cache import WebSessionCache
 from src.api.entities_api.db.database import SessionLocal
+from src.api.entities_api.db.isolation import read_committed
 from src.api.entities_api.dependencies import get_redis_sync
+from src.api.entities_api.harness.errors import HarnessEnded
 from src.api.entities_api.models.models import Action, Message, Run, Thread, VectorStore
 from src.api.entities_api.services.actions_service import ActionService
 from src.api.entities_api.services.agent_egress_client import agent_egress_run
@@ -498,11 +500,19 @@ class NativeExecutionService:
             # The turn that asked for the tool is recorded for an Agent Mode Run only.
             **({"turn_index": harness.turn} if harness is not None else {}),
         )
-        return await run_tracked_sync(
-            self.action_svc.create_action,
-            req,
-            **({"harness_epoch_id": harness.epoch_id} if harness is not None else {}),
-        )
+        try:
+            return await run_tracked_sync(
+                self.action_svc.create_action,
+                req,
+                **(
+                    {"harness_epoch_id": harness.epoch_id}
+                    if harness is not None
+                    else {}
+                ),
+            )
+        except HarnessEnded:
+            # What ``assert_execution_active`` says when it comes first: the engine stops here.
+            raise asyncio.CancelledError("Execution or root is terminal") from None
 
     async def update_action_status(
         self,
@@ -580,6 +590,7 @@ class NativeExecutionService:
         def _link() -> str:
             ledger = ExecutionLedgerService()
             with SessionLocal.begin() as db:
+                read_committed(db)
                 parent_run = db.execute(
                     select(Run).where(Run.id == parent_run_id)
                 ).scalar_one()
@@ -688,8 +699,10 @@ class NativeExecutionService:
         def _retire() -> None:
             ledger = ExecutionLedgerService()
             with SessionLocal.begin() as db:
+                read_committed(db)
+                # The Run first, then its attempt, like every writer of a Run's record.
                 child = db.execute(
-                    select(Run).where(Run.id == child_run_id)
+                    select(Run).where(Run.id == child_run_id).with_for_update()
                 ).scalar_one()
 
                 state = (
@@ -770,6 +783,7 @@ class NativeExecutionService:
 
         def cancel():
             with SessionLocal.begin() as db:
+                read_committed(db)
                 origin = db.get(Run, run_id)
                 if origin is None:
                     return
@@ -789,7 +803,9 @@ class NativeExecutionService:
                             )
                         ).scalars()
                     )
-                for rid in sorted(ids):
+                # The workers' Runs and then their root's, the order in which a worker's own
+                # delegation and model calls take them.
+                for rid in [*sorted(ids - {run_id}), run_id]:
                     run = db.execute(
                         select(Run)
                         .where(Run.id == rid)
@@ -833,6 +849,7 @@ class NativeExecutionService:
         def transact():
             ledger = ExecutionLedgerService()
             with SessionLocal.begin() as db:
+                read_committed(db)
                 epoch = db.execute(
                     select(RunExecutionEpoch)
                     .where(RunExecutionEpoch.run_id == run_id)
@@ -1371,6 +1388,7 @@ class NativeExecutionService:
             ledger = ExecutionLedgerService()
 
             with SessionLocal.begin() as db:
+                read_committed(db)
                 epoch = ledger.reserve_epoch(
                     db,
                     run_id=run_id,
@@ -1418,6 +1436,7 @@ class NativeExecutionService:
             ledger = ExecutionLedgerService()
 
             with SessionLocal.begin() as db:
+                read_committed(db)
                 actor = ledger.activate_actor(
                     db,
                     actor_id=actor_id,
@@ -1446,6 +1465,7 @@ class NativeExecutionService:
             ledger = ExecutionLedgerService()
 
             with SessionLocal.begin() as db:
+                read_committed(db)
                 actor = ledger.retire_actor(
                     db,
                     actor_id=actor_id,
@@ -1485,6 +1505,7 @@ class NativeExecutionService:
             ledger = ExecutionLedgerService()
 
             with SessionLocal.begin() as db:
+                read_committed(db)
                 epoch = ledger.complete_epoch(
                     db,
                     epoch_id=epoch_id,
