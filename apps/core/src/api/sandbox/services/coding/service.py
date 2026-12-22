@@ -209,7 +209,10 @@ class CodingService:
         events: EventSink | None = None,
         euid: int | None = None,
     ) -> "CodingService":
-        """The service as the deployment configures it; a refusal is in fixed words."""
+        """The service as the deployment configures it; a refusal is in fixed words. One that
+        starts no session still deletes the workspaces that are kept, as long as its limits
+        can be read (INV-COD-04)."""
+        settings = None
         try:
             settings = coding_settings_from_env(environ)
             declared = parse_environments(environ)
@@ -222,7 +225,7 @@ class CodingService:
         ) as error:
             log.error("Coding sessions are off: %s", error)
             return cls(
-                settings=None,
+                settings=settings,
                 environments={},
                 runtime=None,
                 reason="the coding settings are not valid",

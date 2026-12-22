@@ -110,9 +110,10 @@ def test_a_deployment_that_names_no_environment_offers_the_coding_tool_to_nobody
     )
     assert refusal == coding_tool.TEXT_ENVIRONMENT
     # and for an Assistant that declared it before, the sandbox opens no session
-    service = CodingService.from_env(environ, None)
+    isolating = SimpleNamespace(tenant_isolated=True, host_isolated=True)
+    service = CodingService.from_env(environ, isolating)
     assert not service.ready
-    assert service.status()["reason"] == "the coding settings are not valid"
+    assert service.status()["reason"] == "no coding environment is usable"
 
 
 # --- the token of one call --------------------------------------------------------------------
