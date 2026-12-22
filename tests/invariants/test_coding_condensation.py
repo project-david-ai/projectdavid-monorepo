@@ -49,7 +49,7 @@ from src.api.entities_api.services import coding_condensation as condensation
 from src.api.entities_api.services import coding_tool
 from src.api.entities_api.utilities import safe_errors
 
-from invariant_support import gap, http_status
+from invariant_support import SharedRedis, gap, http_status
 
 validator = ValidationInterface()
 
@@ -577,6 +577,195 @@ def test_every_context_of_two_coding_runs_keeps_the_task_the_request_and_whole_e
             assert event.evidence_sha256 is None
 
 
+# --- INV-COD-12: calls that lost their answer, and answers in another place ---------------------
+
+
+UNKNOWN = safe_errors.ACTION_OUTCOME_UNKNOWN
+
+
+def _calls(*named):
+    """An assistant message that makes a terminal call for each (id, command)."""
+    calls = [
+        json.loads(_call_envelope(call_id, "terminal", {"command": command}))[0]
+        for call_id, command in named
+    ]
+    return {"role": "assistant", "content": "", "tool_calls": calls}
+
+
+def _store_all(db, bundle, *payloads):
+    for payload in payloads:
+        calls = payload.get("tool_calls")
+        _store(
+            db,
+            bundle,
+            payload["role"],
+            json.dumps(calls) if calls else payload["content"],
+            tool_call_id=payload.get("tool_call_id"),
+        )
+    db.commit()
+
+
+def _user(text):
+    return {"role": "user", "content": text}
+
+
+def _answer(call_id, text):
+    return {"role": "tool", "content": text, "tool_call_id": call_id}
+
+
+@pytest.mark.invariant("INV-COD-12")
+def test_each_call_is_sent_with_its_one_answer_right_behind_it_whatever_the_thread_holds(
+    db, make
+):
+    """A provider refuses a call without its answer, and an answer in another place or a second
+    one. The thread keeps what happened: a cancelled Run leaves calls open, its command may still
+    answer behind the owner's next message, a client may answer twice or without the call's id."""
+    bundle = _bundle(db, make, model="model-x")
+    open_call = _calls(("call_open", "make"))
+    late_call = _calls(("call_late", "pytest"))
+    two_calls = _calls(("call_one", "ls src"), ("call_two", "ls tests"))
+    unnamed = _calls(("call_unnamed", "pwd"))
+    renamed = _calls(("call_renamed", "id"))
+    again = _calls(("call_one", "git status"))
+    last = _calls(("call_last", "git diff"))
+    _store_all(
+        db,
+        bundle,
+        _user(TASK),
+        open_call,
+        _user("Go on."),
+        late_call,
+        _user("Be quick."),
+        two_calls,
+        _answer("call_two", "tests/test_a.py"),
+        _answer("call_late", "2 passed"),
+        _answer("call_one", "src/a.py"),
+        _answer("call_one", "the same call, answered once more"),
+        unnamed,
+        _answer(None, "/workspace"),
+        renamed,
+        _answer("another-id", "uid=1000"),
+        # a model that numbers its calls anew in each turn makes the same id again
+        again,
+        _answer("call_one", "clean"),
+        _user(REQUEST),
+        _answer(None, "an answer to nothing"),
+        _answer("call_gone", "an answer to nothing here"),
+        last,
+    )
+    before = _thread_rows(db, bundle.thread.id)
+    engine = _new_engine(bundle)
+    _prepare(engine, bundle)
+    _open_harness(engine, bundle.run)
+
+    context = _context(engine, bundle)
+
+    _whole_exchanges(context)
+    assert context[1:] == [
+        _user(TASK),
+        open_call,
+        _answer("call_open", UNKNOWN),
+        _user("Go on."),
+        late_call,
+        _answer("call_late", "2 passed"),
+        _user("Be quick."),
+        two_calls,
+        _answer("call_one", "src/a.py"),
+        _answer("call_two", "tests/test_a.py"),
+        unnamed,
+        _answer("call_unnamed", "/workspace"),
+        renamed,
+        _answer("call_renamed", "uid=1000"),
+        again,
+        _answer("call_one", "clean"),
+        _user(REQUEST),
+        last,
+        _answer("call_last", UNKNOWN),
+    ]
+    assert _thread_rows(db, bundle.thread.id) == before  # nothing stored is changed
+
+
+@pytest.mark.invariant("INV-COD-12")
+def test_exchanges_without_an_answer_or_with_a_late_one_are_condensed_as_whole_ones(
+    db, make, monkeypatch
+):
+    """Sixty turns on a small window, where one Run in five was cancelled during its command
+    and one command in five answers after the next exchange."""
+    monkeypatch.setenv("MODEL_LIMITS", json.dumps(LIMITS))
+    bundle = _bundle(db, make, model=LOCAL)
+    transcripts: list = []
+
+    async def summariser(messages, max_tokens):
+        transcripts.append(messages[1]["content"])
+        if 2 <= len(transcripts) <= 25:
+            raise RuntimeError("provider unavailable")
+        return "The package has its modules and its tests."
+
+    _store_all(db, bundle, _user(TASK))
+    engine = _new_engine(bundle, summariser=summariser)
+    _prepare(engine, bundle)
+    harness = _open_harness(engine, bundle.run)
+    outputs: dict = {}  # what each call answered, once it did
+    names: dict = {}
+    late = None
+    masked_open_call = False
+
+    for turn in range(60):
+        name, arguments, output = _exchange(turn, 1_800)
+        call_id = f"call_{turn:03d}"
+        names[call_id] = name
+        _store(db, bundle, "assistant", _call_envelope(call_id, name, arguments))
+        if turn % 5 == 1:
+            _store(db, bundle, "user", f"I stopped that one; go on ({turn}).")
+        elif turn % 5 == 3:
+            late = _answer(call_id, output)
+        else:
+            _store_all(db, bundle, _answer(call_id, output))
+            outputs[call_id] = output
+            if late is not None:
+                _store_all(db, bundle, late)
+                outputs[late["tool_call_id"]], late = late["content"], None
+        db.commit()
+        asyncio.run(harness.turn_started(turn + 1, "in_progress"))
+
+        context = _context(engine, bundle)
+
+        _whole_exchanges(context)
+        # the fixed answers count: what the engine measured is not less than what it sent
+        measured, _when = engine._condensation_sent
+        assert _size(context) <= measured <= LOCAL_BUDGET
+        assert context[1]["content"].startswith(TASK)
+        shown = [m for m in context if m["role"] == "tool"]
+        hidden = {
+            call_id: condensation.MASK_OUTPUT.format(
+                tool=names[call_id], chars=len(text)
+            )
+            for call_id, text in outputs.items()
+        }
+        for message in shown:
+            said, call_id = message["content"], message["tool_call_id"]
+            if call_id in outputs:
+                assert said in (outputs[call_id], hidden[call_id])
+            else:
+                assert said == UNKNOWN
+        # an open call among masked ones shows the fixed text, not its length
+        texts = [m["content"] for m in shown]
+        if UNKNOWN in texts:
+            behind = texts[texts.index(UNKNOWN) + 1 :]
+            masked_open_call |= any(text in hidden.values() for text in behind)
+
+    assert masked_open_call
+    events = _events(db, bundle.thread.id)
+    assert {e.event_type for e in events} == set(CONTEXT_EVENTS)
+    stored = set(_thread_rows(db, bundle.thread.id))
+    assert all(e.details["boundary_message_id"] in stored for e in events)
+    # what the summary is written from has an answer for each call too, masked or not
+    assert any(f"Result of terminal:\n{UNKNOWN}" in text for text in transcripts)
+    for text in transcripts:
+        for call in text.split("\nAssistant called ")[1:]:
+            assert "\nResult of " in call
+
+
 # --- INV-COD-12: the operator's settings ---------------------------------------------------------
 
 
@@ -870,6 +1059,13 @@ def test_a_run_whose_context_cannot_fit_ends_before_any_call(
 
 QWEN = "bedrock/qwen.qwen3-coder-next"
 QWEN_BUDGET = 262_144 - 16_384 - 5_243
+#: A managed model of each family that Core serves.
+FAMILIES = {
+    "ergo": "bedrock/global.amazon.ergo-1.0",
+    "gpt_oss": MANAGED,
+    "kimi": "bedrock/global.moonshotai.kimi-k3.1",
+    "qwen": QWEN,
+}
 SUMMARY_TEXT = (
     "The textstats package has its modules and fixtures, and every test passes."
 )
@@ -915,6 +1111,11 @@ class _ManagedProvider:
                     "prompt_tokens": prompt,
                     "completion_tokens": 9,
                     "total_tokens": prompt + 9,
+                    "prompt_tokens_details": {
+                        "cached_tokens": 0,
+                        "cache_write_tokens": 0,
+                    },
+                    "completion_tokens_details": {"reasoning_tokens": 0},
                 },
             },
         ]
@@ -927,7 +1128,9 @@ class _ManagedProvider:
 
 
 class _ManagedBilling:
-    """The billing service: holds every attempt and settles it."""
+    """The billing service: holds every attempt under its model's tariff and settles it."""
+
+    TARIFFS = {"ergo": "ergo-v1-", "kimi": "kimi-v1-"}
 
     def __init__(self):
         self.calls: list = []
@@ -938,10 +1141,13 @@ class _ManagedBilling:
     async def post(self, action, body):
         self.calls.append((action, body))
         if action == "admit":
+            from src.api.entities_api.clients.bedrock_models import MODELS
+
+            family = MODELS[body["requested_model"].removeprefix("bedrock/")].family
             return {
                 "attempt_id": body["attempt_id"],
                 "model": body["requested_model"],
-                "price_version": "aggregate-v1-" + "0" * 64,
+                "price_version": self.TARIFFS.get(family, "aggregate-v1-") + "0" * 64,
                 "reserved_nanos": "1000000",
             }
         if action == "settle":
@@ -991,7 +1197,7 @@ def managed(monkeypatch, tmp_path):
 
     monkeypatch.setattr(bedrock_qwen, "get_cached_client", cached_client)
     monkeypatch.setattr(ManagedBillingBridge, "_post", post)
-    return SimpleNamespace(provider=provider, billing=billing)
+    return SimpleNamespace(provider=provider, billing=billing, client=cached_client)
 
 
 def _managed_engine(bundle, history):
@@ -1145,6 +1351,67 @@ def test_an_agent_mode_runs_managed_call_is_accounted_under_the_harness_actor_of
     frames = _run_managed(engine, bundle)
 
     assert _status(db, bundle.run.id) == "completed", frames
+    assert len(managed.provider.calls) == 1
+    (attempt,) = _attempts(db, bundle.run)
+    _accounted_under_the_attempt(db, bundle, [attempt])
+    assert managed.billing.count("admit") == managed.billing.count("settle") == 1
+
+
+@pytest.mark.invariant("INV-INF-02")
+@pytest.mark.invariant("INV-HRN-01")
+@pytest.mark.parametrize("family", sorted(FAMILIES))
+def test_an_agent_mode_run_asked_for_at_the_route_is_accounted_on_every_managed_family(
+    db, make, managed, monkeypatch, family
+):
+    """GAP-54 and GAP-65 together, the whole way of a deployment: the completions route, Core's
+    own arbiter, selector and handler, and the worker that they build for a managed model. The
+    Run opens its attempt, and its model's call is held, accounted under that attempt and settled
+    once. Only the provider's endpoint and the billing service are doubles."""
+    from src.api.entities_api.clients.bedrock_models import MODELS
+    from src.api.entities_api.orchestration.engine.inference_arbiter import (
+        InferenceArbiter,
+    )
+    from src.api.entities_api.orchestration.engine.inference_provider_selector import (
+        InferenceProviderSelector,
+    )
+    from src.api.entities_api.services.api_key_service import ApiKeyService
+
+    assert set(FAMILIES) == {spec.family for spec in MODELS.values()}
+    bundle = _bundle(db, make, model=FAMILIES[family], declared=False)
+    bundle.assistant.agent_mode = True
+    db.commit()
+    key = ApiKeyService(db).create_key(bundle.owner.id)[0]
+
+    selector = InferenceProviderSelector(InferenceArbiter(redis=SharedRedis()))
+    handler, _ = selector.select_provider(bundle.model)
+    worker = type(handler._get_specific_handler_instance(bundle.model))
+    module = importlib.import_module(worker.__module__)
+    monkeypatch.setattr(module, "get_cached_client", managed.client)
+    history = SimpleNamespace(
+        get_history_sync=lambda thread_id: [{"role": "user", "content": TASK}],
+        set_history_sync=lambda thread_id, messages: None,
+    )
+    monkeypatch.setattr(worker, "_message_cache", history)
+    router = importlib.import_module("src.api.entities_api.routers.inference_router")
+
+    async def go():
+        response = await router.completions(
+            router.StatefulCompletionRequest(
+                model=bundle.model,
+                thread_id=bundle.thread.id,
+                message_id="message_any",
+                run_id=bundle.run.id,
+                assistant_id=bundle.assistant.id,
+                stream=True,
+            ),
+            redis=SharedRedis(),
+            project_api_key=key,
+        )
+        return "".join([text async for text in response.body_iterator])
+
+    said = asyncio.run(go())
+
+    assert _status(db, bundle.run.id) == "completed", said
     assert len(managed.provider.calls) == 1
     (attempt,) = _attempts(db, bundle.run)
     _accounted_under_the_attempt(db, bundle, [attempt])

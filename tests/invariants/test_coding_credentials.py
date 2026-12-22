@@ -1772,6 +1772,7 @@ def _bodies():
         "a number": b"5",
         "null": b"null",
         "empty": b"",
+        "nested deeper than can be read": b'{"value": ' + b"[" * 8000 + b"]" * 8000 + b"}",
         "an extra field": json.dumps({**bearer(), "note": SECRET}).encode(),
         "no kind": json.dumps({"value": SECRET}).encode(),
         "no value": json.dumps({"kind": "bearer", "username": SECRET}).encode(),

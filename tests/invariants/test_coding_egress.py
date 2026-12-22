@@ -1264,6 +1264,40 @@ def test_a_download_and_a_git_fetch_are_forwarded_without_cookies_or_credentials
     assert upstream.seen[2].body.startswith(b"0032want ")
 
 
+@pytest.mark.invariant("INV-COD-16")
+def test_the_work_on_a_requests_headers_grows_with_their_number_and_no_faster(
+    proxy, upstream, monkeypatch
+):
+    """The guest writes the head, thousands of headers if it wants to, and one event loop serves
+    every session: what the head's ``Connection`` names is read once, not for each header."""
+    read = proxy_module._connection_tokens
+    reads: list = []
+
+    def counted(headers):
+        reads.append(len(headers))
+        return read(headers)
+
+    monkeypatch.setattr(proxy_module, "_connection_tokens", counted)
+    extra = [(f"X-Hop-{number}", "dropped") for number in range(500)]
+    named = ", ".join(name for name, _value in extra)
+    session = proxy.open()
+    got = fetch(
+        proxy,
+        session,
+        headers=[
+            ("Host", "pypi.org"),
+            ("Connection", named),
+            *extra,
+            ("X-Kept", "given"),
+        ],
+    )
+    assert got.status == 200
+    (seen,) = upstream.seen
+    assert not [name for name in seen.headers if name.startswith("x-hop-")]
+    assert seen.headers["x-kept"] == "given"
+    assert reads == [503]
+
+
 # =================================================================================================
 # INV-COD-17  Bounds, the log and the session's totals
 # =================================================================================================

@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import base64
 import contextlib
 import errno
 import importlib
@@ -62,7 +63,7 @@ from src.api.entities_api.harness.session import open_session
 from src.api.entities_api.services import coding_tool
 from src.api.entities_api.utilities import safe_errors
 
-from invariant_support import COMPOSE_SOURCES, answer, principal
+from invariant_support import COMPOSE_SOURCES, SharedRedis, answer, principal
 
 validator = ValidationInterface()
 
@@ -622,6 +623,104 @@ def test_a_coding_run_cannot_be_driven_by_a_route_that_cannot_call_tools(db, mak
     # the chat-only routes are named, and only they
     assert coding_tool.is_chat_only("deepseek-ai/deepseek-flash")
     assert not coding_tool.is_chat_only("deepseek-ai/deepseek-v4")
+
+
+def _provider_turn(*deltas, finish):
+    """One streamed answer of a provider's chat completions endpoint, as its client gives it."""
+    return [
+        {"choices": [{"index": 0, "delta": delta, "finish_reason": None}]}
+        for delta in deltas
+    ] + [
+        {"choices": [{"index": 0, "delta": {}, "finish_reason": finish}]},
+        {"_projectdavid_sse_done": True},
+    ]
+
+
+@pytest.mark.invariant("INV-COD-01")
+@pytest.mark.invariant("INV-HRN-01")
+def test_a_coding_run_asked_for_at_the_route_reaches_its_model_and_its_sandbox(
+    db, make, sandbox, no_pause, monkeypatch
+):
+    """The whole way of a deployment: the completions route, Core's own arbiter, selector and
+    provider handler, and the worker they build. Only the provider's endpoint is scripted."""
+    from src.api.entities_api.orchestration.workers.togeterai.together_qwen import (
+        TogetherQwenWorker,
+    )
+    from src.api.entities_api.services.api_key_service import ApiKeyService
+
+    inference_router = importlib.import_module(
+        "src.api.entities_api.routers.inference_router"
+    )
+    double = sandbox()
+    bundle = _bundle(db, make)
+    bundle.assistant.agent_mode = True
+    bundle.assistant.tool_configs = [DECLARED]
+    db.commit()
+    key = ApiKeyService(db).create_key(bundle.owner.id)[0]
+    call = {"name": "terminal", "arguments": json.dumps({"command": "ls"})}
+    turns = [
+        _provider_turn(
+            {"content": "I will look."},
+            {
+                "tool_calls": [
+                    {"index": 0, "id": "call_ls", "type": "function", "function": call}
+                ]
+            },
+            finish="tool_calls",
+        ),
+        _provider_turn({"content": "All done."}, finish="stop"),
+    ]
+    requests: list = []
+
+    class Provider:
+        async def stream_chat_completion(self, **request):
+            requests.append(request)
+            for frame in turns[len(requests) - 1]:
+                yield frame
+
+    monkeypatch.setattr(
+        TogetherQwenWorker, "_get_client_instance", lambda self, api_key: Provider()
+    )
+    # what an ordinary Run is sent (a coding Run's messages come from the database)
+    history = SimpleNamespace(
+        get_history_sync=lambda thread_id: [{"role": "user", "content": "fix it"}],
+        set_history_sync=lambda thread_id, messages: None,
+    )
+    monkeypatch.setattr(TogetherQwenWorker, "_message_cache", history)
+
+    async def go():
+        response = await inference_router.completions(
+            inference_router.StatefulCompletionRequest(
+                model="together-ai/Qwen/Qwen3-Coder-Next-FP8",
+                api_key="provider-key",
+                thread_id=bundle.thread.id,
+                message_id="message_any",
+                run_id=bundle.run.id,
+                assistant_id=bundle.assistant.id,
+                stream=True,
+            ),
+            redis=SharedRedis(),
+            project_api_key=key,
+        )
+        return "".join([text async for text in response.body_iterator])
+
+    said = asyncio.run(go())
+
+    db.expire_all()
+    assert _status(db.get(Run, bundle.run.id)) == "completed", said
+    asked, answered = requests
+    for request in (asked, answered):
+        assert {"terminal", "file_editor"} <= {
+            tool["function"]["name"] for tool in request.get("tools", ())
+        }
+    # the call ran in the sandbox under the attempt that the harness began, and the model saw it
+    (ran,) = double.calls
+    assert (ran.tool, ran.arguments) == ("terminal", {"command": "ls"})
+    attempt = db.execute(select(RunExecutionEpoch)).scalar_one()
+    assert (attempt.run_id, attempt.state) == (bundle.run.id, "completed")
+    assert ran.claims["attempt_id"] == attempt.id
+    assert "hello" in str(answered["messages"][-1]["content"])
+    assert '"type": "coding_result"' in said
 
 
 @pytest.mark.invariant("INV-COD-01")
@@ -2610,6 +2709,53 @@ def test_the_buffer_is_bounded_and_a_follower_is_told_what_it_lost(
 
 
 @pytest.mark.invariant("PI-21")
+def test_a_frame_looks_only_at_the_frames_that_it_pushes_out_of_the_buffer(
+    make, frame_store, monkeypatch
+):
+    """A long Run's buffer holds many thousands of frames, and the loop that writes each frame
+    serves every Run; a frame whose write is lost pushes none out."""
+    from src.api.entities_api.services import coding_frames
+
+    looked: list = []
+
+    class Held(coding_frames.deque):
+        def __iter__(self):
+            for item in super().__iter__():
+                looked.append(item)
+                yield item
+
+    monkeypatch.setattr(coding_frames, "deque", Held)
+    monkeypatch.setattr(coding_frames, "MAX_BYTES", 40_000)
+    # Of different sizes: one may push out several frames, or none.
+    texts = [_data(number, number * 7 % 31 * 4) for number in range(1, 1201)]
+    lost = {300, 900, 1195}
+    texts[1194] = _data(1195, 5000)
+    frame_store.lose = set(lost)
+    owner, run_id = make.user().id, "run_" + "f" * 22
+
+    async def keep():
+        started = await coding_frames.start(owner, run_id, _frames(*texts))
+        async for _text in started.read():
+            pass
+        return started.key
+
+    key = asyncio.run(asyncio.wait_for(keep(), 30))
+    expected: list = []
+    for number, text in enumerate(texts, start=1):
+        if number not in lost:
+            expected.append((number, text))
+            while sum(len(held) for _number, held in expected) > 40_000:
+                expected.pop(0)
+    assert len(expected) > 250
+    assert [
+        (_numbers([entry_id])[0], fields["f"])
+        for entry_id, fields in frame_store.entries[key]
+        if "f" in fields
+    ] == expected
+    assert len(looked) < 4 * len(texts)
+
+
+@pytest.mark.invariant("PI-21")
 def test_a_follower_is_told_why_a_stream_that_went_quiet_brings_nothing_more(
     db, make, frame_store, monkeypatch
 ):
@@ -3501,6 +3647,7 @@ from sandbox.services import account_drain  # noqa: E402
 from sandbox.services.coding import helper  # noqa: E402
 from sandbox.services.coding import session as coding_session  # noqa: E402
 from sandbox.services.coding import transfer_guest  # noqa: E402
+from sandbox.services.coding import workspaces  # noqa: E402
 from sandbox.services.coding.environments import CodingEnvironment  # noqa: E402
 from sandbox.services.coding.service import CallAdmission, CodingService  # noqa: E402
 from sandbox.services.coding.settings import CodingSettings  # noqa: E402
@@ -3924,20 +4071,126 @@ def test_the_code_interpreters_sweeps_run_beside_live_coding_sessions_only(
     assert run.exists() and execution.exists()
 
 
+def _outdate(store, owner, thread):
+    """The workspace was last used longer ago than it is kept."""
+    paths = store.paths(owner, thread)
+    meta = json.loads(Path(paths.meta).read_text())
+    meta["last_used_at"] = int(time.time()) - store.settings.retention_seconds - 60
+    Path(paths.meta).write_text(json.dumps(meta))
+
+
 @pytest.mark.invariant("INV-COD-04")
 def test_a_workspace_is_removed_when_its_retention_ends(coding):
     service = coding.default
     store = service.store
     store.create_empty("owner_a", "thread_old")
     store.create_empty("owner_a", "thread_new")
-    paths = store.paths("owner_a", "thread_old")
-    meta = json.loads(Path(paths.meta).read_text())
-    meta["last_used_at"] = int(time.time()) - service.settings.retention_seconds - 60
-    Path(paths.meta).write_text(json.dumps(meta))
+    _outdate(store, "owner_a", "thread_old")
 
     coding.run(service.sweep())
     assert store.meta("owner_a", "thread_old") is None
     assert store.meta("owner_a", "thread_new") is not None
+
+
+@pytest.mark.invariant("INV-COD-04")
+def test_a_workspace_without_a_record_that_can_be_read_is_kept_as_long_as_any_other(
+    coding,
+):
+    """A workspace that is being made has no record yet, and a damaged record says nothing: the
+    directory's own time counts, which every write of the record sets."""
+    service = coding.default
+    store = service.store
+    for thread in ("thread_new", "thread_damaged"):
+        store.create_empty("owner_a", thread)
+    new, damaged = (store.paths("owner_a", t) for t in ("thread_new", "thread_damaged"))
+    os.unlink(new.meta)
+    Path(damaged.meta).write_text('{"last_used_at": ')
+
+    coding.run(service.sweep())
+    assert Path(new.directory).is_dir() and Path(damaged.directory).is_dir()
+
+    unused_since = time.time() - store.settings.retention_seconds - 60
+    os.utime(damaged.directory, (unused_since, unused_since))
+    coding.run(service.sweep())
+    assert Path(new.directory).is_dir() and not Path(damaged.directory).exists()
+
+
+@pytest.mark.invariant("INV-COD-04")
+@pytest.mark.parametrize("record", ["", "{", "[]"])
+def test_a_workspace_whose_record_cannot_be_read_is_refused_and_never_emptied(
+    coding, record
+):
+    service = coding.default
+    admission = _admission()
+    service.store.ensure("owner_a", "thread_a")
+    work = _tree(service, admission) / "work.py"
+    work.write_text("hours of work\n")
+    paths = service.store.paths("owner_a", "thread_a")
+    Path(paths.meta).write_text(record)
+
+    view = _view(service, admission)
+    answered = coding.run(service.call(admission, "file_editor", view))
+    assert (answered["outcome"], answered["text"]) == (
+        "failed",
+        coding_session.TEXT_UNAVAILABLE,
+    )
+    assert service.live_sessions() == []
+    assert work.read_text() == "hours of work\n"
+
+    # its owner may still start over
+    assert coding.run(service.create("owner_a", "thread_a"))["state"] == "ready"
+    answered = coding.run(service.call(admission, "file_editor", view))
+    assert answered["outcome"] == "ok" and not work.exists()
+
+
+@pytest.mark.invariant("INV-COD-04", "INV-COD-05")
+def test_a_workspace_is_in_use_while_a_session_opens_on_it_or_a_transfer_fills_it(
+    coding, monkeypatch
+):
+    """An explorer's session has a lock of its own, and the sweep has none: what is being opened
+    or filled counts, so nothing empties, replaces or removes the workspace under it."""
+    service = coding.default
+    store = service.store
+
+    def expired_workspace(thread):
+        store.ensure("owner_a", thread)
+        kept = Path(os.path.realpath(store.paths("owner_a", thread).tree)) / "kept.txt"
+        kept.write_text("work\n")
+        _outdate(store, "owner_a", thread)
+        return kept
+
+    explored = expired_workspace("thread_a")
+    explorer = _admission(run="run_x", mode="plan", parent_run_id="run_a")
+    launch = service.runtime.launch_session
+
+    async def while_it_starts(request):
+        for change in (
+            service.create("owner_a", "thread_a"),
+            service.delete("owner_a", "thread_a"),
+            service.import_archive("owner_a", "thread_a", io.BytesIO(b"zip"), 3),
+        ):
+            with pytest.raises(WorkspaceError) as refused:
+                await change
+            assert refused.value.code == "busy"
+        await service.sweep()
+        return await launch(request)
+
+    monkeypatch.setattr(service.runtime, "launch_session", while_it_starts)
+    view = _view(service, explorer)
+    opened = coding.run(service.call(explorer, "file_editor", view))
+    assert opened["outcome"] == "ok" and explored.read_text() == "work\n"
+
+    exported = expired_workspace("thread_b")
+
+    async def while_it_is_read(environment, workspace, **request):
+        await service.sweep()
+        request["sink"].write(exported.read_bytes())
+        return 0
+
+    monkeypatch.setattr(service, "_transfer", while_it_is_read)
+    sink = io.BytesIO()
+    coding.run(service.export("owner_a", "thread_b", "archive", sink))
+    assert sink.getvalue() == b"work\n"
 
 
 SANDBOX_DOCKERFILE = "apps/core/docker/sandbox/Dockerfile"
@@ -4477,6 +4730,95 @@ def test_an_edit_can_be_undone_once_from_a_history_the_guest_cannot_reach(coding
     meta = Path(paths.meta).read_text()
     assert PATH_CANARY not in meta
     assert all(PATH_CANARY not in p.name for p in Path(paths.undo).iterdir())
+
+
+def _undo_files(paths):
+    """The names of the undo history's files, and the ids that the record holds."""
+    record = json.loads(Path(paths.meta).read_text())
+    ids = [entry["id"] for stack in record["undo"].values() for entry in stack]
+    return sorted(p.name for p in Path(paths.undo).iterdir()), sorted(ids)
+
+
+@pytest.mark.invariant("INV-COD-04", "INV-COD-07")
+def test_a_workspace_reads_its_record_back_however_many_files_a_run_edits(coding):
+    """A Run may edit hundreds of files, and the record holds each one's undo history: a record
+    that is written and cannot be read again would lose the workspace with the next session."""
+    store = coding.default.store
+    where = ("owner_a", "thread_a")
+    store.ensure(*where)
+    paths = store.paths(*where)
+    work = Path(os.path.realpath(paths.tree)) / "work.py"
+    work.write_text("hours of work\n")
+    for number in range(700):
+        store.push_undo(*where, f"/workspace/m{number}.py", {"absent": True})
+    assert os.path.getsize(paths.meta) > 65_536
+
+    store.ensure(*where)  # what the next session does first
+    assert work.read_text() == "hours of work\n"
+    for number in (0, 699):
+        path = f"/workspace/m{number}.py"
+        assert store.peek_undo(*where, path) == {"absent": True}
+
+    # the longest record that the bounds allow is read whole, with room to spare
+    record = json.loads(Path(paths.meta).read_text())
+    entry = {"id": "0" * 16, "absent": False}
+    record["undo"] = {
+        digest(f"/workspace/{number}"): [entry]
+        for number in range(workspaces.UNDO_CHANGES)
+    }
+    longest = json.dumps(record)
+    assert len(longest) * 2 < workspaces.RECORD_BYTES
+    Path(paths.meta).write_text(longest)
+    assert store.meta(*where) == record
+
+
+@pytest.mark.invariant("INV-COD-06", "INV-COD-07")
+@pytest.mark.parametrize("bound", ["changes", "bytes"])
+def test_the_undo_history_is_bounded_and_the_file_edited_longest_ago_forgets_first(
+    coding, monkeypatch, bound
+):
+    store = coding.default.store  # three changes of each file
+    where = ("owner_a", "thread_a")
+    store.ensure(*where)
+    paths = store.paths(*where)
+    if bound == "changes":
+        monkeypatch.setattr(workspaces, "UNDO_CHANGES", 4)
+        text = "v{}"
+    else:
+        # each text takes one block of 4,096 bytes on the disk
+        monkeypatch.setattr(workspaces, "UNDO_BYTES", 4 * 4_096)
+        text = "v{}" + "x" * 4_000
+
+    def change(path, number):
+        data = base64.b64encode(text.format(number).encode()).decode()
+        store.push_undo(*where, path, {"absent": False, "data": data})
+
+    def history(path):
+        """The versions that undo gives back, newest first."""
+        found = []
+        while (entry := store.peek_undo(*where, path)) is not None:
+            found.append(base64.b64decode(entry["data"]).decode()[:2])
+            store.pop_undo(*where, path)
+        return found
+
+    for path, number in (("a", 1), ("a", 2), ("b", 3), ("b", 4)):
+        change(path, number)
+    change("c", 5)  # one more than the bound: a was edited longest ago
+    change("a", 6)  # a again, the newest now: b was edited longest ago
+    files, ids = _undo_files(paths)
+    assert files == ids and len(ids) == 4
+    assert history("b") == ["v4"]
+    assert history("c") == ["v5"]
+    assert history("a") == ["v6", "v2"]
+    assert _undo_files(paths) == ([], [])
+    assert json.loads(Path(paths.meta).read_text())["undo"] == {}
+
+    # the newest change stays, however large it is
+    monkeypatch.setattr(workspaces, "UNDO_CHANGES", 0)
+    monkeypatch.setattr(workspaces, "UNDO_BYTES", 0)
+    change("a", 7)
+    change("b", 8)
+    assert history("a") == [] and history("b") == ["v8"]
 
 
 # --- INV-COD-06: bounded calls and sessions -----------------------------------------------------
@@ -5997,6 +6339,21 @@ def test_an_explorers_report_is_cut_to_its_share_and_says_what_was_left_out():
     assert coding_explore.clean_report("<think>a\nb</think> Found <think>c</think>it ") == (
         "Found it"
     )
+
+
+@pytest.mark.invariant("INV-COD-28")
+def test_an_explorers_report_is_cleaned_in_one_pass_whatever_its_model_opened():
+    """A model may open its reasoning again and again and never close it, and the loop that
+    cleans the report serves every Run."""
+    clean = coding_explore.clean_report
+    # Reasoning that was not closed is the report's text, and so is a close without an open.
+    assert clean("<think>a</think> It is <think>here") == "It is <think>here"
+    assert clean("here</think> it is<think>a</think>") == "here</think> it is"
+    opened = "<think>" * 12_000
+    began = time.thread_time()
+    assert clean(opened) == opened
+    assert clean(f"<think>a</think>{opened}") == opened
+    assert time.thread_time() - began < 1
 
 
 @pytest.mark.invariant("INV-COD-28")

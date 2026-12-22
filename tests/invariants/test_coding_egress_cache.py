@@ -167,6 +167,8 @@ class Upstream:
     def __init__(self, chain: Path):
         self.seen: list[Seen] = []
         self.serial: dict[str, int] = {}
+        #: Called with the path of a request that arrived, before it is answered.
+        self.before_answer = lambda path: None
         upstream = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -187,6 +189,7 @@ class Upstream:
                 }
                 counted = (headers.get("host"), self.command, self.path)
                 count = upstream.serial[counted] = upstream.serial.get(counted, 0) + 1
+                upstream.before_answer(self.path)
                 body = f"v{count}:{split.path}".encode() + b"." * int(
                     options.get("size", "0")
                 )
@@ -1354,6 +1357,35 @@ def test_a_host_that_carries_the_owners_credential_is_neither_given_from_the_cac
 
 
 @pytest.mark.invariant("INV-COD-31")
+@pytest.mark.invariant("INV-COD-30")
+def test_a_download_whose_credential_came_while_it_began_is_not_kept(
+    proxy, upstream, monkeypatch
+):
+    """Core brings a session's credentials with each call that it admits, also while the session
+    downloads: a request that was anonymous when it came may carry one when it leaves."""
+    secret = "tok-" + secrets.token_urlsafe(16)
+    entry = wire_rules.wire_entry("pypi.org", "bearer", None, None, secret)
+    key, path = attempt_key(), target("late")
+    session = proxy.open(key=key)
+
+    async def the_next_call_brings_it(host):
+        request = {"op": "open", "key": key, "owner": OWNER_HASH, "hosts": list(LISTED)}
+        kept = await proxy.proxy.core_command({**request, "credentials": [entry]})
+        assert kept == {"ok": True, "session": session}
+        return "127.0.0.1"
+
+    with monkeypatch.context() as while_the_name_is_resolved:
+        while_the_name_is_resolved.setattr(
+            proxy.proxy, "resolve", the_next_call_brings_it
+        )
+        assert download(proxy, session, path).text.startswith("v1:")
+    assert upstream.seen[-1].headers["authorization"] == f"Bearer {secret}"
+    # An anonymous session is not given what the credential was given.
+    assert download(proxy, proxy.open(), path).text.startswith("v2:")
+    assert "authorization" not in upstream.seen[-1].headers
+
+
+@pytest.mark.invariant("INV-COD-31")
 def test_an_operators_private_origin_is_neither_given_from_the_cache_nor_kept(
     start_proxy, upstream
 ):
@@ -1472,6 +1504,35 @@ def test_a_forget_of_an_owner_drops_the_answers_kept_for_that_owner_and_one_for_
     assert download(proxy, proxy.open(owner=OWNER_HASH), mine).text.startswith("v2:")
     assert download(proxy, proxy.open(owner=OTHER_OWNER_HASH), theirs).headers.get("age") is not None
     assert upstream.asked() == 3
+
+
+@pytest.mark.invariant("INV-COD-31")
+def test_an_erased_owners_sessions_keep_no_download_that_ends_or_begins_after_the_forget(
+    start_proxy, upstream
+):
+    """Core forgets an erased owner first and cancels the owner's Runs next: until their sockets
+    close, a download may still end, or begin."""
+    cache = EgressCache(CACHE)
+    proxy = start_proxy(cache=cache)
+    arriving, later = target("arriving"), target("later")
+    session = proxy.open(owner=OWNER_HASH)
+    other = proxy.open(owner=OTHER_OWNER_HASH)
+
+    def erase(path):
+        if path == arriving:
+            assert proxy.core({"op": "forget", "owner": OWNER_HASH})["ok"]
+
+    upstream.before_answer = erase
+    # The guest is served as before; what it downloads is only not kept.
+    assert download(proxy, session, arriving).text.startswith("v1:")
+    assert download(proxy, session, later).text.startswith("v1:")
+    assert download(proxy, session, later).text.startswith("v2:")
+    # A credential that is forgotten for one host stops no session's downloads being kept.
+    assert proxy.core({"op": "forget", "owner": OTHER_OWNER_HASH, "host": "pypi.org"})["ok"]
+    download(proxy, other, later)
+    settled(cache, later, owner=OTHER_OWNER_HASH)
+    assert {key[0] for key in cache.entries} == {OTHER_OWNER_HASH}
+    assert cache.pending == 0
 
 
 @pytest.mark.invariant("INV-COD-31")

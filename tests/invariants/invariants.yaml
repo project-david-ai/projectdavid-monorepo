@@ -803,7 +803,9 @@ invariants:
       The route refuses an unknown parameter and a parameter it cannot honour for the model (such
       as `stop` for a model that does not honour it), naming it, before anything is spent; it
       names in a header every parameter it accepts without applying; every error is an OpenAI
-      error object with a fixed text, and no text of a provider or a local server and no internal
+      error object with a fixed text, whatever JSON the body holds (a list or an object where one
+      word belongs is refused by its name, a body that is not a JSON object or is nested deeper than
+      one can be read as a whole), and no text of a provider or a local server and no internal
       detail reaches the caller.
     status: enforced
     code:
@@ -812,6 +814,8 @@ invariants:
       - apps/core/src/api/entities_api/services/openai_compat_service.py::CompatError
       - apps/core/src/api/entities_api/services/openai_compat_service.py::_local_frames
       - apps/core/src/api/entities_api/services/openai_compat_service.py::local_events
+      - apps/core/src/api/entities_api/services/openai_compat_service.py::_one_of
+      - apps/core/src/api/entities_api/services/openai_compat_service.py::_json_object
   - id: INV-INF-12
     kind: aggregate
     context: accounting
@@ -1453,10 +1457,12 @@ invariants:
       Agent Mode is explicit and ordinary chat does not change. The harness executes a Run only if
       the Run was created in Agent Mode: the snapshot on the Run, copied from the Assistant when
       the Run was created, is the only input, so a later change of the Assistant starts nothing
-      for a Run that exists, and no request carries a switch. A Run that was not
-      created in Agent Mode gets no session, no attempt, no actor, no event and no turn number: the
-      ledger and the Action rows are what they were before the harness existed, even for a Run
-      that is in the ledger for another reason.
+      for a Run that exists, and no request carries a switch. Every such Run that the engine's loop
+      executes gets its attempt, whichever worker Core builds for its model: the worker learns its
+      Assistant from the call, not from the way it was built. A Run that was not created in Agent
+      Mode gets no session, no attempt, no actor, no event and no turn number: the ledger and the
+      Action rows are what they were before the harness existed, even for a Run that is in the
+      ledger for another reason.
     status: enforced
     code:
       - apps/core/src/api/entities_api/harness/activation.py::is_agent_mode
@@ -1465,6 +1471,8 @@ invariants:
       - apps/core/src/api/entities_api/harness/recorder.py::active_epoch
       - apps/core/src/api/entities_api/harness/hooks.py::_agent_run
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::OrchestratorCore
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
+      - apps/core/src/api/entities_api/orchestration/engine/inference_arbiter.py::InferenceArbiter
   - id: INV-HRN-02
     kind: aggregate
     context: harness
@@ -1596,14 +1604,14 @@ invariants:
       anything; a Run that was handed to a client is continued by the next call in the same
       attempt; a lease that nobody renewed for the stall window is stalled, and the next call takes
       over: the old attempt ends as failed, a new attempt begins and the lease expiry and the
-      recovery are recorded. Every write of the engine to the Run or to an Action carries its
-      attempt and is refused once a newer attempt exists, under the attempt's row lock, so that no
-      write of the old generation lands after the new one began; an engine that is refused stops
-      without writing to the Run, its Actions or the thread; an engine that cannot open its
-      session at all (the ledger refuses the attempt, as it does for an account under erasure)
-      does not execute the Run and fails it in fixed words. The recovery program closes a stalled
-      Run only after rereading the lease under the Run's lock, and never one that is held, handed
-      to a client or too recent.
+      recovery are recorded. Every write of the engine to the Run, to an Action or to the thread's
+      messages (a tool's answer, the model's reply) carries its attempt and is refused once a newer
+      attempt exists, under the attempt's row lock, so that no write of the old generation lands
+      after the new one began; an engine that is refused stops without writing to the Run, its
+      Actions or the thread; an engine that cannot open its session at all (the ledger refuses the
+      attempt, as it does for an account under erasure) does not execute the Run and fails it in
+      fixed words. The recovery program closes a stalled Run only after rereading the lease under
+      the Run's lock, and never one that is held, handed to a client or too recent.
     status: enforced
     code:
       - apps/core/src/api/entities_api/harness/lease.py::lease_state
@@ -1617,6 +1625,9 @@ invariants:
       - apps/core/src/api/entities_api/services/native_execution_service.py::NativeExecutionService
       - apps/core/src/api/entities_api/daemons/agent_run_recovery.py::close
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::OrchestratorCore
+      - apps/core/src/api/entities_api/services/message_service.py::submit_tool_output_internal
+      - apps/core/src/api/entities_api/services/message_service.py::save_assistant_message_chunk
+      - apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py::ConsumerToolHandlersMixin
   - id: INV-HRN-09
     kind: aggregate
     context: harness
@@ -2038,7 +2049,8 @@ invariants:
       Run's request may leave the tool out, never switch it on or change it. The two definitions
       (and explore's, with explorers), the instruction block and the dispatcher's authorisation of
       those names come from the Run's snapshot alone, so a Run without the declaration is offered
-      nothing new and its calls to those names run no handler. A coding Run is refused, in fixed
+      nothing new and its calls to those names run no handler, and a Run with it is offered the tool
+      whichever worker Core builds for its model (INV-HRN-01). A coding Run is refused, in fixed
       words, by a route that cannot call tools.
     status: enforced
     code:
@@ -2102,12 +2114,15 @@ invariants:
       missing one, and an import of any file but the owner's own live one like a missing file,
       before anything is read from storage. A workspace is deleted at the end of its retention,
       by its owner, with its thread, and by its owner's erasure, which also closes the owner's
-      sessions; an owner under erasure has no call admitted. Until then it outlives the sandbox's
-      container: every compose file that the platform ships keeps the workspaces on a named
-      volume that only the sandbox mounts, and the sandbox image gives that volume to the user
-      that runs the service. A workspace's binding to a repository (INV-COD-22) is deleted with
-      the workspace, in each of these ways, and when the workspace is emptied or replaced by an
-      import.
+      sessions; an owner under erasure has no call admitted. A fault never costs the owner a
+      workspace: its record is read back whole, however many files a Run edits; one whose record
+      cannot be read is refused in fixed words, never replaced with an empty one, and is kept as
+      long as any other, from the day its directory last changed; and the end of the retention waits
+      while a session is being opened on it or a transfer works on it. Until then it outlives the
+      sandbox's container: every compose file that the platform ships keeps the workspaces on a
+      named volume that only the sandbox mounts, and the sandbox image gives that volume to the user
+      that runs the service. A workspace's binding to a repository (INV-COD-22) is deleted with the
+      workspace, in each of these ways, and when the workspace is emptied or replaced by an import.
     status: enforced
     code:
       - apps/core/src/api/entities_api/routers/workspaces_router.py::_owned_thread
@@ -2126,6 +2141,9 @@ invariants:
       - apps/core/docker-compose.dev.example.yml
       - apps/core/src/api/entities_api/cli/generate_docker_compose.py
       - apps/core/docker/sandbox/Dockerfile
+      - apps/core/src/api/sandbox/services/coding/workspaces.py::ensure
+      - apps/core/src/api/sandbox/services/coding/workspaces.py::expired
+      - apps/core/src/api/sandbox/services/coding/workspaces.py::_read_meta
   - id: INV-COD-05
     kind: aggregate
     context: coding
@@ -2143,13 +2161,16 @@ invariants:
       attempt's session first, and a call of a superseded or ended attempt executes nothing and
       closes its session. An owner has at most the configured number of live sessions, counted
       by Run: a Run's explorers count under it. The sessions that are being opened count too,
-      for the owner and for a Run's explorers, so that no number of calls at once passes either.
+      for the owner and for a Run's explorers, so that no number of calls at once passes either, and
+      a workspace on which one is being opened is in use: the workspace routes do not delete it,
+      empty it or import over it meanwhile.
     status: enforced
     code:
       - apps/core/src/api/entities_api/routers/sandbox_auth_router.py::_admit_coding_call
       - apps/core/src/api/sandbox/services/coding/service.py::call
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
       - apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_handle_coding_call
+      - apps/core/src/api/sandbox/services/coding/service.py::session_live
   - id: INV-COD-06
     kind: aggregate
     context: coding
@@ -2158,7 +2179,9 @@ invariants:
       Every shell call returns within its timeout, which the session bounds; output shown to the
       model is capped with its head and its tail kept and the omission marked. A session is
       bounded in idle time, lifetime, memory, processes, open files, private /tmp, workspace size
-      and CPU time (measured on the host), and is closed when it passes a bound.
+      and CPU time (measured on the host), and is closed when it passes a bound. What a workspace
+      keeps to undo its edits is bounded over all its files, in changes (1,000) and in bytes (64
+      MiB), beside the changes that each file keeps.
     status: enforced
     code:
       - apps/core/src/api/sandbox/services/coding/helper.py::Shell
@@ -2166,6 +2189,7 @@ invariants:
       - apps/core/src/api/sandbox/services/coding/helper.py::clamp_timeout
       - apps/core/src/api/sandbox/services/coding/service.py::sweep
       - apps/core/src/api/sandbox/services/coding/settings.py::coding_settings_from_env
+      - apps/core/src/api/sandbox/services/coding/workspaces.py::_trim_undo
   - id: INV-COD-07
     kind: aggregate
     context: coding
@@ -2174,12 +2198,15 @@ invariants:
       A coding call whose outcome is unknown when its worker is lost is never executed again: the
       recovery closes it as unknown and the next attempt does not replay it. A call that the
       sandbox cannot answer fails once, in fixed words. Each editor change is atomic (the file
-      holds its old or its new content) and can be undone once.
+      holds its old or its new content) and can be undone once; when the history passes a bound
+      (INV-COD-06), the file that was edited longest ago loses its oldest change first, and the
+      newest change is always kept.
     status: enforced
     code:
       - apps/core/src/api/sandbox/services/coding/helper.py::write_atomic
       - apps/core/src/api/sandbox/services/coding/workspaces.py::pop_undo
       - apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_handle_coding_call
+      - apps/core/src/api/sandbox/services/coding/workspaces.py::push_undo
   - id: INV-COD-08
     kind: aggregate
     context: coding
@@ -2252,11 +2279,15 @@ invariants:
       default, in that order) less the call's completion budget and a margin, the larger of 1,024
       tokens and 2% of the window. Every context that the Run sends keeps the system message,
       the task and the Run's own request in full, holds only whole tool exchanges and keeps the
-      newest exchange and what follows it as stored; its estimated size is within the budget.
-      Past a share of the budget, the condensation first masks old tool outputs and long file
-      contents (never in the newest exchanges that the operator keeps, ten by default), then
-      summarises the middle, then leaves out the oldest whole exchanges; no worker cuts the
-      context it built. Settings that could break a context are refused and keep their
+      newest exchange and what follows it as stored; its estimated size is within the budget. An
+      exchange that the thread does not hold whole is completed in what a call sees, never in the
+      thread: each call has one answer, directly behind it and in the order of the calls, the first
+      that came, wherever the thread holds it; a call that has none (its Run was cancelled, or its
+      worker was lost) has the fixed words that its outcome is not known; and a tool message that
+      answers no call is left out. Past a share of the budget, the condensation first masks old tool
+      outputs and long file contents (never in the newest exchanges that the operator keeps, ten by
+      default), then summarises the middle, then leaves out the oldest whole exchanges; no worker
+      cuts the context it built. Settings that could break a context are refused and keep their
       defaults.
     status: enforced
     code:
@@ -2268,6 +2299,8 @@ invariants:
       - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_condense
       - apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_set_up_context_window
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py::VLLMDefaultBaseWorker
+      - apps/core/src/api/entities_api/services/coding_condensation.py::_answers_at_calls
+      - apps/core/src/api/entities_api/services/coding_condensation.py::_whole
   - id: INV-COD-13
     kind: aggregate
     context: coding
@@ -2395,9 +2428,10 @@ invariants:
       and a request that HTTP/1.1 does not read are refused in fixed words. The proxy adds no
       credential of its own: the only one that it adds is the owner's, for the tunnel's own host
       (INV-COD-30). It passes no cookie either way and drops the hop-by-hop headers; a redirect
-      goes back to the guest, whose next request is checked from the start. An answer that the
-      proxy's cache kept is given only to a request that passes all of these (INV-COD-31). A push
-      leaves a session only through the git proxy (INV-COD-21).
+      goes back to the guest, whose next request is checked from the start. The guest writes the
+      head and one event loop serves every session, so the work on a head grows with its size and no
+      faster. An answer that the proxy's cache kept is given only to a request that passes all of
+      these (INV-COD-31). A push leaves a session only through the git proxy (INV-COD-21).
     status: enforced
     code:
       - apps/core/src/api/entities_api/egress/rules.py::request_refusal
@@ -2517,7 +2551,10 @@ invariants:
       when no whole answer comes back (the connection drops, or the request's time or a bound
       runs out) git is told at once, as its own report, that the push may have landed, so that
       its HTTP client, which sends a request again on a kept connection that closes without an
-      answer, never sends it twice either.
+      answer, never sends it twice either. The pack and its history are the guest's, so both are
+      read beside the event loop that serves the other sessions, in work that grows with the pack's
+      objects, the bytes that they inflate to and the bytes that may be kept, in whatever order the
+      pack holds them; a delta asks for the bytes that it says it makes before one of them is built.
     status: enforced
     code:
       - apps/core/src/api/entities_api/gitproxy/rules.py::rewrite_advertisement
@@ -2527,6 +2564,8 @@ invariants:
       - apps/core/src/api/entities_api/gitproxy/pack.py::fast_forward
       - apps/core/src/api/entities_api/gitproxy/proxy.py::_receive
       - apps/core/src/api/entities_api/gitproxy/proxy.py::_answer_lost
+      - apps/core/src/api/entities_api/gitproxy/pack.py::delta_sizes
+      - apps/core/src/api/entities_api/gitproxy/pack.py::apply_delta
   - id: INV-COD-22
     kind: aggregate
     context: coding
@@ -2731,15 +2770,16 @@ invariants:
       session of its own beside the Run's; anything else is refused, and an explorer whose call is
       over has its session closed. The sandbox service mounts an explorer's workspace read-only,
       counts its session under its Run in the owner's limit and holds at most eight for one Run.
-      The call's answer is each explorer's last report without its reasoning, cut to its share of
-      a call's output, or a fixed text of how it ended; a call whose tasks are not valid starts
-      none. When the call ends or the Run's stream closes, the explorers that still work are
-      cancelled, even one that is being created then; an explorer's thread is deleted once its Run
-      has ended and never before, and their Assistant once all have. The call is one Action whose arguments hold the number of tasks and whose result
-      holds the explorers' Runs and outcomes, the ledger records its outcome and how many
-      explorers started and completed, no task is kept, and a report only in the answer that the
-      model is told. An explore call is never handed to a client's tool runner, and no owner
-      writes or deletes one through the Action routes.
+      The call's answer is each explorer's last report without its reasoning (taken out in one pass,
+      whatever its model opened and never closed), cut to its share of a call's output, or a fixed
+      text of how it ended; a call whose tasks are not valid starts none. When the call ends or the
+      Run's stream closes, the explorers that still work are cancelled, even one that is being
+      created then; an explorer's thread is deleted once its Run has ended and never before, and
+      their Assistant once all have. The call is one Action whose arguments hold the number of tasks
+      and whose result holds the explorers' Runs and outcomes, the ledger records its outcome and
+      how many explorers started and completed, no task is kept, and a report only in the answer
+      that the model is told. An explore call is never handed to a client's tool runner, and no
+      owner writes or deletes one through the Action routes.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/coding_explore.py::declaration_refusal
@@ -2759,6 +2799,7 @@ invariants:
       - apps/core/src/api/entities_api/services/actions_service.py::ActionService
       - apps/core/src/api/sandbox/services/coding/service.py::CodingService
       - apps/core/src/api/sandbox/services/core_artifacts.py::admit_coding_call
+      - apps/core/src/api/entities_api/services/coding_explore.py::clean_report
   - id: INV-COD-29
     kind: aggregate
     context: coding
@@ -2872,27 +2913,27 @@ invariants:
       keeps only what a session downloaded anonymously and its host made fit to keep, and gives
       it only to the same owner's sessions. It keeps a `GET` for a
       host of the session's list that is neither one of the operator's private origins nor one
-      for which the session carries the owner's credential (INV-COD-30), whose request has no
-      `Authorization`, `Proxy-Authorization`, `Cache-Control`, `Pragma`, `Range` or conditional
-      header and at most one `Accept` and one `Accept-Encoding`, and whose answer is a 200 that
-      its host gave a lifetime (`s-maxage`, else `max-age`, less its `Age`; a lifetime is never
-      guessed and never longer than an hour), that is not marked `no-store`, `no-cache` or
-      `private`, varies by nothing but `Accept`, `Accept-Encoding` and `Authorization` (no
-      request that is kept or served has one), has an end that is not the connection's, and is
+      for which the session carries the owner's credential when the request leaves (INV-COD-30),
+      whose request has no `Authorization`, `Proxy-Authorization`, `Cache-Control`, `Pragma`,
+      `Range` or conditional header and at most one `Accept` and one `Accept-Encoding`, and whose
+      answer is a 200 that its host gave a lifetime (`s-maxage`, else `max-age`, less its `Age`; a
+      lifetime is never guessed and never longer than an hour), that is not marked `no-store`,
+      `no-cache` or `private`, varies by nothing but `Accept`, `Accept-Encoding` and `Authorization`
+      (no request that is kept or served has one), has an end that is not the connection's, and is
       not larger than one object may be; a cookie that it sets is neither kept nor given, as no
       session is given one. The key is the owner's hash, the host, the request target and the
-      `Accept` and `Accept-Encoding` of the request: an answer is never given
-      to another owner's session, to another host's, or to a request that asks for another
-      target or representation. A kept answer is given only to a request that has passed the
-      tunnel's checks, the request's rules (INV-COD-16) and the session's bounds, before the name
-      is resolved; it counts its bytes against the session's bytes in as the download did and is
-      refused as the download is once they would pass the bound, it says its `Age`, and its log
-      line has the outcome `cached` and no path, query, header or body (INV-COD-17). The cache is
-      memory alone, never a file or a volume: at most the operator's size, no owner holding more
-      than a quarter of it (the owner's oldest go first, then the least recently used of all),
-      answers still arriving holding no more than that size again, expired answers swept out
-      each minute. Core's `forget` of an owner, sent when the account is erased, drops every
-      answer kept for that owner at once; one for a host drops none.
+      `Accept` and `Accept-Encoding` of the request: an answer is never given to another owner's
+      session, to another host's, or to a request that asks for another target or representation. A
+      kept answer is given only to a request that has passed the tunnel's checks, the request's
+      rules (INV-COD-16) and the session's bounds, before the name is resolved; it counts its bytes
+      against the session's bytes in as the download did and is refused as the download is once they
+      would pass the bound, it says its `Age`, and its log line has the outcome `cached` and no
+      path, query, header or body (INV-COD-17). The cache is memory alone, never a file or a volume:
+      at most the operator's size, no owner holding more than a quarter of it (the owner's oldest go
+      first, then the least recently used of all), answers still arriving holding no more than that
+      size again, expired answers swept out each minute. Core's `forget` of an owner, sent when the
+      account is erased, drops every answer kept for that owner at once, and the owner's sessions
+      that are still open keep no other, not even one that was arriving; one for a host drops none.
     status: enforced
     code:
       - apps/core/src/api/entities_api/egress/cache.py::request_key
@@ -3050,13 +3091,14 @@ invariants:
       holds the newest 8 MiB of frames (a frame of more than 1 MiB as a note of its size), that
       expires an hour after its last frame and ten minutes after its end, that a new stream of the
       Run replaces and that the owner's erasure removes; a write that fails leaves a gap, never a
-      stop of the Run. The request that started the Run gets every frame whole, with its number,
-      until it falls more than 8 MiB behind, when it is let go with a note. Only the owner follows
-      the buffer, from any process, after the last frame they read: another tenant is told what a
-      missing Run tells. A follower is told how many of the frames it asked for are gone (or that
-      some are, when that cannot be known), and why a stream that went quiet brings nothing more:
-      its worker was lost, its attempt ended without the stream's end, or the buffer expired or
-      was replaced.
+      stop of the Run, and pushes no other frame out; the work on a frame does not grow with the
+      frames that the buffer holds. The request that started the Run gets every frame whole, with
+      its number, until it falls more than 8 MiB behind, when it is let go with a note. Only the
+      owner follows the buffer, from any process, after the last frame they read: another tenant is
+      told what a missing Run tells. A follower is told how many of the frames it asked for are gone
+      (or that some are, when that cannot be known), and why a stream that went quiet brings nothing
+      more: its worker was lost, its attempt ended without the stream's end, or the buffer expired
+      or was replaced.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/coding_frames.py::start
@@ -4843,8 +4885,11 @@ gaps:
       goes first; it counts message text only (tool calls and their arguments are not counted)
       and may cut through a tool exchange, which providers refuse; and a worker given no settings
       truncates at 128,000 tokens times 0.8, counted with the tokenizer of another model where one
-      is available locally, whatever the model's window. A long Agent Mode Run can lose what it
-      was asked to do, or fail on a call that the provider refuses.
+      is available locally, whatever the model's window. A call that was never answered (its Run was
+      cancelled, or its worker was lost) stays without an answer, and one that was answered late or
+      twice stays as stored, which providers refuse too; a coding Run's context completes them
+      (GAP-66). A long Agent Mode Run can lose what it was asked to do, or fail on a call that the
+      provider refuses.
     remediation: >-
       Let ordinary Runs adopt the condensation of coding Runs (spec 016, research M11), or keep
       the task, the request and whole exchanges in the truncation and measure with the model's
@@ -5171,3 +5216,220 @@ gaps:
       SEARXNG_SECRET, and no container receives a variable named SEARXNG_SECRET_KEY.
     regression_tests:
       - test_outbound_gateway.py::test_searxngs_secret_key_comes_from_the_deployments_settings_never_a_shipped_file
+  - id: GAP-65
+    severity: high
+    status: closed
+    title: No Run that was asked for at the completions route got its Agent Mode attempt or its coding tool
+    invariants: [INV-HRN-01, INV-COD-01]
+    observed:
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
+      - apps/core/src/api/entities_api/orchestration/engine/inference_arbiter.py::InferenceArbiter
+    impact: >-
+      The engine decides from its Assistant's settings whether to open an attempt, and read them
+      before it had learned its Assistant from the call. The arbiter, which builds the worker of
+      every Run that is asked for at the completions route, gives the worker no Assistant, so the
+      settings were always empty: an Agent Mode Run ran as ordinary chat, with no attempt, lease,
+      checkpoint or record of its actions, and a coding Run's model was offered no tool at all and
+      answered as if it had none, on every provider. The harness's and the coding tool's own
+      proofs gave the worker its Assistant when they built it, and so never saw it. It failed
+      closed: nothing ran outside a rule.
+    remediation: >-
+      Let the engine take its Assistant from the call before it reads any setting, and prove the
+      activation on the worker that Core's own route, arbiter and selector build.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-21 (spec 016 T096, spec 014 T029, found while the merged code was read again
+      against the real application): the engine takes its Assistant from the call first. An Agent
+      Mode Run on the worker of each provider that Core builds opens its attempt, a coding Run
+      that is asked for at the route reaches its model with its tools and its sandbox, and a Run
+      that is not in Agent Mode still gets nothing.
+    regression_tests:
+      - test_agent_harness.py::test_the_worker_core_builds_for_each_provider_runs_an_agent_mode_run_in_the_harness
+      - test_coding_agent.py::test_a_coding_run_asked_for_at_the_route_reaches_its_model_and_its_sandbox
+      - test_coding_condensation.py::test_an_agent_mode_run_asked_for_at_the_route_is_accounted_on_every_managed_family
+  - id: GAP-66
+    severity: high
+    status: closed
+    title: A call that was never answered made every later coding Run of its thread fail
+    invariants: [INV-COD-12]
+    observed:
+      - apps/core/src/api/entities_api/services/coding_condensation.py::Conversation
+      - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_condensed_coding_context
+    impact: >-
+      A Run that its owner cancels while a command works leaves the call without an answer, and
+      the command may still answer behind the owner's next message; a worker that lost its Run
+      could answer a call that recovery had answered (GAP-71). The context sent such a thread as
+      it was stored, and providers refuse a call without its answer, an answer in another place
+      and a second one, so every later Run of the thread failed at its first model call, with the
+      workspace and the work in it out of reach.
+    remediation: >-
+      Complete an exchange in what a call sees, and change nothing in the thread.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-21 (spec 016 T097): the condensation orders each answer directly behind its
+      call, counts the first one, gives a call that has none the words that recovery stores for an
+      unknown outcome (INV-HRN-09) and leaves out a tool message that answers nothing, in the
+      context, in its measured size and in what a summary is written from. The thread keeps what
+      happened. An ordinary Run's context is still built as it was (GAP-53).
+    regression_tests:
+      - test_coding_condensation.py::test_each_call_is_sent_with_its_one_answer_right_behind_it_whatever_the_thread_holds
+      - test_coding_condensation.py::test_exchanges_without_an_answer_or_with_a_late_one_are_condensed_as_whole_ones
+  - id: GAP-67
+    severity: high
+    status: closed
+    title: A workspace could be emptied or removed while it was in use
+    invariants: [INV-COD-04, INV-COD-05, INV-COD-06, INV-COD-07]
+    observed:
+      - apps/core/src/api/sandbox/services/coding/workspaces.py::_read_meta
+      - apps/core/src/api/sandbox/services/coding/workspaces.py::ensure
+      - apps/core/src/api/sandbox/services/coding/workspaces.py::expired
+      - apps/core/src/api/sandbox/services/coding/workspaces.py::push_undo
+      - apps/core/src/api/sandbox/services/coding/service.py::session_live
+      - apps/core/src/api/sandbox/services/coding/service.py::sweep
+    impact: >-
+      The sandbox read at most 64 KiB of a workspace's record, which holds the undo history of
+      every file that was edited, bounded for each file only: past some hundreds of edited files
+      the record could not be read back. Such a workspace was taken for one that does not exist,
+      so the next call replaced it with an empty one, and for one that was last used in 1970, so
+      the next sweep removed it, and with it work that no push or export had taken out. The sweep,
+      a deletion and an import also took a workspace for free while a session was being opened on
+      it, and the sweep while a transfer worked on it.
+    remediation: >-
+      Bound the undo history over all files, read back whatever the service writes, refuse a
+      record that cannot be read instead of replacing it, and count a session that is being
+      opened as one that is open.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-21 (spec 016 T098): the undo history holds at most 1,000 changes and 64 MiB
+      over all files, the file edited longest ago giving up its oldest change first; a record of
+      up to 1 MiB, several times what a full history takes, is read; a workspace whose record is
+      there and cannot be read is refused in fixed words and kept from the day its directory last
+      changed; a session that is being opened holds its workspace, and the sweep passes over one
+      that is in use in any way.
+    regression_tests:
+      - test_coding_agent.py::test_a_workspace_reads_its_record_back_however_many_files_a_run_edits
+      - test_coding_agent.py::test_a_workspace_whose_record_cannot_be_read_is_refused_and_never_emptied
+      - test_coding_agent.py::test_a_workspace_without_a_record_that_can_be_read_is_kept_as_long_as_any_other
+      - test_coding_agent.py::test_a_workspace_is_in_use_while_a_session_opens_on_it_or_a_transfer_fills_it
+      - test_coding_agent.py::test_the_undo_history_is_bounded_and_the_file_edited_longest_ago_forgets_first
+  - id: GAP-68
+    severity: medium
+    status: closed
+    title: One request of a guest could stop a proxy that every session shares
+    invariants: [INV-COD-16, INV-COD-21]
+    observed:
+      - apps/core/src/api/entities_api/egress/proxy.py::_exchange
+      - apps/core/src/api/entities_api/gitproxy/pack.py::read_commits
+      - apps/core/src/api/entities_api/gitproxy/pack.py::apply_delta
+      - apps/core/src/api/entities_api/gitproxy/proxy.py::_receive
+    impact: >-
+      The egress proxy read the whole head of a request again for each of its headers, on the
+      event loop that serves every session: a head of 64 KiB with thousands of headers held all of
+      them for seconds. The git proxy looked through all the deltas of a pushed pack once for each
+      link of a chain, so a small pack whose deltas come backwards held a thread for minutes; it
+      built a delta before it asked whether what the delta makes may be kept, so a pack of some
+      kilobytes could make it build gigabytes; and it walked the pushed history on its event loop.
+      One owner's guest could so slow or stop the network and the git of every other session.
+    remediation: >-
+      Let the work on what a guest sends grow with its size and no faster, ask a bound before
+      building what it bounds, and do long work beside the event loop.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-21 (spec 016 T099): what a head's Connection names is read once; each delta
+      waits for its base by the base's id and is applied once, whatever the order of the pack; a
+      delta's stated size is asked of the bytes that may be kept before a byte is built, and a
+      delta that makes more than it says is left at that step; the history is walked on a thread.
+    regression_tests:
+      - test_coding_egress.py::test_the_work_on_a_requests_headers_grows_with_their_number_and_no_faster
+      - test_coding_git.py::test_the_pack_readers_work_grows_with_the_pack_in_whatever_order_it_comes
+      - test_coding_git.py::test_a_delta_is_asked_for_its_size_before_a_byte_of_it_is_built
+      - test_coding_git.py::test_a_push_is_read_and_proved_beside_the_proxys_other_connections
+  - id: GAP-69
+    severity: low
+    status: closed
+    title: The egress proxy's cache could keep an answer to a credential, and an erased owner's download
+    invariants: [INV-COD-31]
+    observed:
+      - apps/core/src/api/entities_api/egress/proxy.py::_exchange
+      - apps/core/src/api/entities_api/egress/proxy.py::_forward
+      - apps/core/src/api/entities_api/egress/proxy.py::_forget
+    impact: >-
+      Whether an answer may be kept was decided before the host's name was resolved, and Core may
+      hand a session its owner's credential in between, with the next call that it admits: the
+      answer to a request that left with the credential was then kept and given to the same
+      owner's sessions that carry none. And the forget of an erased account dropped what was kept,
+      while a download that was arriving, or that a session of the account began before Core had
+      closed it, was kept after it, for at most an hour. No other owner was ever given either.
+    remediation: >-
+      Decide from the request that leaves, and let a session of an erased account keep nothing
+      more.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-21 (spec 016 T100): an answer is kept only when its request left without a
+      credential, and a session whose owner's account is forgotten keeps no download that ends or
+      begins afterwards. The guest is served as before in both cases.
+    regression_tests:
+      - test_coding_egress_cache.py::test_a_download_whose_credential_came_while_it_began_is_not_kept
+      - test_coding_egress_cache.py::test_an_erased_owners_sessions_keep_no_download_that_ends_or_begins_after_the_forget
+  - id: GAP-70
+    severity: low
+    status: closed
+    title: A body with an unexpected JSON value answered a plain 500 instead of the route's refusal
+    invariants: [INV-INF-11, INV-INF-15, INV-INF-16, INV-COD-29]
+    observed:
+      - apps/core/src/api/entities_api/services/openai_compat_service.py::parse_request
+      - apps/core/src/api/entities_api/services/openai_responses_service.py::parse_responses_request
+      - apps/core/src/api/entities_api/services/anthropic_messages_service.py::parse_messages_request
+      - apps/core/src/api/entities_api/services/anthropic_messages_service.py::MessageReply
+      - apps/core/src/api/entities_api/routers/coding_credentials_router.py::put_network_credential
+    impact: >-
+      A list or an object where one word belongs (a role, a tool's type, an effort) was looked up
+      in a set, which Python refuses with an error that nothing caught, and so was a body nested
+      deeper than JSON can be read, on the three compatible routes and on the credentials' own. The
+      caller got a plain 500 in place of the dialect's error object that names the parameter, and
+      nothing was spent. A model that wrote such a call's input ended a streamed Messages reply
+      without its error event.
+    remediation: >-
+      Read a body and compare a value in one way that takes any JSON.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-21 (spec 016 T101, spec 007 T017): the three routes read a body and test a
+      word through one helper each, and the credentials' route and the Messages reply take the
+      same error as they take a body that is no JSON.
+    regression_tests:
+      - test_openai_compat.py::test_a_body_with_any_json_anywhere_gets_the_dialects_refusal_and_never_a_plain_500
+      - test_openai_compat.py::test_the_callers_messages_reach_the_model_in_order_and_its_calls_come_back_whole
+      - test_coding_credentials.py::test_a_body_that_is_not_valid_is_refused_in_fixed_words_that_never_repeat_it
+  - id: GAP-71
+    severity: medium
+    status: closed
+    title: A worker that had lost its Run could still write into its thread
+    invariants: [INV-HRN-08]
+    observed:
+      - apps/core/src/api/entities_api/services/native_execution_service.py::submit_tool_output
+      - apps/core/src/api/entities_api/services/message_service.py::submit_tool_output_internal
+      - apps/core/src/api/entities_api/services/message_service.py::save_assistant_message_chunk
+      - apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py::submit_tool_output
+    impact: >-
+      The harness's data model says that the engine's writes to the Run, to an Action and to the
+      thread's tool messages carry their attempt. Those to the Run and the Action did, those to
+      the thread did not. A worker that was only slow, and whose Run another attempt had taken
+      over after the stall window, still added its tool's answer and its model's reply to the
+      thread, and was refused only when it then wrote the Action or the Run; the path that most
+      tools share told the thread of that refusal too, in a tool message that names no call. The
+      thread so held a second answer to a call that recovery had answered, or a call that nothing
+      answers. Providers refuse both, so the new attempt and every later ordinary Run of the
+      thread would fail. No deployment met it, because no Run that was asked for at the route had
+      an attempt to lose (GAP-65).
+    remediation: >-
+      Let every message that the engine writes to the thread carry its attempt, as its writes to
+      the Run and its Actions do.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-21 (spec 014 T030): a tool's answer and a model's reply name the attempt that
+      wrote them, and the message service refuses them once a newer one exists, under the
+      attempt's lock and in the transaction that would store them. An attempt that has merely
+      ended was not superseded, and a message of the owner or of a client names no attempt: both
+      are stored as before.
+    regression_tests:
+      - test_agent_harness.py::test_a_worker_that_was_taken_over_can_no_longer_write_the_thread
