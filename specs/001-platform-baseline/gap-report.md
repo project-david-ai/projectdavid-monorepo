@@ -46,17 +46,17 @@ with PI-06, INV-TOL-04, INV-TOL-05 and INV-AUT-18 restated, constitution v6.1.0)
 a deployment offers and bounds for coding: INV-COD-32 to 34 and INV-INF-17, no amendment, no gap
 registered; the eight minor points of an independent review of the pull request: INV-COD-23,
 INV-COD-29, INV-INF-14, INV-GWY-01, INV-COD-03, INV-COD-05 and PI-20 restated, no amendment, no
-gap registered; a second reading of the merged code: GAP-65 to GAP-71 registered and closed with
+gap registered; a second reading of the merged code: GAP-65 to GAP-72 registered and closed with
 INV-HRN-01, INV-HRN-08, INV-COD-01, INV-COD-04 to INV-COD-07, INV-COD-12, INV-COD-16, INV-COD-21,
 INV-COD-28, INV-COD-31, PI-21 and INV-INF-11 restated, no amendment) |
 **Constitution**: v6.1.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (179 invariants, 71 gaps: 1 open, 70 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` (179 invariants, 72 gaps: 1 open, 71 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 1766 of 1766 required mutants of those guards are killed by the suite. The
+enforced in code, and 1771 of 1771 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -90,9 +90,9 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   that sent a call without its answer to the provider, which refused every later Run of the
   thread (GAP-66), and a sandbox that took a workspace whose record it could not read back for
   one that does not exist, and emptied it (GAP-67).
-- **33 medium** and **16 low**, all closed but one medium, GAP-53, open by decision since
+- **34 medium** and **16 low**, all closed but one medium, GAP-53, open by decision since
   2026-12-19: the legacy truncation of every Run that is not a coding Run leaves out the task
-  first and may cut through a tool exchange (GAP-68 to GAP-71 on 2026-12-21, GAP-57 to GAP-64 on 2026-12-20, GAP-51 and GAP-55 on 2026-12-19, GAP-46, GAP-47 and GAP-50 on
+  first and may cut through a tool exchange (GAP-72 on 2026-12-22, GAP-68 to GAP-71 on 2026-12-21, GAP-57 to GAP-64 on 2026-12-20, GAP-51 and GAP-55 on 2026-12-19, GAP-46, GAP-47 and GAP-50 on
   2026-12-18, GAP-45 on
   2026-12-17,
   GAP-31, GAP-34 to GAP-36 and
@@ -226,11 +226,13 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   (GAP-68, medium), that the egress proxy's cache could keep an answer to a credential or an
   erased owner's download (GAP-69, low), that a JSON value of an unexpected kind answered a
   plain 500 on the compatible routes and the network credentials' (GAP-70, low, accounting and
-  coding contexts), and that a worker which had lost its Run could still write what it was working
-  on into the Run's thread (GAP-71, medium, agent harness context). All seven were closed in the
-  same change.
+  coding contexts), that a worker which had lost its Run could still write what it was working
+  on into the Run's thread (GAP-71, medium, agent harness context), and that once an operator had
+  switched the coding tool off nothing deleted the workspaces that were kept, not even an erasure
+  that was reported as done (GAP-72, medium, coding context). All eight were closed in the same
+  change.
 
-All 71 gaps are registered: 70 are closed, and GAP-53 is open by decision, encoded as a strict
+All 72 gaps are registered: 71 are closed, and GAP-53 is open by decision, encoded as a strict
 expected failure. GAP-21 to GAP-24, all of the sandbox context,
 were first left open on purpose (the story that asked for the work forbade replacing production
 before acceptance, and each of them changes what operators run today); on 2026-12-14 the
@@ -240,7 +242,7 @@ what a deployer must do about it is in
 [../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md). A gap
 that is registered and not yet fixed is encoded as a strict expected failure
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated. The 70 closed ones keep their entries
+catalogue is updated. The 71 closed ones keep their entries
 (`status: closed`, resolution, regression tests), and required mutants that reopen them are
 killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
 release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
@@ -306,6 +308,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-61 | medium | closed 2026-12-20 | VI | INV-GWY-05, INV-GWY-06 | SearxNG shared the platform's network, reached the internet directly and kept its cache in the platform's Redis |
 | GAP-68 | medium | closed 2026-12-21 | I, IX | INV-COD-16, INV-COD-21 | One request of a guest could stop a proxy that every session shares |
 | GAP-71 | medium | closed 2026-12-21 | X | INV-HRN-08 | A worker that had lost its Run could still write into its thread |
+| GAP-72 | medium | closed 2026-12-22 | II, IX | INV-COD-04 | With the coding tool switched off, nothing deleted the workspaces that were kept |
 | GAP-12 | low | closed 2026-12-12 | III | INV-CNV-01 | The detailed thread read never reports the owner |
 | GAP-34 | low | closed 2026-12-16 | I | INV-AUT-06 | Updating an Assistant read back another tenant's vector store |
 | GAP-35 | low | closed 2026-12-16 | V | INV-AUT-07 | The sandbox ticket signer had a default secret |
@@ -2227,6 +2230,30 @@ before its fix; the guards are in `tests/invariants/mutation/kill_list_review.ya
 - **Regression test**: `test_agent_harness.py::test_a_worker_that_was_taken_over_can_no_longer_write_the_thread`.
 - **Guard**: M-HRN08-29 to M-HRN08-34.
 
+### GAP-72: with the coding tool switched off, nothing deleted the workspaces that were kept (closed)
+
+- **Where it was**: `from_env` in the sandbox's `services/coding/service.py`, which built a service
+  without its settings whenever one of them was not valid, `services/coding/environments.py`, which
+  took `CODING_ENVIRONMENTS={}` for such a setting, and the account drain of `routers/v1.py`, which
+  looks at the coding workspaces only when it has the settings.
+- **Impact**: `CODING_ENVIRONMENTS={}` is how an operator keeps the coding tool off, and it did start
+  nothing. But a workspace that an owner had from before was then kept for good (INV-COD-04): the
+  sweep at the end of the retention did nothing, the owner's own deletion was answered with a 503, the
+  deletion of the thread left it to the retention, and the erasure of the owner's account was
+  reported as drained while the owner's files stayed on the volume, against principle II. Any other
+  coding setting that is not valid did the same until it was corrected. Found by trying the switch
+  that this change documents. A deployment that never had a workspace lost nothing.
+- **Resolution**: `{}` is an empty list of environments and no error; a service that starts no
+  session keeps its settings as long as the limits can be read, and goes on deleting: at the end of
+  the retention, for the owner, with the thread and for an erasure. With a limit that is not valid it
+  removes nothing for a retention that it may not know and refuses an owner's deletion in words, but
+  the drain still finds the workspaces, because their directory is read apart from the limits. When
+  that directory is what is not valid, the erasure stays pending and says so.
+- **Regression tests**: `test_coding_agent.py::test_an_erasure_reaches_the_workspaces_whatever_the_coding_settings_say`,
+  asked at the sandbox's own route, and
+  `test_a_coding_tool_that_is_off_starts_nothing_and_still_deletes_what_it_kept`.
+- **Guard**: M-COD04-20 to M-COD04-24.
+
 ## Other observations (not invariant violations)
 
 - `api_key_router` is included twice in `routers/__init__.py` (lines 45 and 47): duplicate
@@ -2382,11 +2409,11 @@ before its fix; the guards are in `tests/invariants/mutation/kill_list_review.ya
 
 ## What was verified and what was not
 
-- **Verified offline**: 1511 invariant test cases against the real production code (179 invariants,
-  17 contexts), 1766 required mutants (all killed), registry checks for catalogue, markers, kill
+- **Verified offline**: 1516 invariant test cases against the real production code (179 invariants,
+  17 contexts), 1771 required mutants (all killed), registry checks for catalogue, markers, kill
   list, closed gaps and rendered contracts. The tests take about 2 to 13 minutes on 4 cores
-  (706 seconds as an unprivileged user for the 2266 after the second reading of the merged coding
-  agent on 2026-12-21, 698 seconds for the 2210 after the eight minor points of an
+  (663 seconds as an unprivileged user for the 2273 after the second reading of the merged coding
+  agent on 2026-12-22, 698 seconds for the 2210 after the eight minor points of an
   independent review on 2026-12-21, while the kill list ran beside it, 572 seconds for the 2167
   after what a deployment offers and bounds for coding the same day, 519 seconds for the 2110 after the outbound gateway on 2026-12-20,
   while the kill list ran beside it, 557 seconds for the 2033 after the cache of anonymous

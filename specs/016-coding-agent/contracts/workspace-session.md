@@ -226,8 +226,9 @@ An environment is a prepared, read-only root filesystem that the operator lists 
   `workspace_path` `/testbed`). Nothing is pulled when a session starts; a root that is missing or
   writable by the service is refused when the service starts.
 - An empty object (`{}`) names none and keeps the coding tool off: Core refuses every declaration
-  (coding-tools.md, section 1), and the sandbox every session, import and clone. Unset, the tool is
-  offered to every owner of a deployment whose sandbox runs gVisor, within the limits of section 6.
+  (coding-tools.md, section 1), and the sandbox every session, import, clone and export. What is kept
+  from before is still deleted in each of the ways of section 7. Unset, the tool is offered to every
+  owner of a deployment whose sandbox runs gVisor, within the limits of section 6.
 - An environment adds no network (a session's network is its declaration's, phase 2b), no
   credential and no host path. The guest sees its root read-only, the workspace, a private `/tmp`
   (which holds `HOME`), its own `/proc`, with network on, its egress socket and the CA
@@ -273,6 +274,14 @@ the workspace, in each of these ways; the owner's erasure also deletes the owner
 a session closes its git socket and revokes its token, so no request of the git proxy outlives the
 erasure's wait either (a push cut in the middle may or may not have reached the host, whose branch
 tells which).
+
+Each of these holds while the coding tool is switched off (section 5), and while the list of
+environments or the run directory of a proxy is not valid. A limit that is not valid (section 6)
+stops more: the service then does not know how long to keep a workspace, so it removes none for its
+age and answers an owner's deletion with a 503, until the operator corrects it. The erasure finds the
+workspaces even then, because their directory is read apart from the limits; if the directory itself
+is not valid, the drain answers that it is pending. An account is never reported as drained while a
+workspace of it may be left (tasks T105).
 
 ## 8. Record
 

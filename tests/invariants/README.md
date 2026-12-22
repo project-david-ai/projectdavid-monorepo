@@ -12,8 +12,8 @@ review and what a second reading of the merged code found), so that no file pass
 that the repository's pre-commit check allows.
 
 ```bash
-python -m pytest -m "not mutation"   # invariants, gaps, registry (about 2 min)
-python -m pytest                     # plus the 1766 required mutants (about 20 min on 4 cores)
+python -m pytest -m "not mutation"   # invariants, gaps, registry (about 12 min on 4 cores)
+python -m pytest                     # plus the 1771 required mutants (about 80 min on 4 cores)
 ```
 
 Production code is imported read-only (from this checkout, or from `INVARIANTS_CODE_ROOT`);
@@ -40,7 +40,7 @@ invariant: `specs/001-platform-baseline/quickstart.md`.
 - The required kill list runs every night against `dev` and on demand
   (`.github/workflows/invariants-nightly.yml`, "Run workflow"). A surviving mutant fails the run
   and is named in its annotations and summary. The job may run 90 minutes; the list took about
-  31 minutes for 719 mutants and 51 minutes for 1314 on a standard runner.
+  31 minutes for 719 mutants, 51 minutes for 1314 and 68 minutes for 1719 on a standard runner.
 - Both call `.github/workflows/_invariants.yml`, which installs Core's locked API requirements the
   way Core's own test job does, on Python 3.11 (the Core API image's version). To reproduce a
   failure, follow `specs/001-platform-baseline/quickstart.md` with that Python.

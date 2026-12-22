@@ -42,7 +42,7 @@ mutants:
 | [013-execution-sandbox](../013-execution-sandbox/spec.md) | Execution sandbox (Code Interpreter and computer shell isolation) | INV-SBX-01 to INV-SBX-11, PI-14 | none (GAP-20 to GAP-25, GAP-48 and GAP-49 closed) |
 | [014-agent-harness](../014-agent-harness/spec.md) | Agent harness (Agent Mode execution) | INV-HRN-01 to INV-HRN-10, PI-15 | none (GAP-27 to GAP-30, GAP-65 and GAP-71 closed) |
 | [015-execution-authority](../015-execution-authority/spec.md) | Execution authority (who decides what an execution may do) | INV-AUT-01 to INV-AUT-22 | none (GAP-31 to GAP-35, GAP-37 to GAP-44 and GAP-64 closed; GAP-36 closed under INV-ARC-03) |
-| [016-coding-agent](../016-coding-agent/spec.md) | Coding (coding sessions, thread workspaces, their network and git, the condensation of a coding Run's context, approve mode, steering, Runs that keep running when their stream closes, explorer sub-runs, the owner's network credentials and the egress proxy's cache of anonymous downloads) | INV-COD-01 to INV-COD-34, PI-16, PI-20, PI-21 | none (GAP-55 to GAP-58 and GAP-66 to GAP-69 closed) |
+| [016-coding-agent](../016-coding-agent/spec.md) | Coding (coding sessions, thread workspaces, their network and git, the condensation of a coding Run's context, approve mode, steering, Runs that keep running when their stream closes, explorer sub-runs, the owner's network credentials and the egress proxy's cache of anonymous downloads) | INV-COD-01 to INV-COD-34, PI-16, PI-20, PI-21 | none (GAP-55 to GAP-58, GAP-66 to GAP-69 and GAP-72 closed) |
 | [017-outbound-gateway](../017-outbound-gateway/spec.md) | Outbound gateway (the agent egress plane, the browser's and SearxNG's networks, the outbound planes' shared core) | INV-GWY-01 to INV-GWY-06 | none (GAP-59 to GAP-62 closed) |
 | this spec | Platform architecture | INV-ARC-01, INV-ARC-02, INV-ARC-03, INV-ARC-04 | none (GAP-15, GAP-16, GAP-18 and GAP-63 closed) |
 
@@ -330,7 +330,7 @@ Full model: [data-model.md](data-model.md).
 
 - **SC-001**: 100% of catalogued invariants (179) are proved by at least one test; checked by
   `test_registry.py`.
-- **SC-002**: 100% of required mutants (1766) are killed; checked by `test_kill_list.py` and
+- **SC-002**: 100% of required mutants (1771) are killed; checked by `test_kill_list.py` and
   `mutation/run_kill_list.py`.
 - **SC-003**: Every registered gap (71) is either open, and then encoded as a strict expected
   failure (one today, GAP-53), or closed (70), and then guarded by its regression tests and at
@@ -366,16 +366,18 @@ Full model: [data-model.md](data-model.md).
   ([017](../017-outbound-gateway/spec.md)) registered and closed on 2026-12-20 three medium gaps
   (GAP-59 to GAP-61, connections that left Core's API container with one wall, and a browser and a
   search engine on the platform's network with a way out) and three low ones (GAP-62 to GAP-64).
-  The second reading of the merged coding agent registered and closed on 2026-12-21 three high
+  The second reading of the merged coding agent registered and closed on 2026-12-21 and 22 three high
   gaps (GAP-65, no Run that was asked for at the route got its Agent Mode attempt or its coding
   tool; GAP-66, a call without an answer stopped every later coding Run of its thread; GAP-67, a
-  workspace in use could be emptied or removed), two medium ones (GAP-68, one request of a guest could
-  stop a shared proxy; GAP-71, a worker that had lost its Run could still write into its thread) and
+  workspace in use could be emptied or removed), three medium ones (GAP-68, one request of a guest
+  could stop a shared proxy; GAP-71, a worker that had lost its Run could still write into its thread;
+  GAP-72, nothing deleted the workspaces that were kept once the coding tool was switched off) and
   two low ones (GAP-69 and GAP-70): zero critical and zero high gaps are open.
-- **SC-005**: The suite runs offline on a 4-core machine: the tests in about 2 to 3 minutes and
-  the whole suite, kill list included, in under 20 minutes (the baseline's 5 minutes ended with the
-  mutants that the fixes added, and the 15 minutes that followed ended with the extension of the
-  execution authority change).
+- **SC-005**: The suite runs offline on a 4-core machine: the tests in about 12 minutes and the
+  whole suite, kill list included, in about 80 (the baseline's 5 minutes ended with the mutants that
+  the fixes added, the 15 minutes that followed with the extension of the execution authority change,
+  and the 20 minutes with the network of the coding agent; the kill list runs every night, not on
+  every change).
 
 ## Assumptions
 
