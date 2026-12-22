@@ -9,9 +9,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload
 
 from src.api.entities_api.db.database import SessionLocal
+from src.api.entities_api.db.isolation import read_committed
 from src.api.entities_api.harness import hooks as harness_hooks
 from src.api.entities_api.harness import vocabulary as harness_vocabulary
-from src.api.entities_api.harness.errors import HarnessFenced
+from src.api.entities_api.harness.errors import HarnessError
 from src.api.entities_api.models.models import Action, Run
 from src.api.entities_api.services import coding_explore
 from src.api.entities_api.utilities.conversion_utils import datetime_to_iso
@@ -157,8 +158,9 @@ class ActionService:
         COMPATIBILITY FIX: Now persists tool_name, decision_payload, and confidence_score.
 
         ``harness_epoch_id`` is the execution attempt of the engine that creates the Action
-        (spec 014): the Action is refused when a newer attempt owns the Run. An Action of an
-        Agent Mode Run is recorded in the execution ledger by the same transaction.
+        (spec 014): the Action is refused when a newer attempt owns the Run, or when the Run has
+        ended. An Action of an Agent Mode Run is recorded in the execution ledger by the same
+        transaction.
         """
         logging_utility.info(
             "Creating action for tool: %s, run_id: %s",
@@ -167,6 +169,7 @@ class ActionService:
         )
 
         with SessionLocal() as db:
+            read_committed(db)
             if user_id is not None:
                 self._assert_run_owner(db, action_data.run_id, user_id)
             try:
@@ -217,7 +220,7 @@ class ActionService:
                     "IntegrityError during action creation: %s", str(e)
                 )
                 raise HTTPException(status_code=400, detail="Invalid action data")
-            except HarnessFenced:
+            except HarnessError:
                 db.rollback()
                 raise
             except Exception as e:
@@ -259,9 +262,11 @@ class ActionService:
         harness_epoch_id: Optional[str] = None,
     ) -> validator.ActionRead:
         with SessionLocal() as db:
+            read_committed(db)
             action = self._get_action_or_404(db, action_id, user_id)
             self._refuse_an_owners_coding_call(action, user_id)
 
+            harness_hooks.lock_action(db, action)
             previous_status = action.status
             action.status = action_update.status
             action.result = action_update.result

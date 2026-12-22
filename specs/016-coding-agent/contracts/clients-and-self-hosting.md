@@ -466,7 +466,8 @@ the conversation carry over (research D14). Since T080 the CLI streams its Runs 
 shown once, and a note says what the stream says of itself (frames lost, a frame too long to keep,
 a lost worker). Ctrl-C cancels the Run (`runs.cancel_run`), says so, applies nothing, and
 `--continue` picks the work up from the workspace; when the platform cannot be told, the CLI says
-that the Run may go on. A stream that cannot be followed again ends the CLI with the Run's id, said
+that the Run may go on. One Ctrl-C is enough, also while the CLI waits for the answer to a question
+(tasks T103). A stream that cannot be followed again ends the CLI with the Run's id, said
 to go on without it.
 
 With phase 2c the CLI may offer `--push` for a repository whose remote is on GitHub (the
@@ -483,13 +484,18 @@ As built (research D77):
   `PROJECTDAVID_CODE_MODEL`, else the one last used with that deployment. What the CLI remembers
   (the model, its Assistants, the thread of each directory, the diffs) is in a file of the user's
   own under `$XDG_STATE_HOME/projectdavid-code` (`PROJECTDAVID_CODE_HOME`), kept apart per base URL
-  and key; no key is stored.
+  and key; no key is stored. Each thing is written as soon as it is known, on top of what the file
+  holds by then, so runs that overlap keep what the others remembered, and one whose terminal
+  closes loses nothing (tasks T103).
 - One Assistant for each kind of declaration (build or plan, with or without `network` and
   `git`), created on first use and reused; a Run takes its model from its request.
 - The transcript goes to standard output: the model's text, `$ <command>` with its output,
   `[<operation>] <path>` for a file_editor call, each edit's diff, and what is worth saying of a
   call's end (`[exit 1]`, `[refused]`, `[output cut]`, `[network refused: <host>]`,
-  `[push pushed: <branch> <old>..<new>]`); notices and the question go to standard error.
+  `[push pushed: <branch> <old>..<new>]`); notices and the question go to standard error. What a
+  terminal would act on instead of showing is written out in all of it, as in `\x1b` (every control
+  character but a tab and a line feed, and the characters that reorder text): a command, a file's
+  name or a reply cannot hide or change what the user is asked to allow or to apply (tasks T103).
 - `-y` (`--yes`) applies without asking. With no terminal to ask and no `--yes`, nothing is
   applied, and the diff stays where the CLI said.
 - `--approve` (task T045) declares approve mode: before each command and each change in the

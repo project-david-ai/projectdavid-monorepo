@@ -173,6 +173,9 @@ class State:
     entry): the model last used, the Assistant of each kind of coding declaration, and for each
     local directory the thread that ``--continue`` carries on. Per thread, the last diff that was
     exported and the last one that was applied, under ``diffs/``.
+
+    Each thing is saved as soon as it is remembered, on top of what the file holds by then: runs
+    that overlap keep what the others remembered, and a run whose terminal closes loses nothing.
     """
 
     VERSION = 1
@@ -209,6 +212,13 @@ class State:
                 entry[key] = {}
         return entry
 
+    def _remember(self, change: Dict[str, str], section: Optional[str] = None) -> None:
+        with self._lock:
+            self._data = self._load()
+            entry = self._entry()
+            (entry if section is None else entry[section]).update(change)
+            self._save()
+
     @property
     def model(self) -> Optional[str]:
         with self._lock:
@@ -216,8 +226,7 @@ class State:
         return value if isinstance(value, str) and value else None
 
     def remember_model(self, model: str) -> None:
-        with self._lock:
-            self._entry()["model"] = model
+        self._remember({"model": model})
 
     def assistant(self, kind: str) -> Optional[str]:
         with self._lock:
@@ -225,8 +234,7 @@ class State:
         return value if isinstance(value, str) and value else None
 
     def remember_assistant(self, kind: str, assistant_id: str) -> None:
-        with self._lock:
-            self._entry()["assistants"][kind] = assistant_id
+        self._remember({kind: assistant_id}, "assistants")
 
     def thread(self, directory: Path) -> Optional[str]:
         with self._lock:
@@ -238,8 +246,7 @@ class State:
             raise CodeError(
                 f"The deployment answered an unexpected thread id: {thread_id!r}"
             )
-        with self._lock:
-            self._entry()["threads"][str(directory)] = thread_id
+        self._remember({str(directory): thread_id}, "threads")
 
     def diff_file(self, thread_id: str, *, applied: bool = False) -> Path:
         """Where the thread's last exported (or last applied) diff is kept."""
@@ -248,21 +255,20 @@ class State:
         suffix = ".applied.diff" if applied else ".diff"
         return self.home / "diffs" / f"{thread_id}{suffix}"
 
-    def save(self) -> None:
-        with self._lock:
-            self.home.mkdir(parents=True, exist_ok=True, mode=0o700)
-            handle, scratch = tempfile.mkstemp(
-                dir=self.home, prefix=".state-", suffix=".json"
-            )
-            try:
-                with os.fdopen(handle, "w", encoding="utf-8") as out:
-                    json.dump(self._data, out, indent=2, sort_keys=True)
-                    out.write("\n")
-                os.replace(scratch, self.file)
-            except BaseException:
-                with contextlib.suppress(OSError):
-                    os.unlink(scratch)
-                raise
+    def _save(self) -> None:
+        self.home.mkdir(parents=True, exist_ok=True, mode=0o700)
+        handle, scratch = tempfile.mkstemp(
+            dir=self.home, prefix=".state-", suffix=".json"
+        )
+        try:
+            with os.fdopen(handle, "w", encoding="utf-8") as out:
+                json.dump(self._data, out, indent=2, sort_keys=True)
+                out.write("\n")
+            os.replace(scratch, self.file)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.unlink(scratch)
+            raise
 
 
 def write_private(path: Path, content: bytes) -> None:
@@ -353,17 +359,22 @@ def diff_summary(root: Path, diff: Path) -> str:
 
 
 @contextlib.contextmanager
-def _uninterrupted() -> Iterator[None]:
-    """Ctrl-C waits until the block is over: a diff is never left half taken back."""
+def _on_interrupt(handler: Any) -> Iterator[None]:
+    """Ctrl-C goes to ``handler`` until the block is over."""
     try:
-        previous = signal.signal(signal.SIGINT, signal.SIG_IGN)
-    except ValueError:  # not the main thread: nothing to hold back
+        previous = signal.signal(signal.SIGINT, handler)
+    except ValueError:  # not the main thread, which alone gets it
         yield
         return
     try:
         yield
     finally:
         signal.signal(signal.SIGINT, previous)
+
+
+def _uninterrupted() -> contextlib.AbstractContextManager[None]:
+    """Ctrl-C waits until the block is over: a diff is never left half taken back."""
+    return _on_interrupt(signal.SIG_IGN)
 
 
 def journal_of(record: Path) -> Path:
@@ -986,6 +997,28 @@ def pull_request_text(prompt: str) -> Tuple[str, str]:
 # -- the terminal ---------------------------------------------------------------------------------
 
 
+#: What a terminal acts on instead of showing: the control characters other than a tab and a line
+#: feed, and the ones that change the order in which text is shown.
+_CONTROLS = re.compile(r"\r\n|[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]")
+
+
+def visible(text: str) -> str:
+    """``text`` with what a terminal would act on written out (``\\x1b``).
+
+    The model, a command, a file's name or its text may hold sequences that move the cursor,
+    clear a line or hide and reorder text: shown raw, they could change what the user believes to
+    be asked or to apply.
+    """
+    return _CONTROLS.sub(
+        lambda found: (
+            "\n"
+            if found[0] == "\r\n"
+            else found[0].encode("unicode_escape").decode("ascii")
+        ),
+        text,
+    )
+
+
 def _short(commit: Optional[str]) -> str:
     return commit[:12] if isinstance(commit, str) and commit else "-"
 
@@ -1098,7 +1131,8 @@ def approval_question(event: CodingApprovalEvent) -> str:
 
 
 class Terminal:
-    """The CLI's output: the Run's transcript on ``out``; notices and questions on ``err``."""
+    """The CLI's output: the Run's transcript on ``out``; notices and questions on ``err``. Both
+    are written as ``visible`` text."""
 
     def __init__(
         self, out: TextIO, err: TextIO, stdin: TextIO, *, interactive: bool
@@ -1158,12 +1192,16 @@ class Terminal:
             return self.stdin.readline()
         if self._ended:
             return ""
-        line = self._lines.get()
+        # While a Run streams, Ctrl-C only asks its loop to stop (Python 3.11 and later), and the
+        # loop waits for this line: here it interrupts at once.
+        with _on_interrupt(signal.default_int_handler):
+            line = self._lines.get()
         if not line:
             self._ended = True
         return line
 
     def write(self, text: str) -> None:
+        text = visible(text)
         if text:
             self.out.write(text)
             self.out.flush()
@@ -1177,7 +1215,7 @@ class Terminal:
     def note(self, text: str) -> None:
         if not self._fresh:
             self.write("\n")
-        self.err.write(text + "\n")
+        self.err.write(visible(text) + "\n")
         self.err.flush()
 
     def show(self, event: StreamEvent) -> None:
@@ -1239,7 +1277,7 @@ class Terminal:
         """The user's answer to a yes-or-no question, as typed (empty once the input ended)."""
         if not self._fresh:
             self.write("\n")
-        self.err.write(f"{question} [y/N] ")
+        self.err.write(f"{visible(question)} [y/N] ")
         self.err.flush()
         return self.read_line().strip()
 
@@ -1556,8 +1594,6 @@ class CodeCommand:
             return self._run(CodingAgent(client, state), state, root, is_git, model)
         except httpx.HTTPError as exc:
             raise _http_failure(exc, client.base_url) from None
-        finally:
-            state.save()
 
     def _run(
         self, agent: CodingAgent, state: State, root: Path, is_git: bool, model: str

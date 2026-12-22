@@ -12,6 +12,7 @@ from typing import Any, Callable
 
 import pytest
 import yaml
+from redis import Redis
 
 
 def gap(gap_id: str, summary: str):
@@ -87,6 +88,28 @@ def answer(
 def principal(user_id: str, *, protected: bool = False) -> SimpleNamespace:
     """The minimal authenticated-key shape the routers read (user_id, is_protected)."""
     return SimpleNamespace(user_id=user_id, is_protected=protected)
+
+
+class SharedRedis(Redis):
+    """The deployment's Redis as Core hands it to the arbiter and to the Assistants' cache: what
+    is stored stays in this process, and nothing connects."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.held: dict[str, Any] = {}
+
+    def get(self, name):
+        return self.held.get(name)
+
+    def set(self, name, value, **options):
+        self.held[name] = value
+        return True
+
+    def delete(self, *names):
+        return sum(self.held.pop(name, None) is not None for name in names)
+
+    def execute_command(self, *args, **options):
+        raise AssertionError(f"This Redis command is not expected here: {args[0]}")
 
 
 # --- compose files ----------------------------------------------------------------------------

@@ -136,7 +136,8 @@ that repeats a refused request slows itself down (research D47).
    session's own branch (git-push.md).
 4. **No credential from the guest.** A request that carries `Authorization` or `Proxy-Authorization`
    is refused; a `Cookie` header is removed, and so is `Set-Cookie` from responses, with every
-   hop-by-hop header. The guest holds no credential, so a token pasted into a prompt or planted in
+   hop-by-hop header (what `Connection` names is read once, so that a request of thousands of
+   headers holds up no other session; tasks T099, GAP-68). The guest holds no credential, so a token pasted into a prompt or planted in
    a file cannot authorise an upload or a push, and the proxy adds none of its own. Since task T047
    it adds one thing, only after every check of this section has passed and only for the host of the
    tunnel that the request arrived in: the owner's stored credential for that exact host, as one
@@ -381,7 +382,9 @@ count too (research R23).
 
 **What may be looked up and kept (the request).** Only a `GET`, for a host on the session's list
 that is neither one of the operator's private origins nor one for which the session carries the
-owner's credential (INV-COD-30), with a target of at most 2,048 characters and at most one `Accept`
+owner's credential (INV-COD-30) when the request leaves (a credential that Core hands the session
+while the host's name is being resolved counts, so that answer is not kept; tasks T100, GAP-69),
+with a target of at most 2,048 characters and at most one `Accept`
 and one `Accept-Encoding` of at most 256 characters each, and with none of `Authorization`,
 `Proxy-Authorization`, `Cache-Control`, `Pragma`, `Range`, `If-Match`, `If-None-Match`,
 `If-Modified-Since`, `If-Unmodified-Since` or `If-Range`: a request that asks something of a cache
@@ -416,7 +419,9 @@ an answer that cannot fit an owner's share is not kept. Answers that are still a
 most the size again (a capture that would pass it is let go, and a closed or cut one leaves
 nothing held). Answers that expired are swept at most once a minute, when an answer is added, and a
 lookup of one drops it. The owner's `forget` that the erasure sends the proxy (network-credentials.md,
-section 6) drops every answer kept for that owner; one that names a host drops none. Nothing is
+section 6) drops every answer kept for that owner, and the owner's open sessions, which Core
+closes next, keep none from then on, whether a download had begun or begins after it (tasks T100);
+one that names a host drops none. Nothing is
 written to a file or a volume, and a restart empties the cache.
 
 **What it does not do.** Share an answer between owners (research M22); keep an answer for a host
@@ -431,5 +436,6 @@ fit and what it does not (a table of answers and of requests, with the registrie
 among them); the key, the owner's isolation and the credential and private-origin bypasses; the
 lifetimes and the hour; the sizes (the cache, the owner's quarter, an object, the answers still
 arriving) and their order of going; a cut answer, a closed capture and an answer that grows past an
-object leave nothing; the `forget`; a proxy with no size; no file or socket in the module; the
+object leave nothing; the `forget`, also for the downloads that end or begin after it; a credential
+that arrives while a download begins; a proxy with no size; no file or socket in the module; the
 setting's table of values; and the entry point's wiring and the compose files' passthrough.

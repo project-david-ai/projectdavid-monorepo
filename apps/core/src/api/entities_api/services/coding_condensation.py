@@ -17,7 +17,9 @@ instead, and only once its measured size passes a share of its input budget:
 
 What always stays (INV-COD-12): the system message, the thread's first user message, the Run's
 own request, every tool exchange whole and the newest exchange. Nothing stored is edited or
-deleted: condensation changes what a call sees, never the thread. When the system message, the
+deleted: condensation changes what a call sees, never the thread. An exchange that the thread
+does not hold whole (its Run was cancelled, or its worker was lost) is completed in what a call
+sees: see ``_answers_at_calls``. When the system message, the
 task, the request and the newest exchange alone do not fit, no call is made and the Run ends with
 the fixed text ``TEXT_EXHAUSTED`` and the reason code ``context_exhausted``.
 
@@ -37,10 +39,13 @@ import logging
 import math
 import os
 from dataclasses import dataclass, field, replace
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
 from src.api.entities_api.harness import vocabulary as v
-from src.api.entities_api.utilities.safe_errors import CONTEXT_EXHAUSTED
+from src.api.entities_api.utilities.safe_errors import (
+    ACTION_OUTCOME_UNKNOWN,
+    CONTEXT_EXHAUSTED,
+)
 
 LOG = logging.getLogger(__name__)
 
@@ -310,8 +315,51 @@ def _tool_calls(payload: Mapping[str, Any]) -> list:
     return calls if isinstance(calls, list) and calls else []
 
 
+def _call_ids(payload: Mapping[str, Any]) -> List[Optional[str]]:
+    ids = [c.get("id") if isinstance(c, dict) else None for c in _tool_calls(payload)]
+    return [call_id if isinstance(call_id, str) else None for call_id in ids]
+
+
+def _answers_at_calls(items: Sequence[Item]) -> Tuple[List[Item], Set[int]]:
+    """The items with every answer directly after its call, and the positions of the tool
+    messages that answer nothing.
+
+    Providers refuse a call without its answer, and an answer anywhere else or a second time.
+    The thread keeps what happened: a tool that ends after its Run was cancelled answers behind
+    the owner's next message, and a call may hold a second answer, which a client can send and a
+    worker that had lost its Run could write (GAP-71). An answer belongs to the newest message
+    that makes its call; one that names no call of the thread (a client may leave the id out)
+    belongs to the message right before it, whose first open call it answers. The first answer
+    to a call counts.
+    """
+    # Each message with the answers to its calls, and the ids of its calls that are still open.
+    exchanges: List[Tuple[List[Item], List[Optional[str]]]] = []
+    made: Dict[Optional[str], int] = {}
+    stray: Set[str] = set()
+    for item in items:
+        if item.role == "tool":
+            call_id = item.payload.get("tool_call_id")
+            exchange, waiting = (
+                exchanges[made.get(call_id, -1)] if exchanges else ([], [])
+            )
+            if waiting and call_id not in made:
+                call_id = waiting[0]
+                item = replace(item, payload={**item.payload, "tool_call_id": call_id})
+            if call_id in waiting:
+                waiting.remove(call_id)
+                exchange.append(item)
+                continue
+            stray.add(item.id)
+        calls = _call_ids(item.payload)
+        made.update((call_id, len(exchanges)) for call_id in calls if call_id)
+        exchanges.append(([item], calls))
+    ordered = [item for exchange, _waiting in exchanges for item in exchange]
+    return ordered, {i for i, item in enumerate(ordered) if item.id in stray}
+
+
 def _units(items: Sequence[Item], hidden: Iterable[int]) -> List[Unit]:
-    """Group the items into units; ``hidden`` positions (the trusted summaries) belong to none."""
+    """Group the items into units; ``hidden`` positions (the trusted summaries and the tool
+    messages that answer nothing) belong to none."""
     hidden = set(hidden)
     units: List[Unit] = []
     index = 0
@@ -328,6 +376,23 @@ def _units(items: Sequence[Item], hidden: Iterable[int]) -> List[Unit]:
         units.append(Unit(index, end, tool))
         index = end
     return units
+
+
+def _whole(payloads: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """A message and one answer for each of its calls, in their order. A call that has none (its
+    Run was cancelled, or its worker was lost) gets the text that recovery stores (INV-HRN-09).
+    """
+    given = {payload.get("tool_call_id"): payload for payload in payloads[1:]}
+    unknown = {"role": "tool", "content": ACTION_OUTCOME_UNKNOWN}
+    return payloads[:1] + [
+        given.get(call_id) or {**unknown, "tool_call_id": call_id}
+        for call_id in _call_ids(payloads[0])
+    ]
+
+
+def unit_payloads(items: Sequence[Item], unit: Unit) -> List[Dict[str, Any]]:
+    """What the model is sent for a unit that is not masked."""
+    return _whole([dict(items[i].payload) for i in range(unit.start, unit.end)])
 
 
 def _call_names(payload: Mapping[str, Any]) -> Dict[str, str]:
@@ -405,7 +470,7 @@ def masked_unit(items: Sequence[Item], unit: Unit) -> List[Dict[str, Any]]:
         payload["content"] = MASK_OUTPUT.format(
             tool=tool, chars=_content_chars(payload.get("content"))
         )
-    return payloads
+    return _whole(payloads)
 
 
 def summary_payload(summary: Summary) -> Dict[str, Any]:
@@ -422,11 +487,11 @@ class Conversation:
     """
 
     def __init__(self, items: Sequence[Item], state: State) -> None:
-        self.items = list(items)
+        self.items, stray = _answers_at_calls(items)
         self.position = {item.id: index for index, item in enumerate(self.items)}
         self.state = state
         trusted = {s.message_id for s in state.summaries}
-        self.hidden = {self.position[i] for i in trusted if i in self.position}
+        self.hidden = {self.position[i] for i in trusted if i in self.position} | stray
         users = [
             index
             for index, item in enumerate(self.items)
@@ -478,7 +543,7 @@ class Conversation:
             payloads = (
                 masked_unit(self.items, unit)
                 if masked
-                else [self.items[i].payload for i in range(unit.start, unit.end)]
+                else unit_payloads(self.items, unit)
             )
             self._sizes[key] = sum(estimate(p) for p in payloads)
         return self._sizes[key]
@@ -500,9 +565,7 @@ class Conversation:
             if self._masked(unit, mask_at):
                 context += masked_unit(self.items, unit)
             else:
-                context += [
-                    dict(self.items[i].payload) for i in range(unit.start, unit.end)
-                ]
+                context += unit_payloads(self.items, unit)
         return context
 
     def size(self, system: Mapping[str, Any], *, covered: Optional[int] = None) -> int:
@@ -597,7 +660,7 @@ class Conversation:
             payloads = (
                 masked_unit(self.items, unit)
                 if self._masked(unit, mask_at)
-                else [self.items[i].payload for i in range(unit.start, unit.end)]
+                else unit_payloads(self.items, unit)
             )
             names = _call_names(payloads[0]) if unit.tool else {}
             for payload in payloads:

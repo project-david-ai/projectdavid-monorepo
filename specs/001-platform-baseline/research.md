@@ -173,7 +173,7 @@ killed through the error type).
 
 | Area | Status | Why |
 |---|---|---|
-| Row locks and lock order (MySQL `FOR UPDATE`) | Reviewed, not tested | SQLite ignores row locks; a concurrency harness on MySQL is follow-up work |
+| Row locks and lock order (MySQL `FOR UPDATE`) | Order proved for the writers of a Run's record, the rest reviewed, no lock taken | SQLite ignores row locks. For a Run's writers the suite reads the locks off the statements that Core sends (PI-22), since a MySQL server showed on 2026-12-22 that a review had missed three faults (GAP-73 to GAP-75); a concurrency harness on MySQL in CI is follow-up work (T043) |
 | Redis (request activity, caches), Samba, Qdrant | Stand-ins | Infrastructure behaviour is out of the suite's scope; the domain rules around them are tested |
 | Real HTTP, DNS and browser traffic | Stand-ins | The policy decisions are tested; nothing leaves the machine. The web reader's egress was also checked once against a real Chromium over CDP (not the browserless image) |
 | Column widths under MySQL strict mode (`Run.last_error` is `VARCHAR(256)`) | Emulated | SQLite does not enforce widths; the proofs check the length of what is stored and that a refused write cannot stop the `failed` transition |

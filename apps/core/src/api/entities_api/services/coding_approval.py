@@ -26,6 +26,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 
 from src.api.entities_api.db.database import SessionLocal
+from src.api.entities_api.db.isolation import read_committed
 from src.api.entities_api.harness import recorder
 from src.api.entities_api.harness import vocabulary as v
 from src.api.entities_api.models.models import Action, Run
@@ -123,6 +124,7 @@ def decide(action_id: str, user_id: str, decision: str) -> dict[str, str]:
     """
     outcome = DECISIONS[decision]
     with SessionLocal() as db:
+        read_committed(db)
         require_mutable_user(db, user_id)
         run, action = _locked(db, action_id)
         if run is None or action is None or run.user_id != user_id:
@@ -176,6 +178,7 @@ def close_wait(action_id: str) -> str:
     win: a decision that comes after this answers 409.
     """
     with SessionLocal() as db:
+        read_committed(db)
         run, action = _locked(db, action_id)
         found = state(action)
         if found in (APPROVED, DECLINED):

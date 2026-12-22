@@ -253,7 +253,7 @@ See the [reference backend](https://github.com/project-david-ai/reference-backen
 | Disk | 50GB free | SSD recommended |
 | GPU | — | Nvidia 8GB+ VRAM, optional, required only for Ollama / Sovereign Forge |
 
-Runtime dependencies: Docker Engine 24+, Docker Compose v2+, Python 3.9+. `nvidia-container-toolkit` required only for GPU services.
+Runtime dependencies: Docker Engine 28+, Docker Compose v2+, Python 3.9+. `nvidia-container-toolkit` required only for GPU services.
 
 ---
 

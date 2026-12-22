@@ -61,6 +61,17 @@ def clean_id(value: Any) -> Optional[str]:
 # --- epochs and actors -------------------------------------------------------------------------
 
 
+def lock_run(db: Session, run_id: str) -> None:
+    """Take the Run's row: the first lock of every transaction that writes to its record.
+
+    An event and an Action name their Run by a foreign key, so the database locks the Run's row
+    for each of them in any case. Taken first, it is the lock at which a worker's write, a
+    cancel and a takeover wait for each other; left to the insert, it comes after the attempt's
+    lock, and a cancel that holds the Run and waits for the attempt is a deadlock.
+    """
+    db.execute(select(Run.id).where(Run.id == run_id).with_for_update())
+
+
 def latest_epoch(
     db: Session, run_id: str, *, lock: bool = False
 ) -> Optional[RunExecutionEpoch]:

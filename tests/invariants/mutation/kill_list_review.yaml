@@ -5,8 +5,10 @@
 # the request is cancelled (INV-INF-14), the agent egress routing says at start-up whether it
 # holds (INV-GWY-01), an archive that cannot be unpacked is refused (INV-COD-03), the sandbox's
 # per-owner bound counts the sessions being opened (INV-COD-05) and steering messages whose saving
-# failed are put back (PI-20). Same schema as kill_list.yaml, whose header describes it; read
-# last.
+# failed are put back (PI-20). After them what a second reading of the merged code found the same
+# day (GAP-65 to GAP-72: spec 016 phase 7 and spec 014 phase 8) and what a real MySQL server then
+# showed (PI-22, GAP-73 to GAP-75: spec 006 phase 4; GAP-76: spec 005 phase 17). Same schema as
+# kill_list.yaml, whose header describes it; read last.
 version: 1
 mutants:
   # ---------------------------------------------------------------- INV-COD-23
@@ -484,3 +486,850 @@ mutants:
         replace: "                pass\n            except RedisError:\n                LOG.warning(\"CODING ▸ [Run: %s] steering not put back\", run_id)\n            raise\n"
     tests: [test_coding_agent.py::test_a_take_in_that_fails_for_any_reason_leaves_the_messages_for_the_next_boundary, test_coding_agent.py::test_a_superseded_attempt_takes_no_message_in_and_leaves_them_for_the_current_one]
     rationale: The messages that a failed write took from the queue are not put back, so the owner's words are lost.
+
+  # ================ what a second reading of the merged code found
+  # ---------------------------------------------------------------- INV-HRN-01 (the worker that Core builds)
+  - id: M-HRN01-07
+    invariant: INV-HRN-01
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "        self.assistant_id = assistant_id\n        await self._ensure_config_loaded()\n"
+        replace: "        await self._ensure_config_loaded()\n"
+    tests:
+      - test_agent_harness.py::test_the_worker_core_builds_for_each_provider_runs_an_agent_mode_run_in_the_harness
+      - test_coding_agent.py::test_a_coding_run_asked_for_at_the_route_reaches_its_model_and_its_sandbox
+    rationale: The engine reads the settings of the Assistant that its constructor was given, which Core's arbiter does not give, so no Agent Mode Run that is asked for at the route gets its attempt, its coding tool or its sandbox.
+
+  # ---------------------------------------------------------------- INV-HRN-08 (the messages of a worker that lost its Run)
+  - id: M-HRN08-29
+    invariant: INV-HRN-08
+    file: apps/core/src/api/entities_api/services/native_execution_service.py
+    edits:
+      - find: "                {\"run_id\": harness.run_id, \"harness_epoch_id\": harness.epoch_id}\n"
+        replace: "                {}\n"
+    tests: [test_agent_harness.py::test_a_worker_that_was_taken_over_can_no_longer_write_the_thread]
+    rationale: The answer of a tool names no attempt, so a worker that lost its Run adds a second answer to a call that the recovery has answered.
+
+  - id: M-HRN08-30
+    invariant: INV-HRN-08
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "                db.add(db_message)\n                harness_hooks.assert_current(db, run_id, harness_epoch_id)\n"
+        replace: "                db.add(db_message)\n"
+    tests: [test_agent_harness.py::test_a_worker_that_was_taken_over_can_no_longer_write_the_thread]
+    rationale: The message service stores a tool's answer whatever attempt it names.
+
+  - id: M-HRN08-31
+    invariant: INV-HRN-08
+    file: apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py
+    edits:
+      - find: "            **({\"harness_epoch_id\": harness.epoch_id} if harness is not None else {}),\n"
+        replace: ""
+    tests: [test_agent_harness.py::test_a_worker_that_was_taken_over_can_no_longer_write_the_thread]
+    rationale: The model's reply names no attempt, so a worker that lost its Run adds the reply of a call that the new attempt knows nothing of.
+
+  - id: M-HRN08-32
+    invariant: INV-HRN-08
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "                # Last, because the binding takes the Run's lock (Run, then attempt).\n                harness_hooks.assert_current(db, run_id, harness_epoch_id)\n"
+        replace: ""
+    tests: [test_agent_harness.py::test_a_worker_that_was_taken_over_can_no_longer_write_the_thread]
+    rationale: The message service stores a reply whatever attempt it names.
+
+  - id: M-HRN08-33
+    invariant: INV-HRN-08
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "            except HarnessFenced:\n                db.rollback()\n                raise\n            except Exception:\n                db.rollback()\n                raise HTTPException(status_code=500, detail=\"Failed to create message\")\n"
+        replace: "            except Exception:\n                db.rollback()\n                raise HTTPException(status_code=500, detail=\"Failed to create message\")\n"
+    tests: [test_agent_harness.py::test_a_worker_that_was_taken_over_can_no_longer_write_the_thread]
+    rationale: The refusal of a late answer is turned into an internal error, so the engine cannot tell that it was superseded.
+
+  - id: M-HRN08-34
+    invariant: INV-HRN-08
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "            except HarnessFenced:\n                db.rollback()\n                raise\n            except Exception:\n                db.rollback()\n                raise HTTPException(status_code=500, detail=\"Failed to save message\")\n"
+        replace: "            except Exception:\n                db.rollback()\n                raise HTTPException(status_code=500, detail=\"Failed to save message\")\n"
+    tests: [test_agent_harness.py::test_a_worker_that_was_taken_over_can_no_longer_write_the_thread]
+    rationale: The refusal of a late reply is turned into an internal error, so the engine cannot tell that it was superseded.
+
+  # ---------------------------------------------------------------- INV-COD-12 (exchanges that the thread does not hold whole)
+  - id: M-COD12-09
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "        self.items, stray = _answers_at_calls(items)\n"
+        replace: "        self.items, stray = list(items), set()\n"
+    tests:
+      - test_coding_condensation.py::test_each_call_is_sent_with_its_one_answer_right_behind_it_whatever_the_thread_holds
+      - test_coding_condensation.py::test_exchanges_without_an_answer_or_with_a_late_one_are_condensed_as_whole_ones
+    rationale: The messages are sent in the order in which they were stored, so an answer that came late, twice or without its call's id stands where providers refuse it.
+
+  - id: M-COD12-10
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: " if i in self.position} | stray\n"
+        replace: " if i in self.position}\n"
+    tests: [test_coding_condensation.py::test_each_call_is_sent_with_its_one_answer_right_behind_it_whatever_the_thread_holds]
+    rationale: A tool message that answers no call is sent on.
+
+  - id: M-COD12-11
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "        given.get(call_id) or {**unknown, \"tool_call_id\": call_id}\n        for call_id in _call_ids(payloads[0])\n"
+        replace: "        given[call_id] for call_id in _call_ids(payloads[0]) if call_id in given\n"
+    tests:
+      - test_coding_condensation.py::test_each_call_is_sent_with_its_one_answer_right_behind_it_whatever_the_thread_holds
+      - test_coding_condensation.py::test_exchanges_without_an_answer_or_with_a_late_one_are_condensed_as_whole_ones
+    rationale: A call that nothing answered is sent without an answer, which providers refuse, so every later Run of the thread fails.
+
+  - id: M-COD12-12
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "    return payloads[:1] + [\n        given.get(call_id)"
+        replace: "    return payloads + [\n        {**unknown, \"tool_call_id\": call_id}\n        for call_id in _call_ids(payloads[0])\n        if call_id not in given\n    ]\n    return payloads[:1] + [\n        given.get(call_id)"
+    tests: [test_coding_condensation.py::test_each_call_is_sent_with_its_one_answer_right_behind_it_whatever_the_thread_holds]
+    rationale: The answers to a message's calls are sent in the order in which they came, not in the order of the calls.
+
+  - id: M-COD12-13
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "    return _whole(payloads)\n"
+        replace: "    return payloads\n"
+    tests: [test_coding_condensation.py::test_exchanges_without_an_answer_or_with_a_late_one_are_condensed_as_whole_ones]
+    rationale: An exchange whose outputs are masked is sent without the answer that it lacks.
+
+  - id: M-COD12-14
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "                else unit_payloads(self.items, unit)\n            )\n            self._sizes[key]"
+        replace: "                else [self.items[i].payload for i in range(unit.start, unit.end)]\n            )\n            self._sizes[key]"
+    tests: [test_coding_condensation.py::test_exchanges_without_an_answer_or_with_a_late_one_are_condensed_as_whole_ones]
+    rationale: The fixed answers that a call is given are not counted, so a context is measured smaller than it is sent.
+
+  - id: M-COD12-15
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "                else unit_payloads(self.items, unit)\n            )\n            names = _call_names"
+        replace: "                else [self.items[i].payload for i in range(unit.start, unit.end)]\n            )\n            names = _call_names"
+    tests: [test_coding_condensation.py::test_exchanges_without_an_answer_or_with_a_late_one_are_condensed_as_whole_ones]
+    rationale: A summary is written from a call without the words that its outcome is not known.
+
+  - id: M-COD12-16
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "        made.update((call_id, len(exchanges)) for call_id in calls if call_id)\n"
+        replace: "        for call_id in filter(None, calls):\n            made.setdefault(call_id, len(exchanges))\n"
+    tests: [test_coding_condensation.py::test_each_call_is_sent_with_its_one_answer_right_behind_it_whatever_the_thread_holds]
+    rationale: An answer belongs to the first message that made its call's id, so a model that numbers its calls anew in each turn never gets the second answer.
+
+  - id: M-COD12-17
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "            if waiting and call_id not in made:\n"
+        replace: "            if False:\n"
+    tests: [test_coding_condensation.py::test_each_call_is_sent_with_its_one_answer_right_behind_it_whatever_the_thread_holds]
+    rationale: An answer that names no call of the thread is lost, and its call reads as unknown.
+
+  - id: M-COD12-18
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "                waiting.remove(call_id)\n                exchange.append(item)\n"
+        replace: "                exchange.append(item)\n"
+    tests: [test_coding_condensation.py::test_each_call_is_sent_with_its_one_answer_right_behind_it_whatever_the_thread_holds]
+    rationale: The last answer to a call counts, not the first, so an answer that came after the model read the first one changes what it was told.
+
+  # ---------------------------------------------------------------- INV-COD-04, INV-COD-05 (the workspace's record and its use)
+  - id: M-COD04-15
+    invariant: INV-COD-04
+    file: apps/core/src/api/sandbox/services/coding/workspaces.py
+    edits:
+      - find: "handle.read(RECORD_BYTES)"
+        replace: "handle.read(65536)"
+    tests: [test_coding_agent.py::test_a_workspace_reads_its_record_back_however_many_files_a_run_edits]
+    rationale: A record longer than 64 KiB is cut when it is read, so a workspace in which a Run edited some hundreds of files is taken for one without a record.
+
+  - id: M-COD04-16
+    invariant: INV-COD-04
+    file: apps/core/src/api/sandbox/services/coding/workspaces.py
+    edits:
+      - find: "        if os.path.lexists(self.paths(owner_id, thread_id).meta):\n            raise WorkspaceError(\"state\")\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_a_workspace_whose_record_cannot_be_read_is_refused_and_never_emptied]
+    rationale: A workspace whose record cannot be read is replaced with an empty one, and the work in it is lost.
+
+  - id: M-COD04-17
+    invariant: INV-COD-04
+    file: apps/core/src/api/sandbox/services/coding/workspaces.py
+    edits:
+      - find: "                if not last_used:\n                    try:\n                        last_used = entry.stat(follow_symlinks=False).st_mtime\n                    except OSError:\n                        continue\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_a_workspace_without_a_record_that_can_be_read_is_kept_as_long_as_any_other]
+    rationale: A workspace that is being made, or whose record cannot be read, was last used in 1970, so the next sweep removes it.
+
+  - id: M-COD04-18
+    invariant: INV-COD-04
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "                    for key in {o.key[:2] for o in self._opening} | self.busy\n"
+        replace: "                    for key in self.busy\n"
+    tests: [test_coding_agent.py::test_a_workspace_is_in_use_while_a_session_opens_on_it_or_a_transfer_fills_it]
+    rationale: The sweep removes an expired workspace while a session is being opened on it.
+
+  - id: M-COD04-19
+    invariant: INV-COD-04
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "                    for key in {o.key[:2] for o in self._opening} | self.busy\n"
+        replace: "                    for key in {o.key[:2] for o in self._opening}\n"
+    tests: [test_coding_agent.py::test_a_workspace_is_in_use_while_a_session_opens_on_it_or_a_transfer_fills_it]
+    rationale: The sweep removes an expired workspace while an import or an export works on it.
+
+  - id: M-COD04-20
+    invariant: INV-COD-04
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "                settings=settings,\n                environments={},\n                runtime=None,\n                reason=\"the coding settings are not valid\",\n"
+        replace: "                settings=None,\n                environments={},\n                runtime=None,\n                reason=\"the coding settings are not valid\",\n"
+    tests: [test_coding_agent.py::test_a_coding_tool_that_is_off_starts_nothing_and_still_deletes_what_it_kept]
+    rationale: A list of environments that is not valid makes the service forget the workspaces that it keeps, so none is deleted at the end of its retention or by its owner.
+
+  - id: M-COD04-21
+    invariant: INV-COD-04
+    file: apps/core/src/api/sandbox/services/coding/environments.py
+    edits:
+      - find: "    if not isinstance(document, dict):\n"
+        replace: "    if not isinstance(document, dict) or not document:\n"
+    tests: [test_coding_agent.py::test_a_coding_tool_that_is_off_starts_nothing_and_still_deletes_what_it_kept]
+    rationale: The setting with which an operator keeps the coding tool off is reported as one that is not valid.
+
+  - id: M-COD04-22
+    invariant: INV-COD-04
+    file: apps/core/src/api/sandbox/routers/v1.py
+    edits:
+      - find: "            beside[\"roots\"] = (*DEFAULT_ROOTS, Path(root))\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_an_erasure_reaches_the_workspaces_whatever_the_coding_settings_say]
+    rationale: The account drain never looks at the coding workspaces, so an erased owner's files stay and the account is reported as drained.
+
+  - id: M-COD04-23
+    invariant: INV-COD-04
+    file: apps/core/src/api/sandbox/routers/v1.py
+    edits:
+      - find: "            beside[\"roots\"] = (*DEFAULT_ROOTS, Path(root))\n"
+        replace: "            if coding.settings is not None:\n                beside[\"roots\"] = (*DEFAULT_ROOTS, Path(root))\n"
+    tests: [test_coding_agent.py::test_an_erasure_reaches_the_workspaces_whatever_the_coding_settings_say]
+    rationale: With a limit that is not valid an account is reported as drained while its workspaces stay.
+
+  - id: M-COD04-24
+    invariant: INV-COD-04
+    file: apps/core/src/api/sandbox/services/coding/settings.py
+    edits:
+      - find: "        raise CodingConfigError(\"CODING_WORKSPACE_ROOT must be an absolute path.\")\n"
+        replace: "        return DEFAULTS.workspace_root\n"
+    tests: [test_coding_agent.py::test_an_erasure_reaches_the_workspaces_whatever_the_coding_settings_say]
+    rationale: A directory that cannot be read as one is taken for the usual one, where nothing is found, so the account is reported as drained while its workspaces stay.
+
+  - id: M-COD05-18
+    invariant: INV-COD-05
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "        ) or any(o.key[:2] == (owner_id, thread_id) for o in self._opening)\n"
+        replace: "        )\n"
+    tests: [test_coding_agent.py::test_a_workspace_is_in_use_while_a_session_opens_on_it_or_a_transfer_fills_it]
+    rationale: A workspace on which a session is being opened counts as free, so its deletion or an import takes it away under the session.
+
+  # ---------------------------------------------------------------- INV-COD-06, INV-COD-07 (the undo history)
+  - id: M-COD06-06
+    invariant: INV-COD-06
+    file: apps/core/src/api/sandbox/services/coding/workspaces.py
+    edits:
+      - find: "(changes > UNDO_CHANGES or size > UNDO_BYTES)"
+        replace: "size > UNDO_BYTES"
+    tests: [test_coding_agent.py::test_the_undo_history_is_bounded_and_the_file_edited_longest_ago_forgets_first]
+    rationale: The changes of the undo history are not counted across files, so the record grows with every file that a Run edits.
+
+  - id: M-COD06-07
+    invariant: INV-COD-06
+    file: apps/core/src/api/sandbox/services/coding/workspaces.py
+    edits:
+      - find: "(changes > UNDO_CHANGES or size > UNDO_BYTES)"
+        replace: "changes > UNDO_CHANGES"
+    tests: [test_coding_agent.py::test_the_undo_history_is_bounded_and_the_file_edited_longest_ago_forgets_first]
+    rationale: The bytes of the undo history, which no quota of the workspace counts, are not bounded.
+
+  - id: M-COD07-03
+    invariant: INV-COD-07
+    file: apps/core/src/api/sandbox/services/coding/workspaces.py
+    edits:
+      - find: "        stack = history[key] = history.pop(key, [])\n"
+        replace: "        stack = history.setdefault(key, [])\n"
+    tests: [test_coding_agent.py::test_the_undo_history_is_bounded_and_the_file_edited_longest_ago_forgets_first]
+    rationale: The file that was edited first loses its history first, even while a Run works on it.
+
+  - id: M-COD07-04
+    invariant: INV-COD-07
+    file: apps/core/src/api/sandbox/services/coding/workspaces.py
+    edits:
+      - find: "        while changes > 1 and (changes"
+        replace: "        while changes > 0 and (changes"
+    tests: [test_coding_agent.py::test_the_undo_history_is_bounded_and_the_file_edited_longest_ago_forgets_first]
+    rationale: A change larger than the whole history cannot be undone, not even at once.
+
+  # ---------------------------------------------------------------- INV-COD-21 (the pack reader's work)
+  - id: M-COD21-15
+    invariant: INV-COD-21
+    file: apps/core/src/api/entities_api/gitproxy/pack.py
+    edits:
+      - find: "        if not keep(delta_sizes(delta)[1]):\n            return None\n        return add_commit(at, apply_delta(contents[base_at], delta))\n"
+        replace: "        made = apply_delta(contents[base_at], delta)\n        return add_commit(at, made) if keep(len(made)) else None\n"
+    tests: [test_coding_git.py::test_a_delta_is_asked_for_its_size_before_a_byte_of_it_is_built]
+    rationale: A delta is built before its size is asked for, so a pack of a few kilobytes makes the proxy build gigabytes.
+
+  - id: M-COD21-16
+    invariant: INV-COD-21
+    file: apps/core/src/api/entities_api/gitproxy/pack.py
+    edits:
+      - find: "            if len(out) > result_size:\n                raise PackError(\"delta result\")\n"
+        replace: ""
+    tests: [test_coding_git.py::test_a_delta_is_asked_for_its_size_before_a_byte_of_it_is_built]
+    rationale: A delta that makes more than it says is built to its end before it is refused.
+
+  - id: M-COD21-17
+    invariant: INV-COD-21
+    file: apps/core/src/api/entities_api/gitproxy/pack.py
+    edits:
+      - find: "    ready = list(by_id)\n    while ready:\n        base = ready.pop()\n        for at, delta in waiting.pop(base, ()):\n            made = add_delta(at, by_id[base], delta)\n            if made is not None:\n                ready.append(made)\n"
+        replace: "    found = True\n    while found:\n        found = False\n        for base in list(waiting):\n            if base in by_id:\n                found = True\n                for at, delta in waiting.pop(base):\n                    add_delta(at, by_id[base], delta)\n"
+    tests: [test_coding_git.py::test_the_pack_readers_work_grows_with_the_pack_in_whatever_order_it_comes]
+    rationale: The deltas are looked through once for each link of a chain, so a guest that writes them backwards holds a thread of the shared proxy for minutes.
+
+  - id: M-COD21-18
+    invariant: INV-COD-21
+    file: apps/core/src/api/entities_api/gitproxy/pack.py
+    edits:
+      - find: "            if made is not None:\n                ready.append(made)\n"
+        replace: ""
+    tests: [test_coding_git.py::test_the_pack_readers_work_grows_with_the_pack_in_whatever_order_it_comes]
+    rationale: A delta on a commit that is itself a delta is not found, so an ordinary push of several commits is refused.
+
+  - id: M-COD21-19
+    invariant: INV-COD-21
+    file: apps/core/src/api/entities_api/gitproxy/proxy.py
+    edits:
+      - find: "            proved, leaves = await asyncio.to_thread(\n                pack.fast_forward, new, old, commits\n            )\n"
+        replace: "            proved, leaves = pack.fast_forward(new, old, commits)\n"
+    tests: [test_coding_git.py::test_a_push_is_read_and_proved_beside_the_proxys_other_connections]
+    rationale: The history of a pushed pack is walked on the event loop, so every other session's git waits for it.
+
+  # ---------------------------------------------------------------- INV-COD-16, INV-COD-31 (the egress proxy's headers and kept downloads)
+  - id: M-COD16-09
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "if name not in dropped]"
+        replace: "if name not in REQUEST_DROPPED | _connection_tokens(headers)]"
+    tests: [test_coding_egress.py::test_the_work_on_a_requests_headers_grows_with_their_number_and_no_faster]
+    rationale: The whole head is read again for each of its headers, so one request of a guest stops every session of the shared proxy for seconds.
+
+  - id: M-COD16-10
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "        dropped = REQUEST_DROPPED | _connection_tokens(headers)\n"
+        replace: "        dropped = REQUEST_DROPPED\n"
+    tests:
+      - test_coding_egress.py::test_the_work_on_a_requests_headers_grows_with_their_number_and_no_faster
+      - test_coding_egress.py::test_a_download_and_a_git_fetch_are_forwarded_without_cookies_or_credentials
+    rationale: The headers that a request's `Connection` names are passed on to the host.
+
+  - id: M-COD31-111
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "            self.cache.begin(key) if key is not None and credential is None else None\n"
+        replace: "            self.cache.begin(key) if key is not None else None\n"
+    tests: [test_coding_egress_cache.py::test_a_download_whose_credential_came_while_it_began_is_not_kept]
+    rationale: An answer that the owner's credential was given is kept and given to the owner's sessions that carry none.
+
+  - id: M-COD31-112
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "                    if capture is not None and not session.forgotten:\n"
+        replace: "                    if capture is not None:\n"
+    tests: [test_coding_egress_cache.py::test_an_erased_owners_sessions_keep_no_download_that_ends_or_begins_after_the_forget]
+    rationale: A session of an erased account that is still open goes on filling the cache for it.
+
+  - id: M-COD31-113
+    invariant: INV-COD-31
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "            session.forgotten = session.forgotten or host is None\n"
+        replace: "            session.forgotten = True\n"
+    tests: [test_coding_egress_cache.py::test_an_erased_owners_sessions_keep_no_download_that_ends_or_begins_after_the_forget]
+    rationale: Deleting or replacing one credential stops the owner's open sessions from keeping any download.
+
+  # ---------------------------------------------------------------- PI-21, INV-COD-28 (kept frames and explorers' reports)
+  - id: M-PI21-43
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/services/coding_frames.py
+    edits:
+      - find: "        for _number, oldest_weight in self._held:\n"
+        replace: "        for _number, oldest_weight in list(self._held):\n"
+    tests: [test_coding_agent.py::test_a_frame_looks_only_at_the_frames_that_it_pushes_out_of_the_buffer]
+    rationale: Each frame copies the list of all that the buffer holds, so a long Run slows every other stream of the process.
+
+  - id: M-PI21-44
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/services/coding_frames.py
+    edits:
+      - find: "            if total <= MAX_BYTES:\n                break\n            total -= oldest_weight\n            gone += 1\n"
+        replace: "            total -= oldest_weight\n            gone += 1\n            if total <= MAX_BYTES:\n                break\n"
+    tests: [test_coding_agent.py::test_a_frame_looks_only_at_the_frames_that_it_pushes_out_of_the_buffer]
+    rationale: Each frame pushes out one that still fitted.
+
+  - id: M-PI21-45
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/services/coding_frames.py
+    edits:
+      - find: "            LOG.warning(\"CODING_FRAME_NOT_HELD run=%s frame=%s\", self.run_id, number)\n            return\n"
+        replace: "            LOG.warning(\"CODING_FRAME_NOT_HELD run=%s frame=%s\", self.run_id, number)\n"
+    tests: [test_coding_agent.py::test_a_frame_looks_only_at_the_frames_that_it_pushes_out_of_the_buffer]
+    rationale: A frame whose write was lost counts in the buffer, so the next one pushes out frames that still fitted.
+
+  - id: M-COD28-96
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_explore.py
+    edits:
+      - find: "    return (_THINK.sub(\"\", text[:end]) + text[end:]).strip()\n"
+        replace: "    return _THINK.sub(\"\", text).strip()\n"
+    tests: [test_coding_agent.py::test_an_explorers_report_is_cleaned_in_one_pass_whatever_its_model_opened]
+    rationale: A report is searched to its end for each reasoning that its model opened and never closed, which stops the process's event loop for as long as the model likes.
+
+  # ---------------------------------------------------------------- INV-COD-29, INV-INF-11, INV-INF-15, INV-INF-16 (any JSON in a request)
+  - id: M-COD29-71
+    invariant: INV-COD-29
+    file: apps/core/src/api/entities_api/routers/coding_credentials_router.py
+    edits:
+      - find: "    except (ValueError, RecursionError):\n"
+        replace: "    except ValueError:\n"
+    tests: [test_coding_credentials.py::test_a_body_that_is_not_valid_is_refused_in_fixed_words_that_never_repeat_it]
+    rationale: A credential's body that is nested deeper than JSON can be read answers a plain 500.
+
+  - id: M-INF11-10
+    invariant: INV-INF-11
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "    return isinstance(value, str) and value in names\n"
+        replace: "    return value in names\n"
+    tests: [test_openai_compat.py::test_a_body_with_any_json_anywhere_gets_the_dialects_refusal_and_never_a_plain_500]
+    rationale: A list or an object where one word belongs is looked up in a set, which raises, so the caller gets a plain 500 instead of the dialect's refusal.
+
+  - id: M-INF11-11
+    invariant: INV-INF-11
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "    except (ValueError, RecursionError):\n"
+        replace: "    except ValueError:\n"
+    tests: [test_openai_compat.py::test_a_body_with_any_json_anywhere_gets_the_dialects_refusal_and_never_a_plain_500]
+    rationale: A body that is nested deeper than JSON can be read answers a plain 500.
+
+  - id: M-INF15-22
+    invariant: INV-INF-15
+    file: apps/core/src/api/entities_api/services/openai_responses_service.py
+    edits:
+      - find: "            if not _one_of(role, _INPUT_ROLES):\n"
+        replace: "            if role not in _INPUT_ROLES:\n"
+    tests: [test_openai_compat.py::test_a_body_with_any_json_anywhere_gets_the_dialects_refusal_and_never_a_plain_500]
+    rationale: A Responses item whose role is a list answers a plain 500.
+
+  - id: M-INF16-39
+    invariant: INV-INF-16
+    file: apps/core/src/api/entities_api/services/anthropic_messages_service.py
+    edits:
+      - find: "            except (ValueError, RecursionError):\n"
+        replace: "            except ValueError:\n"
+    tests: [test_openai_compat.py::test_the_callers_messages_reach_the_model_in_order_and_its_calls_come_back_whole]
+    rationale: A call whose input a model nested deeper than JSON can be read ends a streamed Messages reply without a word and answers a whole one with a plain 500.
+
+  - id: M-INF16-38
+    invariant: INV-INF-16
+    file: apps/core/src/api/entities_api/services/anthropic_messages_service.py
+    edits:
+      - find: "    if not _one_of(kind, _THINKING):\n"
+        replace: "    if kind not in _THINKING:\n"
+    tests: [test_openai_compat.py::test_a_body_with_any_json_anywhere_gets_the_dialects_refusal_and_never_a_plain_500]
+    rationale: A Messages request whose thinking type is a list answers a plain 500.
+
+  # ---------------------------------------------------------------- PI-22 (the writers of one Run take turns at its row)
+  - id: M-PI22-01
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/db/isolation.py
+    edits:
+      - find: "    if db.get_bind().dialect.name == \"mysql\":\n"
+        replace: "    if False:\n"
+    tests:
+      - test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order
+      - test_run_record_locks.py::test_a_worker_that_starts_a_run_takes_its_row_first
+    rationale: No writer asks for READ COMMITTED, so on MySQL each decides from what it read before it waited, and two that find nothing lock the gap and refuse each other's insert.
+
+  - id: M-PI22-02
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/harness/session.py
+    edits:
+      - find: "                read_committed(db)\n                return work(db)\n"
+        replace: "                return work(db)\n"
+    tests:
+      - test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order
+      - test_run_record_locks.py::test_no_transaction_of_core_writes_to_a_runs_record_without_the_request
+    rationale: A worker's turns, checkpoints and heartbeats do not ask for what is committed, so one plain read before their lock would decide them from the attempt as it was before a cancel or a takeover.
+
+  - id: M-PI22-03
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/harness/session.py
+    edits:
+      - find: "    read_committed(db)\n    run = db.get(Run, run_id)\n"
+        replace: "    run = db.get(Run, run_id)\n"
+    tests:
+      - test_run_record_locks.py::test_a_worker_that_starts_a_run_takes_its_row_first
+      - test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order
+    rationale: Two workers that ask for one Run both see it free, and the first attempts of different Runs refuse each other.
+
+  - id: M-PI22-04
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/harness/session.py
+    edits:
+      - find: "    run = _LEDGER.lock_run_for_admission(db, run_id=run_id)\n"
+        replace: ""
+    tests:
+      - test_run_record_locks.py::test_a_worker_that_waited_for_a_cancel_gets_no_session
+      - test_run_record_locks.py::test_a_worker_that_starts_a_run_takes_its_row_first
+    rationale: A worker that waited for a cancel begins an attempt in the cancelled Run, which nobody ever ends.
+
+  - id: M-PI22-05
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/services/execution_ledger_service.py
+    edits:
+      - find: "        lock_user(db, self._require_run(db, run_id).user_id)\n"
+        replace: ""
+    tests:
+      - test_run_record_locks.py::test_a_worker_that_starts_a_run_takes_its_row_first
+      - test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order
+    rationale: A worker that starts takes the Run before its owner, against the order of every other admission, so the two can wait for each other.
+
+  - id: M-PI22-06
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/harness/session.py
+    edits:
+      - find: "        recorder.lock_run(db, self.run_id)\n"
+        replace: ""
+    tests:
+      - test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order
+      - test_run_record_locks.py::test_a_write_that_waited_for_a_takeover_is_refused
+    rationale: A worker's write holds the attempt and waits for the Run, which a cancel holds while it waits for the attempt, so the cancel fails.
+
+  - id: M-PI22-07
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/harness/hooks.py
+    edits:
+      - find: "    recorder.lock_run(db, run.id)\n    return run\n"
+        replace: "    return run\n"
+    tests:
+      - test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order
+      - test_run_record_locks.py::test_an_answer_that_waited_for_the_cancel_is_not_recorded
+      - test_run_record_locks.py::test_one_answer_from_two_callers_is_recorded_once
+    rationale: A client's answer takes the attempt before the Run, and is decided from the Action as it was before it waited.
+
+  - id: M-PI22-08
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/harness/hooks.py
+    edits:
+      - find: "        db.refresh(action, with_for_update=True)\n"
+        replace: "        pass\n"
+    tests: [test_run_record_locks.py::test_one_answer_from_two_callers_is_recorded_once]
+    rationale: The status that an answer replaces is the one read before the wait, so one answer from two callers is recorded twice.
+
+  - id: M-PI22-09
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/services/actions_service.py
+    edits:
+      - find: "            harness_hooks.lock_action(db, action)\n            previous_status = action.status\n"
+        replace: "            previous_status = action.status\n            harness_hooks.lock_action(db, action)\n"
+    tests: [test_run_record_locks.py::test_one_answer_from_two_callers_is_recorded_once]
+    rationale: The status that an answer replaces is noted before the wait, so one answer from two callers is recorded twice.
+
+  - id: M-PI22-10
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/harness/hooks.py
+    edits:
+      - find: "        if epoch_id is not None:\n            raise HarnessEnded(\"The Run has ended.\")\n        return\n"
+        replace: "        return\n"
+    tests: [test_run_record_locks.py::test_the_engine_begins_no_action_after_the_cancel_it_waited_for]
+    rationale: The engine begins an Action in a Run that ended while it waited, and nobody ever closes it.
+
+  - id: M-PI22-11
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/services/native_execution_service.py
+    edits:
+      - find: "        except HarnessEnded:\n"
+        replace: "        except ZeroDivisionError:\n"
+    tests: [test_run_record_locks.py::test_the_engine_begins_no_action_after_the_cancel_it_waited_for]
+    rationale: The engine takes the end of its Run for a failure of the tool and goes on, instead of stopping as it does at its own check.
+
+  - id: M-PI22-12
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/services/actions_service.py
+    edits:
+      - find: "            read_committed(db)\n            if user_id is not None:\n                self._assert_run_owner(db, action_data.run_id, user_id)\n"
+        replace: "            if user_id is not None:\n                self._assert_run_owner(db, action_data.run_id, user_id)\n"
+    tests:
+      - test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order
+      - test_run_record_locks.py::test_no_transaction_of_core_writes_to_a_runs_record_without_the_request
+    rationale: An Action begins in an attempt that ended while it waited.
+
+  - id: M-PI22-13
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/services/actions_service.py
+    edits:
+      - find: "            read_committed(db)\n            action = self._get_action_or_404(db, action_id, user_id)\n"
+        replace: "            action = self._get_action_or_404(db, action_id, user_id)\n"
+    tests:
+      - test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order
+      - test_run_record_locks.py::test_no_transaction_of_core_writes_to_a_runs_record_without_the_request
+    rationale: An answer is recorded in an attempt that a cancel ended while it waited.
+
+  - id: M-PI22-14
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            read_committed(db)\n            run = self._get_run_or_404(run_id, db)\n"
+        replace: "            run = self._get_run_or_404(run_id, db)\n"
+    tests:
+      - test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order
+      - test_run_record_locks.py::test_no_transaction_of_core_writes_to_a_runs_record_without_the_request
+    rationale: The end of a Run does not see an attempt that began while it waited, and leaves it running.
+
+  - id: M-PI22-15
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            read_committed(db)\n            run = (\n"
+        replace: "            run = (\n"
+    tests:
+      - test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order
+      - test_run_record_locks.py::test_no_transaction_of_core_writes_to_a_runs_record_without_the_request
+    rationale: The owner's cancel does not ask for what is committed, so one plain read before its lock would let it leave open what began while it waited.
+
+  - id: M-PI22-16
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/services/coding_approval.py
+    edits:
+      - find: "        read_committed(db)\n        require_mutable_user(db, user_id)\n"
+        replace: "        require_mutable_user(db, user_id)\n"
+    tests:
+      - test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order
+      - test_run_record_locks.py::test_no_transaction_of_core_writes_to_a_runs_record_without_the_request
+    rationale: An owner's decision is recorded in an attempt that ended while it waited.
+
+  - id: M-PI22-17
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/services/coding_approval.py
+    edits:
+      - find: "        read_committed(db)\n        run, action = _locked(db, action_id)\n        found = state(action)\n"
+        replace: "        run, action = _locked(db, action_id)\n        found = state(action)\n"
+    tests: [test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order]
+    rationale: The end of a wait for a decision reads from before its own wait, so what it reads without a lock does not show the owner's decision.
+
+  - id: M-PI22-18
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/daemons/agent_run_recovery.py
+    edits:
+      - find: "        read_committed(db)\n"
+        replace: ""
+    tests:
+      - test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order
+      - test_run_record_locks.py::test_no_transaction_of_core_writes_to_a_runs_record_without_the_request
+    rationale: The recovery program does not ask for what is committed, so one plain read before its lock would let it fail a Run whose worker has come back.
+
+  - id: M-PI22-19
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/clients/inference_usage_persistence.py
+    edits:
+      - find: "            read_committed(db)\n"
+        replace: ""
+    tests:
+      - test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order
+      - test_run_record_locks.py::test_no_transaction_of_core_writes_to_a_runs_record_without_the_request
+    rationale: The model calls of different Runs lock the gap where their claims go and refuse each other, so a Run fails for no reason of its own.
+
+  - id: M-PI22-20
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
+    edits:
+      - find: "        read_committed(ledger_db)\n"
+        replace: ""
+    tests:
+      - test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order
+      - test_run_record_locks.py::test_no_transaction_of_core_writes_to_a_runs_record_without_the_request
+    rationale: A session's report reads from before its own wait, so what it reads without a lock does not show that its attempt ended.
+
+  - id: M-PI22-21
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
+    edits:
+      - find: "        recorder.lock_run(ledger_db, run.id)\n"
+        replace: ""
+    tests:
+      - test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order
+      - test_run_record_locks.py::test_a_session_that_opened_while_its_run_was_cancelled_is_not_recorded
+    rationale: A session's report holds the attempt and waits for the Run, which a cancel holds while it waits for the attempt, so the cancel fails.
+
+  - id: M-PI22-22
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/services/native_execution_service.py
+    edits:
+      - find: "                read_committed(db)\n                parent_run = db.execute(\n"
+        replace: "                parent_run = db.execute(\n"
+    tests:
+      - test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order
+      - test_run_record_locks.py::test_no_transaction_of_core_writes_to_a_runs_record_without_the_request
+    rationale: Delegations of different Runs at one moment lock the gap where their attempts go and refuse each other.
+
+  - id: M-PI22-23
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/services/native_execution_service.py
+    edits:
+      - find: "                read_committed(db)\n                # The Run first, then its attempt, like every writer of a Run's record.\n"
+        replace: "                # The Run first, then its attempt, like every writer of a Run's record.\n"
+    tests:
+      - test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order
+      - test_run_record_locks.py::test_no_transaction_of_core_writes_to_a_runs_record_without_the_request
+    rationale: A research worker's retirement does not ask for what is committed, so one plain read before its lock would show it the attempt as it was before the cancel of the tree.
+
+  - id: M-PI22-24
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/services/native_execution_service.py
+    edits:
+      - find: "                    select(Run).where(Run.id == child_run_id).with_for_update()\n"
+        replace: "                    select(Run).where(Run.id == child_run_id)\n"
+    tests: [test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order]
+    rationale: A research worker's retirement holds its attempt and waits for its Run, which the cancel of the tree holds while it waits for the attempt.
+
+  - id: M-PI22-25
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/services/native_execution_service.py
+    edits:
+      - find: "                read_committed(db)\n                origin = db.get(Run, run_id)\n"
+        replace: "                origin = db.get(Run, run_id)\n"
+    tests:
+      - test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order
+      - test_run_record_locks.py::test_no_transaction_of_core_writes_to_a_runs_record_without_the_request
+    rationale: The cancel of a research tree leaves open what a worker began while it waited.
+
+  - id: M-PI22-26
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/services/native_execution_service.py
+    edits:
+      - find: "                for rid in [*sorted(ids - {run_id}), run_id]:\n"
+        replace: "                for rid in [run_id, *sorted(ids - {run_id})]:\n"
+    tests: [test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order]
+    rationale: The cancel of a research tree holds the root's Run and waits for a worker's, whose model call holds its own and waits for the root's, so the cancel fails.
+
+  - id: M-PI22-27
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/services/native_execution_service.py
+    edits:
+      - find: "                read_committed(db)\n                epoch = db.execute(\n"
+        replace: "                epoch = db.execute(\n"
+    tests:
+      - test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order
+      - test_run_record_locks.py::test_no_transaction_of_core_writes_to_a_runs_record_without_the_request
+    rationale: The steps that the workers of a research tree take at one moment are each counted without the others, so the tree's budget is exceeded.
+
+  - id: M-PI22-28
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/services/native_execution_service.py
+    edits:
+      - find: "                read_committed(db)\n                epoch = ledger.reserve_epoch(\n"
+        replace: "                epoch = ledger.reserve_epoch(\n"
+    tests:
+      - test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order
+      - test_run_record_locks.py::test_no_transaction_of_core_writes_to_a_runs_record_without_the_request
+    rationale: The supervisors of different Runs lock the gap where their attempts go and refuse each other.
+
+  - id: M-PI22-29
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/services/native_execution_service.py
+    edits:
+      - find: "                read_committed(db)\n                actor = ledger.activate_actor(\n"
+        replace: "                actor = ledger.activate_actor(\n"
+    tests:
+      - test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order
+      - test_run_record_locks.py::test_no_transaction_of_core_writes_to_a_runs_record_without_the_request
+    rationale: A supervisor's activation reads from before its own wait, so what it reads without a lock does not show that its attempt ended.
+
+  - id: M-PI22-30
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/services/native_execution_service.py
+    edits:
+      - find: "                read_committed(db)\n                actor = ledger.retire_actor(\n"
+        replace: "                actor = ledger.retire_actor(\n"
+    tests:
+      - test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order
+      - test_run_record_locks.py::test_no_transaction_of_core_writes_to_a_runs_record_without_the_request
+    rationale: A supervisor's retirement reads from before its own wait, so what it reads without a lock does not show that its attempt ended.
+
+  - id: M-PI22-31
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/services/native_execution_service.py
+    edits:
+      - find: "                read_committed(db)\n                epoch = ledger.complete_epoch(\n"
+        replace: "                epoch = ledger.complete_epoch(\n"
+    tests:
+      - test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order
+      - test_run_record_locks.py::test_no_transaction_of_core_writes_to_a_runs_record_without_the_request
+    rationale: An attempt's completion does not ask for what is committed, so one plain read before its lock would show it the attempt as it was before another writer ended it.
+
+  - id: M-PI22-32
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/services/execution_lifecycle_reconciler.py
+    edits:
+      - find: "            read_committed(db)\n"
+        replace: ""
+    tests:
+      - test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order
+      - test_run_record_locks.py::test_no_transaction_of_core_writes_to_a_runs_record_without_the_request
+    rationale: The ledger's repair program reads from before its own wait, so what it reads without a lock does not show what the worker's own end wrote.
+
+  # ---------------------------------------------------------------- INV-RUN-04
+  - id: M-RUN-43
+    invariant: INV-RUN-04
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            elif run.status == StatusEnum.cancelled:\n                raise HTTPException(409, \"Cancelled Run cannot transition\")\n"
+        replace: ""
+    tests:
+      - test_agent_harness.py::test_a_cancel_that_the_engine_meets_at_its_own_write_is_no_failure_of_the_run
+      - test_run_record_locks.py::test_a_failure_that_waited_for_the_cancel_is_not_written
+    rationale: The refusal that the engine met is stored as the failure of a Run that its owner cancelled.
+
+  - id: M-RUN-44
+    invariant: INV-RUN-04
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            run = db.query(Run).filter(Run.id == run_id).with_for_update().first()\n"
+        replace: "            run = db.query(Run).filter(Run.id == run_id).first()\n"
+    tests: [test_run_record_locks.py::test_a_failure_that_waited_for_the_cancel_is_not_written]
+    rationale: The write does not wait for the cancel that is under way, so it finds the Run at work and leaves the text of a failure in the cancelled Run.

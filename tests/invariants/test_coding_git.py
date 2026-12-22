@@ -47,12 +47,14 @@ import re
 import shutil
 import socket
 import ssl
+import struct
 import subprocess  # nosec B404 - real git is the client under test
 import sys
 import tempfile
 import threading
 import time
 import urllib.parse
+import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
@@ -818,6 +820,48 @@ def make_pack(
     return result.stdout
 
 
+def pack_object(kind: int, content: bytes, base: bytes = b"") -> bytes:
+    """One object as a pack holds it; ``base`` is the id of a delta's base."""
+    size = len(content)
+    head = bytearray([(kind << 4) | (size & 0x0F)])
+    size >>= 4
+    while size:
+        head[-1] |= 0x80
+        head.append(size & 0x7F)
+        size >>= 7
+    return bytes(head) + base + zlib.compress(content, 1)
+
+
+def written_pack(*objects: bytes) -> bytes:
+    """A pack that no git wrote: these objects in this order."""
+    data = b"PACK" + struct.pack(">II", 2, len(objects)) + b"".join(objects)
+    return data + hashlib.sha1(data).digest()  # nosec B324 - git's own format
+
+
+def pack_delta(base_size: int, size: int, *steps) -> bytes:
+    """A delta that says these sizes: ``(start, length)`` copies from the base, bytes are new."""
+    out = bytearray()
+    for number in (base_size, size):
+        while number > 0x7F:
+            out.append(number & 0x7F | 0x80)
+            number >>= 7
+        out.append(number)
+    for step in steps:
+        if isinstance(step, bytes):
+            out += bytes([len(step)]) + step
+        else:
+            start, length = step
+            out += b"\xff" + start.to_bytes(4, "little") + length.to_bytes(3, "little")
+    return bytes(out)
+
+
+def commit_bytes(message: bytes) -> bytes:
+    """A commit without a parent; its id depends on the message only."""
+    who = b"a <a@example.invalid> 1 +0000"
+    lines = (b"tree " + b"0" * 40, b"author " + who, b"committer " + who, b"", message)
+    return b"\n".join(lines)
+
+
 def receive(port: int, body: bytes) -> Answer:
     return raw(
         port,
@@ -1364,6 +1408,137 @@ def test_the_pack_reader_finds_every_commit_and_its_parents(pushed):
         pack.read_commits(
             make_pack(guest.work, second, base), pack.PackLimits(max_objects=1)
         )
+
+
+@pytest.mark.invariant("INV-COD-21")
+def test_the_pack_readers_work_grows_with_the_pack_in_whatever_order_it_comes():
+    """A guest writes the pack: a delta may come before its base, and a chain of them backwards.
+    Each is applied once, when its base is known, so the order costs nothing."""
+    count = 12_000
+    first = commit_bytes(b"%012d" % 0)
+    copied = len(first) - 12
+    deltas, base = [], first
+    for number in range(1, count + 1):
+        made = first[:-12] + b"%012d" % number
+        delta = pack_delta(len(base), len(made), (0, copied), made[-12:])
+        base_id = bytes.fromhex(pack.object_id(pack.COMMIT, base))
+        deltas.append(pack_object(pack.REF_DELTA, delta, base_id))
+        base = made
+    whole = pack_object(pack.COMMIT, first)
+
+    def read(*objects):
+        started = time.thread_time()
+        commits = pack.read_commits(written_pack(*objects))
+        return commits, time.thread_time() - started
+
+    in_order, forwards = read(whole, *deltas)
+    reversed_, backwards = read(*reversed(deltas), whole)
+    assert in_order == reversed_ and len(in_order) == count + 1
+    assert pack.object_id(pack.COMMIT, base) in in_order
+    assert backwards < 8 * forwards, (forwards, backwards)
+
+
+@pytest.mark.invariant("INV-COD-21")
+@pytest.mark.parametrize("named_by", ["offset", "id"])
+def test_a_delta_is_asked_for_its_size_before_a_byte_of_it_is_built(
+    monkeypatch, named_by
+):
+    """A delta of a few bytes can copy its base many times over: what it says it makes is asked
+    of the bytes that may be kept first, so a small pack never makes the reader build a lot."""
+    base = commit_bytes(b"x" * 70_000)[:65_536]
+    made = 8 * len(base)
+    limits = pack.PackLimits(max_kept=2 * made)
+    delta = pack_delta(len(base), made, *[(0, len(base))] * 8)
+    whole = pack_object(pack.COMMIT, base)
+    if named_by == "id":
+        base_id = bytes.fromhex(pack.object_id(pack.COMMIT, base))
+        objects = [whole] + [pack_object(pack.REF_DELTA, delta, base_id)] * 50
+    else:
+        # the distance back to the base, in git's own encoding of an offset
+        objects = [whole]
+        for _ in range(50):
+            distance = sum(len(found) for found in objects)
+            back = [distance & 0x7F]
+            while distance := distance >> 7:
+                distance -= 1
+                back.insert(0, 0x80 | (distance & 0x7F))
+            objects.append(pack_object(pack.OFS_DELTA, delta, bytes(back)))
+    built: list = []
+    apply_delta = pack.apply_delta
+
+    def counted(*arguments):
+        content = apply_delta(*arguments)
+        built.append(len(content))
+        return content
+
+    monkeypatch.setattr(pack, "apply_delta", counted)
+    commits = pack.read_commits(written_pack(*objects), limits)
+
+    assert built == [made]  # one fits beside its base; no other was built
+    assert set(commits) == {
+        pack.object_id(pack.COMMIT, base),
+        pack.object_id(pack.COMMIT, base * 8),
+    }
+
+    # a delta that says another size than it makes, or than its base has, is no pack at all
+    for sizes in ((len(base), made - 1), (len(base), made + 1), (len(base) - 1, made)):
+        wrong = pack_delta(*sizes, *[(0, len(base))] * 8)
+        base_id = bytes.fromhex(pack.object_id(pack.COMMIT, base))
+        with pytest.raises(pack.PackError):
+            pack.read_commits(
+                written_pack(whole, pack_object(pack.REF_DELTA, wrong, base_id))
+            )
+
+    # and it is left at the first step that passes the size that it said
+    copies: list = []
+
+    class Base(bytes):
+        def __getitem__(self, part):
+            copies.append(part)
+            return super().__getitem__(part)
+
+    more = pack_delta(len(base), len(base), *[(0, len(base))] * 1000)
+    with pytest.raises(pack.PackError):
+        pack.apply_delta(Base(base), more)
+    assert len(copies) == 2
+
+
+@needs_git
+@pytest.mark.invariant("INV-COD-21")
+def test_a_push_is_read_and_proved_beside_the_proxys_other_connections(
+    pushed, stand_in, monkeypatch
+):
+    """The pack's size and history are the guest's: neither step runs on the event loop, which
+    serves every other session."""
+    proxy, session, guest, base = pushed
+    ref = f"refs/heads/{BRANCH}"
+    new = guest.commit("beside.txt")
+    where: list = []
+
+    def watched(name):
+        step = getattr(pack, name)
+
+        def run(*arguments):
+            try:
+                asyncio.get_running_loop()
+            except RuntimeError:
+                where.append((name, "a thread of its own"))
+            else:
+                where.append((name, "the event loop"))
+            return step(*arguments)
+
+        monkeypatch.setattr(pack, name, run)
+
+    watched("read_commits")
+    watched("fast_forward")
+    data = make_pack(guest.work, new, base)
+    answer = receive(proxy.relay(session).port, push_body([(base, new, ref)], data))
+
+    assert f"ok {ref}" in report_lines(answer) and stand_in.refs()[ref] == new
+    assert where == [
+        ("read_commits", "a thread of its own"),
+        ("fast_forward", "a thread of its own"),
+    ]
 
 
 # --- section 6: the bounds and the record (INV-COD-24) ------------------------------------------

@@ -10,6 +10,12 @@ its ledger attempt in the same transaction that cancels it.
 Every hook is a no-op for a Run that is not in Agent Mode, and costs ordinary chat nothing
 beyond reading the Run's own snapshot. Every hook runs in the caller's transaction and never
 commits.
+
+Lock order, for every transaction that writes to an Agent Mode Run's record (PI-22): the Run's
+row, and then what belongs to the Run, its Actions and its attempt. The writers wait for each
+other at the Run's row, so a hook takes it before it looks at anything that another writer may
+be changing. A caller that changes the record began its transaction with ``read_committed``, so
+that what it reads once the row is free is what the other writer left.
 """
 
 from __future__ import annotations
@@ -23,7 +29,7 @@ from sqlalchemy.orm import Session
 from src.api.entities_api.harness import recorder
 from src.api.entities_api.harness import vocabulary as v
 from src.api.entities_api.harness.activation import run_is_agent_mode
-from src.api.entities_api.harness.errors import HarnessFenced
+from src.api.entities_api.harness.errors import HarnessEnded, HarnessFenced
 from src.api.entities_api.models.models import Action, Run
 from src.api.entities_api.services.execution_ledger_service import (
     ExecutionLedgerService,
@@ -42,8 +48,8 @@ def assert_current(db: Session, run_id: str, epoch_id: Optional[str]) -> None:
 
     The check reads under the attempt's row lock, the lock a takeover takes before it begins
     the next attempt. A write therefore either lands before the takeover, or waits for it and
-    is refused: no write of the old generation lands after the new one began. Callers take
-    their own Run lock first (the lock order is Run, then Action, then attempt).
+    is refused: no write of the old generation lands after the new one began. A caller that
+    needs the Run's row too takes it first.
     """
     if epoch_id is None:
         return
@@ -54,20 +60,40 @@ def assert_current(db: Session, run_id: str, epoch_id: Optional[str]) -> None:
 
 
 def _agent_run(db: Session, run_id: Optional[str]) -> Optional[Run]:
+    """The Agent Mode Run that a write belongs to, its row locked; None for ordinary chat."""
     run = db.get(Run, run_id) if run_id else None
-    return run if run_is_agent_mode(run) else None
+    if not run_is_agent_mode(run):
+        return None
+    recorder.lock_run(db, run.id)
+    return run
+
+
+def lock_action(db: Session, action: Action) -> None:
+    """Read an Action of an Agent Mode Run again, under the locks that its new status needs.
+
+    Its Run may have ended, or another caller may have answered it, since it was read: the
+    status that the write replaces is the one that the Action has now.
+    """
+    if _agent_run(db, action.run_id) is not None:
+        db.refresh(action, with_for_update=True)
 
 
 def action_created(
     db: Session, action: Action, *, epoch_id: Optional[str] = None
 ) -> None:
-    """Record that an Action of an Agent Mode Run began (and fence a superseded writer)."""
+    """Record that an Action of an Agent Mode Run began (and fence a superseded writer).
+
+    The engine (``epoch_id`` given) begins none once its Run has ended: nobody would ever write
+    how such an Action ended (INV-HRN-06, PI-15).
+    """
     run = _agent_run(db, action.run_id)
     if run is None:
         return
     assert_current(db, run.id, epoch_id)
     epoch = recorder.active_epoch(db, run)
     if epoch is None:
+        if epoch_id is not None:
+            raise HarnessEnded("The Run has ended.")
         return
     recorder.record(
         db,
@@ -252,9 +278,8 @@ def coding_explore_facts(action: Action) -> dict:
 def _open_actions(db: Session, run: Run) -> List[Action]:
     """The Run's Actions that have no terminal status, locked in a fixed order.
 
-    The lock order is Run (held by the caller), then Actions, then the attempt: the order in
-    which a client that completes an Action takes them (the Action, then ``action_status_changed``
-    takes the attempt), so a cancel and a completion that meet cannot wait for each other.
+    The caller holds the Run's row, which a client that completes an Action takes first
+    (``lock_action``), so a cancel and a completion that meet cannot wait for each other.
     """
     return list(
         db.execute(

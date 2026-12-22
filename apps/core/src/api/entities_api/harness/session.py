@@ -32,6 +32,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from src.api.entities_api.db.database import SessionLocal
+from src.api.entities_api.db.isolation import read_committed
 from src.api.entities_api.harness import lease, recorder
 from src.api.entities_api.harness import vocabulary as v
 from src.api.entities_api.harness.activation import run_is_agent_mode
@@ -111,18 +112,20 @@ class HarnessSession:
     async def _transaction(self, work: Callable[[Session], object]):
         def run():
             with SessionLocal.begin() as db:
+                read_committed(db)
                 return work(db)
 
         return await run_tracked_sync(run)
 
     def _mine(self, db: Session) -> Optional[RunExecutionEpoch]:
-        """The attempt this session holds, locked.
+        """The attempt this session holds, locked (the Run first, then its attempt).
 
         ``HarnessFenced`` when a newer attempt exists: this worker was presumed lost and must
         stop. None when the attempt is merely over (the Run reached a terminal status, whoever
         ended it): there is nothing left to record, and the engine stops at its own check of
         the Run's status.
         """
+        recorder.lock_run(db, self.run_id)
         epoch = recorder.lock_epoch(db, self.epoch_id)
         newest = recorder.latest_epoch(db, self.run_id, lock=True)
         if epoch is None or newest is None or newest.id != epoch.id:
@@ -425,9 +428,13 @@ def _open_actions(db: Session, run_id: str) -> List[Unresolved]:
 
 
 def _open(db: Session, run_id: str, budget: int) -> Optional[Opened]:
+    read_committed(db)
     run = db.get(Run, run_id)
     if run is None or not run_is_agent_mode(run):
         return None
+    # A cancel or another worker may have the Run at this moment: what follows is decided from
+    # the Run as it is once they have let go of it.
+    run = _LEDGER.lock_run_for_admission(db, run_id=run_id)
     status = recorder.status_text(run.status)
     if status in v.TERMINAL_RUN_STATUSES or _is_delegated_child(db, run_id):
         return None

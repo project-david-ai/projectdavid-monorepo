@@ -22,6 +22,7 @@ from sandbox.services.account_drain import (
 )
 from sandbox.services.code_execution_service import StreamingCodeExecutionHandler
 from sandbox.services.coding import installed as coding_installed
+from sandbox.services.coding.settings import CodingConfigError, workspace_root_from_env
 from sandbox.services.core_artifacts import (
     admit_session,
     admit_session_context,
@@ -209,19 +210,25 @@ async def account_drain_endpoint(
     # Without a coding service the drain is the one it always was.
     coding = coding_installed.service()
     beside = {}
-    if coding is not None:
-        await coding.close_owner(request.owner_id, "erasure")
-        beside["allowed_pids"] = frozenset(
-            coding.session_pids(except_owner=request.owner_id)
-        )
-        if coding.settings is not None:
-            beside["roots"] = (*DEFAULT_ROOTS, Path(coding.settings.workspace_root))
     try:
+        if coding is not None:
+            await coding.close_owner(request.owner_id, "erasure")
+            beside["allowed_pids"] = frozenset(
+                coding.session_pids(except_owner=request.owner_id)
+            )
+            # Also when the tool is off or a limit is not valid: an account is never reported
+            # as drained while its workspaces may be there.
+            root = (
+                coding.settings.workspace_root
+                if coding.settings is not None
+                else workspace_root_from_env(os.environ)
+            )
+            beside["roots"] = (*DEFAULT_ROOTS, Path(root))
         drain_account(
             request.owner_id,
             rooms_busy=bool(room_manager.sessions or room_manager.connections),
             **beside,
         )
-    except (DrainBlocked, OSError):
+    except (DrainBlocked, OSError, CodingConfigError):
         raise HTTPException(status_code=409, detail="Sandbox drain pending.") from None
     return {"owner_id": request.owner_id, "drained": True}

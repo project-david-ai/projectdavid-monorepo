@@ -57,15 +57,21 @@ def _positive(name: str, raw: str | None, default: int) -> int:
     return int(value)
 
 
-def coding_settings_from_env(environ: Mapping[str, str]) -> CodingSettings:
-    """The settings, each read by its own name so that the deployment check finds it."""
+def workspace_root_from_env(environ: Mapping[str, str]) -> str:
+    """Where the workspaces lie, read apart from the limits: an owner's erasure finds what is
+    kept there whatever else is wrong with the settings (INV-COD-04)."""
     root = (
         environ.get("CODING_WORKSPACE_ROOT") or ""
     ).strip() or DEFAULTS.workspace_root
     if not root.startswith("/"):
         raise CodingConfigError("CODING_WORKSPACE_ROOT must be an absolute path.")
+    return root.rstrip("/") or "/"
+
+
+def coding_settings_from_env(environ: Mapping[str, str]) -> CodingSettings:
+    """The settings, each read by its own name so that the deployment check finds it."""
     settings = CodingSettings(
-        workspace_root=root.rstrip("/") or "/",
+        workspace_root=workspace_root_from_env(environ),
         workspace_bytes=_positive(
             "CODING_WORKSPACE_BYTES",
             environ.get("CODING_WORKSPACE_BYTES"),

@@ -69,3 +69,9 @@ fails closed (INV-INF-06). MCP registrations also reference credentials
 Provider key resolution locks the key row against concurrent revocation; attempt operations lock
 the attempt row (`_locked`). SQLite ignores `SELECT ... FOR UPDATE`, so these are reviewed rather
 than proved (task T043 in [001 tasks](../001-platform-baseline/tasks.md)).
+
+The claim of a model call writes to its Run's record, so it keeps that record's order and asks for
+what is committed before its first statement (PI-22, [006](../006-execution-ledger/data-model.md),
+"Locks"): the owner's row, the erasure receipt, the Run's (a research worker's before its root's) and
+the attempt's. The suite reads this off the statements that Core sends, and claims of different Runs
+that come at one moment were run on a MySQL 8.0 server by hand (GAP-75).

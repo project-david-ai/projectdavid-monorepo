@@ -29,6 +29,8 @@ from src.api.entities_api.services.openai_compat_service import (
     ChatRequest,
     CompatError,
     _count,
+    _json_object,
+    _one_of,
     _unset,
     invalid,
     max_messages,
@@ -129,7 +131,7 @@ def _image(block, where: str) -> dict:
     kind = source.get("type")
     if kind == "base64":
         _keys(source, ("type", "media_type", "data"), f"{where}.source")
-        if source.get("media_type") not in _MEDIA:
+        if not _one_of(source.get("media_type"), _MEDIA):
             raise invalid(f"{where}.source.media_type")
         data = _text(source.get("data"), f"{where}.source.data")
         url = f"data:{source['media_type']};base64,{data}"
@@ -229,7 +231,7 @@ def _turn_effort(raw, where: str, ignored: set) -> bool:
     if not isinstance(raw, dict):
         raise invalid(f"{where}.output_config")
     _keys(raw, ("effort",), f"{where}.output_config")
-    if raw.get("effort") not in _EFFORTS:
+    if not _one_of(raw.get("effort"), _EFFORTS):
         raise invalid(f"{where}.output_config.effort")
     ignored.add("messages.output_config.effort")
     return True
@@ -250,7 +252,7 @@ def _messages(raw, system, limit: int, ignored: set) -> tuple[list, Optional[str
         if not isinstance(message, dict):
             raise invalid(where)
         role = message.get("role")
-        if role not in _ROLES:
+        if not _one_of(role, _ROLES):
             raise invalid(f"{where}.role")
         if role == "system":
             # A system message in the conversation (Claude Code sends them) keeps its place.
@@ -429,7 +431,7 @@ def _tool_choice(raw, tools: list, ignored: set):
         return "required"
     if kind == "tool":
         name = raw.get("name")
-        if name not in {tool["function"]["name"] for tool in tools}:
+        if not _one_of(name, {tool["function"]["name"] for tool in tools}):
             raise invalid("tool_choice.name")
         return {"type": "function", "function": {"name": name}}
     raise invalid("tool_choice.type")
@@ -445,7 +447,7 @@ def _thinking(raw, ignored: set) -> bool:
     if not isinstance(raw, dict):
         raise invalid("thinking")
     kind = raw.get("type")
-    if kind not in _THINKING:
+    if not _one_of(kind, _THINKING):
         raise invalid("thinking.type")
     allowed = {"disabled": ("type",), "enabled": ("type", "budget_tokens", "display")}
     _keys(raw, allowed.get(kind, ("type", "display")), "thinking")
@@ -457,7 +459,7 @@ def _thinking(raw, ignored: set) -> bool:
             raise invalid("thinking.budget_tokens")
         ignored.add("thinking.budget_tokens")
     display = raw.get("display")
-    if display is not None and display not in _DISPLAY:
+    if display is not None and not _one_of(display, _DISPLAY):
         raise invalid("thinking.display")
     return display != "omitted"
 
@@ -475,7 +477,7 @@ def _output_config(raw) -> Optional[str]:
     effort = raw.get("effort")
     if effort is None:
         return None
-    if effort not in _EFFORTS:
+    if not _one_of(effort, _EFFORTS):
         raise invalid("output_config.effort")
     return _EFFORTS[effort]
 
@@ -505,12 +507,7 @@ def _context_management(raw) -> None:
 
 def parse_messages_request(body: bytes) -> MessagesRequest:
     """Check a Messages request body (INV-INF-11, INV-INF-16); nothing is spent on a refusal."""
-    try:
-        data = json.loads(body)
-    except (ValueError, UnicodeDecodeError):
-        raise invalid(None) from None
-    if not isinstance(data, dict):
-        raise invalid(None)
+    data = _json_object(body)
     ignored: set = set()
     for key, value in data.items():
         if key in _HONOURED:
@@ -729,7 +726,7 @@ class MessageReply:
             arguments = call["arguments"]
             try:
                 value = json.loads(arguments) if arguments.strip() else {}
-            except ValueError:
+            except (ValueError, RecursionError):
                 value = None
             if not isinstance(value, dict):
                 if self.finish == "length":

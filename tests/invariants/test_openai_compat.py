@@ -2819,12 +2819,14 @@ def test_the_callers_messages_reach_the_model_in_order_and_its_calls_come_back_w
     assert events[-2]["delta"]["stop_reason"] == "tool_use"
     assert events[-1] == {"type": "message_stop"}
 
-    # A call whose input is not a JSON object is never made up: the reply fails instead.
-    world.provider.frames = _calls_reply(("Bash", '{"command": '))
-    assert _message(world, tools=CLAUDE_CODE_TOOLS).status_code == 502
-    broken = _response_events(_message(world, tools=CLAUDE_CODE_TOOLS, stream=True))
-    assert broken[-1]["type"] == "error"
-    assert "message_stop" not in {event["type"] for event in broken}
+    # A call whose input is not a JSON object, or is nested deeper than one can be read, is
+    # never made up: the reply fails instead.
+    for written in ('{"command": ', '{"command": ' + "[" * 5000 + "]" * 5000 + "}"):
+        world.provider.frames = _calls_reply(("Bash", written))
+        assert _message(world, tools=CLAUDE_CODE_TOOLS).status_code == 502
+        broken = _response_events(_message(world, tools=CLAUDE_CODE_TOOLS, stream=True))
+        assert broken[-1]["type"] == "error"
+        assert "message_stop" not in {event["type"] for event in broken}
     # Cut off in the middle of a call, the unfinished call is left out: the stop reason says so.
     frames = _calls_reply(("Bash", '{"command": '), text="Run")
     frames[-2]["choices"][0]["finish_reason"] = "length"
@@ -3645,3 +3647,94 @@ def test_a_cancelled_request_for_a_whole_reply_gives_its_local_call_up_and_logs_
     lines = [r.getMessage() for r in caplog.records if "OPENAI_COMPAT request_id" in r.getMessage()]
     assert len(lines) == 1
     assert "status=499 code=client_closed_request" in lines[0]
+
+
+# --------------------------------------------------------------------------- INV-INF-11 (any JSON)
+# A request's body is whatever JSON its caller wrote. Each of these stands where one word of a
+# fixed list belongs, and no list of words can even be asked whether it holds a list or an object.
+def _chat_words(odd):
+    function = {"name": "look", "parameters": {"type": "object"}}
+    yield "messages[0].role", {"messages": [{"role": odd, "content": "x"}]}
+    yield "reasoning_effort", {"reasoning_effort": odd}
+    yield (
+        "tool_choice",
+        {
+            "tools": [{"type": "function", "function": function}],
+            "tool_choice": {"type": "function", "function": {"name": odd}},
+        },
+    )
+
+
+def _responses_words(odd):
+    function = {"type": "function", "name": "look", "parameters": {"type": "object"}}
+    yield "input[0].role", {"input": [{"type": "message", "role": odd, "content": "x"}]}
+    yield "tools[0].type", {"tools": [{"type": odd}]}
+    yield (
+        "tool_choice",
+        {"tools": [function], "tool_choice": {"type": "function", "name": odd}},
+    )
+    yield "reasoning.effort", {"reasoning": {"effort": odd}}
+    yield "reasoning.summary", {"reasoning": {"summary": odd}}
+    yield "reasoning.generate_summary", {"reasoning": {"generate_summary": odd}}
+    yield "text.verbosity", {"text": {"verbosity": odd}}
+
+
+def _messages_words(odd):
+    tool = {"name": "look", "input_schema": {"type": "object"}}
+    image = {"type": "image", "source": {"type": "base64", "media_type": odd, "data": "AA=="}}
+    turn = {"role": "system", "content": "x", "output_config": {"effort": odd}}
+    yield "messages.0.role", {"messages": [{"role": odd, "content": "x"}]}
+    yield (
+        "messages.0.content.0.source.media_type",
+        {"messages": [{"role": "user", "content": [image]}]},
+    )
+    yield "messages.1.output_config.effort", {"messages": [*OK_PROMPT, turn]}
+    yield "tool_choice.name", {"tools": [tool], "tool_choice": {"type": "tool", "name": odd}}
+    yield "thinking.type", {"thinking": {"type": odd}}
+    yield "thinking.display", {"thinking": {"type": "adaptive", "display": odd}}
+    yield "output_config.effort", {"output_config": {"effort": odd}}
+
+
+def _names_the_place(response, path, param):
+    """The answer is a 400 with the dialect's own error object, which names the place."""
+    assert response.status_code == 400, (param, response.text)
+    if path == MESSAGES:
+        named = f"{param}: " if param else ""
+        return _refusal(
+            response,
+            400,
+            "invalid_request_error",
+            f"{named}Invalid value for this parameter.",
+        )
+    error = response.json()["error"]
+    assert (error["type"], error["param"]) == ("invalid_request_error", param)
+    assert error["code"] in ("invalid_value", "unsupported_parameter")
+
+
+@pytest.mark.invariant("INV-INF-11", "INV-INF-15", "INV-INF-16")
+@pytest.mark.parametrize(
+    "route, fields, words",
+    [
+        pytest.param(*case.values, words, id=case.id)
+        for case, words in zip(
+            WHOLE_REPLIES, (_chat_words, _responses_words, _messages_words)
+        )
+    ],
+)
+def test_a_body_with_any_json_anywhere_gets_the_dialects_refusal_and_never_a_plain_500(
+    claude, route, fields, words
+):
+    world = claude
+    headers = {**_auth(world.key), "Content-Type": "application/json"}
+    with _client() as client:
+        for odd in (["low"], {"name": "low"}):
+            for param, change in words(odd):
+                body = {"model": MANAGED, **fields, **change}
+                _names_the_place(client.post(route, json=body, headers=headers), route, param)
+        # What is not a JSON object is no place in one; nor is what is nested deeper than JSON
+        # can be read.
+        deep = b'{"model": "m", "metadata": ' + b"[" * 100_000 + b"]" * 100_000 + b"}"
+        for body in (deep, b"\xff\xfe{", b'{"model": ', b"[]", b"1"):
+            answer = client.post(route, content=body, headers=headers)
+            _names_the_place(answer, route, None)
+    assert _spent(world) == (0, 0, 0, 0, 0)

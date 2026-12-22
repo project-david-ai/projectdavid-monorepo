@@ -7,9 +7,9 @@ the invariant suite is in [001 quickstart](../001-platform-baseline/quickstart.m
 
 ```bash
 cd tests/invariants
-python -m pytest test_agent_harness.py                 # 72 passed (55 functions), none expected to fail
+python -m pytest test_agent_harness.py                 # 85 passed (58 functions), none expected to fail
 python -m pytest test_registry.py                      # catalogue, tests, kill list and specs agree
-python mutation/run_kill_list.py --context harness     # 103 mutants, about 2.5 min with 3 jobs
+python mutation/run_kill_list.py --context harness     # 110 mutants, about 2.5 min with 3 jobs
 python mutation/run_kill_list.py --check               # fragments still match the code
 ```
 
@@ -111,8 +111,9 @@ text (nothing is repeated). Neither value was measured against production latenc
 1. A new event type goes in `harness/vocabulary.py`; its details must be on the ledger's
    allow-list (`SAFE_EVENT_DETAIL_KEYS`), which refuses anything else. Never add a key that can
    carry content.
-2. Every write of the engine to a Run or an Action carries the attempt (`harness_epoch_id`) and
-   goes through `hooks.assert_current`; a new write point that skips it is a hole in INV-HRN-08.
+2. Every write of the engine to a Run, an Action or a message of the thread carries the attempt
+   (`harness_epoch_id`) and goes through `hooks.assert_current`; a write point that skips it is a
+   hole in INV-HRN-08 (the thread's messages were one, GAP-71).
 3. Add a test with `@pytest.mark.invariant("INV-HRN-..")` and a mutant for the guard in
    `mutation/kill_list.yaml` (the mutant's tests must carry the mutant's invariant marker).
 4. `python render_contracts.py`, then `python -m pytest test_registry.py`.

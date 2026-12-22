@@ -16,6 +16,7 @@ from types import SimpleNamespace
 import httpx
 import jwt
 import pytest
+from sandbox.services.coding.service import CodingService
 
 from src.api.entities_api.clients.bedrock_models import MODELS
 from src.api.entities_api.daemons import coding_tool_names_audit as audit
@@ -97,6 +98,22 @@ def test_the_environment_names_are_the_operators_or_the_standard_one():
     assert coding_tool.environment_names(listed) == {"standard", "gpu"}
     for broken in ("{", "[1]", "7"):
         assert coding_tool.environment_names({"CODING_ENVIRONMENTS": broken}) == set()
+
+
+def test_a_deployment_that_names_no_environment_offers_the_coding_tool_to_nobody():
+    environ = {"CODING_ENVIRONMENTS": "{}"}
+    refusal = coding_tool.declaration_refusal(
+        [{"type": "coding", "mode": "plan"}],
+        agent_mode=True,
+        environ=environ,
+        owner_id="user_1",
+    )
+    assert refusal == coding_tool.TEXT_ENVIRONMENT
+    # and for an Assistant that declared it before, the sandbox opens no session
+    isolating = SimpleNamespace(tenant_isolated=True, host_isolated=True)
+    service = CodingService.from_env(environ, isolating)
+    assert not service.ready
+    assert service.status()["reason"] == "no coding environment is usable"
 
 
 # --- the token of one call --------------------------------------------------------------------

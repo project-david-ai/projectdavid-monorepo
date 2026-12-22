@@ -8,12 +8,12 @@ the suite is required to catch, with the rest of the same list in `mutation/kill
 (`kill_list_coding.yaml` holds the coding agent's, `kill_list_gateway.yaml` the outbound
 gateway's, `kill_list_limits.yaml` what a deployment offers and bounds for coding and the
 shipped policy's ceilings, `kill_list_review.yaml` the eight minor points of an independent
-review), so that no file passes the 500 KB that the
-repository's pre-commit check allows.
+review, what a second reading of the merged code found and what a MySQL server then showed), so
+that no file passes the 500 KB that the repository's pre-commit check allows.
 
 ```bash
-python -m pytest -m "not mutation"   # invariants, gaps, registry (about 2 min)
-python -m pytest                     # plus the 1719 required mutants (about 20 min on 4 cores)
+python -m pytest -m "not mutation"   # invariants, gaps, registry (about 12 min on 4 cores)
+python -m pytest                     # plus the 1805 required mutants (about 80 min on 4 cores)
 ```
 
 Production code is imported read-only (from this checkout, or from `INVARIANTS_CODE_ROOT`);
@@ -40,7 +40,7 @@ invariant: `specs/001-platform-baseline/quickstart.md`.
 - The required kill list runs every night against `dev` and on demand
   (`.github/workflows/invariants-nightly.yml`, "Run workflow"). A surviving mutant fails the run
   and is named in its annotations and summary. The job may run 90 minutes; the list took about
-  31 minutes for 719 mutants and 51 minutes for 1314 on a standard runner.
+  31 minutes for 719 mutants, 51 minutes for 1314 and 68 minutes for 1719 on a standard runner.
 - Both call `.github/workflows/_invariants.yml`, which installs Core's locked API requirements the
   way Core's own test job does, on Python 3.11 (the Core API image's version). To reproduce a
   failure, follow `specs/001-platform-baseline/quickstart.md` with that Python.

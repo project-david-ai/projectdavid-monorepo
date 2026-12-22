@@ -47,6 +47,14 @@ start (else both defaults); `CODING_KEEP_RECENT_EXCHANGES` is a whole number fro
   request of the Run (a trusted summary is not a user message here).
 - Every tool exchange whole: an assistant message with tool calls together with every tool message
   that answers it, or none of them.
+- Each call with one answer, directly behind the message that made it (tasks T097, GAP-66).
+  Providers refuse a call without its answer, an answer in another place and a second one, and a
+  thread may hold all three: a Run that its owner cancelled while a command worked leaves the call
+  without an answer, the command may still answer behind the owner's next message, and a call may
+  hold a second answer, which a client can send and a worker that had lost its Run could write
+  (GAP-71). The context moves an answer behind its call, counts the first one, gives a call that has
+  none the words that recovery stores for an unknown outcome (INV-HRN-09) and leaves out a tool
+  message that answers no call. It is measured, masked and written into a summary in that form.
 - The newest exchange: the newest tool exchange and every message after it, as stored (never
   masked, summarised or left out).
 - Every stored message, unchanged: condensation changes what a call sees, never the thread.
