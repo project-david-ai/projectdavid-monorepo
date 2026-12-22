@@ -22,7 +22,7 @@ without a server. CI always runs them; to run them here, start one that lasts as
 docker run --rm -d --name invariants-mysql -p 127.0.0.1:3306:3306 --tmpfs /var/lib/mysql \
   -e MYSQL_ALLOW_EMPTY_PASSWORD=yes mysql:8.0
 export INVARIANTS_MYSQL_URL=mysql+pymysql://root@127.0.0.1:3306
-python -m pytest -m mysql                      # about 9 min
+python -m pytest -m mysql                      # about 13 min
 python mutation/run_kill_list.py --mysql       # their mutants, about 3 min
 ```
 

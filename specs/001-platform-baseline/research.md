@@ -184,7 +184,10 @@ killed through the error type).
   the other, so the code's own result without a race says what its result in one must be. No test
   states what a writer should do, so none can state it wrongly, and a new pair of parties is a line.
   Stopping at every point leaves nothing to luck: each fault that the first run found shows on every
-  run, where a load of requests found it once in some hundred.
+  run, where a load of requests found it once in some hundred. The tables must not remember, though.
+  MySQL keeps a deleted row until it purges it, some milliseconds later, and a search that meets one
+  locks that row instead of the gap where it was. So a table that a meeting changed is made anew for
+  the next one (`TRUNCATE`); while its rows were only deleted, a mutant passed now and then.
 - **Alternatives**: a load of random requests (finds a race once in a while and cannot say that
   there is none); assertions on each race by hand (as many judgements as pairs, 630 of a Run's
   writers alone); `SKIP LOCKED` or a retry of what MySQL ended (hides the order instead of keeping

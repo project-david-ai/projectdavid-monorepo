@@ -382,7 +382,7 @@ Full model: [data-model.md](data-model.md).
   then went into CI, and a check of an API key that held up every other request, registered and closed
   the same day two medium gaps more (GAP-77, GAP-78): zero critical and zero high gaps are open.
 - **SC-005**: The suite runs offline on a 4-core machine (the tests on MySQL against a server on it,
-  in about 9 minutes more): the tests in about 12 minutes and the
+  in about 13 minutes more): the tests in about 12 minutes and the
   whole suite, kill list included, in about 80 (the baseline's 5 minutes ended with the mutants that
   the fixes added, the 15 minutes that followed with the extension of the execution authority change,
   and the 20 minutes with the network of the coding agent; the kill list runs every night, not on

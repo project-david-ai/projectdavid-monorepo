@@ -2620,7 +2620,7 @@ reached the caller as a plain 500, and the work of that caller was undone.
 - **Verified offline**: 1734 invariant test cases against the real production code (181 invariants,
   17 contexts), 1825 required mutants (all killed), registry checks for catalogue, markers, kill
   list, closed gaps and rendered contracts. 156 of the cases and 14 of the mutants need a MySQL server
-  on the same machine: about 10 minutes and 2 minutes. The other tests take about 2 to 13 minutes on 4 cores
+  on the same machine: about 13 minutes and 2 minutes. The other tests take about 2 to 13 minutes on 4 cores
   (688 seconds as an unprivileged user for the 2335 after the writers of one Run on a MySQL server
   on 2026-12-22, while 242 mutants ran beside it for most of it, 663 seconds for the 2273 after the second reading of the merged coding agent the
   same day, 698 seconds for the 2210 after the eight minor points of an

@@ -11,8 +11,8 @@ migrations build it, and drops it at the end. It touches no other one.
 
 **A meeting.** Two parties do their work at the same time: the first one stops at one of its
 points (behind each statement, and where each transaction begins), the second one runs until it
-has ended or waits for a lock, and then the first one goes on. Nothing depends on luck, so
-``meetings`` tries every point.
+has ended or waits for a lock, and then the first one goes on. Nothing depends on luck:
+``faults`` tries every point, each time in tables that keep no trace of the time before.
 
 **What is right.** Transactions that lock what they decide on are as good as transactions one
 after the other. So a meeting must leave exactly what is left when the two take turns: the same
@@ -103,48 +103,48 @@ class Server:
             db.execute(text(f"DROP DATABASE IF EXISTS `{self.name}`"))
         self._admin.dispose()
 
-    def _used(self, db) -> list:
+    def _read(self, db) -> dict:
         db.execute(text(f"USE `{self.name}`"))
-        first = " UNION ALL ".join(
+        used = " UNION ALL ".join(
             f"(SELECT '{name}' FROM `{name}` LIMIT 1)" for name in self._tables
         )
-        return db.execute(text(first)).scalars().all()
+        return {
+            name: [
+                dict(row)
+                for row in db.execute(text(f"SELECT * FROM `{name}`")).mappings()
+            ]
+            for name in db.execute(text(used)).scalars().all()
+        }
 
     def holds(self, rows: dict) -> None:
-        """Let the database hold ``rows`` and nothing else.
+        """Let the database hold ``rows`` and nothing else, and no trace of what it held.
 
-        A table that holds none of them loses every trace of what it held. MySQL keeps a deleted
-        row for a while, and a lock on such a row looks like one on the gap where it was.
+        MySQL keeps a deleted or changed row until it purges it, some milliseconds later, and a
+        search that meets such a row does not lock what it locks where there never was one. So a
+        table that has changed is not emptied row by row: TRUNCATE makes it anew.
         """
         with self._admin.connect() as db:
             db.execute(text("SET FOREIGN_KEY_CHECKS = 0"))
-            used = self._used(db)
-            for name in used:
-                if name not in rows:
+            now = self._read(db)
+            for name in now:
+                if now[name] != rows.get(name):
                     db.execute(text(f"TRUNCATE TABLE `{name}`"))
             db.execute(text("START TRANSACTION"))
-            for name in used:
-                if name in rows:
-                    db.execute(text(f"DELETE FROM `{name}`"))
             for name, part in rows.items():
-                columns = ", ".join(f"`{column}`" for column in part[0])
-                values = ", ".join(f":{column}" for column in part[0])
-                db.execute(
-                    text(f"INSERT INTO `{name}` ({columns}) VALUES ({values})"), part
-                )
+                if part != now.get(name):
+                    columns = ", ".join(f"`{column}`" for column in part[0])
+                    values = ", ".join(f":{column}" for column in part[0])
+                    db.execute(
+                        text(f"INSERT INTO `{name}` ({columns}) VALUES ({values})"),
+                        part,
+                    )
             db.execute(text("COMMIT"))
             db.execute(text("SET FOREIGN_KEY_CHECKS = 1"))
 
     def rows(self) -> dict:
         """What is committed: the rows of every table that has any."""
         with self._admin.connect() as db:
-            return {
-                name: [
-                    dict(row)
-                    for row in db.execute(text(f"SELECT * FROM `{name}`")).mappings()
-                ]
-                for name in self._used(db)
-            }
+            return self._read(db)
 
     def waiting(self) -> set:
         """The connections that wait for a row lock now."""
@@ -392,6 +392,7 @@ def faults(server: Server, keys: dict, pair: tuple, again, *, alike=False) -> li
     that do the same (``alike``) it does not matter which one stops, so only the first does.
     """
     before = server.rows()
+    server.holds({})  # nor a trace of how the two came to what they find
     turns, met = set(), []
     for turned in (False,) if alike else (False, True):
         point, meets = 0, True

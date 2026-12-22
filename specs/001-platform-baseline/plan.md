@@ -322,7 +322,7 @@ kill list of 1719 mutants, run beside each other while Core's unit tests and rep
 new tests shared the machine for part of it, all with three jobs, and after the second reading of
 the merged coding agent 663 seconds for the 2273 tests, and after the writers of one Run on a
 MySQL server 688 seconds for the 2335 tests, while 242 mutants ran beside them for most of it, and
-the 156 tests that need that server 587 seconds in one process
+the 156 tests that need that server 805 seconds in one process
 (M-SBX07-02
 survives as root, as
 the quickstart warns, and is killed as an unprivileged user; 11 minutes 25 seconds for 579 before the extension, 8 minutes 11 seconds for
