@@ -176,7 +176,7 @@ training image's import boundary). No gap remains open.
 ### Suite operations (this repository)
 
 - [X] T042 Run `tests/invariants` in CI (a job in `.github/workflows/ci.yml` or a separate workflow); a maintainer decision because a change to `ci.yml` runs every package's CI [done 2026-12-12: job `invariants` in `ci.yml` runs `pytest -m "not mutation"` on every change and `ci-gate` requires it; `invariants-nightly.yml` runs the kill list every night against `dev`; both call `_invariants.yml`]
-- [ ] T043 Add a MySQL concurrency harness for the documented lock orders (erasure versus admission, revocation versus resolution, run admission per thread) [context tasks: 005: T009, 006: T009, 007: T007]
+- [ ] T043 Add a MySQL concurrency harness for the documented lock orders (erasure versus admission, revocation versus resolution, run admission per thread) [context tasks: 005: T009, 006: T009, 007: T007]. A MySQL server run by hand on 2026-12-22 found three faults that a reading of the locks had passed (T142): the harness should run the meetings of a Run's writers too
 - [ ] T044 [P] Fix the side findings in gap-report.md (duplicate `api_key_router` mount, unmounted `samba_router`, ~~`create_thread` with `participant_ids=None`~~ done 2026-12-12 with M-CNV-22 (five more conversation side findings, M-CNV-23 to M-CNV-29, were found and fixed the same day), ~~naive license timestamps~~ done 2026-12-12 with M-DST-13) [context tasks: 003: T013, 011: T007]
 
 ## Dependencies and execution order
@@ -691,3 +691,14 @@ collected, 1719 mutants and 64 gaps (1 open, 63 closed).
 expected failure but GAP-53's; GAP-65 to GAP-72 are registered and closed; 1771 of 1771 mutants are
 killed (52 of them new). The counts are 179 invariants in 17 contexts, 1516 invariant test cases,
 2273 without the mutants, 4044 collected, 1771 mutants and 72 gaps (1 open, 71 closed).
+
+## Phase 44: the same Runs on a MySQL server (no amendment)
+
+- [X] T142 HIGH [US2] [US4] Run Agent Mode on MySQL, the server that Core uses, since T140 made every Agent Mode Run of a deployment enter the harness for the first time and no proof had ever shown its row locks at work (the suite's SQLite has none): two parties at a time on one Run, then all of them at once, then the application with a scripted model, on a server set up as its official image runs it. Close what it found: GAP-73 (high, PI-22 and INV-HRN-06: a cancel, a takeover, a decision or an answer failed when it met a write of the Run's worker; 006: T015, 014: T031), GAP-74 (high, PI-22, INV-HRN-03, INV-HRN-06, INV-HRN-08 and PI-15: a writer that had waited for a Run decided from what it had read before, so that two workers could execute one Run, a cancelled Run got an attempt that nothing ended and one answer was recorded twice; 006: T016, 014: T031) and GAP-75 (medium, PI-22: the first writes of different Runs refused each other; 006: T017, 007: T018), under the new rule PI-22, owned by the ledger and spanning runs, harness, coding and accounting: a Run's writers take its rows in one order, ask for what is committed first and decide once the Run's row is theirs. Rejected: a retry of what MySQL ended, READ COMMITTED for the whole engine and a lock in Redis (014 research D12). Tests: 12 functions of 51 cases in the new `test_run_record_locks.py`, which reads the locks off the statements that Core sends for each of 36 writers, lets another writer commit where one would wait, and scans Core's code for a transaction that writes to a Run's record without the request; 40 of them fail on the code before the change. 32 required mutants in `kill_list_review.yaml` (M-PI22-01 to M-PI22-32), all killed, and the finds of M-HRN01-05, M-HRN08-15, M-HRN08-20 and M-HRN08-21 follow the code. No table, column, route, setting or frame changes [done 2026-12-22]
+- [X] T143 LOW Bring the documents in line: what the lock sections of 001, 005, 006, 007 and 014 say, the coverage limits of `research.md`, the counts in `spec.md`, `plan.md`, `quickstart.md`, `gap-report.md` and `tests/invariants/README.md`, the kill list's files, the tasks of 005, 006, 007, 014 and 016, and the rendered contracts [done 2026-12-22]
+
+**Checkpoint (2026-12-22, a MySQL server)**: PI-22 is added and enforced; GAP-73 to GAP-75 are
+registered and closed; none but GAP-53 is encoded as an expected failure; 1803 of 1803 mutants are
+killed (32 of them new). The counts are 180 invariants in 17 contexts, 1567 invariant test cases,
+2335 without the mutants, 4138 collected, 1803 mutants and 75 gaps (1 open, 74 closed). A MySQL
+server in CI is left to T043.

@@ -147,6 +147,7 @@ This context takes part in these cross-context rules; each is specified, proved 
 | PI-15 | [Agent harness (Agent Mode execution)](../../../specs/014-agent-harness/spec.md) | runs, ledger, harness | enforced | none |
 | PI-20 | [Coding agent (workspaces and sessions)](../../../specs/016-coding-agent/spec.md) | coding, runs, harness, ledger, identity | enforced | none |
 | PI-21 | [Coding agent (workspaces and sessions)](../../../specs/016-coding-agent/spec.md) | coding, runs, harness, identity | enforced | none |
+| PI-22 | [Execution ledger](../../../specs/006-execution-ledger/spec.md) | ledger, runs, harness, coding, accounting | enforced | none |
 
 ## Gaps
 

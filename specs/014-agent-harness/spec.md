@@ -395,9 +395,10 @@ Full model: [data-model.md](data-model.md).
   production latencies.
 - Core processes that share a database agree on the time to within a small fraction of the stall
   window.
-- The suite's database is SQLite, which has no row locks: the refusal of an old generation and the
-  order of the writes are proved; the locking that makes them linearisable on MySQL is read, not run
-  ([research.md](research.md), M6).
+- The suite's database is SQLite, which has no row locks: the refusal of an old generation, the
+  order of the writes and the order of the row locks, read off the statements that Core sends
+  (PI-22), are proved; the locking itself, which makes them linearisable on MySQL, was run on a MySQL
+  8.0 server by hand on 2026-12-22 and is not run with every change ([research.md](research.md), M6).
 - Other bounded contexts reach this one through the Run and Action services and the ledger:
   [002-identity-access](../002-identity-access/spec.md) (owner scoping, the erasure fence),
   [003-conversation](../003-conversation/spec.md) (the thread that a checkpoint commits to),

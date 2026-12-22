@@ -236,6 +236,10 @@ they are, because no rule covers them and nothing is lost: a client's stream tha
 when its Run is cancelled; an ordinary Run's calls without an answer (GAP-53); and what is not a
 change of this repository (see the checkpoint of phase 5).
 
+## Phase 8: the same Runs on a MySQL server (built on 2026-12-22)
+
+- [X] T106 HIGH [US4] [US9] Run a coding Run's writers against each other on MySQL, the server that Core uses, which the suite's SQLite cannot stand in for: the engine, the owner's cancel and decision, a client's answer, the sandbox's session reports, a second worker and the recovery program met on one Run, two at a time and then all at once. The owner's cancel of a Run at work failed most of the time, two workers could execute one Run, and one answer could be recorded twice (GAP-73 to GAP-75). The faults were the harness's and the ledger's, and are closed there with the rule PI-22 (006: T015 to T018; 014: T031); here the owner's decision, the end of its wait and the sandbox's reports take the Run's row first and ask for what is committed (`coding_approval.py`, `sandbox_auth_router.py`; M-PI22-16, M-PI22-17, M-PI22-20, M-PI22-21). No contract of this spec changes [done 2026-12-22] (001: T142)
+
 ## Dependencies
 
 - Phase 1 depends on nothing and can start at once. Phase 2a needs spec 014 (merged) and uses spec

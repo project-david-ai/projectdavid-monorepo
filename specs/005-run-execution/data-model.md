@@ -117,12 +117,16 @@ order"), then reads the thread's active runs. A status write that makes a run ac
 same three and then the **Run** row (`update_run_status`), so a run that resumes and a run that
 is admitted cannot both pass their check; it does so for every active target, because the run's
 status, and so whether the write is a resume, is only known once the run is locked. A resume
-reads the thread's other runs in a session of its own, begun after the Thread lock: under
-REPEATABLE READ the snapshot of the locking session began with its first read of the run, before
-the lock, and would not show a run admitted in between. SQLite ignores `SELECT ... FOR UPDATE`,
-so the locks are reviewed rather than proved (task T043 in
-[001 tasks](../001-platform-baseline/tasks.md)); the Core unit test
+reads the thread's other runs in a session of its own, begun after the Thread lock, so that they
+are current whatever the isolation level of the locking session is: under REPEATABLE READ its
+snapshot began with its first read of the run, before the lock, and would not show a run admitted
+in between. SQLite ignores `SELECT ... FOR UPDATE`, so the locks are reviewed rather than proved
+(task T043 in [001 tasks](../001-platform-baseline/tasks.md)); the Core unit test
 `test_run_resume_beside_active_run.py` pins the order of the locking statements and the session
 of the check. For an Agent Mode Run the harness takes two more locks after the Run row, the Run's
 open Actions and then the attempt (the ledger epoch), in that order everywhere
-([014](../014-agent-harness/data-model.md)).
+([014](../014-agent-harness/data-model.md)). Since 2026-12-22 every transaction that writes to such a
+Run's record, a status write and an Action's among them, asks for what is committed before its first
+statement and takes the Run's row before the Run's Actions and its attempt (PI-22,
+[006](../006-execution-ledger/data-model.md), "Locks"); the suite reads that order off the statements,
+and its meetings were run on a MySQL 8.0 server by hand (GAP-73 to GAP-75).

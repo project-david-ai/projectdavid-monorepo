@@ -15,13 +15,13 @@ Aggregates: CodingWorkspace, WorkspaceSession, ContextCondensation, GitAccountLi
 | process | 3 | 0 | 0 | 3 |
 | **all** | 37 | 0 | 0 | 37 |
 
-317 test functions prove them, 0 open gaps touch them (11 closed) and 857 mutants are required to be killed.
+318 test functions prove them, 0 open gaps touch them (11 closed) and 857 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_coding_agent.py test_coding_capabilities.py test_coding_condensation.py test_coding_credentials.py test_coding_egress.py test_coding_egress_cache.py test_coding_git.py
+python -m pytest test_coding_agent.py test_coding_capabilities.py test_coding_condensation.py test_coding_credentials.py test_coding_egress.py test_coding_egress_cache.py test_coding_git.py test_run_record_locks.py
 python mutation/run_kill_list.py --context coding
 python -m pytest test_registry.py
 ```
@@ -320,7 +320,7 @@ The quarantine of an account that is being erased (PI-02) cancels the account's 
 A coding command runs only while its Run's attempt is current, inside the sandbox made for that attempt, and has no effect after the attempt ends: whichever way the attempt ends (the Run completes, fails or is cancelled, a newer attempt takes over, the owner is erased) Core asks the sandbox, once the ending has committed, to close the attempt's session, and the session's processes are killed; a call that arrives later is refused at admission and closes what is left.
 
 - Code: `apps/core/src/api/entities_api/services/coding_tool.py::close_after_commit`, `apps/core/src/api/entities_api/services/runs_service.py::RunService`, `apps/core/src/api/entities_api/routers/sandbox_auth_router.py::_admit_coding_call`, `apps/core/src/api/sandbox/services/coding/service.py::close_run`, `apps/core/src/api/sandbox/services/coding/helper.py::default_signals`
-- Tests: `test_coding_agent.py::test_a_call_is_admitted_only_while_its_attempt_is_the_runs_current_one`, `test_coding_agent.py::test_a_declared_agent_mode_run_runs_its_calls_under_its_current_attempt`, `test_coding_agent.py::test_a_run_that_ended_refuses_its_calls_and_closes_their_session`, `test_coding_agent.py::test_a_sessions_commands_start_with_default_signals_whatever_the_service_ignored`, `test_coding_agent.py::test_a_superseded_attempt_executes_nothing_and_its_session_closes`, `test_coding_agent.py::test_a_takeover_closes_the_lost_attempts_sessions_before_it_runs`, `test_coding_agent.py::test_a_workspace_has_one_live_session_and_a_newer_attempt_closes_the_older`, `test_coding_agent.py::test_an_erased_owners_sessions_close_and_their_workspaces_are_drained`, `test_coding_agent.py::test_closing_a_runs_sessions_kills_their_processes_and_reports_why`, `test_coding_agent.py::test_the_sandbox_is_told_to_close_a_runs_sessions_once_its_end_commits`
+- Tests: `test_coding_agent.py::test_a_call_is_admitted_only_while_its_attempt_is_the_runs_current_one`, `test_coding_agent.py::test_a_declared_agent_mode_run_runs_its_calls_under_its_current_attempt`, `test_coding_agent.py::test_a_run_that_ended_refuses_its_calls_and_closes_their_session`, `test_coding_agent.py::test_a_sessions_commands_start_with_default_signals_whatever_the_service_ignored`, `test_coding_agent.py::test_a_superseded_attempt_executes_nothing_and_its_session_closes`, `test_coding_agent.py::test_a_takeover_closes_the_lost_attempts_sessions_before_it_runs`, `test_coding_agent.py::test_a_workspace_has_one_live_session_and_a_newer_attempt_closes_the_older`, `test_coding_agent.py::test_an_erased_owners_sessions_close_and_their_workspaces_are_drained`, `test_coding_agent.py::test_closing_a_runs_sessions_kills_their_processes_and_reports_why`, `test_coding_agent.py::test_the_sandbox_is_told_to_close_a_runs_sessions_once_its_end_commits`, `test_run_record_locks.py::test_a_session_that_opened_while_its_run_was_cancelled_is_not_recorded`
 - Mutants: M-PI16-01, M-PI16-02, M-PI16-03, M-PI16-04, M-PI16-05
 
 ### PI-20: process across coding, runs, harness, ledger, identity, enforced
@@ -346,6 +346,7 @@ This context takes part in these cross-context rules; each is specified, proved 
 | Invariant | Owner | Spans | Status | Gaps |
 |---|---|---|---|---|
 | PI-19 | [Run execution](../../../specs/005-run-execution/spec.md) | runs, conversation, coding | partial | GAP-53 |
+| PI-22 | [Execution ledger](../../../specs/006-execution-ledger/spec.md) | ledger, runs, harness, coding, accounting | enforced | none |
 
 ## Gaps
 

@@ -327,8 +327,13 @@ several contexts at once.
 | PI-16 | A coding command runs only while its Run's attempt is current, in the sandbox made for that attempt, and has no effect after the attempt ends: whichever way the attempt ends, Core asks the sandbox, once the ending has committed, to close the attempt's session, whose processes are killed; a later call is refused at admission and closes what is left | coding, harness, sandbox | enforced |
 | PI-17 | A prompt that Core writes as text itself carries each tool call in its assistant turn, as the `<fc>` block of Core's protocol, and each result in a user turn named after its tool, for every model family; a history sent to Ollama's chat API carries each call with its arguments as the JSON object they encode and each result named after its tool, and a call whose arguments encode no object is never sent; the end of each call closes its block | runs, conversation, accounting | enforced (GAP-46, GAP-47 and GAP-51 closed) |
 | PI-18 | Erasure deletes nothing while an inference call admitted before the quarantine has not ended (an attempt reserved or streaming in any process; a managed call until it has recorded its end and its request to settle has returned); the end of such a call is recorded while erasure is pending, and only proof that it cannot run closes it in its place | identity, accounting | enforced (GAP-50 closed) |
+| PI-22 | The writers of one Run's record (the engine, a client, the owner, another worker, the recovery program, the sandbox's reports, the claim of a model call, the workers of a research tree) take turns at the Run's row: each asks the database for what is committed before its first statement, takes the rows it needs in one order (the owner's, the thread's, the Run's, a research worker's before its root's, and the attempt's) and decides once the Run's row is its own | runs, ledger, harness, coding, accounting | enforced (GAP-73 to GAP-75 closed) |
 
-## Lock order (reviewed, not tested)
+PI-19 (what every Run's context keeps), PI-20 (the owner's messages to a coding Run) and PI-21 (a
+coding Run that keeps running) are in the contracts of [005](../005-run-execution/contracts/invariants.md)
+and [016](../016-coding-agent/contracts/invariants.md).
+
+## Lock order (a Run's writers proved, the rest reviewed)
 
 The code documents one canonical lock order for work that can race with erasure: **User row,
 erasure receipt, then the resource** (thread, run, credential). Run admission additionally locks
@@ -346,11 +351,17 @@ The agent harness adds one order inside the run context: the Run, then its open 
 attempt (the ledger epoch). The engine's fenced writes, the takeover of a stalled lease, the end
 of a Run and a client's tool output take the locks in that order, so a cancel and a completion
 that meet cannot wait for each other. The suite proves that a write of an old generation is
-refused and in which order the writes happen; that the refusal is linearisable on MySQL is read,
-not run ([014 research](../014-agent-harness/research.md), M6).
+refused and in which order the writes happen. That the locks hold on MySQL was read and not run
+until 2026-12-22, and the reading was wrong: an event names its Run by a foreign key, so MySQL
+locked the Run's row last where the code meant to have it first, and a writer that had waited
+decided from what it had read before (GAP-73 to GAP-75). Since then PI-22 states the whole order
+([006](../006-execution-ledger/data-model.md), "Locks"), the suite reads it off the statements that
+Core sends, for each of the writers, and lets another writer commit where one would wait; the same
+meetings were run on a MySQL 8.0 server by hand, which nothing in the repository repeats (T043).
 
-The coding context adds no order of its own: its admission locks the Run, then the Action, then
-the attempt, the harness's order, and answers from the Run's own rows.
+The coding context adds no order of its own: its admission, the owner's decision on a call and the
+sandbox's reports lock the Run, then the Action, then the attempt, the harness's order, and answer
+from the Run's own rows.
 
 The execution authority context adds no lock: its checks are set membership, prefix and string
 comparison over data that is already in memory, which the suite measured as the same number of

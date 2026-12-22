@@ -8,11 +8,13 @@
 
 Specify the Execution ledger bounded context as it exists on `dev` and make its rules
 executable: 8 aggregate invariants on ExecutionEpoch, ExecutionActor, ExecutionEvent and
-RunDelegation, and the process invariants PI-05 (conservative reconciliation) and PI-07
-(lineage privacy), proved by 23 test functions and guarded by 39 required mutants. Every rule is
-enforced; GAP-17 (an external anchor and a verifier for the hash chain) was closed on
-2026-12-12 with a new integrity service, an anchor daemon and a verify command. The shared
-method is recorded in [001 research](../001-platform-baseline/research.md).
+RunDelegation, and the process invariants PI-05 (conservative reconciliation), PI-07
+(lineage privacy) and PI-22 (the writers of one Run take turns), proved by 35 test functions and
+guarded by 71 required mutants. Every rule is enforced; GAP-17 (an external anchor and a verifier
+for the hash chain) was closed on 2026-12-12 with a new integrity service, an anchor daemon and a
+verify command, and GAP-73 to GAP-75 (what the writers of one Run did to each other on MySQL) on
+2026-12-22. The shared method is recorded in
+[001 research](../001-platform-baseline/research.md).
 
 ## Technical Context
 
@@ -27,21 +29,22 @@ method is recorded in [001 research](../001-platform-baseline/research.md).
 `execution_events`, `run_delegations`, `evidence_retention_holds`; the suite uses one SQLite
 database per test bound to Core's `SessionLocal`
 
-**Testing**: pytest (`tests/invariants/test_execution_ledger.py`), the required kill list
+**Testing**: pytest (`tests/invariants/test_execution_ledger.py`,
+`tests/invariants/test_run_record_locks.py`), the required kill list
 (`python mutation/run_kill_list.py --context ledger`)
 
 **Target Platform**: the Core API container and the run worker that writes the ledger
 
 **Project Type**: web service (one bounded context of Core)
 
-**Performance Goals**: the context's tests in a few seconds; its 39 mutants in about a
-minute on 4 cores
+**Performance Goals**: the context's tests in half a minute; its 71 mutants in about three
+minutes on 4 cores
 
 **Constraints**: offline; evidence stays opaque (no URLs or tokens in fixtures); the anchor sinks
 are exercised with a list, the log and a temporary file, never a real log store
 
-**Scale/Scope**: 4 aggregates plus retention holds, 10 invariants (8 aggregate, 2 process),
-1 gap (closed)
+**Scale/Scope**: 4 aggregates plus retention holds, 11 invariants (8 aggregate, 3 process),
+4 gaps (closed)
 
 ## Constitution Check
 
@@ -57,7 +60,7 @@ v1.0.0.*
 | V Secrets never leave, errors say nothing | Passes | events refuse URLs and signed references (INV-LED-06) |
 | VI Outbound access policy-gated | Not applicable | no outbound access |
 | VII One published language | Passes | terminal states match the run vocabulary (INV-ARC-02 in [001](../001-platform-baseline/spec.md)) |
-| VIII Invariants are executable | Passes | 10 of 10 invariants proved, 39 of 39 mutants killed |
+| VIII Invariants are executable | Passes | 11 of 11 invariants proved, 71 of 71 mutants killed |
 
 ## Project Structure
 

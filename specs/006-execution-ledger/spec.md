@@ -16,9 +16,10 @@ run's action to a child run, and evidence retention holds. It conforms to Run ex
 ([005](../005-run-execution/spec.md)), honours the erasure fence of Identity and access
 ([002](../002-identity-access/spec.md)) and feeds lineage to Inference accounting
 ([007](../007-inference-accounting/spec.md)). Its rules are the invariants `INV-LED-01` to
-`INV-LED-08` and the process invariants `PI-05` and `PI-07` in
+`INV-LED-08` and the process invariants `PI-05`, `PI-07` and `PI-22` in
 [contracts/invariants.md](contracts/invariants.md), proved by tests in
-`tests/invariants/test_execution_ledger.py`.
+`tests/invariants/test_execution_ledger.py` and, for `PI-22`,
+`tests/invariants/test_run_record_locks.py`.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -123,6 +124,35 @@ a run was abandoned.
 3. **Given** live runs and terminal runs with incomplete ledger finalisation, **When** repair is
    applied, **Then** only the terminal runs' ledger rows change (PI-05).
 
+---
+
+### User Story 5 - The writers of one Run take turns (Priority: P1)
+
+An engine, the Run's owner, a client that answers a tool, another worker, the recovery program,
+the sandbox service and the workers of a research tree all write to one Run's record, each from a
+process of its own and often at the same moment. The owner's cancel always lands, and the record
+says one thing whoever was faster.
+
+**Why this priority**: a cancel that fails while a Run is busy fails exactly when it is needed, and
+two workers on one Run spend its owner's money twice and write two answers.
+
+**Independent Test**: `cd tests/invariants && python -m pytest test_run_record_locks.py`.
+
+**Acceptance Scenarios**:
+
+1. **Given** any writer of a Run's record, **When** its transaction begins, **Then** it first asks
+   the database for what is committed and then takes its rows in one order: the owner's, the
+   thread's, the Run's (a research worker's before its root's), the attempt's, and any other only
+   with the row above it in its hands (PI-22; GAP-73 and GAP-75 closed).
+2. **Given** a worker that asks for a Run while its owner cancels it, or while another worker is
+   given it, **When** the Run's row is free, **Then** the first gets no session and the second is
+   told that a worker holds the Run (PI-22; GAP-74 closed).
+3. **Given** an engine's new Action, a client's answer or a session's report that waited for a
+   cancel, **When** the Run's row is free, **Then** the Action does not begin, the answer is not
+   recorded and the report is refused (PI-22; GAP-74 closed).
+4. **Given** a cancel that waited for the start of a session or of an Action, **When** the Run's row
+   is free, **Then** it ends the attempt and the Action that it finds (PI-22).
+
 ### Edge Cases
 
 - The hash chain detects alteration only against an anchor held outside the database. The
@@ -136,8 +166,13 @@ a run was abandoned.
 - Layered owner checks: reservation checks the run's owner and the root's owner; lineage reads
   check the owner before and after resolving the root. M-LED-02 and M-PI07-01 remove both layers.
 - Concurrency: the service documents its lock order (admission prefix user -> erasure receipt,
-  then run -> root run -> latest epoch, epoch -> actor, epoch -> latest event). SQLite ignores
-  row locks, so the order is reviewed, not proved.
+  then run -> root run -> latest epoch, epoch -> actor, epoch -> latest event), and an event names
+  its run by a foreign key, so the database locks the run's row for each: whoever appends one
+  holds that row already (PI-22). SQLite ignores row locks, so the suite reads the order off the
+  statements that Core sends to it as to a MySQL server, for every writer, and lets the other
+  writer commit where this one would wait. The same meetings were run on a MySQL 8.0 server by hand
+  on 2026-12-22, before and after the fix ([gap report](../001-platform-baseline/gap-report.md),
+  GAP-73 to GAP-75); nothing runs them there in CI yet (T009).
 - Evidence retention holds pin a root run against purge (PI-12, owned by
   [005](../005-run-execution/spec.md)).
 
@@ -180,6 +215,10 @@ a run was abandoned.
   anchors, reports a chain rewritten consistently, a chain that lost its newest events and an
   anchored epoch that is gone. The text that is hashed MUST NOT change between releases (a
   known-answer proof pins it). Invariant: INV-LED-05.
+- **FR-013** (turns): Every transaction that writes to a Run's record MUST begin by asking the
+  database for what is committed, MUST take its rows in one order (owner, thread, Run, attempt; a
+  research worker's Run before its root's) and MUST decide what it writes once the Run's row is its
+  own. Invariant: PI-22.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -199,13 +238,17 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 10 invariants of this context (8 aggregate, 2 process) are proved by at least
-  one test (23 test functions); checked by `test_registry.py`.
-- **SC-002**: All 39 required ledger mutants are killed; checked by
+- **SC-001**: All 11 invariants of this context (8 aggregate, 3 process) are proved by at least
+  one test (35 test functions); checked by `test_registry.py`.
+- **SC-002**: All 71 required ledger mutants are killed; checked by
   `python mutation/run_kill_list.py --context ledger`.
 - **SC-003**: GAP-17 is closed (2026-12-12): the latest digest of each epoch is anchored
   outside the database and a verifier ships with the product; proved by the ten anchor and
   verifier test functions and guarded by M-LED-14 to M-LED-36.
+- **SC-004**: GAP-73, GAP-74 and GAP-75 are closed (2026-12-22): on a MySQL server no cancel fails
+  because the Run is busy, no writer decides from what it read before it waited, and no Run fails
+  because another one began; proved by the 12 test functions of `test_run_record_locks.py` and
+  guarded by M-PI22-01 to M-PI22-32.
 
 ## Assumptions
 
@@ -213,8 +256,11 @@ Full model: [data-model.md](data-model.md).
   (AGENTS.md forbade edits under `apps/` until the cutover); since Core releases from this
   monorepo, remediation lands here (GAP-17 on 2026-12-12; the legacy `projectdavid-core`
   repository is archived).
-- MySQL/InnoDB is the intended concurrency engine (the service says so); the suite proves the
-  rules on SQLite and leaves races to review.
+- MySQL/InnoDB is the intended concurrency engine (the service says so), at its default isolation
+  level but for the writers of a Run's record, which ask for READ COMMITTED for their one
+  transaction (PI-22). A server whose binary log is set to statements (`binlog_format=STATEMENT`)
+  refuses a write at that level; row-based, MySQL's default since 5.7, and mixed do not. The suite
+  proves the rules on SQLite.
 - The reconciler runs only when an operator selects dry run or ledger-only apply; there is no
   scheduler.
 - The agent harness ([014](../014-agent-harness/spec.md)) uses the ledger as it is: an attempt of

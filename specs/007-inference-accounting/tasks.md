@@ -29,7 +29,7 @@ as the code changes. Phase 3 adds the rules of the OpenAI-compatible route
 
 ## Phase 2: Keep the rules held
 
-- [ ] T007 [P] [US3] Prove revocation versus resolution and duplicate claims under MySQL once the concurrency harness exists (part of 001: T043)
+- [ ] T007 [P] [US3] Prove revocation versus resolution and duplicate claims under MySQL once the concurrency harness exists (part of 001: T043). Claims of different Runs were run on a MySQL 8.0 server by hand on 2026-12-22 (T018, GAP-75); revocation and a claim that comes twice were not
 
 ## Dependencies and execution order
 
@@ -87,3 +87,8 @@ of 128 accounting mutants killed; no gap.
 accounting mutants killed; GAP-70 is closed and the context has no open gap. A managed Run in Agent
 Mode that is asked for at the completions route is accounted under its attempt on every managed worker
 (INV-INF-02, `test_coding_condensation.py`), which no Run could be before GAP-65 was closed (014: T029).
+
+- [X] T018 MEDIUM [US2] GAP-75: model calls that are claimed at one moment no longer refuse each other on MySQL. The claim looks for its attempt before it writes it, with a locking read that finds nothing; at MySQL's default isolation level that locks the gap where the row would go, for every call whose row would go there too, and 30 of 120 claims that came six at a time failed on a server with new tables, each with the Run that made it. `DurableInferenceAccounting._claim` asks for READ COMMITTED before its first statement, whose locking reads lock no gap. What it locks, and in which order, is unchanged: the owner, the erasure receipt, the Run (a research worker's before its root's) and the attempt. The rule is PI-22, owned by the ledger (006: T017) [done 2026-12-22: `inference_usage_persistence.py`; `test_run_record_locks.py`, with a claim of an ordinary Run and one of a research worker among its writers; M-PI22-19] (001: T142)
+
+**Checkpoint (2026-12-22, claims on MySQL)**: 20 invariants proved by 73 test functions and 133 of 133
+accounting mutants killed; the proof and the mutant of T018 are counted in the ledger. No gap.

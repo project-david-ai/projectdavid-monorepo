@@ -12,13 +12,14 @@ legacy repository, because AGENTS.md forbade edits under `apps/` until the cutov
 is done and the legacy repositories are archived, so GAP-17 (T008) was fixed in this monorepo on
 2026-12-12, with its regression tests, required mutants and a closed entry in
 `tests/invariants/invariants.yaml`; T009 stays open until the MySQL concurrency harness exists
-(001: T043). The same work is ordered across contexts in
-[001 tasks](../001-platform-baseline/tasks.md) under the id given as "001: Tnnn".
+(001: T043). Phase 4 records what a MySQL server showed on 2026-12-22 (GAP-73 to GAP-75). The same
+work is ordered across contexts in [001 tasks](../001-platform-baseline/tasks.md) under the id given
+as "001: Tnnn".
 
 ## Format: `[ID] [P?] [Story] Description`
 
 - **[P]**: can run in parallel (different files, no dependency)
-- **[Story]**: the user story in spec.md (US1 to US4)
+- **[Story]**: the user story in spec.md (US1 to US5)
 
 ## Phase 1: Baseline (done)
 
@@ -36,7 +37,7 @@ documented.
 ## Phase 2: Convergence (remediation of registered gaps)
 
 - [X] T008 [US2] GAP-17 (medium): anchor the latest digest of each epoch outside the database and ship a chain verifier; then encode the verifier in a test that proves INV-LED-05 against the anchor, and drop GAP-17's `doc_only` entry [done in `apps/core`, 2026-12-12: `execution_ledger_integrity.py`, the anchor daemon (a supervisord program) and the verify command, ten proofs and M-LED-14 to M-LED-36] (001: T041)
-- [ ] T009 [P] [US1] Prove the documented lock orders under MySQL once the concurrency harness exists (part of 001: T043)
+- [ ] T009 [P] [US1] Prove the documented lock orders under MySQL once the concurrency harness exists (part of 001: T043). The orders of a Run's writers were run on a MySQL 8.0 server by hand on 2026-12-22 and hold (T015 to T018); a server in CI, which would run them with every change, is what is left
 
 **Checkpoint (2026-12-12)**: GAP-17 is closed with its regression tests (INV-LED-05 now also
 covers the anchors and the verifier): 23 test functions prove the context and 39 of 39 mutants
@@ -55,3 +56,18 @@ the anchoring window, the sinks, the daemon's settings and the verify command). 
 - [X] T012 Record the owner's decision on an approve-mode coding call (`coding_call_decided`), written with the call's Action in the decision's transaction, whose details (`tool_name`, `outcome`, `operation`) are keys the allow-list already holds and never the call's content (016: INV-COD-27; T045) [done 2026-12-20]
 - [X] T013 Record the owner's messages that a coding Run took in at a turn boundary (`coding_steering_taken`), written with the messages in one transaction by the attempt that holds the Run, whose details are the turn and the key that the allow-list gained, `steering_messages` (how many), and never their text (016: PI-20; T079) [done 2026-12-20]
 - [X] T014 Record the end of a coding Run's explore call (`coding_explore_finished`), written with the call's Action when the engine ends it, whose details are the turn, the outcome (`ok`, `refused` or `failed`), the duration and the keys that the allow-list gained, `explorers` and `explorers_completed`, and never a task or a report (016: INV-COD-28; T081) [done 2026-12-20]
+
+## Phase 4: The writers of one Run on MySQL (2026-12-22)
+
+The second reading of the coding agent's code (016 phase 7) ended with Agent Mode on a real MySQL
+server, which the suite's SQLite cannot stand in for: it has no row locks. Two parties that met on
+one Run went wrong in most of the ways in which they can meet.
+
+- [X] T015 HIGH [US5] GAP-73: take the rows of a Run's record in one order. Every event names its Run by a foreign key, so MySQL locks the Run's row for it; the engine's turns, checkpoints and Actions, a client's answer, the sandbox's reports and a research worker's end took the attempt first, against the order of a cancel and a takeover, and MySQL ended the cancel. Each now takes the Run's row first (`recorder.lock_run`, and `lock_run_for_admission`, the owner's row before the Run's, where a session opens), and the cancel of a research tree takes the workers' Runs before their root's, as a worker's own writes do. Catalogue PI-22 [done 2026-12-22: `recorder.py`, `hooks.py`, `session.py`, `execution_ledger_service.py`, `sandbox_auth_router.py`, `native_execution_service.py`; `test_run_record_locks.py`; M-PI22-05 to M-PI22-07, M-PI22-21, M-PI22-24, M-PI22-26] (001: T142)
+- [X] T016 HIGH [US5] GAP-74: decide once the Run's row is taken, from what is committed then. The start of a session, a new Action, an answer and the budget of a research tree rested on what their transaction had read before it waited. They ask for READ COMMITTED (`db/isolation.py`) and look again; the engine begins no Action in a Run that has ended (`HarnessEnded`), and stops as it does at its own check of the Run's status [done 2026-12-22: the same files, `actions_service.py`, `errors.py`; M-PI22-01 to M-PI22-04, M-PI22-08 to M-PI22-11, M-PI22-25, M-PI22-27] (001: T142)
+- [X] T017 MEDIUM [US5] GAP-75: let the first writes of different Runs pass each other. At READ COMMITTED a locking read that finds no row locks no gap, so the first attempts, supervisors, delegations and model-call claims of different Runs no longer refuse each other. Every transaction that writes to a Run's record begins with the request, the ones that need it today and the ones that do not, and a scan of the code holds the next one to it [done 2026-12-22: `runs_service.py`, `coding_approval.py`, `agent_run_recovery.py`, `inference_usage_persistence.py`, `execution_lifecycle_reconciler.py`, `native_execution_service.py`; M-PI22-12 to M-PI22-20, M-PI22-22, M-PI22-23, M-PI22-28 to M-PI22-32] (007: T018; 001: T142)
+- [X] T018 [US5] Run every meeting of two writers of one Run on a MySQL 8.0 server set up as its official image runs it, before and after the change, then all of them at once, then cancels of busy Runs through the application's own routes [done 2026-12-22 by hand; the numbers are in the [gap report](../001-platform-baseline/gap-report.md) under GAP-73 to GAP-75; nothing in the repository runs them, which is T009] (001: T043)
+
+**Checkpoint (2026-12-22)**: GAP-73 to GAP-75 are closed and the context has no open gap. Its 11
+invariants are proved by 35 test functions, and its 71 mutants are killed. No table, column, route or
+setting changed.

@@ -60,7 +60,7 @@ Each is a decision or an operation for the maintainer; the number is the item in
 - [ ] T021 (M5) An SDK method for `GET /v1/runs/{run_id}/harness`; an SDK change releases a package
 - [ ] T022 (M3, M9) Decide the retention of Agent Mode Runs and of the Actions that a completed Run keeps: the purge daemon skips Runs that have ledger events (their structured events are kept 365 days), so an Assistant that already has Agent Mode on now keeps its Runs; and a `completed` Run keeps an Action that still waits for its client
 - [X] T023 (M10) Correct the stale rule in the root `AGENTS.md` ("Do not edit anything under `packages/` or `apps/`", the cutover is done and every pull request of this series edits `apps/core`) and the pointers of `apps/core/AGENTS.md` to governance documents in a private repository that this work could not read. Done on 2026-12-16 in the execution-authority change, on the maintainer's decision: the root file, the constitution's workflow section and the four package instruction files now say how the repository works ([015 research.md](../015-execution-authority/research.md), D25 and M10)
-- [ ] T024 (M6, M7) Run the lease and the fence against MySQL, the engine that Core uses (a concurrency harness; the suite's SQLite has no row locks, so it proves the refusal and the order of the writes but not the locking), and, where a tool has an external effect, agree an idempotency key with it before recovery may repeat a call
+- [ ] T024 (M6, M7) Run the lease and the fence against MySQL, the engine that Core uses (a concurrency harness; the suite's SQLite has no row locks, so it proves the refusal and the order of the writes but not the locking), and, where a tool has an external effect, agree an idempotency key with it before recovery may repeat a call. The first half was done by hand on 2026-12-22 and found GAP-73 and GAP-74 (T031); a server in CI (001: T043) and the idempotency key are left
 
 **Checkpoint (2026-12-15)**: all eleven invariants are enforced; GAP-27 to GAP-30 are closed and
 none is open. Nothing in this context needs a table, a column, a status, a process or a
@@ -94,6 +94,15 @@ cannot give (T024).
 asked for, and nothing of an attempt that was taken over reaches the Run, its Actions or its thread;
 GAP-65 and GAP-71 are closed and the context has no open gap. Its 11 invariants are proved by 61 test
 functions, and its 110 mutants are killed.
+
+## Phase 9: What a MySQL server showed (2026-12-22)
+
+- [X] T031 HIGH [US3] [US5] GAP-73 and GAP-74: make true what T007 and T010 said about the locks. The engine's turns, checkpoints and new Actions took the attempt before the Run, whose row the foreign key of their event locks, so MySQL ended the owner's cancel that met one; and the start of a session, a new Action and a client's answer rested on what their transaction had read before it waited, so that two workers could execute one Run, a Run that had just been cancelled got an attempt that nothing ended, and one answer was recorded twice. Every hook and every write of the session now takes the Run's row first (`recorder.lock_run`), asks for what is committed before that (`db/isolation.py`) and decides afterwards; `HarnessEnded` tells the engine that its Run ended while a new Action waited, and the engine stops as it does at its own check. The rule is PI-22, owned by the ledger, where the work is recorded (006: T015 to T018) [done 2026-12-22: `recorder.py`, `hooks.py`, `session.py`, `errors.py`; `test_run_record_locks.py`; M-PI22-01 to M-PI22-08, M-PI22-10, M-PI22-11] (001: T142)
+
+**Checkpoint (2026-12-22, a MySQL server)**: GAP-73 and GAP-74 are closed and the context has no open
+gap. Its 11 invariants are proved by 69 test functions, and its 110 mutants are killed; the mutants of
+PI-22 are counted in the ledger. What this spec says of two workers on one Run and of a cancel from
+another process holds on MySQL too.
 
 ## Dependencies and execution order
 
