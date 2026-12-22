@@ -4028,6 +4028,58 @@ def test_an_erased_owners_sessions_close_and_their_workspaces_are_drained(
     assert (root / digest("owner_b")).is_dir()
 
 
+@pytest.mark.invariant("INV-COD-04")
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"CODING_ENVIRONMENTS": "{}"},
+        {"CODING_ENVIRONMENTS": "standard"},
+        {"CODING_SESSIONS_TOTAL": "0"},
+    ],
+    ids=["switched off", "environments not valid", "a limit not valid"],
+)
+def test_an_erasure_reaches_the_workspaces_whatever_the_coding_settings_say(
+    settings, tmp_path, monkeypatch
+):
+    """Asked at the sandbox's own route, with the service as its start-up builds it: an account is
+    reported as drained only once its workspaces are gone."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from sandbox.routers import v1
+    from sandbox.services.coding import installed
+
+    root = tmp_path / "workspaces"
+    for owner in ("owner_a", "owner_b"):
+        workspaces.WorkspaceStore(_settings(root)).create_empty(owner, "thread_a")
+
+    async def pending(owner_id):
+        """Core confirms that the owner's erasure has begun."""
+
+    monkeypatch.setattr(v1, "verify_pending_erasure", pending)
+    monkeypatch.setattr(account_drain, "namespace_idle", lambda *a, **k: True)
+    monkeypatch.setenv("ADMIN_API_KEY", "service-key")
+    app = FastAPI()
+    app.include_router(v1.v1_router, prefix="/ws")
+
+    def erase(owner, **environ):
+        for name, value in environ.items():
+            monkeypatch.setenv(name, value)
+        service = CodingService.from_env(os.environ, _StandInRuntime(tmp_path))
+        assert not service.ready
+        monkeypatch.setitem(installed.state, "service", service)
+        answered = TestClient(app).post(
+            "/ws/internal/account-drain",
+            json={"owner_id": owner},
+            headers={"X-API-Key": "service-key"},
+        )
+        return answered.status_code, (root / digest(owner)).exists()
+
+    assert erase("owner_a", CODING_WORKSPACE_ROOT=str(root), **settings) == (200, False)
+    assert (root / digest("owner_b")).is_dir()
+    # a setting that does not say where the workspaces lie never means that there are none
+    assert erase("owner_b", CODING_WORKSPACE_ROOT="workspaces") == (409, True)
+
+
 @pytest.mark.invariant("INV-SBX-07")
 def test_the_code_interpreters_sweeps_run_beside_live_coding_sessions_only(
     coding, tmp_path, monkeypatch
@@ -4094,6 +4146,51 @@ def test_a_workspace_is_removed_when_its_retention_ends(coding):
     coding.run(service.sweep())
     assert store.meta("owner_a", "thread_old") is None
     assert store.meta("owner_a", "thread_new") is not None
+
+
+@pytest.mark.invariant("INV-COD-04")
+@pytest.mark.parametrize(
+    "environments, reason",
+    [
+        ("{}", "no coding environment is usable"),
+        ("standard", "the coding settings are not valid"),
+    ],
+    ids=["switched off", "environments not valid"],
+)
+def test_a_coding_tool_that_is_off_starts_nothing_and_still_deletes_what_it_kept(
+    coding, tmp_path, environments, reason
+):
+    """``CODING_ENVIRONMENTS={}`` is how an operator keeps the tool off, also after it was on."""
+    kept = coding.default.store
+    for thread in ("thread_a", "thread_old", "thread_new"):
+        kept.create_empty("owner_a", thread)
+    _outdate(kept, "owner_a", "thread_old")
+    service = CodingService.from_env(
+        {"CODING_WORKSPACE_ROOT": kept.root, "CODING_ENVIRONMENTS": environments},
+        _StandInRuntime(tmp_path),
+    )
+    status = service.status()
+    assert (status["state"], status["reason"]) == ("unavailable", reason)
+
+    refused = coding.run(service.call(_admission(), "terminal", {"command": "id"}))
+    assert (refused["outcome"], refused["text"]) == (
+        "failed",
+        coding_session.TEXT_UNAVAILABLE,
+    )
+    for change in (
+        service.create("owner_a", "thread_a"),
+        service.import_archive("owner_a", "thread_a", io.BytesIO(b"zip"), 3),
+        service.export("owner_a", "thread_a", "archive", io.BytesIO()),
+    ):
+        with pytest.raises(WorkspaceError) as caught:
+            coding.run(change)
+        assert caught.value.code == "unavailable"
+
+    coding.run(service.sweep())
+    assert kept.meta("owner_a", "thread_old") is None  # its retention has ended
+    assert kept.meta("owner_a", "thread_new") is not None
+    assert coding.run(service.delete("owner_a", "thread_a"))  # its owner's, or its thread's
+    assert kept.meta("owner_a", "thread_a") is None
 
 
 @pytest.mark.invariant("INV-COD-04")

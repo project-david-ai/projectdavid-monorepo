@@ -2114,15 +2114,18 @@ invariants:
       missing one, and an import of any file but the owner's own live one like a missing file,
       before anything is read from storage. A workspace is deleted at the end of its retention,
       by its owner, with its thread, and by its owner's erasure, which also closes the owner's
-      sessions; an owner under erasure has no call admitted. A fault never costs the owner a
-      workspace: its record is read back whole, however many files a Run edits; one whose record
-      cannot be read is refused in fixed words, never replaced with an empty one, and is kept as
-      long as any other, from the day its directory last changed; and the end of the retention waits
-      while a session is being opened on it or a transfer works on it. Until then it outlives the
-      sandbox's container: every compose file that the platform ships keeps the workspaces on a
-      named volume that only the sandbox mounts, and the sandbox image gives that volume to the user
-      that runs the service. A workspace's binding to a repository (INV-COD-22) is deleted with the
-      workspace, in each of these ways, and when the workspace is emptied or replaced by an import.
+      sessions; an owner under erasure has no call admitted. An operator who keeps the coding tool
+      off ends its sessions and none of these deletions; and whatever is wrong with a setting, an
+      account is never reported as drained while a workspace of it may be left. A fault never costs
+      the owner a workspace: its record is read back whole, however many files a Run edits; one
+      whose record cannot be read is refused in fixed words, never replaced with an empty one, and
+      is kept as long as any other, from the day its directory last changed; and the end of the
+      retention waits while a session is being opened on it or a transfer works on it. Until then it
+      outlives the sandbox's container: every compose file that the platform ships keeps the
+      workspaces on a named volume that only the sandbox mounts, and the sandbox image gives that
+      volume to the user that runs the service. A workspace's binding to a repository (INV-COD-22)
+      is deleted with the workspace, in each of these ways, and when the workspace is emptied or
+      replaced by an import.
     status: enforced
     code:
       - apps/core/src/api/entities_api/routers/workspaces_router.py::_owned_thread
@@ -2144,6 +2147,9 @@ invariants:
       - apps/core/src/api/sandbox/services/coding/workspaces.py::ensure
       - apps/core/src/api/sandbox/services/coding/workspaces.py::expired
       - apps/core/src/api/sandbox/services/coding/workspaces.py::_read_meta
+      - apps/core/src/api/sandbox/services/coding/service.py::from_env
+      - apps/core/src/api/sandbox/services/coding/environments.py::parse_environments
+      - apps/core/src/api/sandbox/services/coding/settings.py::workspace_root_from_env
   - id: INV-COD-05
     kind: aggregate
     context: coding
@@ -5433,3 +5439,34 @@ gaps:
       are stored as before.
     regression_tests:
       - test_agent_harness.py::test_a_worker_that_was_taken_over_can_no_longer_write_the_thread
+  - id: GAP-72
+    severity: medium
+    status: closed
+    title: With the coding tool switched off, nothing deleted the workspaces that were kept
+    invariants: [INV-COD-04]
+    observed:
+      - apps/core/src/api/sandbox/services/coding/service.py::from_env
+      - apps/core/src/api/sandbox/services/coding/environments.py::parse_environments
+      - apps/core/src/api/sandbox/routers/v1.py::account_drain_endpoint
+    impact: >-
+      `CODING_ENVIRONMENTS={}` is how an operator keeps the coding tool off. The sandbox took it
+      for a setting that is not valid, and with any such setting it forgot where the workspaces
+      are. No session started, as meant; but a workspace that an owner had from before outlived
+      its retention, its owner's deletion was answered with a 503, the deletion of its thread
+      left it, and the erasure of its owner's account was reported as drained while the owner's
+      files stayed on the volume, until the operator corrected the setting. A deployment that
+      never had a workspace lost nothing.
+    remediation: >-
+      Take no environment for what it says, keep the limits that can be read, and look for an
+      erased owner's workspaces whatever else is wrong.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-22 (spec 016 T105): with the tool off the service starts nothing and goes on
+      deleting: at the end of the retention, for the owner, with the thread and for an erasure.
+      The same holds for a list of environments, or a proxy's directory, that is not valid. With a
+      limit that is not valid it deletes nothing for a retention that it may not know, and says so
+      to an owner who asks, but the erasure still finds the workspaces, because their directory
+      is read apart from the limits; if that is what is not valid, the erasure stays pending.
+    regression_tests:
+      - test_coding_agent.py::test_an_erasure_reaches_the_workspaces_whatever_the_coding_settings_say
+      - test_coding_agent.py::test_a_coding_tool_that_is_off_starts_nothing_and_still_deletes_what_it_kept
