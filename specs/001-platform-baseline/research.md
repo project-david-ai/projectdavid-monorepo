@@ -198,10 +198,10 @@ killed through the error type).
   (GAP-78).
 - **Limit**: two parties at a time; three that wait in a circle, and what a long transaction does
   to many, are not run. CI lets each writer of a Run meet the owner's cancel, another worker and
-  itself. All 630 pairs of different writers were run once by hand, and one leaves what no two turns
-  leave: a research worker that is linked while its tree is cancelled is stopped by its own check of
-  the root (`assert_execution_active`), not by the cancel. That is also what happens when it is
-  linked after the cancel; only the two events stand in the other order.
+  itself. All 630 pairs of different writers were run once by hand. Two leave what no two turns
+  leave, for the same reason: a research worker that is linked while its tree is cancelled is
+  stopped by its own check of the root (`assert_execution_active`), not by the cancel. That is also
+  what happens when it is linked after the cancel; only the two events stand in the other order.
 
 ### D12. A key is checked in a thread, with a limit of its own (GAP-77)
 

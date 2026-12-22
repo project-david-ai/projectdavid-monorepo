@@ -60,7 +60,7 @@ jobs:
     # The kill list took about 31 minutes for 719 mutants, 51 minutes for 1314 and 74 minutes for
     # 1805 on a standard runner (4 CPUs); the limit leaves room for the list to grow and still
     # stops a run that hangs. Past about 75 minutes, split the list over a matrix of jobs instead
-    # of raising it. The fast suite takes about 11 minutes there, and its tests on MySQL less.
+    # of raising it. The fast suite takes about 10 minutes there, with or without MySQL.
     timeout-minutes: ${{ inputs.scope == 'mutation' && 90 || 25 }}
     steps:
       # Fail closed: an unknown scope would otherwise skip both test steps and report success.
