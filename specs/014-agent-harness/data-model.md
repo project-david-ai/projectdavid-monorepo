@@ -69,7 +69,7 @@ attempt in the database, so any Core process that reads the epoch reaches the sa
 
 | Part | Meaning | Rule |
 |---|---|---|
-| generation | the epoch number of the attempt, counted from 1 | the fencing token: every write of the engine to the Run, to an Action or to the thread's tool messages carries the epoch id of its attempt (INV-HRN-08) |
+| generation | the epoch number of the attempt, counted from 1 | the fencing token: every write of the engine to the Run, to an Action or to the thread's messages (a tool's answer, the model's reply) carries the epoch id of its attempt (INV-HRN-08) |
 | heartbeat | `run_execution_epochs.last_seen_at`, renewed while the engine works | every 15 s (`AGENT_HARNESS_HEARTBEAT_SECONDS`, at least 1 s); renewing an epoch that has ended returns false and stops the worker |
 | stall window | how long without a renewal makes a worker presumed lost | 120 s (`AGENT_HARNESS_STALL_SECONDS`), never less than three heartbeats so that one late renewal is not a lost worker |
 | state | derived: `none`, `held`, `released`, `stalled`, `ended` | from the newest session event and the age of the heartbeat (table below); nothing stores it |

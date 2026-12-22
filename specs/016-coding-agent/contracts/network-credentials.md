@@ -69,7 +69,8 @@ What is accepted:
   `Proxy-`, `If-` or `Sec-`, whatever its case. `Authorization` is allowed.
 - **The body**: a JSON object of at most 16 KiB (counted from the declared length and again after
   it is read) with no field but the four above. Core reads it itself and answers with fixed
-  texts, so no validation error repeats a field's value.
+  texts, whatever JSON it holds and however deep that nests, so no validation error repeats a
+  field's value.
 - **How many**: at most `CODING_EGRESS_CREDENTIALS` per owner (0 to 50, default 0, which is off),
   counting only this kind; a replacement never counts again.
 
@@ -184,8 +185,9 @@ never holds the value, the header's name or the kind, and the counts of the sess
 - **The account is erased.** The quarantine tells the proxy to forget every credential of the owner
   without waiting for its answer, and the erasure's later step deletes the rows with the owner's other
   credentials. A `PUT` is refused from then on (409). The same `forget`, which names no host,
-  also drops the owner's answers from the proxy's cache of anonymous downloads when one is on
-  (egress-and-abuse.md, section 9; a `forget` for a host drops none of them).
+  also drops the owner's answers from the proxy's cache of anonymous downloads when one is on, and
+  the owner's open sessions keep none from then on (egress-and-abuse.md, section 9; a `forget` for
+  a host changes neither).
 - **The operator turns the setting to 0, withdraws the owner's permission or denies the host.** Nothing
   is deleted. Admission hands the proxy no credential from the next call on, and a new declaration is
   refused, so nothing is added; the rows can be read and deleted.

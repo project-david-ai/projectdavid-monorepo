@@ -80,3 +80,10 @@ of 114 accounting mutants killed; no gap.
 
 **Checkpoint (2026-12-21, a caller who leaves)**: 20 invariants proved by 71 test functions and 128
 of 128 accounting mutants killed; no gap.
+
+- [X] T017 LOW [US4] GAP-70: a body with any JSON in it gets its dialect's refusal, never a plain 500 (016: T101): on the routes of Chat Completions, Responses and Messages a list or an object where one word belongs (a role, a tool's type, an effort) was looked up in a set, which Python refuses with an error that nothing caught, and a body that nests deeper than JSON can be read raised another; both are now refused with the dialect's error object that names the parameter (`_one_of` and `_json_object` in `openai_compat_service.py`, used by the three dialects), before anything is spent. A model's call whose input nests as deep fails a Messages reply like any input that is not a JSON object, with the stream's `error` event where it ended without a word. INV-INF-11 is restated and INV-INF-15 and INV-INF-16 are proved for it [done 2026-12-21: 1 new test function (3 cases) and 1 extended in `test_openai_compat.py`; M-INF11-10, M-INF11-11, M-INF15-22, M-INF16-38 and M-INF16-39] (016: T101; 001: T140)
+
+**Checkpoint (2026-12-21, any JSON)**: 20 invariants proved by 73 test functions and 133 of 133
+accounting mutants killed; GAP-70 is closed and the context has no open gap. A managed Run in Agent
+Mode that is asked for at the completions route is accounted under its attempt on every managed worker
+(INV-INF-02, `test_coding_condensation.py`), which no Run could be before GAP-65 was closed (014: T029).

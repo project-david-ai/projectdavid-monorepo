@@ -36,11 +36,18 @@ cannot write to it (measured on Docker Engine 29.9.3). A deployment with a compo
 mounts a volume there in the same way; one that moves `CODING_WORKSPACE_ROOT` mounts it at the new
 path and gives that directory to the service user.
 
+**The record.** `meta.json` holds the workspace's times, sizes and source and the index of its undo
+history, which is bounded over all files (coding-tools.md, section 4), so the service can always
+read back what it wrote (it reads up to 1 MiB; tasks T098). A record that is there and cannot be
+read is a fault, never an absent workspace: a coding call is refused with `The coding session is
+not available.`, nothing is made in its place, and the workspace is kept until its retention has
+passed since its directory last changed. Its owner may delete it or import over it.
+
 ## 2. Workspace routes (Core API, owner-scoped)
 
 Every route answers a thread that is not the caller's like a missing one (404, `Thread not
 found`), and refuses import, export and delete with 409 (`The workspace is in use.`) while a session
-is live. As built (`routers/workspaces_router.py`, `services/coding_workspaces.py`): a workspace
+is live or is being opened on the workspace, or while another of them works on it. As built (`routers/workspaces_router.py`, `services/coding_workspaces.py`): a workspace
 that does not exist is 404 `Workspace not found`, a workspace or an archive over the limit is 413
 `The workspace would be larger than this deployment allows.`, and a sandbox that cannot be reached
 is 503 `Coding workspaces are not available.` An owner who has `CODING_WORKSPACES_PER_OWNER` (10)
@@ -218,6 +225,9 @@ An environment is a prepared, read-only root filesystem that the operator lists 
 - An operator may list more roots (for phase 4, the SWE-bench instance images exported to roots, with
   `workspace_path` `/testbed`). Nothing is pulled when a session starts; a root that is missing or
   writable by the service is refused when the service starts.
+- An empty object (`{}`) names none and keeps the coding tool off: Core refuses every declaration
+  (coding-tools.md, section 1), and the sandbox every session, import and clone. Unset, the tool is
+  offered to every owner of a deployment whose sandbox runs gVisor, within the limits of section 6.
 - An environment adds no network (a session's network is its declaration's, phase 2b), no
   credential and no host path. The guest sees its root read-only, the workspace, a private `/tmp`
   (which holds `HOME`), its own `/proc`, with network on, its egress socket and the CA
@@ -250,7 +260,8 @@ session's network (phase 2b) are in [egress-and-abuse.md](egress-and-abuse.md), 
 
 ## 7. Deletion and erasure
 
-A workspace is deleted when it expires, when its owner deletes it, when its thread is deleted (at
+A workspace is deleted when it expires (never while a session is live or is being opened on it, or
+while an import, a clone or an export works on it), when its owner deletes it, when its thread is deleted (at
 once if the sandbox service is reachable, otherwise when it expires) and by the erasure of its
 owner: the sandbox's account drain (`services/account_drain.py`), which removes an account's
 sandbox directories from fixed roots and refuses while the sandbox is busy, gains the coding

@@ -192,9 +192,10 @@ second_recovery or did_write or between_the_scan"`.
 3. **Given** a lease that nobody renewed for the stall window (120 seconds, never less than three
    heartbeats of 15), **When** the next call arrives, **Then** it takes over: the old attempt ends
    as failed, a new attempt begins, and the expiry and the recovery are recorded (INV-HRN-08).
-4. **Given** a worker that was taken over and wakes up, **When** it writes the Run or an Action,
-   **Then** the write is refused under the attempt's row lock, the engine stops without writing,
-   and a write that names no attempt (an owner's, a client's) is never refused (INV-HRN-08).
+4. **Given** a worker that was taken over and wakes up, **When** it writes the Run, an Action or a
+   message of the thread (a tool's answer, the model's reply), **Then** the write is refused under
+   the attempt's row lock, the engine stops without writing, and a write that names no attempt (an
+   owner's, a client's) is never refused (INV-HRN-08; GAP-71 closed).
 5. **Given** a worker that works, **When** a turn takes longer than the stall window, **Then** its
    heartbeat keeps the lease, and it stops renewing when the engine stops (INV-HRN-08).
 6. **Given** an account under erasure, **When** its Agent Mode Run is executed, **Then** the ledger

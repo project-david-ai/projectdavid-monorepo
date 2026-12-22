@@ -185,7 +185,7 @@ workspace is refused, and the host never opens a path that the guest controls.
 | `create` | writes `file_text` to a new file (parent directories are created); refused if the path exists |
 | `str_replace` | replaces `old_str` by `new_str` (empty `new_str` deletes) only when `old_str` occurs exactly once; shows the edited lines with four lines of context |
 | `insert` | inserts `new_str` after line `insert_line` (0 is the top); shows the edited lines |
-| `undo_edit` | restores the content before the last change this tool made to the file; the history keeps `CODING_UNDO_DEPTH` (10) changes per file, outside the guest |
+| `undo_edit` | restores the content before the last change this tool made to the file; the history is kept outside the guest and holds `CODING_UNDO_DEPTH` (10) changes per file and at most 1,000 changes and 64 MiB over all files: past either, the file edited longest ago gives up its oldest change |
 
 - Every change is atomic: the new content is written beside the file and renamed over it, so a
   file is either its old or its new content, whatever happens to the session.
@@ -210,7 +210,7 @@ workspace is refused, and the host never opens a path that the guest controls.
 | the owner's live sessions are at their limit (counted by Run since T081: a Run's explorers count under it), or a Run's explorers hold 8 sessions | `Too many coding sessions are open for this account.` |
 | the service holds its total of sessions (INV-COD-33) | `The coding sandbox has no room for another session now.` |
 | the owner has their most workspaces and the thread has none (INV-COD-33) | `This account has the most coding workspaces that this deployment allows.` |
-| the session cannot start or failed | `The coding session is not available.` |
+| the session cannot start or failed, or the workspace's record cannot be read ([workspace-session.md](workspace-session.md), section 1) | `The coding session is not available.` |
 | the session closed during the call | `The coding session ended.` |
 | a cut-off tool call (section 6) | `Your last reply was cut off before its tool call was complete. Make the change in smaller steps.` |
 

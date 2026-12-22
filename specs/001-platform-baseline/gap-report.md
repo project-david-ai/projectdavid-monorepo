@@ -46,15 +46,17 @@ with PI-06, INV-TOL-04, INV-TOL-05 and INV-AUT-18 restated, constitution v6.1.0)
 a deployment offers and bounds for coding: INV-COD-32 to 34 and INV-INF-17, no amendment, no gap
 registered; the eight minor points of an independent review of the pull request: INV-COD-23,
 INV-COD-29, INV-INF-14, INV-GWY-01, INV-COD-03, INV-COD-05 and PI-20 restated, no amendment, no
-gap registered) |
+gap registered; a second reading of the merged code: GAP-65 to GAP-71 registered and closed with
+INV-HRN-01, INV-HRN-08, INV-COD-01, INV-COD-04 to INV-COD-07, INV-COD-12, INV-COD-16, INV-COD-21,
+INV-COD-28, INV-COD-31, PI-21 and INV-INF-11 restated, no amendment) |
 **Constitution**: v6.1.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (179 invariants, 64 gaps: 1 open, 63 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` (179 invariants, 71 gaps: 1 open, 70 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 1719 of 1719 required mutants of those guards are killed by the suite. The
+enforced in code, and 1766 of 1766 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -66,8 +68,8 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   outbound policy (GAP-33, execution authority context), and the computer shell ran the commands a
   model chose outside the sandbox, with the sandbox service's whole environment (GAP-48, sandbox
   context).
-- **14 high, all closed** (four on 2026-12-12, two on 2026-12-14, two on 2026-12-15, two on
-  2026-12-16, one on 2026-12-18, two on 2026-12-19, one on 2026-12-20): thread
+- **17 high, all closed** (four on 2026-12-12, two on 2026-12-14, two on 2026-12-15, two on
+  2026-12-16, one on 2026-12-18, two on 2026-12-19, one on 2026-12-20, three on 2026-12-21): thread
   enumeration of any user (GAP-02), forgeable message senders that also corrupt erasure (GAP-03),
   soft-deleted files that stayed readable (GAP-06), an SDK run monitor that never saw tool calls
   or completion (GAP-09), the two runtimes that an operator could select besides gVisor, which did
@@ -81,11 +83,16 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   refused every request of OpenHands, the client its spec names first, over a prompt cache hint
   (GAP-52), a usage ledger that refused every managed call of a Run in Agent Mode, a coding
   Run's among them, because only a supervisor had ever been bound to a Run's accounting (GAP-54),
-  and an admission that refused every command and edit of a coding Run on every worker, because
-  each worker leaves a turn with calls waiting for their answers (GAP-56).
-- **31 medium** and **14 low**, all closed but one medium, GAP-53, open by decision since
+  an admission that refused every command and edit of a coding Run on every worker, because
+  each worker leaves a turn with calls waiting for their answers (GAP-56), an engine that read
+  its Assistant's settings before it knew its Assistant, so that no Run which a client asked for
+  at the route got its Agent Mode attempt or its coding tool (GAP-65), a coding Run's context
+  that sent a call without its answer to the provider, which refused every later Run of the
+  thread (GAP-66), and a sandbox that took a workspace whose record it could not read back for
+  one that does not exist, and emptied it (GAP-67).
+- **33 medium** and **16 low**, all closed but one medium, GAP-53, open by decision since
   2026-12-19: the legacy truncation of every Run that is not a coding Run leaves out the task
-  first and may cut through a tool exchange (GAP-57 to GAP-64 on 2026-12-20, GAP-51 and GAP-55 on 2026-12-19, GAP-46, GAP-47 and GAP-50 on
+  first and may cut through a tool exchange (GAP-68 to GAP-71 on 2026-12-21, GAP-57 to GAP-64 on 2026-12-20, GAP-51 and GAP-55 on 2026-12-19, GAP-46, GAP-47 and GAP-50 on
   2026-12-18, GAP-45 on
   2026-12-17,
   GAP-31, GAP-34 to GAP-36 and
@@ -103,8 +110,10 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   or a tenant chooses that left Core's API container with Core's own policy as their only wall,
   a browser and a search engine that shared the platform's network with its stores and reached
   the internet directly, no bound or record per owner of what a tenant's tools fetched, two
-  outbound planes that imported each other's modules, and a search engine's secret key fixed in
-  the shipped settings. The dropped
+  outbound planes that imported each other's modules, a search engine's secret key fixed in
+  the shipped settings, a request or a push of one guest that could hold up every session of a
+  shared proxy, a cache that could keep an answer to a credential, and a body with an unexpected
+  JSON value that answered a plain 500. The dropped
   thread metadata updates (GAP-11), the owner missing from the detailed thread read (GAP-12,
   the low one), the unbounded and forgeable download links (GAP-07, GAP-14), the raw error text
   of the services file service (GAP-16), the profile updates that were acknowledged and dropped
@@ -204,9 +213,24 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   (GAP-64, low, authority context). All six were closed in the same change: a new agent egress
   plane checks every such connection again behind network rules of its own, the browser and
   SearxNG each share an internal network with Core's API alone, and SearxNG's engines reach only
-  their listed hosts through the plane.
+  their listed hosts through the plane. The maintainer asked on 2026-12-21, after the coding agent
+  and the gateway had been merged, for the merged code to be evaluated once more. Started as a
+  deployment starts it and asked at its routes, with a scripted model behind it, the application
+  never opened an attempt for an Agent Mode Run and never offered a coding Run its tool: the
+  engine read its Assistant's settings before it took its Assistant from the call, and the
+  arbiter gives it none, which every proof had done in its place (GAP-65, high, agent harness and
+  coding contexts). With that fixed, the same application showed that a call which nothing had
+  answered made every later coding Run of its thread fail (GAP-66, high, coding context), and
+  the second reading found that a workspace could be emptied or removed while it was in use
+  (GAP-67, high), that one request of a guest could hold up a proxy that every session shares
+  (GAP-68, medium), that the egress proxy's cache could keep an answer to a credential or an
+  erased owner's download (GAP-69, low), that a JSON value of an unexpected kind answered a
+  plain 500 on the compatible routes and the network credentials' (GAP-70, low, accounting and
+  coding contexts), and that a worker which had lost its Run could still write what it was working
+  on into the Run's thread (GAP-71, medium, agent harness context). All seven were closed in the
+  same change.
 
-All 64 gaps are registered: 63 are closed, and GAP-53 is open by decision, encoded as a strict
+All 71 gaps are registered: 70 are closed, and GAP-53 is open by decision, encoded as a strict
 expected failure. GAP-21 to GAP-24, all of the sandbox context,
 were first left open on purpose (the story that asked for the work forbade replacing production
 before acceptance, and each of them changes what operators run today); on 2026-12-14 the
@@ -216,7 +240,7 @@ what a deployer must do about it is in
 [../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md). A gap
 that is registered and not yet fixed is encoded as a strict expected failure
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated. The 63 closed ones keep their entries
+catalogue is updated. The 70 closed ones keep their entries
 (`status: closed`, resolution, regression tests), and required mutants that reopen them are
 killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
 release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
@@ -247,6 +271,9 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-52 | high | closed 2026-12-19 | VII | INV-INF-11 | The route refused the prompt cache key that OpenHands sends with every request |
 | GAP-54 | high | closed 2026-12-19 | I | INV-INF-02 | Every managed call of an Agent Mode Run was refused by the usage ledger |
 | GAP-56 | high | closed 2026-12-20 | IX, X | INV-COD-05 | Every coding call of a Run on a real worker was refused by Core's admission |
+| GAP-65 | high | closed 2026-12-21 | IX, X | INV-HRN-01, INV-COD-01 | No Run that was asked for at the completions route got its Agent Mode attempt or its coding tool |
+| GAP-66 | high | closed 2026-12-21 | III | INV-COD-12 | A call that was never answered made every later coding Run of its thread fail |
+| GAP-67 | high | closed 2026-12-21 | III, IX | INV-COD-04, INV-COD-05, INV-COD-06, INV-COD-07 | A workspace could be emptied or removed while it was in use |
 | GAP-05 | medium | closed 2026-12-12 | III | INV-IAM-09 | `PUT /v1/users/{id}` answers 200 and persists nothing |
 | GAP-07 | medium | closed 2026-12-12 | V | PI-10 | The caller chooses a signed link's lifetime without an upper bound |
 | GAP-08 | medium | closed 2026-12-12 | V | INV-DST-02 | `PDAVID_PUBLIC_KEY_B64` and a future-dated grace marker defeat licensing |
@@ -277,6 +304,8 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-59 | medium | closed 2026-12-20 | VI | INV-GWY-01, INV-GWY-02, INV-GWY-03 | Core's tenant- and model-directed connections had one wall, Core's own in-process policy |
 | GAP-60 | medium | closed 2026-12-20 | VI | INV-GWY-06, PI-06 | The web reader's browser shared the platform's network with its stores and had a route to the internet |
 | GAP-61 | medium | closed 2026-12-20 | VI | INV-GWY-05, INV-GWY-06 | SearxNG shared the platform's network, reached the internet directly and kept its cache in the platform's Redis |
+| GAP-68 | medium | closed 2026-12-21 | I, IX | INV-COD-16, INV-COD-21 | One request of a guest could stop a proxy that every session shares |
+| GAP-71 | medium | closed 2026-12-21 | X | INV-HRN-08 | A worker that had lost its Run could still write into its thread |
 | GAP-12 | low | closed 2026-12-12 | III | INV-CNV-01 | The detailed thread read never reports the owner |
 | GAP-34 | low | closed 2026-12-16 | I | INV-AUT-06 | Updating an Assistant read back another tenant's vector store |
 | GAP-35 | low | closed 2026-12-16 | V | INV-AUT-07 | The sandbox ticket signer had a default secret |
@@ -291,6 +320,8 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-62 | low | closed 2026-12-20 | VI, X | INV-GWY-04 | Outside coding sessions no bound per owner or per Run limited what a tenant's tools fetched, and no record named the connections |
 | GAP-63 | low | closed 2026-12-20 | VI | INV-ARC-04 | The git proxy imported the coding egress proxy's modules for its wall, privileges, destinations and private networks |
 | GAP-64 | low | closed 2026-12-20 | V | INV-AUT-18 | SearxNG's secret key was fixed in the shipped settings, and the generated key was passed under a name that SearxNG does not read |
+| GAP-69 | low | closed 2026-12-21 | I, II | INV-COD-31 | The egress proxy's cache could keep an answer to a credential, and an erased owner's download |
+| GAP-70 | low | closed 2026-12-21 | V, VII | INV-INF-11, INV-INF-15, INV-INF-16, INV-COD-29 | A body with an unexpected JSON value answered a plain 500 instead of the route's refusal |
 
 ## Critical gaps (both closed on 2026-12-11)
 
@@ -1766,7 +1797,10 @@ the legacy truncation for coding Runs only.
   refuse; and a worker given no settings truncates at 128,000 tokens times 0.8, counted with the
   tokenizer of another model where one is available locally, whatever the model's window. A long
   Agent Mode Run can lose what it was asked to do, or fail on a call that the provider refuses
-  (016 research E17, the proposed PG-01).
+  (016 research E17, the proposed PG-01). A call that was never answered, because its Run was
+  cancelled or its worker was lost, also stays without an answer in an ordinary Run's context, and
+  one that was answered late or twice stays as it is stored, which providers refuse too; a coding
+  Run's context completes them (GAP-66).
 - **Why it is open**: spec 016 (FR-030) keeps the legacy truncation for ordinary Runs until the
   maintainer decides whether they adopt the condensation (016 research M11); coding Runs keep their
   task, their request and whole exchanges since phase 3 (INV-COD-12). PI-19, the rule for every
@@ -2047,6 +2081,152 @@ a plane for the connections that only Core's own policy had guarded.
 - **Guard**: M-AUT18-03 to M-AUT18-05 (the key back in the shipped settings, passed under the
   name that SearxNG does not read, or no longer generated).
 
+## Gaps of the second reading of the coding agent (closed on 2026-12-21)
+
+The maintainer asked, after the coding agent (016) and the outbound gateway (017) had been merged, for
+the merged code to be evaluated once more. It was read again as it stood, and the real application was
+started with a scripted model behind it and asked at its routes. Every new test fails on the code
+before its fix; the guards are in `tests/invariants/mutation/kill_list_review.yaml`.
+
+### GAP-65: no Run that was asked for at the completions route got its Agent Mode attempt or its coding tool (closed)
+
+- **Where it was**: `orchestration/engine/orchestrator_core.py` (`process_conversation`), which
+  loaded its Assistant's settings before it took its Assistant from the call, and
+  `orchestration/engine/inference_arbiter.py`, which builds the worker of every Run that is asked
+  for at `POST /v1/completions` and gives it no Assistant.
+- **Impact**: the settings were always empty, so an Agent Mode Run ran as ordinary chat, with no
+  attempt, lease, checkpoint, turn budget over its calls or record of its actions (INV-HRN-01), and
+  a coding Run's model was offered no tool and answered as if it had none (INV-COD-01), on every
+  provider. Nothing ran outside a rule: the sandbox admits no call without an attempt. The proofs of
+  the harness and of the coding tool gave the worker its Assistant when they built it, which the
+  application does not.
+- **Resolution**: the engine takes its Assistant from the call before it reads any setting. The
+  activation is proved on the worker that Core's own route, arbiter and selector build.
+- **What a deployment sees**: from the first Core release that holds this, every Run of an Assistant
+  in Agent Mode runs in the harness of spec 014, which none did before, and the coding tool works
+  for every owner whose Assistant declares it, within the deployment's limits
+  (`CODING_ENVIRONMENTS={}` keeps it off; 016 contracts/workspace-session.md, sections 5 and 6).
+- **Regression tests**: `test_agent_harness.py::test_the_worker_core_builds_for_each_provider_runs_an_agent_mode_run_in_the_harness`,
+  `test_coding_agent.py::test_a_coding_run_asked_for_at_the_route_reaches_its_model_and_its_sandbox`
+  and `test_coding_condensation.py::test_an_agent_mode_run_asked_for_at_the_route_is_accounted_on_every_managed_family`.
+- **Guard**: M-HRN01-07.
+
+### GAP-66: a call that was never answered made every later coding Run of its thread fail (closed)
+
+- **Where it was**: `services/coding_condensation.py` (`Conversation`), which builds what each model
+  call of a coding Run sees.
+- **Impact**: a Run that its owner cancels while a command works leaves the call without an answer,
+  the command may still answer behind the owner's next message, and a worker that had lost its Run
+  could answer a call that recovery had answered (GAP-71). Providers refuse a call without its
+  answer, an answer in another place and a second one, and the context sent such a thread as it was
+  stored: every later Run of the thread failed at its first model call, with its workspace out of
+  reach (INV-COD-12).
+- **Resolution**: the context orders each answer directly behind its call, counts the first one,
+  gives a call that has none the words that recovery stores for an unknown outcome (INV-HRN-09) and
+  leaves out a tool message that answers nothing, in what is sent, in its measured size and in what
+  a summary is written from. The thread keeps what happened. An ordinary Run's context is unchanged
+  (GAP-53).
+- **Regression tests**: `test_coding_condensation.py::test_each_call_is_sent_with_its_one_answer_right_behind_it_whatever_the_thread_holds`
+  and `test_exchanges_without_an_answer_or_with_a_late_one_are_condensed_as_whole_ones`.
+- **Guard**: M-COD12-09 to M-COD12-18.
+
+### GAP-67: a workspace could be emptied or removed while it was in use (closed)
+
+- **Where it was**: `sandbox/services/coding/workspaces.py` (the record's reader, `ensure`, `expired`
+  and `push_undo`) and `sandbox/services/coding/service.py` (`session_live`, `sweep`).
+- **Impact**: at most 64 KiB of a workspace's record were read, and the record holds the undo history
+  of every edited file, bounded for each file only, so past some hundreds of edited files it could
+  not be read back. The next call then took the workspace for one that does not exist and replaced
+  it with an empty one, and the next sweep took it for one that was last used in 1970 and removed
+  it: work that no push or export had taken out was lost (INV-COD-04). The sweep, a deletion and an
+  import also took a workspace for free while a session was being opened on it, and the sweep while
+  a transfer worked on it (INV-COD-05).
+- **Resolution**: the undo history holds at most 1,000 changes and 64 MiB over all files, the file
+  edited longest ago giving up its oldest change first (INV-COD-06, INV-COD-07); a record of up to
+  1 MiB, several times what a full history takes, is read; one that is there and cannot be read
+  refuses the call in fixed words and keeps the workspace until its retention has passed since its
+  directory last changed; a session that is being opened holds its workspace, and the sweep passes
+  over one that is in use in any way.
+- **Regression tests**: `test_coding_agent.py::test_a_workspace_reads_its_record_back_however_many_files_a_run_edits`,
+  `test_a_workspace_whose_record_cannot_be_read_is_refused_and_never_emptied`,
+  `test_a_workspace_without_a_record_that_can_be_read_is_kept_as_long_as_any_other`,
+  `test_a_workspace_is_in_use_while_a_session_opens_on_it_or_a_transfer_fills_it` and
+  `test_the_undo_history_is_bounded_and_the_file_edited_longest_ago_forgets_first`.
+- **Guard**: M-COD04-15 to M-COD04-19, M-COD05-18, M-COD06-06, M-COD06-07, M-COD07-03 and M-COD07-04.
+
+### GAP-68: one request of a guest could stop a proxy that every session shares (closed)
+
+- **Where it was**: `egress/proxy.py` (`_exchange`), `gitproxy/pack.py` (`read_commits`,
+  `apply_delta`) and `gitproxy/proxy.py` (`_receive`).
+- **Impact**: the egress proxy read the whole head of a request again for each of its headers, on
+  the event loop that serves every session, so a head of thousands of headers held all of them for
+  seconds (INV-COD-16). The git proxy looked through all the deltas of a pushed pack once for each
+  link of a chain, so a small pack whose deltas come backwards held a thread for minutes; it built a
+  delta before it asked whether what the delta makes may be kept, so some kilobytes could make it
+  build gigabytes; and it walked the pushed history on its event loop (INV-COD-21). One owner's
+  guest could so slow or stop the network and the git of every other owner's sessions.
+- **Resolution**: what a head's `Connection` names is read once; each delta waits for its base by the
+  base's id and is applied once, whatever the order of the pack; the size that a delta states is
+  asked of the bytes that may be kept before a byte is built, and a delta that makes more than it
+  states is refused at that step; the history is walked on a thread.
+- **Regression tests**: `test_coding_egress.py::test_the_work_on_a_requests_headers_grows_with_their_number_and_no_faster`,
+  `test_coding_git.py::test_the_pack_readers_work_grows_with_the_pack_in_whatever_order_it_comes`,
+  `test_a_delta_is_asked_for_its_size_before_a_byte_of_it_is_built` and
+  `test_a_push_is_read_and_proved_beside_the_proxys_other_connections`. They count the work, not the
+  time.
+- **Guard**: M-COD16-09, M-COD16-10 and M-COD21-15 to M-COD21-19.
+
+### GAP-69: the egress proxy's cache could keep an answer to a credential, and an erased owner's download (closed)
+
+- **Where it was**: `egress/proxy.py` (`_exchange`, `_forward`, `_forget`).
+- **Impact**: whether an answer may be kept was decided before the host's name was resolved, and
+  Core may hand a session its owner's credential in between: the answer to a request that left with
+  the credential was then kept and given to the same owner's sessions that carry none. The `forget`
+  of an erased account dropped what was kept, while a download that was arriving, or that an open
+  session of the account began afterwards, was kept, for at most an hour. No other owner was ever
+  given either (INV-COD-31).
+- **Resolution**: an answer is kept only when its request left without a credential, and the sessions
+  of an owner whose account is forgotten keep nothing more. The guest is served as before.
+- **Regression tests**: `test_coding_egress_cache.py::test_a_download_whose_credential_came_while_it_began_is_not_kept`
+  and `test_an_erased_owners_sessions_keep_no_download_that_ends_or_begins_after_the_forget`.
+- **Guard**: M-COD31-111 to M-COD31-113.
+
+### GAP-70: a body with an unexpected JSON value answered a plain 500 instead of the route's refusal (closed)
+
+- **Where it was**: `services/openai_compat_service.py`, `services/openai_responses_service.py`,
+  `services/anthropic_messages_service.py` and `routers/coding_credentials_router.py`.
+- **Impact**: a list or an object where one word belongs was looked up in a set, which Python refuses
+  with an error that nothing caught, and a body that nests deeper than JSON can be read raised
+  another: the caller got a plain 500 in place of the dialect's error object that names the
+  parameter, or of the fixed text (INV-INF-11, INV-INF-15, INV-INF-16, INV-COD-29). Nothing was spent
+  and nothing leaked. A model that nested a call's input as deep ended a streamed Messages reply
+  without its `error` event.
+- **Resolution**: the three dialects read a body and compare a word in one way that takes any JSON,
+  and a call's input that cannot be read fails the reply like any input that is not a JSON object.
+- **Regression tests**: `test_openai_compat.py::test_a_body_with_any_json_anywhere_gets_the_dialects_refusal_and_never_a_plain_500`
+  and `test_the_callers_messages_reach_the_model_in_order_and_its_calls_come_back_whole`, and
+  `test_coding_credentials.py::test_a_body_that_is_not_valid_is_refused_in_fixed_words_that_never_repeat_it`.
+- **Guard**: M-INF11-10, M-INF11-11, M-INF15-22, M-INF16-38, M-INF16-39 and M-COD29-71.
+
+### GAP-71: a worker that had lost its Run could still write into its thread (closed)
+
+- **Where it was**: `services/message_service.py` (`submit_tool_output_internal` and
+  `save_assistant_message_chunk`), which store what the engine adds to a thread, and their callers in
+  `services/native_execution_service.py` and `orchestration/mixins/consumer_tool_handlers_mixin.py`.
+- **Impact**: the engine's writes to the Run and to its Actions name the attempt that writes and are
+  refused once a newer one exists, but its messages named none. A worker that was only slow, and was
+  taken over meanwhile, so still stored what it was working on beside what the new attempt wrote
+  (INV-HRN-08): its tool's answer to a call that recovery had closed, its model's reply, the text of
+  a refused call and the error that it met. Providers refuse the second answer, so the new attempt
+  and every later ordinary Run of the thread would fail. No deployment met it, because no Run that
+  was asked for at the route had an attempt to lose (GAP-65).
+- **Resolution**: a message of the engine names its attempt too, and is checked under the attempt's
+  row lock in the transaction that stores it: it lands before the takeover or not at all, and the
+  engine that is refused stops with its fixed text. A message that an owner or a client writes names
+  no attempt and is never refused.
+- **Regression test**: `test_agent_harness.py::test_a_worker_that_was_taken_over_can_no_longer_write_the_thread`.
+- **Guard**: M-HRN08-29 to M-HRN08-34.
+
 ## Other observations (not invariant violations)
 
 - `api_key_router` is included twice in `routers/__init__.py` (lines 45 and 47): duplicate
@@ -2202,10 +2382,11 @@ a plane for the connections that only Core's own policy had guarded.
 
 ## What was verified and what was not
 
-- **Verified offline**: 1472 invariant test cases against the real production code (179 invariants,
-  17 contexts), 1719 required mutants (all killed), registry checks for catalogue, markers, kill
-  list, closed gaps and rendered contracts. The tests take about 2 to 10 minutes on 4 cores
-  (698 seconds as an unprivileged user for the 2210 after the eight minor points of an
+- **Verified offline**: 1511 invariant test cases against the real production code (179 invariants,
+  17 contexts), 1766 required mutants (all killed), registry checks for catalogue, markers, kill
+  list, closed gaps and rendered contracts. The tests take about 2 to 13 minutes on 4 cores
+  (706 seconds as an unprivileged user for the 2266 after the second reading of the merged coding
+  agent on 2026-12-21, 698 seconds for the 2210 after the eight minor points of an
   independent review on 2026-12-21, while the kill list ran beside it, 572 seconds for the 2167
   after what a deployment offers and bounds for coding the same day, 519 seconds for the 2110 after the outbound gateway on 2026-12-20,
   while the kill list ran beside it, 557 seconds for the 2033 after the cache of anonymous

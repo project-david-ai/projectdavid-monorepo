@@ -319,7 +319,8 @@ report), and after what a deployment offers and bounds for coding 572 seconds fo
 tests and 2442 seconds for the whole kill list of 1670 mutants, and after the eight minor
 points of an independent review 698 seconds for the 2210 tests and 3232 seconds for the whole
 kill list of 1719 mutants, run beside each other while Core's unit tests and repeat runs of the
-new tests shared the machine for part of it, all with three jobs
+new tests shared the machine for part of it, all with three jobs, and after the second reading of
+the merged coding agent 706 seconds for the 2266 tests
 (M-SBX07-02
 survives as root, as
 the quickstart warns, and is killed as an unprivileged user; 11 minutes 25 seconds for 579 before the extension, 8 minutes 11 seconds for
@@ -335,7 +336,7 @@ edit under `packages/` or `apps/` for the baseline itself (convergence tasks edi
 change to the CI workflows without the maintainer's decision (they would run every package's CI;
 T042 added the job `invariants` to `ci.yml` and the nightly workflow on 2026-12-12)
 
-**Scale/Scope**: 17 contexts, 179 invariants, 1472 invariant test cases (3929 with the registry, harness and kill-list cases), 1719 mutants, 64 gaps (1 open, 63 closed)
+**Scale/Scope**: 17 contexts, 179 invariants, 1511 invariant test cases (4032 with the registry, harness and kill-list cases), 1766 mutants, 71 gaps (1 open, 70 closed)
 
 ## Constitution Check
 
@@ -351,9 +352,9 @@ v6.1.0.*
 | V Secrets never leave, errors say nothing | Passes | GAP-07, GAP-08, GAP-14, GAP-16 and GAP-18 (medium) closed 2026-12-12; GAP-21 (critical, the configuration the platform generated ran generated code with no isolation) closed 2026-12-14; GAP-35 (low, a signer fell back to a default secret) and GAP-36 (low, file search described a failing store) closed 2026-12-16 (INV-AUT-07, INV-ARC-03); GAP-37 (high, a database connection URL with a literal password in the source of a public repository) closed 2026-12-16 (INV-AUT-18); since v4.0.0 the credential of a coding session's pushes is minted for that session, held by the git proxy alone and never stored or logged (INV-COD-23); since v6.0.0 a network credential that an owner stores for a host is encrypted, write-only, never returned, logged or put in a refusal, and released only to the egress proxy of the owner's session (INV-COD-29, INV-COD-30); GAP-64 (low, SearxNG's secret key fixed in the shipped settings) closed 2026-12-20 (INV-AUT-18 restated) |
 | VI Outbound access policy-gated | Passes | PI-06 enforced; GAP-04 (critical) closed 2026-12-11; GAP-33 (critical, the destination of a vLLM or Ollama request could be set by a field of the Run) closed 2026-12-16 (INV-AUT-05); since v3.0.0 a coding session's requests through the egress proxy pass this policy and its allow-list (INV-COD-15), and since v4.0.0 the git proxy's requests for a session go only to the git host, over HTTPS, and pass it too (INV-COD-20); since v5.0.0 an origin that the operator listed with its own private networks is reached through the egress proxy only at addresses inside those networks, never because an owner named it (INV-COD-15); since 016 T072 a GitHub Enterprise Server that the operator listed with its own networks is reached by the git proxy only at addresses inside them (INV-COD-26); since 016 T083 an answer that the egress proxy's cache gives was fetched under this policy for the same owner and host and is given only after the same checks (INV-COD-31); since v6.1.0 the connections that Core opens for a model or a tenant leave only through the agent egress plane, which checks each pinned address again, the browser and SearxNG reach no network but Core's API's, and the outbound planes share one core and import nothing of one another (INV-GWY-01 to INV-GWY-06, INV-ARC-04): GAP-59 to GAP-61 (medium) and GAP-62 and GAP-63 (low) closed 2026-12-20 |
 | VII One published language | Passes | GAP-09 (high) and GAP-15 (medium) closed 2026-12-12 |
-| VIII Invariants are executable | Passes | every invariant has a test; 1719 of 1719 mutants killed; registry checks green |
+| VIII Invariants are executable | Passes | every invariant has a test; 1766 of 1766 mutants killed; registry checks green |
 | IX Untrusted code in a disposable least-privilege sandbox | Passes | INV-SBX-01 to INV-SBX-11 and PI-14: GAP-20 to GAP-25 closed 2026-12-14; GAP-48 (critical, the computer shell ran outside the sandbox) and GAP-49 (high, the sandbox container held the whole configuration and the stack's network) closed 2026-12-18 (see [013 plan](../013-execution-sandbox/plan.md)); INV-COD-02, INV-COD-05 and PI-16 enforced 2026-12-19: a coding session is created for one attempt, under gVisor only, and its workspace is never mounted for another owner; INV-COD-14, INV-COD-16 and INV-COD-17 enforced the same day: a session's network, when its Run turns it on, is downloads through the egress proxy only, and the sandbox's container reaches nothing but the proxy's sockets; INV-COD-19, INV-COD-21 and INV-COD-24 enforced the same day: a session's pushes go through the git proxy only, to its own branch of its workspace's repository, created or fast-forwarded, with a credential that it never sees; since v5.0.0 the egress proxy's sockets may also reach the operator's private origins, at addresses inside the networks listed for them only, and the proxy's rules let through exactly those networks (INV-COD-15); since v6.0.0 the proxy may also add the one credential that the session's owner stored for the exact host of a tunnel, after every check, while the session never holds it and nothing it sends can carry its own (INV-COD-30; see [016 plan](../016-coding-agent/plan.md)) |
-| X Agent execution explicit, bounded and durable | Passes | INV-HRN-01 to INV-HRN-10 and PI-15: GAP-27 and GAP-28 (high), GAP-29 and GAP-30 (medium) closed 2026-12-15 (see [014 plan](../014-agent-harness/plan.md)); PI-16 enforced 2026-12-19: a coding session lives inside one attempt and is closed with it |
+| X Agent execution explicit, bounded and durable | Passes | INV-HRN-01 to INV-HRN-10 and PI-15: GAP-27 and GAP-28 (high), GAP-29 and GAP-30 (medium) closed 2026-12-15 (see [014 plan](../014-agent-harness/plan.md)); GAP-65 (high, the engine never opened the attempt of a Run that was asked for at the route) and GAP-71 (medium, a worker that had lost its Run could still write into its thread) closed 2026-12-21 (INV-HRN-01 and INV-HRN-08 restated); PI-16 enforced 2026-12-19: a coding session lives inside one attempt and is closed with it |
 | XI Authority decided by the platform | Passes | INV-AUT-01 to INV-AUT-22: GAP-33 (critical), GAP-32 and GAP-37 (high), GAP-31 and GAP-44 (medium), GAP-34, GAP-35, GAP-36 and GAP-38 to GAP-43 (low) closed 2026-12-16 (see [015 plan](../015-execution-authority/plan.md)) |
 
 The baseline is allowed to fail principles I, III, V, VI and VII because it describes existing
@@ -404,7 +405,8 @@ anonymous downloads (the same day) needs no further amendment: INV-COD-31 passes
 stands, with INV-COD-16, INV-COD-17 and INV-COD-30 restated and no gap registered (T132).
 Version 6.1.0 (the same day) adds to principle VI for the outbound gateway, which passes the same
 way (INV-GWY-01 to INV-GWY-06, INV-ARC-04), with GAP-59 to GAP-64 registered and closed in the
-change that made it (T134).
+change that made it (T134). The second reading of the merged coding agent (2026-12-21) needs no
+amendment: v6.1.0 passes as it stands, with GAP-65 to GAP-71 registered and closed (T140).
 
 ## Project Structure
 
@@ -449,11 +451,11 @@ tests/invariants/                # the domain invariant suite (new; imports prod
 ├── test_harness.py              # the suite imports the configured code root; the error text scan finds what it should
 ├── test_kill_list.py            # the required kill list as part of the suite
 └── mutation/
-    ├── kill_list.yaml           # the required mutants: 1719 with the next four files
+    ├── kill_list.yaml           # the required mutants: 1766 with the next four files
     ├── kill_list_coding.yaml    # the coding agent's (spec 016), read after it
     ├── kill_list_gateway.yaml   # the outbound gateway's (spec 017), read after them
     ├── kill_list_limits.yaml    # what a deployment offers and bounds for coding (016 phase 5) and the shipped policy's ceilings, read after them
-    ├── kill_list_review.yaml    # the eight minor points of the independent review of the pull request (016 phase 6), read last
+    ├── kill_list_review.yaml    # the eight minor points of the independent review of the pull request (016 phase 6) and what a second reading of the merged code found (016 phase 7), read last
     └── run_kill_list.py         # applies one mutant to a temporary copy and runs its tests
 apps/core/, packages/*           # production code: unchanged by the baseline; convergence edits apps/core, packages/services, packages/sdk and packages/platform
 ```
