@@ -15,8 +15,9 @@ from, through the platform's git proxy, which holds the credential outside the s
   transaction has ended, checked before each mint, and revokes every token that comes back
   (INV-COD-23). A token never reaches the database, a log, the admission's answer or a client;
 - opens a pull request from a workspace's own branch at its owner's request, with a token minted
-  for that request alone, narrowed to the repository's pull requests and revoked before the
-  answer; no session and no proxy ever holds it (tasks T074; INV-COD-25);
+  for that request alone, narrowed to the repository, to its pull requests and to reading its
+  contents, and revoked before the answer; no session and no proxy ever holds it (tasks T074;
+  INV-COD-25);
 - serves the one git host that the operator names (``gitproxy/host.py``, tasks T072): links and
   bindings record the host they were made for and count only for the deployment's host
   (INV-COD-26).
@@ -1178,10 +1179,10 @@ def open_pull_request(
     The checks run in the contract's order, each with its fixed text: git on and the owner
     permitted, the title and the base, the workspace's binding, the owner's link, the app's
     installation and the linked account's write access to the repository, a base other than the
-    branch. Only then is a token minted, for this request alone, narrowed to the repository and
-    to ``pull_requests`` (write); it never reaches the git proxy, a session or the database, and
-    it is revoked before the answer (INV-COD-25). The head is always the binding's branch: no
-    request names another.
+    branch. Only then is a token minted, for this request alone, narrowed to the repository, to
+    ``pull_requests`` (write) and to ``contents`` (read); it never reaches the git proxy, a
+    session or the database, and it is revoked before the answer (INV-COD-25). The head is
+    always the binding's branch: no request names another.
     """
     config = _usable(owner_id)
     assert config.app is not None
@@ -1225,9 +1226,11 @@ def open_pull_request(
     if target == head:
         raise GitFailure(422, TEXT_PULL_BASE)
     try:
+        # GitHub opens a pull request only for a token that can read its two branches: without
+        # ``contents`` it refuses every one in a private repository (GAP-79).
         token = client.mint(
             installation,
-            {"pull_requests": "write"},
+            {"contents": "read", "pull_requests": "write"},
             repository_id=binding.repository_id,
         )
     except NotAvailable:

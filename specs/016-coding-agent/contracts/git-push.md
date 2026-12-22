@@ -481,8 +481,11 @@ the repository and the linked account's `write` or `admin` access to it; a base 
 session's branch. The base, when it is left out, is the repository's default branch as GitHub's
 answer about the repository gives it. Only then does Core mint an installation token for this
 request alone, with `repository_ids` of the binding's repository and `permissions` of
-`{"pull_requests": "write"}` (a token wider than asked is revoked and never used, as in section 6),
-and with it:
+`{"contents": "read", "pull_requests": "write"}` (a token wider than asked is revoked and never used,
+as in section 6). GitHub opens a pull request only for a token that can read its two branches: in a
+private repository, one that carries `pull_requests` alone is refused for every branch and base
+(GAP-79, research O40). The app has the Contents permission in any case (section 2), and this token
+cannot write them. With it Core:
 
 1. asks GitHub for an open pull request from the session's branch into the base:
    `GET /repos/{owner}/{repo}/pulls?state=open&head=<owner>:<branch>&base=<base>&per_page=1` (the
@@ -536,18 +539,22 @@ request as its text, and prints its number and address, or Core's text
 
 Proved offline (`tests/invariants/test_coding_git.py`, INV-COD-25 with INV-COD-22, over the
 scripted GitHub of section 9): each check in its order with its text, every one before any token
-for pull requests is minted; the token's narrowing to the repository's id and pull requests, its
-use for the two calls alone and its revocation before the answer, on success and on GitHub's
-refusals; no proxy session, answer or log line with it; a second request answered with 200 and
+for pull requests is minted; the token's narrowing to the repository's id, to writing pull requests
+and to reading the contents, its use for the two calls alone and its revocation before the answer,
+on success and on GitHub's refusals; no proxy session, answer or log line with it; a second request
+answered with 200 and
 the open pull request, never a second one, and GitHub not asked to open another; a draft into
 another base; GitHub's refusals told apart by their fields; the search naming the repository's
 owner with the branch; an answer about another repository, branch or base, or with another
 address, refused; a request that names a head refused; since T082, a request that another one beat
 to the opening, and one whose opening's answer was lost to an error, a dropped connection or GitHub
 going away, answered with the open pull request (`created` false) and a failure that a second look
-cannot settle kept. 3 test functions and 21 required mutants. Not proved in CI: a pull request on GitHub
-itself, which needs a registered app as a push does (section 9); the operator's test push of tasks
-T071 can open one.
+cannot settle kept; since T107, a pull request opened in a private repository as in a public one,
+where the scripted GitHub refuses, as GitHub does, a token that cannot read the contents. 4 test
+functions and 22 required mutants. Not proved in CI: a pull request on GitHub itself, which needs a
+registered app as a push does (section 9). The operator's test push of tasks T071 can open one, and
+should do it in a private repository, where GitHub asks more of a token: the scripted GitHub refuses
+only what is known of the real one, and did not know this until a request reached it (GAP-79).
 
 ## 11. The operator's git host (tasks T072, INV-COD-26)
 

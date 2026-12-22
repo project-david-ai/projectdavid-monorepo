@@ -999,11 +999,12 @@ Phase 2c (pushes from sessions; contract: contracts/git-push.md; proposed and bu
   (its default branch when none is named), only when git is on and the owner permitted, the
   workspace is bound, the owner's account is linked and may write to the repository, and the app is
   installed on it; its head MUST always be the binding's branch; Core MUST mint its token for that
-  request alone, after those checks, narrowed to the repository and to pull requests, revoke it
-  before answering and never hand it to the git proxy or a session; an open pull request from that
-  branch into that base MUST be answered instead of a second one; GitHub's answer MUST be used only
-  when it names that repository's pull request from that branch into that base. A session still
-  reaches no API of the host's (FR-043). Invariant: INV-COD-25.
+  request alone, after those checks, narrowed to the repository, to writing pull requests and to
+  reading the contents (GitHub opens none in a private repository for a token that cannot read the
+  two branches, GAP-79), revoke it before answering and never hand it to the git proxy or a session;
+  an open pull request from that branch into that base MUST be answered instead of a second one;
+  GitHub's answer MUST be used only when it names that repository's pull request from that branch
+  into that base. A session still reaches no API of the host's (FR-043). Invariant: INV-COD-25.
 - **FR-049** (the operator's git host; tasks T072, built on 2026-12-19): The deployment's git host
   MUST be the one that the operator names in one setting, read by Core's API and the git proxy:
   github.com when none is named, a GHE.com subdomain or a GitHub Enterprise Server, each reached

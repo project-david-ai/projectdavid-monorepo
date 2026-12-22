@@ -14,7 +14,8 @@ Tokens and never leaves this process (INV-COD-23). This module:
 - completes an owner's sign-in: the code's exchange with the state's PKCE verifier, the account's
   id and login, and the user token's deletion;
 - finds and opens a pull request from a workspace's branch, with a token narrowed to that
-  repository and to ``pull_requests`` (write) that its caller revokes (INV-COD-25).
+  repository, to ``pull_requests`` (write) and to ``contents`` (read), without which GitHub
+  opens none in a private repository, that its caller revokes (INV-COD-25).
 
 Every call goes to the operator's git host (``gitproxy/host.py``, tasks T072: github.com, a GHE.com
 subdomain or a GitHub Enterprise Server), to its REST API or its sign-in, over HTTPS verified

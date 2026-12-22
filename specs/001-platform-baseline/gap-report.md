@@ -52,15 +52,16 @@ INV-COD-28, INV-COD-31, PI-21 and INV-INF-11 restated, no amendment), 2026-12-22
 Run on a MySQL server: PI-22, GAP-73 to GAP-75 registered and closed, no amendment; a cancel that
 the engine meets at its own write: GAP-76 registered and closed with INV-RUN-04 restated, no
 amendment; the check of an API key beside the event loop: INV-IAM-11, GAP-77 registered and closed,
-no amendment; a MySQL server in CI: GAP-78 registered and closed, no amendment) |
+no amendment; a MySQL server in CI: GAP-78 registered and closed, no amendment; pull requests in
+private repositories: GAP-79 registered and closed with INV-COD-25 restated, no amendment) |
 **Constitution**: v6.1.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (181 invariants, 78 gaps: 1 open, 77 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` (181 invariants, 79 gaps: 1 open, 78 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 1825 of 1825 required mutants of those guards are killed by the suite. The
+enforced in code, and 1826 of 1826 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -248,14 +249,17 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   sends. The same runs showed that a cancel which the engine met at its own write left the text of a
   failure in the cancelled Run (GAP-76, low, run execution context), on every database, and that was
   closed with them.
-- **2 found after them, both closed** (2026-12-22): Core computed the hash of an API key on its event
+- **3 found after them, all closed** (2026-12-22): Core computed the hash of an API key on its event
   loop, so one check held up every other request and every stream of the process for a quarter of a
   second (GAP-77, medium, identity context). And when the meetings that had been run by hand became
   tests on a MySQL server in CI, with requests that write to no Run's record among them, seven more
   places showed in which two requests that met ended with an error for one of them, or in one place
-  with a wrong record (GAP-78, medium; identity, conversation, ledger and accounting contexts).
+  with a wrong record (GAP-78, medium; identity, conversation, ledger and accounting contexts). And
+  the first pull request that Core was asked for in a private repository on GitHub itself was
+  refused, because its token could not read the branches that it named (GAP-79, medium, coding
+  context).
 
-All 78 gaps are registered: 77 are closed, and GAP-53 is open by decision, encoded as a strict
+All 79 gaps are registered: 78 are closed, and GAP-53 is open by decision, encoded as a strict
 expected failure. GAP-21 to GAP-24, all of the sandbox context,
 were first left open on purpose (the story that asked for the work forbade replacing production
 before acceptance, and each of them changes what operators run today); on 2026-12-14 the
@@ -265,7 +269,7 @@ what a deployer must do about it is in
 [../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md). A gap
 that is registered and not yet fixed is encoded as a strict expected failure
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated. The 77 closed ones keep their entries
+catalogue is updated. The 78 closed ones keep their entries
 (`status: closed`, resolution, regression tests), and required mutants that reopen them are
 killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
 release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
@@ -324,6 +328,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-45 | medium | closed 2026-12-17 | I | INV-TRN-03 | Core resolved a fine-tuned model for inference by its id alone, for any owner |
 | GAP-46 | medium | closed 2026-12-18 | III | PI-17 | A prompt that Core rendered itself hid tool calls and dropped tool results |
 | GAP-47 | medium | closed 2026-12-18 | III | PI-17 | Two tool calls written back to back were lost |
+| GAP-50 | medium | closed 2026-12-18 | II | PI-18 | Erasure could delete the usage record of a call that had not ended |
 | GAP-51 | medium | closed 2026-12-19 | III | PI-17 | An Ollama model failed the turn after every tool call |
 | GAP-53 | medium | open (2026-12-19) | III | PI-19 | An ordinary Run's context loses its task first and may cut a tool exchange |
 | GAP-55 | medium | closed 2026-12-19 | III, IX | INV-COD-11 | The cut-off rule of coding Runs never fired on the workers that read the stream normaliser themselves |
@@ -335,6 +340,9 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-71 | medium | closed 2026-12-21 | X | INV-HRN-08 | A worker that had lost its Run could still write into its thread |
 | GAP-72 | medium | closed 2026-12-22 | II, IX | INV-COD-04 | With the coding tool switched off, nothing deleted the workspaces that were kept |
 | GAP-75 | medium | closed 2026-12-22 | X | PI-22 | On MySQL the first writes of different Runs refused each other |
+| GAP-77 | medium | closed 2026-12-22 | I | INV-IAM-11 | While Core checked an API key, it answered nobody else |
+| GAP-78 | medium | closed 2026-12-22 | I, II, X | PI-22, PI-02, INV-IAM-06, INV-INF-05, INV-CNV-01 | Two requests that met on MySQL could end with an error for one of them |
+| GAP-79 | medium | closed 2026-12-22 | III | INV-COD-25 | An owner could open no pull request in a private repository |
 | GAP-12 | low | closed 2026-12-12 | III | INV-CNV-01 | The detailed thread read never reports the owner |
 | GAP-34 | low | closed 2026-12-16 | I | INV-AUT-06 | Updating an Assistant read back another tenant's vector store |
 | GAP-35 | low | closed 2026-12-16 | V | INV-AUT-07 | The sandbox ticket signer had a default secret |
@@ -2462,6 +2470,32 @@ reached the caller as a plain 500, and the work of that caller was undone.
   (`UserService.create_user`) the second is answered 500 instead of 409, on any database, while the
   first one's account stands.
 
+## Pull requests in private repositories (closed on 2026-12-22)
+
+### GAP-79: an owner could open no pull request in a private repository (closed)
+
+- **Where it was**: `services/coding_git.py::open_pull_request`, which minted a token with
+  `pull_requests` (write) and nothing else.
+- **Impact**: GitHub opens a pull request only for a token that can read the two branches it names
+  ([016 research](../016-coding-agent/research.md), O40). Anyone can read those of a public
+  repository. In a private one GitHub refused every request (422), and the owner was answered
+  `GitHub refused the pull request.` for a branch that the session had pushed and a base that was
+  there. The clone, the pushes and the pull request that the owner opens on GitHub by hand were not
+  touched. The scripted GitHub of the suite took any token that could write pull requests, so the
+  proofs passed, and the first request for a private repository on GitHub itself showed it.
+- **Resolution**: the token also carries `contents` (read), which the operator's app has in any case.
+  It still cannot write the contents, is narrowed to the binding's repository, serves one request and
+  is revoked before the answer. INV-COD-25 is restated. The scripted GitHub refuses in a private
+  repository a token that cannot read its contents, with GitHub's own words.
+- **Regression tests**: `test_coding_git.py::test_a_pull_request_opens_in_a_private_repository_as_in_a_public_one`
+  (what GitHub answers the old token, and Core's request, in both kinds of repository) and
+  `test_a_pull_request_is_opened_from_the_workspaces_own_branch_only_after_the_checks_in_their_order`,
+  which checks every token that Core asks for.
+- **Guard**: M-COD25-22 (a token without `contents`) and M-COD25-04 (one that may also write them).
+- **What it does not do**: GitHub itself is not in CI. That the refusal had this cause is concluded
+  from its status, the private repository and what other projects saw of GitHub's words, which Core
+  does not log; a pull request opened in a private repository with this change is the last proof.
+
 ## Other observations (not invariant violations)
 
 - `api_key_router` is included twice in `routers/__init__.py` (lines 45 and 47): duplicate
@@ -2617,8 +2651,8 @@ reached the caller as a plain 500, and the work of that caller was undone.
 
 ## What was verified and what was not
 
-- **Verified offline**: 1734 invariant test cases against the real production code (181 invariants,
-  17 contexts), 1825 required mutants (all killed), registry checks for catalogue, markers, kill
+- **Verified offline**: 1736 invariant test cases against the real production code (181 invariants,
+  17 contexts), 1826 required mutants (all killed), registry checks for catalogue, markers, kill
   list, closed gaps and rendered contracts. 156 of the cases and 14 of the mutants need a MySQL server
   on the same machine: about 13 minutes and 2 minutes. The other tests take about 2 to 13 minutes on 4 cores
   (688 seconds as an unprivileged user for the 2335 after the writers of one Run on a MySQL server

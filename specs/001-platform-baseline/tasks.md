@@ -723,3 +723,13 @@ registered and closed; none but GAP-53 is encoded as an expected failure; 1825 o
 killed (20 of them new, 14 on MySQL). The counts are 181 invariants in 17 contexts, 1734 invariant
 test cases, 2509 without the mutants (156 of them on MySQL), 4334 collected, 1825 mutants and 78 gaps
 (1 open, 77 closed).
+
+## Phase 47: pull requests in private repositories (no amendment)
+
+- [X] T148 MEDIUM [US4] Close what the coding agent's first task on GitHub itself showed: GAP-79 (medium, INV-COD-25: the token of a pull request could not read the two branches that it names, so GitHub refused every one in a private repository; 016: T107), with INV-COD-25 restated. The suite's scripted GitHub refuses now what GitHub refuses there. Tests: 1 new function of 2 cases and 2 extended in `test_coding_git.py`, which fail on the code before the change; the required mutant M-COD25-22, and the finds of M-COD25-04 and M-COD25-05 follow the code. The counts in `spec.md`, `plan.md`, `quickstart.md`, `gap-report.md` (whose table also lacked GAP-50, GAP-77 and GAP-78) and `tests/invariants/README.md`, and the rendered contracts, follow [done 2026-12-22]
+
+**Checkpoint (2026-12-22, pull requests in private repositories)**: no invariant is added and none but
+GAP-53 is encoded as an expected failure; GAP-79 is registered and closed; 1826 of 1826 mutants are
+killed (1 of them new). The counts are 181 invariants in 17 contexts, 1736 invariant test cases, 2511
+without the mutants (156 of them on MySQL), 4337 collected, 1826 mutants and 79 gaps (1 open, 78
+closed).

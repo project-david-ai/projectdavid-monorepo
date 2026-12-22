@@ -2717,8 +2717,9 @@ invariants:
       the owner's account is linked and may write to that repository, and the operator's app is
       installed on it. Its head is always the binding's branch (no request names another) and its
       base another branch of that repository (the default branch when none is named). Its token
-      is minted for that request alone, after those checks, narrowed to the repository's id and
-      to pull requests, and revoked before the answer; it is never stored, logged, answered or
+      is minted for that request alone, after those checks, narrowed to the repository's id, to
+      writing pull requests and to reading the contents, without which the host opens none in a
+      private repository, and revoked before the answer; it is never stored, logged, answered or
       handed to the git proxy or a session. An open pull request from that branch into that base
       is answered instead of a second one, also when another request opened it first or the
       host's answer to this request's opening was lost, so that a request repeated after a crash
@@ -5719,3 +5720,29 @@ gaps:
       - test_mysql_meetings.py::test_a_deletion_begins_while_its_owner_works
       - test_mysql_meetings.py::test_the_revocation_of_a_provider_key_meets
       - test_mysql_meetings.py::test_the_deletion_of_a_thread_meets
+  - id: GAP-79
+    severity: medium
+    status: closed
+    title: An owner could open no pull request in a private repository
+    invariants: [INV-COD-25]
+    observed:
+      - apps/core/src/api/entities_api/services/coding_git.py::open_pull_request
+    impact: >-
+      The token of a pull request could write pull requests and nothing else. GitHub opens one
+      only for a token that can read the two branches it names. Anyone can read those of a public
+      repository; in a private one GitHub refused every request, and the owner was told that it
+      had, although the branch had been pushed and the base was there. The session's pushes went
+      through, and the owner could still open the pull request on GitHub by hand. The suite's
+      stand-in for GitHub took any token that could write pull requests, so only the first
+      request that reached GitHub itself, for a private repository, showed it.
+    remediation: >-
+      Ask for what GitHub needs and no more: to write pull requests and to read the contents.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-22 (spec 016 T107): the token of a pull request may also read the contents
+      of its one repository. It still cannot write them, it serves one request, and it is revoked
+      before the answer. The stand-in now refuses in a private repository what GitHub refuses
+      there.
+    regression_tests:
+      - test_coding_git.py::test_a_pull_request_opens_in_a_private_repository_as_in_a_public_one
+      - test_coding_git.py::test_a_pull_request_is_opened_from_the_workspaces_own_branch_only_after_the_checks_in_their_order
