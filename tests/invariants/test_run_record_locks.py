@@ -684,6 +684,18 @@ def test_one_answer_from_two_callers_is_recorded_once(scene, statements):
     assert scene.events().count(v.ACTION_FINISHED) == 1
 
 
+@pytest.mark.invariant("PI-22", "INV-RUN-04")
+@pytest.mark.parametrize("agent_mode", [True, False])
+def test_a_failure_that_waited_for_the_cancel_is_not_written(scene, statements, agent_mode):
+    """The engine reports a failure while the owner cancels: the Run ends without its text."""
+    if agent_mode:
+        scene.opens()
+    with pytest.raises(HTTPException) as refused, statements.beside(scene.cancels):
+        scene.writes("update_run_fields", scene.run, last_error="An error")
+    scene.db.expire_all()
+    assert (refused.value.status_code, scene.db.get(Run, scene.run).last_error) == (409, None)
+
+
 @pytest.mark.invariant("PI-22", "INV-HRN-06", "PI-15")
 def test_a_cancel_closes_the_action_that_began_while_it_waited(scene, statements):
     scene.opens()

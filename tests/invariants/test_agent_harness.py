@@ -1121,6 +1121,34 @@ def test_an_owner_cancel_from_another_process_stops_the_engine_and_ends_the_atte
 
 
 @pytest.mark.invariant("INV-HRN-06")
+@pytest.mark.invariant("INV-RUN-04")
+@pytest.mark.parametrize("agent_mode", [True, False])
+def test_a_cancel_that_the_engine_meets_at_its_own_write_is_no_failure_of_the_run(
+    db, make, monkeypatch, agent_mode
+):
+    """The engine checks that nobody cancelled the Run, and the cancel comes before it writes."""
+    from src.api.entities_api.services.native_execution_service import (
+        NativeExecutionService,
+    )
+    from src.api.entities_api.services.runs_service import RunService
+
+    bundle = _bundle(make, agent_mode=agent_mode)
+    check = NativeExecutionService.assert_execution_active
+
+    async def cancelled_after_the_check(self, run_id):
+        await check(self, run_id)
+        RunService().cancel_run(run_id, user_id=bundle.owner.id)
+
+    monkeypatch.setattr(
+        NativeExecutionService, "assert_execution_active", cancelled_after_the_check
+    )
+    frames, run, engine = _play(db, bundle, ["answer"], assistant_mode=agent_mode)
+
+    assert engine.played == []
+    assert (_status(run), run.last_error) == ("cancelled", None)
+
+
+@pytest.mark.invariant("INV-HRN-06")
 @pytest.mark.invariant("PI-15")
 def test_cancelling_a_run_closes_the_actions_it_left_open_and_retires_its_actor(
     db, make

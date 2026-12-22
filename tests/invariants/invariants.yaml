@@ -448,7 +448,7 @@ invariants:
       that timestamp as it was; no status change moves the deadline (expires_at). The failure
       text (last_error, incomplete_details) survives a failure and a change between two active
       statuses, and is cleared when a run completes, is cancelled or expires, or leaves a
-      terminal status.
+      terminal status; an engine that the cancel overtook writes none into the cancelled run.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/runs_service.py::_apply_status_transition
@@ -5610,3 +5610,28 @@ gaps:
     regression_tests:
       - test_run_record_locks.py::test_a_worker_that_starts_a_run_takes_its_row_first
       - test_run_record_locks.py::test_no_transaction_of_core_writes_to_a_runs_record_without_the_request
+  - id: GAP-76
+    severity: low
+    status: closed
+    title: A cancelled run could carry the text of a failure
+    invariants: [INV-RUN-04]
+    observed:
+      - apps/core/src/api/entities_api/services/runs_service.py::update_run_fields
+      - apps/core/src/api/entities_api/utilities/safe_errors.py::fail_run
+    impact: >-
+      The engine checks that nobody cancelled its run, and then writes the start of a turn, a wait
+      or the end. A cancel that came between the two refused that write; the engine took the
+      refusal for a failure of the run and stored its words (Cancelled Run cannot transition) as
+      last_error, after the cancel had cleared the field. The run stayed cancelled, but its owner
+      was shown an error of it, in the run and in the progress of an Agent Mode run. Of 120 busy
+      runs that their owners cancelled through the application's own route, 48 ended so.
+    remediation: >-
+      Refuse what an engine writes into a cancelled run, decided under the run's row lock.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-22 (spec 005 T056): the writer of a run's fields takes the run's row for
+      every caller and refuses the engine once the run is cancelled, as the status write does. The
+      engine logs what it could not store. None of the same 120 runs carried a text.
+    regression_tests:
+      - test_agent_harness.py::test_a_cancel_that_the_engine_meets_at_its_own_write_is_no_failure_of_the_run
+      - test_run_record_locks.py::test_a_failure_that_waited_for_the_cancel_is_not_written

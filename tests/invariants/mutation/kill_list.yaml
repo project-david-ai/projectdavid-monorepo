@@ -5023,8 +5023,8 @@ mutants:
     invariant: INV-HRN-08
     file: apps/core/src/api/entities_api/services/runs_service.py
     edits:
-      - find: "                harness_hooks.assert_current(db, run_id, harness_epoch_id)\n"
-        replace: "                pass\n"
+      - find: "                raise HTTPException(status_code=404, detail=\"Run not found\")\n            harness_hooks.assert_current(db, run_id, harness_epoch_id)\n"
+        replace: "                raise HTTPException(status_code=404, detail=\"Run not found\")\n"
     tests: [test_agent_harness.py::test_a_worker_that_was_taken_over_can_no_longer_write_the_run]
     rationale: A worker of an old generation writes fields of the Run.
 

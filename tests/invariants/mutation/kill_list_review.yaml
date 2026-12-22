@@ -7,8 +7,8 @@
 # per-owner bound counts the sessions being opened (INV-COD-05) and steering messages whose saving
 # failed are put back (PI-20). After them what a second reading of the merged code found the same
 # day (GAP-65 to GAP-72: spec 016 phase 7 and spec 014 phase 8) and what a real MySQL server then
-# showed (PI-22, GAP-73 to GAP-75: spec 006 phase 4). Same schema as kill_list.yaml, whose header
-# describes it; read last.
+# showed (PI-22, GAP-73 to GAP-75: spec 006 phase 4; GAP-76: spec 005 phase 17). Same schema as
+# kill_list.yaml, whose header describes it; read last.
 version: 1
 mutants:
   # ---------------------------------------------------------------- INV-COD-23
@@ -1312,3 +1312,24 @@ mutants:
       - test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order
       - test_run_record_locks.py::test_no_transaction_of_core_writes_to_a_runs_record_without_the_request
     rationale: The ledger's repair program reads from before its own wait, so what it reads without a lock does not show what the worker's own end wrote.
+
+  # ---------------------------------------------------------------- INV-RUN-04
+  - id: M-RUN-43
+    invariant: INV-RUN-04
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            elif run.status == StatusEnum.cancelled:\n                raise HTTPException(409, \"Cancelled Run cannot transition\")\n"
+        replace: ""
+    tests:
+      - test_agent_harness.py::test_a_cancel_that_the_engine_meets_at_its_own_write_is_no_failure_of_the_run
+      - test_run_record_locks.py::test_a_failure_that_waited_for_the_cancel_is_not_written
+    rationale: The refusal that the engine met is stored as the failure of a Run that its owner cancelled.
+
+  - id: M-RUN-44
+    invariant: INV-RUN-04
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            run = db.query(Run).filter(Run.id == run_id).with_for_update().first()\n"
+        replace: "            run = db.query(Run).filter(Run.id == run_id).first()\n"
+    tests: [test_run_record_locks.py::test_a_failure_that_waited_for_the_cancel_is_not_written]
+    rationale: The write does not wait for the cancel that is under way, so it finds the Run at work and leaves the text of a failure in the cancelled Run.
