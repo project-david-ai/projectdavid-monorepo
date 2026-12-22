@@ -642,7 +642,8 @@ def test_a_coding_run_asked_for_at_the_route_reaches_its_model_and_its_sandbox(
     db, make, sandbox, no_pause, monkeypatch
 ):
     """The whole way of a deployment: the completions route, Core's own arbiter, selector and
-    provider handler, and the worker they build. Only the provider's endpoint is scripted."""
+    provider handler, and the worker they build. Only the provider's endpoint is scripted, and
+    the parser of calls written as text, a Rust extension that is not built for this suite."""
     from src.api.entities_api.orchestration.workers.togeterai.together_qwen import (
         TogetherQwenWorker,
     )
@@ -681,6 +682,9 @@ def test_a_coding_run_asked_for_at_the_route_reaches_its_model_and_its_sandbox(
     monkeypatch.setattr(
         TogetherQwenWorker, "_get_client_instance", lambda self, api_key: Provider()
     )
+    # this provider writes no call as text
+    parser = SimpleNamespace(parse_function_calls=lambda accumulated, reply: [])
+    monkeypatch.setitem(sys.modules, "fc_parser", parser)
     # what an ordinary Run is sent (a coding Run's messages come from the database)
     history = SimpleNamespace(
         get_history_sync=lambda thread_id: [{"role": "user", "content": "fix it"}],
