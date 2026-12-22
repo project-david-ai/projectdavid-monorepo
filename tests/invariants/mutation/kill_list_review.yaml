@@ -6,8 +6,9 @@
 # holds (INV-GWY-01), an archive that cannot be unpacked is refused (INV-COD-03), the sandbox's
 # per-owner bound counts the sessions being opened (INV-COD-05) and steering messages whose saving
 # failed are put back (PI-20). After them what a second reading of the merged code found the same
-# day (GAP-65 to GAP-72: spec 016 phase 7 and spec 014 phase 8). Same schema as kill_list.yaml,
-# whose header describes it; read last.
+# day (GAP-65 to GAP-72: spec 016 phase 7 and spec 014 phase 8) and what a real MySQL server then
+# showed (PI-22, GAP-73 to GAP-75: spec 006 phase 4). Same schema as kill_list.yaml, whose header
+# describes it; read last.
 version: 1
 mutants:
   # ---------------------------------------------------------------- INV-COD-23
@@ -971,3 +972,343 @@ mutants:
         replace: "    if kind not in _THINKING:\n"
     tests: [test_openai_compat.py::test_a_body_with_any_json_anywhere_gets_the_dialects_refusal_and_never_a_plain_500]
     rationale: A Messages request whose thinking type is a list answers a plain 500.
+
+  # ---------------------------------------------------------------- PI-22 (the writers of one Run take turns at its row)
+  - id: M-PI22-01
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/db/isolation.py
+    edits:
+      - find: "    if db.get_bind().dialect.name == \"mysql\":\n"
+        replace: "    if False:\n"
+    tests:
+      - test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order
+      - test_run_record_locks.py::test_a_worker_that_starts_a_run_takes_its_row_first
+    rationale: No writer asks for READ COMMITTED, so on MySQL each decides from what it read before it waited, and two that find nothing lock the gap and refuse each other's insert.
+
+  - id: M-PI22-02
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/harness/session.py
+    edits:
+      - find: "                read_committed(db)\n                return work(db)\n"
+        replace: "                return work(db)\n"
+    tests:
+      - test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order
+      - test_run_record_locks.py::test_no_transaction_of_core_writes_to_a_runs_record_without_the_request
+    rationale: A worker's turns, checkpoints and heartbeats do not ask for what is committed, so one plain read before their lock would decide them from the attempt as it was before a cancel or a takeover.
+
+  - id: M-PI22-03
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/harness/session.py
+    edits:
+      - find: "    read_committed(db)\n    run = db.get(Run, run_id)\n"
+        replace: "    run = db.get(Run, run_id)\n"
+    tests:
+      - test_run_record_locks.py::test_a_worker_that_starts_a_run_takes_its_row_first
+      - test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order
+    rationale: Two workers that ask for one Run both see it free, and the first attempts of different Runs refuse each other.
+
+  - id: M-PI22-04
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/harness/session.py
+    edits:
+      - find: "    run = _LEDGER.lock_run_for_admission(db, run_id=run_id)\n"
+        replace: ""
+    tests:
+      - test_run_record_locks.py::test_a_worker_that_waited_for_a_cancel_gets_no_session
+      - test_run_record_locks.py::test_a_worker_that_starts_a_run_takes_its_row_first
+    rationale: A worker that waited for a cancel begins an attempt in the cancelled Run, which nobody ever ends.
+
+  - id: M-PI22-05
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/services/execution_ledger_service.py
+    edits:
+      - find: "        lock_user(db, self._require_run(db, run_id).user_id)\n"
+        replace: ""
+    tests:
+      - test_run_record_locks.py::test_a_worker_that_starts_a_run_takes_its_row_first
+      - test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order
+    rationale: A worker that starts takes the Run before its owner, against the order of every other admission, so the two can wait for each other.
+
+  - id: M-PI22-06
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/harness/session.py
+    edits:
+      - find: "        recorder.lock_run(db, self.run_id)\n"
+        replace: ""
+    tests:
+      - test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order
+      - test_run_record_locks.py::test_a_write_that_waited_for_a_takeover_is_refused
+    rationale: A worker's write holds the attempt and waits for the Run, which a cancel holds while it waits for the attempt, so the cancel fails.
+
+  - id: M-PI22-07
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/harness/hooks.py
+    edits:
+      - find: "    recorder.lock_run(db, run.id)\n    return run\n"
+        replace: "    return run\n"
+    tests:
+      - test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order
+      - test_run_record_locks.py::test_an_answer_that_waited_for_the_cancel_is_not_recorded
+      - test_run_record_locks.py::test_one_answer_from_two_callers_is_recorded_once
+    rationale: A client's answer takes the attempt before the Run, and is decided from the Action as it was before it waited.
+
+  - id: M-PI22-08
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/harness/hooks.py
+    edits:
+      - find: "        db.refresh(action, with_for_update=True)\n"
+        replace: "        pass\n"
+    tests: [test_run_record_locks.py::test_one_answer_from_two_callers_is_recorded_once]
+    rationale: The status that an answer replaces is the one read before the wait, so one answer from two callers is recorded twice.
+
+  - id: M-PI22-09
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/services/actions_service.py
+    edits:
+      - find: "            harness_hooks.lock_action(db, action)\n            previous_status = action.status\n"
+        replace: "            previous_status = action.status\n            harness_hooks.lock_action(db, action)\n"
+    tests: [test_run_record_locks.py::test_one_answer_from_two_callers_is_recorded_once]
+    rationale: The status that an answer replaces is noted before the wait, so one answer from two callers is recorded twice.
+
+  - id: M-PI22-10
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/harness/hooks.py
+    edits:
+      - find: "        if epoch_id is not None:\n            raise HarnessEnded(\"The Run has ended.\")\n        return\n"
+        replace: "        return\n"
+    tests: [test_run_record_locks.py::test_the_engine_begins_no_action_after_the_cancel_it_waited_for]
+    rationale: The engine begins an Action in a Run that ended while it waited, and nobody ever closes it.
+
+  - id: M-PI22-11
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/services/native_execution_service.py
+    edits:
+      - find: "        except HarnessEnded:\n"
+        replace: "        except ZeroDivisionError:\n"
+    tests: [test_run_record_locks.py::test_the_engine_begins_no_action_after_the_cancel_it_waited_for]
+    rationale: The engine takes the end of its Run for a failure of the tool and goes on, instead of stopping as it does at its own check.
+
+  - id: M-PI22-12
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/services/actions_service.py
+    edits:
+      - find: "            read_committed(db)\n            if user_id is not None:\n                self._assert_run_owner(db, action_data.run_id, user_id)\n"
+        replace: "            if user_id is not None:\n                self._assert_run_owner(db, action_data.run_id, user_id)\n"
+    tests:
+      - test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order
+      - test_run_record_locks.py::test_no_transaction_of_core_writes_to_a_runs_record_without_the_request
+    rationale: An Action begins in an attempt that ended while it waited.
+
+  - id: M-PI22-13
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/services/actions_service.py
+    edits:
+      - find: "            read_committed(db)\n            action = self._get_action_or_404(db, action_id, user_id)\n"
+        replace: "            action = self._get_action_or_404(db, action_id, user_id)\n"
+    tests:
+      - test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order
+      - test_run_record_locks.py::test_no_transaction_of_core_writes_to_a_runs_record_without_the_request
+    rationale: An answer is recorded in an attempt that a cancel ended while it waited.
+
+  - id: M-PI22-14
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            read_committed(db)\n            run = self._get_run_or_404(run_id, db)\n"
+        replace: "            run = self._get_run_or_404(run_id, db)\n"
+    tests:
+      - test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order
+      - test_run_record_locks.py::test_no_transaction_of_core_writes_to_a_runs_record_without_the_request
+    rationale: The end of a Run does not see an attempt that began while it waited, and leaves it running.
+
+  - id: M-PI22-15
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            read_committed(db)\n            run = (\n"
+        replace: "            run = (\n"
+    tests:
+      - test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order
+      - test_run_record_locks.py::test_no_transaction_of_core_writes_to_a_runs_record_without_the_request
+    rationale: The owner's cancel does not ask for what is committed, so one plain read before its lock would let it leave open what began while it waited.
+
+  - id: M-PI22-16
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/services/coding_approval.py
+    edits:
+      - find: "        read_committed(db)\n        require_mutable_user(db, user_id)\n"
+        replace: "        require_mutable_user(db, user_id)\n"
+    tests:
+      - test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order
+      - test_run_record_locks.py::test_no_transaction_of_core_writes_to_a_runs_record_without_the_request
+    rationale: An owner's decision is recorded in an attempt that ended while it waited.
+
+  - id: M-PI22-17
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/services/coding_approval.py
+    edits:
+      - find: "        read_committed(db)\n        run, action = _locked(db, action_id)\n        found = state(action)\n"
+        replace: "        run, action = _locked(db, action_id)\n        found = state(action)\n"
+    tests: [test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order]
+    rationale: The end of a wait for a decision reads from before its own wait, so what it reads without a lock does not show the owner's decision.
+
+  - id: M-PI22-18
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/daemons/agent_run_recovery.py
+    edits:
+      - find: "        read_committed(db)\n"
+        replace: ""
+    tests:
+      - test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order
+      - test_run_record_locks.py::test_no_transaction_of_core_writes_to_a_runs_record_without_the_request
+    rationale: The recovery program does not ask for what is committed, so one plain read before its lock would let it fail a Run whose worker has come back.
+
+  - id: M-PI22-19
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/clients/inference_usage_persistence.py
+    edits:
+      - find: "            read_committed(db)\n"
+        replace: ""
+    tests:
+      - test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order
+      - test_run_record_locks.py::test_no_transaction_of_core_writes_to_a_runs_record_without_the_request
+    rationale: The model calls of different Runs lock the gap where their claims go and refuse each other, so a Run fails for no reason of its own.
+
+  - id: M-PI22-20
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
+    edits:
+      - find: "        read_committed(ledger_db)\n"
+        replace: ""
+    tests:
+      - test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order
+      - test_run_record_locks.py::test_no_transaction_of_core_writes_to_a_runs_record_without_the_request
+    rationale: A session's report reads from before its own wait, so what it reads without a lock does not show that its attempt ended.
+
+  - id: M-PI22-21
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
+    edits:
+      - find: "        recorder.lock_run(ledger_db, run.id)\n"
+        replace: ""
+    tests:
+      - test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order
+      - test_run_record_locks.py::test_a_session_that_opened_while_its_run_was_cancelled_is_not_recorded
+    rationale: A session's report holds the attempt and waits for the Run, which a cancel holds while it waits for the attempt, so the cancel fails.
+
+  - id: M-PI22-22
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/services/native_execution_service.py
+    edits:
+      - find: "                read_committed(db)\n                parent_run = db.execute(\n"
+        replace: "                parent_run = db.execute(\n"
+    tests:
+      - test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order
+      - test_run_record_locks.py::test_no_transaction_of_core_writes_to_a_runs_record_without_the_request
+    rationale: Delegations of different Runs at one moment lock the gap where their attempts go and refuse each other.
+
+  - id: M-PI22-23
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/services/native_execution_service.py
+    edits:
+      - find: "                read_committed(db)\n                # The Run first, then its attempt, like every writer of a Run's record.\n"
+        replace: "                # The Run first, then its attempt, like every writer of a Run's record.\n"
+    tests:
+      - test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order
+      - test_run_record_locks.py::test_no_transaction_of_core_writes_to_a_runs_record_without_the_request
+    rationale: A research worker's retirement does not ask for what is committed, so one plain read before its lock would show it the attempt as it was before the cancel of the tree.
+
+  - id: M-PI22-24
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/services/native_execution_service.py
+    edits:
+      - find: "                    select(Run).where(Run.id == child_run_id).with_for_update()\n"
+        replace: "                    select(Run).where(Run.id == child_run_id)\n"
+    tests: [test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order]
+    rationale: A research worker's retirement holds its attempt and waits for its Run, which the cancel of the tree holds while it waits for the attempt.
+
+  - id: M-PI22-25
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/services/native_execution_service.py
+    edits:
+      - find: "                read_committed(db)\n                origin = db.get(Run, run_id)\n"
+        replace: "                origin = db.get(Run, run_id)\n"
+    tests:
+      - test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order
+      - test_run_record_locks.py::test_no_transaction_of_core_writes_to_a_runs_record_without_the_request
+    rationale: The cancel of a research tree leaves open what a worker began while it waited.
+
+  - id: M-PI22-26
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/services/native_execution_service.py
+    edits:
+      - find: "                for rid in [*sorted(ids - {run_id}), run_id]:\n"
+        replace: "                for rid in [run_id, *sorted(ids - {run_id})]:\n"
+    tests: [test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order]
+    rationale: The cancel of a research tree holds the root's Run and waits for a worker's, whose model call holds its own and waits for the root's, so the cancel fails.
+
+  - id: M-PI22-27
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/services/native_execution_service.py
+    edits:
+      - find: "                read_committed(db)\n                epoch = db.execute(\n"
+        replace: "                epoch = db.execute(\n"
+    tests:
+      - test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order
+      - test_run_record_locks.py::test_no_transaction_of_core_writes_to_a_runs_record_without_the_request
+    rationale: The steps that the workers of a research tree take at one moment are each counted without the others, so the tree's budget is exceeded.
+
+  - id: M-PI22-28
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/services/native_execution_service.py
+    edits:
+      - find: "                read_committed(db)\n                epoch = ledger.reserve_epoch(\n"
+        replace: "                epoch = ledger.reserve_epoch(\n"
+    tests:
+      - test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order
+      - test_run_record_locks.py::test_no_transaction_of_core_writes_to_a_runs_record_without_the_request
+    rationale: The supervisors of different Runs lock the gap where their attempts go and refuse each other.
+
+  - id: M-PI22-29
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/services/native_execution_service.py
+    edits:
+      - find: "                read_committed(db)\n                actor = ledger.activate_actor(\n"
+        replace: "                actor = ledger.activate_actor(\n"
+    tests:
+      - test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order
+      - test_run_record_locks.py::test_no_transaction_of_core_writes_to_a_runs_record_without_the_request
+    rationale: A supervisor's activation reads from before its own wait, so what it reads without a lock does not show that its attempt ended.
+
+  - id: M-PI22-30
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/services/native_execution_service.py
+    edits:
+      - find: "                read_committed(db)\n                actor = ledger.retire_actor(\n"
+        replace: "                actor = ledger.retire_actor(\n"
+    tests:
+      - test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order
+      - test_run_record_locks.py::test_no_transaction_of_core_writes_to_a_runs_record_without_the_request
+    rationale: A supervisor's retirement reads from before its own wait, so what it reads without a lock does not show that its attempt ended.
+
+  - id: M-PI22-31
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/services/native_execution_service.py
+    edits:
+      - find: "                read_committed(db)\n                epoch = ledger.complete_epoch(\n"
+        replace: "                epoch = ledger.complete_epoch(\n"
+    tests:
+      - test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order
+      - test_run_record_locks.py::test_no_transaction_of_core_writes_to_a_runs_record_without_the_request
+    rationale: An attempt's completion does not ask for what is committed, so one plain read before its lock would show it the attempt as it was before another writer ended it.
+
+  - id: M-PI22-32
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/services/execution_lifecycle_reconciler.py
+    edits:
+      - find: "            read_committed(db)\n"
+        replace: ""
+    tests:
+      - test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order
+      - test_run_record_locks.py::test_no_transaction_of_core_writes_to_a_runs_record_without_the_request
+    rationale: The ledger's repair program reads from before its own wait, so what it reads without a lock does not show what the worker's own end wrote.

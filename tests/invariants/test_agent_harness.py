@@ -1232,6 +1232,7 @@ ALLOWED_IMPORTS = {
     "sqlalchemy",
     "projectdavid_orm",
     "src.api.entities_api.db.database",
+    "src.api.entities_api.db.isolation",
     "src.api.entities_api.models.models",
     # the ledger the harness writes to, and what every service uses to run a blocking call
     "src.api.entities_api.services.execution_ledger_service",

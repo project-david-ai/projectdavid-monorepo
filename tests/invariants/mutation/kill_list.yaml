@@ -4427,8 +4427,8 @@ mutants:
     invariant: INV-HRN-01
     file: apps/core/src/api/entities_api/harness/hooks.py
     edits:
-      - find: "    return run if run_is_agent_mode(run) else None\n"
-        replace: "    return run\n"
+      - find: "    if not run_is_agent_mode(run):\n        return None\n    recorder.lock_run(db, run.id)\n"
+        replace: "    if run is None:\n        return None\n    recorder.lock_run(db, run.id)\n"
       - find: "    if run is None or not run_is_agent_mode(run):\n        return None\n    epoch = latest_epoch(db, run.id)\n"
         replace: "    if run is None:\n        return None\n    epoch = latest_epoch(db, run.id)\n"
         file: apps/core/src/api/entities_api/harness/recorder.py
@@ -4987,7 +4987,7 @@ mutants:
     invariant: INV-HRN-08
     file: apps/core/src/api/entities_api/services/actions_service.py
     edits:
-      - find: "            except HarnessFenced:\n                db.rollback()\n                raise\n"
+      - find: "            except HarnessError:\n                db.rollback()\n                raise\n"
         replace: ""
     tests: [test_agent_harness.py::test_a_worker_that_was_taken_over_can_no_longer_write_the_run]
     rationale: A refused write of an old generation is turned into an internal error, so the engine cannot tell that it was superseded.
@@ -5032,8 +5032,8 @@ mutants:
     invariant: INV-HRN-08
     file: apps/core/src/api/entities_api/services/native_execution_service.py
     edits:
-      - find: "            req,\n            **({\"harness_epoch_id\": harness.epoch_id} if harness is not None else {}),\n"
-        replace: "            req,\n"
+      - find: "                self.action_svc.create_action,\n                req,\n                **(\n                    {\"harness_epoch_id\": harness.epoch_id}\n                    if harness is not None\n                    else {}\n                ),\n"
+        replace: "                self.action_svc.create_action,\n                req,\n"
     tests: [test_agent_harness.py::test_every_write_the_engine_makes_carries_its_attempt]
     rationale: The engine creates Actions without naming its attempt, so a stale worker cannot be told from a live one.
 
@@ -5041,8 +5041,8 @@ mutants:
     invariant: INV-HRN-08
     file: apps/core/src/api/entities_api/services/native_execution_service.py
     edits:
-      - find: "                **(\n                    {\"harness_epoch_id\": harness.epoch_id}\n                    if harness is not None\n                    else {}\n                ),\n"
-        replace: ""
+      - find: "                action_id,\n                req,\n                **(\n                    {\"harness_epoch_id\": harness.epoch_id}\n                    if harness is not None\n                    else {}\n                ),\n"
+        replace: "                action_id,\n                req,\n"
     tests: [test_agent_harness.py::test_every_write_the_engine_makes_carries_its_attempt]
     rationale: The engine changes the status of an Action without naming its attempt.
 

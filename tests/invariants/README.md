@@ -8,12 +8,12 @@ the suite is required to catch, with the rest of the same list in `mutation/kill
 (`kill_list_coding.yaml` holds the coding agent's, `kill_list_gateway.yaml` the outbound
 gateway's, `kill_list_limits.yaml` what a deployment offers and bounds for coding and the
 shipped policy's ceilings, `kill_list_review.yaml` the eight minor points of an independent
-review and what a second reading of the merged code found), so that no file passes the 500 KB
-that the repository's pre-commit check allows.
+review, what a second reading of the merged code found and what a MySQL server then showed), so
+that no file passes the 500 KB that the repository's pre-commit check allows.
 
 ```bash
 python -m pytest -m "not mutation"   # invariants, gaps, registry (about 12 min on 4 cores)
-python -m pytest                     # plus the 1771 required mutants (about 80 min on 4 cores)
+python -m pytest                     # plus the 1803 required mutants (about 80 min on 4 cores)
 ```
 
 Production code is imported read-only (from this checkout, or from `INVARIANTS_CODE_ROOT`);

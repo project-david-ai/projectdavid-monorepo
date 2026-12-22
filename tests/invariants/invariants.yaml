@@ -670,6 +670,44 @@ invariants:
     status: enforced
     code:
       - apps/core/src/api/entities_api/routers/runs_router.py::_ledger_owned_root
+  - id: PI-22
+    kind: process
+    context: ledger
+    spans: [ledger, runs, harness, coding, accounting]
+    rule: >-
+      The writers of one Run's record take turns at the Run's row, each from a process of its own:
+      the engine (its turns, Actions and checkpoints), a client (an Action, an answer), the owner
+      (a cancel, a decision), another worker that takes the Run over, the recovery program, the
+      sandbox's reports, the claim of a model call and the workers of a research tree. Each first
+      asks the database for what is committed, because MySQL's default shows a transaction the
+      rows as they were at its first read, also after it has waited, and locks the gap where a
+      row that it did not find would go. Each takes the rows it needs in one order, the owner's,
+      the thread's, the Run's (a research worker's before its root's) and the attempt's, and any
+      other only with the row above it in its hands; so no two wait for each other, and none
+      fails because another Run's writer is at work. What a writer decides it decides once the
+      Run's row is its own: two workers that ask for a Run get one attempt between them, the
+      engine begins no Action in a Run that has ended, the same answer from two callers is
+      recorded once and one that comes after the Run's end is not, a cancel ends the attempt and
+      the Actions that began before it, and the budget of a research tree, counted under its
+      root's row, holds whatever its workers do at one moment.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/db/isolation.py::read_committed
+      - apps/core/src/api/entities_api/harness/recorder.py::lock_run
+      - apps/core/src/api/entities_api/harness/hooks.py::lock_action
+      - apps/core/src/api/entities_api/harness/hooks.py::action_created
+      - apps/core/src/api/entities_api/harness/session.py::HarnessSession
+      - apps/core/src/api/entities_api/harness/session.py::_open
+      - apps/core/src/api/entities_api/services/execution_ledger_service.py::ExecutionLedgerService
+      - apps/core/src/api/entities_api/services/actions_service.py::ActionService
+      - apps/core/src/api/entities_api/services/runs_service.py::RunService
+      - apps/core/src/api/entities_api/services/coding_approval.py::decide
+      - apps/core/src/api/entities_api/services/coding_approval.py::close_wait
+      - apps/core/src/api/entities_api/services/native_execution_service.py::NativeExecutionService
+      - apps/core/src/api/entities_api/services/execution_lifecycle_reconciler.py::ExecutionLifecycleReconciler
+      - apps/core/src/api/entities_api/daemons/agent_run_recovery.py::close
+      - apps/core/src/api/entities_api/clients/inference_usage_persistence.py::DurableInferenceAccounting
+      - apps/core/src/api/entities_api/routers/sandbox_auth_router.py::record_coding_session_event
   # ------------------------------------------------------------------ accounting
   - id: INV-INF-01
     kind: aggregate
@@ -5470,3 +5508,105 @@ gaps:
     regression_tests:
       - test_coding_agent.py::test_an_erasure_reaches_the_workspaces_whatever_the_coding_settings_say
       - test_coding_agent.py::test_a_coding_tool_that_is_off_starts_nothing_and_still_deletes_what_it_kept
+  - id: GAP-73
+    severity: high
+    status: closed
+    title: On MySQL a cancel failed when it met a write of the Run's worker
+    invariants: [PI-22, INV-HRN-06]
+    observed:
+      - apps/core/src/api/entities_api/harness/session.py::HarnessSession
+      - apps/core/src/api/entities_api/harness/hooks.py::action_created
+      - apps/core/src/api/entities_api/harness/hooks.py::action_status_changed
+      - apps/core/src/api/entities_api/routers/sandbox_auth_router.py::record_coding_session_event
+      - apps/core/src/api/entities_api/services/native_execution_service.py::cancel_execution_tree
+      - apps/core/src/api/entities_api/services/native_execution_service.py::retire_research_worker_actor
+    impact: >-
+      An event and an Action name their Run by a foreign key, so MySQL locks the Run's row for each.
+      A worker's write took its attempt first and came to the Run's row with the event; a cancel
+      holds the Run's row and waits for the attempt. MySQL ends one of two transactions that wait
+      for each other, and it ended the cancel: the owner got a plain 500 and the Run went on. On a
+      MySQL 8.0 server a cancel that met a new Action, the start of a turn or a checkpoint failed 40
+      times of 40, one that met a session's report 39 times of 40, and 87 of 120 cancels of Runs at
+      work failed. A takeover, a client's answer and the cancel of a research tree beside a worker's
+      model call failed the same way. The data model of spec 014 said that one order held
+      everywhere, and only a reading stood behind it: the suite runs on SQLite, which has no row
+      locks. No Agent Mode Run that was asked for at the route met it, because none had an attempt
+      (GAP-65); a research tree could.
+    remediation: >-
+      Take the Run's row before the attempt's in every writer, and a research worker's Run before
+      its root's.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-22 (spec 006 T015): every transaction that writes to a Run's record takes the
+      Run's row first and the cancel of a research tree takes the workers' Runs before the root's.
+      The suite reads the order off the statements that Core sends, for every writer. On the same
+      server no cancel and no write failed any more, in any meeting of two and under a load of all
+      of them at once.
+    regression_tests:
+      - test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order
+      - test_run_record_locks.py::test_a_session_that_opened_while_its_run_was_cancelled_is_not_recorded
+  - id: GAP-74
+    severity: high
+    status: closed
+    title: On MySQL a writer that had waited for a Run decided from what it had read before
+    invariants: [PI-22, INV-HRN-03, INV-HRN-06, INV-HRN-08, PI-15]
+    observed:
+      - apps/core/src/api/entities_api/harness/session.py::_open
+      - apps/core/src/api/entities_api/harness/hooks.py::action_created
+      - apps/core/src/api/entities_api/services/actions_service.py::update_action_status
+      - apps/core/src/api/entities_api/services/native_execution_service.py::research_control
+    impact: >-
+      MySQL's default isolation level goes on showing a transaction the rows as they were at its
+      first plain read, also after it has waited for a lock, and some writers did not read again at
+      all. Two workers that asked at one moment for a Run that had waited for its client both
+      executed it (60 times of 60), and for a new Run the second one failed the Run that the first
+      had begun. A worker that had waited for the owner's cancel began an attempt in the cancelled
+      Run, which nothing ever ended (40 of 40). One answer from two callers was recorded twice (40
+      of 40), and one beside a cancel after the Run's end (23 of 40). A research tree admitted all
+      of eight equal calls that came at one moment where its budget allows three.
+    remediation: >-
+      Decide after the Run's row is taken, from what is committed then.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-22 (spec 006 T016): every writer asks for READ COMMITTED before its first
+      statement, and the start of a session, a new Action and an answer look at the Run and the
+      Action again once the Run's row is theirs. The engine takes a new Action that its ended Run
+      refuses as it takes its own check of the Run's status, and stops.
+    regression_tests:
+      - test_run_record_locks.py::test_a_worker_that_waited_for_a_cancel_gets_no_session
+      - test_run_record_locks.py::test_two_workers_that_ask_for_a_run_get_one_attempt
+      - test_run_record_locks.py::test_the_engine_begins_no_action_after_the_cancel_it_waited_for
+      - test_run_record_locks.py::test_an_answer_that_waited_for_the_cancel_is_not_recorded
+      - test_run_record_locks.py::test_one_answer_from_two_callers_is_recorded_once
+      - test_run_record_locks.py::test_a_cancel_closes_the_action_that_began_while_it_waited
+      - test_run_record_locks.py::test_a_cancel_ends_the_attempt_that_began_while_it_waited
+      - test_run_record_locks.py::test_a_write_that_waited_for_a_takeover_is_refused
+  - id: GAP-75
+    severity: medium
+    status: closed
+    title: On MySQL the first writes of different Runs refused each other
+    invariants: [PI-22]
+    observed:
+      - apps/core/src/api/entities_api/services/execution_ledger_service.py::reserve_epoch
+      - apps/core/src/api/entities_api/services/inference_usage_service.py::reserve_attempt
+      - apps/core/src/api/entities_api/services/native_execution_service.py::link_research_delegation
+      - apps/core/src/api/entities_api/services/native_execution_service.py::reserve_execution_actor
+    impact: >-
+      A locking read that finds no row locks the gap where the row would go, at MySQL's default
+      isolation level. Two transactions that each looked for a row that was not there yet, and then
+      wrote it, held the gap for each other, and MySQL ended one of them, although they belonged to
+      different Runs of different owners. On a MySQL 8.0 server with new tables it ended 26 of 120
+      starts of Runs and 30 of 120 claims of model calls that came six at a time, and 27 of 80
+      supervisors and 14 of 80 delegations of research trees that came eight at a time; none of as
+      many failed once the tables held some thousand rows, between which the gaps are small. The
+      caller of such a Run was told that it had failed.
+    remediation: >-
+      Look for a row that may not exist at an isolation level that locks only rows that do.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-22 (spec 006 T017, spec 007 T018): the same request for READ COMMITTED, whose
+      locking reads lock no gap. A scan of Core's code fails when a transaction that writes to a
+      Run's record begins without it.
+    regression_tests:
+      - test_run_record_locks.py::test_a_worker_that_starts_a_run_takes_its_row_first
+      - test_run_record_locks.py::test_no_transaction_of_core_writes_to_a_runs_record_without_the_request
