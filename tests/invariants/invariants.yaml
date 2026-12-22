@@ -219,6 +219,21 @@ invariants:
       - apps/core/src/api/entities_api/routers/openai_compat_router.py::presented_key
       - apps/core/src/api/entities_api/routers/openai_compat_router.py::authenticate
       - apps/core/src/api/entities_api/dependencies.py::get_api_key
+  - id: INV-IAM-11
+    kind: aggregate
+    context: identity
+    aggregate: ApiKey
+    rule: >-
+      The check of a presented key holds up no other request. Its hash and its statements run in a
+      worker thread and never on the event loop, which serves every request and every stream of
+      the process; no coroutine of Core computes the hash of a key. At most as many checks run at
+      once as the host has processors, and never more than eight; a request that waits for its
+      check holds no database connection and no place among the threads that routes and Runs share.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/dependencies.py::get_api_key
+      - apps/core/src/api/entities_api/dependencies.py::_check_api_key
+      - apps/core/src/api/entities_api/dependencies.py::_key_check_limiter
   - id: PI-02
     kind: process
     context: identity
@@ -5635,3 +5650,72 @@ gaps:
     regression_tests:
       - test_agent_harness.py::test_a_cancel_that_the_engine_meets_at_its_own_write_is_no_failure_of_the_run
       - test_run_record_locks.py::test_a_failure_that_waited_for_the_cancel_is_not_written
+  - id: GAP-77
+    severity: medium
+    status: closed
+    title: While Core checked an API key, it answered nobody else
+    invariants: [INV-IAM-11]
+    observed:
+      - apps/core/src/api/entities_api/dependencies.py::get_api_key
+    impact: >-
+      The hash of a key is slow on purpose, about a quarter of a second of a processor. Core
+      computed it on its event loop, the one thread that serves every request and every stream of
+      the process, so for that time no Run streamed a word and nobody else was answered. Checks
+      that came together stood in a queue: with twelve at once on two processors the process was
+      silent for 3.3 seconds. A coding agent sends its key with every turn, so each turn of each
+      agent held up all the others.
+    remediation: >-
+      Check the key in a worker thread, with a limit of its own, so that a burst of checks takes
+      neither the loop nor the threads and the connections of the rest.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-22 (spec 002 T021): the check runs in a worker thread, at most one per
+      processor at once. The same twelve checks now hold up another request for 35 milliseconds at
+      most, and they end in 1.9 seconds instead of 3.4, because both processors work on them. What
+      a check costs a processor has not changed.
+    regression_tests:
+      - test_iam.py::test_another_request_is_answered_while_a_key_is_checked
+      - test_iam.py::test_no_part_of_a_key_check_runs_on_the_event_loop
+      - test_iam.py::test_a_burst_of_key_checks_takes_no_thread_and_no_connection_from_the_rest
+      - test_iam.py::test_no_coroutine_of_core_computes_the_hash_of_a_key
+  - id: GAP-78
+    severity: medium
+    status: closed
+    title: Two requests that met on MySQL could end with an error for one of them
+    invariants: [PI-22, PI-02, INV-IAM-06, INV-INF-05, INV-CNV-01]
+    observed:
+      - apps/core/src/api/entities_api/harness/hooks.py::assert_current
+      - apps/core/src/api/entities_api/services/native_execution_service.py::link_research_delegation
+      - apps/core/src/api/entities_api/services/admin_provisioning_service.py::AdminProvisioningService
+      - apps/core/src/api/entities_api/services/account_erasure.py::begin_erasure
+      - apps/core/src/api/entities_api/services/api_key_service.py::revoke_key
+      - apps/core/src/api/entities_api/services/provider_key_service.py::revoke
+      - apps/core/src/api/entities_api/services/threads_service.py::delete_thread
+    impact: >-
+      The lock orders outside a Run's record had only been read, and the first run of the suite on
+      a MySQL server found places where the reading was wrong. MySQL ended one of two transactions,
+      and its caller got a plain 500, when an application asked for two new accounts with a key at
+      the same moment, when the deletion of two accounts began at the same moment, when an owner
+      revoked a provider key that a model call was just starting with (the key then stayed in
+      use), when the deletion of an account met the revocation of one of its keys, and when a
+      tool's answer was stored while another worker took the Run over. Two requests to delete one
+      thread answered 500 to the second, and a research worker that was handed out while its
+      supervisor's Run was taken over was recorded in the attempt that had just ended. Each needs
+      two requests within a few milliseconds, so one in production would have looked like chance.
+    remediation: >-
+      Take the owner's row before the key's and the Run's before the attempt's, look for a row
+      that may not exist at an isolation level that locks no gap, and decide under the lock.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-22 (001 T043, spec 002 T022, 003 T029, 006 T019, 007 T019): every pair of
+      these requests, and every writer of a Run beside the owner's cancel, another worker and
+      itself, now meets at each step of both, on the MySQL image that the platform ships, with
+      every change to the repository. What the two leave must be what they leave one after the
+      other.
+    regression_tests:
+      - test_mysql_meetings.py::test_a_writer_of_a_run_meets_another_worker
+      - test_mysql_meetings.py::test_an_application_asks_for_accounts_twice_at_a_time
+      - test_mysql_meetings.py::test_the_deletions_of_two_accounts_begin
+      - test_mysql_meetings.py::test_a_deletion_begins_while_its_owner_works
+      - test_mysql_meetings.py::test_the_revocation_of_a_provider_key_meets
+      - test_mysql_meetings.py::test_the_deletion_of_a_thread_meets

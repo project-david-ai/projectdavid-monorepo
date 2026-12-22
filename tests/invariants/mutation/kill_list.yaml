@@ -6422,6 +6422,65 @@ mutants:
     tests: [test_openai_compat.py::test_every_refused_key_gets_the_same_answer]
     rationale: The erasure fence is skipped, so a key of an account being erased still reaches a model through the route.
 
+  - id: M-IAM11-01
+    invariant: INV-IAM-11
+    file: apps/core/src/api/entities_api/dependencies.py
+    edits:
+      - find: "    return await to_thread.run_sync(\n        _check_api_key,\n        api_key_header,\n        prefix,\n        db,\n        request,\n        limiter=_key_check_limiter(),\n    )\n"
+        replace: "    return _check_api_key(api_key_header, prefix, db, request)\n"
+    tests:
+      - test_iam.py::test_another_request_is_answered_while_a_key_is_checked
+      - test_iam.py::test_no_part_of_a_key_check_runs_on_the_event_loop
+      - test_iam.py::test_no_coroutine_of_core_computes_the_hash_of_a_key
+    rationale: The check runs on the event loop again, so every other request and stream waits for the hash (GAP-77).
+
+  - id: M-IAM11-02
+    invariant: INV-IAM-11
+    file: apps/core/src/api/entities_api/dependencies.py
+    edits:
+      - find: "        limiter=_key_check_limiter(),\n"
+        replace: ""
+    tests: [test_iam.py::test_a_burst_of_key_checks_takes_no_thread_and_no_connection_from_the_rest]
+    rationale: A burst of checks takes the threads that the routes and the Runs share, and a database connection for each.
+
+  - id: M-IAM11-03
+    invariant: INV-IAM-11
+    file: apps/core/src/api/entities_api/dependencies.py
+    edits:
+      - find: "    return await to_thread.run_sync(\n        _check_api_key,\n"
+        replace: "    db.query(ApiKey.id).filter(ApiKey.prefix == prefix).first()\n    return await to_thread.run_sync(\n        _check_api_key,\n"
+    tests:
+      - test_iam.py::test_no_part_of_a_key_check_runs_on_the_event_loop
+      - test_iam.py::test_a_burst_of_key_checks_takes_no_thread_and_no_connection_from_the_rest
+    rationale: The key is looked up on the event loop, which waits for the database, and each waiting request holds a connection.
+
+  - id: M-IAM11-04
+    invariant: INV-IAM-11
+    file: apps/core/src/api/entities_api/dependencies.py
+    edits:
+      - find: "KEY_CHECKS_AT_ONCE = min(os.cpu_count() or 1, 8)\n"
+        replace: "KEY_CHECKS_AT_ONCE = 40\n"
+    tests: [test_iam.py::test_a_burst_of_key_checks_takes_no_thread_and_no_connection_from_the_rest]
+    rationale: Forty checks at once share the processors with everything else and take most of the database connections.
+
+  - id: M-IAM11-05
+    invariant: INV-IAM-11
+    file: apps/core/src/api/entities_api/dependencies.py
+    edits:
+      - find: "        _key_checks.set(limiter)\n"
+        replace: ""
+    tests: [test_iam.py::test_a_burst_of_key_checks_takes_no_thread_and_no_connection_from_the_rest]
+    rationale: Every check gets a limit of its own, so there is none.
+
+  - id: M-IAM11-06
+    invariant: INV-IAM-11
+    file: apps/core/src/api/entities_api/routers/api_key_router.py
+    edits:
+      - find: "def create_api_key(\n"
+        replace: "async def create_api_key(\n"
+    tests: [test_iam.py::test_no_coroutine_of_core_computes_the_hash_of_a_key]
+    rationale: The hash of a new key is computed on the event loop.
+
   - id: M-INF08-01
     invariant: INV-INF-08
     file: apps/core/src/api/entities_api/services/openai_compat_service.py

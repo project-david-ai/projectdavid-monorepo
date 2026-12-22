@@ -27,6 +27,7 @@ from catalogue import (
     REPO_ROOT,
     SUITE_DIR,
     defined_symbols,
+    function_of,
     load_catalogue,
     load_kill_list,
     load_module,
@@ -167,7 +168,7 @@ def test_every_closed_gap_is_guarded_by_its_tests_and_a_required_mutant():
             mutant["id"]
             for mutant in MUTANTS
             if mutant["invariant"] in gap["invariants"]
-            and set(mutant["tests"]) & set(gap["regression_tests"])
+            and set(map(function_of, mutant["tests"])) & set(gap["regression_tests"])
         ]
         assert reopening, f"{gap['id']}: no required mutant reopens it"
 
@@ -193,7 +194,7 @@ def test_the_kill_list_matches_the_code_and_maps_to_proving_tests():
     for mutant in MUTANTS:
         assert mutant["invariant"] in INVARIANTS, mutant["id"]
         for node in mutant["tests"]:
-            proof = INDEX.tests.get(node)
+            proof = INDEX.tests.get(function_of(node))
             assert (
                 proof is not None
             ), f"{mutant['id']}: {node} is not a test of the suite"
