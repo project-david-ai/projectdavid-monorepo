@@ -13,7 +13,7 @@
 Identity and access owns users, their API keys and account erasure. It is upstream of every
 other context: it authenticates each request, resolves the owner every other rule is decided
 against, and holds the erasure quarantine that every admission path must honour. Its rules are
-the invariants `INV-IAM-01` to `INV-IAM-11` and the process invariants `PI-02` and `PI-18` in
+the invariants `INV-IAM-01` to `INV-IAM-12` and the process invariants `PI-02` and `PI-18` in
 [contracts/invariants.md](contracts/invariants.md), proved by tests in
 `tests/invariants/test_iam.py` (INV-IAM-10, the key of the OpenAI-compatible routes, in
 `tests/invariants/test_openai_compat.py`; PI-18, erasure and the inference calls still running,
@@ -53,6 +53,10 @@ authentication or protected_keys"`.
 5. **Given** a key that is being checked, which takes a quarter of a second of a processor, **When**
    another request or a stream needs the process, **Then** it is served meanwhile, and a burst of
    checks takes neither the threads nor the database connections that the others need (INV-IAM-11).
+6. **Given** the service's own key, which the sandbox service presents for every command of a coding
+   Run, **When** it was found to match its hash once, **Then** the next requests with it compute no
+   hash, and it is refused at the very next request after its row was revoked, replaced or has
+   expired; **Given** any other key, **Then** its hash is computed at every request (INV-IAM-12).
 
 ---
 
@@ -201,6 +205,9 @@ the other contexts are listed under GAP-10 in [contracts/invariants.md](contract
   both. The first run found that the last three still failed there now and then (GAP-78).
 - Many requests with a key at once: the checks take turns at a limit of their own, one for each
   processor, and only the checks wait (INV-IAM-11; GAP-77).
+- The service's own key: a process remembers the stored hash and the value that matched it, never
+  that "the key was checked", so a new hash in the row or a new value in the environment is checked
+  before it counts, and what matched before lets nothing else in (INV-IAM-12; GAP-83).
 - Keys share an 8-character lookup prefix; admission always verifies the full secret against the
   hash (mutant M-IAM-03 trusts the prefix and is killed).
 - The protected-key listing guard is layered (query filter and post-check); M-IAM-07 removes
@@ -265,6 +272,10 @@ the other contexts are listed under GAP-10 in [contracts/invariants.md](contract
   on the event loop, and a burst of checks MUST NOT take the threads or the database connections of
   the other requests; no coroutine of Core MUST compute the hash of a key. Invariant: INV-IAM-11
   (since 2026-12-22; was violated: GAP-77).
+- **FR-014** (the service's own key): The hash of the one key that Core's own services present MUST be
+  computed once in a process, and again after the key or its stored hash was replaced; every other key
+  MUST be checked against its hash at every request and MUST NOT be kept; the row of any key MUST be
+  read at every request. Invariant: INV-IAM-12 (since 2026-12-23; was violated: GAP-83).
 - **FR-012** (erasure waits for calls): Erasure MUST delete nothing while an inference call
   admitted before the quarantine has not ended, in any process; a managed call that runs on after
   its caller left MUST keep its owner active until it has recorded its end and its request to
@@ -283,23 +294,25 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 13 invariants of this context (11 aggregate, 2 process) are proved by at least
-  one test (51 test functions: 24 in `test_iam.py`; 11 more that prove INV-IAM-08 on the routes of
+- **SC-001**: All 14 invariants of this context (12 aggregate, 2 process) are proved by at least
+  one test (54 test functions: 27 in `test_iam.py`; 11 more that prove INV-IAM-08 on the routes of
   the other contexts, in `test_conversation.py`, `test_runs.py`, `test_assistants.py`,
   `test_knowledge.py`, `test_coding_agent.py` and `test_execution_authority_boundaries.py`; 4 that
   prove INV-IAM-10 in `test_openai_compat.py`; 3 that prove PI-18, 1 in
   `test_inference_accounting.py` and 2 in `test_openai_compat.py`; and 9 in
   `test_mysql_meetings.py`, in which two requests meet on a MySQL server); checked by
   `test_registry.py`.
-- **SC-002**: All 67 required identity mutants are killed (M-IAM-01 to M-IAM-45, M-IAM10-01 to
-  M-IAM10-04, M-IAM11-01 to M-IAM11-06, M-PI02-01 to M-PI02-04 and M-PI18-01 to M-PI18-08; M-IAM-44,
-  M-IAM-45, M-PI02-03, M-PI02-04 and M-PI18-08 on MySQL); checked by
+- **SC-002**: All 75 required identity mutants are killed (M-IAM-01 to M-IAM-45, M-IAM10-01 to
+  M-IAM10-04, M-IAM11-01 to M-IAM11-06, M-IAM12-01 to M-IAM12-08, M-PI02-01 to M-PI02-04 and
+  M-PI18-01 to M-PI18-08; M-IAM-44, M-IAM-45, M-PI02-03, M-PI02-04 and M-PI18-08 on MySQL); checked by
   `python mutation/run_kill_list.py --context identity`, and with `--mysql` for those five.
-- **SC-003**: After remediation, the 5 gaps of this context (GAP-05, GAP-10, GAP-50, GAP-77 and
-  GAP-78, all medium) are closed. GAP-05 and GAP-10 were detected by their strict expected failures
+- **SC-003**: After remediation, the 6 gaps of this context (GAP-05, GAP-10, GAP-50, GAP-77, GAP-78
+  and GAP-83, all medium) are closed. GAP-05 and GAP-10 were detected by their strict expected failures
   turning into unexpected passes and closed on 2026-12-12; GAP-50 was raised in a review and
   registered and closed together on 2026-12-18, and GAP-77, raised in another, and GAP-78, which the
-  first run on a MySQL server showed, on 2026-12-22. None is open.
+  first run on a MySQL server showed, on 2026-12-22. GAP-83, which the coding agent's own time for
+  each call showed (its other part is that of [016](../016-coding-agent/spec.md)), followed on
+  2026-12-23. None is open.
 - **SC-004**: Zero admission paths accept an account under erasure (PI-02 together with PI-01,
   PI-03 and INV-LED-08 in the contexts that own them).
 

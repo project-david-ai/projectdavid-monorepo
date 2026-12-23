@@ -10,6 +10,7 @@ import os
 import re
 import threading
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import httpx
@@ -856,6 +857,95 @@ def test_a_burst_of_key_checks_takes_no_thread_and_no_connection_from_the_rest(
     assert max(peak) == 2
 
 
+# --- INV-IAM-12: the service's own key -----------------------------------------------------------
+
+
+@pytest.fixture
+def own_key(db, make, monkeypatch):
+    """This service's own key: an administrator's, and in the environment of the process."""
+    from src.api.entities_api import dependencies
+
+    monkeypatch.setattr(dependencies, "_own_key_checked", None)
+    plain, key = ApiKeyService(db).create_key(make.user().id)
+    monkeypatch.setenv("ADMIN_API_KEY", plain)
+    hashed, verify = [], ApiKey.verify_key
+
+    def counted(row, presented):
+        hashed.append(row.id)
+        return verify(row, presented)
+
+    monkeypatch.setattr(ApiKey, "verify_key", counted)
+    return SimpleNamespace(plain=plain, key=key, hashed=hashed)
+
+
+@pytest.mark.invariant("INV-IAM-12")
+def test_the_hash_of_the_services_own_key_is_checked_once_and_of_any_other_every_time(
+    db, make, own_key
+):
+    """GAP-83: the sandbox presents this one key for every command of every coding Run, and its
+    hash took a fifth of a second of a processor each time."""
+    for _ in range(3):
+        assert _authenticate(db, own_key.plain).id == own_key.key.id
+    assert own_key.hashed == [own_key.key.id]
+
+    plain, other = ApiKeyService(db).create_key(make.user().id)
+    for _ in range(3):
+        assert _authenticate(db, plain).id == other.id
+    # and a check of another key in between makes nobody forget the service's own
+    assert _authenticate(db, own_key.plain).id == own_key.key.id
+    assert own_key.hashed == [own_key.key.id] + [other.id] * 3
+
+
+@pytest.mark.invariant("INV-IAM-12")
+def test_nothing_but_the_services_own_key_is_let_in_without_its_hash(
+    db, make, own_key, monkeypatch
+):
+    wrong = own_key.plain[:8] + "Z" * (len(own_key.plain) - 8)
+    others, other = ApiKeyService(db).create_key(make.user().id)
+    _authenticate(db, own_key.plain)
+
+    # the prefix finds the row, and its hash decides, whatever was checked before
+    for _ in range(2):
+        assert http_status(_authenticate, db, wrong) == 401
+    # a key that the environment holds is no key until a hash says so
+    monkeypatch.setenv("ADMIN_API_KEY", wrong)
+    for _ in range(2):
+        assert http_status(_authenticate, db, wrong) == 401
+    # without a key of its own the service checks every hash, and an empty key is nobody's
+    monkeypatch.delenv("ADMIN_API_KEY")
+    before = len(own_key.hashed)
+    for _ in range(2):
+        assert _authenticate(db, own_key.plain).id == own_key.key.id
+    assert len(own_key.hashed) == before + 2
+    assert http_status(_authenticate, db, "") == 401
+    # the key of another row does not pass as this one's
+    monkeypatch.setenv("ADMIN_API_KEY", others)
+    assert _authenticate(db, others).id == other.id
+    assert http_status(_authenticate, db, others[:8] + own_key.plain[8:]) == 401
+
+
+@pytest.mark.invariant("INV-IAM-12")
+@pytest.mark.parametrize("change", ["revoked", "expired", "erasure_pending", "replaced"])
+def test_a_change_of_the_services_own_key_counts_at_the_next_request(
+    db, make, own_key, change
+):
+    for _ in range(2):
+        _authenticate(db, own_key.plain)
+
+    if change == "revoked":
+        assert ApiKeyService(db).revoke_key(own_key.key.user_id, own_key.key.prefix)
+    elif change == "expired":
+        own_key.key.expires_at = datetime.utcnow() - timedelta(seconds=1)
+    elif change == "erasure_pending":
+        make.receipt(SimpleNamespace(id=own_key.key.user_id), "pending")
+    elif change == "replaced":
+        # another key behind the same prefix: the row's hash is not the one that was checked
+        own_key.key.hashed_key = ApiKey.hash_key(own_key.plain + "x")
+    db.commit()
+
+    assert http_status(_authenticate, db, own_key.plain) == 401
+
+
 _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 
 
@@ -898,6 +988,7 @@ def test_no_coroutine_of_core_computes_the_hash_of_a_key(code_root):
     assert [n for n, f in reached.items() if isinstance(f, ast.AsyncFunctionDef)] == []
     # the walk is not vacuous: the two applications' key checks and the route that makes a key
     assert {
+        "entities_api/dependencies.py::_is_key_of",
         "entities_api/dependencies.py::_check_api_key",
         "training/dependencies.py::get_current_user_id",
         "entities_api/routers/api_key_router.py::create_api_key",

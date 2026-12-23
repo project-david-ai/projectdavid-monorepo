@@ -88,8 +88,15 @@ research E32) is refused with the fixed text `The coding tool needs a model that
 And a short instruction block (the include list of the `coding` type): the folder where the Run's
 environment has its workspace (`/workspace` unless its `workspace_path` names another, tasks T110),
 whether there is network and, if there is, the hosts it can download from, the mode, what the
-environment contains, and four habits (view before editing, keep each edit small, run the tests,
-search with `rg`). In phase 2c it also names the workspace's repository and the session's branch, says whether
+environment contains, four habits (view before editing, keep each edit small, run the tests,
+search with `rg`), and since tasks T112 how many steps the task has and how it ends (section 6,
+INV-COD-38):
+
+> Steps: this task has at most {budget}. Each reply of yours is one step, however many tools it calls;
+> once half of them are used, the newest result ends with the number that is left. When the work is
+> done and checked, reply without a tool call and say what you did or found: that ends the task.
+
+In phase 2c it also names the workspace's repository and the session's branch, says whether
 the session may fetch or push, and that a push may only create or fast-forward that branch.
 
 ### `terminal`
@@ -241,6 +248,25 @@ outcome only (INV-COD-10).
   usable usage and a fault of Core's own end the Run at once, and so does every fault on a worker that
   reports it to the client itself (a deployment's own models on vLLM and Ollama, the Hermes and Llama
   workers, the text protocols of the default and DeepSeek workers).
+- **The steps of a task (INV-COD-38, tasks T112, research D102).** A step is one reply of the model,
+  however many tools it calls: a turn of the Run's budget. The budget is the Assistant's `max_turns`,
+  as the Run took it over when it was created, when the owner allows more than one there, and never
+  more than the 200 that the engine gives every Run. One is what every Assistant has that nobody asked
+  for more, and a task of one step could not use the result of a tool, so it means the engine's
+  number. The Run's record names the budget (`turn_budget`), and a Run that uses it up fails with the
+  words `Maximum conversation turns exceeded` as before. The instruction block (section 2) names the
+  number. Then, in the context of the call alone, the newest tool result ends with one more line:
+
+  | When | Text |
+  |---|---|
+  | from the middle of the budget on | `[steps left: {left} of {budget}, this reply included]` |
+  | in its last quarter | `[steps left: {left} of {budget}, this reply included; do what is still missing, check it, then reply without a tool call]` |
+  | at the last step | `[last step: the result of a tool call would not reach you; reply with what is done, how you checked it and what is still open]` |
+
+  The line counts in the size of the context. The stored result stays what the tool answered, and no
+  client is sent the line. A reply without a tool call ends the Run as completed at any step. For
+  every Run without the coding tool `max_turns` stays advice
+  ([014](../../014-agent-harness/tasks.md), T017).
 - **Completion budget.** A coding Run whose Assistant leaves its maximum completion tokens on Auto
   asks for the model's completion cap (16,384 for Qwen3 Coder Next), not the worker's 2,048
   (research E8, D21); for the deployment's own models (`vllm/`, `ollama/`), the cap in the

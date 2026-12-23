@@ -130,3 +130,10 @@ row locks stays reviewed, not proved, until the harness of 001 T043 exists.
 **Checkpoint (2026-12-22)**: 13 invariants proved by 51 test functions, 67 of 67 identity mutants
 killed, GAP-77 and GAP-78 closed, no gap open. The erasure lock order (INV-IAM-04, PI-02) and the
 drain beside a late end (PI-18), which the checkpoints above left reviewed, are proved on MySQL.
+
+## Phase 12: The service's own key (spec 016, T111)
+
+- [X] T023 [US1] GAP-83 (medium, this context's part): the sandbox service presents the service's own key for every command of a coding Run, and Core computed its hash each time, a fifth of a second of a processor; catalogue INV-IAM-12 (the hash of that one key is computed once and again after the key or its hash was replaced, nothing of any other key is kept, and the row of every key is read at every request), prove it in `tests/invariants/test_iam.py` (3 test functions of 6 cases) and add the required mutants M-IAM12-01 to M-IAM12-08 [done in `apps/core`, 2026-12-23: `_is_key_of` in `dependencies.py`, called by `_check_api_key`; the same answers for every key] (001: T150; 016: T111)
+
+**Checkpoint (2026-12-23)**: 14 invariants proved by 54 test functions, 75 of 75 identity mutants
+killed, GAP-83 closed, no gap open.

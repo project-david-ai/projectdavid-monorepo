@@ -264,6 +264,15 @@ SWE-bench Verified beside OpenHands on the same hosted model, three times, befor
 The trials showed the three faults, which are closed, and nothing about which harness is better: T043
 stays open, with the protocol of [contracts/evaluation-protocol.md](contracts/evaluation-protocol.md).
 
+## Phase 11: the platform's own time for a step, and the steps of a task (built on 2026-12-23)
+
+- [X] T111 MEDIUM [US4] Take out what a coding Run waits for between two calls that is neither its model, its command nor its record (GAP-83, GAP-85; research E66, D100, D101, FR-066): the pause at the end of a turn, the certificate authorities that four clients read again for each call, and the hash of the service's own key at each command (that part is 002's: T023, INV-IAM-12); and let the system message name the time at which the Run began, so that each call begins with what the call before it was sent and a prompt cache can serve it (INV-COD-37; contracts/context-condensation.md, section 2) [done 2026-12-23: `orchestration/engine/orchestrator_core.py`, `orchestration/mixins/context_mixin.py`, the new `utilities/trust_store.py`, `clients/managed_billing_bridge.py`, `services/coding_tool.py`, `sandbox/services/core_artifacts.py`; one step took 1.16 to 1.19 seconds of the platform's own and takes about 0.3; 3 test functions of 6 cases in `test_coding_model_calls.py`; M-COD37-01 to M-COD37-12. Every other Run keeps its pause and its clock] (001: T150)
+- [X] T112 MEDIUM [US4] Tell the model how many steps its task has, what ends it and, from the middle on, how many steps are left, and let the owner's `max_turns` be the budget of a coding Run (GAP-84; research E66, O42, D102, FR-067; INV-COD-38; contracts/coding-tools.md, sections 2 and 6) [done 2026-12-23: `services/coding_tool.py`, `orchestration/mixins/condensation_mixin.py`, `orchestration/engine/orchestrator_core.py`; 5 test functions of 8 cases in `test_coding_model_calls.py`; M-COD38-01 to M-COD38-16. That a model solves more tasks or ends sooner with it is not proven: that needs runs with a real model (T043)] (001: T150; 014: T017 for coding Runs)
+
+**Checkpoint (2026-12-23, the platform's own time and the steps of a task)**: GAP-83 to GAP-85 are
+closed. An owner who set `max_turns` above one on an Assistant with the coding tool got 200 turns before
+and gets their own number now. T043 stays open.
+
 ## Dependencies
 
 - Phase 1 depends on nothing and can start at once. Phase 2a needs spec 014 (merged) and uses spec

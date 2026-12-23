@@ -234,6 +234,23 @@ invariants:
       - apps/core/src/api/entities_api/dependencies.py::get_api_key
       - apps/core/src/api/entities_api/dependencies.py::_check_api_key
       - apps/core/src/api/entities_api/dependencies.py::_key_check_limiter
+  - id: INV-IAM-12
+    kind: aggregate
+    context: identity
+    aggregate: ApiKey
+    rule: >-
+      The hash of the service's own key is computed once. The one key that Core's own services
+      present (`ADMIN_API_KEY`, which the sandbox service sends for every command of a coding Run)
+      is compared with the value in the environment of the process once it was found to match the
+      stored hash; when either of the two is replaced, the hash is computed again. Every other key
+      is checked against its hash at every request, and nothing of it is kept. What else decides
+      about a key is read from the database at every request, for the service's own key as for any
+      other: the row behind its prefix, whether it is active, its expiry, the erasure fence and
+      its kind (INV-IAM-02).
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/dependencies.py::_is_key_of
+      - apps/core/src/api/entities_api/dependencies.py::_check_api_key
   - id: PI-02
     kind: process
     context: identity
@@ -3119,9 +3136,9 @@ invariants:
       turn (it stops before its end or without a finish reason, its finish reason denies its calls,
       a call's arguments are no JSON). It asks at most three more times in a row, after 1, 5 and 20
       seconds, and a call that ends as calls end gives the next fault all its tries; then the Run
-      fails in the fixed words, as it did at the first fault. Each try has the same context, is a
-      turn of the Run's budget and, on a managed model, an attempt of its own with its own
-      admission. Nothing of an answer that broke off is stored or executed, the client is told of
+      fails in the fixed words, as it did at the first fault. Each try has the same context (but for
+      the number of steps that are left, INV-COD-38), is a turn of the Run's budget and, on a managed
+      model, an attempt of its own with its own admission. Nothing of an answer that broke off is stored or executed, the client is told of
       no failure, and the owner's cancel ends the wait. Everything else ends the Run at once: a
       refusal (no credit, a refused admission, a request that the provider confirmed invalid, a
       context that does not fit, any other 4xx), a whole answer whose usage cannot be billed, a
@@ -3138,6 +3155,53 @@ invariants:
       - apps/core/src/api/entities_api/clients/unified_async_client.py::AsyncUnifiedInferenceClient
       - apps/core/src/api/entities_api/clients/managed_billing_bridge.py::_post
       - apps/core/src/api/entities_api/clients/delta_normalizer.py::async_iter_deltas
+  - id: INV-COD-37
+    kind: aggregate
+    context: coding
+    aggregate: WorkspaceSession
+    rule: >-
+      Between a tool's result and its next call to the model a coding Run waits for nothing but its
+      own writes, and what every call needs alike is made once. The engine goes on at once; the
+      pause after a turn is left to every other Run. The certificate authorities are read once in
+      each process, Core's and the sandbox service's, for all the clients that live for one call
+      (the admission and the settlement of a managed call, the command's way to the sandbox and the
+      sandbox's question to Core), and the shared context checks a server as strictly as one that
+      httpx makes for a client of its own. The clock at the head of the system message stands at the
+      time when the Run began, so that each call's context begins with all that the call before it
+      was sent, up to the newest result (INV-COD-38), and a prompt cache can serve it until the
+      context is condensed (INV-COD-13).
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
+      - apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_today
+      - apps/core/src/api/entities_api/utilities/trust_store.py::trust_store
+      - apps/core/src/api/entities_api/clients/managed_billing_bridge.py::_post
+      - apps/core/src/api/entities_api/services/coding_tool.py::stream_call
+      - apps/core/src/api/sandbox/services/core_artifacts.py::_trust_store
+      - apps/core/src/api/sandbox/services/core_artifacts.py::_connection
+  - id: INV-COD-38
+    kind: aggregate
+    context: coding
+    aggregate: WorkspaceSession
+    rule: >-
+      A coding Run's model knows how many steps its task has and how a task ends. A step is one
+      reply of the model, however many tools it calls. The budget is the `max_turns` that the Run
+      took over from its Assistant when it was created, if the owner allowed more than one turn
+      there, and never more than the engine gives every Run (200); the Run's record names it, and a
+      Run that uses it up fails in the fixed words (INV-HRN-05). The instruction block says the
+      number, and that a reply without a tool call ends the task. From the middle of the budget on
+      the newest tool result, and no other message, ends with the number of steps that are left; in
+      the last quarter that line asks the model to bring its work to an end, and at the last step it
+      says that no result would reach it. The line belongs to the context of that one call and
+      counts in its size; it is stored nowhere and no client is sent it. For a Run that does not
+      declare the coding tool `max_turns` stays advice.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/coding_tool.py::step_budget
+      - apps/core/src/api/entities_api/services/coding_tool.py::steps_line
+      - apps/core/src/api/entities_api/services/coding_tool.py::steps_rule
+      - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_tell_steps_left
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
   - id: PI-16
     kind: process
     context: coding
@@ -5873,3 +5937,80 @@ gaps:
       Closed 2026-12-23 (spec 016 T110): the instructions read the same setting as the sandbox.
     regression_tests:
       - test_coding_agent.py::test_the_model_is_told_the_folder_that_its_runs_environment_has
+  - id: GAP-83
+    severity: medium
+    status: closed
+    title: A coding Run lost a second of its own at every call
+    invariants: [INV-COD-37, INV-IAM-12]
+    observed:
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
+      - apps/core/src/api/entities_api/dependencies.py::_check_api_key
+      - apps/core/src/api/sandbox/services/core_artifacts.py::_connection
+    impact: >-
+      With a model that answers at once and a command that does nothing, a step of a coding Run took
+      1.16 to 1.19 seconds: two minutes of waiting in a task of a hundred steps. Half a second was a
+      fixed pause between two turns, about a fifth the hash of the service's own key, which the
+      sandbox presents before it runs a command, and more than a tenth four connections that were
+      each made from nothing. The hash and the connections also took a processor for that time, and
+      the connections took it on the event loop that serves every other request.
+    remediation: >-
+      Go on at once, make once what every call needs alike, and compute the hash of the service's own
+      key once.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-23 (spec 016 T111, spec 002 T023): the same step takes about 0.3 seconds, most
+      of it the writes of the Run's record. The pause stays for every other Run, because nobody wrote
+      down what it is for.
+    regression_tests:
+      - test_coding_model_calls.py::test_a_coding_run_goes_from_a_result_to_its_next_call_at_once
+      - test_coding_model_calls.py::test_the_clients_that_live_for_one_call_share_the_trust_store_of_their_process
+      - test_iam.py::test_the_hash_of_the_services_own_key_is_checked_once_and_of_any_other_every_time
+  - id: GAP-84
+    severity: medium
+    status: closed
+    title: Nobody told a coding Run's model how many steps it has or how a task ends
+    invariants: [INV-COD-38]
+    observed:
+      - apps/core/src/api/entities_api/services/coding_tool.py::instructions
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
+    impact: >-
+      The engine ends a Run after its last turn as failed, and the model did not know that there was
+      a last turn, nor that a reply without a tool call is what ends a task. In a trial on public
+      benchmark tasks, beside another harness on the same hosted model, no model of either harness
+      ended one of eleven runs by itself. In one of them the coding agent had made the right change
+      at call 50 and went on checking it until call 100. And an owner who allowed an Assistant fewer
+      turns got 200 all the same: the number was copied into each Run and nobody read it for one that
+      codes.
+    remediation: >-
+      Say in the instructions how many steps there are and what ends a task, name the steps that are
+      left while there is still time to use them, and let the owner's setting count.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-23 (spec 016 T112). Whether a model solves more tasks or ends sooner with it is
+      not proven here: that takes runs with a real model.
+    regression_tests:
+      - test_coding_model_calls.py::test_the_model_is_told_its_steps_and_how_a_task_ends
+      - test_coding_model_calls.py::test_the_owners_budget_ends_a_coding_run
+      - test_coding_model_calls.py::test_the_budget_is_the_owners_within_what_the_platform_gives
+  - id: GAP-85
+    severity: medium
+    status: closed
+    title: No prompt cache could serve a coding Run
+    invariants: [INV-COD-37]
+    observed:
+      - apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_build_system_message
+    impact: >-
+      The first line of every context was the time of the call, to the second. A prompt cache serves
+      the part of a context that begins like an earlier one, so for a coding Run it served nothing: a
+      provider that charges less for what it has cached charged every step in full, and a
+      deployment's own model server worked through the whole conversation again at every step. The
+      rules of condensation were written to keep that beginning the same.
+    remediation: >-
+      Tell a coding Run the time at which it began, at every call.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-23 (spec 016 T111). A model that needs the present time has a terminal to ask.
+      Every other Run is told the time of each call as before. What a cache saves is not measured
+      here.
+    regression_tests:
+      - test_coding_model_calls.py::test_each_call_begins_with_all_that_the_call_before_it_was_sent

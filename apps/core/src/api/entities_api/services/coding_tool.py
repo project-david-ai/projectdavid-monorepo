@@ -33,6 +33,7 @@ from src.api.entities_api.services import (
     coding_explore,
     coding_git,
 )
+from src.api.entities_api.utilities.trust_store import trust_store
 
 log = logging.getLogger(__name__)
 
@@ -349,6 +350,54 @@ def run_tools_refusal(run_tools: Any, assistant_tools: Any) -> Optional[str]:
     return None
 
 
+# -- the steps of a Run (INV-COD-38) ------------------------------------------------------------
+
+
+#: What the newest result ends with once half of a Run's steps are used, in its last quarter and
+#: at its last step (contracts/coding-tools.md, 6). A reply of the model is one step.
+STEPS_LEFT = "[steps left: {left} of {budget}, this reply included]"
+STEPS_CLOSE = (
+    "[steps left: {left} of {budget}, this reply included; do what is still missing, check it, "
+    "then reply without a tool call]"
+)
+STEPS_LAST = (
+    "[last step: the result of a tool call would not reach you; reply with what is done, how "
+    "you checked it and what is still open]"
+)
+
+
+def step_budget(run_id: str, most: int) -> int:
+    """How many replies of its model the Run may take, ``most`` for one that is no coding Run.
+
+    An Assistant whose owner allows it more than one turn (``max_turns``; 1 is what every
+    Assistant has that nobody asked for more) gives its coding Runs that many, never more than
+    ``most``. The Run's own snapshot decides, as it does for everything the tool offers.
+    """
+    from src.api.entities_api.db.database import SessionLocal
+    from src.api.entities_api.models.models import Run
+
+    with SessionLocal() as db:
+        run = db.get(Run, run_id)
+        if run_declaration(run) is None:
+            return most
+        own = run.max_turns
+        return min(own, most) if own and own > 1 else most
+
+
+def steps_line(step: Optional[int], budget: Optional[int]) -> Optional[str]:
+    """What the newest result says of the steps that are left before step ``step`` is taken;
+    None in the first half of the budget, which the instruction block has named."""
+    if not step or not budget:
+        return None
+    left = budget - step + 1
+    if left <= 1:
+        return STEPS_LAST
+    if left * 2 > budget:
+        return None
+    text = STEPS_CLOSE if left * 4 <= budget else STEPS_LEFT
+    return text.format(left=left, budget=budget)
+
+
 # -- what the model is offered ---------------------------------------------------------------
 
 
@@ -557,7 +606,19 @@ def instructions(coding: Mapping[str, Any]) -> str:
             ),
             "Habits: view a file before editing it; keep each edit small; run the tests "
             "after a change; search with rg.",
+            *([steps_rule(coding["steps"])] if coding.get("steps") else []),
         ]
+    )
+
+
+def steps_rule(budget: int) -> str:
+    """How many steps the task has and how it ends: a model that is not told goes on checking
+    until its budget ends the Run as failed."""
+    return (
+        f"Steps: this task has at most {budget}. Each reply of yours is one step, however many "
+        "tools it calls; once half of them are used, the newest result ends with the number that "
+        "is left. When the work is done and checked, reply without a tool call and say what you "
+        "did or found: that ends the task."
     )
 
 
@@ -686,7 +747,10 @@ async def stream_call(
         raise ValueError("The sandbox service is not configured.")
     timeout = httpx.Timeout(CALL_READ_SECONDS, connect=5, write=30, pool=5)
     async with httpx.AsyncClient(
-        timeout=timeout, follow_redirects=False, trust_env=False
+        timeout=timeout,
+        verify=trust_store(),
+        follow_redirects=False,
+        trust_env=False,
     ) as client:
         async with client.stream(
             "POST",

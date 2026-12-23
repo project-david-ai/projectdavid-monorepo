@@ -26,6 +26,7 @@ Examples
   python mutation/run_kill_list.py M-IAM-01 M-RUN-03  # selected mutants
   python mutation/run_kill_list.py --context runs     # the mutants of one bounded context
   python mutation/run_kill_list.py --jobs 2 --json /tmp/kill-report.json
+  python mutation/run_kill_list.py --part 2/3         # the second of three parts of the list
   python mutation/run_kill_list.py --mysql            # those that need the MySQL server
 """
 
@@ -36,6 +37,7 @@ import hashlib
 import json
 import os
 import queue
+import re
 import shutil
 import subprocess
 import sys
@@ -351,6 +353,19 @@ def context_mutants(context: str, mutants: list[dict]) -> list[str]:
     return [m["id"] for m in mutants if m["invariant"] in owned]
 
 
+def part_of(ids: list[str], which: str) -> list[str]:
+    """The K-th of N parts of a list, ``which`` being ``K/N``. A part is every N-th mutant, because
+    neighbours take about as long as each other; the N parts together are the whole list."""
+    numbers = re.fullmatch(r"([1-9][0-9]*)/([1-9][0-9]*)", which)
+    if not numbers or int(numbers[1]) > int(numbers[2]):
+        raise KillListError(f"--part {which!r} is not K/N with K from 1 to N")
+    part = ids[int(numbers[1]) - 1 :: int(numbers[2])]
+    if not part:
+        # An empty selection means every mutant to `run`.
+        raise KillListError(f"--part {which} has no mutant: the list has {len(ids)}")
+    return part
+
+
 def run(
     selected: list[str] | None = None, jobs: int | None = None, echo=None
 ) -> dict[str, Result]:
@@ -417,6 +432,11 @@ def main(argv: list[str] | None = None) -> int:
         help=f"run the mutants that need the MySQL server of {MYSQL_URL}, not the others",
     )
     parser.add_argument(
+        "--part",
+        metavar="K/N",
+        help="run only the K-th of N parts of the selected mutants (CI: one job for each)",
+    )
+    parser.add_argument(
         "--check", action="store_true", help="validate the list and exit"
     )
     parser.add_argument(
@@ -446,6 +466,8 @@ def main(argv: list[str] | None = None) -> int:
             if not args.mysql and len(half) < len(mutants):
                 left = len(mutants) - len(half)
                 print(f"left out: {left} mutants that need a MySQL server (--mysql)")
+        if args.part:
+            selected = part_of(selected, args.part)
         started = time.monotonic()
         results = run(
             selected,

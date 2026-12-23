@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from src.api.entities_api.utilities.safe_errors import InsufficientManagedCredit
+from src.api.entities_api.utilities.trust_store import trust_store
 
 from .bedrock_models import MODELS
 from .call_faults import ProviderFault, is_passing_status
@@ -83,6 +84,7 @@ class ManagedBillingBridge:
         try:
             async with httpx.AsyncClient(
                 timeout=httpx.Timeout(15.0, connect=5.0),
+                verify=trust_store(),
                 trust_env=False,
                 follow_redirects=False,
             ) as client:

@@ -743,3 +743,13 @@ enforced; GAP-80 to GAP-82 are registered and closed; none but GAP-53 is encoded
 failure; 1877 of 1877 mutants are killed (51 of them new). The counts are 183 invariants in 17
 contexts, 1767 invariant test cases, 2555 without the mutants (156 of them on MySQL), 4432 collected,
 1877 mutants and 82 gaps (1 open, 81 closed).
+
+## Phase 49: the coding agent's own time for a step, and the steps of a task (no amendment)
+
+- [X] T150 MEDIUM [US4] Close what the records of the same trials showed when they were read again: GAP-83 (medium, INV-COD-37 and INV-IAM-12, two new invariants: a coding Run lost a second of the platform's own at every call; 016: T111, 002: T023), GAP-84 (medium, INV-COD-38, a new invariant: the model was told neither how many steps it has nor how a task ends, and the owner's `max_turns` bound no coding Run; 016: T112) and GAP-85 (medium, INV-COD-37: the first line of every context was the time of the call, so no prompt cache could serve a coding Run; 016: T111), with INV-COD-36 restated (the number of steps that are left is the one thing that a further try may be told anew). Tests: 8 functions of 14 cases in `test_coding_model_calls.py` and 3 of 6 in `test_iam.py`; 36 required mutants (M-COD37-01 to -12, M-COD38-01 to -16, M-IAM12-01 to -08), and M-IAM-03 follows the check of a key to its new place. The nightly kill list, which had come close to its limit of 90 minutes, runs in three parts (`run_kill_list.py --part K/N`), and `test_harness.py` checks that the parts are the whole list. No table, column, route or setting changes. The counts in `spec.md`, `plan.md`, `quickstart.md`, `gap-report.md` and `tests/invariants/README.md`, and the rendered contracts, follow [done 2026-12-23]
+
+**Checkpoint (2026-12-23, the time and the steps of a coding task)**: INV-IAM-12, INV-COD-37 and
+INV-COD-38 are added and enforced; GAP-83 to GAP-85 are registered and closed; none but GAP-53 is
+encoded as an expected failure; 1913 of 1913 mutants are killed (36 of them new). The counts are
+186 invariants in 17 contexts, 1787 invariant test cases, 2594 without the mutants (156 of them on
+MySQL), 4507 collected, 1913 mutants and 85 gaps (1 open, 84 closed).

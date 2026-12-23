@@ -523,6 +523,32 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   `git grep -n 'message_to_save = json.dumps' -- $C/orchestration/workers/base_workers`;
   `git grep -n 'except Exception as stream_exc' -- $C/orchestration/engine/orchestrator_core.py`;
   `git show 2ab52e1:$C/services/coding_tool.py | grep -n 'def instructions'`.
+- **E66** (2026-12-23, from the records of the same trials and from measurements on the machine that
+  ran them, 4 processors, with a stand-in for the model that answers at once and commands that do
+  nothing) Four facts.
+  - One step of a coding Run took 1.16 to 1.19 seconds that were neither the model's nor the
+    command's: two minutes in a task of a hundred steps. Half a second was a pause at the end of every
+    turn (`await asyncio.sleep(0.5)`), and no document or comment says what it is for. About 0.2
+    seconds was the bcrypt hash of the service's own key, which the sandbox presents when it asks Core
+    to admit a command. About 0.13 seconds were four clients of `httpx` that are made for one call and
+    closed after it (the admission and the settlement of the managed call, the command's way to the
+    sandbox, the sandbox's question to Core): each reads the bundle of certificate authorities again.
+    What is left is mostly the writing of the Run's record. With the changes of T111 the same step
+    takes about 0.3 seconds.
+  - The system message began with the time of the call, to the second. A prompt cache serves the part
+    of a context that begins like an earlier one, so no cache, a provider's or that of a deployment's
+    own vLLM server, could serve any part of a coding Run's next call. (AWS's model card of Qwen3 Coder
+    Next, the model of the trials, names no such cache, so nothing of their cost was due to this.)
+  - Neither harness's model ended one of eleven runs by itself: five of this harness and three of
+    OpenHands' ran into the limit of 100 calls, and three of OpenHands' ended as stuck. In one of
+    ours the change that solved the task was in place at call 50, and the model went on checking it
+    until call 100. Nothing told our model how many steps it had or what ends a task.
+  - The `max_turns` that an owner sets on an Assistant is copied into each Run
+    (`runs_service.py`), and only the research workers read it ([014](../014-agent-harness/research.md),
+    M1): a coding Run took up to the engine's 200 turns, whatever its owner had set.
+  `git show f953a71:$C/orchestration/engine/orchestrator_core.py | grep -n 'asyncio.sleep(0.5)'`;
+  `git show f953a71:$C/orchestration/mixins/context_mixin.py | grep -n 'strftime'`;
+  `git grep -n 'max_turns=assistant.max_turns' -- $C/services/runs_service.py`.
 
 ## 3. Outside facts (read 2026-12-17)
 
@@ -963,6 +989,14 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   its model again after a connection error, a time-out, a rate limit, an answer 500, 502 or 503 and
   an empty answer, up to five times with growing waits (`LLM.num_retries` 5, `retry_min_wait` 8
   seconds), and it gives arguments that are not valid back to the model as the tool's error.
+- **O42** (read 2026-12-23, in the abstracts and listings alone, not in the papers) What others found
+  when they told an agent its budget. On 100 tasks of SWE-bench Verified with three models, a fixed
+  limit of turns with reminders of what is left, set where three quarters of the unlimited runs had
+  ended, cut the cost by 24 to 68% "with minimal impact on solve rates" (P. Gao and C. Peng, "More with
+  Less", ICSE 2026, https://arxiv.org/abs/2510.16786). For agents that search the web, more tool calls
+  alone did not help, which the authors put down to agents that do not know their budget
+  ("Budget-Aware Tool-Use Enables Effective Agent Scaling", https://arxiv.org/abs/2511.17006). Neither
+  says what it does for this harness or for the models that the platform offers.
 
 ## 4. Decisions
 
@@ -2107,6 +2141,42 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
 - **D99 The instructions name the environment's own folder (T110, 2026-12-23).** Core reads the
   `workspace_path` of the Run's environment from the setting that the sandbox reads; without one, or
   with a value that is no text, it is `/workspace`. Rule: INV-COD-01.
+- **D100 A coding Run goes on at once, and what every call needs alike is made once (T111,
+  2026-12-23).** The pause at the end of a turn is left out for a Run with the coding tool: every write
+  of a turn is committed before that line. Every other Run keeps it, because nobody wrote down what it
+  is for. The certificate authorities are read once in each process, Core's and the sandbox service's,
+  by the function that `httpx` itself calls for a client that is given none
+  (`httpx.create_ssl_context(trust_env=False)`), so a server is checked as strictly as before; a process
+  sees a renewed bundle at its next start, as it does for every client that lives as long as the
+  process. The hash of the service's own key is computed once
+  ([001](../001-platform-baseline/research.md), D13). Alternatives: clients that live as long as the
+  process (they would save the connections too, but who closes them and which event loop may use them
+  would be new rules); fewer writes for each step (they are the Run's record and what a takeover
+  reads). Rules: INV-COD-37, INV-IAM-12.
+- **D101 A coding Run's clock stands still (T111, 2026-12-23).** The system message of each call names
+  the time at which the Run began. Then a call's context begins with all that the call before it was
+  sent, which is what the mask boundary that stays where it is was made for
+  (contracts/context-condensation.md, section 3). A model that needs the present time has a terminal.
+  Every other Run is told the time of each call as before: one without a terminal has no other clock.
+  Alternatives: the date without the time (a Run that works past midnight would change it, and a coding
+  Run would know less than any other); the time at the end of the context (it would change the newest
+  result for a fact that almost no step needs). What a cache saves is not measured here: AWS names none
+  for the hosted model of the trials. Rule: INV-COD-37.
+- **D102 The model is told its steps, and the owner's number counts (T112, 2026-12-23).** The
+  instruction block names the budget and says what ends a task; both stay the same for the whole Run, so
+  a cache keeps them. From the middle of the budget on the newest result ends with the number of steps
+  that are left, for that call alone: at the end of the context, where it breaks no cache, and not
+  stored, so that no older number stands beside it and the stored result stays the tool's answer
+  (INV-COD-12). In the last quarter the line asks the model to bring its work to an end, and at the last
+  step it says that no result would reach it. The budget is the Assistant's `max_turns` when the owner
+  allows more than one, within the engine's 200; one is every Assistant's default and says that nobody
+  chose, so it keeps the engine's number. This settles 014's T017 for coding Runs alone: for an ordinary
+  chat the field stays advice. Alternatives: the number in the system message (it would change the first
+  tokens of every call); a message of its own (the owner's words are `user` messages, and the newest one
+  is the Run's request to the condensation); the number at every step (while most of the budget is left
+  it decides nothing); no reminder, only a lower limit (it cuts a task off without a word). O42 speaks
+  for it; whether a model solves more tasks or ends sooner with it in this harness is not measured, and
+  needs runs with a real model. Rule: INV-COD-38.
 
 ## 5. Relation to each bounded context
 
@@ -2336,9 +2406,9 @@ is reversible by a later one and was taken with its proposal above:
   which the owner reviews before merging. With network on, such text cannot add a host (the list is
   the Run's snapshot), upload, push through the egress proxy or send a credential
   (contracts/egress-and-abuse.md, section 6; contracts/git-push.md, section 7).
-- **R6 Cost of long Runs.** A coding Run can make hundreds of calls. The turn budget, the
-  condensation, the completion cap and admission before every call bound it; the evaluation reports
-  cost per resolved task.
+- **R6 Cost of long Runs.** A coding Run can make hundreds of calls. The turn budget (since T112 the
+  one that the Assistant's owner set, if they set one), the condensation, the completion cap and
+  admission before every call bound it; the evaluation reports cost per resolved task.
 - **R7 Spec 015 is not merged.** Where the coding tools join the authority layer depends on which
   lands first (spec.md, Assumptions).
 - **R8 A channel out through listed hosts.** A download's URL can carry data, and a host on which an

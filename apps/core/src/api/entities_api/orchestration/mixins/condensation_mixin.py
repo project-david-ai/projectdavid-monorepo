@@ -111,6 +111,7 @@ class CondensationMixin:
                     message_id, normalized["role"], normalized, steering=steering
                 )
             )
+        self._tell_steps_left(items)
         state = (
             await run_tracked_sync(
                 _with_session, condensation.load_state, thread_id, owner, items
@@ -167,6 +168,28 @@ class CondensationMixin:
                 size,
             )
         return context
+
+    def _tell_steps_left(self, items: List[condensation.Item]) -> None:
+        """The newest result ends with the number of steps that are left (INV-COD-38).
+
+        For this call alone: the stored message stays what the tool answered, and the system
+        message stays the same from call to call, which a provider's cache needs. The line is
+        part of the item, so every size counts it.
+        """
+        line = coding_tool.steps_line(
+            getattr(self, "_research_turn_number", None),
+            getattr(self, "_research_turn_ceiling", None),
+        )
+        if line is None:
+            return
+        for at in range(len(items) - 1, -1, -1):
+            result = items[at]
+            if result.role == "tool":
+                content = result.payload.get("content")
+                if isinstance(content, str):
+                    payload = {**result.payload, "content": f"{content}\n{line}"}
+                    items[at] = replace(result, payload=payload)
+                return
 
     # -- the steps -------------------------------------------------------------------------------
 

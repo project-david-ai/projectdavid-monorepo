@@ -1,8 +1,10 @@
 # Required mutation kill list, part 6: the calls that a coding Run makes to its model, one after
-# another (spec 016, phase 10; GAP-80 to GAP-82): what the model writes beside its calls goes back
-# to it with them (INV-COD-35), an answer that breaks off is asked for again (INV-COD-36), and the
-# instructions name the folder that the Run's environment has (INV-COD-01). Same schema as
-# kill_list.yaml, whose header describes it; read after kill_list_limits.yaml.
+# another (spec 016, phases 10 and 11; GAP-80 to GAP-85): what the model writes beside its calls goes
+# back to it with them (INV-COD-35), an answer that breaks off is asked for again (INV-COD-36), the
+# instructions name the folder that the Run's environment has (INV-COD-01), a Run loses no time of its
+# own between two calls and a prompt cache can serve it (INV-COD-37), and the model knows how many
+# steps it has and how a task ends (INV-COD-38). Same schema as kill_list.yaml, whose header describes
+# it; read after kill_list_limits.yaml.
 version: 1
 mutants:
   # ---------------------------------------------------------------- INV-COD-35: the words beside a call
@@ -461,6 +463,274 @@ mutants:
         replace: "                raise ValueError(\"Unexpected native inference frame\")\n"
     tests: [test_coding_model_calls.py::test_every_answer_that_the_stream_reader_refuses_may_be_asked_for_again]
     rationale: "A frame that the reader does not know ends the Run, although the next answer may be whole."
+
+  # ---------------------------------------------------------------- INV-COD-37: the platform's own time between two calls
+  - id: M-COD37-01
+    invariant: INV-COD-37
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                if not self._coding:\n                    # Nothing that a turn writes"
+        replace: "                if True:\n                    # Nothing that a turn writes"
+    tests: [test_coding_model_calls.py::test_a_coding_run_goes_from_a_result_to_its_next_call_at_once]
+    rationale: "Half a second passes after every turn of a coding Run again."
+
+  - id: M-COD37-02
+    invariant: INV-COD-37
+    file: apps/core/src/api/entities_api/clients/managed_billing_bridge.py
+    edits:
+      - find: "                verify=trust_store(),\n"
+        replace: ""
+    tests: [test_coding_model_calls.py::test_the_clients_that_live_for_one_call_share_the_trust_store_of_their_process]
+    rationale: "Each admission and each settlement reads the certificate authorities again, on the event loop."
+
+  - id: M-COD37-03
+    invariant: INV-COD-37
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "        verify=trust_store(),\n"
+        replace: ""
+    tests: [test_coding_model_calls.py::test_the_clients_that_live_for_one_call_share_the_trust_store_of_their_process]
+    rationale: "Each command that Core sends to the sandbox reads the certificate authorities again."
+
+  - id: M-COD37-04
+    invariant: INV-COD-37
+    file: apps/core/src/api/sandbox/services/core_artifacts.py
+    edits:
+      - find: "        verify=_trust_store(),\n"
+        replace: ""
+    tests: [test_coding_model_calls.py::test_the_clients_that_live_for_one_call_share_the_trust_store_of_their_process]
+    rationale: "The sandbox reads the certificate authorities again before it asks Core about a command."
+
+  - id: M-COD37-05
+    invariant: INV-COD-37
+    file: apps/core/src/api/entities_api/utilities/trust_store.py
+    edits:
+      - find: "@lru_cache(maxsize=1)\n"
+        replace: ""
+    tests: [test_coding_model_calls.py::test_the_clients_that_live_for_one_call_share_the_trust_store_of_their_process]
+    rationale: "Core's trust store is read again for each client that asks for it."
+
+  - id: M-COD37-06
+    invariant: INV-COD-37
+    file: apps/core/src/api/sandbox/services/core_artifacts.py
+    edits:
+      - find: "@lru_cache(maxsize=1)\n"
+        replace: ""
+    tests: [test_coding_model_calls.py::test_the_clients_that_live_for_one_call_share_the_trust_store_of_their_process]
+    rationale: "The sandbox's trust store is read again for each client that asks for it."
+
+  - id: M-COD37-07
+    invariant: INV-COD-37
+    file: apps/core/src/api/entities_api/utilities/trust_store.py
+    edits:
+      - find: "    return httpx.create_ssl_context(trust_env=False)\n"
+        replace: "    return httpx.create_ssl_context(verify=False, trust_env=False)\n"
+    tests: [test_coding_model_calls.py::test_the_clients_that_live_for_one_call_share_the_trust_store_of_their_process]
+    rationale: "The shared context trusts any certificate, so the billing service's secret goes to whoever answers."
+
+  - id: M-COD37-08
+    invariant: INV-COD-37
+    file: apps/core/src/api/sandbox/services/core_artifacts.py
+    edits:
+      - find: "    return httpx.create_ssl_context(trust_env=False)\n"
+        replace: "    return httpx.create_ssl_context(verify=False, trust_env=False)\n"
+    tests: [test_coding_model_calls.py::test_the_clients_that_live_for_one_call_share_the_trust_store_of_their_process]
+    rationale: "The sandbox sends the service's own key to whoever answers for Core."
+
+  - id: M-COD37-09
+    invariant: INV-COD-37
+    file: apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py
+    edits:
+      - find: "        if began and getattr(self, \"_coding\", None):\n"
+        replace: "        if False:\n"
+    tests: [test_coding_model_calls.py::test_each_call_begins_with_all_that_the_call_before_it_was_sent]
+    rationale: "The time of the call heads each context again, and no prompt cache can serve what follows it (GAP-85)."
+
+  - id: M-COD37-10
+    invariant: INV-COD-37
+    file: apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py
+    edits:
+      - find: "        if began and getattr(self, \"_coding\", None):\n"
+        replace: "        if began:\n"
+    tests: [test_coding_model_calls.py::test_each_call_begins_with_all_that_the_call_before_it_was_sent]
+    rationale: "The clock of every Run stands still, also of one that waits a day for its client."
+
+  - id: M-COD37-11
+    invariant: INV-COD-37
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                    self._run_started_at = started_at\n"
+        replace: ""
+    tests: [test_coding_model_calls.py::test_each_call_begins_with_all_that_the_call_before_it_was_sent]
+    rationale: "Nobody tells the builders when the Run began, so the clock moves on."
+
+  - id: M-COD37-12
+    invariant: INV-COD-37
+    file: apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py
+    edits:
+      - find: "        today = self._today()\n\n        raw_tools_list = list(cfg.get(\"tools\") or [])\n\n        # Junior engineers"
+        replace: "        today = datetime.now(timezone.utc).strftime(\"%Y-%m-%d %H:%M:%S UTC\")\n\n        raw_tools_list = list(cfg.get(\"tools\") or [])\n\n        # Junior engineers"
+    tests: [test_coding_model_calls.py::test_each_call_begins_with_all_that_the_call_before_it_was_sent]
+    rationale: "One of the builders of the system message looks at the clock itself."
+
+  # ---------------------------------------------------------------- INV-COD-38: the steps of a task
+  - id: M-COD38-01
+    invariant: INV-COD-38
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                max_turns = await run_tracked_sync(\n                    coding_tool.step_budget, run_id, max_turns\n                )\n"
+        replace: ""
+    tests:
+      - test_coding_model_calls.py::test_the_owners_budget_ends_a_coding_run
+      - test_coding_model_calls.py::test_the_model_is_told_its_steps_and_how_a_task_ends
+    rationale: "The owner's budget is read by nobody: a coding Run goes on for 200 steps."
+
+  - id: M-COD38-02
+    invariant: INV-COD-38
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                self._research_turn_ceiling = max_turns\n            opened = ("
+        replace: "            opened = ("
+    tests: [test_coding_model_calls.py::test_the_model_is_told_its_steps_and_how_a_task_ends]
+    rationale: "The model is told of 200 steps while its Run ends after the owner's number."
+
+  - id: M-COD38-03
+    invariant: INV-COD-38
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                    self._coding[\"steps\"] = max_turns\n"
+        replace: "                    pass\n"
+    tests: [test_coding_model_calls.py::test_the_model_is_told_its_steps_and_how_a_task_ends]
+    rationale: "The model is not told that it has a budget, nor how a task ends (GAP-84)."
+
+  - id: M-COD38-04
+    invariant: INV-COD-38
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                await open_harness_session(run_id, budget=max_turns)\n"
+        replace: "                await open_harness_session(run_id, budget=200)\n"
+    tests: [test_coding_model_calls.py::test_the_owners_budget_ends_a_coding_run]
+    rationale: "The Run's record, which its owner reads the progress from, names a budget that is not the Run's."
+
+  - id: M-COD38-05
+    invariant: INV-COD-38
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "        if run_declaration(run) is None:\n            return most\n        own = run.max_turns\n"
+        replace: "        if run is None:\n            return most\n        own = run.max_turns\n"
+    tests: [test_coding_model_calls.py::test_the_budget_is_the_owners_within_what_the_platform_gives]
+    rationale: "A setting that is advice for every other Run becomes a limit for it (spec 014, T017)."
+
+  - id: M-COD38-06
+    invariant: INV-COD-38
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "        return min(own, most) if own and own > 1 else most\n"
+        replace: "        return min(own, most) if own else most\n"
+    tests: [test_coding_model_calls.py::test_the_budget_is_the_owners_within_what_the_platform_gives]
+    rationale: "A coding Run whose owner set nothing ends after its first step."
+
+  - id: M-COD38-07
+    invariant: INV-COD-38
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "        return min(own, most) if own and own > 1 else most\n"
+        replace: "        return own if own and own > 1 else most\n"
+    tests: [test_coding_model_calls.py::test_the_budget_is_the_owners_within_what_the_platform_gives]
+    rationale: "An owner gives a Run more steps than the platform gives any Run."
+
+  - id: M-COD38-08
+    invariant: INV-COD-38
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "    left = budget - step + 1\n"
+        replace: "    left = budget - step\n"
+    tests:
+      - test_coding_model_calls.py::test_the_model_is_told_its_steps_and_how_a_task_ends
+      - test_coding_model_calls.py::test_the_steps_are_named_from_the_middle_of_the_budget_on
+    rationale: "The model is told one step fewer than it has, and that a step is its last which is not."
+
+  - id: M-COD38-09
+    invariant: INV-COD-38
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "    if left * 2 > budget:\n        return None\n"
+        replace: ""
+    tests:
+      - test_coding_model_calls.py::test_the_model_is_told_its_steps_and_how_a_task_ends
+      - test_coding_model_calls.py::test_the_steps_are_named_from_the_middle_of_the_budget_on
+    rationale: "Every result says how many steps are left, from the first on, and moves the end of what a cache can serve."
+
+  - id: M-COD38-10
+    invariant: INV-COD-38
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "    if left <= 1:\n        return STEPS_LAST\n"
+        replace: ""
+    tests:
+      - test_coding_model_calls.py::test_the_model_is_told_its_steps_and_how_a_task_ends
+      - test_coding_model_calls.py::test_the_steps_are_named_from_the_middle_of_the_budget_on
+    rationale: "The model calls a tool in its last step and never learns that nobody will show it the result."
+
+  - id: M-COD38-11
+    invariant: INV-COD-38
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "    text = STEPS_CLOSE if left * 4 <= budget else STEPS_LEFT\n"
+        replace: "    text = STEPS_LEFT\n"
+    tests:
+      - test_coding_model_calls.py::test_the_model_is_told_its_steps_and_how_a_task_ends
+      - test_coding_model_calls.py::test_the_steps_are_named_from_the_middle_of_the_budget_on
+    rationale: "Nothing asks the model to bring its work to an end while it still can."
+
+  - id: M-COD38-12
+    invariant: INV-COD-38
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "When the work is done and checked, reply without a tool call and say what you \"\n        \"did or found: that ends the task.\"\n"
+        replace: "\"\n    )\n    _ = (\n        \"\"\n"
+    tests: [test_coding_model_calls.py::test_the_model_is_told_its_steps_and_how_a_task_ends]
+    rationale: "The model is told how many steps it has and not how a task ends, and goes on checking to the last one."
+
+  - id: M-COD38-13
+    invariant: INV-COD-38
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "        self._tell_steps_left(items)\n"
+        replace: ""
+    tests:
+      - test_coding_model_calls.py::test_the_model_is_told_its_steps_and_how_a_task_ends
+      - test_coding_model_calls.py::test_the_line_is_counted_and_stands_in_a_result_of_the_tool_alone
+    rationale: "The number of steps that are left never reaches the model."
+
+  - id: M-COD38-14
+    invariant: INV-COD-38
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "        for at in range(len(items) - 1, -1, -1):\n            result = items[at]\n"
+        replace: "        for at in range(len(items)):\n            result = items[at]\n"
+    tests: [test_coding_model_calls.py::test_the_model_is_told_its_steps_and_how_a_task_ends]
+    rationale: "The oldest result says how many steps are left, far from where the model reads on."
+
+  - id: M-COD38-15
+    invariant: INV-COD-38
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "            if result.role == \"tool\":\n                content"
+        replace: "            if True:\n                content"
+    tests: [test_coding_model_calls.py::test_the_line_is_counted_and_stands_in_a_result_of_the_tool_alone]
+    rationale: "The platform's line stands in a message of the owner, as if they had written it."
+
+  - id: M-COD38-16
+    invariant: INV-COD-38
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "        self._tell_steps_left(items)\n"
+        replace: ""
+      - find: "        context = conversation.build(system)\n"
+        replace: "        self._tell_steps_left(conversation.items)\n        context = conversation.build(system)\n"
+    tests: [test_coding_model_calls.py::test_the_line_is_counted_and_stands_in_a_result_of_the_tool_alone]
+    rationale: "The line is added after the context was measured, so what is sent is longer than what was planned."
 
   # ---------------------------------------------------------------- INV-COD-01: the folder of the Run's environment
   - id: M-COD01-20

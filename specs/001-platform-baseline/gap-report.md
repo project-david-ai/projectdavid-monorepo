@@ -55,15 +55,17 @@ amendment; the check of an API key beside the event loop: INV-IAM-11, GAP-77 reg
 no amendment; a MySQL server in CI: GAP-78 registered and closed, no amendment; pull requests in
 private repositories: GAP-79 registered and closed with INV-COD-25 restated, no amendment),
 2026-12-23 (the coding agent's first trials beside another harness: INV-COD-35 and INV-COD-36, GAP-80
-to GAP-82 registered and closed with INV-COD-01 restated, no amendment) |
+to GAP-82 registered and closed with INV-COD-01 restated, no amendment; the records of those trials,
+read again: INV-COD-37, INV-COD-38 and INV-IAM-12, GAP-83 to GAP-85 registered and closed with
+INV-COD-36 restated, no amendment) |
 **Constitution**: v6.1.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (183 invariants, 82 gaps: 1 open, 81 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` (186 invariants, 85 gaps: 1 open, 84 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 1877 of 1877 required mutants of those guards are killed by the suite. The
+enforced in code, and 1913 of 1913 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -265,8 +267,13 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   medium), one model answer that broke off ended a Run of many calls (GAP-81, medium), and the model
   was sent to `/workspace` in an environment whose workspace is elsewhere (GAP-82, low; coding
   context).
+- **3 found when the records of those trials were read again, all closed** (2026-12-23): a coding Run
+  lost a second of the platform's own at every call (GAP-83, medium; coding and identity contexts), its
+  model was told neither how many steps it has nor how a task ends, and the number of turns that its
+  owner had set bound nothing (GAP-84, medium), and the time of the call at the head of every context
+  kept every prompt cache from serving it (GAP-85, medium; coding context).
 
-All 82 gaps are registered: 81 are closed, and GAP-53 is open by decision, encoded as a strict
+All 85 gaps are registered: 84 are closed, and GAP-53 is open by decision, encoded as a strict
 expected failure. GAP-21 to GAP-24, all of the sandbox context,
 were first left open on purpose (the story that asked for the work forbade replacing production
 before acceptance, and each of them changes what operators run today); on 2026-12-14 the
@@ -276,7 +283,7 @@ what a deployer must do about it is in
 [../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md). A gap
 that is registered and not yet fixed is encoded as a strict expected failure
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated. The 81 closed ones keep their entries
+catalogue is updated. The 84 closed ones keep their entries
 (`status: closed`, resolution, regression tests), and required mutants that reopen them are
 killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
 release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
@@ -352,6 +359,9 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-79 | medium | closed 2026-12-22 | III | INV-COD-25 | An owner could open no pull request in a private repository |
 | GAP-80 | medium | closed 2026-12-23 | III | INV-COD-35 | A coding Run's model never saw again what it had written beside its calls |
 | GAP-81 | medium | closed 2026-12-23 | X | INV-COD-36 | One model answer that broke off ended a coding Run |
+| GAP-83 | medium | closed 2026-12-23 | X | INV-COD-37, INV-IAM-12 | A coding Run lost a second of its own at every call |
+| GAP-84 | medium | closed 2026-12-23 | X | INV-COD-38 | Nobody told a coding Run's model how many steps it has or how a task ends |
+| GAP-85 | medium | closed 2026-12-23 | X | INV-COD-37 | No prompt cache could serve a coding Run |
 | GAP-12 | low | closed 2026-12-12 | III | INV-CNV-01 | The detailed thread read never reports the owner |
 | GAP-34 | low | closed 2026-12-16 | I | INV-AUT-06 | Updating an Assistant read back another tenant's vector store |
 | GAP-35 | low | closed 2026-12-16 | V | INV-AUT-07 | The sandbox ticket signer had a default secret |
@@ -2561,6 +2571,61 @@ task's setup, and the trials say nothing about which of the two is better.
 - **Regression test**: `test_coding_agent.py::test_the_model_is_told_the_folder_that_its_runs_environment_has`.
 - **Guard**: M-COD01-20 and M-COD01-21.
 
+### GAP-83: a coding Run lost a second of its own at every call (closed)
+
+- **Where it was**: `orchestration/engine/orchestrator_core.py::process_conversation` (a pause of half a
+  second at the end of every turn), `dependencies.py::_check_api_key` (the hash of the service's own
+  key, a fifth of a second of a processor, each time the sandbox asked Core to admit a command), and
+  four clients that were made for one call each and read the certificate authorities again
+  (`clients/managed_billing_bridge.py` twice, `services/coding_tool.py`,
+  `sandbox/services/core_artifacts.py`).
+- **Impact**: with a model that answers at once and a command that does nothing, a step took 1.16 to
+  1.19 seconds: two minutes in a task of a hundred steps. The hash and the certificates also took a
+  processor for more than a quarter of that time, the certificates on the event loop that serves every
+  other request.
+- **Resolution**: a coding Run goes on at once; each process reads the certificate authorities once; the
+  hash of the one key that Core's own services present is computed once and again after the key or its
+  hash was replaced. The same step takes about 0.3 seconds, most of it the writes of the Run's record. The
+  pause stays for every other Run, because nobody wrote down what it is for. INV-COD-37 and INV-IAM-12
+  are new.
+- **Regression tests**: `test_coding_model_calls.py::test_a_coding_run_goes_from_a_result_to_its_next_call_at_once`,
+  `::test_the_clients_that_live_for_one_call_share_the_trust_store_of_their_process` and
+  `test_iam.py::test_the_hash_of_the_services_own_key_is_checked_once_and_of_any_other_every_time`.
+- **Guard**: M-COD37-01 to M-COD37-12 and M-IAM12-01 to M-IAM12-08.
+
+### GAP-84: nobody told a coding Run's model how many steps it has or how a task ends (closed)
+
+- **Where it was**: `services/coding_tool.py::instructions`, and `max_turns`, which an owner sets on the
+  Assistant and which was copied into the Run and never read for it.
+- **Impact**: the engine ends a Run after its last turn as failed, and the model did not know that there
+  was a last turn, nor that a reply without a tool call is what ends a task. In the trials beside
+  another harness no model of either harness ended one of eleven runs by itself; in one of ours the
+  change that solved the task was in place at call 50, and the model went on checking it until call 100.
+  An owner who allowed fewer turns got 200 all the same.
+- **Resolution**: the instructions name the budget and say what ends a task, and from the middle of the
+  budget on the newest result ends, for that call alone, with the steps that are left. The budget is the
+  owner's `max_turns` when it is more than one, and never more than 200. That a model solves more tasks
+  or ends sooner with it is not proven here: that takes runs with a real model. INV-COD-38 is new.
+- **Regression tests**: `test_coding_model_calls.py::test_the_model_is_told_its_steps_and_how_a_task_ends`,
+  `::test_the_owners_budget_ends_a_coding_run` and
+  `::test_the_budget_is_the_owners_within_what_the_platform_gives`.
+- **Guard**: M-COD38-01 to M-COD38-16.
+
+### GAP-85: no prompt cache could serve a coding Run (closed)
+
+- **Where it was**: `orchestration/mixins/context_mixin.py`, whose six builders of a system message
+  began it with the time of the call, to the second.
+- **Impact**: a prompt cache serves the part of a context that begins like an earlier one. For a coding
+  Run it served nothing: a provider that charges less for what it has cached charged every step in full,
+  and a deployment's own model server worked through the whole conversation again at every step. The
+  rules of condensation were written to keep that beginning the same. AWS names no such cache for the
+  hosted model of the trials.
+- **Resolution**: the system message of a coding Run names the time at which the Run began, at every
+  call; a model that needs the present time has a terminal. Every other Run is told the time of each
+  call as before. What a cache saves is not measured here. INV-COD-37 is new.
+- **Regression test**: `test_coding_model_calls.py::test_each_call_begins_with_all_that_the_call_before_it_was_sent`.
+- **Guard**: M-COD37-09 to M-COD37-12.
+
 ## Other observations (not invariant violations)
 
 - `api_key_router` is included twice in `routers/__init__.py` (lines 45 and 47): duplicate
@@ -2716,8 +2781,8 @@ task's setup, and the trials say nothing about which of the two is better.
 
 ## What was verified and what was not
 
-- **Verified offline**: 1767 invariant test cases against the real production code (183 invariants,
-  17 contexts), 1877 required mutants (all killed), registry checks for catalogue, markers, kill
+- **Verified offline**: 1787 invariant test cases against the real production code (186 invariants,
+  17 contexts), 1913 required mutants (all killed), registry checks for catalogue, markers, kill
   list, closed gaps and rendered contracts. 156 of the cases and 14 of the mutants need a MySQL server
   on the same machine: about 13 minutes and 2 minutes. The other tests take about 2 to 13 minutes on 4 cores
   (688 seconds as an unprivileged user for the 2335 after the writers of one Run on a MySQL server

@@ -50,6 +50,20 @@ class ContextMixin:
     _SUPERVISOR_RESEARCH_TURNS = 8
     _WORKER_RESEARCH_TURNS = 12
 
+    def _today(self) -> str:
+        """The clock at the head of every system message.
+
+        A coding Run's stands still at the time when the Run began. A clock that moves changes
+        the first line of every context, and then no prompt cache, a provider's or that of a
+        deployment's own model server, can serve anything that follows it (INV-COD-37).
+        """
+        began = getattr(self, "_run_started_at", None)
+        if began and getattr(self, "_coding", None):
+            moment = datetime.fromtimestamp(began, timezone.utc)
+        else:
+            moment = datetime.now(timezone.utc)
+        return moment.strftime("%Y-%m-%d %H:%M:%S UTC")
+
     def _should_finalize_research_turn(
         self,
         *,
@@ -292,7 +306,7 @@ class ContextMixin:
     ) -> Dict:
         cache = self.get_assistant_cache()
         cfg = await cache.retrieve(assistant_id)
-        today = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+        today = self._today()
 
         raw_tools_list = list(cfg.get("tools") or [])
 
@@ -359,7 +373,7 @@ class ContextMixin:
     ) -> Dict:
         cache = self.get_assistant_cache()
         cfg = await cache.retrieve(assistant_id)
-        today = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+        today = self._today()
 
         raw_tools_list = list(cfg.get("tools") or [])
 
@@ -440,7 +454,7 @@ class ContextMixin:
     ) -> Dict:
         cache = self.get_assistant_cache()
         cfg = await cache.retrieve(assistant_id)
-        today = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+        today = self._today()
 
         raw_tools_list = list(cfg.get("tools") or [])
 
@@ -526,7 +540,7 @@ class ContextMixin:
     ) -> Dict:
         cache = self.get_assistant_cache()
         cfg = await cache.retrieve(assistant_id)
-        today = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+        today = self._today()
 
         raw_tools_list = list(cfg.get("tools") or [])
 
@@ -587,7 +601,7 @@ class ContextMixin:
     ) -> Dict:
         cache = self.get_assistant_cache()
         cfg = await cache.retrieve(assistant_id)
-        today = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+        today = self._today()
 
         raw_tools_list = list(cfg.get("tools") or [])
 
@@ -641,7 +655,7 @@ class ContextMixin:
     ) -> Dict:
         cache = self.get_assistant_cache()
         cfg = await cache.retrieve(assistant_id)
-        today = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+        today = self._today()
 
         raw_tools_list = list(cfg.get("tools") or [])
 

@@ -3,13 +3,22 @@
 import hashlib
 import mimetypes
 import os
+import ssl
 import stat
 import tempfile
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 import httpx
 from sandbox.services.coding.egress import SOCKET_NAME as EGRESS_SOCKET
 from sandbox.services.coding.git import admission_git
+
+
+@lru_cache(maxsize=1)
+def _trust_store() -> ssl.SSLContext:
+    """What httpx would read again for every client, 30 to 50 milliseconds each time: Core is
+    asked once for every coding call, and by a client of its own."""
+    return httpx.create_ssl_context(trust_env=False)
 
 
 def _connection():
@@ -21,6 +30,7 @@ def _connection():
         base_url=base.rstrip("/"),
         headers={"X-API-Key": key},
         timeout=httpx.Timeout(60, connect=5),
+        verify=_trust_store(),
         follow_redirects=False,
         trust_env=False,
     )

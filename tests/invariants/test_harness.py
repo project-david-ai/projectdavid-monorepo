@@ -7,6 +7,8 @@ runs this module against that copy first, so a kill can never come from testing 
 from __future__ import annotations
 
 import importlib
+import json
+import re
 import textwrap
 from pathlib import Path
 
@@ -49,9 +51,10 @@ def test_ci_gives_the_mysql_tests_the_server_that_the_platform_ships():
     image = shipped["db"]["image"]
     assert "@sha256:" in image
     assert job["services"]["mysql"]["image"] == (
-        f"${{{{ matrix.database == 'mysql' && '{image}' || '' }}}}"
+        f"${{{{ matrix.tests == 'mysql' && '{image}' || '' }}}}"
     )
-    assert "mysql" in job["strategy"]["matrix"]["database"]
+    for tests in _jobs_of(job):
+        assert tests.count("mysql") == 1
 
     # its address, under the name that the suite and the kill list's runner read, for every step
     runner = load_module("run_kill_list", SUITE_DIR / "mutation/run_kill_list.py")
@@ -66,6 +69,41 @@ def test_ci_gives_the_mysql_tests_the_server_that_the_platform_ships():
         path.name for path in SUITE_DIR.glob(f"{runner.MYSQL_MODULES}*.py")
     }
     assert marked
+
+
+def _jobs_of(job) -> tuple[list[str], list[str]]:
+    """What each job of the workflow runs: for the nightly kill list, then for a change."""
+    nightly, change = re.findall(r"'(\[[^']*\])'", job["strategy"]["matrix"]["tests"])
+    return json.loads(nightly), json.loads(change)
+
+
+def test_ci_runs_every_part_of_the_kill_list():
+    """The nightly run spreads the list over jobs. A part that no job runs is a part of the faults
+    that nobody looks for any more, and every job that does run is still green."""
+    workflow = REPO_ROOT / ".github/workflows/_invariants.yml"
+    job = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]["suite"]
+    nightly, change = _jobs_of(job)
+    assert change == ["sqlite", "mysql"]
+    runner = load_module("run_kill_list", SUITE_DIR / "mutation/run_kill_list.py")
+    ids = [m["id"] for m in runner.load() if not runner.needs_mysql(m)]
+    parts = [runner.part_of(ids, tests) for tests in nightly if tests != "mysql"]
+    assert sorted(mutant for part in parts for mutant in part) == sorted(ids)
+    # the parts are what the jobs give to the runner
+    steps = {step.get("name"): step.get("run") for step in job["steps"]}
+    assert (
+        "${{ matrix.tests == 'mysql' && '--mysql' || format('--part {0}', matrix.tests) }}"
+        in steps["Required mutation kill list"]
+    )
+
+
+@pytest.mark.parametrize("which", ["0/3", "4/3", "3", "/3", "1/0", "1/3 ", "-1/3"])
+def test_a_part_of_the_kill_list_that_does_not_exist_is_refused(which):
+    """It would run nothing, or everything, under the name of a part."""
+    runner = load_module("run_kill_list", SUITE_DIR / "mutation/run_kill_list.py")
+    with pytest.raises(runner.KillListError):
+        runner.part_of(["M-1", "M-2", "M-3"], which)
+    with pytest.raises(runner.KillListError):
+        runner.part_of(["M-1"], "2/2")
 
 
 def test_answer_blanks_the_longest_asked_id_first_and_ignores_empty_ones():

@@ -217,6 +217,22 @@ killed through the error type).
   while, or every hit would ask the database again, and a verified secret would stay in memory); a
   cheaper hash (weakens what a stolen table gives away). The first two are open to the maintainer,
   should the cost of a check itself, about 230 milliseconds of a processor, become the bottleneck.
+  For one key it did: D13.
+
+### D13. The hash of the service's own key is computed once (GAP-83)
+
+- **Decision**: a process remembers the stored hash of `ADMIN_API_KEY` and the value that matched it.
+  A request that presents that value, while the row still holds that hash, is let past the hash alone;
+  the row is read and everything else about the key is decided at every request, as for any key.
+- **Rationale**: a coding Run makes the sandbox ask Core once for every command, with this key, so the
+  hash was a fifth of a second of a processor in every step of every task. The hash protects the keys
+  in a table that somebody stole. This key is in the environment of the same process in the clear, so
+  remembering that it matched adds nothing that a thief of the process's memory would not have. What is
+  remembered is the pair, so neither a new row nor a new value in the environment passes unchecked.
+- **Alternatives**: the same for every key (D12: secrets of others would stay in memory, and that is
+  still not done); a token that Core signs for its own services (a second credential with rules of its
+  own, for one caller); a limit on how long the pair counts (nothing changes with time alone: the row
+  is read at every request).
 
 ## Coverage limits
 

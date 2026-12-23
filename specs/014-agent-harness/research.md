@@ -151,7 +151,7 @@ chat is deliberately unchanged), and that an MCP server cannot be asked whether 
 | [001 platform](../001-platform-baseline/spec.md) | Architecture rules apply | INV-ARC-01 (the harness imports under the canonical name), INV-ARC-02 (no status is added), INV-ARC-03 (fixed texts); the baseline's counts, context table, plan, data model, tasks and gap report name the new context |
 | [002 identity-access](../002-identity-access/spec.md) | Consumed | Owner scoping of the progress route (INV-IAM-08's rule: a foreign id is a 404); an attempt is admitted through the ledger's erasure fence, so a quarantined account's Agent Mode Run gets no session (the ledger's INV-LED-08, unchanged) |
 | [003 conversation](../003-conversation/spec.md) | Consumed | Checkpoints commit to message identities and order (`sequence_no`); the one message the harness writes (the unknown-outcome tool message) goes through `submit_tool_output`, the path every tool message uses |
-| [004 agent-configuration](../004-agent-configuration/spec.md) | Consumed | `Assistant.agent_mode` is the explicit activation, snapshotted by the Run; `Assistant.max_turns` stays advisory (M1); the tool opt-in of the Assistant is unchanged (INV-HRN-07) |
+| [004 agent-configuration](../004-agent-configuration/spec.md) | Consumed | `Assistant.agent_mode` is the explicit activation, snapshotted by the Run; `Assistant.max_turns` stays advisory but for coding Runs (M1); the tool opt-in of the Assistant is unchanged (INV-HRN-07) |
 | [005 run-execution](../005-run-execution/spec.md) | Extended | The Run and Action lifecycle is reused unchanged; `RunService` ends the attempt in the transition (PI-15), carries the generation fence and writes the turn; `ActionService` records Actions; a new read route |
 | [006 execution-ledger](../006-execution-ledger/spec.md) | Extended | Epochs are attempts and leases, a new non-ephemeral actor slot `agent`, fourteen event types, two allow-listed keys; the reconciler is unchanged |
 | [007 inference-accounting](../007-inference-accounting/spec.md) | Not changed | Admission, dispatch and settlement of a model call are untouched; the turn events and the inference attempts share the Run id; a model call is not an Action (row 8) |
@@ -179,7 +179,8 @@ chat is deliberately unchanged), and that an MCP server cannot be asked whether 
 
 - **M1.** `Assistant.max_turns` is advisory (the engine's default is 200; only research workers
   read the field). Making it a limit changes ordinary chat. The harness counts against the
-  engine's `max_turns`.
+  engine's `max_turns`. Since 2026-12-23 the field is the budget of a Run that declares the coding
+  tool, when it is more than one (016 D102, INV-COD-38); the question stays open for every other Run.
 - **M2.** The route `deepseek-ai/deepseek-flash` calls `stream_flash` outside the loop with tools
   disabled; Agent Mode does not apply to it. Decide whether it should enter the loop.
 - **M3.** Hooking the existing toggle changes behaviour for Assistants that already have it on:

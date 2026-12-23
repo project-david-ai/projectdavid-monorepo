@@ -2,8 +2,9 @@
 
 Built in phase 3 (tasks T039 to T041). It replaces the legacy truncation (research E17) for Runs
 whose snapshot declares the coding tool; every other Run keeps the legacy truncation, whose faults
-are the open gap GAP-53 of `runs` (the proposed PG-01). Rules: INV-COD-12, INV-COD-13, INV-COD-35
-and PI-19 ([invariants.md](invariants.md)). Evidence: masking old observations matches LLM
+are the open gap GAP-53 of `runs` (the proposed PG-01). Rules: INV-COD-12, INV-COD-13, INV-COD-35,
+INV-COD-37 (that a prompt cache can serve each call), INV-COD-38 (the steps that are left) and PI-19
+([invariants.md](invariants.md)). Evidence: masking old observations matches LLM
 summarisation at half the cost of keeping everything, and a hybrid saves more (research O5); OpenHands
 keeps a head and a tail and summarises the middle (research O1).
 
@@ -42,7 +43,9 @@ start (else both defaults); `CODING_KEEP_RECENT_EXCHANGES` is a whole number fro
 
 ## 2. What always stays (INV-COD-12)
 
-- The system message, built afresh for each call as today.
+- The system message, built afresh for each call as today, with the same time at its head at each: the
+  one at which the Run began (INV-COD-37, tasks T111, GAP-85). A clock that moved changed the first
+  line of every context, and a prompt cache serves only what begins like an earlier context.
 - The head: the thread's first user message (the original task) and its newest user message, the
   request of the Run (a trusted summary is not a user message here).
 - Every tool exchange whole: an assistant message with tool calls together with every tool message
@@ -61,7 +64,11 @@ start (else both defaults); `CODING_KEEP_RECENT_EXCHANGES` is a whole number fro
   and a summary is given them. Only a message that the engine wrote for a Run has them: the key on a
   client's message says nothing to the model.
 - The newest exchange: the newest tool exchange and every message after it, as stored (never
-  masked, summarised or left out).
+  masked, summarised or left out). From the middle of the Run's budget on its newest tool result
+  ends, for this call alone, with a line that names the steps that are left (INV-COD-38;
+  [coding-tools.md](coding-tools.md), section 6). It is added to that one item before the context is
+  measured, so every size counts it, and the next call has the result without it again: what a call
+  shares with the one before it ends at that result.
 - Every stored message, unchanged: condensation changes what a call sees, never the thread.
 
 The context is the system message; then the head items that a boundary covers; then the newest

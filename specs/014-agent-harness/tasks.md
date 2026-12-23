@@ -53,7 +53,7 @@ closed, 103 of 103 mutants killed, registry green.
 Each is a decision or an operation for the maintainer; the number is the item in
 [research.md](research.md) section 6.
 
-- [ ] T017 (M1) Decide whether `Assistant.max_turns` becomes a limit for every Run. Today the engine's default of 200 is the only budget outside research workers, and the harness counts against it. Making the field a limit changes ordinary chat, so it is not done here
+- [ ] T017 (M1) Decide whether `Assistant.max_turns` becomes a limit for every Run. Today the engine's default of 200 is the only budget outside research workers, and the harness counts against it. Making the field a limit changes ordinary chat, so it is not done here. For a Run that declares the coding tool it is settled: a value above one is its budget (016: T112, 2026-12-23)
 - [ ] T018 (M4) Publish `current_turn` on the Run read model in `projectdavid-common`, so that ordinary chat counts its turns across calls too. The harness reads the column itself and does not wait for it; the change releases a package
 - [ ] T019 (M2) Decide whether the route `deepseek-ai/deepseek-flash` (`stream_flash`, tools disabled, outside the loop) should enter the loop. Until then Agent Mode does not apply to it
 - [ ] T020 (M8) Schedule `python /app/src/api/entities_api/daemons/agent_run_recovery.py --apply` where the operator schedules the other daemons (cron, a Kubernetes CronJob or a supervisord program); it is not started by anything today, and a Run that its owner continues is taken over without it

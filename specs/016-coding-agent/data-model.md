@@ -179,11 +179,14 @@ attempt, so it needs no table of its own
 
 Beside it, the message that holds a turn's calls keeps in its metadata what the model wrote beside
 them (`coding_note`, `{"text": <the words>}`, tasks T108): the words are the turn's, no change to
-what a call sees, and have no event.
+what a call sees, and have no event. The line with the steps that are left (tasks T112) is the
+opposite: a part of one call's context that is stored nowhere. The budget that it counts against is
+the `turn_budget` of the attempt's session event ([014](../014-agent-harness/data-model.md)).
 
 Rules: INV-COD-12 (the system message, the thread's first user message, the Run's own request and
 whole tool exchanges always stay; nothing stored is edited), INV-COD-35 (the words beside a call go
-back to the model with it), INV-COD-13 (a summary is trusted only
+back to the model with it), INV-COD-38 (the newest result ends with the steps that are left, from the
+middle of the budget on), INV-COD-13 (a summary is trusted only
 when an event of this kind records it with a matching digest; it is accounted; exhaustion ends the
 Run with `context_exhausted`).
 

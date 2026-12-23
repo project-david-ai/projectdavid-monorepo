@@ -836,6 +836,7 @@ class OrchestratorCore(
         self._empty_turn = False
         self._empty_turn_retries = 0
         self._call_faults = 0
+        self._run_started_at = None
         # The coding tool's declaration from the Run's own snapshot (spec 016); set below,
         # once the harness has opened the Run's attempt.
         self._coding = None
@@ -901,6 +902,12 @@ class OrchestratorCore(
             # research M3); whether this Run is an Agent Mode Run is decided by its own snapshot
             # (``open_session``). A Run that another worker is executing is refused here,
             # before this engine touches anything.
+            if self.assistant_config.get("agent_mode"):
+                # A coding Run has the budget that its owner set, if they set one (INV-COD-38).
+                max_turns = await run_tracked_sync(
+                    coding_tool.step_budget, run_id, max_turns
+                )
+                self._research_turn_ceiling = max_turns
             opened = (
                 await open_harness_session(run_id, budget=max_turns)
                 if self.assistant_config.get("agent_mode")
@@ -925,6 +932,9 @@ class OrchestratorCore(
                 self._coding = await run_tracked_sync(
                     coding_tool.load_run_declaration, run_id
                 )
+                if self._coding:
+                    # The instruction block names the budget (INV-COD-38).
+                    self._coding["steps"] = max_turns
                 if self._coding and opened.superseded_attempt_id:
                     # The lost worker's sessions end with its attempt (INV-COD-05).
                     coding_tool.notify_sessions_closed(
@@ -980,6 +990,7 @@ class OrchestratorCore(
                     if started_at is None:
                         started_at = int(time.time())
                         fields["started_at"] = started_at
+                    self._run_started_at = started_at
 
                     await self._native_exec.update_run_fields(
                         run_id,
@@ -1468,7 +1479,11 @@ class OrchestratorCore(
 
                 if self._research_output_role:
                     self._research_protocol_retries = 0
-                await asyncio.sleep(0.5)
+                if not self._coding:
+                    # Nothing that a turn writes needs time to settle: every write of a turn is
+                    # committed before this line. A coding Run makes a hundred short calls in a
+                    # row and goes on at once (INV-COD-37); the other Runs keep their pause.
+                    await asyncio.sleep(0.5)
 
                 current_message_id = None
                 continue

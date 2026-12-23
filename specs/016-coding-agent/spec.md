@@ -925,6 +925,19 @@ Phase 2 (coding tools):
   an accounted attempt of its own; nothing of the broken answer may be stored or executed, and the
   owner's cancel MUST end the wait. A refusal MUST end the Run at once. Contract:
   contracts/coding-tools.md, section 6. Invariant: INV-COD-36.
+- **FR-066** (the platform's own share of a step; tasks T111, built on 2026-12-23): Between a tool's
+  result and its next call to the model a coding Run MUST wait for nothing but its own writes, and
+  what every call needs alike (the certificate authorities, the hash of the service's own key) MUST be
+  made once in a process. The context of each call MUST begin with all that the call before it was
+  sent, up to the newest result, until the context is condensed, so that a prompt cache can serve it.
+  Contract: contracts/context-condensation.md, section 2. Invariants: INV-COD-37 and, for the key,
+  INV-IAM-12 ([002](../002-identity-access/spec.md)).
+- **FR-067** (the steps of a task; tasks T112, built on 2026-12-23): A coding Run's model MUST be told
+  how many steps its task has and that a reply without a tool call ends it, and from the middle of the
+  budget on how many are left. The budget MUST be the number of turns that the Assistant's owner
+  allowed, when they allowed more than one, and never more than what the platform gives a Run. What a
+  call is told of the steps that are left MUST be stored nowhere and sent to no client. Contract:
+  contracts/coding-tools.md, sections 2 and 6. Invariant: INV-COD-38.
 - **FR-022** (results): The owner MUST be able to export the workspace as a diff against its
   baseline or as an archive, stored as a file of the owner through the Files service. Covered by
   INV-COD-03 and INV-COD-04. As built in phase 2a, a diff is stored as

@@ -330,12 +330,12 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: 100% of catalogued invariants (183) are proved by at least one test; checked by
+- **SC-001**: 100% of catalogued invariants (186) are proved by at least one test; checked by
   `test_registry.py`.
-- **SC-002**: 100% of required mutants (1877, 14 of them on MySQL) are killed; checked by
+- **SC-002**: 100% of required mutants (1913, 14 of them on MySQL) are killed; checked by
   `test_kill_list.py` and `mutation/run_kill_list.py`.
-- **SC-003**: Every registered gap (82) is either open, and then encoded as a strict expected
-  failure (one today, GAP-53), or closed (81), and then guarded by its regression tests and at
+- **SC-003**: Every registered gap (85) is either open, and then encoded as a strict expected
+  failure (one today, GAP-53), or closed (84), and then guarded by its regression tests and at
   least one required mutant; fixing an open gap is detected automatically.
 - **SC-004**: After remediation of the baseline's gaps, zero critical and zero high gaps remained
   (at baseline: 2 critical, 4 high; GAP-01 and GAP-04 closed on 2026-12-11 and GAP-02, GAP-03,
@@ -384,8 +384,10 @@ Full model: [data-model.md](data-model.md).
   asked for in a private repository on GitHub itself (GAP-79, medium, a token that could not read the
   two branches). The coding agent's first trials beside another harness registered and closed two
   medium gaps and one low one on 2026-12-23 (GAP-80, what a model writes beside its calls was not given
-  back to it; GAP-81, one answer that broke off ended the Run; GAP-82, a folder that is not there): zero
-  critical and zero high gaps are open.
+  back to it; GAP-81, one answer that broke off ended the Run; GAP-82, a folder that is not there), and
+  their records, read again the same day, three medium ones more (GAP-83, a second of the platform's own
+  for every call; GAP-84, a model that nobody told how many steps it has; GAP-85, a clock that kept every
+  prompt cache from serving a coding Run): zero critical and zero high gaps are open.
 - **SC-005**: The suite runs offline on a 4-core machine (the tests on MySQL against a server on it,
   in about 13 minutes more): the tests in about 12 minutes and the
   whole suite, kill list included, in about 80 (the baseline's 5 minutes ended with the mutants that

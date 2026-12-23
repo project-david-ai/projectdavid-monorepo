@@ -21,7 +21,7 @@
 # schema and a section of mutants (`kill_list_coding.yaml`: the coding agent's, spec 016 from
 # phase 2a; `kill_list_gateway.yaml`: the outbound gateway's, spec 017; `kill_list_limits.yaml`:
 # what a deployment offers and bounds for coding, and the shipped policy's ceilings;
-# `kill_list_model_calls.yaml`: what a coding Run keeps of a model's answer and when it asks again;
+# `kill_list_model_calls.yaml`: the calls that a coding Run makes to its model, one after another;
 # `kill_list_review.yaml`: the eight minor points of an independent review). Ids are
 # unique across the files; the runner and the registry read them all.
 version: 1
@@ -49,7 +49,7 @@ mutants:
     invariant: INV-IAM-02
     file: apps/core/src/api/entities_api/dependencies.py
     edits:
-      - find: "if not key or not key.verify_key(api_key_header):"
+      - find: "if not key or not _is_key_of(key, api_key_header):"
         replace: "if not key:"
     tests: [test_iam.py::test_authentication_admits_only_active_unexpired_unquarantined_keys]
     rationale: Authentication trusts the 8-character prefix and skips hash verification.
@@ -6481,6 +6481,80 @@ mutants:
         replace: "async def create_api_key(\n"
     tests: [test_iam.py::test_no_coroutine_of_core_computes_the_hash_of_a_key]
     rationale: The hash of a new key is computed on the event loop.
+
+  - id: M-IAM12-01
+    invariant: INV-IAM-12
+    file: apps/core/src/api/entities_api/dependencies.py
+    edits:
+      - find: "    if is_own and _own_key_checked == match:\n        return True\n"
+        replace: ""
+    tests: [test_iam.py::test_the_hash_of_the_services_own_key_is_checked_once_and_of_any_other_every_time]
+    rationale: "The hash of the service's own key is computed for every command of every coding Run again (GAP-83)."
+
+  - id: M-IAM12-02
+    invariant: INV-IAM-12
+    file: apps/core/src/api/entities_api/dependencies.py
+    edits:
+      - find: "    if is_own and _own_key_checked == match:\n"
+        replace: "    if _own_key_checked == match:\n"
+    tests: [test_iam.py::test_nothing_but_the_services_own_key_is_let_in_without_its_hash]
+    rationale: "Whoever knows the first eight characters of the service's own key passes as an administrator."
+
+  - id: M-IAM12-03
+    invariant: INV-IAM-12
+    file: apps/core/src/api/entities_api/dependencies.py
+    edits:
+      - find: "    is_own = hmac.compare_digest(own.encode(), presented.encode())\n"
+        replace: "    is_own = own[:8] == presented[:8]\n"
+    tests: [test_iam.py::test_nothing_but_the_services_own_key_is_let_in_without_its_hash]
+    rationale: "The first characters of a key are compared instead of the key."
+
+  - id: M-IAM12-04
+    invariant: INV-IAM-12
+    file: apps/core/src/api/entities_api/dependencies.py
+    edits:
+      - find: "    match = (key.hashed_key, own)\n"
+        replace: "    match = (key.prefix, own)\n"
+    tests: [test_iam.py::test_a_change_of_the_services_own_key_counts_at_the_next_request]
+    rationale: "A key that was replaced behind its prefix is let in until the process restarts."
+
+  - id: M-IAM12-05
+    invariant: INV-IAM-12
+    file: apps/core/src/api/entities_api/dependencies.py
+    edits:
+      - find: "    match = (key.hashed_key, own)\n"
+        replace: "    match = (key.hashed_key, \"\")\n"
+    tests: [test_iam.py::test_nothing_but_the_services_own_key_is_let_in_without_its_hash]
+    rationale: "Another key in the environment counts as checked because the one before it was."
+
+  - id: M-IAM12-06
+    invariant: INV-IAM-12
+    file: apps/core/src/api/entities_api/dependencies.py
+    edits:
+      - find: "    if not key.verify_key(presented):\n        return False\n    if is_own:\n        _own_key_checked = match\n    return True\n"
+        replace: "    if is_own:\n        _own_key_checked = match\n    return key.verify_key(presented)\n"
+    tests: [test_iam.py::test_nothing_but_the_services_own_key_is_let_in_without_its_hash]
+    rationale: "A key that its hash refused is let in at the second try, because it was remembered before the check."
+
+  - id: M-IAM12-07
+    invariant: INV-IAM-12
+    file: apps/core/src/api/entities_api/dependencies.py
+    edits:
+      - find: "    if is_own:\n        _own_key_checked = match\n    return True\n"
+        replace: "    _own_key_checked = match\n    return True\n"
+    tests: [test_iam.py::test_the_hash_of_the_services_own_key_is_checked_once_and_of_any_other_every_time]
+    rationale: "Every other key that is checked makes the process forget its own, so its hash is computed again each time."
+
+  - id: M-IAM12-08
+    invariant: INV-IAM-12
+    file: apps/core/src/api/entities_api/dependencies.py
+    edits:
+      - find: "    if is_own and _own_key_checked == match:\n        return True\n    if not key.verify_key(presented):\n        return False\n"
+        replace: "    if is_own:\n        return True\n    if not key.verify_key(presented):\n        return False\n"
+    tests:
+      - test_iam.py::test_nothing_but_the_services_own_key_is_let_in_without_its_hash
+      - test_iam.py::test_a_change_of_the_services_own_key_counts_at_the_next_request
+    rationale: "What the environment holds is a key although no hash ever said so."
 
   - id: M-INF08-01
     invariant: INV-INF-08

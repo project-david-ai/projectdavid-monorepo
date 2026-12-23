@@ -11,11 +11,11 @@ Aggregates: User, ApiKey, AccountErasure.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 11 | 0 | 0 | 11 |
+| aggregate | 12 | 0 | 0 | 12 |
 | process | 2 | 0 | 0 | 2 |
-| **all** | 13 | 0 | 0 | 13 |
+| **all** | 14 | 0 | 0 | 14 |
 
-51 test functions prove them, 0 open gaps touch them (5 closed) and 67 mutants are required to be killed.
+54 test functions prove them, 0 open gaps touch them (6 closed) and 75 mutants are required to be killed.
 
 ## Verify
 
@@ -122,6 +122,15 @@ The check of a presented key holds up no other request. Its hash and its stateme
 - Closed gaps: GAP-77 (medium)
 - Mutants: M-IAM11-01, M-IAM11-02, M-IAM11-03, M-IAM11-04, M-IAM11-05, M-IAM11-06
 
+### INV-IAM-12: aggregate ApiKey, enforced
+
+The hash of the service's own key is computed once. The one key that Core's own services present (`ADMIN_API_KEY`, which the sandbox service sends for every command of a coding Run) is compared with the value in the environment of the process once it was found to match the stored hash; when either of the two is replaced, the hash is computed again. Every other key is checked against its hash at every request, and nothing of it is kept. What else decides about a key is read from the database at every request, for the service's own key as for any other: the row behind its prefix, whether it is active, its expiry, the erasure fence and its kind (INV-IAM-02).
+
+- Code: `apps/core/src/api/entities_api/dependencies.py::_is_key_of`, `apps/core/src/api/entities_api/dependencies.py::_check_api_key`
+- Tests: `test_iam.py::test_a_change_of_the_services_own_key_counts_at_the_next_request`, `test_iam.py::test_nothing_but_the_services_own_key_is_let_in_without_its_hash`, `test_iam.py::test_the_hash_of_the_services_own_key_is_checked_once_and_of_any_other_every_time`
+- Closed gaps: GAP-83 (medium)
+- Mutants: M-IAM12-01, M-IAM12-02, M-IAM12-03, M-IAM12-04, M-IAM12-05, M-IAM12-06, M-IAM12-07, M-IAM12-08
+
 ### PI-02: process across identity, runs, ledger, accounting, enforced
 
 Account erasure starts with a durable quarantine: one idempotent transaction writes the pending receipt and revokes every key (protected ones included) without deleting data, after which authentication, run admission, ledger admission and accounting all refuse new work for that account while other tenants are unaffected.
@@ -170,6 +179,7 @@ No open gap: the code upholds every invariant of this context.
 | GAP-50 | medium | PI-18 | Erasure could delete the usage record of a call that had not ended | Closed 2026-12-18, raised in the review of the pull request that let managed calls run on without their reader. Erasure refuses with 409, keeping the receipt pending and deleting nothing, while an attempt of the account is reserved or streaming (`require_inference_drain`, under the user's row lock, so it holds across processes); a managed call keeps its owner counted in the request activity registry until its task ends, that is until its end is recorded and its request to settle has returned (`RequestActivityRegistry.retain_account`); the terminal observation and the recovery with proof take a fence of their own that only a missing owner refuses (`_admit_end`); and the operator command `python -m src.api.entities_api.daemons.recover_inference_attempts` lists an account's unfinished attempts and closes one only with `--confirmed-inactive`. | `test_inference_accounting.py::test_erasure_deletes_nothing_until_every_attempt_has_ended_or_is_closed_with_proof`, `test_openai_compat.py::test_erasure_waits_for_a_managed_call_whose_caller_left_and_keeps_its_evidence`, `test_openai_compat.py::test_erasure_waits_until_a_finished_managed_call_has_settled` |
 | GAP-77 | medium | INV-IAM-11 | While Core checked an API key, it answered nobody else | Closed 2026-12-22 (spec 002 T021): the check runs in a worker thread, at most one per processor at once. The same twelve checks now hold up another request for 35 milliseconds at most, and they end in 1.9 seconds instead of 3.4, because both processors work on them. What a check costs a processor has not changed. | `test_iam.py::test_another_request_is_answered_while_a_key_is_checked`, `test_iam.py::test_no_part_of_a_key_check_runs_on_the_event_loop`, `test_iam.py::test_a_burst_of_key_checks_takes_no_thread_and_no_connection_from_the_rest`, `test_iam.py::test_no_coroutine_of_core_computes_the_hash_of_a_key` |
 | GAP-78 | medium | PI-22, PI-02, INV-IAM-06, INV-INF-05, INV-CNV-01 | Two requests that met on MySQL could end with an error for one of them | Closed 2026-12-22 (001 T043, spec 002 T022, 003 T029, 006 T019, 007 T019): every pair of these requests, and every writer of a Run beside the owner's cancel, another worker and itself, now meets at each step of both, on the MySQL image that the platform ships, with every change to the repository. What the two leave must be what they leave one after the other. | `test_mysql_meetings.py::test_a_writer_of_a_run_meets_another_worker`, `test_mysql_meetings.py::test_an_application_asks_for_accounts_twice_at_a_time`, `test_mysql_meetings.py::test_the_deletions_of_two_accounts_begin`, `test_mysql_meetings.py::test_a_deletion_begins_while_its_owner_works`, `test_mysql_meetings.py::test_the_revocation_of_a_provider_key_meets`, `test_mysql_meetings.py::test_the_deletion_of_a_thread_meets` |
+| GAP-83 | medium | INV-COD-37, INV-IAM-12 | A coding Run lost a second of its own at every call | Closed 2026-12-23 (spec 016 T111, spec 002 T023): the same step takes about 0.3 seconds, most of it the writes of the Run's record. The pause stays for every other Run, because nobody wrote down what it is for. | `test_coding_model_calls.py::test_a_coding_run_goes_from_a_result_to_its_next_call_at_once`, `test_coding_model_calls.py::test_the_clients_that_live_for_one_call_share_the_trust_store_of_their_process`, `test_iam.py::test_the_hash_of_the_services_own_key_is_checked_once_and_of_any_other_every_time` |
 
 ## Required mutants
 
@@ -239,6 +249,14 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-IAM11-04 | INV-IAM-11 | `apps/core/src/api/entities_api/dependencies.py` | Forty checks at once share the processors with everything else and take most of the database connections. | `test_a_burst_of_key_checks_takes_no_thread_and_no_connection_from_the_rest` |
 | M-IAM11-05 | INV-IAM-11 | `apps/core/src/api/entities_api/dependencies.py` | Every check gets a limit of its own, so there is none. | `test_a_burst_of_key_checks_takes_no_thread_and_no_connection_from_the_rest` |
 | M-IAM11-06 | INV-IAM-11 | `apps/core/src/api/entities_api/routers/api_key_router.py` | The hash of a new key is computed on the event loop. | `test_no_coroutine_of_core_computes_the_hash_of_a_key` |
+| M-IAM12-01 | INV-IAM-12 | `apps/core/src/api/entities_api/dependencies.py` | The hash of the service's own key is computed for every command of every coding Run again (GAP-83). | `test_the_hash_of_the_services_own_key_is_checked_once_and_of_any_other_every_time` |
+| M-IAM12-02 | INV-IAM-12 | `apps/core/src/api/entities_api/dependencies.py` | Whoever knows the first eight characters of the service's own key passes as an administrator. | `test_nothing_but_the_services_own_key_is_let_in_without_its_hash` |
+| M-IAM12-03 | INV-IAM-12 | `apps/core/src/api/entities_api/dependencies.py` | The first characters of a key are compared instead of the key. | `test_nothing_but_the_services_own_key_is_let_in_without_its_hash` |
+| M-IAM12-04 | INV-IAM-12 | `apps/core/src/api/entities_api/dependencies.py` | A key that was replaced behind its prefix is let in until the process restarts. | `test_a_change_of_the_services_own_key_counts_at_the_next_request` |
+| M-IAM12-05 | INV-IAM-12 | `apps/core/src/api/entities_api/dependencies.py` | Another key in the environment counts as checked because the one before it was. | `test_nothing_but_the_services_own_key_is_let_in_without_its_hash` |
+| M-IAM12-06 | INV-IAM-12 | `apps/core/src/api/entities_api/dependencies.py` | A key that its hash refused is let in at the second try, because it was remembered before the check. | `test_nothing_but_the_services_own_key_is_let_in_without_its_hash` |
+| M-IAM12-07 | INV-IAM-12 | `apps/core/src/api/entities_api/dependencies.py` | Every other key that is checked makes the process forget its own, so its hash is computed again each time. | `test_the_hash_of_the_services_own_key_is_checked_once_and_of_any_other_every_time` |
+| M-IAM12-08 | INV-IAM-12 | `apps/core/src/api/entities_api/dependencies.py` | What the environment holds is a key although no hash ever said so. | `test_nothing_but_the_services_own_key_is_let_in_without_its_hash`, `test_a_change_of_the_services_own_key_counts_at_the_next_request` |
 | M-IAM-44 | INV-IAM-04 | `apps/core/src/api/entities_api/services/erasure_state.py` | A key is issued while the deletion of its account begins, and outlives the revocation of all keys. | `test_a_deletion_begins_while_its_owner_works[a key is issued]` |
 | M-IAM-45 | INV-IAM-06 | `apps/core/src/api/entities_api/services/admin_provisioning_service.py` | Two accounts that an application asks for at the same moment lock the gap where the other one goes, and MySQL ends one of the two requests. | `test_an_application_asks_for_accounts_twice_at_a_time[two accounts-new]` |
 | M-PI02-03 | PI-02 | `apps/core/src/api/entities_api/services/account_erasure.py` | Two accounts whose deletion begins at the same moment lock the gap where the other's receipt goes, and MySQL ends one of the two. | `test_the_deletions_of_two_accounts_begin` |

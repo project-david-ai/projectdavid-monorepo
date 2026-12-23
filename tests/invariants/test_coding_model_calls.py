@@ -1,4 +1,4 @@
-"""Coding agent context (specs/016-coding-agent): INV-COD-35 and INV-COD-36, the calls that a coding
+"""Coding agent context (specs/016-coding-agent): INV-COD-35 to INV-COD-38, the calls that a coding
 Run makes to its model, one after another.
 
 * What the model writes beside its calls goes back to it with them (INV-COD-35). Models say what
@@ -6,6 +6,10 @@ Run makes to its model, one after another.
   place for these words, and the model met its own steps without the reasons for them.
 * An answer that breaks off is asked for again (INV-COD-36), a few times in a row and only after a
   fault that the next call may not meet.
+* Between a result and the next call the platform adds no time of its own that it can spare
+  (INV-COD-37): it does not pause, and what every call needs alike is made once.
+* The model knows how many steps its task has and how a task ends (INV-COD-38), and an owner can
+  give the Run fewer.
 
 The proofs take the whole way of a deployment: the completions route, Core's own arbiter, selector
 and handler, the worker that they build for a managed model, the real managed transport, usage
@@ -19,6 +23,8 @@ import ast
 import asyncio
 import importlib
 import json
+import ssl
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -153,7 +159,9 @@ BROKEN = {
 }
 
 
-def _play(db, make, monkeypatch, managed, script, *, family="qwen", declared=True):
+def _play(
+    db, make, monkeypatch, managed, script, *, family="qwen", declared=True, steps=None
+):
     """A Run asked for at the completions route, over ``script``: what the provider answers to
     each call, in order, then "Done.". Returns what each side saw."""
     from src.api.entities_api.orchestration.engine.inference_arbiter import (
@@ -170,10 +178,12 @@ def _play(db, make, monkeypatch, managed, script, *, family="qwen", declared=Tru
     bundle.assistant.agent_mode = True
     if declared:
         bundle.assistant.tool_configs = [condensing.DECLARED]
+    if steps is not None:
+        bundle.run.max_turns = steps
     condensing._store(db, bundle, "user", TASK)
     db.commit()
     key = ApiKeyService(db).create_key(bundle.owner.id)[0]
-    seen = SimpleNamespace(bundle=bundle, calls=[], waited=[], on_wait=None)
+    seen = SimpleNamespace(bundle=bundle, calls=[], waited=[], slept=[], on_wait=None)
 
     def endpoint(request):
         body = json.loads(request.content)
@@ -191,6 +201,7 @@ def _play(db, make, monkeypatch, managed, script, *, family="qwen", declared=Tru
 
     async def at_once(delay, *args):
         # the engine waits in steps of one second before it asks again; a proof does not
+        seen.slept.append(delay)
         if delay == 1:
             seen.waited.append(delay)
             if seen.on_wait is not None:
@@ -721,3 +732,301 @@ def test_a_failure_passes_only_when_it_says_nothing_about_the_request():
     ]
     assert [call_faults.is_passing(e) for e in passing] == [True] * len(passing)
     assert [call_faults.is_passing(e) for e in final] == [False] * len(final)
+
+
+# --- INV-COD-37: the platform's own time between two calls ---------------------------------------
+
+
+@pytest.mark.invariant("INV-COD-37")
+def test_a_coding_run_goes_from_a_result_to_its_next_call_at_once(
+    db, make, managed, monkeypatch
+):
+    """GAP-83: half a second passed after every turn, in Runs of a hundred turns, for nothing."""
+    coding = _play(
+        db, make, monkeypatch, managed, [whole(LOOK, LS), whole(FOUND, CAT)]
+    )
+    coding.go()
+    assert _run(db, coding).status == "completed"
+    assert _ran(coding) == ["ls", "cat cart.py"]
+    assert not any(coding.slept)
+
+    # the proof sees such a pause: the turns of any other Run still have it
+    other = _play(db, make, monkeypatch, managed, [whole(LOOK, LS)], declared=False)
+    other.go()
+    assert len(other.calls) == 2 and len([s for s in other.slept if s]) == 1
+
+
+@pytest.mark.invariant("INV-COD-37")
+@pytest.mark.parametrize("family", sorted(condensing.FAMILIES))
+def test_each_call_begins_with_all_that_the_call_before_it_was_sent(
+    db, make, managed, monkeypatch, family
+):
+    """GAP-85: the first line of each context was the time of the call, to the second, so no
+    prompt cache of any provider or model server could serve one call after another."""
+    from src.api.entities_api.orchestration.mixins import context_mixin
+
+    class Clock(datetime):
+        """Every look at it finds an hour gone."""
+
+        looks = 0
+
+        @classmethod
+        def now(cls, tz=None):
+            cls.looks += 1
+            return datetime(2026, 1, 1, tzinfo=tz) + timedelta(hours=cls.looks)
+
+    monkeypatch.setattr(context_mixin, "datetime", Clock)
+    script = [whole(LOOK, LS), whole(FOUND, CAT), whole(None, LS)]
+    seen = _play(db, make, monkeypatch, managed, script, family=family)
+    seen.go()
+
+    assert _run(db, seen).status == "completed" and len(seen.calls) == 4
+    for earlier, later in zip(seen.calls, seen.calls[1:]):
+        sent = earlier["messages"]
+        assert later["messages"][: len(sent)] == sent
+        assert len(later["messages"]) > len(sent)
+        assert later.get("tools") == earlier.get("tools")
+    # what stands still is the time at which the Run began, as its record has it
+    began = datetime.fromtimestamp(
+        db.get(Run, seen.bundle.run.id).started_at, timezone.utc
+    )
+    head = seen.calls[-1]["messages"][0]["content"]
+    assert f"Today's date and time: {began:%Y-%m-%d %H:%M:%S} UTC" in str(head)
+
+    # every builder of a system message takes the clock from the one place that knows the Run
+    source = Path(context_mixin.__file__).read_text(encoding="utf-8")
+    assert source.count("datetime.now(") == 1
+    assert source.count("= self._today()") >= 6
+
+    # any other Run is still told the time of each call
+    other = _play(
+        db, make, monkeypatch, managed, script[:1], family=family, declared=False
+    )
+    other.go()
+    first, second = (str(call["messages"][0]["content"]) for call in other.calls)
+    assert "time: 2026-01-01" in first and first != second
+
+
+@pytest.mark.invariant("INV-COD-37")
+def test_the_clients_that_live_for_one_call_share_the_trust_store_of_their_process(
+    monkeypatch,
+):
+    """GAP-83: httpx reads the certificate authorities again for a client that is given none, 30
+    to 50 milliseconds on the event loop, and each call of a coding Run made four such clients."""
+    from sandbox.services import core_artifacts
+    from src.api.entities_api.clients.managed_billing_bridge import (
+        ManagedBillingBridge,
+    )
+
+    trusted = []
+
+    class Client(httpx.AsyncClient):
+        def __init__(self, *, verify=True, **kwargs):
+            trusted.append(verify)
+            away = httpx.MockTransport(lambda request: httpx.Response(503))
+            super().__init__(verify=verify, transport=away, **kwargs)
+
+    fresh = httpx.create_ssl_context(trust_env=False)
+    monkeypatch.setattr(httpx, "AsyncClient", Client)
+    monkeypatch.setenv("ADMIN_API_KEY", "ea_the-service")
+    monkeypatch.setenv("SANDBOX_SERVER_URL", "http://sandbox.example.invalid")
+    bridge = ManagedBillingBridge("https://billing.example.invalid", "a" * 64)
+
+    async def one_call():
+        with pytest.raises(RuntimeError):
+            await bridge._post("admit", {})
+        with pytest.raises(RuntimeError):
+            await bridge._post("settle", {})
+        with pytest.raises(ValueError):
+            async for _ in coding_tool.stream_call("token", "terminal", {}):
+                pass
+        async with core_artifacts._connection():
+            pass
+
+    asyncio.run(one_call())
+    asyncio.run(one_call())
+    assert len(trusted) == 8
+    # Core and the sandbox service are two processes, with a store each
+    in_core = [context for at, context in enumerate(trusted) if at % 4 != 3]
+    in_sandbox = trusted[3::4]
+    for shared, *others in (in_core, in_sandbox):
+        assert all(context is shared for context in others)
+        # shared, and as strict as the one that httpx makes for a client of its own
+        assert isinstance(shared, ssl.SSLContext)
+        assert (shared.verify_mode, shared.check_hostname) == (ssl.CERT_REQUIRED, True)
+        assert shared.minimum_version == fresh.minimum_version
+        assert shared.cert_store_stats() == fresh.cert_store_stats()
+
+
+# --- INV-COD-38: the steps of a task -------------------------------------------------------------
+
+
+def _left(left, budget):
+    return f"[steps left: {left} of {budget}, this reply included]"
+
+
+def _close(left, budget):
+    return (
+        f"[steps left: {left} of {budget}, this reply included; do what is still missing, "
+        "check it, then reply without a tool call]"
+    )
+
+
+LAST = (
+    "[last step: the result of a tool call would not reach you; reply with what is done, how "
+    "you checked it and what is still open]"
+)
+
+
+def _of_steps(text):
+    """The lines of a result that speak of the Run's steps."""
+    marks = ("[steps left:", "[last step:")
+    return [line for line in (text or "").splitlines() if line.startswith(marks)]
+
+
+@pytest.mark.invariant("INV-COD-38")
+@pytest.mark.parametrize("family", sorted(condensing.FAMILIES))
+def test_the_model_is_told_its_steps_and_how_a_task_ends(
+    db, make, managed, monkeypatch, family
+):
+    """GAP-84: nobody told the model that it had a budget, or that a reply without a call ends
+    the task; it went on checking work that was done until the budget ended the Run as failed."""
+    script = [whole(LOOK, LS), whole(FOUND, CAT), *[whole(None, LS)] * 5]
+    seen = _play(
+        db, make, monkeypatch, managed, script, family=family, steps=len(script) + 1
+    )
+
+    said = seen.go()
+
+    assert _run(db, seen).status == "completed", said
+    assert len(seen.calls) == 8
+    # every call has the same system message, which a provider's cache needs, with the budget in it
+    systems = [
+        [m["content"] for m in call["messages"] if m["role"] == "system"]
+        for call in seen.calls
+    ]
+    assert systems == [systems[0]] * 8
+    rule = [line for line in str(systems[0][0]).split("\n") if "Steps: " in line]
+    assert len(rule) == 1 and "this task has at most 8." in rule[0]
+    assert "reply without a tool call" in rule[0] and "ends the task" in rule[0]
+    # from the middle of the budget on the newest result, and no other, says what is left
+    told = [
+        [_of_steps(m["content"]) for m in call["messages"] if m["role"] == "tool"]
+        for call in seen.calls
+    ]
+    assert [lines[-1] if lines else [] for lines in told] == [
+        *[[]] * 4,
+        [_left(4, 8)],
+        [_left(3, 8)],
+        [_close(2, 8)],
+        [LAST],
+    ]
+    assert all(line == [] for lines in told for line in lines[:-1])
+    newest = [m for m in seen.calls[-1]["messages"] if m["role"] == "tool"][-1]
+    assert newest["content"].endswith("\n" + LAST)
+    # nothing else changes in what the model was sent before, so a prompt cache serves the rest
+    for earlier, later in zip(seen.calls, seen.calls[1:]):
+        before = earlier["messages"][:-1]
+        assert later["messages"][: len(before)] == before
+    # it is said to the model alone: the thread holds what the tool answered, the client saw that
+    assert not any(_of_steps(m.content) for m in _thread(db, seen))
+    assert "steps left" not in said and "last step" not in said
+
+
+@pytest.mark.invariant("INV-COD-38")
+def test_the_owners_budget_ends_a_coding_run(db, make, managed, monkeypatch):
+    seen = _play(
+        db, make, monkeypatch, managed, [whole(LOOK, LS), *[whole(None, CAT)] * 5], steps=3
+    )
+
+    seen.go()
+
+    run = _run(db, seen)
+    assert (run.status, run.error) == ("failed", "Maximum conversation turns exceeded")
+    assert len(seen.calls) == 3 and _ran(seen) == ["ls", "cat cart.py", "cat cart.py"]
+    # the Run's record, which its owner reads the progress from, has the budget that counts
+    started = condensing._events(
+        db, seen.bundle.thread.id, types=(condensing.v.SESSION_STARTED,)
+    )
+    assert [event.details["turn_budget"] for event in started] == [3]
+
+
+@pytest.mark.invariant("INV-COD-38")
+def test_the_budget_is_the_owners_within_what_the_platform_gives(db, make):
+    from projectdavid_common import ValidationInterface
+
+    from src.api.entities_api.services.runs_service import RunService
+
+    def budget(asked, *, declared=True):
+        bundle = condensing._bundle(
+            db, make, model=condensing.QWEN, declared=declared
+        )
+        bundle.run.max_turns = asked
+        db.commit()
+        return coding_tool.step_budget(bundle.run.id, 200)
+
+    # one turn is what every Assistant has whose owner asked for nothing
+    asked = (None, 1, 2, 60, 200, 5_000)
+    assert [budget(steps) for steps in asked] == [200, 200, 2, 60, 200, 200]
+    # for a Run without the coding tool the setting stays advice (spec 014, T017)
+    assert budget(3, declared=False) == 200
+    assert coding_tool.step_budget("run_that_is_not_there", 200) == 200
+
+    # the Run has the budget that its Assistant had when the Run was created, whatever follows
+    bundle = condensing._bundle(db, make, model=condensing.QWEN)
+    bundle.assistant.agent_mode = True
+    bundle.assistant.tool_configs = [condensing.DECLARED]
+    bundle.assistant.max_turns = 40
+    db.commit()
+    created = RunService().create_run(
+        ValidationInterface.RunCreate(
+            id="run_x",
+            assistant_id=bundle.assistant.id,
+            thread_id=make.thread(bundle.owner).id,
+            created_at=0,
+            expires_at=2_000_000_000,
+            instructions="",
+        ),
+        user_id=bundle.owner.id,
+    )
+    bundle.assistant.max_turns = 90
+    db.commit()
+    assert coding_tool.step_budget(created.id, 200) == 40
+
+
+@pytest.mark.invariant("INV-COD-38")
+def test_the_steps_are_named_from_the_middle_of_the_budget_on():
+    line = coding_tool.steps_line
+    assert [line(step, 200) for step in (1, 2, 99, 100)] == [None] * 4
+    assert [line(step, 200) for step in (101, 150)] == [_left(100, 200), _left(51, 200)]
+    assert [line(step, 200) for step in (151, 199)] == [_close(50, 200), _close(2, 200)]
+    assert [line(200, 200), line(201, 200), line(2, 2), line(1, 1)] == [LAST] * 4
+    # a context that is built outside a Run's loop has no steps
+    assert line(None, 200) is None and line(5, None) is None
+
+
+@pytest.mark.invariant("INV-COD-38")
+def test_the_line_is_counted_and_stands_in_a_result_of_the_tool_alone(db, make):
+    bundle = condensing._bundle(db, make, model=condensing.QWEN)
+    condensing._store(db, bundle, "user", TASK)
+    condensing._store_exchange(db, bundle, 0, 600)
+    condensing._store_exchange(db, bundle, 1, 600)
+    # a message that the owner sent meanwhile is theirs: nothing is added to their words
+    condensing._store(db, bundle, "user", "Keep the old name.")
+    db.commit()
+    engine = condensing._new_engine(bundle)
+    condensing._prepare(engine, bundle)
+    system = {"role": "system", "content": "s"}
+
+    def context(step):
+        engine._research_turn_number, engine._research_turn_ceiling = step, 60
+        built = asyncio.run(engine._condensed_coding_context(system, bundle.thread.id))
+        # the size that decides when the context is condensed is the size of what is sent
+        sizes = engine._condensation_sent[0], engine._condensation_outcome.size_before
+        assert sizes == (condensing._size(built),) * 2
+        return built
+
+    early, late = context(3), context(60)
+    assert [m["role"] for m in late][-2:] == ["tool", "user"]
+    assert late[-2]["content"] == early[-2]["content"] + "\n" + LAST
+    assert late[:-2] + late[-1:] == early[:-2] + early[-1:]
