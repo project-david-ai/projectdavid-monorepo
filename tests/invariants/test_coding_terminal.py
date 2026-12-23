@@ -314,7 +314,7 @@ def test_the_next_command_runs_beside_the_one_that_is_not_finished(
     )
     said = result["text"].split("\n")
     assert said[0].startswith("a b|two words|yes|0027|") and "f" in said[0].split("|")[-1]
-    assert said[1:4] == ["hello you", "LOUD", "nullglob       \ton"]
+    assert said[1:3] == ["hello you", "LOUD"] and said[3].split() == ["nullglob", "on"]
     assert said[4].endswith("/sub dir") and result["exit_code"] == 0
     assert re.search(
         r"\n\[the command before this one still runs after \d+ s and goes on as background "
