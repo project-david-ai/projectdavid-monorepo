@@ -1,4 +1,40 @@
 <!--
+Sync Impact Report (6.2.0)
+- Version change: 6.1.0 -> 6.2.0 (MINOR: principles I and X gain requirements; nothing is weakened or
+  removed). It takes effect when the pull request that carries it merges: prompt caching (spec 016,
+  tasks T114), which the maintainer asked for.
+- Principle modified: I gains a sentence before its rationale: a provider that all owners reach through
+  one account of the operator's may keep a prompt cache for that account, and no owner may be served
+  from it, or learn from a count, a price or a time, what another owner's request left there. Why: the
+  hosts of some managed models keep prompts per account, serve a request that begins like an earlier
+  one and say so in its usage; the requests of all owners reached them with nothing that told one owner
+  from another (GAP-88). The invariants line gains INV-INF-18.
+- Principle modified: X gains three sentences before its rationale, which hold for every Run and not for
+  an agent's alone: what a Run sends its model is its thread's own conversation and is built to grow at
+  its end; a change that puts something new at the beginning of a context from call to call, or takes
+  back what a call was sent, says why and what it costs; and what a provider's prompt cache served and
+  stored is recorded and shown. Why: a model remembers nothing between two calls, so a Run of a hundred
+  calls sends its first result ninety-nine times. A host that keeps prompts serves only what begins as
+  before, and the time of each call, to the second, stood at the head of every context (GAP-87). No
+  answer is wrong because of such a change, so only a rule and its tests notice it. The invariants line
+  gains INV-RUN-08, INV-CNV-10, INV-INF-18, INV-COD-37 and INV-COD-38.
+- Invariants: INV-RUN-08 (runs), INV-CNV-10 (conversation: the copy of a thread in Redis from which a
+  Run's first call is made is the thread's own, whole or its end) and INV-INF-18 (accounting) are new;
+  INV-COD-35, INV-COD-37 and INV-COD-38 are restated. 18 new test functions and 52 new required mutants
+  (M-RUN08-01 to M-RUN08-20, M-CNV10-01 to M-CNV10-06, M-INF18-01 to M-INF18-20, M-COD38-17 to
+  M-COD38-22). GAP-87 to GAP-90 are registered and closed (90 gaps, GAP-53 still open).
+- Sections unchanged: principles II to IX and XI; Domain model and invariant catalogue; Development
+  workflow and repository boundaries; Governance.
+- Templates: plan, spec and tasks templates need no change (the plan template's Constitution Check
+  reads this file).
+- Dependent documents: the new contract specs/007-inference-accounting/contracts/prompt-caching.md says
+  why it matters, what a host reuses, which managed models save money by it and which do not, what the
+  platform does, what still begins anew and what is not built. The plans of 001, 005, 007 and 016 and
+  the gap report of 001 name the version; the specs, plans, tasks and data models of 003, 005, 007 and
+  016 and the contracts of 016 (coding tools, condensation and the three compatible routes) follow.
+-->
+
+<!--
 Sync Impact Report (6.1.0)
 - Version change: 6.0.0 -> 6.1.0 (MINOR: principle VI gains requirements; nothing is weakened or
   removed). It takes effect when the pull request that carries it merges: the outbound gateway
@@ -583,11 +619,14 @@ Every resource has exactly one owning user, fixed by the server from the authent
 at creation and never taken from a request body. Reading, changing, listing or deleting a
 resource requires ownership (or an explicit, owner-granted share where the aggregate defines
 one). A tenant MUST NOT be able to enumerate, read or infer the existence of another tenant's
-resources: a foreign id answers exactly like a missing one (404). Rationale: the platform stores
-conversations, files and credentials of many customers in one database; one missing check is a
-cross-tenant breach.
+resources: a foreign id answers exactly like a missing one (404). What tenants share beneath the
+platform is held to the same rule: where all of them reach a provider through one account of the
+operator's, no tenant MUST ever be served, or learn from a count, a price or a time, what another
+tenant's request left in the prompt cache that the provider keeps for that account. Rationale: the
+platform stores conversations, files and credentials of many customers in one database; one missing
+check is a cross-tenant breach.
 Invariants: INV-IAM-02, INV-IAM-07, INV-IAM-08, INV-CNV-01 to 05, INV-CNV-07, INV-CNV-09,
-INV-AGT-01, INV-RUN-02, INV-RUN-06, INV-INF-02, INV-INF-05, INV-INF-06, INV-KNW-01 to 05,
+INV-AGT-01, INV-RUN-02, INV-RUN-06, INV-INF-02, INV-INF-05, INV-INF-06, INV-INF-18, INV-KNW-01 to 05,
 INV-TOL-03, INV-TRN-01, INV-AUT-04, INV-AUT-06, INV-AUT-15 to 17, PI-07, INV-COD-22.
 
 ### II. Erasure is fenced and durable
@@ -764,11 +803,21 @@ reasoning or error text). An Agent Mode Run never ends silently: it is terminal 
 and a machine-readable reason code, or it waits for its client; its Actions and its attempt end
 in the transaction that ends the Run, whichever process ends it; its turn budget is the Run's and
 not the call's; and a cancel is honoured from any process and is final. A coding session
-(principle IX) lives inside one attempt and is closed with it. Rationale: a Run that
+(principle IX) lives inside one attempt and is closed with it. What any Run sends its model, an
+agent's or a chat's, is its thread's own conversation and is built to grow at its end, so that a
+provider's prompt cache can serve one call from the one before it: the model is told one time at all
+the calls of a Run, and where its host keeps such a cache a history that no longer fits is cut or
+condensed in steps and not at every call. A change that puts something new at the beginning of a
+context from call to call, or takes back what a call was sent, MUST say why and what it costs; what
+begins anew today is listed in the contract on prompt caching (spec 007). What such a cache served and
+stored MUST be recorded with the call and shown to its caller. Rationale: a Run that
 loops for hundreds of turns, calls tools with side effects and can outlive the process that began
 it is where a lost process, a second worker or a silent stop does the most damage; these rules
-make it stoppable, attributable and recoverable without repeating anything.
-Invariants: INV-HRN-01 to 10, PI-15, PI-16.
+make it stoppable, attributable and recoverable without repeating anything. A model remembers nothing
+between two calls, so such a Run sends its first result again with every call that follows, and one
+word that changes at the beginning is paid for at each of them without an answer ever being wrong.
+Invariants: INV-HRN-01 to 10, INV-RUN-08, INV-CNV-10, INV-INF-18, INV-COD-37, INV-COD-38, PI-15,
+PI-16.
 
 ### XI. Authority is decided by the platform, never by the model or by a field a client can write
 
@@ -856,4 +905,4 @@ reject a pull request that makes a catalogued invariant unprovable, deletes a ga
 fixing the gap, or leaves a required mutant alive. Exceptions are recorded as gaps, never as
 silent omissions.
 
-**Version**: 6.1.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-20
+**Version**: 6.2.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-23

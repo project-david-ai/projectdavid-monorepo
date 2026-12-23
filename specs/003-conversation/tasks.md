@@ -122,3 +122,10 @@ invariants proved by 20 test functions and 29 required mutants.
 
 **Checkpoint (2026-12-22)**: 9 invariants proved by 22 test functions and 30 of 30 conversation
 mutants killed; no gap open.
+
+## Phase 11: The copy of a thread that Redis holds
+
+- [X] T030 MEDIUM [US3] GAP-89: a message that was written after the thread's copy in Redis had expired began a new copy, so the model was sent that one message as the whole conversation, and went on so until a Run of the thread used a tool. Both writers now append only to a copy that is there (`RPUSHX`), and the read that finds none loads the thread; the copy still holds at most two hundred messages and now loses its oldest fifty at a time instead of one with each new one, so a Run's context begins like the one before (INV-RUN-08 of [005](../005-run-execution/spec.md)). Catalogue INV-CNV-10 under Thread, prove it in `tests/invariants/test_prompt_cache.py` (3 test functions of 8 cases: a chat after a pause through the real worker, each writer over each kind of client, a long thread) and require M-CNV10-01 to M-CNV10-06 [done in `apps/core`, 2026-12-23: `cache/message_cache.py`, `routers/messages_router.py`; the pause was also played on a real Redis server, where the code before the change sends the new message alone] (016: T114; 001: T152)
+
+**Checkpoint (2026-12-23)**: 10 invariants proved by 25 test functions and 36 of 36 conversation
+mutants killed; no gap open.

@@ -17,9 +17,10 @@ and access ([002](../002-identity-access/spec.md)), threads from Conversation
 ([004](../004-agent-configuration/spec.md)); it publishes the run status language that the
 execution ledger ([006](../006-execution-ledger/spec.md)), accounting
 ([007](../007-inference-accounting/spec.md)) and the SDK ([012](../012-client-sdk/spec.md))
-follow. Its rules are the invariants `INV-RUN-01` to `INV-RUN-07` and the process invariants
+follow. Its rules are the invariants `INV-RUN-01` to `INV-RUN-08` and the process invariants
 `PI-01`, `PI-12`, `PI-13`, `PI-17` and `PI-19` in [contracts/invariants.md](contracts/invariants.md),
-proved by tests in `tests/invariants/test_runs.py`, for PI-13 `tests/invariants/test_run_completion.py`,
+proved by tests in `tests/invariants/test_runs.py`, for INV-RUN-08
+`tests/invariants/test_prompt_cache.py`, for PI-13 `tests/invariants/test_run_completion.py`,
 for PI-17 `tests/invariants/test_tool_history.py` and for PI-19
 `tests/invariants/test_coding_condensation.py`, where the open gap `GAP-53` is a strict expected
 failure.
@@ -255,6 +256,43 @@ closed.
    through an exchange (GAP-53, open, a strict expected failure, until the maintainers decide
    whether ordinary runs adopt the condensation, 016 research M11).
 
+### User Story 8 - A run goes on from what its model has already read (Priority: P2)
+
+A model keeps nothing between two calls: every call of a run sends the whole conversation again, and
+every message of a chat is a run of its own. Some hosts keep what they computed for the beginning of a
+prompt and charge a small part of its price the next time, but only for a prompt that begins as an
+earlier one did. So what a run sends grows at its end: nothing that the call before was sent is changed,
+moved or taken back until the history has to be cut, and on such a host the cuts lie far apart. Why it
+matters, which managed models it helps and what still begins anew is in
+[prompt-caching.md](../007-inference-accounting/contracts/prompt-caching.md) of 007.
+
+**Why this priority**: a run of a hundred calls sends its first tool result ninety-nine times. One word
+that changes at the beginning, a clock for example, costs the full price of every call; no answer is
+wrong because of it, so nobody notices without a test.
+
+**Independent Test**: `cd tests/invariants && python -m pytest test_prompt_cache.py -k "run or clock or
+cut or long_history"`, and for a coding run `python -m pytest test_coding_model_calls.py -k
+"begins_with_all or later_run"`.
+
+**Acceptance Scenarios**:
+
+1. **Given** a chat on a managed model whose host may serve a prompt again, **When** its owner sends
+   three messages within one hour, **Then** each request begins with the whole of the one before it
+   (INV-RUN-08; GAP-87 closed 2026-12-23).
+2. **Given** a run whose tools are answered by its client, **When** it is taken up again after a short
+   wait, **Then** it goes on from its last call and is told the same time; **When** the wait was an hour
+   or more, **Then** it is told the present, at every call from then on (INV-RUN-08).
+3. **Given** a model whose host is known to serve nothing again, or a model of another provider or of the
+   deployment itself, **Then** its runs are told the time to the second, the same at all their calls, and
+   their history is cut to fit, as before (INV-RUN-08).
+4. **Given** a history that no longer fits, on a host that may serve a prompt again, **When** the run goes
+   on, **Then** the context begins at the same message until a quarter of the budget has been added
+   again; the run's request and its newest tool exchange stay whenever a cut to fit would have kept them,
+   and no tool result comes first without its call (INV-RUN-08).
+5. **Given** a coding run past the middle of its steps, **Then** each of its calls is sent all that the
+   one before it was sent, the line of steps left included
+   (INV-COD-38 of [016](../016-coding-agent/spec.md)).
+
 ### Edge Cases
 
 - Concurrent admissions on one thread: admission locks the user row, the erasure receipt, then
@@ -291,6 +329,10 @@ closed.
   timestamp, and no status change moves it.
 - Foreign run ids answer 404, like missing ones, since GAP-10 of [002](../002-identity-access/spec.md)
   was closed on 2026-12-12; the inference route authenticates the caller before it looks the run up.
+- The clock that a run's model is told is the run's start, so it can be up to an hour old when the run is
+  taken up again, and a run that works for longer without a break is told its start until it ends. On a
+  host that may serve a prompt again the model is told the hour and not the minute (`between 09:00 and
+  10:00 UTC`), so an assistant there cannot say what the exact time is unless a tool tells it.
 - The second try is a turn of the same run, in the same context (nothing was saved), so it counts
   against the turn limit, and a model that ends every turn empty costs two provider calls before
   its run fails. Only the workers that save what a model said (DeepSeek, Qwen and the default
@@ -354,6 +396,14 @@ closed.
   tool exchanges, the newest one among them, within the model's window. A coding run meets it by
   the condensation of [016](../016-coding-agent/spec.md); an ordinary run does not yet (GAP-53).
   Invariant: PI-19 (partial).
+- **FR-013** (a context grows at its end): Every call of a run MUST begin with all that the call before
+  it was sent, until its history is cut or condensed. The time that the model is told MUST be one for all
+  the calls of the run: when it began, or the present when it is taken up again an hour or more later.
+  Where the model's host may serve the start of a prompt again (INV-INF-18 in
+  [007](../007-inference-accounting/spec.md)) that time MUST name the hour alone, so that the next run of
+  a chat goes on from this one, and a history that no longer fits MUST be cut by whole quarters of its
+  budget, without leaving out what a cut to fit would have kept of the newest request and the newest tool
+  exchange. Invariant: INV-RUN-08.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -367,10 +417,10 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 12 invariants of this context (7 aggregate, 5 process) are proved by at least
-  one test (39 test functions, 2 of them on a MySQL server); checked by `test_registry.py`. PI-19 is partial: its proofs for
+- **SC-001**: All 13 invariants of this context (8 aggregate, 5 process) are proved by at least
+  one test (49 test functions, 2 of them on a MySQL server); checked by `test_registry.py`. PI-19 is partial: its proofs for
   coding runs pass and its proof for ordinary runs is the strict expected failure of GAP-53.
-- **SC-002**: All 84 required run mutants are killed; checked by
+- **SC-002**: All 104 required run mutants are killed; checked by
   `python mutation/run_kill_list.py --context runs`, and with `--mysql` for M-RUN-45.
 - **SC-003**: After remediation, GAP-13 (medium) is closed and detected by its strict expected
   failure turning into an unexpected pass. It was closed on 2026-12-12. GAP-19 (medium, a model
@@ -386,6 +436,8 @@ Full model: [data-model.md](data-model.md).
   run's context loses its task first and may cut a tool exchange) was catalogued open with PI-19 on
   2026-12-19, when the condensation of [016](../016-coding-agent/spec.md) closed it for coding runs;
   its strict expected failure turns into an unexpected pass, and fails the suite, when it is fixed.
+  GAP-87 (medium: a prompt cache could serve no run but the first half of a coding run) was found and
+  closed with INV-RUN-08 on 2026-12-23; its regression tests and 20 required mutants guard it.
 - **SC-004**: The run status vocabulary is identical across runs, the ledger, the reconciler and
   the SDK (INV-ARC-02 in [001](../001-platform-baseline/spec.md), PI-11 in
   [012](../012-client-sdk/spec.md)).
@@ -398,8 +450,8 @@ Full model: [data-model.md](data-model.md).
 - The run worker, inference providers and tool execution are infrastructure; this spec covers
   the run aggregate's rules and the purge, of model output only whether a turn gave anything at
   all (PI-13), not what it said, and of the prompt only that every tool exchange reaches the model
-  when Core writes the prompt as text itself (PI-17) and what a context keeps when the history no
-  longer fits (PI-19).
+  when Core writes the prompt as text itself (PI-17), what a context keeps when the history no
+  longer fits (PI-19) and that one call's prompt begins like the last one's (INV-RUN-08).
 - Process invariants this context takes part in but does not own (PI-02, PI-03, PI-04, PI-05,
   PI-06, PI-07, PI-11, PI-14, PI-15) are specified by their owners and listed in the contract.
 - The code that a model wrote through the code interpreter tool runs in the execution sandbox

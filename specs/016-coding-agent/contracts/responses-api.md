@@ -105,7 +105,8 @@ call to a model of the `local` source and gives its slot back, as in chat-comple
   `assistant`, one `output_text` part), and, last, one `function_call` item for each call, with its
   `call_id`, `name` and `arguments`, and `namespace` for a function of a namespace (its own name,
   not the flat one);
-- `usage`: `input_tokens`, `input_tokens_details.cached_tokens`, `output_tokens`,
+- `usage`: `input_tokens`, `input_tokens_details.cached_tokens` and, when the provider reports it,
+  `input_tokens_details.cache_write_tokens` (tasks T114, GAP-90), `output_tokens`,
   `output_tokens_details.reasoning_tokens` and `total_tokens`, the attempt's final usage, the
   numbers that were settled;
 - the request's own values: `instructions`, `max_output_tokens`, `metadata`, `parallel_tool_calls`,

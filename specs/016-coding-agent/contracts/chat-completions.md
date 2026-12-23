@@ -101,7 +101,10 @@ provider credential of any name, and any field not listed in this section.
    managed transport then reserves and claims the attempt (the erasure fence runs here again) and
    asks the billing service to admit a hold. Insufficient credit is 402 `insufficient_quota` and the
    provider is not called.
-5. Dispatch to the provider through the managed transport, unchanged.
+5. Dispatch to the provider through the managed transport, unchanged. For a model whose host may serve the
+   start of a prompt again the transport puts the owner's mark, one line, before the caller's messages and
+   tools, so that no owner's request is served from another's (INV-INF-18, 007). It counts among the
+   prompt's tokens: 51 characters, and as many again when the request has tools.
 6. Stream or collect the reply (sections 5 and 6).
 7. Finalise the attempt with the provider's final usage; a request the provider confirms as invalid
    (a value it refuses, or an input longer than the model's window, section 7) is rejected (the
@@ -171,8 +174,12 @@ are metered is M17.
   text and the maintainer keeps it, research M9) and `finish_reason` (`stop`, `length`, `tool_calls`
   or `content_filter`);
 - `usage`: `prompt_tokens`, `completion_tokens`, `total_tokens`,
-  `prompt_tokens_details.cached_tokens`, and `completion_tokens_details.reasoning_tokens` when the
-  provider reports it. These are the attempt's final usage, the numbers that were settled.
+  `prompt_tokens_details.cached_tokens` (the part of the prompt that the host served from its prompt
+  cache), and, when the provider reports them, `prompt_tokens_details.cache_write_tokens` (the part that it
+  stored there, tasks T114, GAP-90) and `completion_tokens_details.reasoning_tokens`. These are the
+  attempt's final usage, the numbers that were settled. The two parts of the prompt have prices of their
+  own on some models ([prompt-caching.md](../../007-inference-accounting/contracts/prompt-caching.md) of
+  007).
 
 Headers: `X-Request-Id`, and `X-ProjectDavid-Ignored-Params` when any ignored parameter was sent.
 

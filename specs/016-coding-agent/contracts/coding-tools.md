@@ -255,7 +255,7 @@ outcome only (INV-COD-10).
   for more, and a task of one step could not use the result of a tool, so it means the engine's
   number. The Run's record names the budget (`turn_budget`), and a Run that uses it up fails with the
   words `Maximum conversation turns exceeded` as before. The instruction block (section 2) names the
-  number. Then, in the context of the call alone, the newest tool result ends with one more line:
+  number. Then the newest tool result of each call ends with one more line:
 
   | When | Text |
   |---|---|
@@ -263,9 +263,14 @@ outcome only (INV-COD-10).
   | in its last quarter | `[steps left: {left} of {budget}, this reply included; do what is still missing, check it, then reply without a tool call]` |
   | at the last step | `[last step: the result of a tool call would not reach you; reply with what is done, how you checked it and what is still open]` |
 
-  The line counts in the size of the context. The stored result stays what the tool answered, and no
-  client is sent the line. A reply without a tool call ends the Run as completed at any step. For
-  every Run without the coding tool `max_turns` stays advice
+  The line stays there in the Run's later calls (tasks T114), so that each call begins with all that the
+  one before it was sent and a prompt cache can serve it
+  ([007](../../007-inference-accounting/contracts/prompt-caching.md)). It is not stored: the engine keeps
+  the step of each turn beside the turn's calls and makes the line again from it. When a call broke off
+  and was asked again, the line of the reply that was kept stands. A later Run of the thread sees its own
+  lines and none of an earlier Run's. The lines count in the size of the context. The stored result stays
+  what the tool answered, and no client is sent a line. A reply without a tool call ends the Run as
+  completed at any step. For every Run without the coding tool `max_turns` stays advice
   ([014](../../014-agent-harness/tasks.md), T017).
 - **Completion budget.** A coding Run whose Assistant leaves its maximum completion tokens on Auto
   asks for the model's completion cap (16,384 for Qwen3 Coder Next), not the worker's 2,048

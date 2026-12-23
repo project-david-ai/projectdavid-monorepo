@@ -58,15 +58,17 @@ private repositories: GAP-79 registered and closed with INV-COD-25 restated, no 
 to GAP-82 registered and closed with INV-COD-01 restated, no amendment; the records of those trials,
 read again: INV-COD-37, INV-COD-38 and INV-IAM-12, GAP-83 to GAP-85 registered and closed with
 INV-COD-36 restated, no amendment; the import of an archive after the Files service's new storage:
-GAP-86 registered and closed with INV-COD-04 restated, no amendment) |
-**Constitution**: v6.1.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (186 invariants, 86 gaps: 1 open, 85 closed)
+GAP-86 registered and closed with INV-COD-04 restated, no amendment; prompt caching: INV-RUN-08,
+INV-CNV-10 and INV-INF-18, GAP-87 to GAP-90 registered and closed with INV-COD-35, INV-COD-37 and
+INV-COD-38 restated, constitution v6.2.0) |
+**Constitution**: v6.2.0 |
+**Catalogue**: `tests/invariants/invariants.yaml` (189 invariants, 90 gaps: 1 open, 89 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 1915 of 1915 required mutants of those guards are killed by the suite. The
+enforced in code, and 1967 of 1967 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -277,8 +279,15 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   closed** (2026-12-23): the import of an archive still asked the service for its connection to the
   Samba share, which the service no longer holds, so no task could start from an archive (GAP-86,
   medium, coding context).
+- **4 found when prompt caching was asked for, all closed** (2026-12-23): a chat's calls, and those of a
+  coding Run's second half, began or went on in ways that no prompt cache can serve (GAP-87, medium; run
+  execution and coding contexts); in such a cache, which all owners of a deployment share, one owner's
+  request could be served from another's, and say so in its usage (GAP-88, medium, accounting context); a
+  chat that went on after an hour's pause was answered as if nothing had been said before (GAP-89,
+  medium, conversation context); and the callers of the compatible routes were not told what the host had
+  stored of their input, which costs more than the rest (GAP-90, low, accounting context).
 
-All 86 gaps are registered: 85 are closed, and GAP-53 is open by decision, encoded as a strict
+All 90 gaps are registered: 89 are closed, and GAP-53 is open by decision, encoded as a strict
 expected failure. GAP-21 to GAP-24, all of the sandbox context,
 were first left open on purpose (the story that asked for the work forbade replacing production
 before acceptance, and each of them changes what operators run today); on 2026-12-14 the
@@ -288,7 +297,7 @@ what a deployer must do about it is in
 [../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md). A gap
 that is registered and not yet fixed is encoded as a strict expected failure
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated. The 85 closed ones keep their entries
+catalogue is updated. The 89 closed ones keep their entries
 (`status: closed`, resolution, regression tests), and required mutants that reopen them are
 killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
 release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
@@ -368,6 +377,9 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-84 | medium | closed 2026-12-23 | X | INV-COD-38 | Nobody told a coding Run's model how many steps it has or how a task ends |
 | GAP-85 | medium | closed 2026-12-23 | X | INV-COD-37 | No prompt cache could serve a coding Run |
 | GAP-86 | medium | closed 2026-12-23 | III | INV-COD-04 | No archive could be imported into a workspace |
+| GAP-87 | medium | closed 2026-12-23 | X | INV-RUN-08, INV-COD-37, INV-COD-38 | A prompt cache could serve no Run but the first half of a coding Run |
+| GAP-88 | medium | closed 2026-12-23 | I | INV-INF-18 | One owner's request could be served from another owner's in a managed model's prompt cache |
+| GAP-89 | medium | closed 2026-12-23 | III, X | INV-CNV-10 | The first answer after a pause was given without the conversation before it |
 | GAP-12 | low | closed 2026-12-12 | III | INV-CNV-01 | The detailed thread read never reports the owner |
 | GAP-34 | low | closed 2026-12-16 | I | INV-AUT-06 | Updating an Assistant read back another tenant's vector store |
 | GAP-35 | low | closed 2026-12-16 | V | INV-AUT-07 | The sandbox ticket signer had a default secret |
@@ -386,6 +398,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-70 | low | closed 2026-12-21 | V, VII | INV-INF-11, INV-INF-15, INV-INF-16, INV-COD-29 | A body with an unexpected JSON value answered a plain 500 instead of the route's refusal |
 | GAP-76 | low | closed 2026-12-22 | III | INV-RUN-04 | A cancelled run could carry the text of a failure |
 | GAP-82 | low | closed 2026-12-23 | III | INV-COD-01 | The model was told `/workspace` in an environment whose workspace is elsewhere |
+| GAP-90 | low | closed 2026-12-23 | X | INV-INF-18 | A caller was not told what the model's host had stored in its prompt cache |
 
 ## Critical gaps (both closed on 2026-12-11)
 
@@ -2609,7 +2622,8 @@ task's setup, and the trials say nothing about which of the two is better.
   change that solved the task was in place at call 50, and the model went on checking it until call 100.
   An owner who allowed fewer turns got 200 all the same.
 - **Resolution**: the instructions name the budget and say what ends a task, and from the middle of the
-  budget on the newest result ends, for that call alone, with the steps that are left. The budget is the
+  budget on the newest result ends with the steps that are left (at first for that call alone; the line
+  stays where it was since GAP-87). The budget is the
   owner's `max_turns` when it is more than one, and never more than 200. That a model solves more tasks
   or ends sooner with it is not proven here: that takes runs with a real model. INV-COD-38 is new.
 - **Regression tests**: `test_coding_model_calls.py::test_the_model_is_told_its_steps_and_how_a_task_ends`,
@@ -2627,8 +2641,9 @@ task's setup, and the trials say nothing about which of the two is better.
   rules of condensation were written to keep that beginning the same. AWS names no such cache for the
   hosted model of the trials.
 - **Resolution**: the system message of a coding Run names the time at which the Run began, at every
-  call; a model that needs the present time has a terminal. Every other Run is told the time of each
-  call as before. What a cache saves is not measured here. INV-COD-37 is new.
+  call; a model that needs the present time has a terminal. What a cache saves is not measured here.
+  INV-COD-37 is new. Every other Run, and the second half of a coding Run's calls, followed the same day
+  (GAP-87).
 - **Regression test**: `test_coding_model_calls.py::test_each_call_begins_with_all_that_the_call_before_it_was_sent`.
 - **Guard**: M-COD37-09 to M-COD37-12.
 
@@ -2657,6 +2672,89 @@ task's setup, and the trials say nothing about which of the two is better.
   alone).
 - **What it does not do**: S3 and the share are stand-ins in these tests. The code that speaks to them
   is the services package's and is tested there.
+
+## What prompt caching showed (closed on 2026-12-23)
+
+Some hosts of the managed models keep what they computed for a prompt and charge a small part of its
+price when a later prompt begins with it. The maintainer asked why the platform gained nothing by it.
+What such a host serves was read in its documentation and measured on one model
+([016 research](../016-coding-agent/research.md), E68 and O43); what the platform does for it is in
+[prompt-caching.md](../007-inference-accounting/contracts/prompt-caching.md).
+
+### GAP-87: a prompt cache could serve no Run but the first half of a coding Run (closed)
+
+- **Where it was**: `orchestration/mixins/context_mixin.py::_today` (the time of each call, to the
+  second, in the first line of every context), `orchestration/mixins/condensation_mixin.py` (the line of
+  steps left, taken back at the next call), `utilities/conversation_truncator.py::truncate` (a history
+  cut to fit, so it began at another message at every call) and `cache/message_cache.py` (the oldest of
+  two hundred messages dropped with each new one).
+- **Impact**: no answer was wrong. On a host that charges less for what it serves again every call of a
+  chat was charged in full, and on one that also charges for what it stores, a quarter more than that.
+  The strictest of these hosts serves a request only when it begins with the whole of an earlier one, so
+  the smallest of the four changes cost everything there.
+- **Resolution**: what a Run sends its model grows at its end. One clock serves all the calls of a Run, by
+  the hour where the host may serve a prompt again; the line of steps left stays where it was; on such a
+  host a history is cut by quarters of its budget; and the history in Redis loses fifty messages at a
+  time. INV-RUN-08 is new, INV-COD-37 and INV-COD-38 are restated.
+- **Regression tests**: `test_prompt_cache.py::test_each_run_of_a_chat_goes_on_from_all_that_the_one_before_was_sent`,
+  `::test_a_run_that_waited_for_its_client_goes_on_from_its_last_call`,
+  `::test_a_chat_that_no_longer_fits_is_cut_in_steps_where_a_prompt_is_served_again`,
+  `::test_a_long_history_is_the_threads_end_and_begins_at_the_same_message_for_a_while` and
+  `test_coding_model_calls.py::test_each_call_begins_with_all_that_the_call_before_it_was_sent`.
+- **Guard**: M-RUN08-01 to M-RUN08-20 and M-COD38-17 to M-COD38-22.
+- **What it does not do**: it saves nothing where a host has no such cache (GPT-OSS and the Qwen models on
+  Bedrock). On a host that has one the model is told the hour and not the minute, and a chat that has
+  filled its budget is sent between three quarters of it and all of it. What still begins anew is in the
+  contract, section 7; what a real task saves is not measured yet.
+
+### GAP-88: one owner's request could be served from another owner's in a managed model's prompt cache (closed)
+
+- **Where it was**: `clients/unified_async_client.py::_stream_chat_completion`, which sent each request as
+  the caller or the Run had written it, with the operator's one key.
+- **Impact**: such a cache is kept per account, and all owners of a deployment share the operator's. An
+  owner who sent a text of about a thousand tokens or more through a compatible route could see in
+  `cached_tokens`, or in the time that the answer took, that another owner had sent the same text shortly
+  before. No text of another owner could be read. The Runs' requests were told apart by chance, by the
+  second in their first line, which GAP-87 took away.
+- **Resolution**: every request to a model whose host may serve a prompt again begins with a mark that is
+  its owner's alone, a digest that tells the provider nobody's id, at the head of the system message and
+  of the first tool's description. The one transport of the managed models adds it. INV-INF-18 is new.
+- **Regression tests**: `test_prompt_cache.py::test_no_two_owners_requests_begin_alike_where_a_prompt_is_served_again`,
+  `::test_the_call_that_writes_a_summary_has_its_owners_mark_too` and
+  `::test_a_callers_request_begins_with_the_mark_of_its_keys_owner`.
+- **Guard**: M-INF18-01 to M-INF18-20 (with GAP-90).
+- **What it does not do**: the model servers that an operator runs may reuse the start of a prompt too, and
+  all owners of the deployment share them. That was not examined (contract, section 8).
+
+### GAP-89: the first answer after a pause was given without the conversation before it (closed)
+
+- **Where it was**: `cache/message_cache.py::append_message` and
+  `routers/messages_router.py::_push_to_redis`, which appended a message to the thread's list in Redis
+  whether the list was there or not.
+- **Impact**: the list expires an hour after a Run last wrote to it. The first message after that began a
+  new list, a Run's first call is made from the list, and so the model was sent that one message as the
+  whole conversation. The assistant answered as if nothing had been said before, and went on so until a Run
+  of the thread used a tool. The thread itself lost nothing. Coding Runs and the managed vision models read
+  the database and were not touched.
+- **Resolution**: both writers append only to a list that is there (`RPUSHX`), and the read that finds none
+  loads the thread from the database. INV-CNV-10 is new.
+- **Regression tests**: `test_prompt_cache.py::test_a_conversation_is_whole_again_after_a_pause` and
+  `::test_no_message_begins_a_history_and_every_one_goes_on_with_it`. The pause was also played on a real
+  Redis server with the code before and after the change.
+- **Guard**: M-CNV10-01 to M-CNV10-06.
+- **What it does not do**: a message that is written in the moment between a Run's read of the database
+  and its storing of the list is missing from the list until that is loaded again, as it was before.
+
+### GAP-90: a caller was not told what the model's host had stored in its prompt cache (closed)
+
+- **Where it was**: `services/openai_compat_service.py::usage_body`, which
+  `services/openai_responses_service.py` follows, and `services/anthropic_messages_service.py::usage_of`.
+- **Impact**: the ledger and the settlement had the tokens that a host wrote to its cache, which cost more
+  than plain input. The compatible routes did not show them, and the Messages route said `0` where its
+  dialect has a field for them, so a caller could not see why a request had cost more than its tokens.
+- **Resolution**: each of the three routes shows them where its dialect has a place (INV-INF-18).
+- **Regression test**: `test_prompt_cache.py::test_what_a_host_served_and_stored_is_settled_and_shown_apart`.
+- **Guard**: among M-INF18-01 to M-INF18-20.
 
 ## Other observations (not invariant violations)
 
@@ -2813,8 +2911,8 @@ task's setup, and the trials say nothing about which of the two is better.
 
 ## What was verified and what was not
 
-- **Verified offline**: 1789 invariant test cases against the real production code (186 invariants,
-  17 contexts), 1915 required mutants (all killed), registry checks for catalogue, markers, kill
+- **Verified offline**: 1833 invariant test cases against the real production code (189 invariants,
+  17 contexts), 1967 required mutants (all killed), registry checks for catalogue, markers, kill
   list, closed gaps and rendered contracts. 156 of the cases and 14 of the mutants need a MySQL server
   on the same machine: about 13 minutes and 2 minutes. The other tests take about 2 to 13 minutes on 4 cores
   (688 seconds as an unprivileged user for the 2335 after the writers of one Run on a MySQL server

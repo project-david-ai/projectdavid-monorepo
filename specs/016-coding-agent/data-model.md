@@ -178,15 +178,19 @@ attempt, so it needs no table of its own
 | usage attempt | for `summary`: the accounted inference attempt that produced it |
 
 Beside it, the message that holds a turn's calls keeps in its metadata what the model wrote beside
-them (`coding_note`, `{"text": <the words>}`, tasks T108): the words are the turn's, no change to
-what a call sees, and have no event. The line with the steps that are left (tasks T112) is the
-opposite: a part of one call's context that is stored nowhere. The budget that it counts against is
-the `turn_budget` of the attempt's session event ([014](../014-agent-harness/data-model.md)).
+them and which step of the Run the turn was (`coding_note`, `{"text": <the words>, "step": <a whole
+number above 0>}`, each of the two only when there is one; tasks T108 and T114): both are the
+turn's, no change to what a call sees, and have no event. The line with the steps that are left (tasks
+T112) is stored nowhere. Every context makes it again from the step of the turn that follows a result,
+so it stands in the Run's later calls where it first stood (tasks T114). The budget that it counts
+against is the `turn_budget` of the attempt's session event ([014](../014-agent-harness/data-model.md)).
 
 Rules: INV-COD-12 (the system message, the thread's first user message, the Run's own request and
 whole tool exchanges always stay; nothing stored is edited), INV-COD-35 (the words beside a call go
 back to the model with it), INV-COD-38 (the newest result ends with the steps that are left, from the
-middle of the budget on), INV-COD-13 (a summary is trusted only
+middle of the budget on, and goes on to say so in the Run's later calls), INV-COD-37 and INV-RUN-08
+(between two condensations a context only grows at its end, so a prompt cache can serve each call from
+the one before), INV-COD-13 (a summary is trusted only
 when an event of this kind records it with a matching digest; it is accounted; exhaustion ends the
 Run with `context_exhausted`).
 

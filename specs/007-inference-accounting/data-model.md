@@ -16,7 +16,7 @@ Core's usage, provider key and credential services. Invariant ids refer to
 | `run_id`, `root_run_id`, `thread_id`, requested and effective assistant, `execution_epoch_id`, `execution_actor_id` | lineage | verified against live rows the owner owns; a call of a run that executes under an attempt of its own is verified under the live root actor that the run's accounting is bound to (the harness's actor of the attempt, bound by the engine before any call, or a supervisor for its turn; GAP-54 closed 2026-12-19); stateless attempts carry none (INV-INF-02) |
 | `transport_status` | `pending` -> `streaming` -> `completed`, `failed`, `incomplete`, `cancelled` or `closed` | claimed once, finalised once (PI-03); a managed call ends `cancelled` or `closed` only when the process stops, since it runs to its end whoever stops reading it (INV-INF-14) |
 | `authority`, `usage_is_final`, `estimator` | `provider_reported`, `estimated` or `unavailable` | consistent with the counts (INV-INF-01) |
-| `input_tokens`, `output_tokens`, `total_tokens`, `cached_input_tokens`, `reasoning_output_tokens` | counts | total = input + output; cached within input; reasoning within output; held by the service and by check constraints (INV-INF-01) |
+| `input_tokens`, `output_tokens`, `total_tokens`, `cached_input_tokens`, `cache_write_input_tokens`, `reasoning_output_tokens` | counts | total = input + output; the input read from the host's prompt cache and the input written to it lie within the input, together too; reasoning within output; held by the service and by check constraints (INV-INF-01). For a managed model whose host is known to keep no cache a report of either is not settled (INV-INF-18) |
 | `provider_response_id`, `invalid_usage_frames`, `conflicting_response_ids` | stream diagnostics | conflicted attempts are excluded from summaries (INV-INF-03) |
 | `created_at_us`, `started_at_us`, `finished_at_us` | clocks | finished only in a terminal transport status |
 
@@ -31,6 +31,14 @@ does. While an attempt of the owner is `pending` or `streaming`, erasure refuses
 owned by [002](../002-identity-access/data-model.md)). The operator command
 `python -m src.api.entities_api.daemons.recover_inference_attempts` lists an owner's unfinished
 attempts (a dry run) and recovers one only with `--attempt-id` and `--confirmed-inactive`.
+
+**A managed model** (value object, code and no table: `BedrockModel` in `clients/bedrock_models.py`): the
+upstream name, the family, the caps and window, which counts its usage must report, and `prompt_reuse`,
+whether its host may serve the start of a prompt again. Where it may, the request carries the **owner's
+mark**, `[cache mark <16 hex digits>: not part of the task]`: the first 64 bits of a SHA-256 digest of
+`owner_user_id` under a fixed prefix, made for each request and stored nowhere (INV-INF-18; GAP-88 closed
+2026-12-23; [contracts/prompt-caching.md](contracts/prompt-caching.md), sections 3 and 5). What the callers of
+the compatible routes are shown of the two cache counts is in its section 6 (GAP-90 closed 2026-12-23).
 
 Run usage (INV-INF-03): `inference_usage_query_service.py` sums the owner's attempts for a run,
 excluding conflicted ones, and never writes the run row; the run's `usage` column is a read

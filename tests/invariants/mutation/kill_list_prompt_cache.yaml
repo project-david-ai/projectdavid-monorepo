@@ -1,0 +1,529 @@
+# Required mutation kill list, part 7: prompt caching (spec 007, contracts/prompt-caching.md; GAP-87
+# to GAP-90): what a Run's model is sent grows at its end (INV-RUN-08), a coding Run's lines about
+# its steps stay where they were shown (INV-COD-38), the history that Redis holds is the thread's
+# (INV-CNV-10), and in the one cache that all owners share each has a beginning of their own
+# (INV-INF-18). Same schema as kill_list.yaml, whose header describes it; read after
+# kill_list_mysql.yaml.
+version: 1
+mutants:
+  # ---------------------------------------------------------------- INV-RUN-08: what a Run's model is sent grows at its end
+  - id: M-RUN08-01
+    invariant: INV-RUN-08
+    file: apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py
+    edits:
+      - find: "        if self._host_reuses_prompts():\n            hour"
+        replace: "        if False:\n            hour"
+    tests:
+      - "test_prompt_cache.py::test_each_run_of_a_chat_goes_on_from_all_that_the_one_before_was_sent[ergo]"
+      - test_prompt_cache.py::test_the_clock_is_the_runs_start_and_names_the_hour_where_a_prompt_is_served_again
+    rationale: "Each Run of a chat is told its own second, so none begins like the one before it (GAP-87)."
+
+  - id: M-RUN08-02
+    invariant: INV-RUN-08
+    file: apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py
+    edits:
+      - find: "        if self._host_reuses_prompts():\n            hour"
+        replace: "        if True:\n            hour"
+    tests: [test_prompt_cache.py::test_the_clock_is_the_runs_start_and_names_the_hour_where_a_prompt_is_served_again]
+    rationale: "Every model is told the hour alone, also where no host could serve anything again for it."
+
+  - id: M-RUN08-03
+    invariant: INV-RUN-08
+    file: apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py
+    edits:
+      - find: "        return may_reuse_prompts(getattr(self, \"_inference_model\", None))\n"
+        replace: "        return getattr(self, \"MANAGED_BEDROCK\", False) is True and may_reuse_prompts(\n            getattr(self, \"_inference_model\", None)\n        )\n"
+    tests:
+      - "test_prompt_cache.py::test_each_run_of_a_chat_goes_on_from_all_that_the_one_before_was_sent[ergo]"
+    rationale: "Ergo's worker, which has no such flag, goes on telling every Run its own second."
+
+  - id: M-RUN08-04
+    invariant: INV-RUN-08
+    file: apps/core/src/api/entities_api/clients/bedrock_models.py
+    edits:
+      - find: "    return spec is not None and spec.prompt_reuse\n"
+        replace: "    return spec is not None\n"
+    tests:
+      - test_prompt_cache.py::test_the_clock_is_the_runs_start_and_names_the_hour_where_a_prompt_is_served_again
+      - test_prompt_cache.py::test_every_managed_model_says_what_its_host_does
+    rationale: "A host that keeps no prompt cache is treated as one that does, and its models lose the minute for nothing."
+
+  - id: M-RUN08-05
+    invariant: INV-RUN-08
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                        self._run_clock = started_at if now - started_at < 3600 else now\n"
+        replace: "                        self._run_clock = started_at\n"
+    tests:
+      - "test_prompt_cache.py::test_a_run_that_waited_for_its_client_goes_on_from_its_last_call[ergo]"
+    rationale: "A Run that waited a day for its client is told that it is still yesterday."
+
+  - id: M-RUN08-06
+    invariant: INV-RUN-08
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                        self._run_clock = started_at if now - started_at < 3600 else now\n"
+        replace: "                        self._run_clock = now\n"
+    tests:
+      - "test_prompt_cache.py::test_a_run_that_waited_for_its_client_goes_on_from_its_last_call[qwen]"
+    rationale: "The clock starts again with each request of a Run, so one that waited a minute for its client begins like none of its calls before."
+
+  - id: M-RUN08-07
+    invariant: INV-RUN-08
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                    if self._run_clock is None:\n"
+        replace: "                    if True:\n"
+    tests:
+      - "test_prompt_cache.py::test_a_run_that_waited_for_its_client_goes_on_from_its_last_call[qwen]"
+    rationale: "In a Run that goes on after a long wait the clock moves with every call."
+
+  - id: M-RUN08-08
+    invariant: INV-RUN-08
+    file: apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py
+    edits:
+      - find: "                **({\"in_steps\": True} if self._host_reuses_prompts() else {}),\n"
+        replace: ""
+    tests:
+      - "test_prompt_cache.py::test_a_chat_that_no_longer_fits_is_cut_in_steps_where_a_prompt_is_served_again[ergo]"
+    rationale: "Once a conversation fills the budget, every call begins at another message, and nothing is served again (GAP-87)."
+
+  - id: M-RUN08-09
+    invariant: INV-RUN-08
+    file: apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py
+    edits:
+      - find: "                **({\"in_steps\": True} if self._host_reuses_prompts() else {}),\n"
+        replace: "                in_steps=True,\n"
+    tests:
+      - "test_prompt_cache.py::test_a_chat_that_no_longer_fits_is_cut_in_steps_where_a_prompt_is_served_again[qwen]"
+    rationale: "A model whose host serves nothing again is sent less of a long conversation for nothing."
+
+  - id: M-RUN08-10
+    invariant: INV-RUN-08
+    file: apps/core/src/api/entities_api/utilities/conversation_truncator.py
+    edits:
+      - find: "STEPS_OF_A_CUT = 4\n"
+        replace: "STEPS_OF_A_CUT = 400\n"
+    tests:
+      - test_prompt_cache.py::test_a_cut_in_steps_leaves_out_whole_quarters_of_the_budget
+      - "test_prompt_cache.py::test_a_chat_that_no_longer_fits_is_cut_in_steps_where_a_prompt_is_served_again[ergo]"
+    rationale: "The steps are so small that the start of a long conversation moves at almost every call."
+
+  - id: M-RUN08-11
+    invariant: INV-RUN-08
+    file: apps/core/src/api/entities_api/utilities/conversation_truncator.py
+    edits:
+      - find: "        leave_out = math.ceil((sum(counts) - budget) / step) * step\n"
+        replace: "        leave_out = sum(counts) - budget + step\n"
+    tests: [test_prompt_cache.py::test_a_cut_in_steps_leaves_out_whole_quarters_of_the_budget]
+    rationale: "A quarter more than needed is left out each time, so the start moves at every call all the same."
+
+  - id: M-RUN08-12
+    invariant: INV-RUN-08
+    file: apps/core/src/api/entities_api/utilities/conversation_truncator.py
+    edits:
+      - find: "        cut = max(fewest, min(cut, kept_from))\n"
+        replace: "        cut = max(fewest, cut)\n"
+    tests: [test_prompt_cache.py::test_a_cut_in_steps_keeps_the_present_work_that_fits]
+    rationale: "The longer cut leaves out the request that the Run works on, which would have fitted."
+
+  - id: M-RUN08-13
+    invariant: INV-RUN-08
+    file: apps/core/src/api/entities_api/utilities/conversation_truncator.py
+    edits:
+      - find: "        if fewest > kept_from:\n            kept_from = newest(lambda i: messages[i].get(\"role\") != \"tool\")\n"
+        replace: ""
+    tests: [test_prompt_cache.py::test_a_cut_in_steps_keeps_the_present_work_that_fits]
+    rationale: "Once a Run has outgrown its request, each of its calls begins at another message again."
+
+  - id: M-RUN08-14
+    invariant: INV-RUN-08
+    file: apps/core/src/api/entities_api/utilities/conversation_truncator.py
+    edits:
+      - find: "        while whole < len(messages) and messages[whole].get(\"role\") == \"tool\":\n            whole += 1\n"
+        replace: ""
+    tests: [test_prompt_cache.py::test_a_cut_in_steps_keeps_the_present_work_that_fits]
+    rationale: "What is kept begins with a result whose call is gone, which providers refuse."
+
+  - id: M-RUN08-15
+    invariant: INV-RUN-08
+    file: apps/core/src/api/entities_api/utilities/conversation_truncator.py
+    edits:
+      - find: "        return whole if whole < len(messages) else cut\n"
+        replace: "        return whole\n"
+    tests: [test_prompt_cache.py::test_a_cut_in_steps_keeps_the_present_work_that_fits]
+    rationale: "Where only a long result is left, the model is sent nothing at all."
+
+  - id: M-RUN08-16
+    invariant: INV-RUN-08
+    file: apps/core/src/api/entities_api/cache/message_cache.py
+    edits:
+      - find: "HISTORY_STEP = 50\n"
+        replace: "HISTORY_STEP = 1\n"
+    tests: [test_prompt_cache.py::test_a_long_history_is_the_threads_end_and_begins_at_the_same_message_for_a_while]
+    rationale: "The oldest message of a long history goes with each new one, so every Run begins at another message."
+
+  - id: M-RUN08-17
+    invariant: INV-RUN-08
+    file: apps/core/src/api/entities_api/cache/message_cache.py
+    edits:
+      - find: "    return messages[-(-over // HISTORY_STEP) * HISTORY_STEP :]\n"
+        replace: "    return messages[over:]\n"
+    tests: [test_prompt_cache.py::test_a_long_history_is_the_threads_end_and_begins_at_the_same_message_for_a_while]
+    rationale: "A history that was read from the thread begins elsewhere than one that grew message by message."
+
+  - id: M-RUN08-18
+    invariant: INV-RUN-08
+    file: apps/core/src/api/entities_api/cache/message_cache.py
+    edits:
+      - find: "            if self.redis.rpushx(key, data) > HISTORY_LIMIT:\n                self.redis.ltrim(key, HISTORY_STEP, -1)\n"
+        replace: "            if self.redis.rpushx(key, data) > HISTORY_LIMIT:\n                self.redis.ltrim(key, -HISTORY_LIMIT, -1)\n"
+    tests:
+      - "test_prompt_cache.py::test_a_long_history_is_the_threads_end_and_begins_at_the_same_message_for_a_while[the engine]"
+    rationale: "The engine's own messages push the oldest ones out one by one."
+
+  - id: M-RUN08-19
+    invariant: INV-RUN-08
+    file: apps/core/src/api/entities_api/cache/message_cache.py
+    edits:
+      - find: "            if await self.redis.rpushx(key, data) > HISTORY_LIMIT:\n                await self.redis.ltrim(key, HISTORY_STEP, -1)\n"
+        replace: "            if await self.redis.rpushx(key, data) > HISTORY_LIMIT:\n                await self.redis.ltrim(key, -HISTORY_LIMIT, -1)\n"
+    tests:
+      - "test_prompt_cache.py::test_a_long_history_is_the_threads_end_and_begins_at_the_same_message_for_a_while[a caller that awaits]"
+    rationale: "A caller that awaits pushes the oldest messages out one by one."
+
+  - id: M-RUN08-20
+    invariant: INV-RUN-08
+    file: apps/core/src/api/entities_api/routers/messages_router.py
+    edits:
+      - find: "        if await redis.rpushx(key, payload) > HISTORY_LIMIT:\n            await redis.ltrim(key, HISTORY_STEP, -1)\n"
+        replace: "        if await redis.rpushx(key, payload) > HISTORY_LIMIT:\n            await redis.ltrim(key, -HISTORY_LIMIT, -1)\n"
+    tests:
+      - "test_prompt_cache.py::test_a_long_history_is_the_threads_end_and_begins_at_the_same_message_for_a_while[the route]"
+    rationale: "The messages that a client posts push the oldest ones out one by one."
+
+  # ---------------------------------------------------------------- INV-CNV-10: the history that Redis holds is the thread's
+  - id: M-CNV10-01
+    invariant: INV-CNV-10
+    file: apps/core/src/api/entities_api/cache/message_cache.py
+    edits:
+      - find: "            if self.redis.rpushx(key, data) > HISTORY_LIMIT:\n                self.redis.ltrim(key, HISTORY_STEP, -1)\n"
+        replace: "            if self.redis.rpush(key, data) > HISTORY_LIMIT:\n                self.redis.ltrim(key, HISTORY_STEP, -1)\n"
+    tests: [test_prompt_cache.py::test_no_message_begins_a_history_and_every_one_goes_on_with_it]
+    rationale: "A reply or a result that comes after the history expired is taken for the whole conversation (GAP-89)."
+
+  - id: M-CNV10-02
+    invariant: INV-CNV-10
+    file: apps/core/src/api/entities_api/cache/message_cache.py
+    edits:
+      - find: "            if await self.redis.rpushx(key, data) > HISTORY_LIMIT:\n                await self.redis.ltrim(key, HISTORY_STEP, -1)\n"
+        replace: "            if await self.redis.rpush(key, data) > HISTORY_LIMIT:\n                await self.redis.ltrim(key, HISTORY_STEP, -1)\n"
+    tests: [test_prompt_cache.py::test_no_message_begins_a_history_and_every_one_goes_on_with_it]
+    rationale: "A caller that awaits begins an expired history with its one message."
+
+  - id: M-CNV10-03
+    invariant: INV-CNV-10
+    file: apps/core/src/api/entities_api/cache/message_cache.py
+    edits:
+      - find: "            if await run_tracked_sync(self.redis.rpushx, key, data) > HISTORY_LIMIT:\n                await run_tracked_sync(self.redis.ltrim, key, HISTORY_STEP, -1)\n"
+        replace: "            if await run_tracked_sync(self.redis.rpush, key, data) > HISTORY_LIMIT:\n                await run_tracked_sync(self.redis.ltrim, key, HISTORY_STEP, -1)\n"
+    tests: [test_prompt_cache.py::test_no_message_begins_a_history_and_every_one_goes_on_with_it]
+    rationale: "A caller that awaits over a client that does not begins an expired history with its one message."
+
+  - id: M-CNV10-04
+    invariant: INV-CNV-10
+    file: apps/core/src/api/entities_api/routers/messages_router.py
+    edits:
+      - find: "        if await redis.rpushx(key, payload) > HISTORY_LIMIT:\n            await redis.ltrim(key, HISTORY_STEP, -1)\n"
+        replace: "        if await redis.rpush(key, payload) > HISTORY_LIMIT:\n            await redis.ltrim(key, HISTORY_STEP, -1)\n"
+    tests:
+      - "test_prompt_cache.py::test_a_conversation_is_whole_again_after_a_pause[qwen]"
+      - test_prompt_cache.py::test_no_message_begins_a_history_and_every_one_goes_on_with_it
+    rationale: "The first message after an hour's pause is all that the model is sent of the conversation (GAP-89)."
+
+  - id: M-CNV10-05
+    invariant: INV-CNV-10
+    file: apps/core/src/api/entities_api/cache/message_cache.py
+    edits:
+      - find: "            if full_hist:\n                self.set_history_sync(thread_id, full_hist)\n            return full_hist or []\n        except"
+        replace: "            return []\n        except"
+    tests:
+      - "test_prompt_cache.py::test_a_conversation_is_whole_again_after_a_pause[qwen]"
+    rationale: "A history that Redis let go of is not read from the thread again, and the model is sent no conversation."
+
+  - id: M-CNV10-06
+    invariant: INV-CNV-10
+    file: apps/core/src/api/entities_api/cache/message_cache.py
+    edits:
+      - find: "    return messages[-(-over // HISTORY_STEP) * HISTORY_STEP :]\n"
+        replace: "    return messages[:HISTORY_LIMIT]\n"
+    tests: [test_prompt_cache.py::test_a_long_history_is_the_threads_end_and_begins_at_the_same_message_for_a_while]
+    rationale: "The beginning of a long thread is kept, and its newest messages never reach the model."
+
+  # ---------------------------------------------------------------- INV-INF-18: one cache, many owners
+  - id: M-INF18-01
+    invariant: INV-INF-18
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "            if spec.prompt_reuse:\n"
+        replace: "            if False:\n"
+    tests:
+      - "test_prompt_cache.py::test_no_two_owners_requests_begin_alike_where_a_prompt_is_served_again[ergo]"
+      - test_prompt_cache.py::test_the_call_that_writes_a_summary_has_its_owners_mark_too
+      - "test_prompt_cache.py::test_a_callers_request_begins_with_the_mark_of_its_keys_owner[kimi-messages]"
+    rationale: "The requests of all owners begin alike, and they share what the provider keeps of them (GAP-88)."
+
+  - id: M-INF18-02
+    invariant: INV-INF-18
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "            if spec.prompt_reuse:\n"
+        replace: "            if True:\n"
+    tests:
+      - "test_prompt_cache.py::test_no_two_owners_requests_begin_alike_where_a_prompt_is_served_again[qwen]"
+    rationale: "A host that keeps no prompt cache is sent a mark that every owner pays for and nobody needs."
+
+  - id: M-INF18-03
+    invariant: INV-INF-18
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "                    messages, tools, accounting_scope.identity.owner_user_id\n"
+        replace: "                    messages, tools, accounting_scope.identity.thread_id or \"none\"\n"
+    tests:
+      - "test_prompt_cache.py::test_no_two_owners_requests_begin_alike_where_a_prompt_is_served_again[gpt_oss]"
+      - "test_prompt_cache.py::test_a_callers_request_begins_with_the_mark_of_its_keys_owner[ergo-responses]"
+    rationale: "The mark is the thread's and not the owner's, and every caller of the compatible routes has the same one."
+
+  - id: M-INF18-04
+    invariant: INV-INF-18
+    file: apps/core/src/api/entities_api/clients/prompt_cache.py
+    edits:
+      - find: "    digest = hashlib.sha256(_DOMAIN + owner_user_id.encode(\"utf-8\")).hexdigest()\n"
+        replace: "    digest = hashlib.sha256(_DOMAIN).hexdigest()\n"
+    tests:
+      - test_prompt_cache.py::test_the_mark_stands_first_and_changes_nothing_else
+      - "test_prompt_cache.py::test_no_two_owners_requests_begin_alike_where_a_prompt_is_served_again[kimi]"
+    rationale: "Every owner has the same mark."
+
+  - id: M-INF18-05
+    invariant: INV-INF-18
+    file: apps/core/src/api/entities_api/clients/prompt_cache.py
+    edits:
+      - find: "    return _MARK.format(mark=digest[:16])\n"
+        replace: "    return _MARK.format(mark=owner_user_id)\n"
+    tests:
+      - test_prompt_cache.py::test_the_mark_stands_first_and_changes_nothing_else
+      - "test_prompt_cache.py::test_no_two_owners_requests_begin_alike_where_a_prompt_is_served_again[ergo]"
+    rationale: "The provider is told who the owner is."
+
+  - id: M-INF18-06
+    invariant: INV-INF-18
+    file: apps/core/src/api/entities_api/clients/prompt_cache.py
+    edits:
+      - find: "    if not isinstance(owner_user_id, str) or not owner_user_id:\n        raise ValueError(\"A cached request needs its owner\")\n"
+        replace: ""
+    tests: [test_prompt_cache.py::test_the_mark_stands_first_and_changes_nothing_else]
+    rationale: "A request without an owner gets a mark that all such requests share."
+
+  - id: M-INF18-07
+    invariant: INV-INF-18
+    file: apps/core/src/api/entities_api/clients/prompt_cache.py
+    edits:
+      - find: "    if tools:\n        function"
+        replace: "    if False:\n        function"
+    tests:
+      - "test_prompt_cache.py::test_no_two_owners_requests_begin_alike_where_a_prompt_is_served_again[gpt_oss]"
+      - test_prompt_cache.py::test_the_mark_stands_first_and_changes_nothing_else
+    rationale: "The tools have no mark, and a template that prints them first begins every owner's prompt alike."
+
+  - id: M-INF18-08
+    invariant: INV-INF-18
+    file: apps/core/src/api/entities_api/clients/prompt_cache.py
+    edits:
+      - find: "            {**first, \"content\": _marked_text(mark, first.get(\"content\"))},\n"
+        replace: "            first,\n"
+    tests:
+      - "test_prompt_cache.py::test_no_two_owners_requests_begin_alike_where_a_prompt_is_served_again[kimi]"
+      - test_prompt_cache.py::test_the_mark_stands_first_and_changes_nothing_else
+    rationale: "The system message has no mark, so without tools the requests of two owners begin alike."
+
+  - id: M-INF18-09
+    invariant: INV-INF-18
+    file: apps/core/src/api/entities_api/clients/prompt_cache.py
+    edits:
+      - find: "    return f\"{mark}\\n\\n{content}\" if content else mark\n"
+        replace: "    return f\"{content}\\n\\n{mark}\" if content else mark\n"
+    tests:
+      - test_prompt_cache.py::test_the_mark_stands_first_and_changes_nothing_else
+      - "test_prompt_cache.py::test_no_two_owners_requests_begin_alike_where_a_prompt_is_served_again[ergo]"
+    rationale: "The mark stands behind the instructions, which two owners may have in common."
+
+  - id: M-INF18-10
+    invariant: INV-INF-18
+    file: apps/core/src/api/entities_api/clients/prompt_cache.py
+    edits:
+      - find: "        return [{\"type\": \"text\", \"text\": mark}, *content]\n"
+        replace: "        return [*content, {\"type\": \"text\", \"text\": mark}]\n"
+    tests: [test_prompt_cache.py::test_the_mark_stands_first_and_changes_nothing_else]
+    rationale: "Behind instructions in parts the mark comes too late as well."
+
+  - id: M-INF18-11
+    invariant: INV-INF-18
+    file: apps/core/src/api/entities_api/clients/prompt_cache.py
+    edits:
+      - find: "        marked = [{\"role\": \"system\", \"content\": mark}, *messages]\n"
+        replace: "        marked = list(messages)\n"
+    tests:
+      - test_prompt_cache.py::test_the_mark_stands_first_and_changes_nothing_else
+      - "test_prompt_cache.py::test_a_callers_request_begins_with_the_mark_of_its_keys_owner[gpt_oss-chat completions]"
+    rationale: "A request without a system message has no mark."
+
+  - id: M-INF18-12
+    invariant: INV-INF-18
+    file: apps/core/src/api/entities_api/clients/prompt_cache.py
+    edits:
+      - find: "        named = {\"name\": function.pop(\"name\")} if \"name\" in function else {}\n"
+        replace: "        named = dict(function)\n"
+    tests: [test_prompt_cache.py::test_the_mark_stands_first_and_changes_nothing_else]
+    rationale: "The parameters of the first tool, which every client of a kind sends alike, stand before the mark."
+
+  - id: M-INF18-13
+    invariant: INV-INF-18
+    file: apps/core/src/api/entities_api/clients/prompt_cache.py
+    edits:
+      - find: "        function = dict(tools[0][\"function\"])\n"
+        replace: "        function = tools[0][\"function\"]\n"
+    tests: [test_prompt_cache.py::test_the_mark_stands_first_and_changes_nothing_else]
+    rationale: "The caller's own tool loses its name, and its next call goes without one."
+
+  - id: M-INF18-14
+    invariant: INV-INF-18
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "                    not spec.prompt_reuse\n                    and (\n"
+        replace: "                    False\n                    and (\n"
+    tests:
+      - "test_prompt_cache.py::test_what_a_host_served_and_stored_is_settled_and_shown_apart[qwen]"
+    rationale: "Cached tokens are settled for a model whose host was said to keep no cache, at a price that nobody agreed to."
+
+  - id: M-INF18-15
+    invariant: INV-INF-18
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "                        usage_meter.usage.cached_input_tokens\n                        or usage_meter.usage.cache_write_input_tokens\n"
+        replace: "                        usage_meter.usage.cached_input_tokens\n"
+    tests:
+      - "test_prompt_cache.py::test_what_a_host_served_and_stored_is_settled_and_shown_apart[qwen]"
+    rationale: "Such a host may store the prompts of all owners unnoticed until it serves one of them."
+
+  - id: M-INF18-16
+    invariant: INV-INF-18
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "    if usage.cache_write_input_tokens is not None:\n        # The part"
+        replace: "    if False:\n        # The part"
+    tests:
+      - "test_prompt_cache.py::test_what_a_host_served_and_stored_is_settled_and_shown_apart[ergo]"
+    rationale: "A caller is charged more for what was stored and is not told how much that was (GAP-90)."
+
+  - id: M-INF18-17
+    invariant: INV-INF-18
+    file: apps/core/src/api/entities_api/services/openai_responses_service.py
+    edits:
+      - find: "            **body.get(\"prompt_tokens_details\", {}),\n"
+        replace: "            \"cached_tokens\": body.get(\"prompt_tokens_details\", {}).get(\n                \"cached_tokens\", 0\n            ),\n"
+    tests:
+      - "test_prompt_cache.py::test_what_a_host_served_and_stored_is_settled_and_shown_apart[kimi]"
+    rationale: "The Responses API does not say what was stored."
+
+  - id: M-INF18-18
+    invariant: INV-INF-18
+    file: apps/core/src/api/entities_api/services/anthropic_messages_service.py
+    edits:
+      - find: "        \"cache_creation_input_tokens\": written,\n"
+        replace: "        \"cache_creation_input_tokens\": 0,\n"
+    tests:
+      - "test_prompt_cache.py::test_what_a_host_served_and_stored_is_settled_and_shown_apart[ergo]"
+    rationale: "The Messages API says that nothing was stored, and its counts no longer add up to the prompt."
+
+  - id: M-INF18-19
+    invariant: INV-INF-18
+    file: apps/core/src/api/entities_api/services/anthropic_messages_service.py
+    edits:
+      - find: "        \"input_tokens\": max(body[\"prompt_tokens\"] - cached - written, 0),\n"
+        replace: "        \"input_tokens\": max(body[\"prompt_tokens\"] - cached, 0),\n"
+    tests:
+      - "test_prompt_cache.py::test_what_a_host_served_and_stored_is_settled_and_shown_apart[kimi]"
+    rationale: "What was stored is counted twice, so a client that adds the counts takes its context for fuller than it is."
+
+  - id: M-INF18-20
+    invariant: INV-INF-18
+    file: apps/core/src/api/entities_api/clients/bedrock_models.py
+    edits:
+      - find: "    prompt_reuse: bool = False\n"
+        replace: "    prompt_reuse: bool = True\n"
+    tests: [test_prompt_cache.py::test_every_managed_model_says_what_its_host_does]
+    rationale: "A model that nobody has looked at is taken to have a prompt cache."
+
+  # ---------------------------------------------------------------- INV-COD-38: each line stays where it was shown
+  - id: M-COD38-17
+    invariant: INV-COD-38
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                    self._coding[\"step\"] = turn_count\n"
+        replace: "                    pass\n"
+    tests:
+      - "test_coding_model_calls.py::test_the_model_is_told_its_steps_and_how_a_task_ends[ergo]"
+      - test_coding_model_calls.py::test_the_step_of_a_turn_is_the_engines_word_and_of_one_run
+    rationale: "Nobody knows afterwards which step a turn was, and the lines that were shown go again."
+
+  - id: M-COD38-18
+    invariant: INV-COD-38
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "    if coding.get(\"step\"):\n        beside[\"step\"] = coding[\"step\"]\n"
+        replace: ""
+    tests:
+      - test_coding_model_calls.py::test_a_reply_is_words_beside_a_call_only_in_a_coding_runs_turn_with_calls
+      - test_coding_model_calls.py::test_the_step_of_a_turn_is_the_engines_word_and_of_one_run
+    rationale: "The step of a turn is not stored with its calls."
+
+  - id: M-COD38-19
+    invariant: INV-COD-38
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "                        if message.run_id == run_id\n"
+        replace: "                        if True\n"
+    tests:
+      - test_coding_model_calls.py::test_a_later_run_is_told_its_own_steps_and_none_of_an_earlier_one
+      - test_coding_model_calls.py::test_the_step_of_a_turn_is_the_engines_word_and_of_one_run
+    rationale: "A later Run is told the steps that an earlier one had left, as if they were its own."
+
+  - id: M-COD38-20
+    invariant: INV-COD-38
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "    return step if type(step) is int and step > 0 else None  # noqa: E721\n"
+        replace: "    return step\n"
+    tests: [test_coding_model_calls.py::test_the_step_of_a_turn_is_the_engines_word_and_of_one_run]
+    rationale: "Whatever stands in the place of a step is taken for one."
+
+  - id: M-COD38-21
+    invariant: INV-COD-38
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "        plain = [replace(item, line=None) for item in self.items]\n"
+        replace: "        plain = self.items\n"
+    tests: [test_coding_model_calls.py::test_each_result_goes_on_to_say_what_the_reply_after_it_was_told]
+    rationale: "A summary keeps the number of steps that were left at some point as if it were a fact."
+
+  - id: M-COD38-22
+    invariant: INV-COD-38
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "            payload[\"content\"] = f\"{content}\\n{self.line}\"\n"
+        replace: "            payload[\"content\"] = f\"{self.line}\\n{content}\"\n"
+    tests:
+      - test_coding_model_calls.py::test_each_result_goes_on_to_say_what_the_reply_after_it_was_told
+      - "test_coding_model_calls.py::test_the_model_is_told_its_steps_and_how_a_task_ends[qwen]"
+    rationale: "The line stands before a long output, far from where the model reads on."

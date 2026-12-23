@@ -603,7 +603,8 @@ def error_body(error: CompatError, request_id: str) -> dict:
 
 # --------------------------------------------------------------------------- the reply
 def usage_of(body) -> dict:
-    """Anthropic's usage from the route's usage: the cached input apart, as Anthropic counts it.
+    """Anthropic's usage from the route's usage: the input that the host's prompt cache served and
+    the input that it wrote there apart, as Anthropic counts them.
 
     A local model's reply has no counts (INV-INF-13); its usage is zero."""
     if body is None:
@@ -613,10 +614,12 @@ def usage_of(body) -> dict:
             "cache_read_input_tokens": 0,
             "output_tokens": 0,
         }
-    cached = body.get("prompt_tokens_details", {}).get("cached_tokens", 0) or 0
+    details = body.get("prompt_tokens_details", {})
+    cached = details.get("cached_tokens", 0) or 0
+    written = details.get("cache_write_tokens", 0)
     return {
-        "input_tokens": max(body["prompt_tokens"] - cached, 0),
-        "cache_creation_input_tokens": 0,
+        "input_tokens": max(body["prompt_tokens"] - cached - written, 0),
+        "cache_creation_input_tokens": written,
         "cache_read_input_tokens": cached,
         "output_tokens": body["completion_tokens"],
     }

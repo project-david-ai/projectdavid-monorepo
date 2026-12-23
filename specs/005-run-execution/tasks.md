@@ -19,7 +19,7 @@ the id given as "001: Tnnn".
 ## Format: `[ID] [P?] [Story] Description`
 
 - **[P]**: can run in parallel (different files, no dependency)
-- **[Story]**: the user story in spec.md (US1 to US6)
+- **[Story]**: the user story in spec.md (US1 to US8)
 
 ## Phase 1: Baseline (done)
 
@@ -245,3 +245,10 @@ truncation is fixed or replaced. T009 (the MySQL admission race) stays open on p
 **Checkpoint (2026-12-22, a MySQL server in CI)**: T009 is done, which the checkpoints above left open
 on purpose. This context has 12 invariants, 39 test functions and 84 required mutants, and one open gap
 (GAP-53).
+
+## Phase 18: What a run sends its model grows at its end (the coding agent's T114)
+
+- [X] T057 MEDIUM [US8] GAP-87: a prompt cache could serve no run but the first half of a coding run, because each call began with another time, a full history began at another message at every call and a coding run took its line of steps left back. The engine sets one clock for all the calls of a run (its start, or the present when it is taken up again an hour or more later); where the managed model's host may serve a prompt again the clock names the hour alone and a history is cut by quarters of its budget; the history in Redis loses fifty messages at a time (003: T030); the line of steps left stays where it was (016: T114, INV-COD-38). Catalogue INV-RUN-08, prove it in `tests/invariants/test_prompt_cache.py` (8 test functions) and `test_coding_model_calls.py` (2), against the real engine, workers and transport, and require M-RUN08-01 to M-RUN08-20, per FR-013 [done 2026-12-23: `orchestration/engine/orchestrator_core.py`, `orchestration/mixins/context_mixin.py`, `utilities/conversation_truncator.py`, `cache/message_cache.py`; no status, route, field or setting is added or changed, and what a run on another host is sent changes only in that its clock stands still] (016: T114; 001: T152)
+
+**Checkpoint (2026-12-23, prompt caching)**: this context has 13 invariants, 49 test functions and 104
+required mutants, and one open gap (GAP-53).

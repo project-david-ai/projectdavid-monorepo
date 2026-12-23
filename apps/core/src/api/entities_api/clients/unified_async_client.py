@@ -22,6 +22,7 @@ from .call_faults import ProviderFault, is_passing_status
 from .inference_usage import ChatCompletionFinalUsageMeter, InferenceAttemptMeter
 from .managed_billing_bridge import ManagedBillingBridge
 from .managed_vision import prepare_managed_vision_request
+from .prompt_cache import mark_request
 
 # ------------------------------------------------------------------
 # GLOBAL CLIENT CACHE (Critical for Performance)
@@ -356,6 +357,12 @@ class AsyncUnifiedInferenceClient:
                 != {"include_usage": True}
             ):
                 raise RuntimeError("Inference provider unavailable.")
+            if spec.prompt_reuse:
+                # One account serves every owner here, so one prompt cache does too: each
+                # request begins with its owner's mark (INV-INF-18).
+                messages, tools = mark_request(
+                    messages, tools, accounting_scope.identity.owner_user_id
+                )
             # Validate the final context, including native tools, before any
             # durable claim, wallet admission or provider request.
             if spec.vision:
@@ -557,8 +564,10 @@ class AsyncUnifiedInferenceClient:
                     spec.family == "gpt_oss"
                     and usage_meter.usage.cache_write_input_tokens
                 )
+                # A host that is taken to keep no prompt cache reports none: its requests carry
+                # no owner's mark, and no price of a cached token was agreed for them.
                 or (
-                    spec.family == "qwen"
+                    not spec.prompt_reuse
                     and (
                         usage_meter.usage.cached_input_tokens
                         or usage_meter.usage.cache_write_input_tokens

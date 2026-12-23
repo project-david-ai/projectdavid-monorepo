@@ -836,7 +836,8 @@ class OrchestratorCore(
         self._empty_turn = False
         self._empty_turn_retries = 0
         self._call_faults = 0
-        self._run_started_at = None
+        # The time that the model is told, one for all the calls that follow (INV-RUN-08).
+        self._run_clock = None
         # The coding tool's declaration from the Run's own snapshot (spec 016); set below,
         # once the harness has opened the Run's attempt.
         self._coding = None
@@ -967,6 +968,9 @@ class OrchestratorCore(
                 self._research_synthesis_retry_pending = False
                 turn_count += 1
                 self._research_turn_number = turn_count
+                if self._coding:
+                    # Kept beside the calls that this turn makes (INV-COD-38).
+                    self._coding["step"] = turn_count
                 self._research_turn_state_persisted = False
                 self._research_finalizing = False
                 self._research_output_role = None
@@ -990,7 +994,11 @@ class OrchestratorCore(
                     if started_at is None:
                         started_at = int(time.time())
                         fields["started_at"] = started_at
-                    self._run_started_at = started_at
+                    if self._run_clock is None:
+                        # When the Run began; or the present, for one that goes on an hour or
+                        # more later, once its client has answered.
+                        now = int(time.time())
+                        self._run_clock = started_at if now - started_at < 3600 else now
 
                     await self._native_exec.update_run_fields(
                         run_id,

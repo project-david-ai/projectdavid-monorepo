@@ -1082,7 +1082,7 @@ class _ManagedProvider:
     def handler(self, request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
         self.calls.append(body)
-        asked = body["messages"][0].get("content") == condensation.SUMMARY_INSTRUCTION
+        asked = condensation.SUMMARY_INSTRUCTION in str(body["messages"][0]["content"])
         prompt = _size(body["messages"])
         frames = [
             {

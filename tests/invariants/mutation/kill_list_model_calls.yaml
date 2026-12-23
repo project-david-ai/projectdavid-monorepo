@@ -12,8 +12,8 @@ mutants:
     invariant: INV-COD-35
     file: apps/core/src/api/entities_api/services/coding_condensation.py
     edits:
-      - find: "    return {\"note\": text}\n"
-        replace: "    return {}\n"
+      - find: "        beside[\"text\"] = text\n"
+        replace: "        pass\n"
     tests: [test_coding_model_calls.py::test_what_the_model_writes_beside_a_call_goes_back_to_it_with_the_call]
     rationale: "The words are dropped, as they always were: the model meets its own calls without what it had found."
 
@@ -21,8 +21,8 @@ mutants:
     invariant: INV-COD-35
     file: apps/core/src/api/entities_api/services/coding_condensation.py
     edits:
-      - find: "    if not coding or not calls or not text:\n        return {}\n    if text"
-        replace: "    if not calls or not text:\n        return {}\n    if text"
+      - find: "    if not coding or not calls:\n        return {}\n"
+        replace: "    if not calls:\n        return {}\n    coding = coding or {}\n"
     tests: [test_coding_model_calls.py::test_a_reply_is_words_beside_a_call_only_in_a_coding_runs_turn_with_calls]
     rationale: "Every Run keeps words beside its calls, so an ordinary chat's record changes."
 
@@ -30,8 +30,8 @@ mutants:
     invariant: INV-COD-35
     file: apps/core/src/api/entities_api/services/coding_condensation.py
     edits:
-      - find: "    if not coding or not calls or not text:\n        return {}\n    if text"
-        replace: "    if not coding or not text:\n        return {}\n    if text"
+      - find: "    if not coding or not calls:\n        return {}\n"
+        replace: "    if not coding:\n        return {}\n"
     tests: [test_coding_model_calls.py::test_a_reply_is_words_beside_a_call_only_in_a_coding_runs_turn_with_calls]
     rationale: "A turn without a call keeps its reply twice."
 
@@ -39,8 +39,8 @@ mutants:
     invariant: INV-COD-35
     file: apps/core/src/api/entities_api/services/coding_condensation.py
     edits:
-      - find: "    if text.startswith((\"{\", \"```\")) and text.endswith((\"}\", \"```\")):\n        return {}\n"
-        replace: ""
+      - find: "    if text and not (text.startswith((\"{\", \"```\")) and text.endswith((\"}\", \"```\"))):\n"
+        replace: "    if text:\n"
     tests: [test_coding_model_calls.py::test_a_reply_is_words_beside_a_call_only_in_a_coding_runs_turn_with_calls]
     rationale: "A call that a model wrote as text comes back to it a second time, beside itself."
 
@@ -48,8 +48,8 @@ mutants:
     invariant: INV-COD-35
     file: apps/core/src/api/entities_api/services/coding_condensation.py
     edits:
-      - find: "    if text.startswith((\"{\", \"```\")) and text.endswith((\"}\", \"```\")):\n"
-        replace: "    if text.startswith((\"{\", \"```\")):\n"
+      - find: "    if text and not (text.startswith((\"{\", \"```\")) and text.endswith((\"}\", \"```\"))):\n"
+        replace: "    if text and not text.startswith((\"{\", \"```\")):\n"
     tests: [test_coding_model_calls.py::test_a_reply_is_words_beside_a_call_only_in_a_coding_runs_turn_with_calls]
     rationale: "Words that begin with a command's block are taken for a call and dropped."
 
@@ -129,8 +129,8 @@ mutants:
     invariant: INV-COD-35
     file: apps/core/src/api/entities_api/services/message_service.py
     edits:
-      - find: "                metadata = {**metadata, NOTE_KEY: {\"text\": note}}\n"
-        replace: "                metadata = {NOTE_KEY: {\"text\": note}}\n                complete_message = note\n"
+      - find: "                metadata = {**metadata, NOTE_KEY: note}\n"
+        replace: "                metadata = {NOTE_KEY: note}\n                complete_message = note.get(\"text\")\n"
     tests: [test_coding_model_calls.py::test_what_the_model_writes_beside_a_call_goes_back_to_it_with_the_call]
     rationale: "The words replace the calls in the message's content, so every reader of the thread loses the calls."
 
@@ -541,26 +541,26 @@ mutants:
     invariant: INV-COD-37
     file: apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py
     edits:
-      - find: "        if began and getattr(self, \"_coding\", None):\n"
-        replace: "        if False:\n"
+      - find: "        told = getattr(self, \"_run_clock\", None)\n"
+        replace: "        told = None\n"
     tests: [test_coding_model_calls.py::test_each_call_begins_with_all_that_the_call_before_it_was_sent]
     rationale: "The time of the call heads each context again, and no prompt cache can serve what follows it (GAP-85)."
 
   - id: M-COD37-10
     invariant: INV-COD-37
-    file: apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
     edits:
-      - find: "        if began and getattr(self, \"_coding\", None):\n"
-        replace: "        if began:\n"
+      - find: "            told[newest] = line(steps[item.id])\n"
+        replace: "            pass\n"
     tests: [test_coding_model_calls.py::test_each_call_begins_with_all_that_the_call_before_it_was_sent]
-    rationale: "The clock of every Run stands still, also of one that waits a day for its client."
+    rationale: "From the middle of the budget on each call takes back the line that the one before it was sent, and nothing after it is served again (GAP-87)."
 
   - id: M-COD37-11
     invariant: INV-COD-37
     file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
     edits:
-      - find: "                    self._run_started_at = started_at\n"
-        replace: ""
+      - find: "                        self._run_clock = started_at if now - started_at < 3600 else now\n"
+        replace: "                        self._run_clock = None\n"
     tests: [test_coding_model_calls.py::test_each_call_begins_with_all_that_the_call_before_it_was_sent]
     rationale: "Nobody tells the builders when the Run began, so the clock moves on."
 
@@ -694,10 +694,10 @@ mutants:
 
   - id: M-COD38-13
     invariant: INV-COD-38
-    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
     edits:
-      - find: "        self._tell_steps_left(items)\n"
-        replace: ""
+      - find: "    return [replace(item, line=told.get(at)) for at, item in enumerate(items)]\n"
+        replace: "    return list(items)\n"
     tests:
       - test_coding_model_calls.py::test_the_model_is_told_its_steps_and_how_a_task_ends
       - test_coding_model_calls.py::test_the_line_is_counted_and_stands_in_a_result_of_the_tool_alone
@@ -705,32 +705,30 @@ mutants:
 
   - id: M-COD38-14
     invariant: INV-COD-38
-    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
     edits:
-      - find: "        for at in range(len(items) - 1, -1, -1):\n            result = items[at]\n"
-        replace: "        for at in range(len(items)):\n            result = items[at]\n"
+      - find: "            newest = at\n"
+        replace: "            newest = at if newest is None else newest\n"
     tests: [test_coding_model_calls.py::test_the_model_is_told_its_steps_and_how_a_task_ends]
     rationale: "The oldest result says how many steps are left, far from where the model reads on."
 
   - id: M-COD38-15
     invariant: INV-COD-38
-    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
     edits:
-      - find: "            if result.role == \"tool\":\n                content"
-        replace: "            if True:\n                content"
+      - find: "        if item.role == \"tool\":\n            newest = at\n"
+        replace: "        if item.role != \"assistant\":\n            newest = at\n"
     tests: [test_coding_model_calls.py::test_the_line_is_counted_and_stands_in_a_result_of_the_tool_alone]
     rationale: "The platform's line stands in a message of the owner, as if they had written it."
 
   - id: M-COD38-16
     invariant: INV-COD-38
-    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
     edits:
-      - find: "        self._tell_steps_left(items)\n"
-        replace: ""
-      - find: "        context = conversation.build(system)\n"
-        replace: "        self._tell_steps_left(conversation.items)\n        context = conversation.build(system)\n"
+      - find: "                else unit_payloads(self.items, unit)\n            )\n            self._sizes[key]"
+        replace: "                else [self.items[i].payload for i in range(unit.start, unit.end)]\n            )\n            self._sizes[key]"
     tests: [test_coding_model_calls.py::test_the_line_is_counted_and_stands_in_a_result_of_the_tool_alone]
-    rationale: "The line is added after the context was measured, so what is sent is longer than what was planned."
+    rationale: "The context is measured without the lines, so what is sent is longer than what was planned."
 
   # ---------------------------------------------------------------- INV-COD-01: the folder of the Run's environment
   - id: M-COD01-20

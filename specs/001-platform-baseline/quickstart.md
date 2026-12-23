@@ -12,7 +12,7 @@ pip install -r /tmp/core-reqs.txt pytest pyyaml
 
 cd tests/invariants
 python -m pytest -m "not mutation"     # invariants, gaps and registry checks (about 12 min on 4 cores)
-python -m pytest                       # everything, including the 1915 required mutants (about 80 min on 4 cores)
+python -m pytest                       # everything, including the 1967 required mutants (about 80 min on 4 cores)
 ```
 
 The tests that let two requests meet on MySQL (marker `mysql`, and 14 of the mutants) are skipped
@@ -61,7 +61,8 @@ invisible, mutate both layers in one mutant.
    `@gap("GAP-..", "...")` from `invariant_support`.
 3. Add a mutant to `mutation/kill_list.yaml` (or, for the coding agent's context,
    `mutation/kill_list_coding.yaml`, for the outbound gateway's,
-   `mutation/kill_list_gateway.yaml`, and for a fault that only MySQL shows,
+   `mutation/kill_list_gateway.yaml`, for what a prompt cache can serve,
+   `mutation/kill_list_prompt_cache.yaml`, and for a fault that only MySQL shows,
    `mutation/kill_list_mysql.yaml`) for every enforced invariant.
 4. `python render_contracts.py` to refresh `specs/001-platform-baseline/contracts/` and the
    `contracts/invariants.md` of every context spec.

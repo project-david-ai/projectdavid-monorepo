@@ -81,6 +81,14 @@ What the code enforces:
   `user`, with the metadata key `condensation`, which only the engine writes. Every other run goes
   through the legacy truncation (`ConversationTruncator`), which leaves out the oldest messages
   first and may cut through an exchange (GAP-53, open).
+- What a run sends its model grows at its end, so that a host with a prompt cache can serve each call
+  from the one before (INV-RUN-08; GAP-87 closed 2026-12-23; what such a host serves is in
+  [prompt-caching.md](../007-inference-accounting/contracts/prompt-caching.md) of 007). The engine sets one
+  clock for all the calls that one worker makes of a run (`_run_clock`): the run's `started_at`, or the
+  present when that lies an hour or more back. Nothing of it is stored. Where the managed model's host may
+  serve a prompt again (`prompt_reuse` in Core's catalogue) the clock names the hour alone and the legacy
+  truncation leaves out whole quarters of its budget at a time; elsewhere it names the second and cuts to
+  fit.
 - One non-terminal run per thread (INV-RUN-01), at admission and when a finished run resumes;
   the terminal statuses are `completed`, `failed`,
   `cancelled` and `expired`. `cancelling` exists in the vocabulary without special handling in

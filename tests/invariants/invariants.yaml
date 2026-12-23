@@ -382,6 +382,22 @@ invariants:
     code:
       - apps/core/src/api/entities_api/services/scratchpad_resource_service.py::_owned_thread
       - packages/orm/src/projectdavid_orm/projectdavid_orm/models.py::Scratchpad
+  - id: INV-CNV-10
+    kind: aggregate
+    context: conversation
+    aggregate: Thread
+    rule: >-
+      The history that Redis holds of a thread is the thread's own, whole or its end. A read that
+      finds none loads the thread from the database and stores it; a message that is written while
+      none is held is left to that read and never begins a history, so a list that expired does not
+      come back with one message, which a model would be sent as the whole conversation. The list
+      holds at most two hundred messages, and the oldest fifty go at once when there would be more
+      (INV-RUN-08).
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/cache/message_cache.py::MessageCache
+      - apps/core/src/api/entities_api/cache/message_cache.py::_kept
+      - apps/core/src/api/entities_api/routers/messages_router.py::_push_to_redis
   # ------------------------------------------------------------------ agent
   - id: INV-AGT-01
     kind: aggregate
@@ -520,6 +536,29 @@ invariants:
     status: enforced
     code:
       - apps/core/src/api/entities_api/routers/runs_router.py
+  - id: INV-RUN-08
+    kind: aggregate
+    context: runs
+    aggregate: Run
+    rule: >-
+      What a Run sends its model grows at its end, so that a prompt cache can serve the next call
+      from this one. The clock at the head of the system message says the same in every call of a
+      Run: the time when the Run began, or the present when the Run is taken up again an hour or
+      more after that. Where the model's host may serve the start of a prompt again (INV-INF-18)
+      the clock names the hour alone, so the Runs of a chat within one hour go on from one another
+      as well, and a history that no longer fits is cut by whole quarters of its budget, so its
+      start stays where it is until a quarter has been added again; such a cut leaves out nothing
+      of the newest request or the newest tool exchange that a cut to fit would have kept, and
+      begins with no result whose call is gone. On every other host the clock names the second and
+      the history is cut to fit, as before.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
+      - apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_today
+      - apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_host_reuses_prompts
+      - apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_set_up_context_window
+      - apps/core/src/api/entities_api/utilities/conversation_truncator.py::_cut_in_steps
+      - apps/core/src/api/entities_api/cache/message_cache.py::_kept
   - id: PI-01
     kind: process
     context: runs
@@ -1018,6 +1057,34 @@ invariants:
       - apps/core/src/api/entities_api/clients/bedrock_models.py::MODELS
       - apps/core/src/api/entities_api/services/coding_tool.py::completion_cap
       - apps/core/src/api/entities_api/services/openai_compat_service.py::check_for_model
+  - id: INV-INF-18
+    kind: aggregate
+    context: accounting
+    aggregate: InferenceUsageAttempt
+    rule: >-
+      No owner is served what another owner's request left in the prompt cache of a managed model,
+      and what such a cache served and stored is counted apart. All owners reach a managed model
+      through one account of the operator's, so they share its cache. Core's catalogue says of each
+      managed model whether its host may serve the start of a prompt again, and every request to
+      such a model, whichever way it came (a Run, the call that writes a summary, a compatible
+      route), begins with a mark of its owner: at the head of the system message, which is made
+      when there is none, and of the first tool's description, because a model's template may print
+      either first. An owner's mark is the same in all their requests and is no other owner's; it
+      is a digest, so it tells the provider nobody's id. Nothing else of the request changes, and
+      without an owner nothing is claimed or sent. Tokens that the host read from its cache and
+      tokens that it wrote there are settled as such and shown as such to the callers of the
+      compatible routes; a report of either for a model that the catalogue says it of nowhere is not
+      settled, and nor is a written token of GPT-OSS, whose cache has no such price.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/clients/prompt_cache.py::owner_mark
+      - apps/core/src/api/entities_api/clients/prompt_cache.py::mark_request
+      - apps/core/src/api/entities_api/clients/bedrock_models.py::BedrockModel
+      - apps/core/src/api/entities_api/clients/bedrock_models.py::may_reuse_prompts
+      - apps/core/src/api/entities_api/clients/unified_async_client.py::_stream_chat_completion
+      - apps/core/src/api/entities_api/services/openai_compat_service.py::usage_body
+      - apps/core/src/api/entities_api/services/openai_responses_service.py::usage_of
+      - apps/core/src/api/entities_api/services/anthropic_messages_service.py::usage_of
   - id: PI-03
     kind: process
     context: accounting
@@ -3113,7 +3180,8 @@ invariants:
       calls of such a turn, and every later context of the thread's coding Runs gives them as the
       text of the message that holds the calls, a masked one too; a summary is told them. The
       content of the stored message stays its calls alone, which every reader of a thread relies
-      on, and no other Run stores such words or is sent them. They are the model's only on a
+      on (the turn's step is kept beside them as well, INV-COD-38), and no other Run stores such
+      words or is sent them. They are the model's only on a
       message that the engine wrote for a Run: what a client puts into a message's metadata is not,
       and the message service refuses them from every caller but the engine. A reply that is
       nothing but an object or a fenced block, as a model leaves that writes its call as text, is
@@ -3168,10 +3236,10 @@ invariants:
       each process, Core's and the sandbox service's, for all the clients that live for one call
       (the admission and the settlement of a managed call, the command's way to the sandbox and the
       sandbox's question to Core), and the shared context checks a server as strictly as one that
-      httpx makes for a client of its own. The clock at the head of the system message stands at the
-      time when the Run began, so that each call's context begins with all that the call before it
-      was sent, up to the newest result (INV-COD-38), and a prompt cache can serve it until the
-      context is condensed (INV-COD-13).
+      httpx makes for a client of its own. Each call's context begins with all that the call before
+      it was sent, so a prompt cache can serve it, until the context is condensed (INV-COD-13): the
+      clock at the head of the system message stands still (INV-RUN-08), and each line that named
+      the steps left stays where it was (INV-COD-38).
     status: enforced
     code:
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
@@ -3192,17 +3260,24 @@ invariants:
       there, and never more than the engine gives every Run (200); the Run's record names it, and a
       Run that uses it up fails in the fixed words (INV-HRN-05). The instruction block says the
       number, and that a reply without a tool call ends the task. From the middle of the budget on
-      the newest tool result, and no other message, ends with the number of steps that are left; in
-      the last quarter that line asks the model to bring its work to an end, and at the last step it
-      says that no result would reach it. The line belongs to the context of that one call and
-      counts in its size; it is stored nowhere and no client is sent it. For a Run that does not
-      declare the coding tool `max_turns` stays advice.
+      the newest tool result of each call, and no other message, ends with the number of steps that
+      are left; in the last quarter that line asks the model to bring its work to an end, and at the
+      last step it says that no result would reach it. In the Run's later calls each result goes on
+      to say what the reply after it was told: the engine stores the step of a turn beside its
+      calls, never the line, and a call that was asked again (INV-COD-36) leaves the line of the
+      answer that was kept. A line counts in the size of the context. A later Run of the thread is
+      told its own steps and none of an earlier one, a masked result and the text that a summary is
+      written from say none, and no client is sent one. For a Run that does not declare the coding
+      tool `max_turns` stays advice.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/coding_tool.py::step_budget
       - apps/core/src/api/entities_api/services/coding_tool.py::steps_line
       - apps/core/src/api/entities_api/services/coding_tool.py::steps_rule
-      - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_tell_steps_left
+      - apps/core/src/api/entities_api/services/coding_condensation.py::with_steps_left
+      - apps/core/src/api/entities_api/services/coding_condensation.py::step_of
+      - apps/core/src/api/entities_api/services/coding_condensation.py::Item
+      - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_condensed_coding_context
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
   - id: PI-16
     kind: process
@@ -6012,8 +6087,8 @@ gaps:
     encoded_by: []
     resolution: >-
       Closed 2026-12-23 (spec 016 T111). A model that needs the present time has a terminal to ask.
-      Every other Run is told the time of each call as before. What a cache saves is not measured
-      here.
+      What a cache saves is not measured here. Every other Run, and the second half of a coding
+      Run's budget, followed the same day (GAP-87).
     regression_tests:
       - test_coding_model_calls.py::test_each_call_begins_with_all_that_the_call_before_it_was_sent
   - id: GAP-86
@@ -6042,3 +6117,110 @@ gaps:
       the storage is read where it lies. The proof stores the archive with the real Files service.
     regression_tests:
       - test_coding_agent.py::test_an_import_reads_the_archive_where_the_files_service_stored_it
+  - id: GAP-87
+    severity: medium
+    status: closed
+    title: A prompt cache could serve no Run but the first half of a coding Run
+    invariants: [INV-RUN-08, INV-COD-37, INV-COD-38]
+    observed:
+      - apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_today
+      - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_condensed_coding_context
+      - apps/core/src/api/entities_api/utilities/conversation_truncator.py::truncate
+      - apps/core/src/api/entities_api/cache/message_cache.py::append_message
+    impact: >-
+      A provider that keeps prompts charges a small part of the price for what it serves again, and
+      some charge more than the price for what they store. The context of every Run that does not
+      code began with the time of the call, to the second, so none of its calls went on from the one
+      before, and a chat on such a host paid for storing what was never read. In a coding Run each
+      call from the middle of the budget on took back the line of steps left that the one before had
+      been sent, so whatever came after that line was new. A history that filled its budget was cut
+      to fit, so it began at another message in every call, and the history that Redis holds of a
+      thread of two hundred messages lost its oldest message with every new one. One host with such
+      a cache, measured on 2026-12-23, serves a request from an earlier one only when it begins with
+      the whole of it: there the smallest of these changes costs everything.
+    remediation: >-
+      Let every context grow at its end: one clock for all the calls of a Run, by the hour where the
+      host may serve a prompt again, a line that stays where it was shown, and cuts that are made
+      rarely instead of at every message.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-23 (spec 016 T114, contract 007 prompt-caching). What still begins anew is
+      written there: the next hour, a cut, a condensation, a changed Assistant.
+    regression_tests:
+      - test_prompt_cache.py::test_each_run_of_a_chat_goes_on_from_all_that_the_one_before_was_sent
+      - test_prompt_cache.py::test_a_run_that_waited_for_its_client_goes_on_from_its_last_call
+      - test_prompt_cache.py::test_a_chat_that_no_longer_fits_is_cut_in_steps_where_a_prompt_is_served_again
+      - test_prompt_cache.py::test_a_long_history_is_the_threads_end_and_begins_at_the_same_message_for_a_while
+      - test_coding_model_calls.py::test_each_call_begins_with_all_that_the_call_before_it_was_sent
+  - id: GAP-88
+    severity: medium
+    status: closed
+    title: One owner's request could be served from another owner's in a managed model's prompt cache
+    invariants: [INV-INF-18]
+    observed:
+      - apps/core/src/api/entities_api/clients/unified_async_client.py::_stream_chat_completion
+    impact: >-
+      A managed model's host keeps its prompt cache per account, and every owner of a deployment
+      reaches it through the operator's one account. On the compatible routes, whose requests are the
+      caller's own text from the first word on, an owner who sent a text of a thousand tokens or
+      more that another owner had sent shortly before could see in the usage (`cached_tokens`), and in
+      the time that the answer took, that somebody had sent it. No text of another owner could be
+      read, and a request that began in any other way learned nothing. A Run's request began with the
+      time of its call, which hid this by chance; a clock that names the hour alone (GAP-87) no
+      longer would.
+    remediation: >-
+      Begin every request to such a model with a mark that is the same for all requests of its owner
+      and differs from every other owner's.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-23 (spec 016 T114): the one transport of the managed models adds the mark, so no
+      route, worker or summary call can leave it out.
+    regression_tests:
+      - test_prompt_cache.py::test_no_two_owners_requests_begin_alike_where_a_prompt_is_served_again
+      - test_prompt_cache.py::test_the_call_that_writes_a_summary_has_its_owners_mark_too
+      - test_prompt_cache.py::test_a_callers_request_begins_with_the_mark_of_its_keys_owner
+  - id: GAP-89
+    severity: medium
+    status: closed
+    title: The first answer after a pause was given without the conversation before it
+    invariants: [INV-CNV-10]
+    observed:
+      - apps/core/src/api/entities_api/cache/message_cache.py::append_message
+      - apps/core/src/api/entities_api/routers/messages_router.py::_push_to_redis
+    impact: >-
+      The first call of a Run reads the thread from Redis, whose copy expires an hour after a Run last
+      wrote to it. A message that was written after that began a new list, and the model was sent that
+      one message as the whole conversation: the assistant answered as if nothing had been said
+      before. It went on so, with the messages since the pause alone, until a Run of the thread used a
+      tool: a Run's later calls read the database and fill the list from it. Nothing was lost from the
+      record. Coding Runs and Runs of the managed vision models read the database at every call, and a
+      message with an attachment sends the call there too; they were not touched.
+    remediation: >-
+      Append a message only to a list that is there, and let the read that finds none load the thread.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-23 (spec 016 T114), found when the long threads of GAP-87 were read: both writers
+      use RPUSHX. A thread's first message is read from the database once.
+    regression_tests:
+      - test_prompt_cache.py::test_a_conversation_is_whole_again_after_a_pause
+      - test_prompt_cache.py::test_no_message_begins_a_history_and_every_one_goes_on_with_it
+  - id: GAP-90
+    severity: low
+    status: closed
+    title: A caller was not told what the model's host had stored in its prompt cache
+    invariants: [INV-INF-18]
+    observed:
+      - apps/core/src/api/entities_api/services/openai_compat_service.py::usage_body
+      - apps/core/src/api/entities_api/services/anthropic_messages_service.py::usage_of
+    impact: >-
+      Hosts that charge more for the input that they store report it, and Core settled it as they
+      reported it. The compatible routes told the caller only what had been served again: the written
+      tokens were missing from OpenAI's shapes, and in Anthropic's they stood as `0` beside an
+      `input_tokens` that still held them. A caller could not see why a request had cost more than its
+      tokens.
+    remediation: Show the written tokens where each dialect has a place for them.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-23 (spec 016 T114).
+    regression_tests:
+      - test_prompt_cache.py::test_what_a_host_served_and_stored_is_settled_and_shown_apart

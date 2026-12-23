@@ -560,6 +560,30 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   the service itself and follows the setting. Core 1.82.0 and 1.83.0 have the fault.
   `git show f953a71:$C/routers/workspaces_router.py | grep -n 'files.samba_client'`;
   `git grep -n 'self.samba_client = None' -- packages/services`.
+- **E68** (2026-12-23, read in the code at 0ae4cfb after the maintainer asked why nothing was cached, and
+  replayed with the platform's own code) What kept a prompt cache from serving the platform's calls.
+  - Every Run but a coding Run named the time of each call, to the second, in the first line of its
+    context. Each message of a chat is a Run, so no call of a chat began like the one before it.
+  - A coding Run's steps-left line (D102) was taken back at the next call. From the middle of the budget
+    on, each call therefore left out something that the one before it had been sent.
+  - A history over its budget was cut to fit exactly. Replayed over a Run of 120 calls on a window of
+    128,000 tokens, whose results have 200 to 4,000 tokens: the context began at another message in 53 of
+    the calls. Cut by quarters of the budget it did so in 7, and at the list prices of O43 for Ergo 1.0
+    the input costs $1.24 instead of $7.00. The context was a tenth smaller on average.
+  - The history that Redis holds lost its oldest message with every new one from the 200th on.
+  - The compatible routes said of the prompt what the host had read from its cache and not what it had
+    written there. The ledger and the billing service had both (GAP-90).
+  - Nothing told one owner's request from another's: all reach a managed model with the operator's one
+    key (GAP-88).
+  - Beside it, while the long threads were read: a message was pushed to the thread's list in Redis
+    whether the list was there or not. The list expires an hour after a Run last wrote to it, so the first
+    message after a longer pause began a new one, and the Run's first call was sent that one message as
+    the whole conversation. Shown on a Redis server with the code before the change: a chat that had been
+    told a name was asked for it after the pause, and the call held the question alone (GAP-89).
+  `git show 0ae4cfb:$C/orchestration/mixins/context_mixin.py | grep -n 'strftime'`;
+  `git show 0ae4cfb:$C/orchestration/mixins/condensation_mixin.py | grep -n '_tell_steps_left'`;
+  `git show 0ae4cfb:$C/cache/message_cache.py | grep -n 'ltrim\|rpush'`;
+  `git show 0ae4cfb:$C/routers/messages_router.py | grep -n 'rpush'`.
 
 ## 3. Outside facts (read 2026-12-17)
 
@@ -1008,6 +1032,35 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   alone did not help, which the authors put down to agents that do not know their budget
   ("Budget-Aware Tool-Use Enables Effective Agent Scaling", https://arxiv.org/abs/2511.17006). Neither
   says what it does for this harness or for the models that the platform offers.
+- **O43** (read and measured 2026-12-23) What Bedrock's prompt cache does for the managed models.
+  - Two kinds. In the implicit one the host stores and reuses prompts without being asked, "on a
+    best-effort basis"; in the explicit one the request marks what to store
+    (`prompt_cache_options`, `prompt_cache_breakpoint`), and only that is stored. The cards of Ergo 1.0,
+    Kimi K3 and Kimi K3.1 Pro name both; those of GPT-OSS 120B and Qwen3 Coder Next name neither, and the
+    price list has no cache price for GPT-OSS or for any Qwen model. On Ergo the explicit points are taken
+    in `system` and `tools` alone.
+  - Prices for a million tokens of input, of input written to the cache and of input read from it: Ergo
+    1.0 $1.00, $1.25, $0.03; Kimi K3.1 Pro $4.00, $5.00, $0.20; Kimi K3 $3.00, $3.75, $0.30 (global
+    profiles, standard tier). An entry stays for at least 30 minutes, and each hit starts the time again.
+  - Entries are kept apart by account and Region, and "within the same account and Region, cache entries
+    might be shared across requests"; for tenants in one account AWS puts a SHA-256 hash of the tenant's
+    id before the content. Its advice for every model: "Timestamps and request IDs belong at the end of
+    the prompt."
+  - Measured on Ergo 1.0 (global) with 38 calls of 2,500 to 7,700 tokens, through the compatible route,
+    whose requests then carried no mark: a request was served exactly when it began with the whole of an
+    earlier one, and then all of the earlier one but its last four tokens was read. A chat that grew: 3 of
+    3. An agent's loop with tools: 7 of 7. The same system message (2,500 or 6,900 tokens) with another
+    question: 0 of 9. The same tools (5,100 tokens) with another system message: 0 of 2. The same text
+    under a clock one second later: 0 of 1. A loop in which each request ended with a steps line that the
+    next one lacked: only the first request was read, at each of 4 calls. The same request again after 53
+    idle minutes: 0 of 1. The two Kimi models were not measured.
+  Sources: https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html, the model cards
+  beside it (`model-card-amazon-ergo-1-0.html`, `model-card-moonshot-ai-kimi-k3.html`,
+  `model-card-moonshot-ai-kimi-k3-1-highspeed.html`, `model-card-openai-gpt-oss-120b.html`,
+  `model-card-qwen-qwen3-coder-next.html`), https://aws.amazon.com/bedrock/pricing/,
+  https://aws.amazon.com/blogs/machine-learning/use-prompt-caching-with-open-weight-models-on-amazon-bedrock/
+  and
+  https://aws.amazon.com/blogs/machine-learning/optimizing-cost-and-latency-with-amazon-bedrock-prompt-caching/.
 
 ## 4. Decisions
 
@@ -2169,18 +2222,20 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   the time at which the Run began. Then a call's context begins with all that the call before it was
   sent, which is what the mask boundary that stays where it is was made for
   (contracts/context-condensation.md, section 3). A model that needs the present time has a terminal.
-  Every other Run is told the time of each call as before: one without a terminal has no other clock.
+  Every other Run was told the time of each call as before, because one without a terminal has no other
+  clock; D103 changed that the same day.
   Alternatives: the date without the time (a Run that works past midnight would change it, and a coding
   Run would know less than any other); the time at the end of the context (it would change the newest
   result for a fact that almost no step needs). What a cache saves is not measured here: AWS names none
-  for the hosted model of the trials. Rule: INV-COD-37.
+  for the hosted model of the trials. Rules: INV-COD-37 and, since D103, INV-RUN-08.
 - **D102 The model is told its steps, and the owner's number counts (T112, 2026-12-23).** The
   instruction block names the budget and says what ends a task; both stay the same for the whole Run, so
   a cache keeps them. From the middle of the budget on the newest result ends with the number of steps
-  that are left, for that call alone: at the end of the context, where it breaks no cache, and not
-  stored, so that no older number stands beside it and the stored result stays the tool's answer
-  (INV-COD-12). In the last quarter the line asks the model to bring its work to an end, and at the last
-  step it says that no result would reach it. The budget is the Assistant's `max_turns` when the owner
+  that are left. It is not stored, so the stored result stays the tool's answer (INV-COD-12). At first it
+  was there for that call alone, so that no older number stood beside it; but a line that is taken back is
+  a change in the middle of the next context, and D103 leaves it where it was. In the last quarter the
+  line asks the model to bring its work to an end, and at the last step it says that no result would reach
+  it. The budget is the Assistant's `max_turns` when the owner
   allows more than one, within the engine's 200; one is every Assistant's default and says that nobody
   chose, so it keeps the engine's number. This settles 014's T017 for coding Runs alone: for an ordinary
   chat the field stays advice. Alternatives: the number in the system message (it would change the first
@@ -2189,6 +2244,41 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   it decides nothing); no reminder, only a lower limit (it cuts a task off without a word). O42 speaks
   for it; whether a model solves more tasks or ends sooner with it in this harness is not measured, and
   needs runs with a real model. Rule: INV-COD-38.
+- **D103 Contexts grow at their end, and a cache that all owners share is told them apart (T114,
+  2026-12-23).** The maintainer asked for prompt caching. The hosts that have it need no switch (O43): what
+  was missing were prompts that begin like the one before (E68). So one rule for every context, INV-RUN-08,
+  built for the strictest host that was measured, the one that serves only a request that begins with the
+  whole of an earlier one. Its parts:
+  - *The clock* says one time for all the calls of a Run. On a host that may serve a prompt again it names
+    the hour alone, since each message of a chat is a Run; elsewhere the second, since nothing is gained
+    there by saying less. A Run that is taken up again an hour or more after it began (its client was away)
+    is told the present, not yesterday. Alternatives: the time at the end of the context (it would have to
+    stay there at each later call, stored, or every call would change the end of the one before); the date
+    alone (it would serve a chat across the hours of a day too, but an entry lives half an hour, and
+    questions about the time of day are common in a chat).
+  - *A coding Run's line of steps left* stays at the result that first showed it. The engine stores the
+    turn's step beside its calls, where it keeps the model's words (D97), and makes each line again from
+    that number: a line that were stored could never be corrected, and a client could send one. The older
+    numbers that now stand in the context are each in its place, before the reply that they were told.
+  - *A cut* leaves out whole quarters of the budget. On a host that may serve a prompt again the start of a
+    long chat then stays where it is for many calls; the price is up to a quarter less history. Elsewhere
+    the cut stays exact. The list in Redis is trimmed by 50 messages for every host, because it does not
+    know the model that will read it.
+  - *The mark.* Each request to a host with a cache begins with a line made from its owner's id, in the one
+    transport that every managed call passes (AWS's own remedy, O43). It stands in the system message and in
+    the first tool's description, because which of the two a template prints first is not documented for
+    each model. Alternatives: an account for each owner (there is one key for the deployment); the field
+    `prompt_cache_key` (its meaning is a hint for routing, not a wall, and the cards of these models do not
+    name it); a mark for each thread (an owner's next chat could not read what the last one stored).
+  - *One flag* in the catalogue, `prompt_reuse`, decides the mark, the clock, the cuts and whether a report
+    of cached tokens is settled, so that no model has one without the others.
+  - *Written tokens* are shown to the callers of the compatible routes (GAP-90).
+  Not built: explicit cache points. On Ergo they are taken in the system message and the tools alone, and a
+  request has one mode, so a Run's growing history would lose its cache to win that of its instructions.
+  What is left to win is the first call of a new chat. How Kimi treats them has to be measured first.
+  What it saves is arithmetic so far, from O43's prices (contract, section 1); runs with a real model on
+  these hosts will show it. Rules: INV-RUN-08, INV-CNV-10, INV-INF-18, INV-COD-37, INV-COD-38 restated.
+  Contract: [prompt-caching.md](../007-inference-accounting/contracts/prompt-caching.md) of 007.
 
 ## 5. Relation to each bounded context
 

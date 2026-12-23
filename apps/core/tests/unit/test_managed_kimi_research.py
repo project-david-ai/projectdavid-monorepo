@@ -96,6 +96,10 @@ class MemoryRedis:
 
     def rpush(self, key, *values):
         self.data.setdefault(key, []).extend(values)
+        return len(self.data[key])
+
+    def rpushx(self, key, *values):
+        return self.rpush(key, *values) if key in self.data else 0
 
     def ltrim(self, key, start, end):
         self.data[key] = self.data[key][start:]

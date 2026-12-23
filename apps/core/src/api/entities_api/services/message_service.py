@@ -547,7 +547,8 @@ class MessageService:
         *,
         strict_images: bool = False,
         expected_owner_id: Optional[str] = None,
-    ) -> List[Tuple[str, str, Dict[str, Any], bool]]:
+        run_id: Optional[str] = None,
+    ) -> List[Tuple[str, str, Dict[str, Any], bool, Optional[int]]]:
         """``get_formatted_messages_internal`` with each message's id and role beside it.
 
         FOR THE CONDENSATION OF CODING RUNS ONLY (spec 016 phase 3): a boundary and a summary
@@ -555,9 +556,11 @@ class MessageService:
         them out; what the model is sent for a message is what the LLM path builds, and a
         turn's calls carry the words that the model wrote beside them (INV-COD-35).
         The fourth value says whether the message is one of the owner's messages that a Run
-        took in while it worked (steering, spec 016 T079), which is never the Run's request.
+        took in while it worked (steering, spec 016 T079), which is never the Run's request. The
+        fifth is the step of the Run ``run_id`` that made the message's calls (INV-COD-38), None
+        for every other message.
         """
-        from src.api.entities_api.services.coding_condensation import note_of
+        from src.api.entities_api.services.coding_condensation import note_of, step_of
         from src.api.entities_api.services.coding_steering import is_steering
         from src.api.entities_api.services.generated_artifact_history import (
             is_artifact_recovery_message,
@@ -603,6 +606,11 @@ class MessageService:
                     message.role,
                     with_note(message, payload),
                     is_steering(message.role, message.run_id, message.meta_data),
+                    (
+                        step_of(message.role, message.run_id, message.meta_data)
+                        if message.run_id == run_id
+                        else None
+                    ),
                 )
                 for message, payload in zip(messages, formatted)
             ]
@@ -839,10 +847,11 @@ class MessageService:
         run_id: Optional[str] = None,
         harness_epoch_id: Optional[str] = None,
         bind_generated_artifacts: bool = False,
-        note: Optional[str] = None,
+        note: Optional[Dict[str, Any]] = None,
     ) -> Optional[validator.MessageRead]:
-        """``note``: what a coding Run's model wrote beside the calls that ``content`` holds
-        (INV-COD-35); kept in the message's metadata, which only the engine can reach here.
+        """``note``: what a coding Run's model wrote beside the calls that ``content`` holds, and
+        the step that the turn was (INV-COD-35, INV-COD-38, ``coding_condensation.turn_note``);
+        kept in the message's metadata, which only the engine can reach here.
         """
         if bind_generated_artifacts and (
             not run_id or user_id is not None or role != "assistant"
@@ -903,7 +912,7 @@ class MessageService:
             if note:
                 from src.api.entities_api.services.coding_condensation import NOTE_KEY
 
-                metadata = {**metadata, NOTE_KEY: {"text": note}}
+                metadata = {**metadata, NOTE_KEY: note}
             db_message = Message(
                 id=UtilsInterface.IdentifierService.generate_message_id(),
                 assistant_id=assistant_id,

@@ -11,17 +11,17 @@ Aggregates: Run.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 7 | 0 | 0 | 7 |
+| aggregate | 8 | 0 | 0 | 8 |
 | process | 4 | 1 | 0 | 5 |
-| **all** | 11 | 1 | 0 | 12 |
+| **all** | 12 | 1 | 0 | 13 |
 
-39 test functions prove them, 1 open gap touches them (6 closed) and 84 mutants are required to be killed.
+49 test functions prove them, 1 open gap touches them (7 closed) and 104 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_agent_harness.py test_coding_condensation.py test_mysql_meetings.py test_run_completion.py test_run_record_locks.py test_runs.py test_tool_history.py
+python -m pytest test_agent_harness.py test_coding_condensation.py test_coding_model_calls.py test_mysql_meetings.py test_prompt_cache.py test_run_completion.py test_run_record_locks.py test_runs.py test_tool_history.py
 python mutation/run_kill_list.py --context runs
 python -m pytest test_registry.py
 ```
@@ -86,6 +86,15 @@ Only an administrator sets a run's status through the API.
 - Code: `apps/core/src/api/entities_api/routers/runs_router.py`
 - Tests: `test_runs.py::test_only_an_administrator_sets_a_run_status_through_the_api`
 - Mutants: M-RUN-14
+
+### INV-RUN-08: aggregate Run, enforced
+
+What a Run sends its model grows at its end, so that a prompt cache can serve the next call from this one. The clock at the head of the system message says the same in every call of a Run: the time when the Run began, or the present when the Run is taken up again an hour or more after that. Where the model's host may serve the start of a prompt again (INV-INF-18) the clock names the hour alone, so the Runs of a chat within one hour go on from one another as well, and a history that no longer fits is cut by whole quarters of its budget, so its start stays where it is until a quarter has been added again; such a cut leaves out nothing of the newest request or the newest tool exchange that a cut to fit would have kept, and begins with no result whose call is gone. On every other host the clock names the second and the history is cut to fit, as before.
+
+- Code: `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation`, `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_today`, `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_host_reuses_prompts`, `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_set_up_context_window`, `apps/core/src/api/entities_api/utilities/conversation_truncator.py::_cut_in_steps`, `apps/core/src/api/entities_api/cache/message_cache.py::_kept`
+- Tests: `test_coding_model_calls.py::test_a_later_run_is_told_its_own_steps_and_none_of_an_earlier_one`, `test_coding_model_calls.py::test_each_call_begins_with_all_that_the_call_before_it_was_sent`, `test_prompt_cache.py::test_a_chat_that_no_longer_fits_is_cut_in_steps_where_a_prompt_is_served_again`, `test_prompt_cache.py::test_a_cut_in_steps_keeps_the_present_work_that_fits`, `test_prompt_cache.py::test_a_cut_in_steps_leaves_out_whole_quarters_of_the_budget`, `test_prompt_cache.py::test_a_long_history_is_the_threads_end_and_begins_at_the_same_message_for_a_while`, `test_prompt_cache.py::test_a_run_that_waited_for_its_client_goes_on_from_its_last_call`, `test_prompt_cache.py::test_each_run_of_a_chat_goes_on_from_all_that_the_one_before_was_sent`, `test_prompt_cache.py::test_every_managed_model_says_what_its_host_does`, `test_prompt_cache.py::test_the_clock_is_the_runs_start_and_names_the_hour_where_a_prompt_is_served_again`
+- Closed gaps: GAP-87 (medium)
+- Mutants: M-RUN08-01, M-RUN08-02, M-RUN08-03, M-RUN08-04, M-RUN08-05, M-RUN08-06, M-RUN08-07, M-RUN08-08, M-RUN08-09, M-RUN08-10, M-RUN08-11, M-RUN08-12, M-RUN08-13, M-RUN08-14, M-RUN08-15, M-RUN08-16, M-RUN08-17, M-RUN08-18, M-RUN08-19, M-RUN08-20
 
 ### PI-01: process across identity, runs, enforced
 
@@ -167,6 +176,7 @@ Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-ba
 | GAP-47 | medium | PI-17 | Two tool calls written back to back were lost | Closed 2026-12-18 (spec 016, phase 1): `_handle_chunk_accumulation` and `_update_stream_state` close the block on the normaliser's call report, so each call gets a block of its own whatever the size of the deltas. | `test_tool_history.py::test_two_calls_written_back_to_back_are_two_calls` |
 | GAP-51 | medium | PI-17 | An Ollama model failed the turn after every tool call | Closed 2026-12-19 (spec 016, found while OpenHands was run against phase 1): the Ollama client rewrites the history before it posts (`ollama_chat_history` in `stream_ollama_raw`), so the route's local source and the Run path's Ollama worker send each call with its id, name and arguments as an object and each result with its `tool_name`. Arguments that encode no JSON object raise `OllamaHistoryError` before any request, which the route answers 400 `invalid_value` naming `messages`. | `test_tool_history.py::test_an_ollama_model_gets_each_call_as_an_object_and_each_result_named`, `test_tool_history.py::test_arguments_that_ollama_cannot_read_are_never_sent` |
 | GAP-76 | low | INV-RUN-04 | A cancelled run could carry the text of a failure | Closed 2026-12-22 (spec 005 T056): the writer of a run's fields takes the run's row for every caller and refuses the engine once the run is cancelled, as the status write does. The engine logs what it could not store. None of the same 120 runs carried a text. | `test_agent_harness.py::test_a_cancel_that_the_engine_meets_at_its_own_write_is_no_failure_of_the_run`, `test_run_record_locks.py::test_a_failure_that_waited_for_the_cancel_is_not_written` |
+| GAP-87 | medium | INV-RUN-08, INV-COD-37, INV-COD-38 | A prompt cache could serve no Run but the first half of a coding Run | Closed 2026-12-23 (spec 016 T114, contract 007 prompt-caching). What still begins anew is written there: the next hour, a cut, a condensation, a changed Assistant. | `test_prompt_cache.py::test_each_run_of_a_chat_goes_on_from_all_that_the_one_before_was_sent`, `test_prompt_cache.py::test_a_run_that_waited_for_its_client_goes_on_from_its_last_call`, `test_prompt_cache.py::test_a_chat_that_no_longer_fits_is_cut_in_steps_where_a_prompt_is_served_again`, `test_prompt_cache.py::test_a_long_history_is_the_threads_end_and_begins_at_the_same_message_for_a_while`, `test_coding_model_calls.py::test_each_call_begins_with_all_that_the_call_before_it_was_sent` |
 
 ## Required mutants
 
@@ -256,5 +266,25 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-PI17-10 | PI-17 | `apps/core/src/api/entities_api/clients/ollama_client.py` | Arguments that encode no JSON object are sent as `{}`, so the model's history shows a call it did not write (GAP-51). | `test_arguments_that_ollama_cannot_read_are_never_sent` |
 | M-PI19-01 | PI-19 | `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py` | A coding Run's context goes through the legacy truncation, which leaves out the task first. | `test_every_context_of_two_coding_runs_keeps_the_task_the_request_and_whole_exchanges` |
 | M-RUN-45 | INV-RUN-01 | `apps/core/src/api/entities_api/services/erasure_state.py`, `apps/core/src/api/entities_api/services/runs_service.py` | A finished Run goes back to work beside one that is being admitted, so the thread has two active Runs. | `test_two_that_start_work_on_a_thread_meet[admission-return_to_work]` |
+| M-RUN08-01 | INV-RUN-08 | `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py` | Each Run of a chat is told its own second, so none begins like the one before it (GAP-87). | `test_each_run_of_a_chat_goes_on_from_all_that_the_one_before_was_sent[ergo]`, `test_the_clock_is_the_runs_start_and_names_the_hour_where_a_prompt_is_served_again` |
+| M-RUN08-02 | INV-RUN-08 | `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py` | Every model is told the hour alone, also where no host could serve anything again for it. | `test_the_clock_is_the_runs_start_and_names_the_hour_where_a_prompt_is_served_again` |
+| M-RUN08-03 | INV-RUN-08 | `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py` | Ergo's worker, which has no such flag, goes on telling every Run its own second. | `test_each_run_of_a_chat_goes_on_from_all_that_the_one_before_was_sent[ergo]` |
+| M-RUN08-04 | INV-RUN-08 | `apps/core/src/api/entities_api/clients/bedrock_models.py` | A host that keeps no prompt cache is treated as one that does, and its models lose the minute for nothing. | `test_the_clock_is_the_runs_start_and_names_the_hour_where_a_prompt_is_served_again`, `test_every_managed_model_says_what_its_host_does` |
+| M-RUN08-05 | INV-RUN-08 | `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py` | A Run that waited a day for its client is told that it is still yesterday. | `test_a_run_that_waited_for_its_client_goes_on_from_its_last_call[ergo]` |
+| M-RUN08-06 | INV-RUN-08 | `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py` | The clock starts again with each request of a Run, so one that waited a minute for its client begins like none of its calls before. | `test_a_run_that_waited_for_its_client_goes_on_from_its_last_call[qwen]` |
+| M-RUN08-07 | INV-RUN-08 | `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py` | In a Run that goes on after a long wait the clock moves with every call. | `test_a_run_that_waited_for_its_client_goes_on_from_its_last_call[qwen]` |
+| M-RUN08-08 | INV-RUN-08 | `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py` | Once a conversation fills the budget, every call begins at another message, and nothing is served again (GAP-87). | `test_a_chat_that_no_longer_fits_is_cut_in_steps_where_a_prompt_is_served_again[ergo]` |
+| M-RUN08-09 | INV-RUN-08 | `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py` | A model whose host serves nothing again is sent less of a long conversation for nothing. | `test_a_chat_that_no_longer_fits_is_cut_in_steps_where_a_prompt_is_served_again[qwen]` |
+| M-RUN08-10 | INV-RUN-08 | `apps/core/src/api/entities_api/utilities/conversation_truncator.py` | The steps are so small that the start of a long conversation moves at almost every call. | `test_a_cut_in_steps_leaves_out_whole_quarters_of_the_budget`, `test_a_chat_that_no_longer_fits_is_cut_in_steps_where_a_prompt_is_served_again[ergo]` |
+| M-RUN08-11 | INV-RUN-08 | `apps/core/src/api/entities_api/utilities/conversation_truncator.py` | A quarter more than needed is left out each time, so the start moves at every call all the same. | `test_a_cut_in_steps_leaves_out_whole_quarters_of_the_budget` |
+| M-RUN08-12 | INV-RUN-08 | `apps/core/src/api/entities_api/utilities/conversation_truncator.py` | The longer cut leaves out the request that the Run works on, which would have fitted. | `test_a_cut_in_steps_keeps_the_present_work_that_fits` |
+| M-RUN08-13 | INV-RUN-08 | `apps/core/src/api/entities_api/utilities/conversation_truncator.py` | Once a Run has outgrown its request, each of its calls begins at another message again. | `test_a_cut_in_steps_keeps_the_present_work_that_fits` |
+| M-RUN08-14 | INV-RUN-08 | `apps/core/src/api/entities_api/utilities/conversation_truncator.py` | What is kept begins with a result whose call is gone, which providers refuse. | `test_a_cut_in_steps_keeps_the_present_work_that_fits` |
+| M-RUN08-15 | INV-RUN-08 | `apps/core/src/api/entities_api/utilities/conversation_truncator.py` | Where only a long result is left, the model is sent nothing at all. | `test_a_cut_in_steps_keeps_the_present_work_that_fits` |
+| M-RUN08-16 | INV-RUN-08 | `apps/core/src/api/entities_api/cache/message_cache.py` | The oldest message of a long history goes with each new one, so every Run begins at another message. | `test_a_long_history_is_the_threads_end_and_begins_at_the_same_message_for_a_while` |
+| M-RUN08-17 | INV-RUN-08 | `apps/core/src/api/entities_api/cache/message_cache.py` | A history that was read from the thread begins elsewhere than one that grew message by message. | `test_a_long_history_is_the_threads_end_and_begins_at_the_same_message_for_a_while` |
+| M-RUN08-18 | INV-RUN-08 | `apps/core/src/api/entities_api/cache/message_cache.py` | The engine's own messages push the oldest ones out one by one. | `test_a_long_history_is_the_threads_end_and_begins_at_the_same_message_for_a_while[the engine]` |
+| M-RUN08-19 | INV-RUN-08 | `apps/core/src/api/entities_api/cache/message_cache.py` | A caller that awaits pushes the oldest messages out one by one. | `test_a_long_history_is_the_threads_end_and_begins_at_the_same_message_for_a_while[a caller that awaits]` |
+| M-RUN08-20 | INV-RUN-08 | `apps/core/src/api/entities_api/routers/messages_router.py` | The messages that a client posts push the oldest ones out one by one. | `test_a_long_history_is_the_threads_end_and_begins_at_the_same_message_for_a_while[the route]` |
 | M-RUN-43 | INV-RUN-04 | `apps/core/src/api/entities_api/services/runs_service.py` | The refusal that the engine met is stored as the failure of a Run that its owner cancelled. | `test_a_cancel_that_the_engine_meets_at_its_own_write_is_no_failure_of_the_run`, `test_a_failure_that_waited_for_the_cancel_is_not_written` |
 | M-RUN-44 | INV-RUN-04 | `apps/core/src/api/entities_api/services/runs_service.py` | The write does not wait for the cancel that is under way, so it finds the Run at work and leaves the text of a failure in the cancelled Run. | `test_a_failure_that_waited_for_the_cancel_is_not_written` |

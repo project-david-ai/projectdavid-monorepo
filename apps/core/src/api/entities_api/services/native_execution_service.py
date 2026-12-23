@@ -1145,14 +1145,17 @@ class NativeExecutionService:
         *,
         strict_images: bool = False,
         expected_owner_id: Optional[str] = None,
+        run_id: Optional[str] = None,
     ) -> list:
-        """The LLM path's messages with their ids and roles: (id, role, payload) each.
+        """The LLM path's messages with what a coding Run ``run_id`` needs to know of each: its
+        id, its role, what the model is sent for it, whether it is steering, and its step.
 
         FOR THE CONDENSATION OF CODING RUNS ONLY (spec 016 phase 3).
         """
         return await run_tracked_sync(
             self.message_svc.get_identified_messages_internal,
             thread_id,
+            run_id=run_id,
             strict_images=strict_images,
             **(
                 {"expected_owner_id": expected_owner_id}

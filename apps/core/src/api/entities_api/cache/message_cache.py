@@ -20,6 +20,18 @@ except ImportError:
 LOG = LoggingUtility()
 REDIS_HISTORY_TTL = int(os.getenv("REDIS_HISTORY_TTL_SECONDS", "3600"))
 
+#: The most messages that the cache keeps of a thread, and how many of the oldest go at once
+#: when there would be more. Were they dropped one by one, the first call of every Run of a long
+#: thread would begin at another message, and no prompt cache could serve it (INV-RUN-08).
+HISTORY_LIMIT = 200
+HISTORY_STEP = 50
+
+
+def _kept(messages: List[Dict]) -> List[Dict]:
+    """The end of a whole thread that the cache keeps: what appending each message leaves."""
+    over = max(0, len(messages) - HISTORY_LIMIT)
+    return messages[-(-over // HISTORY_STEP) * HISTORY_STEP :]
+
 
 class MessageCache:
     """
@@ -34,10 +46,10 @@ class MessageCache:
     Image hydration (file_id → base64 Qwen array) happens in ContextMixin
     just before LLM dispatch via NativeExecutionService.hydrate_messages().
 
-    A list holds the whole thread, or its end: a message is appended to a list that is there
-    (RPUSHX) and never starts one. A list that expired would otherwise come back with that one
-    message, and the model would be sent it as the whole conversation; as it is, the next read
-    finds no list and loads the thread from the database (INV-CNV-10).
+    A list holds the whole thread, or its end (``HISTORY_LIMIT``): a message is appended to a
+    list that is there (RPUSHX) and never starts one. A list that expired would otherwise come
+    back with that one message, and the model would be sent it as the whole conversation; as it
+    is, the next read finds no list and loads the thread from the database (INV-CNV-10).
 
     This means:
       - Redis stays small regardless of how many images a thread has
@@ -125,7 +137,7 @@ class MessageCache:
     async def set_history(self, thread_id: str, messages: List[Dict]):
         """Overwrite / initialise the cache for a thread."""
         key = self._cache_key(thread_id)
-        serialized = [json.dumps(m) for m in messages[-200:]]
+        serialized = [json.dumps(m) for m in _kept(messages)]
 
         if isinstance(self.redis, AsyncRedis):
             async with self.redis.pipeline(transaction=True) as pipe:
@@ -145,12 +157,12 @@ class MessageCache:
         data = json.dumps(message)
 
         if isinstance(self.redis, AsyncRedis):
-            await self.redis.rpushx(key, data)
-            await self.redis.ltrim(key, -200, -1)
+            if await self.redis.rpushx(key, data) > HISTORY_LIMIT:
+                await self.redis.ltrim(key, HISTORY_STEP, -1)
             await self.redis.expire(key, REDIS_HISTORY_TTL)
         else:
-            await run_tracked_sync(self.redis.rpushx, key, data)
-            await run_tracked_sync(self.redis.ltrim, key, -200, -1)
+            if await run_tracked_sync(self.redis.rpushx, key, data) > HISTORY_LIMIT:
+                await run_tracked_sync(self.redis.ltrim, key, HISTORY_STEP, -1)
             await run_tracked_sync(self.redis.expire, key, REDIS_HISTORY_TTL)
 
     async def delete_history(self, thread_id: str):
@@ -201,7 +213,7 @@ class MessageCache:
     def set_history_sync(self, thread_id: str, messages: List[Dict]):
         if isinstance(self.redis, SyncRedis):
             key = self._cache_key(thread_id)
-            serialized = [json.dumps(m) for m in messages[-200:]]
+            serialized = [json.dumps(m) for m in _kept(messages)]
             self.redis.delete(key)
             if serialized:
                 self.redis.rpush(key, *serialized)
@@ -220,8 +232,8 @@ class MessageCache:
         if isinstance(self.redis, SyncRedis):
             key = self._cache_key(thread_id)
             data = json.dumps(message)
-            self.redis.rpushx(key, data)
-            self.redis.ltrim(key, -200, -1)
+            if self.redis.rpushx(key, data) > HISTORY_LIMIT:
+                self.redis.ltrim(key, HISTORY_STEP, -1)
             self.redis.expire(key, REDIS_HISTORY_TTL)
         else:
             asyncio.run(self.append_message(thread_id, message))

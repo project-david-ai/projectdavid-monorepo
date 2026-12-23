@@ -929,15 +929,27 @@ Phase 2 (coding tools):
   result and its next call to the model a coding Run MUST wait for nothing but its own writes, and
   what every call needs alike (the certificate authorities, the hash of the service's own key) MUST be
   made once in a process. The context of each call MUST begin with all that the call before it was
-  sent, up to the newest result, until the context is condensed, so that a prompt cache can serve it.
-  Contract: contracts/context-condensation.md, section 2. Invariants: INV-COD-37 and, for the key,
-  INV-IAM-12 ([002](../002-identity-access/spec.md)).
+  sent, until the context is condensed, so that a prompt cache can serve it (up to the newest result at
+  first, the whole of it since tasks T114). Contract: contracts/context-condensation.md, section 2.
+  Invariants: INV-COD-37 and, for the key, INV-IAM-12 ([002](../002-identity-access/spec.md)).
 - **FR-067** (the steps of a task; tasks T112, built on 2026-12-23): A coding Run's model MUST be told
   how many steps its task has and that a reply without a tool call ends it, and from the middle of the
   budget on how many are left. The budget MUST be the number of turns that the Assistant's owner
   allowed, when they allowed more than one, and never more than what the platform gives a Run. What a
-  call is told of the steps that are left MUST be stored nowhere and sent to no client. Contract:
-  contracts/coding-tools.md, sections 2 and 6. Invariant: INV-COD-38.
+  call is told of the steps that are left MUST stay in the Run's later calls at the result that first
+  showed it (since tasks T114; before, the next call took it back), MUST be told to no later Run of the
+  thread, and MUST NOT be stored as text or sent to a client. Contract: contracts/coding-tools.md,
+  sections 2 and 6. Invariant: INV-COD-38.
+- **FR-068** (what a prompt cache can serve; tasks T114, built on 2026-12-23): What any Run sends its
+  model MUST grow at its end, with one clock for all the calls of the Run, so that a host that keeps
+  prompts can serve a call from the one before it; where the host is one that does, a history that no
+  longer fits MUST be cut in steps instead of at every call. No owner may be served, or learn from the
+  counts, what another owner's request left in a cache that all of them share. What a host read from its
+  cache and what it wrote there MUST be recorded, settled and shown to the caller as such. The
+  documents MUST say for which of the managed models this saves money and for which it does not. Contract:
+  [prompt-caching.md](../007-inference-accounting/contracts/prompt-caching.md) of 007. Invariants:
+  INV-RUN-08 ([005](../005-run-execution/spec.md)), INV-CNV-10 ([003](../003-conversation/spec.md)) and
+  INV-INF-18 ([007](../007-inference-accounting/spec.md)), beside INV-COD-37 and INV-COD-38.
 - **FR-022** (results): The owner MUST be able to export the workspace as a diff against its
   baseline or as an archive, stored as a file of the owner through the Files service. Covered by
   INV-COD-03 and INV-COD-04. As built in phase 2a, a diff is stored as
@@ -1452,6 +1464,13 @@ the sandbox service nor a client can change (research D52). Full model:
   cap for it, its prompt ceiling covers the window, every public model has one and none names an
   unknown model; each of six faults (a ceiling below or above a cap, a prompt ceiling below a window,
   a cap changed on either side, a policy for a model that Core does not know) fails the test.
+- **SC-027** (tasks T114): Against Core's real engine, workers and managed transport with a scripted
+  host, each request of a chat's Runs and of a coding Run begins with the whole of the one before it,
+  until the context is cut or condensed; two owners' requests with the same text begin differently, on
+  every way to a managed model; and what the host read from its cache and wrote there is in the
+  attempt, in the settlement and in the answers of the three compatible routes. Over a replayed Run of
+  120 calls whose history passes its budget, the context begins at another message in 7 calls, where it
+  did in 53 (research E68).
 
 ## Assumptions
 

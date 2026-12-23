@@ -11,16 +11,16 @@ Aggregates: Thread, Scratchpad.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 9 | 0 | 0 | 9 |
-| **all** | 9 | 0 | 0 | 9 |
+| aggregate | 10 | 0 | 0 | 10 |
+| **all** | 10 | 0 | 0 | 10 |
 
-22 test functions prove them, 0 open gaps touch them (6 closed) and 30 mutants are required to be killed.
+25 test functions prove them, 0 open gaps touch them (7 closed) and 36 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_conversation.py test_mysql_meetings.py
+python -m pytest test_conversation.py test_mysql_meetings.py test_prompt_cache.py
 python mutation/run_kill_list.py --context conversation
 python -m pytest test_registry.py
 ```
@@ -105,6 +105,15 @@ A thread has at most one scratchpad, created and read only by the thread owner.
 - Tests: `test_conversation.py::test_a_thread_has_at_most_one_scratchpad_owned_by_the_thread_owner`
 - Mutants: M-CNV-10, M-CNV-11
 
+### INV-CNV-10: aggregate Thread, enforced
+
+The history that Redis holds of a thread is the thread's own, whole or its end. A read that finds none loads the thread from the database and stores it; a message that is written while none is held is left to that read and never begins a history, so a list that expired does not come back with one message, which a model would be sent as the whole conversation. The list holds at most two hundred messages, and the oldest fifty go at once when there would be more (INV-RUN-08).
+
+- Code: `apps/core/src/api/entities_api/cache/message_cache.py::MessageCache`, `apps/core/src/api/entities_api/cache/message_cache.py::_kept`, `apps/core/src/api/entities_api/routers/messages_router.py::_push_to_redis`
+- Tests: `test_prompt_cache.py::test_a_conversation_is_whole_again_after_a_pause`, `test_prompt_cache.py::test_a_long_history_is_the_threads_end_and_begins_at_the_same_message_for_a_while`, `test_prompt_cache.py::test_no_message_begins_a_history_and_every_one_goes_on_with_it`
+- Closed gaps: GAP-89 (medium)
+- Mutants: M-CNV10-01, M-CNV10-02, M-CNV10-03, M-CNV10-04, M-CNV10-05, M-CNV10-06
+
 ## Process invariants owned by other contexts
 
 This context takes part in these cross-context rules; each is specified, proved and mutated in the spec of the context that owns it.
@@ -131,6 +140,7 @@ No open gap: the code upholds every invariant of this context.
 | GAP-11 | medium | INV-CNV-01 | PUT /v1/threads/{id} drops every metadata change after the first | Closed 2026-12-12: update_thread assigns a new merged dict, so the ORM sees every change. | `test_conversation.py::test_every_accepted_thread_update_is_persisted` |
 | GAP-12 | low | INV-CNV-01 | The detailed thread read never reports the thread's owner | Closed 2026-12-12: every detailed thread read (create, get, update) carries the owner. | `test_conversation.py::test_the_detailed_thread_read_reports_the_owner` |
 | GAP-78 | medium | PI-22, PI-02, INV-IAM-06, INV-INF-05, INV-CNV-01 | Two requests that met on MySQL could end with an error for one of them | Closed 2026-12-22 (001 T043, spec 002 T022, 003 T029, 006 T019, 007 T019): every pair of these requests, and every writer of a Run beside the owner's cancel, another worker and itself, now meets at each step of both, on the MySQL image that the platform ships, with every change to the repository. What the two leave must be what they leave one after the other. | `test_mysql_meetings.py::test_a_writer_of_a_run_meets_another_worker`, `test_mysql_meetings.py::test_an_application_asks_for_accounts_twice_at_a_time`, `test_mysql_meetings.py::test_the_deletions_of_two_accounts_begin`, `test_mysql_meetings.py::test_a_deletion_begins_while_its_owner_works`, `test_mysql_meetings.py::test_the_revocation_of_a_provider_key_meets`, `test_mysql_meetings.py::test_the_deletion_of_a_thread_meets` |
+| GAP-89 | medium | INV-CNV-10 | The first answer after a pause was given without the conversation before it | Closed 2026-12-23 (spec 016 T114), found when the long threads of GAP-87 were read: both writers use RPUSHX. A thread's first message is read from the database once. | `test_prompt_cache.py::test_a_conversation_is_whole_again_after_a_pause`, `test_prompt_cache.py::test_no_message_begins_a_history_and_every_one_goes_on_with_it` |
 
 ## Required mutants
 
@@ -168,3 +178,9 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-CNV-28 | INV-CNV-07 | `apps/core/src/api/entities_api/services/message_service.py` | A tool output submitted over HTTP is stored without an author, so no caller answers for it and erasure cannot find it by sender. | `test_a_tool_output_is_attributed_to_the_authenticated_principal` |
 | M-CNV-29 | INV-CNV-01 | `apps/core/src/api/entities_api/routers/threads_router.py` | The create route turns the service's refusal of an unknown participant into a 500 again, so a client cannot tell its own mistake from a server fault. | `test_the_create_route_answers_a_refused_participant_list_with_its_refusal` |
 | M-CNV-30 | INV-CNV-01 | `apps/core/src/api/entities_api/services/threads_service.py` | The second of two requests to delete a thread finds its rows gone half way and answers 500. | `test_the_deletion_of_a_thread_meets[the same request]` |
+| M-CNV10-01 | INV-CNV-10 | `apps/core/src/api/entities_api/cache/message_cache.py` | A reply or a result that comes after the history expired is taken for the whole conversation (GAP-89). | `test_no_message_begins_a_history_and_every_one_goes_on_with_it` |
+| M-CNV10-02 | INV-CNV-10 | `apps/core/src/api/entities_api/cache/message_cache.py` | A caller that awaits begins an expired history with its one message. | `test_no_message_begins_a_history_and_every_one_goes_on_with_it` |
+| M-CNV10-03 | INV-CNV-10 | `apps/core/src/api/entities_api/cache/message_cache.py` | A caller that awaits over a client that does not begins an expired history with its one message. | `test_no_message_begins_a_history_and_every_one_goes_on_with_it` |
+| M-CNV10-04 | INV-CNV-10 | `apps/core/src/api/entities_api/routers/messages_router.py` | The first message after an hour's pause is all that the model is sent of the conversation (GAP-89). | `test_a_conversation_is_whole_again_after_a_pause[qwen]`, `test_no_message_begins_a_history_and_every_one_goes_on_with_it` |
+| M-CNV10-05 | INV-CNV-10 | `apps/core/src/api/entities_api/cache/message_cache.py` | A history that Redis let go of is not read from the thread again, and the model is sent no conversation. | `test_a_conversation_is_whole_again_after_a_pause[qwen]` |
+| M-CNV10-06 | INV-CNV-10 | `apps/core/src/api/entities_api/cache/message_cache.py` | The beginning of a long thread is kept, and its newest messages never reach the model. | `test_a_long_history_is_the_threads_end_and_begins_at_the_same_message_for_a_while` |

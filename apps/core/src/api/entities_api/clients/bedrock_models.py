@@ -34,6 +34,10 @@ class BedrockModel:
     # to honour it and that hides no reasoning a stop sequence could end (research O22,
     # decided on 2026-12-18).
     stop: bool = False
+    # Whether the model's host may serve the start of a prompt from an earlier request: such a
+    # request carries its owner's mark (``prompt_cache``), and its contexts are built to be
+    # served again. The settlement of a model without it refuses a report of cached tokens.
+    prompt_reuse: bool = False
 
 
 _TOTALS = ("input_tokens", "output_tokens", "total_tokens")
@@ -51,6 +55,7 @@ MODELS = MappingProxyType(
             _ERGO_USAGE,
             reasoning_effort="medium",
             context_window=1_048_568,
+            prompt_reuse=True,
         ),
         "us.amazon.ergo-1.0": BedrockModel(
             "ergo",
@@ -60,6 +65,7 @@ MODELS = MappingProxyType(
             False,
             reasoning_effort="medium",
             context_window=1_048_568,
+            prompt_reuse=True,
         ),
         "openai.gpt-oss-120b-1:0": BedrockModel(
             "gpt_oss",
@@ -68,6 +74,7 @@ MODELS = MappingProxyType(
             _TOTALS,
             reasoning_effort="medium",
             context_window=128_000,
+            prompt_reuse=True,
         ),
         "openai.gpt-oss-20b-1:0": BedrockModel(
             "gpt_oss",
@@ -76,6 +83,7 @@ MODELS = MappingProxyType(
             _TOTALS,
             reasoning_effort="medium",
             context_window=128_000,
+            prompt_reuse=True,
         ),
         "global.moonshotai.kimi-k3.1": BedrockModel(
             "kimi",
@@ -85,6 +93,7 @@ MODELS = MappingProxyType(
             vision=True,
             reasoning_effort="low",
             context_window=1_000_000,
+            prompt_reuse=True,
         ),
         "global.moonshotai.kimi-k3": BedrockModel(
             "kimi",
@@ -94,6 +103,7 @@ MODELS = MappingProxyType(
             vision=True,
             reasoning_effort="low",
             context_window=1_000_000,
+            prompt_reuse=True,
         ),
         # Verified native SSE and aggregate usage; commissioned managed model.
         "qwen.qwen3-next-80b-a3b": BedrockModel(
@@ -141,11 +151,21 @@ def valid_stop(value) -> bool:
     )
 
 
-def is_managed_vision_model(model: str) -> bool:
+def _managed_spec(model: str) -> BedrockModel | None:
     if not isinstance(model, str) or not model.startswith("bedrock/"):
-        return False
-    spec = MODELS.get(model.removeprefix("bedrock/"))
+        return None
+    return MODELS.get(model.removeprefix("bedrock/"))
+
+
+def is_managed_vision_model(model: str) -> bool:
+    spec = _managed_spec(model)
     return spec is not None and spec.vision
+
+
+def may_reuse_prompts(model: str) -> bool:
+    """Whether the host of a managed model may serve the start of a prompt again."""
+    spec = _managed_spec(model)
+    return spec is not None and spec.prompt_reuse
 
 
 QWEN_VL_COMMISSIONING_MODEL = "bedrock/qwen.qwen3-vl-235b-a22b"

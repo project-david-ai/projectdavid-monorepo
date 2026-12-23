@@ -115,8 +115,9 @@ and a model of the `local` source is served without admission or settlement (INV
 - `stop_reason`: `max_tokens` when the model's turn ended at `max_tokens`, `refusal` when the
   provider's content filter ended it, `tool_use` when the reply has calls, otherwise `end_turn`;
   `stop_sequence` is null;
-- `usage`: `input_tokens` (the prompt less its cached part), `cache_read_input_tokens` (the cached
-  part), `cache_creation_input_tokens` 0 and `output_tokens`, the attempt's final usage, the
+- `usage`: `cache_read_input_tokens` (the part of the prompt that the host served from its prompt cache),
+  `cache_creation_input_tokens` (the part that it stored there, 0 for a host that reports none; tasks T114,
+  GAP-90), `input_tokens` (the rest of the prompt) and `output_tokens`, the attempt's final usage, the
   numbers that were settled; zero for a model of the `local` source, whose servers report none.
 
 Headers: `request-id` and `X-Request-Id` (the same value), and `X-ProjectDavid-Ignored-Params` when

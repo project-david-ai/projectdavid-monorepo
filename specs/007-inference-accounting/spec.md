@@ -25,12 +25,15 @@ before its account's quarantine is recorded while the erasure is pending, which 
 API, as the same completion in a second dialect (INV-INF-15), and since 2026-12-20 Anthropic's
 Messages API, as a third dialect under a prefix and a switch of its own (INV-INF-16), and since
 2026-12-21 the bridge policy that the platform ships is held to Core's completion caps
-(INV-INF-17). Its rules
-are the invariants `INV-INF-01` to `INV-INF-17` and the process invariants `PI-03`, `PI-04` and `PI-09` in
+(INV-INF-17). Since 2026-12-23 it also holds what the platform does with the prompt caches of the
+managed models' hosts: why they matter, which models have one and what a request must look like to be
+served from it are in [contracts/prompt-caching.md](contracts/prompt-caching.md), and INV-INF-18 keeps
+the owners apart who share such a cache and counts what it served and stored. Its rules
+are the invariants `INV-INF-01` to `INV-INF-18` and the process invariants `PI-03`, `PI-04` and `PI-09` in
 [contracts/invariants.md](contracts/invariants.md), proved by tests in
 `tests/invariants/test_inference_accounting.py`, `tests/invariants/test_credentials.py`,
-`tests/invariants/test_openai_compat.py` and `tests/invariants/test_managed_bridge_policy.py`. The
-code keeps every rule today.
+`tests/invariants/test_openai_compat.py`, `tests/invariants/test_managed_bridge_policy.py` and
+`tests/invariants/test_prompt_cache.py`. The code keeps every rule today.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -228,6 +231,37 @@ settles it at once at the price of the reply, within its budget.
    `client_closed_request` (499); a managed call in the same case runs to its end as in the
    scenario above (INV-INF-14).
 
+### User Story 6 - A prompt cache that all owners share gives none of them away, and is counted (Priority: P1)
+
+Some hosts of the managed models keep what they computed for a prompt and charge a small part of the
+price when a later prompt begins with it. They keep it for the account, and every owner of a deployment
+reaches them through the operator's one account. An owner is served from their own requests and from
+nobody else's, and sees in the usage what was served and what was stored
+([contracts/prompt-caching.md](contracts/prompt-caching.md)).
+
+**Why this priority**: a reply that says `cached_tokens` for a text that its sender never sent before
+says that another customer sent it; and tokens that cost a thirtieth of the price, or a quarter more
+than it, must be settled as what they are.
+
+**Independent Test**: `cd tests/invariants && python -m pytest test_prompt_cache.py -k "owner or
+mark_stands or served_and_stored or every_managed_model"`.
+
+**Acceptance Scenarios**:
+
+1. **Given** two owners who send the same text to a managed model whose host may serve a prompt again,
+   **When** it goes there from a run, from the call that writes a summary or through one of the three
+   compatible routes, **Then** their requests begin differently and each owner's own begin alike
+   (INV-INF-18; GAP-88 closed 2026-12-23).
+2. **Given** such a request, **Then** its owner's mark stands at the head of the system message, which is
+   made when there is none, and of the first tool's description, all the rest is what the caller or the
+   run sent, and the mark holds nobody's id; **Given** a request without an owner, **Then** nothing is
+   claimed or sent (INV-INF-18).
+3. **Given** a host that reports input read from its cache and input written to it, **When** the call
+   ends, **Then** the attempt and the settlement hold both apart from the rest, and each compatible route
+   shows both where its dialect has a place for them (INV-INF-18; GAP-90 closed 2026-12-23).
+4. **Given** a managed model whose host is known to keep no prompt cache (the Qwen models), **When** its
+   usage reports cached input all the same, **Then** the call is not settled as done and its hold stays
+   for reconciliation, so the change is noticed at the first call (INV-INF-18).
 
 ### Edge Cases
 
@@ -240,6 +274,10 @@ settles it at once at the price of the reply, within its budget.
   end lock their row, and each takes the owner's row first. SQLite ignores row locks, so these meet on
   a MySQL server, at each step of both. The first run found that a revocation failed there when a call
   that uses the key was just beginning, and the key stayed in use (GAP-78).
+- An owner writes another owner's mark into a prompt: it stands behind their own, so the request begins
+  like none of the other's and is served nothing of them.
+- An owner's own requests may serve one another, on purpose, whichever of their keys or threads they come
+  from. What a caller says about caching (`prompt_cache_key`, `cache_control`) changes nothing (GAP-52).
 - The process stops while a managed call whose reader left is still running: the call is
   cancelled with the process, its attempt ends `cancelled` and its hold stays for
   reconciliation, as for any call the process dies in. A process that is killed instead leaves
@@ -335,6 +373,14 @@ settles it at once at the price of the reply, within its budget.
   whose Assistant leaves the maximum on Auto is the cap itself) is then never refused by the billing
   service for a ceiling, and a call above it, which Core's client and the route refuse before
   anything is spent, never reaches it. Invariant: INV-INF-17; INV-INF-08 and INV-INF-09 restated.
+- **FR-021** (one prompt cache for all owners; 016: T114, built on 2026-12-23): Core's catalogue MUST
+  say of each managed model whether its host may serve the start of a prompt again. Every request to
+  such a model, whichever way it came, MUST begin with a mark that is its owner's alone and tells the
+  provider nobody's id; nothing else of the request may change, and a request without an owner MUST NOT
+  be claimed or sent. The input that the host read from its cache and the input that it wrote there MUST
+  be recorded, settled and shown to the callers of the compatible routes as such; a report of either for
+  a model of which the catalogue does not say so, and of written tokens for a model that has no price for
+  them, MUST NOT be settled. Contract: contracts/prompt-caching.md. Invariant: INV-INF-18.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -350,20 +396,23 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 20 invariants of this context (17 aggregate, 3 process) are proved by at least
-  one test (77 test functions: 9 in `test_inference_accounting.py`, 6 in `test_credentials.py`, 52
+- **SC-001**: All 21 invariants of this context (18 aggregate, 3 process) are proved by at least
+  one test (83 test functions: 9 in `test_inference_accounting.py`, 6 in `test_credentials.py`, 52
   in `test_openai_compat.py`, 3 in `test_coding_condensation.py`, 3 in
-  `test_managed_bridge_policy.py` and 4 in `test_mysql_meetings.py`); checked by `test_registry.py`.
-- **SC-002**: All 135 required accounting mutants are killed (M-INF-01 to M-INF-13, M-PI03-01,
+  `test_managed_bridge_policy.py`, 4 in `test_mysql_meetings.py` and 6 in `test_prompt_cache.py`);
+  checked by `test_registry.py`.
+- **SC-002**: All 155 required accounting mutants are killed (M-INF-01 to M-INF-13, M-PI03-01,
   M-PI03-02, M-PI04-01, M-PI09-01, M-INF02-01 to M-INF02-04, M-INF08-01 to M-INF13-04, M-INF14-01
-  to M-INF14-16, M-INF15-01 to M-INF15-22, M-INF16-01 to M-INF16-39 and M-INF17-01 to M-INF17-06);
+  to M-INF14-16, M-INF15-01 to M-INF15-22, M-INF16-01 to M-INF16-39, M-INF17-01 to M-INF17-06 and
+  M-INF18-01 to M-INF18-20);
   checked by `python mutation/run_kill_list.py --context accounting`, and with `--mysql` for M-INF-13
   and M-INF02-04.
 - **SC-003**: The context keeps zero open gaps; any new gap fails the registry until it is
   catalogued with a test. GAP-52 (2026-12-19, the route), GAP-54 (2026-12-19, an Agent Mode
   Run's calls refused by the usage ledger), GAP-70 (2026-12-21, a body with an unexpected JSON
-  value) and this context's part of GAP-78 (2026-12-22, a revocation that met a call) were found and
-  closed the same day.
+  value), this context's part of GAP-78 (2026-12-22, a revocation that met a call), GAP-88 and GAP-90
+  (2026-12-23, a prompt cache that did not tell owners apart, and written tokens that no caller saw)
+  were found and closed the same day.
 
 ## Assumptions
 
@@ -371,7 +420,11 @@ Full model: [data-model.md](data-model.md).
   (AGENTS.md forbade edits under `apps/` until the cutover); since Core releases from this
   monorepo, changes land here (the legacy `projectdavid-core` repository is archived).
 - Inference providers are infrastructure; the suite never calls one, and keys are generated at
-  test time, never committed.
+  test time, never committed. What a host's prompt cache does is taken from its documentation and, for
+  Ergo 1.0, from 38 calls that were made for it (016 research O43); the suite proves what Core sends and
+  counts, never that a host serves it again.
+- Core holds no price. What a token read from a cache or written to it costs is the billing service's to
+  say, and Core tells it which tokens were which.
 - The encryption key (`PROJECT_DAVID_CREDENTIAL_KEY`, a Fernet key) and the fingerprint key
   (`PROJECT_DAVID_PROVIDER_KEY_HMAC_KEY`) are deployment configuration; their rotation is out of
   scope.

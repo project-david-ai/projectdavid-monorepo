@@ -2099,7 +2099,7 @@ def test_a_message_taken_in_is_never_the_task_or_the_runs_request(db, make):
     steered = stored("user", "use pytest", run_id=run.id, meta=marker)
 
     rows = MessageService().get_identified_messages_internal(thread.id)
-    flags = {message_id: steering for message_id, _, _, steering in rows}
+    flags = {message_id: steering for message_id, _, _, steering, _ in rows}
     assert [flags[message_id] for message_id in (task, request, steered)] == [
         False,
         False,
@@ -2107,7 +2107,7 @@ def test_a_message_taken_in_is_never_the_task_or_the_runs_request(db, make):
     ]
     items = [
         condensation.Item(message_id, role, payload, steering=steering)
-        for message_id, role, payload, steering in rows
+        for message_id, role, payload, steering, _ in rows
     ]
     conversation = condensation.Conversation(items, condensation.State())
     ids = [item.id for item in items]
@@ -3434,7 +3434,7 @@ def _strict_worker(kind, *, coding, transcript=CUT_OFF_REPLY):
             self.saved: list = []
             self._decision_payload = None
             self._batfish_owner_user_id = "owner"
-            self._coding = SimpleNamespace(mode="build") if coding else None
+            self._coding = {"mode": "build"} if coding else None
 
         def _get_client_instance(self, api_key):
             return self

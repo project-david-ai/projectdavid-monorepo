@@ -14,7 +14,7 @@ as the code changes. Phase 3 adds the rules of the OpenAI-compatible route
 ## Format: `[ID] [P?] [Story] Description`
 
 - **[P]**: can run in parallel (different files, no dependency)
-- **[Story]**: the user story in spec.md (US1 to US4)
+- **[Story]**: the user story in spec.md (US1 to US6)
 
 ## Phase 1: Baseline (done)
 
@@ -97,3 +97,8 @@ accounting mutants killed; the proof and the mutant of T018 are counted in the l
 
 **Checkpoint (2026-12-22, calls and keys on MySQL)**: 20 invariants proved by 77 test functions and 135
 of 135 accounting mutants killed; no gap open.
+
+- [X] T020 MEDIUM [US6] GAP-88 and GAP-90 (low), this context's part of prompt caching (016: T114, research O43 and D103): the hosts of Ergo 1.0 and the Kimi models keep prompts per account, and every owner reaches them through the operator's one, so an owner could be served, and see in `cached_tokens`, what another owner had sent; and the tokens that a host wrote to its cache were settled but shown to no caller of the compatible routes. `BedrockModel.prompt_reuse` says of each managed model whether its host may serve the start of a prompt again; `mark_request` puts the owner's mark at the head of the system message and of the first tool's description, in the one transport that every managed call passes and before the window is checked; the settlement refuses cached or written tokens for a model without the flag; and the three routes show the written tokens where each dialect has a place for them. Write [contracts/prompt-caching.md](contracts/prompt-caching.md) (why, what a host reuses, which models save money and which do not, what Core does, what is not built), catalogue INV-INF-18, prove it in `tests/invariants/test_prompt_cache.py` (6 test functions of 20 cases) and require M-INF18-01 to M-INF18-20 [done 2026-12-23: the new `clients/prompt_cache.py`, `clients/bedrock_models.py`, `clients/unified_async_client.py`, `services/openai_compat_service.py`, `services/openai_responses_service.py`, `services/anthropic_messages_service.py`; no column, setting or route is added] (016: T114; 001: T152)
+
+**Checkpoint (2026-12-23, prompt caching)**: 21 invariants proved by 83 test functions and 155 of 155
+accounting mutants killed; GAP-88 and GAP-90 are closed and the context has no open gap.

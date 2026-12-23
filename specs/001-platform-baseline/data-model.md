@@ -45,7 +45,8 @@ existing contexts only: identity (INV-IAM-10), accounting (INV-INF-08 to INV-INF
 the row of inference accounting, and a managed call that runs to its end whoever stops reading
 it) and training (INV-TRN-03, the owner check in the row of training); its route's Responses API
 added INV-INF-15 to accounting on 2026-12-19 (016: T048), and its Anthropic Messages API added
-INV-INF-16 on 2026-12-20 (016: T076).
+INV-INF-16 on 2026-12-20 (016: T076). Prompt caching added a rule to each of three contexts on
+2026-12-23 (016: T114): INV-RUN-08 to runs, INV-CNV-10 to conversation and INV-INF-18 to accounting.
 
 The outbound gateway's context (`gateway`, [017](../017-outbound-gateway/spec.md)) entered the
 catalogue and this map on 2026-12-20 (017: T016): INV-GWY-01 to INV-GWY-06, with INV-ARC-04 of
@@ -77,9 +78,10 @@ several contexts at once.
 ### Conversation
 
 - **Thread** (root): owner (fixed at creation), participants, metadata, **Message** entities
-  (role, content, attachments, sender, `sequence_no`). Invariants: INV-CNV-01 to 08. Messages are
-  inside the Thread boundary because ownership, ordering and attachment rules are all decided by
-  the thread.
+  (role, content, attachments, sender, `sequence_no`). Invariants: INV-CNV-01 to 08, INV-CNV-10. Messages
+  are inside the Thread boundary because ownership, ordering and attachment rules are all decided by
+  the thread. Redis holds a copy of a thread's newest messages for an hour, from which a Run's first call
+  is made; it is the thread's own, whole or its end (INV-CNV-10).
 - **Scratchpad** (root): one per thread, owner = thread owner (INV-CNV-09).
 
 ### Agent configuration
@@ -94,7 +96,7 @@ several contexts at once.
 - **Run** (root): owner, thread, assistant, effective model, status
   (`queued`, `in_progress`, `action_required` (enum member `pending_action`), `cancelling`,
   `completed`, `failed`, `cancelled`, `expired`), terminal timestamps, usage (read model),
-  **Action** entities (tool calls awaiting results). Invariants: INV-RUN-01 to 07.
+  **Action** entities (tool calls awaiting results). Invariants: INV-RUN-01 to 08.
 - Lifecycle (state machine): `queued -> in_progress -> {action_required <-> in_progress} ->
   {completed | failed | cancelled | expired}`; a terminal run may re-enter an active epoch only
   through the ledger's explicit new attempt, and a cancelled run never transitions again
@@ -103,7 +105,8 @@ several contexts at once.
   DeepSeek, Qwen or default worker that ends with no reply and no tool call completes no run: the
   engine asks once more and then fails the run (PI-13). A prompt that Core writes as text itself
   carries every tool call and result of the run, and two calls written back to back stay two calls
-  (PI-17).
+  (PI-17). What a run sends its model grows at its end, so a host that keeps prompts can serve each call
+  from the one before it (INV-RUN-08).
 
 ### Execution ledger
 
@@ -121,8 +124,9 @@ several contexts at once.
 
 - **InferenceUsageAttempt** (root): attempt id, owner, provider, models, run lineage (run, root
   run, epoch, actor, provider key), transport status (`pending -> streaming -> terminal`),
-  authority (`provider_reported`, `estimated`, `unavailable`), token counts, finality.
-  INV-INF-01 to 03, PI-03, PI-04.
+  authority (`provider_reported`, `estimated`, `unavailable`), token counts (the input read from a host's
+  prompt cache and the input written to it among them), finality. INV-INF-01 to 03, PI-03, PI-04. A request
+  to a managed model whose host may serve a prompt again begins with its owner's mark (INV-INF-18).
 - **ProviderKey** (root): owner, provider, keyed fingerprint, credential reference, revocation.
   INV-INF-04, INV-INF-05, INV-INF-07, PI-09.
 - **Credential** (root): owner, kind, encryption version, encrypted payload. INV-INF-06.

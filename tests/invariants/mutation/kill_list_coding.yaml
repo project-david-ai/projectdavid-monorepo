@@ -3689,7 +3689,7 @@ mutants:
     invariant: INV-INF-16
     file: apps/core/src/api/entities_api/services/anthropic_messages_service.py
     edits:
-      - find: "        \"input_tokens\": max(body[\"prompt_tokens\"] - cached, 0),\n"
+      - find: "        \"input_tokens\": max(body[\"prompt_tokens\"] - cached - written, 0),\n"
         replace: "        \"input_tokens\": body[\"prompt_tokens\"],\n"
     tests: [test_openai_compat.py::test_a_message_is_one_accounted_attempt_whose_end_follows_settlement]
     rationale: Cached input is counted twice, so a client that adds the three input counts to know how full its context is (as Claude Code does) compacts its conversation too early.

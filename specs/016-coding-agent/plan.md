@@ -219,6 +219,14 @@ any address, and what it gives was fetched under the same checks, for the same o
 (VI); no Run status or event changes (VII, X); and INV-COD-31 is catalogued under the aggregate
 WorkspaceSession, with its tests and required mutants (VIII).*
 
+*Re-checked on 2026-12-23 for prompt caching (tasks T114) against v6.2.0, which the same pull request
+carries: principle I gains the cache that a provider keeps for all owners at once and principle X what a
+Run sends its model, both met here (INV-INF-18, INV-RUN-08). An owner under erasure still reserves and
+claims nothing, and a request without an owner is not sent (II); the counts are the attempt's, written by
+the one accounting service (III, IV); the mark is a digest and tells the provider nobody's id (V); the
+destination and the credential of a managed call are unchanged (VI, XI); no status, event, table or
+setting is added (VII, X).*
+
 | Principle | Status of the design | Evidence |
 |---|---|---|
 | I Tenant isolation | Passes | the route bills and admits the key's owner only and keeps no state; with the `local` source it serves a fine-tuned model only to its owner, an owner check that the Run path gains too (PG-02, INV-TRN-03); a workspace belongs to its thread's owner and its routes answer a foreign thread like a missing one; a session mounts one workspace and, with network on, one socket of its own; coding frames go only to the stream of the request that drives the Run; in 2c, a link and a binding answer another owner like missing ones, and a binding needs the owner's own linked account to read the repository (INV-IAM-10, INV-INF-08, INV-INF-13, INV-TRN-03, INV-COD-03, INV-COD-04, INV-COD-14, INV-COD-18, INV-COD-22) |

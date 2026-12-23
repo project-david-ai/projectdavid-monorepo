@@ -3,7 +3,10 @@ import json
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
-from src.api.entities_api.clients.bedrock_models import is_managed_vision_model
+from src.api.entities_api.clients.bedrock_models import (
+    is_managed_vision_model,
+    may_reuse_prompts,
+)
 from src.api.entities_api.constants.tools import PLATFORM_TOOL_MAP
 from src.api.entities_api.orchestration.instructions.assembler import (
     assemble_instructions,
@@ -50,18 +53,30 @@ class ContextMixin:
     _SUPERVISOR_RESEARCH_TURNS = 8
     _WORKER_RESEARCH_TURNS = 12
 
+    def _host_reuses_prompts(self) -> bool:
+        """Whether this Run's model has a host that may serve the start of a prompt again."""
+        return may_reuse_prompts(getattr(self, "_inference_model", None))
+
     def _today(self) -> str:
         """The clock at the head of every system message.
 
-        A coding Run's stands still at the time when the Run began. A clock that moves changes
-        the first line of every context, and then no prompt cache, a provider's or that of a
-        deployment's own model server, can serve anything that follows it (INV-COD-37).
+        It stands still at the time when the Run began, or when it was taken up again after a
+        long wait. A clock that moves changes the first line of every context, and then no
+        prompt cache, a provider's or that of a deployment's own model server, can serve
+        anything that follows it (INV-RUN-08).
+
+        Where the model's host has such a cache it names the hour alone: each message of a chat
+        is a Run of its own, and with the second the next one would begin like none before it.
         """
-        began = getattr(self, "_run_started_at", None)
-        if began and getattr(self, "_coding", None):
-            moment = datetime.fromtimestamp(began, timezone.utc)
-        else:
-            moment = datetime.now(timezone.utc)
+        told = getattr(self, "_run_clock", None)
+        moment = (
+            datetime.fromtimestamp(told, timezone.utc)
+            if told
+            else datetime.now(timezone.utc)
+        )
+        if self._host_reuses_prompts():
+            hour = moment.hour
+            return f"{moment:%Y-%m-%d}, between {hour:02d}:00 and {hour + 1:02d}:00 UTC"
         return moment.strftime("%Y-%m-%d %H:%M:%S UTC")
 
     def _should_finalize_research_turn(
@@ -994,7 +1009,10 @@ class ContextMixin:
         # exchange. Managed vision instead keeps the full context and lets
         # the final transport reject an over-budget request before admission.
         if trunk and not managed_vision:
-            return self.conversation_truncator.truncate(normalized)
+            return self.conversation_truncator.truncate(
+                normalized,
+                **({"in_steps": True} if self._host_reuses_prompts() else {}),
+            )
 
         return normalized
 

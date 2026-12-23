@@ -3,8 +3,9 @@
 Built in phase 3 (tasks T039 to T041). It replaces the legacy truncation (research E17) for Runs
 whose snapshot declares the coding tool; every other Run keeps the legacy truncation, whose faults
 are the open gap GAP-53 of `runs` (the proposed PG-01). Rules: INV-COD-12, INV-COD-13, INV-COD-35,
-INV-COD-37 (that a prompt cache can serve each call), INV-COD-38 (the steps that are left) and PI-19
-([invariants.md](invariants.md)). Evidence: masking old observations matches LLM
+INV-COD-37 (that a prompt cache can serve each call; what such a cache serves is in
+[prompt-caching.md](../../007-inference-accounting/contracts/prompt-caching.md) of 007), INV-COD-38
+(the steps that are left) and PI-19 ([invariants.md](invariants.md)). Evidence: masking old observations matches LLM
 summarisation at half the cost of keeping everything, and a hybrid saves more (research O5); OpenHands
 keeps a head and a tail and summarises the middle (research O1).
 
@@ -44,8 +45,9 @@ start (else both defaults); `CODING_KEEP_RECENT_EXCHANGES` is a whole number fro
 ## 2. What always stays (INV-COD-12)
 
 - The system message, built afresh for each call as today, with the same time at its head at each: the
-  one at which the Run began (INV-COD-37, tasks T111, GAP-85). A clock that moved changed the first
-  line of every context, and a prompt cache serves only what begins like an earlier context.
+  one at which the Run began (INV-RUN-08, INV-COD-37, tasks T111 and T114, GAP-85), by the hour where the
+  model's host may serve a prompt again. A clock that moved changed the first line of every context, and a
+  prompt cache serves only what begins like an earlier context.
 - The head: the thread's first user message (the original task) and its newest user message, the
   request of the Run (a trusted summary is not a user message here).
 - Every tool exchange whole: an assistant message with tool calls together with every tool message
@@ -59,16 +61,21 @@ start (else both defaults); `CODING_KEEP_RECENT_EXCHANGES` is a whole number fro
   none the words that recovery stores for an unknown outcome (INV-HRN-09) and leaves out a tool
   message that answers no call. It is measured, masked and written into a summary in that form.
 - What the model wrote beside its calls, with them (INV-COD-35, tasks T108, GAP-80). The message
-  that holds a turn's calls has the words in its metadata, `{"coding_note": {"text": <the words>}}`,
-  and the context gives them as that message's text. They count in the estimate, masking leaves them,
+  that holds a turn's calls has the words in its metadata, `{"coding_note": {"text": <the words>,
+  "step": <the turn's step>}}` (each of the two only when there is one), and the context gives the words as
+  that message's text. They count in the estimate, masking leaves them,
   and a summary is given them. Only a message that the engine wrote for a Run has them: the key on a
   client's message says nothing to the model.
 - The newest exchange: the newest tool exchange and every message after it, as stored (never
-  masked, summarised or left out). From the middle of the Run's budget on its newest tool result
-  ends, for this call alone, with a line that names the steps that are left (INV-COD-38;
-  [coding-tools.md](coding-tools.md), section 6). It is added to that one item before the context is
-  measured, so every size counts it, and the next call has the result without it again: what a call
-  shares with the one before it ends at that result.
+  masked, summarised or left out).
+- The lines that name the steps that are left (INV-COD-38; [coding-tools.md](coding-tools.md), section
+  6). From the middle of the Run's budget on the newest tool result of each call ends with one, and in the
+  calls that follow the line stays where it was: it is made again from the step that is stored beside each
+  turn's calls. So a call is sent all that the one before it was sent, and more at the end. Until T114 the
+  line was taken back at the next call, and everything behind it was new to a prompt cache (GAP-87). Every
+  size counts the lines. A masked result says none, and neither does the text that a summary is written
+  from: the steps that were left at some point are no fact to keep. A later Run of the thread is sent none
+  of an earlier Run's lines, whose numbers are not its own.
 - Every stored message, unchanged: condensation changes what a call sees, never the thread.
 
 The context is the system message; then the head items that a boundary covers; then the newest
@@ -99,7 +106,8 @@ message, and is kept or summarised with it.
   whole.
 - The boundary is recorded (`context_masked`) only when it makes the context smaller, and stays
   where it is until condensation starts again, so every worker (also after a takeover) builds the
-  same context and the provider's prompt cache keeps its prefix.
+  same context and the provider's prompt cache keeps its prefix. The call at which the boundary moves is
+  the only one that begins anew.
 - If `M` is within the target after masking, nothing else is done.
 
 ## 4. Step 2: a summary (one accounted call)
@@ -114,11 +122,12 @@ message, and is kept or summarised with it.
   says so, when it would not fit the call's own budget).
 - It is one call to the Run's own model where the Run's calls go: a managed model's through the
   managed transport, inside the turn's accounting scope, so it is an accounted attempt of the Run's
-  owner under the Run's attempt, held and settled like the Run's calls; a deployment's own model on
-  the server that the operator's registry resolved for the Run's call (vLLM) or the worker's server
-  (Ollama); another provider's with the key that the Run's calls use. It offers no tools and asks
-  for at most `CODING_SUMMARY_MAX_TOKENS` (4,096) completion tokens, or the model's completion cap
-  when that is smaller.
+  owner under the Run's attempt, held and settled like the Run's calls, and begins with the owner's mark
+  like them where the host keeps a prompt cache (INV-INF-18); a deployment's own model on the server
+  that the operator's registry resolved for the Run's call (vLLM) or the worker's server (Ollama);
+  another provider's with the key that the Run's calls use. It offers no tools and asks for at most
+  `CODING_SUMMARY_MAX_TOKENS` (4,096) completion tokens, or the model's completion cap when that is
+  smaller.
 - It is stored as a message of the thread, role `user`, whose content starts with the fixed line
   `Summary of the earlier part of this conversation (made by the platform):`, with the metadata
   `{"condensation": {"boundary_message_id": <id>}}`. The metadata key `condensation` is reserved for

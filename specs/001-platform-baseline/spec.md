@@ -29,11 +29,11 @@ mutants:
 | Spec | Bounded context | Invariants it owns | Open gaps |
 |---|---|---|---|
 | [002-identity-access](../002-identity-access/spec.md) | Identity and access | INV-IAM-01 to INV-IAM-10, PI-02, PI-18 | none (GAP-05, GAP-10 and GAP-50 closed) |
-| [003-conversation](../003-conversation/spec.md) | Conversation | INV-CNV-01 to INV-CNV-09 | none (GAP-01, GAP-02, GAP-03, GAP-11 and GAP-12 closed) |
+| [003-conversation](../003-conversation/spec.md) | Conversation | INV-CNV-01 to INV-CNV-10 | none (GAP-01, GAP-02, GAP-03, GAP-11, GAP-12 and GAP-89 closed) |
 | [004-agent-configuration](../004-agent-configuration/spec.md) | Agent configuration | INV-AGT-01 to INV-AGT-05 | none (GAP-26 closed) |
-| [005-run-execution](../005-run-execution/spec.md) | Run execution | INV-RUN-01 to INV-RUN-07, PI-01, PI-12, PI-13, PI-17, PI-19 | GAP-53 (open by decision; GAP-13, GAP-19, GAP-46, GAP-47, GAP-51 and GAP-76 closed) |
+| [005-run-execution](../005-run-execution/spec.md) | Run execution | INV-RUN-01 to INV-RUN-08, PI-01, PI-12, PI-13, PI-17, PI-19 | GAP-53 (open by decision; GAP-13, GAP-19, GAP-46, GAP-47, GAP-51, GAP-76 and GAP-87 closed) |
 | [006-execution-ledger](../006-execution-ledger/spec.md) | Execution ledger | INV-LED-01 to INV-LED-08, PI-05, PI-07, PI-22 | none (GAP-17 and GAP-73 to GAP-75 closed) |
-| [007-inference-accounting](../007-inference-accounting/spec.md) | Inference accounting and credentials | INV-INF-01 to INV-INF-17, PI-03, PI-04, PI-09 | none (GAP-52, GAP-54 and GAP-70 closed) |
+| [007-inference-accounting](../007-inference-accounting/spec.md) | Inference accounting and credentials | INV-INF-01 to INV-INF-18, PI-03, PI-04, PI-09 | none (GAP-52, GAP-54, GAP-70, GAP-88 and GAP-90 closed) |
 | [008-knowledge](../008-knowledge/spec.md) | Knowledge | INV-KNW-01 to INV-KNW-05, PI-08, PI-10 | none (GAP-06, GAP-07 and GAP-14 closed) |
 | [009-tool-integration](../009-tool-integration/spec.md) | Tool integration and outbound network | INV-TOL-01 to INV-TOL-05, PI-06 | none (GAP-04 closed; GAP-60 closed under PI-06 and INV-GWY-06) |
 | [010-training](../010-training/spec.md) | Training | INV-TRN-01 to INV-TRN-03 | none (GAP-45 closed) |
@@ -42,7 +42,7 @@ mutants:
 | [013-execution-sandbox](../013-execution-sandbox/spec.md) | Execution sandbox (Code Interpreter and computer shell isolation) | INV-SBX-01 to INV-SBX-11, PI-14 | none (GAP-20 to GAP-25, GAP-48 and GAP-49 closed) |
 | [014-agent-harness](../014-agent-harness/spec.md) | Agent harness (Agent Mode execution) | INV-HRN-01 to INV-HRN-10, PI-15 | none (GAP-27 to GAP-30, GAP-65, GAP-71, GAP-73 and GAP-74 closed) |
 | [015-execution-authority](../015-execution-authority/spec.md) | Execution authority (who decides what an execution may do) | INV-AUT-01 to INV-AUT-22 | none (GAP-31 to GAP-35, GAP-37 to GAP-44 and GAP-64 closed; GAP-36 closed under INV-ARC-03) |
-| [016-coding-agent](../016-coding-agent/spec.md) | Coding (coding sessions, thread workspaces, their network and git, the condensation of a coding Run's context, approve mode, steering, Runs that keep running when their stream closes, explorer sub-runs, the owner's network credentials and the egress proxy's cache of anonymous downloads) | INV-COD-01 to INV-COD-38, PI-16, PI-20, PI-21 | none (GAP-55 to GAP-58, GAP-66 to GAP-69, GAP-72 and GAP-79 to GAP-86 closed) |
+| [016-coding-agent](../016-coding-agent/spec.md) | Coding (coding sessions, thread workspaces, their network and git, the condensation of a coding Run's context, approve mode, steering, Runs that keep running when their stream closes, explorer sub-runs, the owner's network credentials and the egress proxy's cache of anonymous downloads) | INV-COD-01 to INV-COD-38, PI-16, PI-20, PI-21 | none (GAP-55 to GAP-58, GAP-66 to GAP-69, GAP-72 and GAP-79 to GAP-87 closed) |
 | [017-outbound-gateway](../017-outbound-gateway/spec.md) | Outbound gateway (the agent egress plane, the browser's and SearxNG's networks, the outbound planes' shared core) | INV-GWY-01 to INV-GWY-06 | none (GAP-59 to GAP-62 closed) |
 | this spec | Platform architecture | INV-ARC-01, INV-ARC-02, INV-ARC-03, INV-ARC-04 | none (GAP-15, GAP-16, GAP-18 and GAP-63 closed) |
 
@@ -243,8 +243,9 @@ The platform CLI validates an offline license signed by Project David.
   never change through self-service; accepted updates persist. Invariants: INV-IAM-06,
   INV-IAM-07, INV-IAM-09.
 - **FR-006** (conversation integrity): Messages are owner-only, attach only owned live files,
-  cannot forge reserved metadata and keep persistence order; one scratchpad per thread.
-  Invariants: INV-CNV-04 to 06, INV-CNV-08, INV-CNV-09.
+  cannot forge reserved metadata and keep persistence order; one scratchpad per thread; the copy of a
+  thread that Redis holds is the thread's own, whole or its end.
+  Invariants: INV-CNV-04 to 06, INV-CNV-08 to 10.
 - **FR-007** (assistants): Assistant ids are unique, the playground namespace and protected
   assistants are reserved, MCP-managed tools change only through MCP, and Auto max tokens is
   stored as NULL and never replaced by the column's default (the playground assistant starts
@@ -304,6 +305,11 @@ The platform CLI validates an offline license signed by Project David.
   own turn budget; the web cache is kept per tenant; no source file carries a credential; a signer
   has no default secret and a tool failure says nothing about its cause. The decision is the same
   in every execution mode. Invariants: INV-AUT-01 to INV-AUT-22. Constitution principle XI.
+- **FR-020** (prompt caching): What a Run sends its model grows at its end, so that a host that keeps
+  prompts can serve each call from the one before it; in such a cache, which all owners share, no owner is
+  served what another owner's request left there; and what a host served and stored is recorded, settled
+  and shown as such. Invariants: INV-RUN-08, INV-INF-18, INV-COD-37, INV-COD-38. Constitution principles I
+  and X. Contract: [prompt-caching.md](../007-inference-accounting/contracts/prompt-caching.md).
 
 ### Key Entities *(include if feature involves data)*
 
@@ -330,12 +336,12 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: 100% of catalogued invariants (186) are proved by at least one test; checked by
+- **SC-001**: 100% of catalogued invariants (189) are proved by at least one test; checked by
   `test_registry.py`.
-- **SC-002**: 100% of required mutants (1915, 14 of them on MySQL) are killed; checked by
+- **SC-002**: 100% of required mutants (1967, 14 of them on MySQL) are killed; checked by
   `test_kill_list.py` and `mutation/run_kill_list.py`.
-- **SC-003**: Every registered gap (86) is either open, and then encoded as a strict expected
-  failure (one today, GAP-53), or closed (85), and then guarded by its regression tests and at
+- **SC-003**: Every registered gap (90) is either open, and then encoded as a strict expected
+  failure (one today, GAP-53), or closed (89), and then guarded by its regression tests and at
   least one required mutant; fixing an open gap is detected automatically.
 - **SC-004**: After remediation of the baseline's gaps, zero critical and zero high gaps remained
   (at baseline: 2 critical, 4 high; GAP-01 and GAP-04 closed on 2026-12-11 and GAP-02, GAP-03,
@@ -389,7 +395,10 @@ Full model: [data-model.md](data-model.md).
   for every call; GAP-84, a model that nobody told how many steps it has; GAP-85, a clock that kept every
   prompt cache from serving a coding Run). What the coding agent keeps in the Files service, read
   against that service's new storage, registered and closed one medium gap more on the same day
-  (GAP-86, no archive could be imported into a workspace): zero critical and zero high gaps are open.
+  (GAP-86, no archive could be imported into a workspace), and prompt caching, which the maintainer asked
+  for, three medium ones and a low one (GAP-87, contexts that no prompt cache could serve; GAP-88, a cache
+  that did not tell owners apart; GAP-89, a chat that forgot what was said before a pause; GAP-90, stored
+  tokens that no caller was shown): zero critical and zero high gaps are open.
 - **SC-005**: The suite runs offline on a 4-core machine (the tests on MySQL against a server on it,
   in about 13 minutes more): the tests in about 12 minutes and the
   whole suite, kill list included, in about 80 (the baseline's 5 minutes ended with the mutants that

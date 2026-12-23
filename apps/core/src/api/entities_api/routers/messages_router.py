@@ -7,6 +7,7 @@ from projectdavid_common import ValidationInterface
 from projectdavid_common.utilities.logging_service import LoggingUtility
 from redis.asyncio import Redis
 
+from src.api.entities_api.cache.message_cache import HISTORY_LIMIT, HISTORY_STEP
 from src.api.entities_api.dependencies import get_api_key, get_redis
 from src.api.entities_api.models.models import ApiKey as ApiKeyModel
 from src.api.entities_api.services.message_service import MessageService
@@ -28,8 +29,8 @@ async def _push_to_redis(redis: Redis, message_obj):
         data["role"] = message_obj.role
         data["content"] = message_obj.content if message_obj.content is not None else ""
         payload = json.dumps(data)
-        await redis.rpushx(key, payload)
-        await redis.ltrim(key, -200, -1)
+        if await redis.rpushx(key, payload) > HISTORY_LIMIT:
+            await redis.ltrim(key, HISTORY_STEP, -1)
         logging_utility.debug(f"Async Pushed message {message_obj.id} to Redis '{key}'")
     except Exception as e:
         logging_utility.error(

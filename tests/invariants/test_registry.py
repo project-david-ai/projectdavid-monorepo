@@ -209,6 +209,9 @@ def test_the_rendered_contracts_are_current():
         CONTRACTS_DIR.relative_to(REPO_ROOT).as_posix() + "/invariants.md",
         CONTRACTS_DIR.relative_to(REPO_ROOT).as_posix() + "/mutation-kill-list.md",
     } <= set(rendered)
+    # the whole list leaves some mutants to their context's own contract: none is left out of both
+    listed = re.findall(r"^\| (M-[\w-]+) \|", "\n".join(rendered.values()), re.M)
+    assert set(listed) == {mutant["id"] for mutant in MUTANTS}
     for name, text in rendered.items():
         target = REPO_ROOT / name
         assert target.exists(), f"run `python render_contracts.py` to write {name}"

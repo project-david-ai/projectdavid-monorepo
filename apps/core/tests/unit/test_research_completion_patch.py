@@ -19,6 +19,7 @@ from types import SimpleNamespace
 from typing import Any, AsyncGenerator, Dict, List, Optional, Tuple, Union  # noqa: F401
 from urllib.parse import urldefrag  # noqa: F401
 
+from src.api.entities_api.clients.bedrock_models import may_reuse_prompts  # noqa: F401
 from src.api.entities_api.clients.inference_accounting_context import (  # noqa: F401
     inference_accounting_turn,
 )
@@ -91,6 +92,7 @@ Context = extracted_class(
     "ContextMixin",
     "Context",
     {
+        "_host_reuses_prompts",
         "_should_finalize_research_turn",
         "_research_synthesis_notes",
         "_set_up_context_window",

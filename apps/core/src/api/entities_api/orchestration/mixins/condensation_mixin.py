@@ -96,12 +96,13 @@ class CondensationMixin:
                 raise RuntimeError("Vision Run owner unavailable")
         rows = await self._native_exec.get_identified_messages(
             thread_id,
+            run_id=run_id,
             strict_images=getattr(self, "MANAGED_BEDROCK", False) is True,
             expected_owner_id=expected_owner,
         )
         system = self._normalize_roles([dict(system_msg)])[0]
         items = []
-        for message_id, _role, payload, steering in rows:
+        for message_id, _role, payload, steering, _step in rows:
             normalized = self._normalize_roles([payload])[0]
             if payload.get("tool_calls") and payload.get("content"):
                 # What the model wrote beside its calls goes back with them (INV-COD-35).
@@ -111,7 +112,18 @@ class CondensationMixin:
                     message_id, normalized["role"], normalized, steering=steering
                 )
             )
-        self._tell_steps_left(items)
+        # The number of steps that are left (INV-COD-38): at the end of the newest result, and
+        # still where each earlier reply of the Run was told it, so that the context begins with
+        # all that the call before was sent (INV-COD-37). For the model alone: the stored message
+        # stays what the tool answered.
+        items = condensation.with_steps_left(
+            items,
+            {message_id: step for message_id, *_, step in rows if step},
+            getattr(self, "_research_turn_number", None),
+            lambda step: coding_tool.steps_line(
+                step, getattr(self, "_research_turn_ceiling", None)
+            ),
+        )
         state = (
             await run_tracked_sync(
                 _with_session, condensation.load_state, thread_id, owner, items
@@ -168,28 +180,6 @@ class CondensationMixin:
                 size,
             )
         return context
-
-    def _tell_steps_left(self, items: List[condensation.Item]) -> None:
-        """The newest result ends with the number of steps that are left (INV-COD-38).
-
-        For this call alone: the stored message stays what the tool answered, and the system
-        message stays the same from call to call, which a provider's cache needs. The line is
-        part of the item, so every size counts it.
-        """
-        line = coding_tool.steps_line(
-            getattr(self, "_research_turn_number", None),
-            getattr(self, "_research_turn_ceiling", None),
-        )
-        if line is None:
-            return
-        for at in range(len(items) - 1, -1, -1):
-            result = items[at]
-            if result.role == "tool":
-                content = result.payload.get("content")
-                if isinstance(content, str):
-                    payload = {**result.payload, "content": f"{content}\n{line}"}
-                    items[at] = replace(result, payload=payload)
-                return
 
     # -- the steps -------------------------------------------------------------------------------
 

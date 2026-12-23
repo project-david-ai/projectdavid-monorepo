@@ -678,7 +678,7 @@ class ConsumerToolHandlersMixin:
         run_id: str,
         final_status: Optional[str] = None,
         *,
-        note: Optional[str] = None,
+        note: Optional[Dict[str, Any]] = None,
     ) -> None:
         """Persist assistant output without implicitly completing the Run.
 
@@ -689,7 +689,8 @@ class ConsumerToolHandlersMixin:
         this operation to perform a transition.
 
         ``note``: what a coding Run's model wrote beside the calls that ``assistant_reply``
-        holds; it is stored with them (``coding_condensation.turn_note``, INV-COD-35).
+        holds, and the step that the turn was; it is stored with them
+        (``coding_condensation.turn_note``, INV-COD-35, INV-COD-38).
         """
         if not assistant_reply:
             return
@@ -776,7 +777,7 @@ class ConsumerToolHandlersMixin:
         forced_status: Optional[str] = None,
         web_media_run_id: Optional[str] = None,
         bind_generated_artifacts: bool = False,
-        note: Optional[str] = None,
+        note: Optional[Dict[str, Any]] = None,
     ) -> Any:
         harness = getattr(self._native_exec, "harness", None)
         message = self._native_exec.message_svc.save_assistant_message_chunk(

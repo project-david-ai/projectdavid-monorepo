@@ -7,7 +7,8 @@ Run makes to its model, one after another.
 * An answer that breaks off is asked for again (INV-COD-36), a few times in a row and only after a
   fault that the next call may not meet.
 * Between a result and the next call the platform adds no time of its own that it can spare
-  (INV-COD-37): it does not pause, and what every call needs alike is made once.
+  (INV-COD-37): it does not pause, and what every call needs alike is made once. Each call begins
+  with all that the call before it was sent, so that a prompt cache can serve it.
 * The model knows how many steps its task has and how a task ends (INV-COD-38), and an owner can
   give the Run fewer.
 
@@ -160,10 +161,20 @@ BROKEN = {
 
 
 def _play(
-    db, make, monkeypatch, managed, script, *, family="qwen", declared=True, steps=None
+    db,
+    make,
+    monkeypatch,
+    managed,
+    script,
+    *,
+    family="qwen",
+    declared=True,
+    steps=None,
+    after=None,
 ):
     """A Run asked for at the completions route, over ``script``: what the provider answers to
-    each call, in order, then "Done.". Returns what each side saw."""
+    each call, in order, then "Done.". Returns what each side saw. ``after``: what an earlier Run
+    of the same thread saw."""
     from src.api.entities_api.orchestration.engine.inference_arbiter import (
         InferenceArbiter,
     )
@@ -173,7 +184,12 @@ def _play(
     from src.api.entities_api.services.api_key_service import ApiKeyService
 
     bundle = condensing._bundle(
-        db, make, model=condensing.FAMILIES[family], declared=declared
+        db,
+        make,
+        model=condensing.FAMILIES[family],
+        declared=declared,
+        owner=after and after.bundle.owner,
+        thread=after and after.bundle.thread,
     )
     bundle.assistant.agent_mode = True
     if declared:
@@ -297,9 +313,9 @@ def test_what_the_model_writes_beside_a_call_goes_back_to_it_with_the_call(
     assert [type(json.loads(m.content)) for m in stored[:-1]] == [list] * 3
     assert stored[-1].content == "Done."
     assert [m.meta_data.get(condensation.NOTE_KEY) for m in stored] == [
-        {"text": LOOK},
-        {"text": FOUND},
-        None,
+        {"text": LOOK, "step": 1},
+        {"text": FOUND, "step": 2},
+        {"step": 3},
         None,
     ]
 
@@ -326,7 +342,7 @@ def test_no_other_run_and_no_clients_message_has_such_words(
     condensing._store(db, other, "user", "hello", meta_data=forged)
     db.commit()
     rows = service.get_identified_messages_internal(other.thread.id)
-    assert [payload["content"] for _, _, payload, _ in rows] == [None, "hello"]
+    assert [payload["content"] for _, _, payload, *_ in rows] == [None, "hello"]
     # nor does a message without calls, or a note that is not a text, become one
     row = _thread(db, other_seen := SimpleNamespace(bundle=other))[0]
     for meta in (forged[condensation.NOTE_KEY], {condensation.NOTE_KEY: {"text": 7}}):
@@ -355,24 +371,29 @@ def test_no_other_run_and_no_clients_message_has_such_words(
                 other.assistant.id,
                 other.assistant.id,
                 is_last_chunk=True,
-                note="x",
+                note={"text": "x"},
                 **caller,
             )
 
 
-@pytest.mark.invariant("INV-COD-35")
+@pytest.mark.invariant("INV-COD-35", "INV-COD-38")
 def test_a_reply_is_words_beside_a_call_only_in_a_coding_runs_turn_with_calls():
     calls, coding = [{"name": "terminal", "arguments": {}}], {"mode": "build"}
     note = condensation.turn_note
-    assert note(coding, f"\n{LOOK} \n", calls) == {"note": LOOK}
+    assert note(coding, f"\n{LOOK} \n", calls) == {"note": {"text": LOOK}}
     assert note(coding, "```sh\nls\n``` shows it.", calls) == {
-        "note": "```sh\nls\n``` shows it."
+        "note": {"text": "```sh\nls\n``` shows it."}
     }
     assert note(coding, "{ ... } is an empty set.", calls) != {}
     for reply in (None, "", " \n"):
         assert note(coding, reply, calls) == {}
     # a turn without a call is its reply, and no other Run keeps anything beside its calls
     assert note(coding, LOOK, []) == note(None, LOOK, calls) == {}
+    # the turn's step is kept with the words, or alone (INV-COD-38)
+    coding = {"mode": "build", "step": 4}
+    assert note(coding, LOOK, calls) == {"note": {"text": LOOK, "step": 4}}
+    assert note(coding, "", calls) == {"note": {"step": 4}} and note(coding, "", []) == {}
+    coding = {"mode": "build"}
     # a model that writes its calls as text wrote the call itself there
     call = json.dumps({"name": "terminal", "arguments": {"command": "ls"}})
     for reply in (call, f"```json\n{call}\n```", f"  {call}\n"):
@@ -757,12 +778,15 @@ def test_a_coding_run_goes_from_a_result_to_its_next_call_at_once(
 
 
 @pytest.mark.invariant("INV-COD-37")
+@pytest.mark.invariant("INV-RUN-08")
 @pytest.mark.parametrize("family", sorted(condensing.FAMILIES))
 def test_each_call_begins_with_all_that_the_call_before_it_was_sent(
     db, make, managed, monkeypatch, family
 ):
     """GAP-85: the first line of each context was the time of the call, to the second, so no
-    prompt cache of any provider or model server could serve one call after another."""
+    prompt cache of any provider or model server could serve one call after another. GAP-87: from
+    the middle of the budget on the newest result ended with a line that the next call took away
+    again, and a host that serves only what begins with a whole earlier request served nothing."""
     from src.api.entities_api.orchestration.mixins import context_mixin
 
     class Clock(datetime):
@@ -775,36 +799,47 @@ def test_each_call_begins_with_all_that_the_call_before_it_was_sent(
             cls.looks += 1
             return datetime(2026, 1, 1, tzinfo=tz) + timedelta(hours=cls.looks)
 
+    def grows(calls):
+        for earlier, later in zip(calls, calls[1:]):
+            sent = earlier["messages"]
+            assert later["messages"][: len(sent)] == sent
+            assert len(later["messages"]) > len(sent)
+            assert later.get("tools") == earlier.get("tools")
+
     monkeypatch.setattr(context_mixin, "datetime", Clock)
-    script = [whole(LOOK, LS), whole(FOUND, CAT), whole(None, LS)]
-    seen = _play(db, make, monkeypatch, managed, script, family=family)
+    busy = BROKEN["the provider is busy"]
+    script = [whole(LOOK, LS), whole(FOUND, CAT), busy, whole(None, LS)]
+    seen = _play(db, make, monkeypatch, managed, script, family=family, steps=6)
     seen.go()
 
-    assert _run(db, seen).status == "completed" and len(seen.calls) == 4
-    for earlier, later in zip(seen.calls, seen.calls[1:]):
-        sent = earlier["messages"]
-        assert later["messages"][: len(sent)] == sent
-        assert len(later["messages"]) > len(sent)
-        assert later.get("tools") == earlier.get("tools")
-    # what stands still is the time at which the Run began, as its record has it
+    assert _run(db, seen).status == "completed" and len(seen.calls) == 5
+    # the call that broke off has no reply, so nothing goes back with what it was sent
+    answered = [call for at, call in enumerate(seen.calls) if at != 2]
+    grows(answered)
+    last = [m for m in answered[-1]["messages"] if m["role"] == "tool"]
+    assert [_of_steps(m["content"]) for m in last] == [[], [_left(3, 6)], [_left(2, 6)]]
+    # what stands still is the time at which the Run began, as its record has it, or the hour of
+    # it, where the host may serve the start of a request again (INV-RUN-08)
     began = datetime.fromtimestamp(
         db.get(Run, seen.bundle.run.id).started_at, timezone.utc
     )
-    head = seen.calls[-1]["messages"][0]["content"]
-    assert f"Today's date and time: {began:%Y-%m-%d %H:%M:%S} UTC" in str(head)
+    hour = f"between {began.hour:02d}:00 and {began.hour + 1:02d}:00 UTC"
+    said = f"{began:%Y-%m-%d %H:%M:%S} UTC" if family == "qwen" else f"{began:%Y-%m-%d}, {hour}"
+    head = str(seen.calls[-1]["messages"][0]["content"])
+    assert f"Today's date and time: {said}\n" in head
 
     # every builder of a system message takes the clock from the one place that knows the Run
     source = Path(context_mixin.__file__).read_text(encoding="utf-8")
     assert source.count("datetime.now(") == 1
     assert source.count("= self._today()") >= 6
 
-    # any other Run is still told the time of each call
+    # the calls of any other Run grow in the same way
     other = _play(
-        db, make, monkeypatch, managed, script[:1], family=family, declared=False
+        db, make, monkeypatch, managed, script[:2], family=family, declared=False
     )
     other.go()
-    first, second = (str(call["messages"][0]["content"]) for call in other.calls)
-    assert "time: 2026-01-01" in first and first != second
+    assert len(other.calls) == 3 and Clock.looks == 0
+    grows(other.calls)
 
 
 @pytest.mark.invariant("INV-COD-37")
@@ -909,28 +944,115 @@ def test_the_model_is_told_its_steps_and_how_a_task_ends(
     rule = [line for line in str(systems[0][0]).split("\n") if "Steps: " in line]
     assert len(rule) == 1 and "this task has at most 8." in rule[0]
     assert "reply without a tool call" in rule[0] and "ends the task" in rule[0]
-    # from the middle of the budget on the newest result, and no other, says what is left
+    # from the middle of the budget on the newest result says what is left, and each goes on to
+    # say it: a line that went away again would leave a prompt cache nothing to serve (GAP-87)
     told = [
         [_of_steps(m["content"]) for m in call["messages"] if m["role"] == "tool"]
         for call in seen.calls
     ]
-    assert [lines[-1] if lines else [] for lines in told] == [
-        *[[]] * 4,
-        [_left(4, 8)],
-        [_left(3, 8)],
-        [_close(2, 8)],
-        [LAST],
-    ]
-    assert all(line == [] for lines in told for line in lines[:-1])
+    lines = [[], [], [], [_left(4, 8)], [_left(3, 8)], [_close(2, 8)], [LAST]]
+    assert told == [lines[:results] for results in range(8)]
     newest = [m for m in seen.calls[-1]["messages"] if m["role"] == "tool"][-1]
     assert newest["content"].endswith("\n" + LAST)
-    # nothing else changes in what the model was sent before, so a prompt cache serves the rest
     for earlier, later in zip(seen.calls, seen.calls[1:]):
-        before = earlier["messages"][:-1]
-        assert later["messages"][: len(before)] == before
+        assert later["messages"][: len(earlier["messages"])] == earlier["messages"]
     # it is said to the model alone: the thread holds what the tool answered, the client saw that
     assert not any(_of_steps(m.content) for m in _thread(db, seen))
     assert "steps left" not in said and "last step" not in said
+
+
+@pytest.mark.invariant("INV-COD-38")
+@pytest.mark.invariant("INV-RUN-08")
+def test_a_later_run_is_told_its_own_steps_and_none_of_an_earlier_one(
+    db, make, managed, monkeypatch
+):
+    """The lines that an earlier Run was told say nothing of the present one, so they go, and its
+    first call is not served what the last Run stored. From there on its calls grow as well."""
+    script = [whole(None, LS), whole(None, CAT), whole(None, LS)]
+    first = _play(db, make, monkeypatch, managed, script, steps=4)
+    first.go()
+    again = _play(db, make, monkeypatch, managed, script, steps=4, after=first)
+    again.go()
+
+    assert _run(db, first).status == _run(db, again).status == "completed"
+    results = [
+        [_of_steps(m["content"]) for m in seen.calls[-1]["messages"] if m["role"] == "tool"]
+        for seen in (first, again)
+    ]
+    own = [[], [_left(2, 4)], [LAST]]
+    assert results == [own, [[], [], [], *own]]
+    for earlier, later in zip(again.calls, again.calls[1:]):
+        assert later["messages"][: len(earlier["messages"])] == earlier["messages"]
+
+
+@pytest.mark.invariant("INV-COD-38")
+def test_each_result_goes_on_to_say_what_the_reply_after_it_was_told():
+    def item(name, role, *calls, **more):
+        payload = {"role": role, "content": f"words of {name}"}
+        if role == "assistant":
+            payload["tool_calls"] = [
+                json.loads(condensing._call_envelope(call, "terminal", {"command": "x"}))[0]
+                for call in calls
+            ]
+        elif calls:
+            (payload["tool_call_id"],) = calls
+        return condensation.Item(name, role, payload, **more)
+
+    items = [
+        item("u0", "user"),
+        item("a1", "assistant", "c2", "c3"),  # step 5: no result was there to say so
+        item("t2", "tool", "c2"),
+        item("t3", "tool", "c3"),
+        item("u4", "user", steering=True),  # the owner's words stay the owner's
+        item("a5", "assistant", "c6"),  # step 6
+        item("t6", "tool", "c6"),
+    ]
+    say = "[step {}]".format
+    told = condensation.with_steps_left(items, {"a1": 5, "a5": 6}, 7, say)
+    assert [i.line for i in told] == [None, None, None, say(6), None, None, say(7)]
+    # a step without a line, one that is not known, and a context outside a Run's loop
+    quiet = condensation.with_steps_left(items, {"a1": 5}, None, lambda step: None)
+    assert [i.line for i in quiet] == [None] * 7 == [i.line for i in items]
+    assert condensation.with_steps_left(items[:2], {"a1": 5}, 6, say) == items[:2]
+
+    # it stands at the end of what is sent, and is no part of what the tool answered
+    assert told[3].sent()["content"] == f"words of t3\n{say(6)}"
+    assert told[3].payload == items[3].payload and told[2].sent() == items[2].payload
+    system = {"role": "system", "content": "s"}
+    whole_thread = condensation.Conversation(told, condensation.State())
+    sent = [m["content"] for m in whole_thread.build(system)]
+    assert [say(6) in text for text in sent].index(True) == 4 and sent[7].endswith(say(7))
+    assert sum("[step" in text for text in sent) == 2
+    # a masked result says how long the output was, and a summary what it was
+    masked = condensation.Conversation(told, condensation.State(mask_id="t6"))
+    hidden = [m["content"] for m in masked.build(system)]
+    assert "omitted" in hidden[4] and "[step" not in json.dumps(hidden[:5])
+    text = whole_thread.transcript([unit for unit in whole_thread.units if unit.tool])
+    assert "words of t3" in text and "words of t6" in text and "[step" not in text
+
+
+@pytest.mark.invariant("INV-COD-38")
+def test_the_step_of_a_turn_is_the_engines_word_and_of_one_run(db, make, managed, monkeypatch):
+    from src.api.entities_api.services.message_service import MessageService
+
+    seen = _play(db, make, monkeypatch, managed, [whole(LOOK, LS), whole(None, CAT)])
+    seen.go()
+    thread, run = seen.bundle.thread.id, seen.bundle.run.id
+    rows = MessageService().get_identified_messages_internal
+
+    def steps(run_id):
+        return [step for *_, step in rows(thread, run_id=run_id)]
+
+    assert steps(run) == [None, 1, None, 2, None, None]
+    assert steps(None) == steps("run_other") == [None] * 6
+    # what a client writes into a message's metadata, or what is no step, is none
+    step_of, kept = condensation.step_of, {condensation.NOTE_KEY: {"step": 3}}
+    assert step_of("assistant", run, kept) == 3
+    assert step_of("assistant", None, kept) is step_of("user", run, kept) is None
+    for odd in (0, -1, True, "3", 2.0, None):
+        assert step_of("assistant", run, {condensation.NOTE_KEY: {"step": odd}}) is None
+    for odd in (None, [], {condensation.NOTE_KEY: 3}, {}):
+        assert step_of("assistant", run, odd) is None
 
 
 @pytest.mark.invariant("INV-COD-38")

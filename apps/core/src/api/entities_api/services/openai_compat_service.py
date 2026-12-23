@@ -894,6 +894,11 @@ def usage_body(raw) -> dict:
         "total_tokens": usage.total_tokens,
         "prompt_tokens_details": {"cached_tokens": usage.cached_input_tokens or 0},
     }
+    if usage.cache_write_input_tokens is not None:
+        # The part that the host wrote to its prompt cache, which costs more than other input.
+        body["prompt_tokens_details"][
+            "cache_write_tokens"
+        ] = usage.cache_write_input_tokens
     if usage.reasoning_output_tokens is not None:
         body["completion_tokens_details"] = {
             "reasoning_tokens": usage.reasoning_output_tokens
