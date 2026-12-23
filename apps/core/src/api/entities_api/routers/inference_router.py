@@ -15,6 +15,8 @@ from redis import Redis
 from src.api.entities_api.clients.bedrock_models import (
     PUBLIC_MODELS,
     permits_qwen_vl_commissioning,
+    resolve_managed_model_id,
+    to_public_model_id,
 )
 from src.api.entities_api.clients.bedrock_runtime_config import BedrockRuntimeConfig
 from src.api.entities_api.clients.inference_accounting_context import (
@@ -216,12 +218,14 @@ async def _resolve_provider_api_key(
     # Commission only explicitly supported models on the stateful Run path.
     # The transport still independently enforces admission for every attempt.
     if provider in {"bedrock", "projectdavid"}:
+        resolved_model = resolve_managed_model_id(model)
         if (
             not allow_managed
             or os.getenv("MANAGED_BILLING_ROUTING_ENABLED") != "true"
+            or resolved_model is None
             or (
-                model not in PUBLIC_MODELS
-                and not permits_qwen_vl_commissioning(model, user_id)
+                resolved_model not in PUBLIC_MODELS
+                and not permits_qwen_vl_commissioning(resolved_model, user_id)
             )
         ):
             raise HTTPException(
@@ -477,9 +481,14 @@ async def completions(
 
         # The inference request selects the execution model; Run.model may
         # still contain the Assistant default until the first inference.
-        effective_model = stream_request.model.strip()
-        if not effective_model:
+        # Resolve canonical public IDs (and deprecated legacy aliases) to the
+        # internal route once, before capability checks, admission, and binding.
+        raw_effective_model = stream_request.model.strip()
+        if not raw_effective_model:
             raise HTTPException(status_code=422, detail="Inference model is required.")
+        effective_model = (
+            resolve_managed_model_id(raw_effective_model) or raw_effective_model
+        )
 
         # A coding Run needs a model that can call tools (spec 016, INV-COD-01): a chat-only
         # route is refused before anything runs. Only a chat-only model costs the read.
@@ -748,7 +757,7 @@ async def completions(
             "run_id": run_id,
             "content": assembled_content,
             "type": "content",
-            "model": effective_model,
+            "model": to_public_model_id(effective_model),
             "elapsed_s": round(elapsed, 3),
             **({"web_media": web_media} if web_media else {}),
         }

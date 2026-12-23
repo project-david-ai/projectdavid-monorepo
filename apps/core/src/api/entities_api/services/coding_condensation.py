@@ -199,7 +199,10 @@ def context_window(
     ``ollama/``) from its deployment's record, else from the operator's ``MODEL_LIMITS``; any
     other model, or one with none of these, gets ``CODING_DEFAULT_CONTEXT_WINDOW``.
     """
-    from src.api.entities_api.clients.bedrock_models import MODELS
+    from src.api.entities_api.clients.bedrock_models import (
+        MODELS,
+        resolve_managed_model_id,
+    )
     from src.api.entities_api.services.model_limits import (
         LOCAL_PROVIDERS,
         load_model_limits,
@@ -207,7 +210,8 @@ def context_window(
 
     config = config or settings()
     name = model.strip() if isinstance(model, str) else ""
-    spec = MODELS.get(name.removeprefix("bedrock/")) if name else None
+    internal_name = (resolve_managed_model_id(name) or name) if name else ""
+    spec = MODELS.get(internal_name.removeprefix("bedrock/")) if internal_name else None
     if spec is not None and spec.context_window:
         return int(spec.context_window)
     if name.split("/", 1)[0] in LOCAL_PROVIDERS:

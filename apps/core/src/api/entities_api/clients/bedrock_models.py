@@ -34,6 +34,9 @@ class BedrockModel:
     # to honour it and that hides no reasoning a stop sequence could end (research O22,
     # decided on 2026-12-18).
     stop: bool = False
+    # Canonical customer-facing identifier (`projectdavid/<slug>`). None for private
+    # routes so they never receive a public alias.
+    public_id: str | None = None
 
 
 _TOTALS = ("input_tokens", "output_tokens", "total_tokens")
@@ -51,6 +54,7 @@ MODELS = MappingProxyType(
             _ERGO_USAGE,
             reasoning_effort="medium",
             context_window=1_048_568,
+            public_id="projectdavid/ergo-1.0",
         ),
         "us.amazon.ergo-1.0": BedrockModel(
             "ergo",
@@ -68,6 +72,7 @@ MODELS = MappingProxyType(
             _TOTALS,
             reasoning_effort="medium",
             context_window=128_000,
+            public_id="projectdavid/gpt-oss-120b",
         ),
         "openai.gpt-oss-20b-1:0": BedrockModel(
             "gpt_oss",
@@ -76,6 +81,7 @@ MODELS = MappingProxyType(
             _TOTALS,
             reasoning_effort="medium",
             context_window=128_000,
+            public_id="projectdavid/gpt-oss-20b",
         ),
         "global.moonshotai.kimi-k3.1": BedrockModel(
             "kimi",
@@ -85,6 +91,7 @@ MODELS = MappingProxyType(
             vision=True,
             reasoning_effort="low",
             context_window=1_000_000,
+            public_id="projectdavid/kimi-k3.1",
         ),
         "global.moonshotai.kimi-k3": BedrockModel(
             "kimi",
@@ -94,6 +101,7 @@ MODELS = MappingProxyType(
             vision=True,
             reasoning_effort="low",
             context_window=1_000_000,
+            public_id="projectdavid/kimi-k3",
         ),
         # Verified native SSE and aggregate usage; commissioned managed model.
         "qwen.qwen3-next-80b-a3b": BedrockModel(
@@ -103,6 +111,7 @@ MODELS = MappingProxyType(
             _TOTALS,
             context_window=256_000,
             stop=True,
+            public_id="projectdavid/qwen3-next-80b-a3b",
         ),
         # London standard inference; commissioned managed model.
         "qwen.qwen3-coder-next": BedrockModel(
@@ -113,6 +122,7 @@ MODELS = MappingProxyType(
             runtime_region="eu-west-2",
             context_window=262_144,
             stop=True,
+            public_id="projectdavid/qwen3-coder-next",
         ),
         # Verified native SSE, multimodal context, storage and wallet settlement.
         "qwen.qwen3-vl-235b-a22b": BedrockModel(
@@ -124,12 +134,97 @@ MODELS = MappingProxyType(
             runtime_region="eu-west-1",
             vision=True,
             context_window=256_000,
+            public_id="projectdavid/qwen3-vl-235b-a22b",
         ),
     }
 )
+
+MANAGED_PROVIDER_INTERNAL = "bedrock"
+MANAGED_PROVIDER_PUBLIC = "projectdavid"
+
+# Internal managed route IDs (`bedrock/<upstream>`) used strictly for routing,
+# accounting lineage, and billing bridge verification.
 PUBLIC_MODELS = frozenset(
-    f"bedrock/{model}" for model, spec in MODELS.items() if spec.public
+    f"{MANAGED_PROVIDER_INTERNAL}/{model}"
+    for model, spec in MODELS.items()
+    if spec.public
 )
+
+_public_to_internal: dict[str, str] = {}
+_internal_to_public: dict[str, str] = {}
+for _upstream, _spec in MODELS.items():
+    if _spec.public_id is None:
+        if _spec.public:
+            raise ValueError(
+                f"Public managed model {_upstream!r} requires a public_id."
+            )
+        continue
+    if not _spec.public_id.startswith(f"{MANAGED_PROVIDER_PUBLIC}/"):
+        raise ValueError(
+            f"Managed public_id {_spec.public_id!r} must use the 'projectdavid/' namespace."
+        )
+    if _spec.public_id in _public_to_internal:
+        raise ValueError(f"Duplicate managed public_id: {_spec.public_id!r}")
+    _internal_id = f"{MANAGED_PROVIDER_INTERNAL}/{_upstream}"
+    _public_to_internal[_spec.public_id] = _internal_id
+    _internal_to_public[_internal_id] = _spec.public_id
+
+PUBLIC_TO_INTERNAL_MODELS = MappingProxyType(_public_to_internal)
+INTERNAL_TO_PUBLIC_MODELS = MappingProxyType(_internal_to_public)
+PUBLIC_MODEL_IDS = frozenset(
+    spec.public_id
+    for spec in MODELS.values()
+    if spec.public and spec.public_id is not None
+)
+
+
+def resolve_managed_model_id(model: str | None) -> str | None:
+    """Resolve a canonical `projectdavid/` ID or legacy public `bedrock/` alias.
+
+    Returns the internal `bedrock/<upstream>` route for registered public models,
+    or None for unknown, private, or case-variant identifiers.
+    """
+    if not isinstance(model, str):
+        return None
+    candidate = model.strip()
+    if not candidate:
+        return None
+    internal = PUBLIC_TO_INTERNAL_MODELS.get(candidate)
+    if internal is not None:
+        return internal
+    if candidate in PUBLIC_MODELS:
+        return candidate
+    return None
+
+
+def resolve_managed_storage_model_id(model: str | None) -> str | None:
+    """Resolve a canonical/legacy managed ID for internal persistence.
+
+    Matches `resolve_managed_model_id`; leaves all non-managed models untouched
+    when callers apply `resolve_managed_storage_model_id(m) or m`.
+    """
+    return resolve_managed_model_id(model)
+
+
+def to_public_model_id(model: str | None) -> str:
+    """Project an internal managed route ID to its canonical `projectdavid/` ID.
+
+    Leaves BYOK, self-hosted, already-canonical, and unrecognized strings unchanged.
+    """
+    if not isinstance(model, str):
+        return "" if model is None else model
+    candidate = model.strip()
+    public = INTERNAL_TO_PUBLIC_MODELS.get(candidate)
+    if public is not None:
+        return public
+    return model
+
+
+def to_public_provider(provider: str | None) -> str | None:
+    """Project the internal managed provider name to `projectdavid`."""
+    if provider == MANAGED_PROVIDER_INTERNAL:
+        return MANAGED_PROVIDER_PUBLIC
+    return provider
 
 
 def valid_stop(value) -> bool:
@@ -142,9 +237,12 @@ def valid_stop(value) -> bool:
 
 
 def is_managed_vision_model(model: str) -> bool:
-    if not isinstance(model, str) or not model.startswith("bedrock/"):
+    if not isinstance(model, str):
         return False
-    spec = MODELS.get(model.removeprefix("bedrock/"))
+    internal = resolve_managed_model_id(model) or model.strip()
+    if not internal.startswith(f"{MANAGED_PROVIDER_INTERNAL}/"):
+        return False
+    spec = MODELS.get(internal.removeprefix(f"{MANAGED_PROVIDER_INTERNAL}/"))
     return spec is not None and spec.vision
 
 
@@ -154,8 +252,9 @@ QWEN_VL_COMMISSIONING_MODEL = "bedrock/qwen.qwen3-vl-235b-a22b"
 def permits_qwen_vl_commissioning(model: str, owner_user_id: str) -> bool:
     """Temporary server-side gate for the exact authenticated Core owner."""
     owner = os.getenv("MANAGED_QWEN_VL_COMMISSIONING_USER_ID")
+    internal = resolve_managed_model_id(model) or model
     return (
-        model == QWEN_VL_COMMISSIONING_MODEL
+        internal == QWEN_VL_COMMISSIONING_MODEL
         and os.getenv("MANAGED_BILLING_ROUTING_ENABLED") == "true"
         and isinstance(owner_user_id, str)
         and bool(owner)

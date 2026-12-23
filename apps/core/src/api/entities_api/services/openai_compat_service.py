@@ -31,6 +31,7 @@ from src.api.entities_api.clients.bedrock_models import (
     LISTED_SINCE,
     MODELS,
     permits_qwen_vl_commissioning,
+    resolve_managed_model_id,
     valid_stop,
 )
 from src.api.entities_api.clients.bedrock_runtime_config import BedrockRuntimeConfig
@@ -717,6 +718,9 @@ class CatalogueEntry:
     vision: bool = False
     reasoning_effort: Optional[str] = None
     stop: bool = False
+    # Internal routing identity (`bedrock/<upstream>`) for managed entries.
+    # Customer-facing responses always serialize `id`, never `internal_id`.
+    internal_id: Optional[str] = None
 
     def describe(self) -> dict:
         body = {
@@ -740,14 +744,14 @@ def _managed_entries(owner_user_id: str) -> list:
         return []
     entries = []
     for name, spec in MODELS.items():
-        model_id = f"bedrock/{name}"
+        internal_id = f"bedrock/{name}"
         if not spec.public and not permits_qwen_vl_commissioning(
-            model_id, owner_user_id
+            internal_id, owner_user_id
         ):
             continue
         entries.append(
             CatalogueEntry(
-                id=model_id,
+                id=spec.public_id or internal_id,
                 source="managed",
                 cap=spec.completion_cap,
                 context_window=spec.context_window,
@@ -756,6 +760,7 @@ def _managed_entries(owner_user_id: str) -> list:
                 vision=spec.vision,
                 reasoning_effort=spec.reasoning_effort,
                 stop=spec.stop,
+                internal_id=internal_id,
             )
         )
     return entries
@@ -846,13 +851,18 @@ def list_models(db, owner_user_id: str) -> list:
 def find_model(db, owner_user_id: str, model_id: str) -> CatalogueEntry:
     """The listed entry; anything else is `model_not_found`, without saying why."""
     if (
-        model_id.startswith("bedrock/")
+        model_id.startswith(("bedrock/", "projectdavid/"))
         and "managed" in sources()
         and not managed_path_on()
     ):
         raise service_unavailable()
+    target_internal = resolve_managed_model_id(model_id)
     for entry in list_models(db, owner_user_id):
-        if entry.id == model_id:
+        if entry.id == model_id or (
+            entry.source == "managed"
+            and target_internal is not None
+            and entry.internal_id == target_internal
+        ):
             return entry
     raise model_not_found()
 
@@ -1156,7 +1166,8 @@ def _managed_payload(request: ChatRequest, name: str, spec, budget: int) -> dict
 
 async def managed_events(entry, request, budget, owner_user_id, observation):
     """One accounted attempt of the owner through the managed transport (INV-INF-09)."""
-    name = entry.id.removeprefix("bedrock/")
+    internal_id = entry.internal_id or entry.id
+    name = internal_id.removeprefix("bedrock/")
     spec = MODELS[name]
     try:
         config = (
@@ -1169,7 +1180,9 @@ async def managed_events(entry, request, budget, owner_user_id, observation):
         raise service_unavailable() from None
     client = get_cached_client(config.api_key, config.base_url, enable_logging=False)
     reply = ManagedReply()
-    identity = InferenceIdentity(owner_user_id=owner_user_id, requested_model=entry.id)
+    identity = InferenceIdentity(
+        owner_user_id=owner_user_id, requested_model=internal_id
+    )
     try:
         async with inference_accounting_scope(identity, sink=observation.sink):
             raw = client.stream_chat_completion(
