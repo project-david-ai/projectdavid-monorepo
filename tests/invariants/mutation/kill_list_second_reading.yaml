@@ -133,3 +133,102 @@ mutants:
         replace: 'raise ValueError("Incomplete Bedrock GPT-OSS content stream")'
     tests: ["test_coding_reply_ends.py::test_a_reply_whose_reasoning_never_ended_is_asked_for_again[None]"]
     rationale: One that broke off inside of its reasoning without a finish reason does.
+
+  - id: M-COD13-14
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "        if managed is None:\n            options"
+        replace: "        if managed is None or managed.family == \"ergo\":\n            options"
+    tests: ["test_coding_model_calls.py::test_each_family_is_asked_for_a_summary_as_for_its_other_replies[ergo]"]
+    rationale: "Ergo is asked for a summary with options that the managed transport refuses, so none is made."
+
+  - id: M-COD13-15
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "            if managed.reasoning_effort is not None:\n                options"
+        replace: "            if False:\n                options"
+    tests: ["test_coding_model_calls.py::test_each_family_is_asked_for_a_summary_as_for_its_other_replies"]
+    rationale: "A model writes its summary with another effort than its other replies."
+
+  - id: M-COD13-16
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "            limit += condensation.SUMMARY_REASONING_TOKENS\n"
+        replace: "            limit += 0\n"
+    tests: ["test_coding_model_calls.py::test_each_family_is_asked_for_a_summary_as_for_its_other_replies"]
+    rationale: "A model that reasons uses the summary's budget up before it writes."
+
+  - id: M-COD13-17
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "        if managed is not None and managed.reasoning_effort is not None:\n            limit"
+        replace: "        if managed is not None:\n            limit"
+    tests: ["test_coding_model_calls.py::test_each_family_is_asked_for_a_summary_as_for_its_other_replies[qwen]"]
+    rationale: "A model that does not reason may write a summary of several times its budget."
+
+  - id: M-COD13-18
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "self._condensation_text(prepare(raw) if prepare else raw)"
+        replace: "self._condensation_text(raw)"
+    tests: ["test_coding_model_calls.py::test_each_family_is_asked_for_a_summary_as_for_its_other_replies[gpt_oss]"]
+    rationale: "What GPT-OSS thought before it wrote stands in the summary."
+
+  - id: M-COD13-19
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "                    aim = config.target * budget\n"
+        replace: "                    aim = budget\n"
+    tests: ["test_coding_model_calls.py::test_a_summary_that_cannot_be_made_is_not_asked_for_at_every_step"]
+    rationale: "A summary that fails is asked for, and paid, at every step."
+
+  - id: M-COD13-20
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "SUMMARY_TRIES = 2\n"
+        replace: "SUMMARY_TRIES = 1\n"
+    tests: ["test_coding_model_calls.py::test_a_summary_that_failed_once_is_asked_for_again_before_anything_is_left_out"]
+    rationale: "One failure that would have passed costs the task the older half of its context."
+
+  - id: M-COD13-21
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "                self._condensation_failed = 0\n                conversation, size = summarised\n"
+        replace: "                conversation, size = summarised\n"
+    tests: ["test_coding_model_calls.py::test_a_summary_that_failed_once_is_asked_for_again_before_anything_is_left_out"]
+    rationale: "A failure is counted with one that lies before a summary that was made."
+
+  - id: M-COD13-22
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "                    self._condensation_failed = 0\n                    aim"
+        replace: "                    aim"
+    tests: ["test_coding_model_calls.py::test_a_summary_that_cannot_be_made_is_not_asked_for_at_every_step"]
+    rationale: "After the first cut one failure is enough for the next one."
+
+  - id: M-COD13-23
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "conversation.truncation(system, aim - delta, budget - delta)"
+        replace: "conversation.truncation(system, budget - delta, budget - delta)"
+    tests: ["test_coding_model_calls.py::test_a_summary_that_cannot_be_made_is_not_asked_for_at_every_step"]
+    rationale: "The cut leaves the context over the start of condensation, or leaves nothing out."
+
+  - id: M-COD13-24
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "conversation.truncation(system, aim - delta, budget - delta)"
+        replace: "conversation.truncation(system, aim - delta, aim - delta)"
+    tests: ["test_coding_model_calls.py::test_a_run_goes_on_when_its_newest_exchange_alone_is_over_the_target"]
+    rationale: "A Run whose newest exchange is large ends as exhausted, although its context fits."

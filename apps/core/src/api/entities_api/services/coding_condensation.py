@@ -120,6 +120,11 @@ DEFAULT_CONDENSE_AT = 0.8
 DEFAULT_TARGET = 0.5
 DEFAULT_KEEP_RECENT = 10
 DEFAULT_SUMMARY_MAX_TOKENS = 4_096
+#: What a model that reasons may write before its summary, on top of the summary's own budget: its
+#: host counts the reasoning as output too.
+SUMMARY_REASONING_TOKENS = 16_384
+#: How many calls for a summary may fail in a row before the context is cut to its target instead.
+SUMMARY_TRIES = 2
 DEFAULT_CONTEXT_WINDOW = 32_768
 
 
@@ -910,11 +915,12 @@ class Conversation:
     # -- step 3: truncation ----------------------------------------------------------------------
 
     def truncation(
-        self, system: Mapping[str, Any], limit: int
+        self, system: Mapping[str, Any], aim: float, most: float
     ) -> Optional[Tuple[str, int]]:
         """Leave out the oldest whole visible units, never a head item and never the newest
-        exchange or what follows it, until the estimated size is at most ``limit``. Returns the
-        id of the last message left out and the size; None when that cannot be reached.
+        exchange or what follows it, until the estimated size is at most ``aim``, or as many as
+        there are. Returns the id of the last message left out and the size; None when even that
+        is more than ``most``.
         """
         kept_from = self.newest[0].start if self.newest else len(self.items)
         candidates = [
@@ -922,12 +928,13 @@ class Conversation:
             for unit in self.visible()
             if unit.start < kept_from and not self._head_item(unit)
         ]
+        cut = None
         for unit in candidates:
             covered = unit.end - 1
-            size = self.size(system, covered=covered)
-            if size <= limit:
-                return self.items[covered].id, size
-        return None
+            cut = self.items[covered].id, self.size(system, covered=covered)
+            if cut[1] <= aim:
+                break
+        return cut if cut is not None and cut[1] <= most else None
 
 
 def _text(content: Any) -> str:

@@ -3150,8 +3150,8 @@ mutants:
     invariant: INV-COD-13
     file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
     edits:
-      - find: "            self._managed_request_options(model, max_tokens)\n"
-        replace: "            self._managed_request_options(\n                model, self._completion_budget(self._condensation_requested_model)\n            )\n"
+      - find: "            options = {\"max_completion_tokens\": max_tokens}\n"
+        replace: "            options = {\"max_completion_tokens\": self._completion_budget(self._condensation_requested_model)}\n"
     tests: [test_coding_condensation.py::test_a_summary_is_one_accounted_call_of_the_runs_own_model_without_tools]
     rationale: The summary call takes the Run's completion budget instead of the summary's own.
 

@@ -2541,11 +2541,14 @@ invariants:
       Run of the same thread and owner recorded, after its boundary; any other message, whatever
       its metadata, is ordinary, and no client can write the reserved metadata key. A summary is
       one call to the Run's own model where the Run's calls go (the managed transport, the
-      deployment's own server or the worker's), with no tools and the summary's own budget, and
-      it is accounted wherever the Run's calls are: an attempt of the Run's owner under the
-      Run's attempt, which the event names. It is a whole reply: one that its limit of output tokens
-      cut off, or that broke off, is no summary. Each step is an event of the Run's attempt with ids
-      and sizes only. When the system message, the task, the request and the newest exchange do
+      deployment's own server or the worker's), with no tools and the summary's own budget, beside
+      which a managed model that reasons has room for that, and it is accounted wherever the Run's
+      calls are: an attempt of the Run's owner under the Run's attempt, which the event names. It is
+      a whole reply, in the model's answer alone: one that its limit of output tokens cut off, or
+      that broke off, is no summary. When two calls for one have failed in a row, the oldest
+      exchanges are left out down to the size that a summary aims at, so that the next call for one
+      comes only after the context has grown again. Each step is an event of the Run's attempt with
+      ids and sizes only. When the system message, the task, the request and the newest exchange do
       not fit, no call is sent and the Run fails in fixed words with the reason code
       `context_exhausted`, on every worker.
     status: enforced
@@ -2553,6 +2556,7 @@ invariants:
       - apps/core/src/api/entities_api/services/coding_condensation.py::load_state
       - apps/core/src/api/entities_api/services/coding_condensation.py::call_attempt_id
       - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_summarise
+      - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_condense
       - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_condensation_complete
       - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_condensation_text
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py::VLLMDefaultBaseWorker
@@ -6673,3 +6677,49 @@ gaps:
       - test_openai_compat.py::test_a_reply_that_ended_inside_of_its_reasoning_is_handed_over
       - test_coding_reply_ends.py::test_the_model_is_told_that_its_reply_was_cut_off_and_goes_on_to_see_it
       - test_coding_reply_ends.py::test_a_reply_whose_reasoning_never_ended_is_asked_for_again
+  - id: GAP-110
+    severity: medium
+    status: closed
+    title: On Ergo no summary could be made of a long coding task
+    invariants: [INV-COD-13]
+    observed:
+      - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_condensation_complete
+    impact: >-
+      The call that writes the summary asked for what the worker of its model would, where that worker
+      had said how. Ergo's had not, so the managed transport refused the call before it was made. The
+      oldest part of a task that had outgrown the model's window was left out and nothing stood in its
+      place. On GPT-OSS the summary held what the model had thought before it wrote it, and that
+      reasoning, which the summary's budget counted, could use it up.
+    remediation: >-
+      Take what a managed model is asked for from the registry, and read its answer as the Run's
+      replies are read.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-23 (spec 016 T134). Every managed family is asked for a summary with its own effort
+      and with 16,384 output tokens beside the summary's budget where it reasons, up to its cap.
+    regression_tests:
+      - test_coding_model_calls.py::test_each_family_is_asked_for_a_summary_as_for_its_other_replies
+  - id: GAP-111
+    severity: medium
+    status: closed
+    title: A summary that could not be made was asked for, and paid, at every later step
+    invariants: [INV-COD-13, INV-COD-37]
+    observed:
+      - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_condense
+    impact: >-
+      A context that a failed summary had left large was over the start of condensation again at the
+      next call. A model whose summary failed for a lasting reason, such as reasoning that used up its
+      budget, was asked for one at every step, each time with most of a window's text, and the owner
+      paid for each. Every later call also began with another message than the one before it, so that
+      a prompt cache could serve none of them.
+    remediation: >-
+      Give the context room when a summary cannot be made.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-23 (spec 016 T134). One failure is a fault that may pass, and the next step asks
+      again. After two in a row the oldest exchanges are left out down to the target of condensation,
+      or as far as they can be, and the context grows from there.
+    regression_tests:
+      - test_coding_model_calls.py::test_a_summary_that_cannot_be_made_is_not_asked_for_at_every_step
+      - test_coding_model_calls.py::test_a_summary_that_failed_once_is_asked_for_again_before_anything_is_left_out
+      - test_coding_model_calls.py::test_a_run_goes_on_when_its_newest_exchange_alone_is_over_the_target

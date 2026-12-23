@@ -406,6 +406,8 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-93 | medium | closed 2026-12-23 | III | INV-RUN-10 | A Run whose model call had failed was completed |
 | GAP-94 | medium | closed 2026-12-23 | X | INV-COD-40 | A command that was silent for 30 seconds held up the terminal, also when it had ended |
 | GAP-109 | medium | closed 2026-12-23 | III, X | INV-INF-09, INV-COD-39, INV-COD-36 | A GPT-OSS reply that ended inside of its reasoning was charged and answered with an error |
+| GAP-110 | medium | closed 2026-12-23 | X | INV-COD-13 | On Ergo no summary could be made of a long coding task |
+| GAP-111 | medium | closed 2026-12-23 | III, X | INV-COD-13, INV-COD-37 | A summary that could not be made was asked for, and paid, at every later step |
 | GAP-12 | low | closed 2026-12-12 | III | INV-CNV-01 | The detailed thread read never reports the owner |
 | GAP-34 | low | closed 2026-12-16 | I | INV-AUT-06 | Updating an Assistant read back another tenant's vector store |
 | GAP-35 | low | closed 2026-12-16 | V | INV-AUT-07 | The sandbox ticket signer had a default secret |
@@ -3010,6 +3012,34 @@ they doubted, and named the sentence of the contract that each finding breaks.
   `test_coding_reply_ends.py::test_the_model_is_told_that_its_reply_was_cut_off_and_goes_on_to_see_it` (its case
   of GPT-OSS) and `::test_a_reply_whose_reasoning_never_ended_is_asked_for_again`.
 - **Guard**: M-INF09-08 to M-INF09-12, M-COD39-29, M-COD36-32 and M-COD36-33.
+
+### GAP-110: on Ergo no summary could be made of a long coding task (closed)
+
+- **Where it was**: `orchestration/mixins/condensation_mixin.py::_condensation_complete`, which asked with
+  the options of each worker, and Ergo's had none.
+- **Impact**: the managed transport refused the call before it was made, so the oldest part of a task that
+  had outgrown the model's window (from about a million tokens on) was left out and nothing stood for it. On
+  GPT-OSS the summary held the model's reasoning, which could also use up the summary's budget.
+- **Resolution**: what a managed model is asked for comes from the registry, with 16,384 output tokens beside
+  the summary's budget where the model reasons, and its answer is read as its other replies are. INV-COD-13
+  is restated.
+- **Regression test**:
+  `test_coding_model_calls.py::test_each_family_is_asked_for_a_summary_as_for_its_other_replies`.
+- **Guard**: M-COD13-07 (restated) and M-COD13-14 to M-COD13-18.
+
+### GAP-111: a summary that could not be made was asked for, and paid, at every later step (closed)
+
+- **Where it was**: `orchestration/mixins/condensation_mixin.py::_condense`, which cut the context to the
+  model's budget after a failed summary, or not at all.
+- **Impact**: the next call was over the start of condensation again. Where a summary failed for a lasting
+  reason, each step asked for one with most of a window's text, and the owner paid for each. Every later call
+  also began with another message than the one before it, so a prompt cache could serve none of them.
+- **Resolution**: the next step asks again after one failure. After two in a row the oldest exchanges are left
+  out down to the target of condensation, or as far as they can be. INV-COD-13 is restated.
+- **Regression tests**: `test_coding_model_calls.py::test_a_summary_that_cannot_be_made_is_not_asked_for_at_every_step`,
+  `::test_a_summary_that_failed_once_is_asked_for_again_before_anything_is_left_out` and
+  `::test_a_run_goes_on_when_its_newest_exchange_alone_is_over_the_target`.
+- **Guard**: M-COD13-19 to M-COD13-24.
 
 ## Other observations (not invariant violations)
 

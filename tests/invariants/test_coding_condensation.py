@@ -516,8 +516,9 @@ def test_every_context_of_two_coding_runs_keeps_the_task_the_request_and_whole_e
     # both Runs condensed, and the second used what the first recorded
     by_run = {e.origin_run_id for e in events}
     assert len(by_run) == 2
-    # each summary call: the fixed instruction, a transcript, no tools, the bounded budget
-    cap = min(4_096, 16_000 if window == "managed" else 2_048)
+    # each summary call: the fixed instruction, a transcript, no tools, the bounded budget, in
+    # which a managed model that reasons has room for that
+    cap = min(4_096 + 16_384, 16_000) if window == "managed" else min(4_096, 2_048)
     for messages, max_tokens in summariser.requests:
         assert [m["role"] for m in messages] == ["system", "user"]
         assert messages[0]["content"] == condensation.SUMMARY_INSTRUCTION
@@ -678,7 +679,8 @@ def test_exchanges_without_an_answer_or_with_a_late_one_are_condensed_as_whole_o
 
     async def summariser(messages, max_tokens):
         transcripts.append(messages[1]["content"])
-        if 2 <= len(transcripts) <= 25:
+        # one failure leaves the context as it is, two in a row leave its oldest part out
+        if len(transcripts) % 2 == 0 or len(transcripts) > 8:
             raise RuntimeError("provider unavailable")
         return "The package has its modules and its tests."
 

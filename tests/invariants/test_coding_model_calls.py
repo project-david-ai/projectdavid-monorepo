@@ -35,6 +35,7 @@ from projectdavid_orm import Message, Run
 from sqlalchemy import select
 
 from src.api.entities_api.clients import call_faults
+from src.api.entities_api.harness import vocabulary
 from src.api.entities_api.orchestration.engine import orchestrator_core
 from src.api.entities_api.services import coding_condensation as condensation
 from src.api.entities_api.services import coding_tool
@@ -1130,3 +1131,158 @@ def test_the_line_is_counted_and_stands_in_a_result_of_the_tool_alone(db, make):
     assert [m["role"] for m in late][-2:] == ["tool", "user"]
     assert late[-2]["content"] == early[-2]["content"] + "\n" + LAST
     assert late[:-2] + late[-1:] == early[:-2] + early[-1:]
+
+
+# --- INV-COD-13 and INV-COD-37: the call that writes a summary -----------------------------------
+
+SUMMED = "Every total was one too high. cart.py was read, and nothing is changed yet."
+#: Of each family: how many stored exchanges are too much for its window, the output tokens that a
+#: call for a summary may take, and its effort. A model that reasons has room for that beside the
+#: summary, as far as its cap goes.
+SUMMARIES = {
+    "ergo": (240, 4_096 + 16_384, "medium"),
+    "gpt_oss": (30, 16_000, "medium"),
+    "qwen": (60, 4_096, None),
+}
+
+
+def _is_summary(body):
+    return condensation.SUMMARY_INSTRUCTION in body["messages"][0]["content"]
+
+
+def _script(turn, rows=190):
+    """A command that masking leaves whole, as long as the one that ``_store_command`` stores."""
+    row = "printf 'row {} {} of the fixture data set' >> /workspace/data/s{:03d}.txt"
+    lines = [row.format(turn, n, turn) for n in range(rows)]
+    return "terminal", {"command": "\n".join(lines)}
+
+
+@pytest.mark.invariant("INV-COD-13", "INV-INF-02")
+@pytest.mark.parametrize("family", sorted(SUMMARIES))
+def test_each_family_is_asked_for_a_summary_as_for_its_other_replies(
+    db, make, managed, monkeypatch, family
+):
+    """The call for a summary is made by the worker of the Run's model. On Ergo it asked for what
+    the managed transport refuses, so the oldest part of a long task was left out and nothing
+    stood for it. In GPT-OSS's summary stood what the model had thought before it wrote."""
+    exchanges, limit, effort = SUMMARIES[family]
+    thought = {"reasoning_content": FOUND}
+    if family == "gpt_oss":
+        thought = {"content": f"<reasoning>{FOUND}</reasoning>"}
+    written = [_delta(thought), *_turn(SUMMED), _delta({}, "stop")]
+    script = [lambda body: _answer([*written, _usage(body)])]
+    seen = _play(db, make, monkeypatch, managed, script, family=family)
+    for turn in range(exchanges):
+        condensing._store_command(db, seen.bundle, turn)
+
+    client = seen.go()
+
+    assert _run(db, seen).status == "completed", client
+    asked, answered = seen.calls
+    assert _is_summary(asked) and not _is_summary(answered)
+    assert asked["max_completion_tokens"] == limit
+    assert asked.get("reasoning_effort") == answered.get("reasoning_effort") == effort
+    assert "tools" not in asked
+    # it stands for what it covers, in the model's words alone, and nothing is left out
+    (event,) = condensing._events(db, seen.bundle.thread.id)
+    assert event.event_type == vocabulary.CONTEXT_SUMMARISED
+    stored = db.get(Message, event.details["summary_message_id"])
+    assert stored.content == condensation.summary_content(SUMMED)
+    assert stored.content in json.dumps(answered["messages"], ensure_ascii=False).replace(
+        "\\n", "\n"
+    )
+    # and it is a call of the Run, held and settled like the others
+    own, other = condensing._attempts(db, seen.bundle.run)
+    condensing._accounted_under_the_attempt(db, seen.bundle, [own, other])
+    assert event.details["usage_attempt_id"] == own.attempt_id
+    assert managed.billing.count("admit") == managed.billing.count("settle") == 2
+
+
+def _condensed(db, make, managed, monkeypatch, *, summaries, steps, first=None):
+    """A Run whose stored history passes the start of condensation and that adds as much again and
+    again. ``summaries``: whether each call for a summary, in order, gets one; the last holds for
+    those that follow. ``first``: the Run's first call to the tool, where it is another one."""
+    done = []
+
+    def answer(body):
+        if _is_summary(body):
+            made = summaries[min(len(done), len(summaries) - 1)]
+            done.append(made)
+            return (whole(SUMMED) if made else BROKEN["the provider is away"])(body)
+        turn = len(seen.calls) - len(done)
+        if turn > steps:
+            return whole("Done.")(body)
+        return whole(None, first if first and turn == 1 else _script(turn))(body)
+
+    seen = _play(
+        db, make, monkeypatch, managed, [answer] * (3 * steps + 3), family="gpt_oss"
+    )
+    for turn in range(21):
+        condensing._store_command(db, seen.bundle, turn)
+    seen.client = seen.go()
+    seen.kinds = "".join("S" if _is_summary(call) else "." for call in seen.calls)
+    return seen
+
+
+@pytest.mark.invariant("INV-COD-13", "INV-COD-37")
+def test_a_summary_that_cannot_be_made_is_not_asked_for_at_every_step(
+    db, make, managed, monkeypatch
+):
+    """A context that a failed summary left large was over the start of condensation at the next
+    call too: each step asked for a summary again, with most of a window's text, and each later
+    call began with another message than the one before."""
+    seen = _condensed(db, make, managed, monkeypatch, summaries=[False], steps=14)
+
+    assert _run(db, seen).status == "completed", seen.client
+    # two tries, then the context is cut to the target and has room for the steps that follow
+    assert seen.kinds == "S.S" + "." * 8 + "S.S" + "." * 5
+    cuts = condensing._events(db, seen.bundle.thread.id)
+    assert {event.event_type for event in cuts} == {vocabulary.CONTEXT_TRUNCATED}
+    assert [event.details["turn"] for event in cuts] == [2, 11]
+    budget = condensation.input_budget(128_000, 2_048)
+    for event in cuts:
+        assert event.details["tokens_before"] > 0.8 * budget
+        assert event.details["tokens_after"] <= 0.5 * budget
+    # and every other call begins with all that the one before it was sent
+    asked = [c["messages"] for c in seen.calls if not _is_summary(c)]
+    anew = [
+        n
+        for n, (earlier, later) in enumerate(zip(asked, asked[1:]), start=2)
+        if later[: len(earlier)] != earlier
+    ]
+    assert anew == [2, 11]
+
+
+@pytest.mark.invariant("INV-COD-13")
+def test_a_summary_that_failed_once_is_asked_for_again_before_anything_is_left_out(
+    db, make, managed, monkeypatch
+):
+    seen = _condensed(
+        db, make, managed, monkeypatch, summaries=[False, True, False, True], steps=18
+    )
+
+    assert _run(db, seen).status == "completed", seen.client
+    assert seen.kinds.count("S.S") == 2 and seen.kinds.count("S") == 4
+    made = condensing._events(db, seen.bundle.thread.id)
+    assert [event.event_type for event in made] == [vocabulary.CONTEXT_SUMMARISED] * 2
+    # the second one covers the oldest exchange as well: nothing was left out before it
+    second = [call for call in seen.calls if _is_summary(call)][1]
+    assert "/workspace/data/f000.txt" in second["messages"][1]["content"]
+
+
+@pytest.mark.invariant("INV-COD-13")
+def test_a_run_goes_on_when_its_newest_exchange_alone_is_over_the_target(
+    db, make, managed, monkeypatch
+):
+    """The cut leaves out as much as it may. That the target is not reached ends no Run whose
+    context fits the window."""
+    large = _script(1, rows=2_600)
+    seen = _condensed(
+        db, make, managed, monkeypatch, summaries=[False], steps=1, first=large
+    )
+
+    assert _run(db, seen).status == "completed", seen.client
+    assert seen.kinds == "S.S."
+    (cut,) = condensing._events(db, seen.bundle.thread.id)
+    budget = condensation.input_budget(128_000, 2_048)
+    assert 0.5 * budget < cut.details["tokens_after"] <= budget

@@ -28,6 +28,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from projectdavid_common import UtilsInterface
 
+from src.api.entities_api.clients.bedrock_models import managed_model
 from src.api.entities_api.clients.call_faults import BrokenAnswer, broke_off
 from src.api.entities_api.harness import vocabulary as v
 from src.api.entities_api.services import coding_condensation as condensation
@@ -62,6 +63,8 @@ class CondensationMixin:
     _condensation_window: Optional[int] = None
     #: The estimate of the context the previous call was sent, and when (microseconds).
     _condensation_sent: Optional[Tuple[int, int]] = None
+    #: How many calls for a summary have failed in a row; a cut to the target begins anew.
+    _condensation_failed: int = 0
     #: What the latest preparation did (steps and sizes, no text), for logs and tests.
     _condensation_outcome: Optional[condensation.Outcome] = None
 
@@ -213,18 +216,27 @@ class CondensationMixin:
 
         # 2. A summary: one accounted call to the Run's model.
         split = conversation.split(budget // 4) if harness is not None else None
+        aim: float = budget
         if split is not None:
             summarised = await self._summarise(
                 conversation, split, system, size, delta, window, config, harness, owner
             )
             if summarised is not None:
+                self._condensation_failed = 0
                 conversation, size = summarised
                 outcome.steps.append("summarised")
-        if size <= budget:
+            else:
+                self._condensation_failed += 1
+                if self._condensation_failed >= condensation.SUMMARY_TRIES:
+                    # A fault that passes is over by now. A context that stayed this large would
+                    # ask for a summary at each of its calls, and pay for each.
+                    self._condensation_failed = 0
+                    aim = config.target * budget
+        if size <= aim:
             return conversation, size
 
         # 3. The oldest whole exchanges after the head are left out.
-        cut = conversation.truncation(system, budget - delta)
+        cut = conversation.truncation(system, aim - delta, budget - delta)
         if cut is None:
             LOG.warning(
                 "CONDENSATION ▸ [Run: %s] context exhausted after condensation: "
@@ -398,10 +410,13 @@ class CondensationMixin:
         return int(reported) - estimate if isinstance(reported, int) else 0
 
     def _condensation_summary_tokens(self, config: condensation.Settings) -> int:
+        """The summary's own budget, with room for the reasoning of a managed model that reasons."""
+        limit = config.summary_max_tokens
+        managed = managed_model(self._condensation_requested_model)
+        if managed is not None and managed.reasoning_effort is not None:
+            limit += condensation.SUMMARY_REASONING_TOKENS
         cap = coding_tool.completion_cap(self._condensation_requested_model)
-        if isinstance(cap, int) and cap > 0:
-            return min(config.summary_max_tokens, cap)
-        return config.summary_max_tokens
+        return min(limit, cap) if isinstance(cap, int) and cap > 0 else limit
 
     # -- the summary call ------------------------------------------------------------------------
 
@@ -422,19 +437,22 @@ class CondensationMixin:
         calls. The local workers (vLLM and Ollama) override this with their own transport.
         """
         model = self._condensation_model()
-        managed = getattr(self, "MANAGED_BEDROCK", False) is True
+        managed = managed_model(self._condensation_requested_model)
         client = self._get_client_instance(
-            api_key=None if managed else self._condensation_api_key
+            api_key=self._condensation_api_key if managed is None else None
         )
         if not model or not callable(getattr(client, "stream_chat_completion", None)):
             raise RuntimeError("The summary call has no client.")
-        options = (
-            self._managed_request_options(model, max_tokens)
-            if managed
-            else {"max_tokens": max_tokens, "stream": True}
-        )
+        if managed is None:
+            options = {"max_tokens": max_tokens, "stream": True}
+        else:
+            # What the managed transport takes, for each family as the registry has it.
+            options = {"max_completion_tokens": max_tokens}
+            if managed.reasoning_effort is not None:
+                options["reasoning_effort"] = managed.reasoning_effort
         raw = client.stream_chat_completion(messages=messages, model=model, **options)
-        return await self._condensation_text(raw)
+        prepare = getattr(self, "_prepare_provider_stream", None)
+        return await self._condensation_text(prepare(raw) if prepare else raw)
 
     async def _condensation_text(self, raw) -> str:
         """The text of the summary call's reply, which must be a whole one: a summary stands for

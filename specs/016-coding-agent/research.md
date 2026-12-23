@@ -669,6 +669,12 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   provider and billing service, on Core 1.83.0 and on the code before the change, with the same results.
   - GPT-OSS on Bedrock, a reply that its limit cut off before `</reasoning>`: the route answers 502, and the
     ledger and the billing service have a settled call. A Run on it fails as an internal error (T133).
+  - A coding Run on Ergo with 1.1 million tokens of history: the call for a summary is refused by Core's own
+    transport and nothing reaches the provider; the oldest exchanges are left out (T134). GPT-OSS's summary
+    is stored with the reasoning that the model wrote before it.
+  - A coding Run on GPT-OSS whose calls for a summary fail: one more at every step, and each of its other
+    calls begins with another message than the one before (T134). In the coding tasks that were played on
+    Ergo one call in four reasoned for more than the 4,096 tokens that a summary had.
 
 ## 3. Outside facts (read 2026-12-17)
 
@@ -2487,6 +2493,10 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   - *A reply ends as its finish reason says (T133).* The tags in GPT-OSS's text are that host's way of
     writing two fields. A reply that the limit cut off inside of them is not damaged, it is short, like any
     other that was cut off. So only one that calls itself whole is held to having closed them.
+  - *A summary is a call to a model like the others (T134).* What a managed model is asked for comes from the
+    registry, which the transport checks it against; a method that each worker has to bring was forgotten
+    once. A failed call for a summary is asked for again once, for a fault that passes; the second failure
+    costs the task its oldest exchanges, which it would lose in any case, but once and not at each step.
 
 ## 5. Relation to each bounded context
 

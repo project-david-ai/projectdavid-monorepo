@@ -15,13 +15,13 @@ Aggregates: InferenceUsageAttempt, ProviderKey, Credential.
 | process | 3 | 0 | 0 | 3 |
 | **all** | 21 | 0 | 0 | 21 |
 
-84 test functions prove them, 0 open gaps touch them (7 closed) and 160 mutants are required to be killed.
+85 test functions prove them, 0 open gaps touch them (7 closed) and 160 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_coding_condensation.py test_credentials.py test_inference_accounting.py test_managed_bridge_policy.py test_mysql_meetings.py test_openai_compat.py test_prompt_cache.py
+python -m pytest test_coding_condensation.py test_coding_model_calls.py test_credentials.py test_inference_accounting.py test_managed_bridge_policy.py test_mysql_meetings.py test_openai_compat.py test_prompt_cache.py
 python mutation/run_kill_list.py --context accounting
 python -m pytest test_registry.py
 ```
@@ -43,7 +43,7 @@ Usage evidence is never self-contradictory (total = input + output, components w
 An attempt belongs to one owner, its identity is immutable (an exact replay returns it, any difference conflicts) and its lineage is verified against live rows the owner owns. A call of a Run that executes under an attempt of its own (an Agent Mode Run) is verified under the live root actor of that attempt that its accounting is bound to: the harness's actor, which the engine binds when it opens the attempt and before any call, or a supervisor that a role activates, which replaces it for its turn.
 
 - Code: `apps/core/src/api/entities_api/services/inference_usage_service.py::reserve_attempt`, `apps/core/src/api/entities_api/services/inference_usage_service.py::_validate_lineage`, `apps/core/src/api/entities_api/services/inference_usage_service.py::resolve_execution_lineage`, `apps/core/src/api/entities_api/clients/inference_accounting_context.py::bind_accounting_harness`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation`
-- Tests: `test_coding_condensation.py::test_a_summary_is_one_accounted_call_of_the_runs_own_model_without_tools`, `test_coding_condensation.py::test_an_agent_mode_run_asked_for_at_the_route_is_accounted_on_every_managed_family`, `test_coding_condensation.py::test_an_agent_mode_runs_managed_call_is_accounted_under_the_harness_actor_of_its_attempt`, `test_inference_accounting.py::test_a_root_runs_call_is_verified_under_the_live_root_actor_it_is_bound_to`, `test_inference_accounting.py::test_an_attempt_belongs_to_its_owner_and_its_identity_is_immutable`, `test_inference_accounting.py::test_attempt_lineage_is_verified_against_live_owned_rows`, `test_mysql_meetings.py::test_a_model_call_is_recorded_once`
+- Tests: `test_coding_condensation.py::test_a_summary_is_one_accounted_call_of_the_runs_own_model_without_tools`, `test_coding_condensation.py::test_an_agent_mode_run_asked_for_at_the_route_is_accounted_on_every_managed_family`, `test_coding_condensation.py::test_an_agent_mode_runs_managed_call_is_accounted_under_the_harness_actor_of_its_attempt`, `test_coding_model_calls.py::test_each_family_is_asked_for_a_summary_as_for_its_other_replies`, `test_inference_accounting.py::test_a_root_runs_call_is_verified_under_the_live_root_actor_it_is_bound_to`, `test_inference_accounting.py::test_an_attempt_belongs_to_its_owner_and_its_identity_is_immutable`, `test_inference_accounting.py::test_attempt_lineage_is_verified_against_live_owned_rows`, `test_mysql_meetings.py::test_a_model_call_is_recorded_once`
 - Closed gaps: GAP-54 (high)
 - Mutants: M-INF-04, M-INF-05, M-INF02-01, M-INF02-02, M-INF02-03, M-INF02-04
 

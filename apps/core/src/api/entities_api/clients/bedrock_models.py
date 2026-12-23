@@ -151,20 +151,21 @@ def valid_stop(value) -> bool:
     )
 
 
-def _managed_spec(model: str) -> BedrockModel | None:
+def managed_model(model: str) -> BedrockModel | None:
+    """What the registry says of the model that a Run or a caller names; None of any other."""
     if not isinstance(model, str) or not model.startswith("bedrock/"):
         return None
     return MODELS.get(model.removeprefix("bedrock/"))
 
 
 def is_managed_vision_model(model: str) -> bool:
-    spec = _managed_spec(model)
+    spec = managed_model(model)
     return spec is not None and spec.vision
 
 
 def may_reuse_prompts(model: str) -> bool:
     """Whether the host of a managed model may serve the start of a prompt again."""
-    spec = _managed_spec(model)
+    spec = managed_model(model)
     return spec is not None and spec.prompt_reuse
 
 

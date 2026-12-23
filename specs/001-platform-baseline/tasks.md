@@ -813,3 +813,4 @@ cases, 2811 without the mutants (156 of them on MySQL), 4875 collected, 2064 mut
 
 - [X] T164 MEDIUM [US3] [US4] Close what the same reading showed of the calls that a Run or a caller makes to a model:
   - GAP-109 (medium, INV-INF-09 restated: a GPT-OSS reply that ended inside of its reasoning was charged and answered with an error; 016: T133, 007: T021). 2 new test functions of 4 cases; 8 required mutants (M-INF09-08 to -12, M-COD39-29, M-COD36-32 and -33) in `kill_list_second_reading.yaml` [done 2026-12-23]
+  - GAP-110 and GAP-111 (medium, INV-COD-13 restated: on Ergo no summary could be made of a long coding task, and one that could not be made was asked for, and paid, at every later step; 016: T134). 4 new test functions of 6 cases; 11 required mutants (M-COD13-14 to -24) in the same file [done 2026-12-23]

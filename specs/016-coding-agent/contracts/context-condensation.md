@@ -141,9 +141,13 @@ message, and is kept or summarised with it.
   that the operator's registry resolved for the Run's call (vLLM) or the worker's server (Ollama);
   another provider's with the key that the Run's calls use. It offers no tools and asks for at most
   `CODING_SUMMARY_MAX_TOKENS` (4,096) completion tokens, or the model's completion cap when that is
-  smaller.
-- Its reply must be a whole one (tasks T116). One that its limit of output tokens cut off, or that broke
-  off, would stand for all that it covers in every later call, so it is a call that failed.
+  smaller. A managed model that reasons may take 16,384 tokens more, up to its cap: its host counts the
+  reasoning as output, and a summary that this has used up is none (tasks T134).
+- A managed model is asked with what the registry says of it, its effort among that, so that no family is
+  forgotten; until T134 Ergo's calls for a summary were refused by Core's own transport (GAP-110).
+- Its reply must be a whole one (tasks T116), and the summary is the answer alone, without what the model
+  thought before it. One that its limit of output tokens cut off, or that broke off, would stand for all
+  that it covers in every later call, so it is a call that failed.
 - It is stored as a message of the thread, role `user`, whose content starts with the fixed line
   `Summary of the earlier part of this conversation (made by the platform):`, with the metadata
   `{"condensation": {"boundary_message_id": <id>}}`. The metadata key `condensation` is reserved for
@@ -178,6 +182,10 @@ event ignored.
   messages after the head are left out until `M` is within `B`, never a head item, never part of an
   exchange and never the newest exchange or what follows it; this is recorded (`context_truncated`)
   like a mask boundary. A truncation newer than the newest summary covers up to its own boundary.
+- A call for a summary that failed may have met a fault that passes, so the next step asks again. When
+  that one fails too, the oldest exchanges are left out until `M` is within the target of condensation
+  (0.5 of `B`), or as many as may be, also when the context was within `B` (tasks T134, GAP-111). Until
+  then a context stayed over the start of condensation, and every later step asked and paid for one more.
 - Before any step, and after them when nothing more can be left out: if the system message, the
   head and the newest exchange alone do not fit in `B`, no call is made, not even a summary. The
   Run ends as failed with the fixed text `The conversation no longer fits the model's context.` and
@@ -206,5 +214,6 @@ every managed call of an Agent Mode Run, a coding Run's among them, was refused 
 - Masking costs nothing and is deterministic.
 - Each summary costs one call, billed to the owner; its tokens are in its usage attempt, which its
   event names. After a summary the context is near the target, so the next one comes only after the
-  history has grown by about 30% of `B` again.
+  history has grown by about 30% of `B` again. Where none can be made, two calls for one are paid in
+  that time, and no more.
 - The phase 4 evaluation reports the number of condensations of each kind per task.
