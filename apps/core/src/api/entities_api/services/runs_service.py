@@ -11,6 +11,10 @@ from projectdavid_common.utilities.logging_service import LoggingUtility
 from projectdavid_common.validation import StatusEnum
 from sqlalchemy.orm import Session
 
+from src.api.entities_api.clients.bedrock_models import (
+    resolve_managed_model_id,
+    to_public_model_id,
+)
 from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.db.isolation import read_committed
 from src.api.entities_api.harness import hooks as harness_hooks
@@ -121,7 +125,7 @@ class RunService:
             max_completion_tokens=r.max_completion_tokens,
             max_prompt_tokens=r.max_prompt_tokens,
             meta_data=self._ensure_dict(r.meta_data),
-            model=r.model or "",
+            model=to_public_model_id(r.model or ""),
             object=r.object or "thread.run",
             parallel_tool_calls=bool(r.parallel_tool_calls),
             required_action=r.required_action,
@@ -313,6 +317,9 @@ class RunService:
                     detail="A non-blank Run or Assistant model is required.",
                 )
             effective_model = effective_model.strip()
+            effective_model = (
+                resolve_managed_model_id(effective_model) or effective_model
+            )
 
             new_run = Run(
                 id=UtilsInterface.IdentifierService.generate_run_id(),
