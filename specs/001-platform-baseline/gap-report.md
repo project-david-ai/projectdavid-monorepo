@@ -83,7 +83,7 @@ and closed with INV-COD-07 and INV-COD-41 restated, no amendment) |
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 2339 of 2339 required mutants of those guards are killed by the suite. The
+enforced in code, and 2578 of 2578 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -126,9 +126,9 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   on which a coding Run's model never saw what its commands had answered (GAP-96), a command-line
   client whose settings were not held to its user's (GAP-108), and the Llama models' worker, which lost
   the calls that came as data and completed the Run (GAP-117).
-- **61 medium** and **19 low**, all closed but one medium, GAP-53, open by decision since
+- **62 medium** and **22 low**, all closed but one medium, GAP-53, open by decision since
   2026-12-19: the legacy truncation of every Run that is not a coding Run leaves out the task
-  first and may cut through a tool exchange (GAP-80 to GAP-94, GAP-102, GAP-109 to GAP-116 and GAP-121 on 2026-12-23, GAP-72 and
+  first and may cut through a tool exchange (GAP-80 to GAP-94, GAP-97 to GAP-100, GAP-102, GAP-109 to GAP-116 and GAP-121 on 2026-12-23, GAP-72 and
   GAP-75 to GAP-79 on 2026-12-22, GAP-68 to GAP-71 on 2026-12-21, GAP-57 to GAP-64 on 2026-12-20, GAP-51 and GAP-55 on 2026-12-19, GAP-46, GAP-47 and GAP-50 on
   2026-12-18, GAP-45 on
   2026-12-17,
@@ -352,7 +352,7 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   (2026-12-23): the SDK's event for a failed Run said "None" where Core had said why (GAP-100, low, coding
   context).
 
-All 109 gaps are registered: 108 are closed, and GAP-53 is open by decision, encoded as a strict
+All 113 gaps are registered: 112 are closed, and GAP-53 is open by decision, encoded as a strict
 expected failure. GAP-21 to GAP-24, all of the sandbox context,
 were first left open on purpose (the story that asked for the work forbade replacing production
 before acceptance, and each of them changes what operators run today); on 2026-12-14 the
@@ -362,7 +362,7 @@ what a deployer must do about it is in
 [../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md). A gap
 that is registered and not yet fixed is encoded as a strict expected failure
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated. The 108 closed ones keep their entries
+catalogue is updated. The 112 closed ones keep their entries
 (`status: closed`, resolution, regression tests), and required mutants that reopen them are
 killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
 release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
@@ -3466,8 +3466,8 @@ on.
 
 ## What was verified and what was not
 
-- **Verified offline**: 2225 invariant test cases against the real production code (198 invariants,
-  17 contexts), 2339 required mutants (all killed), registry checks for catalogue, markers, kill
+- **Verified offline**: 2431 invariant test cases against the real production code (202 invariants,
+  17 contexts), 2578 required mutants (all killed), registry checks for catalogue, markers, kill
   list, closed gaps and rendered contracts. 156 of the cases and 14 of the mutants need a MySQL server
   on the same machine: about 13 minutes and 2 minutes. The other tests take about 2 to 13 minutes on 4 cores
   (688 seconds as an unprivileged user for the 2335 after the writers of one Run on a MySQL server

@@ -337,12 +337,12 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: 100% of catalogued invariants (198) are proved by at least one test; checked by
+- **SC-001**: 100% of catalogued invariants (202) are proved by at least one test; checked by
   `test_registry.py`.
-- **SC-002**: 100% of required mutants (2339, 14 of them on MySQL) are killed; checked by
+- **SC-002**: 100% of required mutants (2578, 14 of them on MySQL) are killed; checked by
   `test_kill_list.py` and `mutation/run_kill_list.py`.
-- **SC-003**: Every registered gap (109) is either open, and then encoded as a strict expected
-  failure (one today, GAP-53), or closed (108), and then guarded by its regression tests and at
+- **SC-003**: Every registered gap (113) is either open, and then encoded as a strict expected
+  failure (one today, GAP-53), or closed (112), and then guarded by its regression tests and at
   least one required mutant; fixing an open gap is detected automatically.
 - **SC-004**: After remediation of the baseline's gaps, zero critical and zero high gaps remained
   (at baseline: 2 critical, 4 high; GAP-01 and GAP-04 closed on 2026-12-11 and GAP-02, GAP-03,
@@ -414,8 +414,10 @@ Full model: [data-model.md](data-model.md).
   same day (GAP-117, on Llama models a call that came as data was lost).
   The command-line client's words for commands in the background registered and closed one medium gap more
   the same day (GAP-102, a yes ran a command that was not shown), and Core's log after the runs on the whole
-  stack another (GAP-121, the last steps of a Run whose client went away were cut short): zero critical and
-  zero high gaps are open.
+  stack another (GAP-121, the last steps of a Run whose client went away were cut short). The check of a
+  coding Run's work and the reads that run together registered and closed one medium gap (GAP-97, a Run was
+  completed on its model's word) and three low ones the same day (GAP-98 to GAP-100): zero critical and zero
+  high gaps are open.
 - **SC-005**: The suite runs offline on a 4-core machine (the tests on MySQL against a server on it,
   in about 13 minutes more): the tests in about 12 minutes and the
   whole suite, kill list included, in about 80 (the baseline's 5 minutes ended with the mutants that
