@@ -67,7 +67,7 @@ mutants:
     invariant: INV-COD-41
     file: apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py
     edits:
-      - find: "waits=found and self._coding[\"mode\"] == coding_approval.APPROVE,\n"
+      - find: "waits=runs and self._coding[\"mode\"] == coding_approval.APPROVE,\n"
         replace: "waits=False,\n"
     tests: [test_coding_check.py::test_a_check_that_cannot_run_or_that_its_owner_declines_never_completes_a_run]
     rationale: "In approve mode the project's tests are asked for without the owner's yes."
@@ -96,8 +96,8 @@ mutants:
     invariant: INV-COD-41
     file: apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py
     edits:
-      - find: "            left = coding_check.RETURNS - past.returned\n"
-        replace: "            left = coding_check.RETURNS\n"
+      - find: "            left = returns - past.returned\n"
+        replace: "            left = returns\n"
     tests: [test_coding_check.py::test_a_run_whose_work_never_passes_ends_as_not_verified_whatever_its_model_says]
     rationale: "A model that claims to be done is sent back without an end."
 
@@ -168,8 +168,8 @@ mutants:
     invariant: INV-COD-41
     file: apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py
     edits:
-      - find: "        found = bool(plan.get(\"commands\"))\n"
-        replace: "        found = True\n"
+      - find: "        runs = bool(plan.get(\"commands\")) and stands is None\n"
+        replace: "        runs = stands is None\n"
     tests: [test_coding_check.py::test_a_project_without_a_way_to_test_ends_as_not_verified_until_it_has_one]
     rationale: "A project without a test command is asked to run one, and in approve mode its owner to approve nothing."
 
@@ -260,8 +260,8 @@ mutants:
     invariant: INV-COD-41
     file: apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py
     edits:
-      - find: "{\"action\": \"plan\", \"command\": self._coding.get(\"test_command\")},\n"
-        replace: "{\"action\": \"plan\", \"command\": None},\n"
+      - find: "                        \"action\": \"plan\",\n                        \"command\": self._coding.get(\"test_command\"),\n"
+        replace: "                        \"action\": \"plan\",\n                        \"command\": None,\n"
     tests: [test_coding_check.py::test_the_owners_command_is_one_line_of_the_declaration]
     rationale: "The owner's command is not asked for in the plan, so that the thread names another one than runs."
 
@@ -269,8 +269,8 @@ mutants:
     invariant: INV-COD-41
     file: apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py
     edits:
-      - find: "                        \"command\": self._coding.get(\"test_command\"),\n"
-        replace: "                        \"command\": None,\n"
+      - find: "                        \"action\": \"run\",\n                        \"command\": self._coding.get(\"test_command\"),\n"
+        replace: "                        \"action\": \"run\",\n                        \"command\": None,\n"
     tests: [test_coding_check.py::test_the_owners_command_is_one_line_of_the_declaration]
     rationale: "The tests run with what the files say, although the owner named a command."
 
@@ -490,18 +490,20 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "        before = config.get(\"before\") or {}\n"
-        replace: "        before = {}\n"
-    tests: [test_coding_check.py::test_a_run_answers_for_what_it_changed_and_not_for_the_runs_before_it]
-    rationale: "A Run that only answers a question has to prove the work of the Run before it."
+      - find: "        before, found = config.get(\"before\") or {}, config.get(\"found\") or {}\n"
+        replace: "        before, found = {}, config.get(\"found\") or {}\n"
+    tests:
+      - test_coding_check.py::test_a_run_answers_for_the_work_that_no_check_has_passed_and_knows_its_own_part
+    rationale: "What a check has passed is to be proved again by every Run after it, also by one that only answers a question."
 
   - id: M-COD42-13
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "        self.touched = bool(self.mine) or any(name not in keys for name in before)\n"
-        replace: "        self.touched = bool(self.mine)\n"
-    tests: [test_coding_check.py::test_a_run_answers_for_what_it_changed_and_not_for_the_runs_before_it]
+      - find: "        self.touched, self.own = now != before, now != found\n"
+        replace: "        self.touched, self.own = bool(self.mine), now != found\n"
+    tests:
+      - test_coding_check.py::test_a_run_answers_for_the_work_that_no_check_has_passed_and_knows_its_own_part
     rationale: "A Run that takes back what an earlier one did has changed nothing."
 
   - id: M-COD42-14
@@ -517,8 +519,8 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/coding/workspaces.py
     edits:
-      - find: "        if kept.get(\"run\") != digest(run_id) or not isinstance(state, dict):\n"
-        replace: "        if not isinstance(state, dict):\n"
+      - find: "        state = kept.get(digest(run_id))\n"
+        replace: "        state = next(iter(kept.values()), None)\n"
     tests: [test_coding_check.py::test_the_service_keeps_the_state_that_each_run_found]
     rationale: "A Run answers for the difference to the state that an earlier Run found."
 
@@ -2011,3 +2013,357 @@ mutants:
     tests:
       - test_coding_check.py::test_our_hosts_file_names_the_sessions_own_machine_and_is_in_the_image
     rationale: "The tests, which run as nobody, may not be able to read the hosts file, as the machine that built the image left it."
+
+  - id: M-COD41-44
+    invariant: INV-COD-41
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py
+    edits:
+      - find: "        if past.worked or past.from_run:\n"
+        replace: "        if past.worked:\n"
+    tests:
+      - test_coding_check.py::test_work_that_was_cut_off_before_its_check_is_checked_by_the_next_run_that_does_nothing
+      - test_coding_check.py::test_a_run_that_does_nothing_on_work_that_does_not_pass_is_sent_to_it_once_and_not_pushed
+      - test_coding_check.py::test_a_refusal_stands_for_the_next_run_until_something_is_done
+      - test_coding_check.py::test_the_engine_and_the_sandbox_prove_together_what_the_run_before_left
+    rationale: "Below work that was refused or cut off the next Run only has to say that it is done, and is completed."
+
+  - id: M-COD41-45
+    invariant: INV-COD-41
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py
+    edits:
+      - find: "                        \"from_run\": past.from_run,\n                    },\n                    action_id,\n"
+        replace: "                    },\n                    action_id,\n"
+    tests:
+      - test_coding_check.py::test_work_that_was_cut_off_before_its_check_is_checked_by_the_next_run_that_does_nothing
+      - test_coding_check.py::test_the_engine_and_the_sandbox_prove_together_what_the_run_before_left
+    rationale: "The sandbox is not told whose work is open, finds nothing that this Run changed, and the Run is completed."
+
+  - id: M-COD41-46
+    invariant: INV-COD-41
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py
+    edits:
+      - find: "                        \"whole\": not past.ended,\n                        \"from_run\": past.from_run,\n"
+        replace: "                        \"whole\": not past.ended,\n"
+    tests:
+      - test_coding_check.py::test_work_that_was_cut_off_before_its_check_is_checked_by_the_next_run_that_does_nothing
+      - test_coding_check.py::test_the_engine_and_the_sandbox_prove_together_what_the_run_before_left
+    rationale: "The tests run on what this Run changed itself, which is nothing, while the plan has named the earlier work."
+
+  - id: M-COD41-47
+    invariant: INV-COD-41
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py
+    edits:
+      - find: "coding_check.RETURNS if own else coding_check.RETURNS_IDLE"
+        replace: "coding_check.RETURNS"
+    tests:
+      - test_coding_check.py::test_a_run_that_does_nothing_on_work_that_does_not_pass_is_sent_to_it_once_and_not_pushed
+    rationale: "A Run whose owner only asked a question is sent five times to work that nobody asked it to finish."
+
+  - id: M-COD41-48
+    invariant: INV-COD-41
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py
+    edits:
+      - find: "coding_check.RETURNS if own else coding_check.RETURNS_IDLE"
+        replace: "coding_check.RETURNS_IDLE"
+    tests:
+      - test_coding_check.py::test_a_run_that_takes_up_the_work_before_it_gets_all_the_tries_of_a_task
+    rationale: "A Run that does go on with the work has one try for it."
+
+  - id: M-COD41-49
+    invariant: INV-COD-41
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py
+    edits:
+      - find: "            verdict = stands or coding_check.verdict_of(result, given, past.ended)\n"
+        replace: "            verdict = coding_check.verdict_of(result, given, past.ended)\n"
+    tests:
+      - test_coding_check.py::test_a_refusal_stands_for_the_next_run_until_something_is_done
+    rationale: "Where the last result stands, the owner is told that no test ran, and not what is wrong with the work."
+
+  - id: M-COD41-50
+    invariant: INV-COD-41
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py
+    edits:
+      - find: "        runs = bool(plan.get(\"commands\")) and stands is None\n"
+        replace: "        runs = bool(plan.get(\"commands\"))\n"
+    tests:
+      - test_coding_check.py::test_a_run_that_does_nothing_on_work_that_does_not_pass_is_sent_to_it_once_and_not_pushed
+      - test_coding_check.py::test_a_refusal_stands_for_the_next_run_until_something_is_done
+    rationale: "Each question after a refusal costs all of the project's tests once more, and in approve mode a decision of its owner."
+
+  - id: M-COD41-51
+    invariant: INV-COD-41
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py
+    edits:
+      - find: "            coding_check.command_of(plan) if stands is None else coding_check.NOT_AGAIN\n"
+        replace: "            coding_check.command_of(plan)\n"
+    tests:
+      - test_coding_check.py::test_a_run_that_does_nothing_on_work_that_does_not_pass_is_sent_to_it_once_and_not_pushed
+    rationale: "The thread and the client say that the tests ran again, and they did not."
+
+  - id: M-COD41-52
+    invariant: INV-COD-41
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py
+    edits:
+      - find: "            line = f\"\\n\\n{verdict.line(own)}\"\n"
+        replace: "            line = f\"\\n\\n{verdict.line()}\"\n"
+    tests:
+      - test_coding_check.py::test_a_run_that_does_nothing_on_work_that_does_not_pass_is_sent_to_it_once_and_not_pushed
+    rationale: "An owner who asked a question reads that its answer is not verified, and not that the work before it is meant."
+
+  - id: M-COD41-53
+    invariant: INV-COD-41
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py
+    edits:
+      - find: "                        past.returned + 1, plan.get(\"own\") is not False\n"
+        replace: "                        past.returned + 1, True\n"
+    tests:
+      - test_coding_check.py::test_a_run_that_does_nothing_on_work_that_does_not_pass_is_sent_to_it_once_and_not_pushed
+    rationale: "A model that was asked a question is told to go on with a task."
+
+  - id: M-COD41-54
+    invariant: INV-COD-41
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "        if status_text(earlier.status) == StatusEnum.completed.value:\n            break\n"
+        replace: "        if status_text(earlier.status) == StatusEnum.completed.value:\n            continue\n"
+    tests:
+      - test_coding_check.py::test_what_earlier_runs_of_the_thread_left_is_read_from_their_actions
+    rationale: "Work that a check has passed is open again because of what an older Run left."
+
+  - id: M-COD41-55
+    invariant: INV-COD-41
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "        if declared.get(\"mode\") not in coding_tool.WRITE_MODES:\n            continue\n"
+        replace: ""
+    tests:
+      - test_coding_check.py::test_what_earlier_runs_of_the_thread_left_is_read_from_their_actions
+    rationale: "A question in plan mode, which has no check, makes the work before it count as proven."
+
+  - id: M-COD41-56
+    invariant: INV-COD-41
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "            Run.thread_id == run.thread_id,\n"
+        replace: ""
+    tests:
+      - test_coding_check.py::test_what_earlier_runs_of_the_thread_left_is_read_from_their_actions
+    rationale: "A Run answers for work in another thread of its owner."
+
+  - id: M-COD41-57
+    invariant: INV-COD-41
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "        .order_by(Run.created_at.desc())\n"
+        replace: "        .order_by(Run.created_at)\n"
+    tests:
+      - test_coding_check.py::test_what_earlier_runs_of_the_thread_left_is_read_from_their_actions
+    rationale: "Whether work is open is read from the oldest Run and not from the newest."
+
+  - id: M-COD41-58
+    invariant: INV-COD-41
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "                stands=left.stands if _command(earlier) == _command(run) else \"\",\n"
+        replace: "                stands=left.stands,\n"
+    tests:
+      - test_coding_check.py::test_what_earlier_runs_of_the_thread_left_is_read_from_their_actions
+    rationale: "An owner names the command that was missing, writes that the work shall be checked again, and is told the old result."
+
+  - id: M-COD41-59
+    invariant: INV-COD-41
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "                from_run=found.from_run or (earlier.id if left.worked else None),\n"
+        replace: "                from_run=earlier.id if left.worked else found.from_run,\n"
+    tests:
+      - test_coding_check.py::test_what_earlier_runs_of_the_thread_left_is_read_from_their_actions
+    rationale: "Of two Runs whose work is open only the newer one's has to be proved."
+
+  - id: M-COD41-60
+    invariant: INV-COD-41
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "                from_run=found.from_run or (earlier.id if left.worked else None),\n"
+        replace: "                from_run=found.from_run or earlier.id,\n"
+    tests:
+      - test_coding_check.py::test_what_earlier_runs_of_the_thread_left_is_read_from_their_actions
+    rationale: "After a Run that failed before it did anything every question opens a session for a check of nothing."
+
+  - id: M-COD41-61
+    invariant: INV-COD-41
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "            found = replace(found, worked=True, stands=\"\")\n"
+        replace: "            found = replace(found, worked=True)\n"
+    tests:
+      - test_coding_check.py::test_what_earlier_runs_of_the_thread_left_is_read_from_their_actions
+      - test_coding_check.py::test_the_tests_run_again_after_a_refusal_when_a_call_or_a_reason_may_change_the_result
+    rationale: "Work that was put right after a refusal is told the old result and never checked again."
+
+  - id: M-COD41-62
+    invariant: INV-COD-41
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "        .order_by(Action.turn_index, Action.triggered_at)\n"
+        replace: "        .order_by(Action.triggered_at)\n"
+    tests:
+      - test_coding_check.py::test_what_earlier_runs_of_the_thread_left_is_read_from_their_actions
+    rationale: "Within one second, in which the times of the records are the same, a call counts as made after the check that came later."
+
+  - id: M-COD41-63
+    invariant: INV-COD-41
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "        stands=error if error in STANDING else \"\",\n"
+        replace: "        stands=error or \"\",\n"
+    tests:
+      - test_coding_check.py::test_what_earlier_runs_of_the_thread_left_is_read_from_their_actions
+      - test_coding_check.py::test_only_what_the_tests_did_show_stands_for_the_next_check
+    rationale: "A check under which files changed, or any text in a record, stands as a result of the tests."
+
+  - id: M-COD41-64
+    invariant: INV-COD-41
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "    if not found.stands or any(given.values()):\n"
+        replace: "    if not found.stands:\n"
+    tests:
+      - test_coding_check.py::test_the_tests_run_again_after_a_refusal_when_a_call_or_a_reason_may_change_the_result
+    rationale: "A reply that gives the reason that was asked for is told the old result."
+
+  - id: M-COD41-65
+    invariant: INV-COD-41
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "        kept={\"passed\": not problems, **error},\n"
+        replace: "        kept={\"passed\": not problems},\n"
+    tests:
+      - test_coding_check.py::test_what_follows_from_what_the_sandbox_found
+      - test_coding_check.py::test_a_run_that_does_nothing_on_work_that_does_not_pass_is_sent_to_it_once_and_not_pushed
+    rationale: "Nothing keeps what the last check found, and the tests run again at every reply that did nothing."
+
+  - id: M-COD41-66
+    invariant: INV-COD-41
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "            safe_errors.UNVERIFIED_NOT_RUN,\n            \"A command still runs in the terminal, so the project's tests were not run.\",\n            \"Wait for it, interrupt it or reset the shell.\",\n        ),\n    ),\n    kept={\"passed\": False},\n"
+        replace: "            safe_errors.UNVERIFIED_NOT_RUN,\n            \"A command still runs in the terminal, so the project's tests were not run.\",\n            \"Wait for it, interrupt it or reset the shell.\",\n        ),\n    ),\n    kept={\"passed\": False, \"error\": safe_errors.UNVERIFIED_NOT_RUN},\n"
+    tests:
+      - test_coding_check.py::test_a_check_that_was_cut_short_is_no_result_and_the_next_one_asks_for_less
+    rationale: "A check that found a command running stands as a result, so that waiting for the command does not help."
+
+  - id: M-COD41-67
+    invariant: INV-COD-41
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "        if not own:\n            lines = ["
+        replace: "        if False:\n            lines = ["
+    tests:
+      - test_coding_check.py::test_a_run_that_does_nothing_on_work_that_does_not_pass_is_sent_to_it_once_and_not_pushed
+    rationale: "The model is told that its task is not done when its answer to a question was complete."
+
+  - id: M-COD42-124
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check.py
+    edits:
+      - find: "        \"from_run\": from_run,\n"
+        replace: "        \"from_run\": None,\n"
+    tests:
+      - test_coding_check.py::test_the_service_keeps_the_state_that_each_run_found
+      - test_coding_check.py::test_the_engine_and_the_sandbox_prove_together_what_the_run_before_left
+    rationale: "The sandbox drops the name of the Run from which on the work is open."
+
+  - id: M-COD42-125
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check.py
+    edits:
+      - find: "        text is None or isinstance(text, str) for text in (command, from_run)\n"
+        replace: "        text is None or isinstance(text, str) for text in (command,)\n"
+    tests:
+      - test_coding_check.py::test_only_a_run_that_may_change_the_workspace_is_checked_and_not_while_a_command_runs
+    rationale: "A request whose Run is no text ends in an error of the service in place of a refusal."
+
+  - id: M-COD42-126
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check.py
+    edits:
+      - find: "        \"own\": facts.get(\"own\") is not False,\n"
+        replace: "        \"own\": True,\n"
+    tests:
+      - test_coding_check.py::test_the_service_keeps_the_state_that_each_run_found
+      - test_coding_check.py::test_the_engine_and_the_sandbox_prove_together_what_the_run_before_left
+    rationale: "Core is told of every Run that it changed something itself."
+
+  - id: M-COD42-127
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "        before = self.store.found_state(*key, first) or {} if first else found\n"
+        replace: "        before = found\n"
+    tests:
+      - test_coding_check.py::test_the_service_keeps_the_state_that_each_run_found
+      - test_coding_check.py::test_the_engine_and_the_sandbox_prove_together_what_the_run_before_left
+    rationale: "What earlier Runs left without a check that passed is nobody's to prove."
+
+  - id: M-COD42-128
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "        before = self.store.found_state(*key, first) or {} if first else found\n"
+        replace: "        before = {}\n"
+    tests:
+      - test_coding_check.py::test_the_service_keeps_the_state_that_each_run_found
+    rationale: "Every Run has to prove all that the thread ever changed."
+
+  - id: M-COD42-129
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "        before = self.store.found_state(*key, first) or {} if first else found\n"
+        replace: "        before = self.store.found_state(*key, first) or found if first else found\n"
+    tests:
+      - test_coding_check.py::test_the_service_keeps_the_state_that_each_run_found
+    rationale: "Where nobody knows what the first open Run found, its work counts as proven."
+
+  - id: M-COD42-130
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/workspaces.py
+    edits:
+      - find: "        states = {**(self._read_record(paths.run) or {}), digest(run_id): state}\n"
+        replace: "        states = {digest(run_id): state}\n"
+    tests:
+      - test_coding_check.py::test_the_service_keeps_the_state_that_each_run_found
+      - test_coding_check.py::test_the_states_that_the_runs_of_a_thread_found_are_kept_while_there_is_room
+    rationale: "The state that an earlier Run found is gone with the first call of the next, and all of the thread has to be proved again."
+
+  - id: M-COD42-131
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/workspaces.py
+    edits:
+      - find: "            if room < 0:\n                break\n"
+        replace: ""
+    tests:
+      - test_coding_check.py::test_the_states_that_the_runs_of_a_thread_found_are_kept_while_there_is_room
+    rationale: "The record grows past what the service reads, and from then on every Run has to prove all of the thread's work."
+
+  - id: M-COD42-132
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/workspaces.py
+    edits:
+      - find: "        for name, held in reversed(states.items()):\n"
+        replace: "        for name, held in states.items():\n"
+    tests:
+      - test_coding_check.py::test_the_states_that_the_runs_of_a_thread_found_are_kept_while_there_is_room
+    rationale: "A full record keeps the oldest states and drops the one of the Run that works now."
+
+  - id: M-COD42-133
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        self.touched, self.own = now != before, now != found\n"
+        replace: "        self.touched, self.own = now != before, now != before\n"
+    tests:
+      - test_coding_check.py::test_a_run_answers_for_the_work_that_no_check_has_passed_and_knows_its_own_part
+      - test_coding_check.py::test_the_service_keeps_the_state_that_each_run_found
+    rationale: "A Run that changed nothing counts as one that made the work it found."

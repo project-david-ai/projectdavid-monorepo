@@ -2666,7 +2666,14 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   files as the thread found them. A model that could name it could name one that tests nothing. Only a project
   that declares none leaves it to the Run to declare one, in a file that the owner sees in the diff, and the
   result says so. *The outcome* is one of two: completed, with a line on what the tests showed, or failed with
-  `Not verified` and the reason. Alternatives: a better worded habit (E71 shows what a habit is worth); a
+  `Not verified` and the reason. *Whose work it is* does not matter. The first version held each Run to its own
+  changes, and a play from end to end showed the way past it: a Run was refused, the owner wrote "continue", the
+  model said "Done", and that Run had changed nothing and was completed. So work stays open until a check has
+  passed it, whichever Run made it. What Core knows of a thread's Runs already, that only `completed` stands for a
+  check that passed, says from which Run on it is open; a mark of its own in the workspace would be a second
+  truth. A question after such a Run would otherwise cost all tests and a push into work that nobody asked for, so
+  a result stands until something is done, and a Run that changed nothing is sent back once. Alternatives: a better
+  worded habit (E71 shows what a habit is worth); a
   `finish` tool with a report (a model can call it with any words, and one that just replies has to be handled
   anyway); a judge model (it costs a call, can be talked round, and sees no more than the text); a status of its
   own for unproven work (the Run model of the platform has none, and every client would have to learn it).

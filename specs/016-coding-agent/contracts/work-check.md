@@ -3,7 +3,8 @@
 Built on 2026-12-23 (GAP-97; research E71 to E73, D106 to D108). A coding Run that may have changed its
 workspace ends as completed only after the platform itself has run the project's own tests on the work
 (INV-COD-41), has held them against the state that the thread began with (INV-COD-42), and has seen a test
-of the work itself or a reason for having none (INV-COD-43). The model's words decide nothing: it does not
+of the work itself or a reason for having none (INV-COD-43). Work that an earlier Run of the thread left
+without such a check is the next one's to prove. The model's words decide nothing: it does not
 name the command, does not run the check and does not report its result.
 
 The rule holds for coding Runs only. A Run without the coding tool, a Run in plan mode and an explorer
@@ -14,11 +15,12 @@ have no check.
 The first reply of the model without a tool call would end its Run. In `build` and `approve` mode the
 engine keeps that reply back and decides in this order:
 
-1. **Did the Run do more than view files?** Its Actions say it: a call of the coding tool other than a
-   `view`, unless it was refused, declined or not decided in time. Without one the Run ends as before. A web
-   search, a page and a call to an MCP server work outside the session and change no file of it, so they do
-   not count ([coding-tools.md](coding-tools.md), section 13).
-2. **What is there to check?** An Action of the platform's own, `coding.check`, asks the session what the Run
+1. **May there be work that no check has passed?** Yes, when the Run did more than view files. Its Actions
+   say it: a call of the coding tool other than a `view`, unless it was refused, declined or not decided in
+   time. Yes as well, when an earlier Run of the thread did so and none has ended as completed since. Else
+   the Run ends as before. A web search, a page and a call to an MCP server work outside the session and
+   change no file of it, so they do not count ([coding-tools.md](coding-tools.md), section 13).
+2. **What is there to check?** An Action of the platform's own, `coding.check`, asks the session what was
    changed and which commands run the project's tests. It runs nothing of the project. When nothing
    changed, the Run ends as before. When only documents changed (Markdown, text, pictures, a licence and
    the like, outside a directory of tests), it ends as before too, with a line that says so. When the
@@ -26,9 +28,24 @@ engine keeps that reply back and decides in this order:
 3. **The tests.** A `terminal` call of the platform runs them (section 3). It stands in the thread and in the
    client's stream like any other call, and its Action has the operation `check`.
 
-A Run answers for what it changed itself. The service keeps, in digests, the state in which each Run found
-the workspace, so changes that an earlier Run of the thread left are not a later one's to prove. The tests
-are compared with the state that the thread began with, whatever Runs came between.
+**Work stays open until a check has passed it**, whichever Run made it. A Run that ended as completed has
+passed the check of all that was there. One that was cut off, was stopped or ended as not verified has not,
+and the next Run that can change the workspace answers for that work and for its own. The service keeps, in
+digests, the state in which each Run found the workspace, and Core names the first Run whose work is open: what
+differs from the state that this one found is to be proved. So what a check has passed is not proved again.
+Where the service has no record of that state, the whole difference to the starting state is to be proved. The
+tests are compared with the state that the thread began with, whatever Runs came between.
+
+**A Run that changed nothing itself**, and finds such work, is checked like any other: its `completed` would be
+read as a word about that work. But its owner may only have asked a question. So it is sent back once and not
+five times, its model is told to go on with the work only if the user wants it finished, and the line below the
+reply says that the work is an earlier one's. From the first change of its own on, it has all the tries.
+
+**A result stands until something is done.** After a check whose tests did not bear the work out, nothing but a
+call that can do something, a reason in the reply (section 5) or another command of the owner's can change what
+they show. Without one they do not run again: the call says that the last result stands, asks nobody for
+approval and counts as a try. That holds from one Run to the next too. A check that did not get to a result, or
+under which files changed, is made again.
 
 The check takes no step of the Run's budget, and it is also made after the last step. A turn whose check did
 not pass ends like every turn with a call: with its checkpoint, and with the owner's messages that came
@@ -143,7 +160,8 @@ into the workspace meanwhile makes the result worthless: the model is told to st
   (the list in section 6).
 - **It does not pass.** The model reads what was found as the answer of the call: each fact with what it can
   do about it, the output of the new failures (at most 20,000 characters), and which try this was. It goes
-  on, at most five times and within the Run's steps. Then the Run ends as `failed` with the text of the first
+  on, at most five times and within the Run's steps, or once when the Run changed nothing itself (section 1).
+  Then the Run ends as `failed` with the text of the first
   fact; its last reply is stored with a line that begins with `Not verified by the platform:`.
 - **The last two rows** end the Run at once: another try of the model would change nothing.
 
@@ -177,7 +195,8 @@ that fails in its present version, and it stands below the reply for the owner t
   tests fail, for the reason in the reply; that no new test shows the change; and which installed packages were
   changed in the session.
 - **The records**: the Action and the ledger keep the operation, the outcome, the sizes and whether the check
-  passed. They hold no test's name, no command and no output (INV-COD-10).
+  passed; the Action also which of the fixed texts of section 4 stands. They hold no test's name, no command
+  and no output (INV-COD-10).
 
 In approve mode the run of the tests waits for the owner's yes like every command, with the commands in the
 request (section 7 of [coding-tools.md](coding-tools.md)). The question what there is to check reads files only

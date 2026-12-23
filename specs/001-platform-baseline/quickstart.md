@@ -12,7 +12,7 @@ pip install -r /tmp/core-reqs.txt pytest pyyaml
 
 cd tests/invariants
 python -m pytest -m "not mutation"     # invariants, gaps and registry checks (about 12 min on 4 cores)
-python -m pytest                       # everything, including the 2854 required mutants (about 80 min on 4 cores)
+python -m pytest                       # everything, including the 2888 required mutants (about 80 min on 4 cores)
 ```
 
 The tests that let two requests meet on MySQL (marker `mysql`, and 14 of the mutants) are skipped

@@ -1,11 +1,12 @@
 """What the check of a coding Run's work means for the Run (spec 016, contracts/work-check.md).
 
 A Run that may change its workspace ends as completed only after the project's own tests ran on
-what it made of it (INV-COD-41). The program that runs them is the sandbox's: it finds the test
-command in the project's files, runs the tests on the work and, where one fails, on the state that
-the Run began with, and says what happened (``check_guest.py``). Here is decided what follows: the
-Run ends, the model is sent back to its work and told why, or, after ``RETURNS`` times, the Run ends
-as failed with a fixed text that begins with "Not verified" (INV-COD-42).
+what it made of it, and on what the Runs before it left without a check that passed (INV-COD-41).
+The program that runs them is the sandbox's: it finds the test command in the project's files, runs
+the tests on the work and, where one fails, on the state that the thread began with, and says what
+happened (``check_guest.py``). Here is decided what follows: the Run ends, the model is sent back to
+its work and told why, or, after ``RETURNS`` times, the Run ends as failed with a fixed text that
+begins with "Not verified" (INV-COD-42).
 
 Nothing here takes the model's word for a result. Its reply is read for two lines only, in which it
 gives a reason where a test cannot decide; they excuse what they name and nothing else, and the
@@ -19,21 +20,35 @@ import re
 from dataclasses import dataclass, replace
 from typing import Any, Dict, Iterable, List, Mapping, Optional
 
+from projectdavid_common.validation import StatusEnum
+
+from src.api.entities_api.harness.recorder import status_text
 from src.api.entities_api.services import coding_tool
 from src.api.entities_api.utilities import safe_errors
 
 #: The operations of the check's two calls, as their Actions keep them.
 PLAN = coding_tool.PLAN_CHECK
 RUN = coding_tool.CHECK
-#: How often a Run is sent back to its work by the check before it ends as not verified.
+#: How often a Run is sent back to its work by the check before it ends as not verified; and one
+#: that changed nothing itself, which its owner may only have asked something.
 RETURNS = 5
+RETURNS_IDLE = 1
 #: The outcomes of a call that was not carried out. A call whose outcome nobody knows counts as one
 #: that may have changed the workspace.
 NEVER_RAN = ("refused", "declined", "expired")
-#: What a client is shown when the project has no test command.
+#: What a client is shown when the project has no test command, or when nothing has to run.
 NO_COMMAND = "# no test command was found"
+NOT_AGAIN = "# nothing was done since the last check of the platform"
 COMMENT = "  # the platform checks the work"
 SHOWN = 5
+
+#: The results of tests that would come out the same until something is done.
+STANDING = (
+    safe_errors.UNVERIFIED_FAILURES,
+    safe_errors.UNVERIFIED_NO_NEW_TEST,
+    safe_errors.UNVERIFIED_CHANGED_TESTS,
+    safe_errors.UNVERIFIED_NOT_RUN,
+)
 
 #: The two lines in which a reply gives a reason, however they are marked up.
 _LINE = r"^[\s>*_`#-]*{}[*_`]*[ \t]*:[*_` \t]*(\S.*)$"
@@ -65,41 +80,94 @@ class Past:
     returned: int = 0
     #: The session ended while the whole suite ran: the next check leaves it out.
     ended: bool = False
+    #: Why the last check did not pass, when nothing was done since then that can change it.
+    stands: str = ""
+    #: The first Run before this one whose work no check has passed: it is this one's to prove too.
+    from_run: Optional[str] = None
 
 
 def past(run_id: str) -> Past:
-    """The checks of a Run so far: from its Actions, so that a new worker goes on counting."""
+    """What was done and checked so far: from the stored Actions, so that a new worker goes on
+    counting, and the next Run of the thread goes on where one ended without a check that passed.
+    """
     from src.api.entities_api.db.database import SessionLocal
-    from src.api.entities_api.models.models import Action
+    from src.api.entities_api.models.models import Run
 
     with SessionLocal() as db:
-        rows = (
-            db.query(Action.function_args, Action.result)
-            .filter(
-                Action.run_id == run_id,
-                Action.tool_name.in_(coding_tool.CODING_TOOL_NAMES),
+        run, found = db.get(Run, run_id), Past()
+        for earlier in _open_before(db, run) if run is not None else ():
+            left = _after_calls(db, earlier.id, found)
+            found = Past(
+                # the owner may have named another test command since then
+                stands=left.stands if _command(earlier) == _command(run) else "",
+                from_run=found.from_run or (earlier.id if left.worked else None),
             )
-            .order_by(Action.triggered_at)
-            .all()
+        return _after_calls(db, run_id, found)
+
+
+def _open_before(db: Any, run: Any) -> List[Any]:
+    """The Runs of the thread, the oldest first, that could change its workspace and that came after
+    the last one that ended as completed: what that one left has passed its check. The others have
+    all ended, for a thread has one Run at a time."""
+    from src.api.entities_api.models.models import Run
+
+    before = (
+        db.query(Run.id)
+        .filter(
+            Run.user_id == run.user_id,
+            Run.thread_id == run.thread_id,
+            Run.id != run.id,
         )
-    found = Past()
+        .order_by(Run.created_at.desc())
+    )
+    left: List[Any] = []
+    for (earlier_id,) in before.all():
+        earlier = db.get(Run, earlier_id)
+        declared = coding_tool.run_declaration(earlier) or {}
+        if declared.get("mode") not in coding_tool.WRITE_MODES:
+            continue
+        if status_text(earlier.status) == StatusEnum.completed.value:
+            break
+        left.append(earlier)
+    return left[::-1]
+
+
+def _command(run: Any) -> Any:
+    return (coding_tool.run_declaration(run) or {}).get("test_command")
+
+
+def _after_calls(db: Any, run_id: str, found: Past) -> Past:
+    """What the Run's own calls add to what was before it."""
+    from src.api.entities_api.models.models import Action
+
+    rows = (
+        db.query(Action.function_args, Action.result)
+        .filter(
+            Action.run_id == run_id,
+            Action.tool_name.in_(coding_tool.CODING_TOOL_NAMES),
+        )
+        .order_by(Action.turn_index, Action.triggered_at)
+        .all()
+    )
     for arguments, result in rows:
         operation = arguments.get("operation") if isinstance(arguments, dict) else None
         facts = result if isinstance(result, dict) else {}
         if operation == RUN:
             found = _after(found, facts)
         elif operation != "view" and facts.get("outcome") not in NEVER_RAN:
-            found = replace(found, worked=True)
+            found = replace(found, worked=True, stands="")
     return found
 
 
 def _after(found: Past, result: Mapping[str, Any]) -> Past:
     kept = result.get("check")
     kept = kept if isinstance(kept, dict) else {}
+    error = kept.get("error")
     return replace(
         found,
         returned=found.returned + (kept.get("passed") is not True),
         ended=found.ended or kept.get("ended") is True,
+        stands=error if error in STANDING else "",
     )
 
 
@@ -110,6 +178,13 @@ def command_of(facts: Mapping[str, Any]) -> str:
 
 
 # -- what the check found ------------------------------------------------------------------------
+
+
+#: What is said first where the Run changed nothing and the check is about what it found there.
+EARLIER_WORK = (
+    "Nothing was changed in answer to the last message, but the workspace holds earlier work that "
+    "no check has passed."
+)
 
 
 @dataclass(frozen=True)
@@ -146,32 +221,54 @@ class Verdict:
     def error(self) -> str:
         return self.problems[0].error if self.problems else ""
 
-    def answer(self, tries: int) -> str:
-        """What the model reads as the answer of the check, which it has had ``tries`` times."""
+    def answer(self, tries: int, own: bool = True) -> str:
+        """What the model reads as the answer of the check, which it has had ``tries`` times.
+        Without a change of its ``own`` in this Run it is not told to make one: its owner may have
+        asked for something else than the work that is still open."""
         if self.passed:
             return f"The check of the platform passed. {self.told}"
         lines = ["The task is not done yet. The platform checked the work and found:"]
+        if not own:
+            lines = [f"{EARLIER_WORK} The platform checked it and found:"]
         lines += [f"- {problem.fact} {problem.advice}" for problem in self.problems]
         if self.told:
             lines += ["", self.told]
         if self.output:
             lines += ["", self.output]
-        lines += [
-            "",
+        go_on = (
             "Go on with the task, and reply without a tool call when it is done: the check runs "
             f"again then. This was try {tries} of {RETURNS + 1}; without a passing one the task ends "
-            "as not verified.",
-        ]
-        return "\n".join(lines)
+            "as not verified."
+        )
+        if not own:
+            go_on = (
+                "If the user wants that work finished, go on with it, and reply without a tool call "
+                "when it is done: the check runs again then. If the user asked for something that "
+                "needs no change, change nothing and give your reply again: the task ends then, and "
+                "the user is told that the earlier work is not verified."
+            )
+        return "\n".join([*lines, "", go_on])
 
-    def line(self) -> str:
+    def line(self, own: bool = True) -> str:
         """What stands below the reply that ends the Run, for the owner."""
         if self.passed:
             return f"Checked by the platform: {self.told}"
-        facts = " ".join(problem.fact for problem in self.problems)
-        return " ".join(
-            filter(None, [f"Not verified by the platform: {facts}", self.told])
-        )
+        facts = ["" if own else EARLIER_WORK, *(p.fact for p in self.problems)]
+        said = " ".join(filter(None, [*facts, self.told]))
+        return f"Not verified by the platform: {said}"
+
+
+def standing(found: Past, given: Mapping[str, bool]) -> Optional[Verdict]:
+    """The result of the last check, where nothing was done since then that can change it and the
+    reply gives no reason either: the tests would only show it again."""
+    if not found.stands or any(given.values()):
+        return None
+    what = found.stands.removeprefix(safe_errors.UNVERIFIED)
+    fact = f"Nothing was done since the last check, so its result stands: {what}"
+    return Verdict(
+        problems=(Problem(found.stands, fact, "Its answer says what to do."),),
+        kept={"passed": False, "error": found.stands},
+    )
 
 
 def verdict_of(
@@ -202,11 +299,12 @@ def judge(facts: Any, given: Mapping[str, bool], ended: bool = False) -> Verdict
     ]
     if not problems and not any(_showed(suite) for suite in suites):
         problems = [NOTHING_RAN]
+    error = {"error": problems[0].error} if problems else {}
     return Verdict(
         problems=tuple(problems),
         told=" ".join(_told(facts, suites, given, ended)),
         output=str(facts.get("output") or "").strip(),
-        kept={"passed": not problems},
+        kept={"passed": not problems, **error},
     )
 
 

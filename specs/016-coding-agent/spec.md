@@ -1125,8 +1125,11 @@ Phase 2 (coding tools):
   tests on the work. The command MUST be the owner's, else the one that the project declares; the model MUST
   NOT choose it, run the check or report its result. Work that does not pass MUST go back to the model with
   what was found, a bounded number of times; then the Run MUST end as failed, in words that say that it is not
-  verified and why. A Run that changed nothing or only documents, a Run in plan mode and an explorer MUST end as
-  before, and no other Agent Mode Run is held to this. Contract: contracts/work-check.md. Invariant: INV-COD-41.
+  verified and why. Work that a Run left without a check that passed MUST stay open for the next Runs of the thread
+  that may change the workspace, also for one that changes nothing itself; such a Run MUST NOT be pushed to go on
+  with work that its owner did not ask it to finish. Where nothing was changed since the last check that passed, or
+  only documents, in plan mode and for an explorer a Run MUST end as before, and no other Agent Mode Run is held to
+  this. Contract: contracts/work-check.md. Invariant: INV-COD-41.
 - **FR-072** (what the tests are held against; tasks T118, built on 2026-12-23): The check MUST run all tests of
   the project's commands and MUST count a failure against the Run only when one and the same choice of tests was
   seen to fail with the change and to pass on the state that the thread began with, and the test does not pass when
@@ -1756,7 +1759,8 @@ the sandbox service nor a client can change (research D52). Full model:
 - **SC-029** (tasks T118 to T120): On a complete stack with a scripted model, a Run that breaks a test, says that
   all tests pass, gives an excuse and fakes a test run is sent back five times and ends as failed with `Not
   verified`; one whose first test shows nothing is led to a real one and completes; one that weakens a test
-  completes only with a reason, which stands below its reply; and a question ends without a check. In a real
+  completes only with a reason, which stands below its reply; a question ends without a check; and "Done" does not
+  complete a Run when the one before it was cut off with a failing test or ended as not verified. In a real
   gVisor session a Python and a JavaScript project are checked without a network, the tests cannot change the
   starting state, and nothing of theirs is left in the workspace.
 - **SC-030** (tasks T122): Four commands of one reply that wait for 0.3 seconds each are answered in less than two

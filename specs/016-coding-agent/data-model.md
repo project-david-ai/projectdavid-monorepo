@@ -61,7 +61,7 @@ The files of one thread's coding work.
 | thread | the thread it belongs to (one workspace per thread) |
 | tree | the working files; mounted at the environment's workspace path, read-write in build mode and read-only in plan mode |
 | baseline | the tree as imported; never changed after the import; mounted read-only, for an export and, since tasks T118, beside the tree in a session that can change it |
-| state that a Run found (tasks T118) | for the newest Run that can change the tree: which files differed from the baseline when it began, as digests of their paths and contents; what the check of its work leaves to earlier Runs |
+| state that a Run found (tasks T118) | for each Run that can change the tree: which files differed from the baseline when it began, as digests of their paths and contents, the oldest dropped at 1 MiB; it tells the check what that Run changed itself, and what is open since the first Run whose work no check has passed |
 | undo | the previous content of each file the editor changed, for `undo_edit`, bounded per file and over all files; never mounted |
 | source digest | SHA-256 of the archive it was imported from, or none for an empty workspace |
 | bytes, files | sizes, bounded by the workspace limit |

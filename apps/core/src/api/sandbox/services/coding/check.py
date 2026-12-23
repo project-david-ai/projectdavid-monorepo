@@ -31,9 +31,14 @@ _STATE = 5000
 
 
 def request_of(arguments: Mapping[str, Any]) -> dict[str, Any] | None:
-    """The request of Core, typed; None for one that is not valid."""
+    """The request of Core, typed; None for one that is not valid. ``from_run`` names an earlier
+    Run of the thread when the work since its start is to be proved, and not this Run's alone.
+    """
     action, command = arguments.get("action"), arguments.get("command")
-    if action not in ACTIONS or not (command is None or isinstance(command, str)):
+    from_run = arguments.get("from_run")
+    if action not in ACTIONS or not all(
+        text is None or isinstance(text, str) for text in (command, from_run)
+    ):
         return None
     explained = arguments.get("explained")
     return {
@@ -45,6 +50,7 @@ def request_of(arguments: Mapping[str, Any]) -> dict[str, Any] | None:
             for name in ("no_new_test", "changed_tests")
         },
         "whole": arguments.get("whole") is not False,
+        "from_run": from_run,
     }
 
 
@@ -55,17 +61,21 @@ def with_limits(
     seconds: int,
     since: float,
     before: Mapping[str, str],
+    found: Mapping[str, str],
     memory_bytes: int | None = None,
     cpus: int | None = None,
 ) -> dict[str, Any]:
-    """The request as the guest gets it: with what only the service knows. The memory and the
-    processors are those of the whole session, where it runs in a sandbox that counts its own.
+    """The request as the guest gets it: with what only the service knows. The work to prove is
+    what differs from ``before``, and this Run's own part of it what differs from ``found``. The
+    memory and the processors are those of the whole session, where it runs in a sandbox that
+    counts its own.
     """
     return dict(
         request,
         start=start,
         since=since,
         before=dict(before),
+        found=dict(found),
         suite_seconds=seconds,
         other_seconds=BESIDE_SECONDS,
         seconds=time_limit(request["action"], seconds),
@@ -168,6 +178,7 @@ def clean(facts: Any) -> dict[str, Any]:
     return {
         "unavailable": False,
         "touched": facts["touched"] is not False,
+        "own": facts.get("own") is not False,
         "documents": facts.get("documents") is True,
         "changed": _count(facts.get("changed")),
         "tests": _names(facts.get("tests")),

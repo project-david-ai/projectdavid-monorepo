@@ -392,13 +392,14 @@ class Work:
         self.files = (self.old | set(self.changed)) - {
             p for p, d in self.changed.items() if not d
         }
-        #: What the Run changed: the difference to the state in which it found the workspace.
-        before = config.get("before") or {}
+        #: What is to be proved: the difference to the state that an earlier check has passed, or
+        #: that this Run found when nothing before it is open. ``own``: this Run changed something.
+        before, found = config.get("before") or {}, config.get("found") or {}
         self.mine = sorted(
             p for p, d in self.changed.items() if before.get(key(p)) != d
         )
-        keys = {key(path) for path in self.changed}
-        self.touched = bool(self.mine) or any(name not in keys for name in before)
+        now = {key(path): held for path, held in self.changed.items()}
+        self.touched, self.own = now != before, now != found
 
     def state(self):
         """What is kept of the state in which a Run found the workspace: digests, no path. With
@@ -1855,6 +1856,7 @@ def facts(work, suites):
     gone = [path for path in mine if holds_tests(path) and path not in work.files]
     return {
         "touched": work.touched,
+        "own": work.own,
         "documents": bool(mine) and all(is_document(path) for path in mine),
         "changed": len(mine),
         "tests": run[:NAMES],

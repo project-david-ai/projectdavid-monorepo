@@ -44,11 +44,13 @@ read is a fault, never an absent workspace: a coding call is refused with `The c
 not available.`, nothing is made in its place, and the workspace is kept until its retention has
 passed since its directory last changed. Its owner may delete it or import over it.
 
-Beside it `run.json` holds in which state the newest Run that can change the workspace found it (tasks
-T118): for each file that differed from the starting state a digest of its path and one of what it held,
-so that the check of the work knows what that Run changed itself ([work-check.md](work-check.md)). It is
-written before the Run's first call runs, stays when the Run opens another session, and is replaced by
-the next Run's. The first Run of a workspace finds the starting state, and the file is empty of digests.
+Beside it `run.json` holds in which state each Run that can change the workspace found it (tasks T118):
+for each file that differed from the starting state a digest of its path and one of what it held, so that
+the check of the work knows what that Run changed itself, and what the Runs before it left without a check
+that passed ([work-check.md](work-check.md)). A Run's entry is written before its first call runs, and stays
+when the Run opens another session. The first Run of a workspace finds the starting state, and its entry is
+empty of digests. When the file would grow past 1 MiB, the entries of the oldest Runs go; a state that is not
+known counts as the starting state, so that more is to be proved and never less.
 
 ## 2. Workspace routes (Core API, owner-scoped)
 

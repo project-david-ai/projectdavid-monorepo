@@ -3,13 +3,15 @@
 The first reply of the model without a tool call ends a Run. For a coding Run in build or approve
 mode the engine keeps that reply back (``_judge_turn``) and asks here first:
 
-1. has the Run made a call that can change the workspace? Without one it ends as before;
-2. what is there to check: the sandbox compares the workspace with the state in which the Run found
-   it and reads which command runs the project's tests. This is an Action of the platform's own
-   (``coding.check``), which runs nothing of the project. Nothing changed: the Run ends as before;
+1. has the Run made a call that can change the workspace, or did an earlier Run of the thread, whose
+   work no check has passed? Without one it ends as before;
+2. what is there to check: the sandbox compares the workspace with the state that was there before
+   that work, and reads which command runs the project's tests. This is an Action of the platform's
+   own (``coding.check``), which runs nothing of the project. Nothing changed: the Run ends as before;
 3. the project's tests, on the work and, where one fails, on the state that the thread began with.
    This is a ``terminal`` call of the platform: it stands in the thread and in the client's stream
    like any other, needs its owner's yes in approve mode, and its exit code says what came of it.
+   Where nothing was done since a check that did not pass, its result stands, and no test runs again.
 
 What follows is decided by ``coding_check``. When the work passed, the reply is stored with a line
 of the platform below it and the Run completes. When not, the model reads why as the answer of that
@@ -72,7 +74,12 @@ class CodingCheckMixin:
         reply, harness = self._reply_to_check or "", self._native_exec.harness
         given = coding_check.reasons(reply)
         past = await run_tracked_sync(coding_check.past, run_id)
-        plan = await self._plan_check(run_id, harness) if past.worked else {}
+        plan: Optional[Dict[str, Any]] = {}
+        if past.worked or past.from_run:
+            plan = await self._plan_check(run_id, harness, past)
+        # What an earlier Run left is this one's to prove too, but its owner may have asked for
+        # something else: a Run that changed nothing itself is sent to that work only once.
+        own = (plan or {}).get("own") is not False
         verdict: Optional[coding_check.Verdict] = None
         if plan is None:
             verdict = coding_check.CANNOT_RUN
@@ -103,7 +110,8 @@ class CodingCheckMixin:
                 past.returned,
                 verdict.error,
             )
-            left = coding_check.RETURNS - past.returned
+            returns = coding_check.RETURNS if own else coding_check.RETURNS_IDLE
+            left = returns - past.returned
             if left > 0 and not verdict.final and turn < self._coding["steps"]:
                 self._back_to_work = True
                 # The turn ends like any other that had a call: with its checkpoint, and with the
@@ -117,7 +125,7 @@ class CodingCheckMixin:
                 return
 
         if verdict is not None:
-            line = f"\n\n{verdict.line()}"
+            line = f"\n\n{verdict.line(own)}"
             reply += line
             yield json.dumps({"type": "content", "content": line, "run_id": run_id})
         await self.finalize_conversation(reply, thread_id, self.assistant_id, run_id)
@@ -128,7 +136,9 @@ class CodingCheckMixin:
             yield event
         yield json.dumps({"type": "status", "status": "complete", "run_id": run_id})
 
-    async def _plan_check(self, run_id: str, harness: Any) -> Optional[Dict[str, Any]]:
+    async def _plan_check(
+        self, run_id: str, harness: Any, past: coding_check.Past
+    ) -> Optional[Dict[str, Any]]:
         """What there is to check, as the session says it; None when it does not answer. A session
         that has ended since the last call is opened again by the first try."""
         for _try in range(2):
@@ -144,7 +154,11 @@ class CodingCheckMixin:
                     run_id,
                     harness,
                     SANDBOX_TOOL,
-                    {"action": "plan", "command": self._coding.get("test_command")},
+                    {
+                        "action": "plan",
+                        "command": self._coding.get("test_command"),
+                        "from_run": past.from_run,
+                    },
                     action_id,
                 ):
                     if message.get("type") == "result":
@@ -183,7 +197,13 @@ class CodingCheckMixin:
     ) -> AsyncGenerator[str, None]:
         """Run the project's tests as a call of the platform; its verdict goes into ``verdicts``,
         which stays empty when the owner did not say yes to it."""
-        command = coding_check.command_of(plan)
+        stands = coding_check.standing(past, given)
+        # Without a command, or with a result that stands, there is nothing to run and nothing to
+        # approve: the plan is the result.
+        runs = bool(plan.get("commands")) and stands is None
+        command = (
+            coding_check.command_of(plan) if stands is None else coding_check.NOT_AGAIN
+        )
         call = {
             "id": f"call_{uuid.uuid4().hex}",
             "name": coding_tool.TERMINAL,
@@ -194,20 +214,20 @@ class CodingCheckMixin:
         def conclude(
             result: Dict[str, Any],
         ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
-            verdict = coding_check.verdict_of(result, given, past.ended)
+            verdict = stands or coding_check.verdict_of(result, given, past.ended)
             verdicts.append(verdict)
             return (
                 {
                     **result,
                     **plan["opened"],
-                    "text": verdict.answer(past.returned + 1),
+                    "text": verdict.answer(
+                        past.returned + 1, plan.get("own") is not False
+                    ),
                     "exit_code": 0 if verdict.passed else 1,
                 },
                 {"check": verdict.kept},
             )
 
-        # Without a command there is nothing to run and nothing to approve: the plan is the result.
-        found = bool(plan.get("commands"))
         async for frame in self._run_coding_call(
             coding_tool.TERMINAL,
             call["arguments"],
@@ -216,7 +236,7 @@ class CodingCheckMixin:
             run_id=run_id,
             assistant_id=self.assistant_id,
             tool_call_id=call["id"],
-            waits=found and self._coding["mode"] == coding_approval.APPROVE,
+            waits=runs and self._coding["mode"] == coding_approval.APPROVE,
             ask=(
                 functools.partial(
                     self._ask_session,
@@ -228,9 +248,10 @@ class CodingCheckMixin:
                         "command": self._coding.get("test_command"),
                         "explained": dict(given),
                         "whole": not past.ended,
+                        "from_run": past.from_run,
                     },
                 )
-                if found
+                if runs
                 else functools.partial(_nothing_to_run, plan)
             ),
             conclude=conclude,

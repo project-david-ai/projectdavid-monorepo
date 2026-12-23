@@ -1010,12 +1010,17 @@ class CodingService:
         assert self.settings is not None and self.store is not None
         key = session.owner_id, session.thread_id
         watched = session.watchdog is not None
+        found = self.store.found_state(*key, session.run_id) or {}
+        # Without the state that the named Run found, the whole difference is to be proved.
+        first = request.pop("from_run", None)
+        before = self.store.found_state(*key, first) or {} if first else found
         return work_check.with_limits(
             request,
             start=session.start_path,
             seconds=self.settings.check_seconds,
             since=self.store.started(*key),
-            before=self.store.found_state(*key, session.run_id) or {},
+            before=before,
+            found=found,
             memory_bytes=self.settings.memory_bytes if watched else None,
             cpus=self.settings.cpus if watched else None,
         )

@@ -90,7 +90,7 @@ amendment) |
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 2854 of 2854 required mutants of those guards are killed by the suite. The
+enforced in code, and 2888 of 2888 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -3303,7 +3303,8 @@ on.
 - **Resolution**: before such a Run may end, the platform itself runs all of the project's own tests on the work
   and, for what fails, on the state that the task began with. It wants a test that fails without the change, or a
   reason that the owner reads. Work that does not pass goes back to the model, a bounded number of times, and a
-  Run that is never put right ends as failed, with `Not verified` and the reason. The command is the owner's or
+  Run that is never put right ends as failed, with `Not verified` and the reason. What it leaves stays open for
+  the next Runs of the thread until a check has passed it. The command is the owner's or
   the project's, never the model's. INV-COD-41 to INV-COD-43 are new, and principle X of the constitution says
   it since v6.3.0.
 - **Regression tests**: `test_coding_check.py::test_a_run_that_changed_its_workspace_completes_once_the_projects_tests_have_passed`,
@@ -3311,7 +3312,7 @@ on.
   `::test_a_run_whose_work_never_passes_ends_as_not_verified_whatever_its_model_says`,
   `::test_a_test_that_passed_before_and_fails_now_is_named_whoever_wrote_it` and
   `::test_a_new_test_that_passes_without_the_change_shows_nothing`.
-- **Guard**: M-COD41-01 to M-COD41-42, M-COD42-01 to M-COD42-123 and M-COD43-01 to M-COD43-27.
+- **Guard**: M-COD41-01 to M-COD41-67, M-COD42-01 to M-COD42-133 and M-COD43-01 to M-COD43-27.
 - **What it does not do**: the project's tests are the measure. They are code of the session, so a program there
   could forge what they say, and what no test looks at is not seen. What else the check cannot see stands in its
   contract (specs/016-coding-agent/contracts/work-check.md, section 7). Runs without the coding tool end as
@@ -3685,8 +3686,8 @@ Found when the rule for replies that are of no use was built, and it was asked w
 
 ## What was verified and what was not
 
-- **Verified offline**: 2708 invariant test cases against the real production code (208 invariants,
-  17 contexts), 2854 required mutants (all killed), registry checks for catalogue, markers, kill
+- **Verified offline**: 2742 invariant test cases against the real production code (208 invariants,
+  17 contexts), 2888 required mutants (all killed), registry checks for catalogue, markers, kill
   list, closed gaps and rendered contracts. 156 of the cases and 14 of the mutants need a MySQL server
   on the same machine: about 13 minutes and 2 minutes. The other tests take about 2 to 13 minutes on 4 cores
   (688 seconds as an unprivileged user for the 2335 after the writers of one Run on a MySQL server

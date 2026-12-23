@@ -247,22 +247,30 @@ class WorkspaceStore:
         self, owner_id: str, thread_id: str, run_id: str
     ) -> dict[str, str] | None:
         """The state in which this Run found the workspace: what differed from the baseline, by
-        digests. Empty for the first Run of a workspace, and None when it is not recorded yet.
+        digests. Empty for the first Run of a workspace, and None when it is not recorded.
         """
         kept = self._read_record(self.paths(owner_id, thread_id).run)
         if kept is None:
             return {}
-        state = kept.get("state")
-        if kept.get("run") != digest(run_id) or not isinstance(state, dict):
-            return None
-        return state
+        state = kept.get(digest(run_id))
+        return state if isinstance(state, dict) else None
 
     def keep_state(
         self, owner_id: str, thread_id: str, run_id: str, state: dict[str, str]
     ) -> None:
+        """Keep it beside those of the Runs before, whose work a later Run may have to prove; the
+        oldest go when the record is full."""
         paths = self.paths(owner_id, thread_id)
-        if _real_directory(paths.directory):
-            self._write_record(paths.run, {"run": digest(run_id), "state": state})
+        if not _real_directory(paths.directory):
+            return
+        states = {**(self._read_record(paths.run) or {}), digest(run_id): state}
+        room, kept = RECORD_BYTES, []
+        for name, held in reversed(states.items()):
+            room -= len(json.dumps({name: held}))
+            if room < 0:
+                break
+            kept.append((name, held))
+        self._write_record(paths.run, dict(reversed(kept)))
 
     # -- lifecycle ------------------------------------------------------------------------
 
