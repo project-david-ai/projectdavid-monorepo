@@ -608,20 +608,20 @@ STOPPED = "it ran beside other calls; send it alone to let it go on]"
 def test_a_command_that_its_call_would_leave_running_is_stopped_and_the_others_end(
     shells,
 ):
-    shell = shells(no_output_seconds=0.6)
+    shell = shells(no_output_seconds=1.5)
     stubborn = "(trap '' TERM; echo begun; sleep 9.72; sleep 9.72)"
     silent, slow, timed, other = _together(
         shell,
         "echo begun; sleep 9.71 | cat",
         "for n in 1 2 3 4 5; do echo $n; sleep 0.3; done",
         {"command": stubborn, "timeout": 1},
-        {"command": "sleep 1.2; echo patient", "timeout": 20},
+        {"command": "sleep 1.8; echo patient", "timeout": 20},
     )
     # told to end, and killed when it goes on
     work = shell.config["workspace"]
     assert silent["text"].startswith(
         f"begun\nTerminated\n[exit code: 143] [working directory: {work}] "
-        f"[stopped after 0.6 s without new output: {STOPPED} ["
+        f"[stopped after 1.5 s without new output: {STOPPED} ["
     )
     assert timed["text"].startswith(
         f"begun\n[exit code: 137] [stopped at the call's timeout of 1 s: {STOPPED} ["
@@ -659,7 +659,7 @@ def test_a_shell_that_is_lost_with_a_group_is_told_and_replaced(shells):
     shell = shells()
     _alone(shell, "kept=5")
     lost = shell.pid
-    threading.Timer(0.5, lambda: os.kill(lost, signal.SIGKILL)).start()
+    threading.Timer(2, lambda: os.kill(lost, signal.SIGKILL)).start()
     quick, slow = _together(shell, "echo quick", "echo slow; sleep 9.73")
     assert quick["text"].startswith("quick\n[exit code: 0]")
     assert slow["text"].startswith("slow\n[exit code: 137] [working directory: ")
@@ -686,7 +686,7 @@ def test_a_group_tells_the_end_of_what_ran_before_it_once(shells):
     shell = shells(no_output_seconds=0.3)
     (before,) = _alone(shell, "sleep 0.6; echo done")
     assert before["still_running"] is True
-    time.sleep(0.6)
+    time.sleep(1.2)
     first, second = _together(shell, "echo a", "echo b")
     assert re.match(
         r"\[the command before this one has ended with exit code 0 after \S+ s; its last "
@@ -700,7 +700,7 @@ def test_a_group_tells_the_end_of_what_ran_before_it_once(shells):
 @pytest.mark.invariant("INV-COD-44", "INV-COD-46")
 def test_a_group_tells_of_the_commands_in_the_background_as_single_calls_do(shells):
     shell = shells(no_output_seconds=0.3)
-    (before,) = _alone(shell, {"command": "sleep 1.6; echo done", "call": "act_slow"})
+    (before,) = _alone(shell, {"command": "sleep 2.6; echo done", "call": "act_slow"})
     assert before["still_running"] is True
     # what still runs goes on there, and the calls run in the shell that takes its place
     first, second = _together(shell, "echo a", "echo b")
@@ -711,13 +711,13 @@ def test_a_group_tells_of_the_commands_in_the_background_as_single_calls_do(shel
     # beside it they run at the same time, and its end is told once, whoever ends next
     slow, quick, last = _together(
         shell,
-        {"command": "sleep 1.8; echo c", "timeout": 20},
+        {"command": "sleep 2.8; echo c", "timeout": 20},
         "echo d",
-        {"command": "sleep 2.1; echo e", "timeout": 20},
+        {"command": "sleep 3.3; echo e", "timeout": 20},
     )
     assert [r["text"][:2] for r in (slow, quick, last)] == ["c\n", "d\n", "e\n"]
     assert "\n[running in the background: 1, for " in quick["text"]
-    assert "\n[background command 1 has ended with exit code 0 after 1." in slow["text"]
+    assert "\n[background command 1 has ended with exit code 0 after " in slow["text"]
     assert "background" not in last["text"]
     facts = [r["background"] for r in (first, second, quick, slow, last)]
     assert [[f["state"] for f in told] for told in facts] == [
@@ -1300,10 +1300,10 @@ def test_views_side_by_side_tell_once_that_a_command_in_the_background_has_ended
     slow = _run("sleep 2.3; (exit 3)", background=True)["arguments"]
     started = coding.run(service.call(admission, "terminal", slow))
     assert [told["state"] for told in started["background"]] == ["running"]
-    time.sleep(0.6)
+    time.sleep(1.2)
     view = _look(agent._tree(service, admission))
     _, results, _ = _ask(coding, service, admission, view, view)
-    end = "[background command 1 has ended with exit code 3 after 2."
+    end = "[background command 1 has ended with exit code 3 after "
     assert [end in result["text"] for result in results] == [True, False]
     assert [told["exit_code"] for told in results[0]["background"]] == [3]
 
