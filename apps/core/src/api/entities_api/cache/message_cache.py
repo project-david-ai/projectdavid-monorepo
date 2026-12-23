@@ -34,6 +34,11 @@ class MessageCache:
     Image hydration (file_id → base64 Qwen array) happens in ContextMixin
     just before LLM dispatch via NativeExecutionService.hydrate_messages().
 
+    A list holds the whole thread, or its end: a message is appended to a list that is there
+    (RPUSHX) and never starts one. A list that expired would otherwise come back with that one
+    message, and the model would be sent it as the whole conversation; as it is, the next read
+    finds no list and loads the thread from the database (INV-CNV-10).
+
     This means:
       - Redis stays small regardless of how many images a thread has
       - Expired-file handling is always fresh (hydration at dispatch time)
@@ -140,11 +145,11 @@ class MessageCache:
         data = json.dumps(message)
 
         if isinstance(self.redis, AsyncRedis):
-            await self.redis.rpush(key, data)
+            await self.redis.rpushx(key, data)
             await self.redis.ltrim(key, -200, -1)
             await self.redis.expire(key, REDIS_HISTORY_TTL)
         else:
-            await run_tracked_sync(self.redis.rpush, key, data)
+            await run_tracked_sync(self.redis.rpushx, key, data)
             await run_tracked_sync(self.redis.ltrim, key, -200, -1)
             await run_tracked_sync(self.redis.expire, key, REDIS_HISTORY_TTL)
 
@@ -215,7 +220,7 @@ class MessageCache:
         if isinstance(self.redis, SyncRedis):
             key = self._cache_key(thread_id)
             data = json.dumps(message)
-            self.redis.rpush(key, data)
+            self.redis.rpushx(key, data)
             self.redis.ltrim(key, -200, -1)
             self.redis.expire(key, REDIS_HISTORY_TTL)
         else:

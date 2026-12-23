@@ -17,14 +17,18 @@ logging_utility = LoggingUtility()
 
 
 async def _push_to_redis(redis: Redis, message_obj):
-    """Asynchronously pushes message data to Redis list and trims."""
+    """Asynchronously pushes message data to the thread's Redis list, if there is one, and trims.
+
+    As ``MessageCache.append_message`` does: a list that is not there is loaded from the
+    database by the next read, never started with this one message.
+    """
     try:
         key = f"thread:{message_obj.thread_id}:history"
         data = message_obj.model_dump(exclude_unset=True)
         data["role"] = message_obj.role
         data["content"] = message_obj.content if message_obj.content is not None else ""
         payload = json.dumps(data)
-        await redis.rpush(key, payload)
+        await redis.rpushx(key, payload)
         await redis.ltrim(key, -200, -1)
         logging_utility.debug(f"Async Pushed message {message_obj.id} to Redis '{key}'")
     except Exception as e:
