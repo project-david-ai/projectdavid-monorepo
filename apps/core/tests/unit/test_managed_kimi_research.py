@@ -1,18 +1,23 @@
 """Offline stateful /v1/completions, including recursive SDK calls and SQL ledgers."""
 
 import asyncio
+import base64
 import hashlib
 import importlib
 import itertools
 import json
 import socket
+import sys
 from collections import defaultdict
+from datetime import datetime, timedelta, timezone
+from io import BytesIO
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import httpx
 import pytest
 from fastapi import FastAPI, HTTPException
+from PIL import Image
 from projectdavid.clients.synchronous_inference_wrapper import (
     SynchronousInferenceStream,
 )
@@ -48,16 +53,22 @@ from src.api.entities_api.clients.inference_accounting_context import (
 )
 from src.api.entities_api.clients.managed_billing_bridge import ManagedBillingBridge
 from src.api.entities_api.db import database
+from src.api.entities_api.harness import session as harness_session
 from src.api.entities_api.models.models import AccountErasure
-from src.api.entities_api.orchestration.engine import inference_arbiter
+from src.api.entities_api.orchestration.engine import (
+    inference_arbiter,
+    orchestrator_core,
+)
 from src.api.entities_api.orchestration.mixins import (
     client_factory_mixin,
     consumer_tool_handlers_mixin,
+    context_mixin,
     streaming_mixin,
 )
 from src.api.entities_api.services import (
     actions_service,
     assistants_service,
+    coding_tool,
     message_service,
 )
 from src.api.entities_api.services import native_execution_service as native
@@ -73,6 +84,7 @@ from src.api.entities_api.utilities.assistant_manager import RESEARCH_MAX_TOKENS
 
 router = importlib.import_module("src.api.entities_api.routers.inference_router")
 KIMI = "bedrock/global.moonshotai.kimi-k3.1"
+MANAGED_QWEN = "bedrock/qwen.qwen3-next-80b-a3b"
 QWEN = "together-ai/Qwen/Qwen3-32B"
 OWNER = "user_research"
 CORE = "http://core.invalid"
@@ -288,11 +300,12 @@ class Scenario:
         payload = json.loads(request.content)
         assert scope.identity.requested_model == self.model
         assert scope.identity.owner_user_id == OWNER
-        if self.model == KIMI:
+        if self.model in (KIMI, MANAGED_QWEN):
             assert request.headers["authorization"] == "Bearer synthetic-deployment"
-            assert payload["model"] == KIMI.split("/", 1)[1]
+            assert payload["model"] == self.model.split("/", 1)[1]
             assert payload["max_completion_tokens"] == 2048
-            assert payload["reasoning_effort"] == "low"
+            if self.model == KIMI:
+                assert payload["reasoning_effort"] == "low"
             assert payload["stream_options"] == {"include_usage": True}
             assert self.billing[-1][:2] == ("admit", rid)
         else:
@@ -322,9 +335,10 @@ class Scenario:
                 raise RuntimeError("Admission denied")
             return dict(
                 attempt_id=attempt,
-                model=KIMI,
+                model=self.model,
                 reserved_nanos="200",
-                price_version="kimi-v1-" + "a" * 64,
+                price_version=("kimi-v1-" if self.model == KIMI else "aggregate-v1-")
+                + "a" * 64,
             )
         assert action == "settle" and set(body) == {"core_user_id", "attempt_id"}
         assert row.transport_status == "completed" and row.usage_is_final is True
@@ -333,10 +347,13 @@ class Scenario:
             raise RuntimeError("Settlement not acknowledged")
         return dict(attempt_id=attempt, charged_nanos="100")
 
-    async def start(self, **changes):
+    async def start(self, *, assistant=None, **changes):
         svc = native.NativeExecutionService()
         self.original = await svc.create_assistant(
-            user_id=OWNER, name="Requested", model=self.model, deep_research=True
+            user_id=OWNER,
+            name="Requested",
+            model=self.model,
+            **({"deep_research": True} if assistant is None else assistant),
         )
         self.thread = await svc.create_thread(OWNER)
         message = await svc.create_message(
@@ -495,11 +512,229 @@ def case(monkeypatch, sessions):
         return await real_sleep(0 if seconds == 0.5 else seconds, *args, **kwargs)
 
     monkeypatch.setattr(asyncio, "sleep", sleep)
-    monkeypatch.setattr(
-        socket.socket, "connect", lambda *args: pytest.fail("Network disabled")
-    )
+    # Windows asyncio implements its wakeup socket pair over loopback.
+    connect = socket.socket.connect
+
+    def offline_connect(sock, address):
+        if (
+            sys.platform == "win32"
+            and isinstance(address, tuple)
+            and address[0] in ("127.0.0.1", "::1")
+        ):
+            return connect(sock, address)
+        pytest.fail("Network disabled")
+
+    monkeypatch.setattr(socket.socket, "connect", offline_connect)
     scenario.redis = redis
     return scenario
+
+
+@pytest.mark.parametrize("explicit", [False, True])
+def test_playground_kimi_tool_rounds(case, monkeypatch, caplog, explicit):
+    """Ordinary stateful chat, including the real router, worker, ledger and POST."""
+    start = datetime(2026, 12, 31, 23, 59, 58, tzinfo=timezone.utc)
+    now = start
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now.astimezone(tz)
+
+    def reply(run_id, turn):
+        nonlocal now
+        now += timedelta(seconds=5)
+        return ("read_web_page", {"url": URLS[turn % 2]}) if turn < 3 else "Done"
+
+    monkeypatch.setattr(context_mixin, "datetime", Clock)
+    monkeypatch.setattr(
+        orchestrator_core, "time", SimpleNamespace(time=lambda: now.timestamp())
+    )
+    monkeypatch.setattr(case, "reply", reply)
+    monkeypatch.setenv("BEDROCK_KIMI_EXPLICIT_PROMPT_CACHE", str(explicit))
+    instructions = "Preserve this literal.\n\nToday's date and time: caller text"
+    assistant = dict(web_access=True, max_turns=6, instructions=instructions)
+    response = asyncio.run(case.start(assistant=assistant))
+    assert response.status_code == 200
+    bodies = case.turns[case.root.id]
+    assert len(bodies) == 4
+    assert now.date() > start.date()
+    assert "caller text" not in caplog.text
+    assert "synthetic-deployment" not in caplog.text
+    assert case.rows(Run)[0].started_at == int(start.timestamp())
+    stamp = "Run started at: 2026-12-31 23:59:58 UTC"
+    first = bodies[0]["messages"]
+    assert [msg["role"] for msg in first] == ["system", "user"]
+    content = first[0]["content"]
+    if explicit:
+        stable, runtime = content
+        assert stable["prompt_cache_breakpoint"] == {"mode": "explicit"}
+        assert instructions in stable["text"] and stamp not in stable["text"]
+        assert runtime == {"type": "text", "text": stamp}
+    else:
+        assert instructions in content and content.endswith(stamp)
+    for index, body in enumerate(bodies):
+        assert body["tools"] == bodies[0]["tools"]
+        assert body.get("prompt_cache_options") == (
+            {"mode": "explicit", "ttl": "30m"} if explicit else None
+        )
+        if index:
+            previous = bodies[index - 1]["messages"]
+            assert body["messages"][: len(previous)] == previous
+            call, result = body["messages"][len(previous) :]
+            assert (call["role"], result["role"]) == ("assistant", "tool")
+            assert (
+                call["tool_calls"][0]["id"]
+                == result["tool_call_id"]
+                == f"call_reason_1_{index - 1}"
+            )
+    attempts = case.rows(InferenceUsageAttempt)
+    assert len(attempts) == 4
+    assert all(row.usage_is_final for row in attempts)
+    assert [event[0] for event in case.billing] == ["admit", "settle"] * 4
+    assert {attempt for _, _, attempt in case.billing} == {
+        row.attempt_id for row in attempts
+    }
+
+
+def test_kimi_new_runs_and_hydrated_parallel_history(case, monkeypatch):
+    buf = BytesIO()
+    Image.new("RGB", (8, 8), "red").save(buf, format="PNG")
+    uri = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+    calls = [
+        {
+            "type": "function",
+            "id": f"call_{i}",
+            "function": {
+                "name": "read_web_page",
+                "arguments": json.dumps({"url": url}),
+            },
+        }
+        for i, url in enumerate(URLS)
+    ]
+    exchange = [
+        {"role": "assistant", "content": "", "tool_calls": calls},
+        {"role": "tool", "tool_call_id": "call_0", "content": "first"},
+        {"role": "tool", "tool_call_id": "call_1", "content": "second"},
+    ]
+    text = {"type": "text", "text": "Check both"}
+    hydrated = AsyncMock(
+        return_value=[
+            {"role": "user", "content": [text, {"type": "image", "image": uri}]},
+            *exchange,
+        ]
+    )
+    monkeypatch.setattr(
+        native.NativeExecutionService, "get_formatted_messages", hydrated
+    )
+    monkeypatch.setattr(case, "reply", lambda rid, turn: "Done")
+    monkeypatch.delenv("BEDROCK_KIMI_EXPLICIT_PROMPT_CACHE", raising=False)
+    now = datetime(2026, 12, 31, 23, 59, 59, tzinfo=timezone.utc)
+    monkeypatch.setattr(
+        orchestrator_core, "time", SimpleNamespace(time=lambda: now.timestamp())
+    )
+    for instructions, tools in (
+        ("Check sources", []),
+        (
+            "Review links",
+            [
+                {
+                    "type": "function",
+                    "function": {
+                        "name": "review",
+                        "parameters": {"type": "object", "properties": {}},
+                    },
+                }
+            ],
+        ),
+    ):
+        response = asyncio.run(
+            case.start(
+                assistant=dict(web_access=True, instructions=instructions, tools=tools)
+            )
+        )
+        assert response.status_code == 200
+        hydrated.assert_awaited_with(
+            case.thread.id, strict_images=True, expected_owner_id=OWNER
+        )
+        (body,) = case.turns[case.root.id]
+        system, user, *history = body["messages"]
+        assert instructions in system["content"]
+        assert system["content"].endswith(
+            f"Run started at: {now:%Y-%m-%d %H:%M:%S} UTC"
+        )
+        assert user == {
+            "role": "user",
+            "content": [text, {"type": "image_url", "image_url": {"url": uri}}],
+        }
+        assert history == exchange
+        assert ("review" in {t["function"]["name"] for t in body["tools"]}) == bool(
+            tools
+        )
+        now += timedelta(seconds=5)
+    assert len(case.turns) == 2
+    assert len({r.assistant_id for r in case.rows(Run)}) == 2
+
+
+def test_kimi_missing_start_labels_creation_time(case, monkeypatch):
+    retrieve = native.NativeExecutionService.retrieve_run
+
+    async def without_start(self, run_id):
+        run = await retrieve(self, run_id)
+        return run.model_copy(update={"started_at": None})
+
+    monkeypatch.setattr(native.NativeExecutionService, "retrieve_run", without_start)
+    monkeypatch.setattr(case, "reply", lambda rid, turn: "Done")
+    monkeypatch.delenv("BEDROCK_KIMI_EXPLICIT_PROMPT_CACHE", raising=False)
+    response = asyncio.run(case.start(assistant={}))
+    assert response.status_code == 200
+    (body,) = case.turns[case.root.id]
+    created = datetime.fromtimestamp(case.rows(Run)[0].created_at, timezone.utc)
+    assert body["messages"][0]["content"].endswith(
+        f"Run created at: {created:%Y-%m-%d %H:%M:%S} UTC"
+    )
+
+
+def test_kimi_coding_context(case, monkeypatch):
+    monkeypatch.setattr(harness_session, "SessionLocal", case.sessions)
+    monkeypatch.setattr(case, "reply", lambda rid, turn: "Done")
+    monkeypatch.delenv("BEDROCK_KIMI_EXPLICIT_PROMPT_CACHE", raising=False)
+    response = asyncio.run(
+        case.start(
+            assistant={
+                "agent_mode": True,
+                "tools": [{"type": "coding", "mode": "plan"}],
+            }
+        )
+    )
+    assert response.status_code == 200
+    (body,) = case.turns[case.root.id]
+    system, user = body["messages"]
+    assert "Run started at:" in system["content"]
+    assert "Today's date and time:" not in system["content"]
+    assert user["role"] == "user"
+    assert coding_tool.CODING_TOOL_NAMES <= {
+        t["function"]["name"] for t in body["tools"]
+    }
+
+
+@pytest.mark.parametrize("model", [MANAGED_QWEN, QWEN])
+def test_other_routes_keep_wall_clock(case, monkeypatch, model):
+    case.model = model
+    monkeypatch.setattr(case, "reply", lambda rid, turn: "Done")
+    monkeypatch.setenv("BEDROCK_KIMI_EXPLICIT_PROMPT_CACHE", "true")
+    response = asyncio.run(
+        case.start(
+            assistant={
+                "web_access": True,
+                "max_tokens": 2048 if model == MANAGED_QWEN else RESEARCH_MAX_TOKENS,
+            }
+        )
+    )
+    assert response.status_code == 200
+    (body,) = case.turns[case.root.id]
+    assert "prompt_cache_options" not in body
+    content = body["messages"][0]["content"]
+    assert "Today's date and time:" in content and "Run started at:" not in content
 
 
 @pytest.mark.parametrize("model", [KIMI, QWEN], ids=["kimi", "qwen"])
@@ -576,6 +811,11 @@ def test_two_worker_research(case, model):
         final = REPORT if rid == root else FINDINGS[[first, second].index(rid)]
         assert [m.content for m in history if not m.content.startswith("[")] == [final]
         assert not case.turns[rid][-1].get("tools")
+        if model == KIMI:
+            synthesis = case.turns[rid][-1]
+            assert "prompt_cache_options" not in synthesis
+            assert "Research is closed" in synthesis["messages"][0]["content"]
+            assert "Run started at:" not in synthesis["messages"][0]["content"]
     actions = {a.id: a for a in case.rows(Action)}
     assert len(actions) == 10 and all(a.status == "completed" for a in actions.values())
     edges = {e.child_epoch_id: e for e in case.rows(RunDelegation)}

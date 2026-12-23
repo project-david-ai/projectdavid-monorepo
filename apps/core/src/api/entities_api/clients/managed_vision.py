@@ -9,6 +9,8 @@ import binascii
 import json
 from io import BytesIO
 
+from .bedrock_models import valid_prompt_cache_breakpoint
+
 MAX_IMAGES = 4
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 MAX_TOTAL_BYTES = 10 * 1024 * 1024
@@ -56,7 +58,9 @@ def _validated_image(uri):
     return len(raw)
 
 
-def normalise_managed_for_chat(messages):
+def normalise_managed_for_chat(
+    messages, *, allow_prompt_cache_breakpoint: bool = False
+):
     """Preserve complete user image context or reject before dispatch.
 
     Text and tool messages retain their original fields. Unlike legacy BYOK
@@ -75,8 +79,26 @@ def normalise_managed_for_chat(messages):
                 raise ValueError("Invalid multimodal block")
             kind = block.get("type")
             if kind == "text" and isinstance(block.get("text"), str):
-                blocks.append({"type": "text", "text": block["text"]})
-                continue
+                extra = set(block) - {"type", "text"}
+                if not extra:
+                    blocks.append({"type": "text", "text": block["text"]})
+                    continue
+                if (
+                    allow_prompt_cache_breakpoint
+                    and extra == {"prompt_cache_breakpoint"}
+                    and valid_prompt_cache_breakpoint(
+                        block.get("prompt_cache_breakpoint")
+                    )
+                ):
+                    blocks.append(
+                        {
+                            "type": "text",
+                            "text": block["text"],
+                            "prompt_cache_breakpoint": {"mode": "explicit"},
+                        }
+                    )
+                    continue
+                raise ValueError("Unsupported text block fields")
             if message.get("role") != "user" or kind not in ("image", "image_url"):
                 raise ValueError("Unsupported multimodal block")
             if kind == "image":
@@ -105,13 +127,17 @@ MAX_ESTIMATED_INPUT_TOKENS = 131_072
 ESTIMATED_TOKENS_PER_IMAGE = 16_384
 
 
-def prepare_managed_vision_request(messages, tools=None):
+def prepare_managed_vision_request(
+    messages, tools=None, *, allow_prompt_cache_breakpoint: bool = False
+):
     """Validate final payload, preserving every message and native tool field.
 
     Count serialized non-image bytes and a fixed per-image allowance. Do not
     tokenize base64, and do not silently drop history to fit this estimate.
     """
-    normalized = normalise_managed_for_chat(messages)
+    normalized = normalise_managed_for_chat(
+        messages, allow_prompt_cache_breakpoint=allow_prompt_cache_breakpoint
+    )
     skeleton = []
     count = 0
     for message in normalized:

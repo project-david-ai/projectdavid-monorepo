@@ -49,10 +49,10 @@ def build_tool_free_system_message(config):
     return {
         "role": "system",
         "content": (
-            f"Today's date and time: {today}\n\n"
             "### ASSISTANT INSTRUCTIONS\n"
             f"{instructions}\n\n"
             "External tools are unavailable for this inference. "
-            "Respond directly without attempting tool calls."
+            "Respond directly without attempting tool calls.\n\n"
+            f"Today's date and time: {today}"
         ),
     }
