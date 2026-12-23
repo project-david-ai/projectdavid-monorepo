@@ -37,7 +37,6 @@ from src.api.entities_api.orchestration.engine.orchestrator_core import Orchestr
 from src.api.entities_api.orchestration.mixins.provider_mixins import _ProviderMixins
 from src.api.entities_api.services.coding_condensation import turn_note
 from src.api.entities_api.services.inference_resolver import InferenceResolver
-from src.api.entities_api.utilities.safe_errors import STREAM_FAILED
 
 load_dotenv()
 LOG = LoggingUtility()
@@ -706,6 +705,7 @@ class VLLMDefaultBaseWorker(
 
             message_to_save = assistant_reply
             final_status = StatusEnum.completed.value
+            turn = self._judge_turn(run_id, assistant_reply, tool_calls_batch)
 
             if tool_calls_batch:
                 self._tool_queue = tool_calls_batch
@@ -731,7 +731,7 @@ class VLLMDefaultBaseWorker(
                 {"type": "status", "status": "processing", "run_id": run_id}
             )
 
-            if message_to_save:
+            if message_to_save and turn.kept:
                 await self.finalize_conversation(
                     message_to_save,
                     thread_id,
@@ -744,18 +744,18 @@ class VLLMDefaultBaseWorker(
                     ),
                 )
 
-            await self._native_exec.update_run_status(run_id, final_status)
+            if turn.ends:
+                await self._native_exec.update_run_status(run_id, final_status)
 
-            if not tool_calls_batch:
+            if not tool_calls_batch and turn.ends:
                 yield json.dumps(
                     {"type": "status", "status": "complete", "run_id": run_id}
                 )
 
         except Exception as exc:
             LOG.error("[%s] Stream exception: %s", run_id, exc, exc_info=True)
-            yield json.dumps(
-                {"type": "error", "content": STREAM_FAILED, "run_id": run_id}
-            )
+            # OrchestratorCore owns run failure lifecycle.
+            raise
 
         finally:
             stop_event.set()
@@ -772,17 +772,14 @@ class VLLMDefaultBaseWorker(
         if not base_url or not model:
             raise RuntimeError("The summary call has no deployment.")
         return await self._condensation_text(
-            DeltaNormalizer.async_iter_deltas(
-                self._stream_vllm_raw(
-                    messages=messages,
-                    model=model,
-                    temperature=0.1,
-                    max_tokens=max_tokens,
-                    think=False,
-                    base_url=base_url,
-                    tools=[],
-                ),
-                self._active_run_id,
+            self._stream_vllm_raw(
+                messages=messages,
+                model=model,
+                temperature=0.1,
+                max_tokens=max_tokens,
+                think=False,
+                base_url=base_url,
+                tools=[],
             )
         )
 

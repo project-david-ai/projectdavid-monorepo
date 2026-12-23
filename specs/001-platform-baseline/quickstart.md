@@ -63,7 +63,8 @@ invisible, mutate both layers in one mutant.
    `mutation/kill_list_coding.yaml`, for what its session may send while it downloads,
    `mutation/kill_list_downloads.yaml`, for the outbound gateway's,
    `mutation/kill_list_gateway.yaml`, for what a prompt cache can serve,
-   `mutation/kill_list_prompt_cache.yaml`, for what an independent reading of released code found,
+   `mutation/kill_list_prompt_cache.yaml`, for how a model's reply ended,
+   `mutation/kill_list_reply_ends.yaml`, for what an independent reading of released code found,
    `mutation/kill_list_second_reading.yaml`, and for a fault that only MySQL shows,
    `mutation/kill_list_mysql.yaml`) for every enforced invariant.
 4. `python render_contracts.py` to refresh `specs/001-platform-baseline/contracts/` and the

@@ -1,0 +1,963 @@
+"""Coding agent context (specs/016-coding-agent): INV-COD-39, how a model's reply ended and what the
+Run does then; with INV-RUN-10, and with INV-COD-11, INV-COD-12, INV-COD-36 and PI-13 on every worker.
+
+A coding Run goes on for as long as its model calls tools, and the first reply without a call ends
+it. So a reply that is not a whole one must not pass for the model's last word:
+
+* one that its limit of output tokens cut off before it called a tool is asked for again, and the
+  model is told why (INV-COD-39); a call that came with it is refused (INV-COD-11);
+* one that broke off is asked for again as it was, and nothing that came with it is kept or run
+  (INV-COD-36);
+* a call to the model that failed never leaves a completed Run, whatever the Run (INV-RUN-10).
+
+The managed models' workers take calls as data alone. All others read them from the text, each in a
+stream loop of its own, which is where they differed. The proofs play one model of every kind: the
+completions route, the selector and worker that Core chooses for the model, its real client and
+stream normaliser, the real engine and harness, and Core's admission of each sandbox call. Only the
+provider's HTTP server, the sandbox service and the Rust parser of text calls, which this suite does
+not build, are doubles.
+"""
+
+from __future__ import annotations
+
+import ast
+import asyncio
+import importlib
+import json
+import sys
+import types
+import uuid
+from pathlib import Path
+from types import SimpleNamespace
+
+import httpx
+import pytest
+from projectdavid_orm import Run
+from sqlalchemy import select
+
+from src.api.entities_api.clients import call_faults, ollama_client
+from src.api.entities_api.clients import unified_async_client, vllm_raw_stream
+from src.api.entities_api.clients.delta_normalizer import DeltaNormalizer
+from src.api.entities_api.harness import vocabulary as v
+from src.api.entities_api.orchestration.engine import orchestrator_core
+from src.api.entities_api.services import coding_condensation as condensation
+from src.api.entities_api.services import coding_tool
+from src.api.entities_api.utilities import safe_errors
+
+from invariant_support import SharedRedis
+
+agent = importlib.import_module("test_coding_agent")
+condensing = importlib.import_module("test_coding_condensation")
+model_calls = importlib.import_module("test_coding_model_calls")
+text_calls = importlib.import_module("test_tool_history")
+managed = condensing.managed  # the managed path switched on, over a double provider
+
+TASK = model_calls.TASK
+
+#: One model of each worker that reads its calls from the text.
+MODELS = {
+    "bonsai": "together-ai/Prism-ML/Ternary-Bonsai-27B",
+    "default": "together-ai/some-lab/coder-1",
+    "deepseek": "together-ai/deepseek-ai/DeepSeek-V3",
+    "gpt_oss": "together-ai/openai/gpt-oss-120b",
+    "hermes": "together-ai/zai-org/GLM-4.6",
+    "kimi": "together-ai/moonshotai/Kimi-K2-Instruct",
+    "llama": "together-ai/meta-llama/Llama-3.3-70B-Instruct-Turbo",
+    "nvidia": "together-ai/nvidia/Nemotron-Super",
+    "ollama": "ollama/qwen3:8b",
+    "qwen": "together-ai/Qwen/Qwen3-Coder",
+    "servicenow": "together-ai/ServiceNow-AI/Apriel",
+    "vllm": "vllm/test-org/coder",
+}
+#: The one whose provider sends its calls as data: the default worker's other mode.
+CALLS_ARE_DATA = {"bonsai"}
+#: Those whose worker keeps a turn in the thread as it was written, its calls inside the text.
+KEEP_THE_TEXT = {"default", "deepseek", "nvidia", "servicenow"}
+#: Those that run on the operator's own servers, without a provider's key.
+LOCAL = {"ollama", "vllm"}
+
+
+# --- the provider's server over a script ---------------------------------------------------------
+
+
+def said(text=None, *, thinks=None, finish="stop", done=True, **more):
+    """One answer of the server. ``more``: ``status`` (an HTTP error), ``raises`` (no answer),
+    ``broken`` (what ends the stream), ``garbage`` (a frame that is no JSON) and ``error`` (one
+    that reports a failure)."""
+    fields = dict(status=200, raises=None, broken=None, garbage=False, error=None)
+    return SimpleNamespace(
+        **{**fields, **more}, text=text, thinks=thinks, finish=finish, done=done
+    )
+
+
+def call(name, **arguments):
+    return f"<fc>{json.dumps({'name': name, 'arguments': arguments})}</fc>"
+
+
+def shell(command):
+    return call("terminal", command=command)
+
+
+def _as_data(text):
+    """A text's words, and its calls as the deltas of a provider that sends calls as data."""
+    words, *written = (text or "").split("<fc>")
+    deltas = []
+    for index, block in enumerate(written):
+        head, _, rest = block.removesuffix("</fc>").partition('"arguments": ')
+        function = {"name": head.split('"')[3], "arguments": rest.removesuffix("}")}
+        made = {"index": index, "id": f"call_{uuid.uuid4().hex[:8]}"}
+        deltas.append([{**made, "type": "function", "function": function}])
+    return words, [("tool_calls", delta) for delta in deltas]
+
+
+def _frames(path, answer, calls_are_data=False):
+    """The body of an answer in the protocol of the endpoint that was asked."""
+    words = [("reasoning_content", answer.thinks), ("content", answer.text)]
+    if path.endswith("/api/chat"):  # Ollama
+        lines = [
+            {"message": {"role": "assistant", "content": "", name: text}, "done": False}
+            for name, text in (("thinking", answer.thinks), ("content", answer.text))
+            if text
+        ]
+        last = {"message": {"role": "assistant", "content": ""}, "done": True}
+        end = [{**last, "done_reason": answer.finish} if answer.finish else last]
+    elif path.endswith("/chat/completions"):
+        finish = answer.finish
+        if calls_are_data:
+            text, calls = _as_data(answer.text)
+            words = [words[0], ("content", text), *calls]
+            finish = "tool_calls" if calls and finish == "stop" else finish
+        lines = [
+            {"choices": [{"index": 0, "delta": {name: text}, "finish_reason": None}]}
+            for name, text in words
+            if text
+        ]
+        end = [{"choices": [{"index": 0, "delta": {}, "finish_reason": finish}]}]
+    else:  # vLLM's text completions, where a model's thoughts are text between tags
+        thought = f"<think>{answer.thinks}" if answer.thinks else ""
+        thought += "</think>" if answer.thinks and answer.text else ""
+        text = thought + (answer.text or "")
+        lines = [{"choices": [{"index": 0, "text": text, "finish_reason": None}]}]
+        end = [{"choices": [{"index": 0, "text": "", "finish_reason": answer.finish}]}]
+    rendered = [json.dumps(line) for line in lines]
+    rendered += ["{no JSON"] if answer.garbage else []
+    rendered += [json.dumps({"error": answer.error})] if answer.error else []
+    if path.endswith("/api/chat"):
+        rendered += [json.dumps(line) for line in end] if answer.done else []
+        return "\n".join(rendered) + "\n"
+    rendered += [json.dumps(line) for line in end] if answer.finish else []
+    rendered += ["[DONE]"] if answer.done else []
+    return "".join(f"data: {line}\n\n" for line in rendered)
+
+
+def _parse_function_calls(accumulated, reply):
+    """``fc_parser``: the calls that a text holds in ``<fc>`` blocks."""
+    return [
+        {"id": f"call_{uuid.uuid4().hex[:8]}", **payload}
+        for payload in text_calls.calls_in(accumulated)
+    ]
+
+
+def _output_of(tool, arguments):
+    yield agent._result(f"output of {arguments['command']}", exit_code=0)
+
+
+def play(db, make, monkeypatch, kind, script, *, coding=True, key="k"):
+    """A Run asked for at the completions route, over ``script``: what the server answers to each
+    call, in order, then "Done.". Returns what each side saw."""
+    from src.api.entities_api.orchestration.mixins.context_mixin import ContextMixin
+    from src.api.entities_api.services.api_key_service import ApiKeyService
+
+    model = MODELS[kind]
+    bundle = condensing._bundle(db, make, model=model, declared=coding)
+    bundle.assistant.agent_mode = coding
+    if coding:
+        bundle.assistant.tool_configs = [condensing.DECLARED]
+    condensing._store(db, bundle, "user", TASK)
+    db.commit()
+    if kind == "vllm":
+        where = {"endpoint": "test-org/coder", "url": condensing.DEPLOYED}
+        condensing._deploy(db, **where, max_model_len=65_536)
+    owner_key = ApiKeyService(db).create_key(bundle.owner.id)[0]
+    # ``waits``: how long the engine had waited in all when it made each call
+    seen = SimpleNamespace(bundle=bundle, calls=[], waits=[], waited=0)
+
+    def server(request):
+        seen.calls.append(json.loads(request.content))
+        seen.waits.append(seen.waited)
+        n = len(seen.calls)
+        answer = script[n - 1] if n <= len(script) else said("Done.")
+        if answer.raises is not None:
+            raise answer.raises
+        if answer.status != 200:
+            return httpx.Response(answer.status, text="h-31 is away")
+        text = _frames(request.url.path, answer, kind in CALLS_ARE_DATA)
+
+        class Body(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                yield text.encode()
+                if answer.broken is not None:
+                    raise answer.broken
+
+        return httpx.Response(
+            200, stream=Body(), headers={"content-type": "text/event-stream"}
+        )
+
+    class Client(httpx.AsyncClient):
+        def __init__(self, *args, **kwargs):
+            super().__init__(
+                transport=httpx.MockTransport(server), headers=kwargs.get("headers")
+            )
+
+    async def at_once(delay, *args):
+        seen.waited += delay
+
+    monkeypatch.setattr(httpx, "AsyncClient", Client)
+    monkeypatch.setattr(unified_async_client, "_ACTIVE_CLIENTS", {})
+    monkeypatch.setenv("TOGETHER_BASE_URL", "https://together.example.invalid/v1")
+    monkeypatch.setitem(
+        sys.modules,
+        "fc_parser",
+        SimpleNamespace(parse_function_calls=_parse_function_calls),
+    )
+    monkeypatch.setattr("asyncio.sleep", at_once)
+    seen.sandbox = agent._Sandbox(answer=_output_of)
+    monkeypatch.setenv("SANDBOX_AUTH_SECRET", agent.SECRET)
+    monkeypatch.setattr(coding_tool, "stream_call", seen.sandbox.stream_call)
+    monkeypatch.setattr(coding_tool, "notify_sessions_closed", lambda *a, **k: None)
+    history = SimpleNamespace(
+        get_history_sync=lambda thread_id: [{"role": "user", "content": TASK}],
+        set_history_sync=lambda thread_id, messages: None,
+    )
+    monkeypatch.setattr(ContextMixin, "_message_cache", history, raising=False)
+    router = importlib.import_module("src.api.entities_api.routers.inference_router")
+
+    async def go():
+        response = await router.completions(
+            router.StatefulCompletionRequest(
+                model=model,
+                thread_id=bundle.thread.id,
+                message_id="message_any",
+                run_id=bundle.run.id,
+                assistant_id=bundle.assistant.id,
+                stream=True,
+                **({"api_key": key} if key and kind not in LOCAL else {}),
+            ),
+            redis=SharedRedis(),
+            project_api_key=owner_key,
+        )
+        return "".join([text async for text in response.body_iterator])
+
+    seen.said = asyncio.run(go())
+    seen.run = model_calls._run(db, seen)
+    seen.thread = model_calls._thread(db, seen)
+    seen.ran = [c.arguments["command"] for c in seen.sandbox.calls]
+    return seen
+
+
+def _sent(body):
+    """What a call sends as its context: messages, or the prompt that Core writes of them."""
+    return body["prompt"] if "prompt" in body else body["messages"]
+
+
+def _text(body):
+    return json.dumps(_sent(body), ensure_ascii=False)
+
+
+# --- a coding Run on every worker ----------------------------------------------------------------
+
+TALK = "I will look at the tests first, then at cart.py, and after that I will rewrite"
+NOTICE = coding_tool.TEXTS_GOES_ON[coding_tool.CUT_OFF]
+
+#: Replies that their limit of output tokens cut off before they called a tool.
+CUT_OFF = {
+    "cut off in its words": said(TALK, finish="length"),
+    "cut off in its thoughts": said(thinks=TALK, finish="length"),
+    "cut off before a word": said(finish="length"),
+    "cut off in a call": said("I look. " + shell("echo never")[:-12], finish="length"),
+}
+#: The same with a call that came whole.
+CUT_OFF_BEHIND_A_CALL = {
+    "cut off behind a call": said(shell("echo refused"), finish="length")
+}
+#: Answers that are only a part of a reply, or none; most hold a call that came whole.
+BROKEN = {
+    "a part was withheld": said(TALK, finish="content_filter"),
+    "the provider gave up": said(shell("echo never"), finish="error"),
+    "the provider ran out": said(TALK, finish="insufficient_system_resource"),
+    "the request was dropped": said(TALK, finish="abort"),
+    "no reason and no end": said(TALK, finish=None, done=False),
+    "a call and no end": said(shell("echo never"), finish=None, done=False),
+    "a frame that is no JSON": said(shell("echo never"), garbage=True),
+    "a frame that reports an error": said(
+        shell("echo never"), finish=None, error={"message": "h-31", "code": 500}
+    ),
+    "the connection breaks off": said(
+        TALK, finish=None, done=False, broken=httpx.ReadError("reset by h-31")
+    ),
+    "the server is away": said(status=503),
+    "the server is slow": said(raises=httpx.ReadTimeout("h-31 is slow")),
+    "there is no server": said(raises=httpx.ConnectError("no route to h-31")),
+}
+#: Whole replies in which nothing is said.
+EMPTY = {"only thoughts": said(thinks=TALK), "nothing at all": said()}
+
+
+def _what_followed(seen, n):
+    """What the model was asked after the answer to call ``n``, beside what that call was sent."""
+    before, after = seen.calls[n], seen.calls[n + 1]
+    waited = "after a wait" if seen.waits[n + 1] > seen.waits[n] else "at once"
+
+    def newly(text):
+        return _text(after).count(text) - _text(before).count(text)
+
+    if newly(NOTICE) == 1:
+        return f"told why, {waited}"
+    if newly(coding_tool.TEXT_CUT_OFF) == 1:
+        return f"the call refused, {waited}"
+    return f"asked again, {waited}" if _sent(after) == _sent(before) else "gone on"
+
+
+@pytest.mark.invariant("INV-COD-39", "INV-COD-36", "INV-COD-11", "PI-13")
+@pytest.mark.parametrize("kind", sorted(MODELS))
+def test_only_a_whole_reply_ends_a_coding_run(db, make, monkeypatch, kind):
+    """GAP-92: a reply that was cut off, or that broke off, without a call ended the Run as done on
+    each of these workers, and a call that was all there of an answer without its end was run. One
+    Run meets every ending, each behind a call that is answered."""
+    script, at = [], {}
+    for name, answer in {**CUT_OFF, **CUT_OFF_BEHIND_A_CALL, **BROKEN, **EMPTY}.items():
+        script.append(said(shell(f"echo before {name}")))
+        at[name] = len(script)
+        script.append(answer)
+
+    seen = play(db, make, monkeypatch, kind, script)
+
+    refused = dict.fromkeys(CUT_OFF_BEHIND_A_CALL, "the call refused, at once")
+    if kind in CALLS_ARE_DATA:  # there from its first part on, and never as text
+        refused["cut off in a call"] = "the call refused, at once"
+    assert (seen.run.status, seen.run.error) == ("completed", None), seen.said
+    assert {name: _what_followed(seen, n) for name, n in at.items()} == {
+        **dict.fromkeys(CUT_OFF, "told why, at once"),
+        **dict.fromkeys(BROKEN, "asked again, after a wait"),
+        **dict.fromkeys(EMPTY, "asked again, at once"),
+        **refused,
+    }
+    # nothing of these replies is kept, sent back or run; a call that is refused has its answer
+    assert seen.ran == [f"echo before {name}" for name in at]
+    kept = " ".join(message.content for message in seen.thread) + _text(seen.calls[-1])
+    assert TALK not in kept and "echo never" not in kept
+    assert [m.role for m in seen.thread] == (
+        ["user"] + ["assistant", "tool"] * (len(at) + len(refused)) + ["assistant"]
+    )
+    assert seen.thread[-1].content.endswith("Done.")
+    # and the client hears of no failure, nor of what the server said of it, and of one end
+    assert '"type": "error"' not in seen.said and "h-31" not in seen.said
+    assert seen.said.count('"status": "complete"') == 1
+
+
+@pytest.mark.invariant("INV-COD-39")
+def test_a_reply_with_its_end_and_no_reason_is_a_whole_one(db, make, monkeypatch):
+    """Some servers send the end of the stream and no finish reason: that is no broken answer."""
+    seen = play(db, make, monkeypatch, "default", [said("Done.", finish=None)])
+    assert seen.run.status == "completed" and len(seen.calls) == 1
+
+
+@pytest.mark.invariant("INV-COD-12", "INV-COD-35")
+@pytest.mark.parametrize("kind", [*sorted(MODELS), "deepseek_openai"])
+def test_every_model_is_sent_what_it_did_and_what_came_of_it(
+    db, make, monkeypatch, kind
+):
+    """GAP-96: where the thread keeps a call as text, the results of a coding Run answered no call
+    that the context knew, and were left out: the model never learned what its commands said.
+    """
+    if (
+        kind == "deepseek_openai"
+    ):  # what the worker offers to a model that takes it: none yet
+        worker = importlib.import_module(
+            "src.api.entities_api.orchestration.workers.base_workers.deepseek_base"
+        )
+        monkeypatch.setattr(worker.DeepSeekBaseWorker, "TOOL_MESSAGE_FORMAT", "openai")
+    done = [
+        (model_calls.LOOK, "ls"),
+        (model_calls.FOUND, "cat cart.py"),
+        ("I check.", "pwd"),
+    ]
+    script = [said(f"{words} {shell(command)}") for words, command in done]
+
+    seen = play(db, make, monkeypatch, kind.partition("_openai")[0], script)
+
+    assert seen.run.status == "completed", seen.said
+    assert seen.ran == [command for _, command in done]
+    for n, body in enumerate(seen.calls):
+        since = _text(body).rpartition(TASK)[2]
+        told = [
+            t for words, command in done[:n] for t in (words, f"output of {command}")
+        ]
+        assert [since.count(text) for text in told] == [1] * len(told)
+        assert [since.index(text) for text in told] == sorted(map(since.index, told))
+        assert (
+            since.count("output of") == n
+            and condensation.ACTION_OUTCOME_UNKNOWN not in since
+        )
+    if kind != "vllm":
+        # a call that stands there as text has its result as text: a message of a tool without
+        # its call is refused by some servers, and means nothing to the others
+        answers = "user" if kind in KEEP_THE_TEXT else "tool"
+        roles = [m["role"] for m in seen.calls[-1]["messages"] if m["role"] != "system"]
+        assert roles == ["user"] + ["assistant", answers] * len(done)
+        for earlier, later in zip(seen.calls, seen.calls[1:]):
+            sent = earlier["messages"]
+            assert later["messages"][: len(sent)] == sent
+
+
+# --- any other Run -------------------------------------------------------------------------------
+
+FAILED = {
+    "the server is away": said(status=503),
+    "the server refuses the request": said(status=400),
+    "the connection breaks off": said(
+        TALK, finish=None, done=False, broken=httpx.ReadError("reset by h-31")
+    ),
+}
+
+
+@pytest.mark.invariant("INV-RUN-10")
+@pytest.mark.parametrize("fault", sorted(FAILED))
+@pytest.mark.parametrize("kind", sorted(MODELS))
+def test_a_run_whose_model_call_failed_is_never_completed(
+    db, make, monkeypatch, kind, fault
+):
+    """GAP-93: six workers told the client of the failure themselves and ended as if they had
+    answered, and the engine, which had seen no failure, completed the Run."""
+    seen = play(db, make, monkeypatch, kind, [FAILED[fault]], coding=False)
+
+    assert (seen.run.status, seen.run.error) == ("failed", safe_errors.RUN_FAILED)
+    assert len(seen.calls) == 1
+    assert [message.role for message in seen.thread] == ["user"]
+    # the client is told in fixed words, once, and not that the Run is complete
+    assert seen.said.count('"type": "error"') == 1 and "h-31" not in seen.said
+    assert safe_errors.STREAM_FAILED in seen.said
+    assert '"status": "complete"' not in seen.said
+
+
+@pytest.mark.invariant("INV-RUN-10", "INV-COD-36")
+@pytest.mark.parametrize("kind", sorted(MODELS))
+def test_a_refusal_ends_a_coding_run_at_once(db, make, monkeypatch, kind):
+    seen = play(db, make, monkeypatch, kind, [said(status=400)])
+    assert (seen.run.status, seen.run.error) == ("failed", safe_errors.RUN_FAILED)
+    assert len(seen.calls) == 1 and seen.waited == 0
+
+
+@pytest.mark.invariant("INV-RUN-10")
+@pytest.mark.parametrize("kind", sorted(set(MODELS) - LOCAL))
+def test_a_run_without_the_key_of_its_provider_is_never_completed(
+    db, make, monkeypatch, kind
+):
+    seen = play(db, make, monkeypatch, kind, [], coding=False, key=None)
+    assert (seen.run.status, seen.run.error) == ("failed", "Missing API key.")
+    assert seen.calls == [] and "Missing API key." in seen.said
+
+
+@pytest.mark.invariant("INV-COD-39")
+@pytest.mark.parametrize("kind", ["deepseek", "hermes", "vllm"])
+def test_any_other_run_ends_with_a_reply_that_was_cut_off(db, make, monkeypatch, kind):
+    """A person reads that reply, and can ask for the rest."""
+    seen = play(
+        db, make, monkeypatch, kind, [CUT_OFF["cut off in its words"]], coding=False
+    )
+    assert seen.run.status == "completed" and len(seen.calls) == 1
+    assert [message.role for message in seen.thread] == ["user", "assistant"]
+    assert TALK in seen.thread[-1].content
+
+
+# --- INV-COD-39 on the managed families: what the model is told, and where -----------------------
+
+
+def cut_off(words=None, call=None, thinks=TALK):
+    """A managed model's answer that reached its limit of output tokens."""
+    thought = [model_calls._delta({"reasoning_content": thinks})]
+    end = model_calls._delta({}, "length")
+    return lambda body: model_calls._answer(
+        [*thought, *model_calls._turn(words, call), end, model_calls._usage(body)]
+    )
+
+
+def _notices(message):
+    return str(message.get("content") or "").count(NOTICE)
+
+
+@pytest.mark.invariant("INV-COD-39", "INV-COD-37")
+@pytest.mark.parametrize("family", sorted(condensing.FAMILIES))
+def test_the_model_is_told_that_its_reply_was_cut_off_and_goes_on_to_see_it(
+    db, make, managed, monkeypatch, family
+):
+    """A model that thinks until its limit was asked again with the same request, and did the same
+    again: eight times in one task of a public benchmark. What it is told stays where it was said,
+    behind all that the call before was sent, so that a prompt cache can serve every later call.
+    """
+    script = [
+        model_calls.whole(model_calls.LOOK, model_calls.LS),
+        cut_off(),
+        model_calls.whole(model_calls.FOUND, model_calls.CAT),
+        cut_off(words=TALK),
+        cut_off(),
+        model_calls.whole(None, model_calls.LS),
+        cut_off(),
+    ]
+    seen = model_calls._play(
+        db, make, monkeypatch, managed, script, family=family, steps=9
+    )
+
+    client = seen.go()
+
+    assert model_calls._run(db, seen).status == "completed", client
+    assert model_calls._ran(seen) == ["ls", "cat cart.py", "ls"]
+    asked = [call["messages"] for call in seen.calls]
+    assert [sum(map(_notices, messages)) for messages in asked] == [
+        0,
+        0,
+        1,
+        1,
+        2,
+        3,
+        3,
+        4,
+    ]
+    # each call begins with the whole of the one before. After two cut-off replies in a row what is
+    # said of both is one message (but for Kimi): two messages of a user do not follow each other
+    for n, (earlier, later) in enumerate(zip(asked, asked[1:]), start=1):
+        *head, last = earlier
+        assert later[: len(head)] == head and later != earlier, n
+        again = later[len(head)]
+        assert again == last or (
+            n == 5 and again["content"].startswith(last["content"])
+        ), n
+    # it is a message of its own behind the newest result, and says how many steps are left by
+    # the rule of the results, whose own line stays what it was at the first of these replies
+    told = [m for m in asked[-1] if _notices(m)]
+    assert {m["role"] for m in told} == {"user"}
+    left = [line for m in told for line in model_calls._of_steps(m["content"])]
+    assert left == [model_calls._left(4, 9), model_calls._close(2, 9)]
+    assert told[-1]["content"] == f"{NOTICE}\n{model_calls._close(2, 9)}"
+    assert asked[-1][-1] == told[-1]
+    results = [m["content"] for m in asked[-1] if m["role"] == "tool"]
+    of_steps = [model_calls._of_steps(text) for text in results]
+    assert of_steps == [[], [], [model_calls._left(3, 9)]]
+
+    # it is said to the model alone. The thread holds nothing of the replies that were cut off,
+    # and beside the next calls the engine keeps which steps they were and why the Run went on
+    stored = model_calls._thread(db, seen)
+    assert [m.role for m in stored] == ["user"] + ["assistant", "tool"] * 3 + [
+        "assistant"
+    ]
+    contents = "".join(m.content for m in stored)
+    assert NOTICE not in contents and TALK not in contents and NOTICE not in client
+    beside = [
+        m.meta_data.get(condensation.NOTE_KEY) for m in stored if m.role == "assistant"
+    ]
+    assert beside == [
+        {"text": model_calls.LOOK, "step": 1},
+        {"text": model_calls.FOUND, "step": 3, "went_on": [[2, "cut_off"]]},
+        {"step": 6, "went_on": [[4, "cut_off"], [5, "cut_off"]]},
+        None,
+    ]
+    assert '"type": "error"' not in client and seen.waited == []
+    # every reply was made and is paid for, those that were cut off as well
+    assert managed.billing.count("settle") == len(seen.calls) == 8
+
+
+@pytest.mark.invariant("INV-COD-39", "INV-COD-38")
+def test_a_later_run_is_not_told_of_an_earlier_ones_cut_off_replies(
+    db, make, managed, monkeypatch
+):
+    script = [cut_off(), model_calls.whole(None, model_calls.LS)]
+    first = model_calls._play(db, make, monkeypatch, managed, script)
+    first.go()
+    again = model_calls._play(db, make, monkeypatch, managed, [], after=first)
+    again.go()
+    assert model_calls._run(db, again).status == "completed"
+    assert sum(map(_notices, first.calls[-1]["messages"])) == 1
+    assert sum(map(_notices, again.calls[0]["messages"])) == 0
+
+
+@pytest.mark.invariant("INV-COD-39", "INV-COD-36")
+def test_a_coding_run_ends_when_its_model_is_cut_off_again_and_again(
+    db, make, managed, monkeypatch
+):
+    """Cut-off replies and calls that failed share the tries that a Run has in a row."""
+    waits = orchestrator_core.CALL_FAULT_WAITS
+    away = model_calls.BROKEN["the provider is away"]
+    script = [cut_off(), away, model_calls.whole(None, model_calls.LS)]
+    script += [cut_off(words=TALK), cut_off(), away, cut_off(words=TALK)]
+    seen = model_calls._play(db, make, monkeypatch, managed, script)
+
+    client = seen.go()
+
+    run = model_calls._run(db, seen)
+    assert (run.status, run.error) == ("failed", safe_errors.REPLY_CUT_OFF), client
+    assert len(seen.calls) == len(script)
+    # only a call that failed is waited for, as long as its place among the tries says
+    assert len(seen.waited) == waits[1] + waits[2]
+    assert f'"type": "error", "content": "{safe_errors.REPLY_CUT_OFF}"' in client
+    # what the model said last is not in the thread, and the record names the reason
+    assert [m.role for m in model_calls._thread(db, seen)] == [
+        "user",
+        "assistant",
+        "tool",
+    ]
+    (ended,) = condensing._events(db, seen.bundle.thread.id, (v.RUN_ENDED["failed"],))
+    assert ended.details["reason_code"] == "reply_cut_off"
+    assert "output tokens" in safe_errors.REPLY_CUT_OFF
+
+
+@pytest.mark.invariant("INV-COD-39")
+def test_the_budget_ends_a_run_whose_replies_are_cut_off(
+    db, make, managed, monkeypatch
+):
+    """Each of them is a turn: it is told as one, and the last turn is the last."""
+    script = [model_calls.whole(None, model_calls.LS), cut_off(), cut_off()]
+    seen = model_calls._play(db, make, monkeypatch, managed, script, steps=3)
+    seen.go()
+    run = model_calls._run(db, seen)
+    assert (run.status, run.error) == ("failed", "Maximum conversation turns exceeded")
+    assert len(seen.calls) == 3
+    assert seen.calls[2]["messages"][-1]["content"] == f"{NOTICE}\n{model_calls.LAST}"
+
+
+@pytest.mark.invariant("INV-COD-39")
+def test_what_a_model_is_told_when_its_run_goes_on():
+    say = coding_tool.goes_on_text
+    assert say("cut_off", 3, 10) == NOTICE
+    assert say("cut_off", 9, 10) == f"{NOTICE}\n{model_calls._close(2, 10)}"
+    assert say("cut_off", None, None) == NOTICE
+    # a reason that this version does not know (another one stored it) is not made up
+    assert say("some_other", 3, 10) == ""
+    for word in (
+        "limit of output tokens",
+        "cut off",
+        "smaller steps",
+        "call the next tool",
+    ):
+        assert word in NOTICE
+
+
+# --- INV-COD-39 in the condensed context ---------------------------------------------------------
+
+
+def _item(name, role, *calls, content=None, **more):
+    payload = {
+        "role": role,
+        "content": f"words of {name}" if content is None else content,
+    }
+    if role == "assistant" and calls:
+        payload["tool_calls"] = [
+            json.loads(condensing._call_envelope(call, "terminal", {"command": "x"}))[0]
+            for call in calls
+        ]
+    elif role == "tool":
+        payload["tool_call_id"] = calls[0] if calls else None
+    return condensation.Item(name, role, payload, **more)
+
+
+SYSTEM = {"role": "system", "content": "s"}
+
+
+def _told(items, turns, now):
+    return condensation.with_platform_lines(
+        items, turns, now, "[step {}]".format, lambda reason, step: f"({reason} {step})"
+    )
+
+
+@pytest.mark.invariant("INV-COD-39", "INV-COD-38")
+def test_a_masked_or_summarised_exchange_goes_without_what_the_platform_said_there():
+    turn = condensation.Turn
+    items = [
+        _item("u0", "user"),
+        _item("a1", "assistant", "c1"),
+        _item("t1", "tool", "c1"),
+        _item("a2", "assistant", "c2"),
+        _item("t2", "tool", "c2"),
+    ]
+    turns = {"a1": turn(2, ((1, "cut"),)), "a2": turn(5, ((3, "cut"), (4, "cut")))}
+    told = _told(items, turns, turn(7, ((6, "cut"),)))
+
+    assert [item.before for item in told] == [
+        (),
+        ("(cut 2)",),
+        (),
+        ("(cut 4)", "(cut 5)"),
+        (),
+        (),
+    ]
+    # a result keeps the line of the first step after it, and what is said of the reply that is
+    # asked for now is the end of the context, no message of the thread
+    assert [item.line for item in told] == [
+        None,
+        None,
+        "[step 3]",
+        None,
+        "[step 6]",
+        None,
+    ]
+    assert told[-1].id not in {item.id for item in items} and told[-1].steering
+    shown = condensation.Conversation(told, condensation.State())
+    sent = [m["content"] for m in shown.build(SYSTEM)]
+    assert sent == [
+        "s",
+        "words of u0",
+        "(cut 2)",
+        "words of a1",
+        "words of t1\n[step 3]",
+        "(cut 4)",
+        "(cut 5)",
+        "words of a2",
+        "words of t2\n[step 6]",
+        "(cut 7)",
+    ]
+    # it is counted where it stands, and is neither the task nor the request of the Run
+    assert shown.size(SYSTEM) == sum(map(condensation.estimate, shown.build(SYSTEM)))
+    assert [items[at].id for at in shown.head] == ["u0"]
+    # the exchange that is masked goes without it, and so does what the summary is told
+    masked = condensation.Conversation(told, condensation.State(mask_id="t1"))
+    text = json.dumps(masked.build(SYSTEM))
+    assert "(cut 2)" not in text and "(cut 4)" in text and "(cut 7)" in text
+    transcript = shown.transcript([unit for unit in shown.units if unit.tool])
+    assert "words of a2" in transcript and "(cut" not in transcript
+    # without a turn that is asked for, a context outside a Run's loop, nothing is added
+    assert len(_told(items, turns, None)) == len(items)
+
+
+@pytest.mark.invariant("INV-COD-12")
+def test_calls_that_are_kept_as_text_and_their_results_are_one_exchange():
+    long = "x" * (condensation.ARGUMENT_LIMIT + 1)
+    write = call(
+        "file_editor", command="create", path="/workspace/a.py", file_text=long
+    )
+    items = [
+        _item("u0", "user"),
+        _item("a1", "assistant", content=f"I write it. {write}"),
+        _item("t1", "tool", "call_1"),
+        _item("a2", "assistant", content=f"Two. {shell('ls')} {shell('pwd')}"),
+        _item("t2", "tool", "call_2"),
+        _item("u3", "user"),
+        _item("a4", "assistant", content=f"Three. {shell('cat a.py')}"),
+    ]
+    conversation = condensation.Conversation(items, condensation.State())
+    assert [(u.start, u.end) for u in conversation.units if u.tool] == [
+        (1, 3),
+        (3, 5),
+        (6, 7),
+    ]
+    sent = conversation.build(SYSTEM)
+    # each result follows its call as text, and a call that has none is said to have none
+    unknown = condensation.TEXT_RESULT.format(
+        content=condensation.ACTION_OUTCOME_UNKNOWN
+    )
+    assert [(m["role"], m["content"]) for m in sent[1:]] == [
+        ("user", "words of u0"),
+        ("assistant", items[1].payload["content"]),
+        ("user", "Tool output:\nwords of t1"),
+        ("assistant", items[3].payload["content"]),
+        ("user", "Tool output:\nwords of t2"),
+        ("user", unknown),
+        ("user", "words of u3"),
+        ("assistant", items[6].payload["content"]),
+        ("user", unknown),
+    ]
+    assert not any("tool_call_id" in message for message in sent)
+    assert conversation.size(SYSTEM) == sum(map(condensation.estimate, sent))
+
+    # masking shortens both sides of such an exchange, as it does where calls are data
+    masked = condensation.Conversation(items, condensation.State(mask_id="t1"))
+    _, _, wrote, answered, *rest = masked.build(SYSTEM)
+    (short,) = text_calls.calls_in(wrote["content"])
+    assert wrote["content"].startswith("I write it. ") and long not in wrote["content"]
+    assert short["arguments"]["path"] == "/workspace/a.py"
+    assert short["arguments"]["file_text"] == condensation.MASK_ARGUMENT.format(
+        chars=len(long)
+    )
+    assert answered["content"].startswith("Tool output:\n[output of ")
+    assert rest[0]["content"] == items[3].payload["content"]
+    # a summary is told of both, and a result of no call at all stays out
+    transcript = conversation.transcript([u for u in conversation.units if u.tool])
+    assert "words of t1" in transcript and "words of t2" in transcript
+    stray = [items[0], _item("t9", "tool", "call_9"), *items[1:3]]
+    alone = condensation.Conversation(stray, condensation.State()).build(SYSTEM)
+    assert "words of t9" not in json.dumps(alone)
+
+
+# --- INV-RUN-10: no worker decides alone how a Run ends ------------------------------------------
+
+
+def _base_workers():
+    folder = Path(orchestrator_core.__file__).parents[1] / "workers" / "base_workers"
+    trees = {
+        path.stem: ast.parse(path.read_text(encoding="utf-8"))
+        for path in sorted(folder.glob("*.py"))
+        if path.stem != "__init__"
+    }
+    return {
+        name: tree
+        for name, tree in trees.items()
+        if "async def stream" in ast.unparse(tree)
+    }
+
+
+@pytest.mark.invariant("INV-RUN-10", "INV-COD-39", "PI-13")
+def test_every_worker_asks_the_engine_what_its_turn_was_and_raises_what_fails():
+    """The proofs above play one model of each worker; this one finds a worker that they miss."""
+    workers = _base_workers()
+    assert len(workers) == 11
+    for name, tree in workers.items():
+        source = ast.unparse(tree)
+        calls = [ast.unparse(n.func) for n in ast.walk(tree) if isinstance(n, ast.Call)]
+        # asked once, before anything of the turn is saved or its status is written
+        assert calls.count("self._judge_turn") == 1, name
+        judged = source.index("self._judge_turn(")
+        for does in ("self.finalize_conversation(", "_native_exec.update_run_status("):
+            assert does in source and source.index(does) > judged, (name, does)
+        assert "_flag_empty_turn" not in source, name
+        # a failure is raised: no worker tells the client of one, or swallows it
+        assert "'type': 'error'" not in source, name
+        stream = next(
+            n
+            for n in ast.walk(tree)
+            if isinstance(n, ast.AsyncFunctionDef) and n.name == "stream"
+        )
+        guard = next(n for n in stream.body if isinstance(n, ast.Try) and n.finalbody)
+        assert all(
+            ast.unparse(caught.body[-1]) == "raise" for caught in guard.handlers
+        ), name
+
+
+# --- what the clients of the operator's own servers hand over ------------------------------------
+
+
+def _client_of(monkeypatch, module, answer):
+    class Client(httpx.AsyncClient):
+        def __init__(self, *args, **kwargs):
+            super().__init__(transport=httpx.MockTransport(answer))
+
+    fake = types.SimpleNamespace(**{**vars(httpx), "AsyncClient": Client})
+    monkeypatch.setattr(module, "httpx", fake)
+
+
+def _normalised(stream):
+    async def go():
+        return [
+            event async for event in DeltaNormalizer.async_iter_deltas(stream, "run_1")
+        ]
+
+    return asyncio.run(go())
+
+
+READERS = ("_http_stream", "_http_stream_chat")
+
+
+@pytest.mark.invariant("INV-COD-39", "INV-RUN-10")
+@pytest.mark.parametrize("reader", READERS)
+def test_the_vllm_client_hands_over_how_a_reply_ended(monkeypatch, reader):
+    """GAP-92: it gave the end of the stream a finish reason of its own ("stop"), and wrote what
+    went wrong into the reply as if the model had said it."""
+    path = (
+        "/v1/chat/completions" if reader == "_http_stream_chat" else "/v1/completions"
+    )
+    read = getattr(vllm_raw_stream.VLLMRawStream(), reader)
+
+    def ask(answer):
+        body = _frames(path, answer)
+        _client_of(
+            monkeypatch,
+            vllm_raw_stream,
+            lambda request: httpx.Response(answer.status, text=body),
+        )
+        return _normalised(read(f"http://vllm.invalid{path}", {}))
+
+    for reason in ("stop", "length", "abort", None):
+        *words, end = ask(said("Hello", finish=reason))
+        assert "".join(w["content"] for w in words if w["type"] == "content") == "Hello"
+        # a stream with its end and no reason ended as streams do
+        assert (end["type"], end["reason"]) == ("provider_finish", reason or "stop")
+    assert ask(said("Hello", finish=None, done=False))[-1]["reason"] is None
+    assert ask(said("Hello", garbage=True))[-1]["reason"] == "malformed_sse"
+    for error in ({"message": "h-31"}, {"object": "error", "message": "h-31"}):
+        frame = {"error": error} if "object" not in error else error
+        body = f"data: {json.dumps(frame)}\n\ndata: [DONE]\n\n"
+        _client_of(
+            monkeypatch, vllm_raw_stream, lambda request: httpx.Response(200, text=body)
+        )
+        with pytest.raises(call_faults.ProviderFault):
+            _normalised(read(f"http://vllm.invalid{path}", {}))
+    for status, passes in ((503, True), (429, True), (400, False), (404, False)):
+        with pytest.raises(RuntimeError) as failed:
+            ask(said("h-31 has no memory left", status=status))
+        assert str(failed.value) == f"vLLM answered with HTTP {status}."
+        assert call_faults.is_passing(failed.value) is passes
+
+
+@pytest.mark.invariant("INV-COD-39", "INV-RUN-10")
+def test_the_ollama_client_hands_over_how_a_reply_ended(monkeypatch):
+    def ask(answer):
+        body = _frames("/api/chat", answer)
+        _client_of(
+            monkeypatch,
+            ollama_client,
+            lambda request: httpx.Response(answer.status, text=body),
+        )
+        stream = ollama_client.stream_ollama_raw([{"role": "user", "content": "Hi"}])
+        return _normalised(stream)
+
+    for reason in ("stop", "length"):
+        assert ask(said("Hello", finish=reason))[-1]["reason"] == reason
+    assert ask(said("Hello", garbage=True))[-1]["reason"] == "malformed_sse"
+    for status, passes in ((503, True), (400, False)):
+        with pytest.raises(RuntimeError) as failed:
+            ask(said("h-31 has no memory left", status=status))
+        assert str(failed.value) == f"Ollama answered with HTTP {status}."
+        assert call_faults.is_passing(failed.value) is passes
+
+
+@pytest.mark.invariant("INV-COD-39")
+@pytest.mark.parametrize("reason", ["stop", "length", "abort"])
+def test_the_platforms_own_model_server_says_why_its_engine_ended_a_reply(
+    monkeypatch, reason
+):
+    """GAP-92: it said "stop" of every reply. vLLM and Ray are doubles here."""
+    for name, members in {
+        "ray": {"serve": SimpleNamespace(deployment=lambda **_: lambda cls: cls)},
+        "vllm": {"SamplingParams": SimpleNamespace},
+    }.items():
+        module = types.ModuleType(name)
+        vars(module).update(members)
+        monkeypatch.setitem(sys.modules, name, module)
+    name = "src.api.training.inference_worker"
+    monkeypatch.delitem(sys.modules, name, raising=False)
+    server = importlib.import_module(name)
+    monkeypatch.delitem(sys.modules, name)
+
+    async def generate(*args, **kwargs):
+        for text, end in (("Hel", None), ("Hello", reason)):
+            output = SimpleNamespace(text=text, finish_reason=end)
+            yield SimpleNamespace(outputs=[output])
+
+    deployment = object.__new__(server.VLLMDeployment)
+    deployment.model_endpoint, deployment._lora_requests = "org/model", {}
+    deployment.engine = SimpleNamespace(generate=generate)
+
+    def ask(stream):
+        async def body():
+            return {"prompt": "Say hello.", "stream": stream}
+
+        return deployment(SimpleNamespace(json=body))
+
+    async def go():
+        streamed = (await ask(True)).body_iterator
+        return await ask(False), "".join([part async for part in streamed])
+
+    whole, streamed = asyncio.run(go())
+    assert whole["choices"][0]["finish_reason"] == reason
+    frames = [line.removeprefix("data: ") for line in streamed.split("\n\n") if line]
+    assert frames.pop() == "[DONE]"
+    choices = [json.loads(frame)["choices"][0] for frame in frames]
+    assert "".join(choice["text"] for choice in choices) == "Hello"
+    assert [choice["finish_reason"] for choice in choices] == [None, None, reason]

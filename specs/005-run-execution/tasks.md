@@ -259,3 +259,11 @@ required mutants, and one open gap (GAP-53).
 
 **Checkpoint (2026-12-23, calls in the form that is read)**: this context has 14 invariants, 55 test
 functions and 127 required mutants, and one open gap (GAP-53).
+
+## Phase 20: A call to the model that failed finishes no run
+
+- [X] T059 MEDIUM [US5] GAP-93: a run whose call to its model failed could be completed. While [016](../016-coding-agent/tasks.md)'s T116 drove each of the engine's eleven workers through every end that a reply can have, six of them (vLLM, Ollama, Hermes, Llama, and the text protocols of DeepSeek and the default worker) told the client of a failure themselves and returned, and the engine took the turn for a finished one: a server that was away (503), one that refused (400), a time-out and a connection that broke off all ended as `completed`, on vLLM with `[vLLM error 503]` as the stored reply; on eight a provider's key that was missing did. Five kinds (vLLM, Ollama, Hermes, Llama and GPT-OSS) completed a run with nothing in its reply, which PI-13 had listed as its limit. Every worker raises what fails now, and asks `_judge_turn` what a turn was before it saves anything; the engine alone ends the run. Catalogue INV-RUN-10, restate PI-13 for every worker, prove both in `tests/invariants/test_coding_reply_ends.py` (7 test functions of this context, against the real engine, workers and clients with a scripted server), and require M-RUN10-01 to M-RUN10-24 and M-PI13-26 to M-PI13-46, per FR-010 and FR-015 [done 2026-12-23: `orchestration/engine/orchestrator_core.py`, the eleven base workers, `clients/` (`call_faults.py`, `vllm_raw_stream.py`, `ollama_client.py`, `delta_normalizer.py`); no route, field or setting is added or changed. What a client sees changes: a run, a chat's too, whose model server failed on these workers is `failed` with an error frame, where it was `completed` with one] (016: T116; 001: T154)
+
+**Checkpoint (2026-12-23, how a turn ended)**: this context has 15 invariants, 62 test functions and 172
+required mutants, and one open gap (GAP-53). DeepSeek Flash, a model for chats alone, reads its stream
+beside the engine and keeps neither rule yet.

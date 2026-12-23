@@ -1569,6 +1569,9 @@ def _run_path_target(model, run_owner):
         async def _set_up_context_window(self, **kwargs):
             return [{"role": "user", "content": "hello"}]
 
+        def parse_and_set_function_calls(self, accumulated, assistant_reply):
+            return []  # there is no reply, and this suite builds no Rust parser
+
         async def _stream_vllm_raw(self, **kwargs):
             seen.append(kwargs.get("base_url"))
             return
@@ -1578,7 +1581,10 @@ def _run_path_target(model, run_owner):
         async for _ in Worker().stream("thread_1", "msg_1", "run_1", "asst_1", model):
             pass
 
-    asyncio.run(go())
+    try:
+        asyncio.run(go())
+    except ValueError as refused:  # no deployment serves this model to this owner
+        assert "MODEL_ROUTE_UNAVAILABLE" in str(refused)
     return seen
 
 

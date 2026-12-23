@@ -38,6 +38,7 @@ import json
 import logging
 import math
 import os
+import re
 from dataclasses import dataclass, field, replace
 from typing import (
     Any,
@@ -82,9 +83,14 @@ TEXT_EXHAUSTED = CONTEXT_EXHAUSTED
 #: message is refused with 422 (``services/message_service.py``).
 METADATA_KEY = "condensation"
 #: The metadata key of a turn's message of calls that holds what the engine keeps beside them: what
-#: the model wrote there (``text``, its note) and which step of its Run the turn was (``step``). The
-#: message's content is the calls alone, which every reader of a thread relies on.
+#: the model wrote there (``text``, its note), which step of its Run the turn was (``step``), and
+#: which replies before it, since the last one with calls, did not end the Run (``went_on``, each as
+#: its step and the reason). The message's content is the calls alone, which every reader of a
+#: thread relies on.
 NOTE_KEY = "coding_note"
+
+#: How the text protocol sends a tool's result: as a user's message, for no call has an id there.
+TEXT_RESULT = "Tool output:\n{content}"
 
 MASK_OUTPUT = "[output of {tool} omitted: {chars} characters]"
 MASK_ARGUMENT = "[omitted: {chars} characters]"
@@ -282,9 +288,10 @@ def turn_note(coding: Any, reply: Any, calls: Any) -> Dict[str, Dict[str, Any]]:
     finds them again with the call (INV-COD-35). There is no note for a reply that is nothing but
     an object or a fenced block: a model that writes its calls as text wrote the call itself there.
 
-    The turn's step is kept with them: the result that the model was sent last before this turn
-    ended with the steps that were left, and goes on to say so in the calls that follow
-    (INV-COD-38). Nothing for a turn without a call (its reply is its message) or another Run.
+    The turn's step is kept with them, and the steps of the replies right before it that called no
+    tool and did not end the Run, each with the reason: what the model was told when it was asked
+    for each of these replies goes on to stand in the calls that follow (INV-COD-38, INV-COD-39).
+    Nothing for a turn without a call (its reply is its message) or another Run.
     """
     if not coding or not calls:
         return {}
@@ -294,6 +301,8 @@ def turn_note(coding: Any, reply: Any, calls: Any) -> Dict[str, Dict[str, Any]]:
         beside["text"] = text
     if coding.get("step"):
         beside["step"] = coding["step"]
+        if coding.get("went_on"):
+            beside["went_on"] = [list(reply) for reply in coding["went_on"]]
     return {"note": beside} if beside else {}
 
 
@@ -315,10 +324,43 @@ def note_of(role: str, run_id: Optional[str], meta_data: Any) -> Optional[str]:
     return text if isinstance(text, str) and text else None
 
 
-def step_of(role: str, run_id: Optional[str], meta_data: Any) -> Optional[int]:
-    """The step of its Run that wrote a message of calls, or None."""
-    step = _beside(role, run_id, meta_data).get("step")
-    return step if type(step) is int and step > 0 else None  # noqa: E721
+def _is_step(step: Any) -> bool:
+    return type(step) is int and step > 0  # noqa: E721
+
+
+@dataclass(frozen=True)
+class Turn:
+    """One turn of a coding Run with calls: its step of the Run, and the replies right before it
+    that called no tool and did not end the Run, each as its step and the reason."""
+
+    step: int
+    went_on: Tuple[Tuple[int, str], ...] = ()
+
+    @property
+    def asked(self) -> List[Tuple[Optional[str], int]]:
+        """Each step that the model was asked for up to this turn, after the reason why the reply
+        before it did not end the Run (None at the first)."""
+        steps = [step for step, _reason in self.went_on] + [self.step]
+        return list(zip([None, *(reason for _step, reason in self.went_on)], steps))
+
+
+def turn_of(role: str, run_id: Optional[str], meta_data: Any) -> Optional[Turn]:
+    """The turn of its Run that wrote a message of calls, or None."""
+    beside = _beside(role, run_id, meta_data)
+    step, went_on = beside.get("step"), beside.get("went_on")
+    if not _is_step(step):
+        return None
+    return Turn(
+        step,
+        tuple(
+            (reply[0], reply[1])
+            for reply in (went_on if isinstance(went_on, list) else ())
+            if isinstance(reply, list)
+            and len(reply) == 2
+            and _is_step(reply[0])
+            and isinstance(reply[1], str)
+        ),
+    )
 
 
 # -- the thread as the model sees it -------------------------------------------------------------
@@ -330,9 +372,10 @@ class Item:
 
     ``steering``: one of the owner's messages that a Run took in while it worked (spec 016
     T079), an ordinary message of the conversation, never the task or the Run's request.
-    ``line``: what the platform says at the end of a result for the model alone, the steps that
-    were left (INV-COD-38). It is sent with the result and counted with it, but it is no part of
-    what the tool answered: a masked result and a summary go without it.
+    ``line`` and ``before``: what the platform says for the model alone, at the end of a result (the
+    steps that were left, INV-COD-38) and in messages of its own right before a turn's calls (why
+    the replies before them did not end the Run, INV-COD-39). They are sent with the message and
+    counted with it, but they are no part of it: a masked exchange and a summary go without them.
     """
 
     id: str
@@ -340,6 +383,7 @@ class Item:
     payload: Mapping[str, Any]
     steering: bool = False
     line: Optional[str] = None
+    before: Tuple[str, ...] = ()
 
     def sent(self) -> Dict[str, Any]:
         """The message as a call is sent it."""
@@ -376,10 +420,16 @@ class State:
         return self.summaries[-1] if self.summaries else None
 
 
+#: A call that a model wrote as text, as ``fc_parser`` reads it: some workers keep it in the thread
+#: as it was written, inside the message's text.
+_TEXT_CALL = re.compile(r"<fc>\s*(\{.*?\})\s*</fc>", re.DOTALL | re.IGNORECASE)
+
+
 @dataclass(frozen=True)
 class Unit:
     """Positions ``start`` to ``end`` (exclusive) of the thread's items: one tool exchange (an
-    assistant message with tool calls and the tool messages that follow it) or one message.
+    assistant message with tool calls, structured or written as text, and the tool messages that
+    follow it) or one message.
     """
 
     start: int
@@ -397,6 +447,18 @@ def _call_ids(payload: Mapping[str, Any]) -> List[Optional[str]]:
     return [call_id if isinstance(call_id, str) else None for call_id in ids]
 
 
+def _text_calls(payload: Mapping[str, Any]) -> int:
+    """How many calls an assistant message without structured calls holds as text."""
+    text = payload.get("content")
+    if (
+        payload.get("role") != "assistant"
+        or _tool_calls(payload)
+        or not isinstance(text, str)
+    ):
+        return 0
+    return len(_TEXT_CALL.findall(text))
+
+
 def _answers_at_calls(items: Sequence[Item]) -> Tuple[List[Item], Set[int]]:
     """The items with every answer directly after its call, and the positions of the tool
     messages that answer nothing.
@@ -407,7 +469,8 @@ def _answers_at_calls(items: Sequence[Item]) -> Tuple[List[Item], Set[int]]:
     worker that had lost its Run could write (GAP-71). An answer belongs to the newest message
     that makes its call; one that names no call of the thread (a client may leave the id out)
     belongs to the message right before it, whose first open call it answers. The first answer
-    to a call counts.
+    to a call counts. A call that was written as text has no id in the thread, so the answers that
+    follow its message directly are its answers.
     """
     # Each message with the answers to its calls, and the ids of its calls that are still open.
     exchanges: List[Tuple[List[Item], List[Optional[str]]]] = []
@@ -424,6 +487,14 @@ def _answers_at_calls(items: Sequence[Item]) -> Tuple[List[Item], Set[int]]:
                 item = replace(item, payload={**item.payload, "tool_call_id": call_id})
             if call_id in waiting:
                 waiting.remove(call_id)
+                exchange.append(item)
+                continue
+            if (
+                exchange
+                and call_id not in made
+                and exchange[0].role == "assistant"
+                and not _tool_calls(exchange[0].payload)
+            ):
                 exchange.append(item)
                 continue
             stray.add(item.id)
@@ -446,10 +517,12 @@ def _units(items: Sequence[Item], hidden: Iterable[int]) -> List[Unit]:
             continue
         item = items[index]
         end = index + 1
-        tool = item.role == "assistant" and bool(_tool_calls(item.payload))
-        if tool:
+        if item.role == "assistant":
             while end < len(items) and end not in hidden and items[end].role == "tool":
                 end += 1
+        tool = bool(
+            end > index + 1 or _tool_calls(item.payload) or _text_calls(item.payload)
+        )
         units.append(Unit(index, end, tool))
         index = end
     return units
@@ -459,43 +532,91 @@ def _whole(payloads: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """A message and one answer for each of its calls, in their order. A call that has none (its
     Run was cancelled, or its worker was lost) gets the text that recovery stores (INV-HRN-09).
     """
-    given = {payload.get("tool_call_id"): payload for payload in payloads[1:]}
     unknown = {"role": "tool", "content": ACTION_OUTCOME_UNKNOWN}
+    if not _tool_calls(payloads[0]):
+        open_calls = _text_calls(payloads[0]) - len(payloads[1:])
+        return payloads + [dict(unknown) for _ in range(open_calls)]
+    given = {payload.get("tool_call_id"): payload for payload in payloads[1:]}
     return payloads[:1] + [
         given.get(call_id) or {**unknown, "tool_call_id": call_id}
         for call_id in _call_ids(payloads[0])
     ]
 
 
+def _platform_message(text: str) -> Dict[str, Any]:
+    return {"role": "user", "content": text}
+
+
 def unit_payloads(items: Sequence[Item], unit: Unit) -> List[Dict[str, Any]]:
     """What the model is sent for a unit that is not masked."""
-    return _whole([items[i].sent() for i in range(unit.start, unit.end)])
+    return [_platform_message(text) for text in items[unit.start].before] + _whole(
+        [items[i].sent() for i in range(unit.start, unit.end)]
+    )
 
 
-def with_steps_left(
+def _as_sent(payloads: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """A unit's messages for a call: an answer to a call that was written as text goes as text too.
+
+    A tool message without its call before it is refused by some providers and means nothing to
+    others, and the next worker of the thread may be one that sends structured calls.
+    """
+    if any(_tool_calls(payload) for payload in payloads):
+        return payloads
+    return [
+        (
+            _platform_message(TEXT_RESULT.format(content=_text(payload.get("content"))))
+            if payload.get("role") == "tool"
+            else payload
+        )
+        for payload in payloads
+    ]
+
+
+def with_platform_lines(
     items: Sequence[Item],
-    steps: Mapping[str, int],
-    now: Optional[int],
-    line: Callable[[Optional[int]], Optional[str]],
+    turns: Mapping[str, Turn],
+    now: Optional[Turn],
+    steps_left: Callable[[int], Optional[str]],
+    goes_on: Callable[[str, int], str],
 ) -> List[Item]:
-    """The items, each result with what it says of the steps that were left (INV-COD-38).
+    """The items with what the platform says among them, for the model alone.
 
-    ``steps`` is the step of each message of calls of this Run, by the message's id, ``now`` the
-    step that the next reply takes, and ``line`` what is said before a step. Every reply is given
-    its line at the end of the newest result before it, and there the line stays: were it taken
-    away again, the next call would not begin with all that this one was sent, and no prompt cache
-    could serve what follows the result (INV-COD-37).
+    ``turns`` is the turn of each message of calls of this Run, by the message's id, and ``now``
+    the one that the next reply takes. Before a step, ``steps_left`` says how many are left at the
+    end of the newest result (INV-COD-38); after a reply that called no tool and did not end the
+    Run, ``goes_on`` says why in a message of its own (INV-COD-39).
+
+    Each of them stays where it was first sent: were one taken away again, the next call would not
+    begin with all that this one was sent, and no prompt cache could serve what follows it
+    (INV-COD-37). So the message is behind everything that the reply before it was asked with, and
+    a result goes on to say what it said at the first of these replies.
     """
     told: Dict[int, Optional[str]] = {}
+    before: Dict[int, Tuple[str, ...]] = {}
     newest: Optional[int] = None
+
+    def said(turn: Turn) -> Tuple[str, ...]:
+        (_none, first), *later = turn.asked
+        if newest is not None:
+            told[newest] = steps_left(first)
+        texts = (goes_on(reason, step) for reason, step in later if reason)
+        return tuple(text for text in texts if text)
+
     for at, item in enumerate(items):
         if item.role == "tool":
             newest = at
-        elif newest is not None and item.id in steps:
-            told[newest] = line(steps[item.id])
-    if newest is not None:
-        told[newest] = line(now)
-    return [replace(item, line=told.get(at)) for at, item in enumerate(items)]
+        elif item.id in turns:
+            before[at] = said(turns[item.id])
+    # The newest reply is not there yet, so what stands before it is the end of the context. It is
+    # no message of the thread: no boundary can name it, and it is never the Run's request.
+    end = said(now) if now is not None else ()
+    return [
+        replace(item, line=told.get(at), before=before.get(at, ()))
+        for at, item in enumerate(items)
+    ] + [
+        Item(f"{NOTE_KEY}:{at}", "user", _platform_message(text), steering=True)
+        for at, text in enumerate(end)
+    ]
 
 
 def _call_names(payload: Mapping[str, Any]) -> Dict[str, str]:
@@ -553,6 +674,17 @@ def _masked_call(call: Any) -> Any:
     return call
 
 
+def _masked_text_call(call: "re.Match[str]") -> str:
+    try:
+        parsed = json.loads(call.group(1))
+    except ValueError:
+        return call.group(0)
+    masked = _masked_call(parsed)
+    if masked == parsed:
+        return call.group(0)
+    return f"<fc>{json.dumps(masked, ensure_ascii=False)}</fc>"
+
+
 def _content_chars(content: Any) -> int:
     if isinstance(content, str):
         return len(content)
@@ -567,7 +699,12 @@ def masked_unit(items: Sequence[Item], unit: Unit) -> List[Dict[str, Any]]:
     if not unit.tool:
         return payloads
     names = _call_names(payloads[0])
-    payloads[0]["tool_calls"] = [_masked_call(c) for c in _tool_calls(payloads[0])]
+    if _tool_calls(payloads[0]):
+        payloads[0]["tool_calls"] = [_masked_call(c) for c in _tool_calls(payloads[0])]
+    elif isinstance(payloads[0].get("content"), str):
+        payloads[0]["content"] = _TEXT_CALL.sub(
+            _masked_text_call, payloads[0]["content"]
+        )
     for payload in payloads[1:]:
         tool = names.get(payload.get("tool_call_id"), "the tool")
         payload["content"] = MASK_OUTPUT.format(
@@ -640,15 +777,15 @@ class Conversation:
     def _masked(self, unit: Unit, mask_at: int) -> bool:
         return unit.tool and unit.end - 1 <= mask_at
 
+    def _sent(self, unit: Unit, masked: bool) -> List[Dict[str, Any]]:
+        """A unit as a call is sent it."""
+        show = masked_unit if masked else unit_payloads
+        return _as_sent(show(self.items, unit))
+
     def unit_size(self, unit: Unit, masked: bool) -> int:
         key = (unit.start, masked)
         if key not in self._sizes:
-            payloads = (
-                masked_unit(self.items, unit)
-                if masked
-                else unit_payloads(self.items, unit)
-            )
-            self._sizes[key] = sum(estimate(p) for p in payloads)
+            self._sizes[key] = sum(estimate(p) for p in self._sent(unit, masked))
         return self._sizes[key]
 
     # -- the context -----------------------------------------------------------------------------
@@ -665,10 +802,7 @@ class Conversation:
         if self.state.summary is not None:
             context.append(summary_payload(self.state.summary))
         for unit in self.visible(covered):
-            if self._masked(unit, mask_at):
-                context += masked_unit(self.items, unit)
-            else:
-                context += unit_payloads(self.items, unit)
+            context += self._sent(unit, self._masked(unit, mask_at))
         return context
 
     def size(self, system: Mapping[str, Any], *, covered: Optional[int] = None) -> int:
@@ -754,10 +888,11 @@ class Conversation:
 
     def transcript(self, middle: Sequence[Unit]) -> str:
         """What the summary call is sent to summarise: the previous summary and the middle, in
-        its masked form, as plain text (no tool is offered to the summary call). The steps that
-        were left at some point of the middle are not said: they are no fact to keep."""
+        its masked form, as plain text (no tool is offered to the summary call). What the platform
+        said at some point of the middle, of the steps that were left or of a reply that was cut
+        off, is not said: it is no fact to keep."""
         mask_at = self._at(self.state.mask_id)
-        plain = [replace(item, line=None) for item in self.items]
+        plain = [replace(item, line=None, before=()) for item in self.items]
         lines: List[str] = [TRANSCRIPT_HEADER]
         if self.state.summary is not None:
             lines.append("Earlier summary:\n" + self.state.summary.content)

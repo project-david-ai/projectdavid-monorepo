@@ -7,6 +7,7 @@ import logging
 import os
 import runpy
 import uuid
+from collections import namedtuple
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -153,6 +154,12 @@ def worker_factory(monkeypatch):
         "_flag_empty_turn",
         {"LOG": log},
     )
+    judge_turn = load_method(
+        "engine/orchestrator_core.py",
+        "OrchestratorCore",
+        "_judge_turn",
+        {"TurnEnd": namedtuple("TurnEnd", "kept ends")},
+    )
     worker_type = type(
         "TogetherDefaultWorker",
         (),
@@ -160,6 +167,7 @@ def worker_factory(monkeypatch):
             "stream": stream,
             "_update_stream_state": update_stream_state,
             "_flag_empty_turn": flag_empty_turn,
+            "_judge_turn": judge_turn,
             "_completion_budget": load_method(
                 "mixins/coding_mixin.py", "CodingMixin", "_completion_budget", {}
             ),

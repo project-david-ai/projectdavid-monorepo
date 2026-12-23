@@ -104,6 +104,7 @@ turns a cache on is noticed at the first such call and not charged wrongly.
 | | cut to fit at each call, as before | all others |
 | The history that Redis holds | at most 200 messages; the oldest 50 go at once when there would be more | all |
 | A coding Run's line of steps left | stays at the end of the result that first showed it ([016](../../016-coding-agent/contracts/coding-tools.md), section 6) | all |
+| What a coding Run's model is told of a reply that was cut off | stands behind the whole of the call before, and stays there in the Run's later calls (the same section) | all |
 
 The managed vision models (Kimi, Qwen3 VL) are never cut: their context is whole, and a request that does
 not fit is refused before it is admitted.
@@ -181,6 +182,9 @@ call's price, and the calls that follow are served again.
 - An Assistant whose instructions, model or tools change, and a Run with instructions of its own.
 - A message that follows a Run without a reply: two messages of one role in a row are merged into one, so
   only what came before them is served.
+- The second of two replies in a row that were cut off, in a coding Run: what the model is told of each is a
+  message, and the two are merged into one in the same way, so only what came before them is served. The
+  managed vision models take both as they are.
 - A research Run's last call, which writes the report, and a call that reminds a research role of its
   protocol.
 

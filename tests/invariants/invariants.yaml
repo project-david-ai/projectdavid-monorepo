@@ -578,6 +578,34 @@ invariants:
       - apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_set_up_context_window
       - apps/core/src/api/entities_api/orchestration/instructions/include_lists.py
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/ergo_base.py::ErgoBaseWorker
+  - id: INV-RUN-10
+    kind: aggregate
+    context: runs
+    aggregate: Run
+    rule: >-
+      A Run whose call to its model failed is never completed. A worker of the engine raises what
+      fails, whoever serves its model: a server that cannot be reached or breaks the connection off,
+      one that answers with an error or sends one in its stream, a provider's key that is missing, and
+      a fault of the worker's own. The engine alone decides then how the Run ends and what its client
+      is told: the Run fails in fixed words and with a reason code, after a coding Run has asked again
+      where that may help (INV-COD-36). Nothing that a server or a connection said of the failure is
+      stored as the model's reply or sent to a client. And before a worker saves anything of a turn
+      whose stream has ended, it asks the engine what that turn was (PI-13, INV-COD-39).
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_judge_turn
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
+      - apps/core/src/api/entities_api/clients/call_faults.py::http_fault
+      - apps/core/src/api/entities_api/clients/vllm_raw_stream.py::_sse_frames
+      - apps/core/src/api/entities_api/clients/ollama_client.py::stream_ollama_raw
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/deepseek_base.py::DeepSeekBaseWorker
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py::DefaultBaseWorker
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/hermes_type_default_base.py::HermesDefaultBaseWorker
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/llama_base.py::LlamaBaseWorker
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/nvidia_base.py::NvidiaBaseWorker
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/ollama_default_base.py::OllamaDefaultBaseWorker
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/service_now_base.py::ServiceNowBaseWorker
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py::VLLMDefaultBaseWorker
   - id: PI-01
     kind: process
     context: runs
@@ -604,21 +632,28 @@ invariants:
     spans: [runs, conversation]
     rule: >-
       A model turn that ends with no reply and no tool call completes no run and leaves nothing
-      in the thread or its history, in the workers that save what a model said (DeepSeek, Qwen,
-      Ergo and the default worker). The engine asks the model once more; a second empty turn in a row
-      fails the run in fixed words, never as completed, and a turn that gave something earns the
-      next empty one its own second try. A reply is text that a reader can read: reasoning, a
-      plan and white space are not one. The output of a research role is judged by the research
-      branch of the engine. The other workers (Llama, Hermes, GPT-OSS, Ollama, vLLM and the legacy
-      NVIDIA and ServiceNow ones) do not flag an empty turn yet.
+      in the thread or its history, whichever of the engine's workers read it. The engine asks the
+      model once more; a second empty turn in a row fails the run in fixed words, never as completed,
+      and a turn that gave something earns the next empty one its own second try. A reply is text that
+      a reader can read: reasoning, a plan and white space are not one. The output of a research role
+      is judged by the research branch of the engine. DeepSeek Flash, a model for chats alone, has a
+      path of its own beside the engine and does not ask yet.
     status: enforced
     code:
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_flag_empty_turn
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_judge_turn
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/deepseek_base.py::DeepSeekBaseWorker
-      - apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py::QwenBaseWorker
-      - apps/core/src/api/entities_api/orchestration/workers/base_workers/ergo_base.py::ErgoBaseWorker
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py::DefaultBaseWorker
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/ergo_base.py::ErgoBaseWorker
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/gpt_oss_base.py::GptOssBaseWorker
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/hermes_type_default_base.py::HermesDefaultBaseWorker
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/llama_base.py::LlamaBaseWorker
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/nvidia_base.py::NvidiaBaseWorker
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/ollama_default_base.py::OllamaDefaultBaseWorker
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py::QwenBaseWorker
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/service_now_base.py::ServiceNowBaseWorker
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py::VLLMDefaultBaseWorker
       - apps/core/src/api/entities_api/utilities/safe_errors.py::EMPTY_REPLY
   - id: PI-17
     kind: process
@@ -1712,8 +1747,8 @@ invariants:
       No Agent Mode Run ends silently. Whichever way the engine stops (an answer, an empty reply,
       a provider failure, a tool that died, the turn budget, a lost worker) the Run is in a
       status of the existing lifecycle: terminal with a fixed text and a machine-readable reason
-      code (empty_reply, internal_error, max_turns, worker_lost, run_failed), or waiting for its
-      client. A Run that ends without completing leaves no Action open, and nothing that the provider
+      code (empty_reply, reply_cut_off, internal_error, max_turns, worker_lost, run_failed), or
+      waiting for its client. A Run that ends without completing leaves no Action open, and nothing that the provider
       or a tool said reaches the client, the Run or the ledger. The turn budget belongs to the Run,
       not to the call: the turns of every call of the Run count against it. A Run whose worker was
       lost and that nobody continues is failed by the recovery program, with the reason code
@@ -2443,7 +2478,8 @@ invariants:
       fixed text that asks for smaller steps, nothing reaches the sandbox, and the turn ends
       with its checkpoint. A stream that requires native tool calls hands a coding Run's
       cut-off reply to the engine, each call with its arguments only when they are complete, and
-      still refuses the cut-off reply of every other Run (spec 016, E42, T055).
+      still refuses the cut-off reply of every other Run (spec 016, E42, T055). What a reply that was
+      cut off before it called a tool means is INV-COD-39's.
     status: enforced
     code:
       - apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_refuse_cut_off_calls
@@ -2468,7 +2504,10 @@ invariants:
       thread: each call has one answer, directly behind it and in the order of the calls, the first
       that came, wherever the thread holds it; a call that has none (its Run was cancelled, or its
       worker was lost) has the fixed words that its outcome is not known; and a tool message that
-      answers no call is left out. Past a share of the budget, the condensation first masks old tool
+      answers no call is left out. A worker that reads its model's calls from the text may keep them in
+      the thread as text, without ids: the results directly behind such a message are its answers, the
+      model is sent them as text too, and the exchange is kept whole, completed, masked and summarised
+      as any other. Past a share of the budget, the condensation first masks old tool
       outputs and long file contents (never in the newest exchanges that the operator keeps, ten by
       default), then summarises the middle, then leaves out the oldest whole exchanges; no worker
       cuts the context it built. Settings that could break a context are refused and keep their
@@ -2485,6 +2524,10 @@ invariants:
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py::VLLMDefaultBaseWorker
       - apps/core/src/api/entities_api/services/coding_condensation.py::_answers_at_calls
       - apps/core/src/api/entities_api/services/coding_condensation.py::_whole
+      - apps/core/src/api/entities_api/services/coding_condensation.py::_text_calls
+      - apps/core/src/api/entities_api/services/coding_condensation.py::_as_sent
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/nvidia_base.py::NvidiaBaseWorker
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/service_now_base.py::ServiceNowBaseWorker
   - id: INV-COD-13
     kind: aggregate
     context: coding
@@ -2497,16 +2540,18 @@ invariants:
       one call to the Run's own model where the Run's calls go (the managed transport, the
       deployment's own server or the worker's), with no tools and the summary's own budget, and
       it is accounted wherever the Run's calls are: an attempt of the Run's owner under the
-      Run's attempt, which the event names. Each step is an event of the Run's attempt with ids
+      Run's attempt, which the event names. It is a whole reply: one that its limit of output tokens
+      cut off, or that broke off, is no summary. Each step is an event of the Run's attempt with ids
       and sizes only. When the system message, the task, the request and the newest exchange do
       not fit, no call is sent and the Run fails in fixed words with the reason code
-      `context_exhausted`, whether its worker raises the failure or reports it.
+      `context_exhausted`, on every worker.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/coding_condensation.py::load_state
       - apps/core/src/api/entities_api/services/coding_condensation.py::call_attempt_id
       - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_summarise
       - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_condensation_complete
+      - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_condensation_text
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py::VLLMDefaultBaseWorker
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/ollama_default_base.py::OllamaDefaultBaseWorker
       - apps/core/src/api/entities_api/services/message_service.py::_reject_reserved_metadata
@@ -2968,7 +3013,8 @@ invariants:
       session of its own beside the Run's; anything else is refused, and an explorer whose call is
       over has its session closed. The sandbox service mounts an explorer's workspace read-only,
       counts its session under its Run in the owner's limit and holds at most eight for one Run.
-      The call's answer is each explorer's last report without its reasoning (taken out in one pass,
+      The call's answer is each explorer's last report, with nothing of a reply that its model was
+      asked for again (INV-COD-39), without its reasoning (taken out in one pass,
       whatever its model opened and never closed), cut to its share of a call's output, or a fixed
       text of how it ended; a call whose tasks are not valid starts none. When the call ends or the
       Run's stream closes, the explorers that still work are cancelled, even one that is being
@@ -3251,24 +3297,28 @@ invariants:
     aggregate: WorkspaceSession
     rule: >-
       A coding Run asks its model again when a call failed for a reason that the next call may not
-      meet: the provider or the billing service was away or busy (a connection that failed or
-      broke off, HTTP 408, 409, 425, 429 or 5xx, an error in the stream), or the answer is no whole
-      turn (it stops before its end or without a finish reason, its finish reason denies its calls,
-      a call's arguments are no JSON). It asks at most three more times in a row, after 1, 5 and 20
+      meet, whichever worker made it: the provider or the billing service was away or busy (a
+      connection that failed or broke off, HTTP 408, 409, 425, 429 or 5xx, an error in the stream), or
+      the answer is no whole turn (its stream stops before its end, or ends in the middle of something
+      without a finish reason; its finish reason denies its calls, or says that a part was withheld or
+      that the provider gave up; one of its frames cannot be read; a call's arguments are no JSON). It
+      asks at most three more times in a row, after 1, 5 and 20
       seconds, and a call that ends as calls end gives the next fault all its tries; then the Run
       fails in the fixed words, as it did at the first fault. Each try has the same context (but for
       the number of steps that are left, INV-COD-38), is a turn of the Run's budget and, on a managed
-      model, an attempt of its own with its own admission. Nothing of an answer that broke off is stored or executed, the client is told of
+      model, an attempt of its own with its own admission. Nothing of an answer that broke off is
+      stored or executed, a whole call in it neither, the client is told of
       no failure, and the owner's cancel ends the wait. Everything else ends the Run at once: a
       refusal (no credit, a refused admission, a request that the provider confirmed invalid, a
       context that does not fit, any other 4xx), a whole answer whose usage cannot be billed, a
       setting that is wrong and a fault of Core's own. So does every fault of a Run that does not
-      declare the coding tool, and every fault that a worker reports to the client itself instead
-      of raising it, as the workers of a deployment's own models do.
+      declare the coding tool.
     status: enforced
     code:
       - apps/core/src/api/entities_api/clients/call_faults.py::is_passing
       - apps/core/src/api/entities_api/clients/call_faults.py::is_passing_status
+      - apps/core/src/api/entities_api/clients/call_faults.py::broke_off
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_judge_turn
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_wait_before_asking_again
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_pause
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
@@ -3288,8 +3338,11 @@ invariants:
       sandbox's question to Core), and the shared context checks a server as strictly as one that
       httpx makes for a client of its own. Each call's context begins with all that the call before
       it was sent, so a prompt cache can serve it, until the context is condensed (INV-COD-13): the
-      clock at the head of the system message stands still (INV-RUN-08), and each line that named
-      the steps left stays where it was (INV-COD-38).
+      clock at the head of the system message stands still (INV-RUN-08), each line that named
+      the steps left stays where it was (INV-COD-38), and so does each message that said why a reply
+      did not end the Run (INV-COD-39). One call is the exception: after two cut-off replies in a row
+      the two messages are one for the models whose templates want the roles to alternate, so the
+      second call begins with all of the first but the end of that message.
     status: enforced
     code:
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
@@ -3310,7 +3363,8 @@ invariants:
       there, and never more than the engine gives every Run (200); the Run's record names it, and a
       Run that uses it up fails in the fixed words (INV-HRN-05). The instruction block says the
       number, and that a reply without a tool call ends the task. From the middle of the budget on
-      the newest tool result of each call, and no other message, ends with the number of steps that
+      the newest tool result of each call, or behind it the message that follows a cut-off reply
+      (INV-COD-39), and no other message, ends with the number of steps that
       are left; in the last quarter that line asks the model to bring its work to an end, and at the
       last step it says that no result would reach it. In the Run's later calls each result goes on
       to say what the reply after it was told: the engine stores the step of a turn beside its
@@ -3324,11 +3378,45 @@ invariants:
       - apps/core/src/api/entities_api/services/coding_tool.py::step_budget
       - apps/core/src/api/entities_api/services/coding_tool.py::steps_line
       - apps/core/src/api/entities_api/services/coding_tool.py::steps_rule
-      - apps/core/src/api/entities_api/services/coding_condensation.py::with_steps_left
-      - apps/core/src/api/entities_api/services/coding_condensation.py::step_of
+      - apps/core/src/api/entities_api/services/coding_condensation.py::with_platform_lines
+      - apps/core/src/api/entities_api/services/coding_condensation.py::turn_of
       - apps/core/src/api/entities_api/services/coding_condensation.py::Item
       - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_condensed_coding_context
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
+  - id: INV-COD-39
+    kind: aggregate
+    context: coding
+    aggregate: WorkspaceSession
+    rule: >-
+      A reply that its limit of output tokens cut off does not end a coding Run, whichever worker
+      read it. When it called no tool, whether it held words or the model's reasoning alone, nothing
+      of it is stored and no client is told of an end. The engine asks the model again at once, which
+      is a turn of the Run's budget, and the model is told why: a message of the platform's own,
+      behind everything that the cut-off call was sent, says that the reply was cut off at its limit,
+      that nothing of it was kept and that smaller steps are needed, and ends with the steps that are
+      left (INV-COD-38). The thread never holds that message. The engine stores the step and the
+      reason of each such reply beside the calls of the reply that follows, never the text, and the
+      message stands there in the Run's later calls too (INV-COD-37). It counts in the size of the
+      context; a masked exchange, a summary and a later Run are told none of it. A cut-off reply takes
+      one of the three further tries in a row that a failed call has (INV-COD-36); with none left the
+      Run fails in fixed words that name the limit, with the reason code `reply_cut_off`. A reply whose
+      stream came to its end without a finish reason, with nothing in it left open, is a whole one.
+      Every other Run ends with a reply that was cut off, as before.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_judge_turn
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_another_try
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
+      - apps/core/src/api/entities_api/services/coding_tool.py::goes_on_text
+      - apps/core/src/api/entities_api/services/coding_condensation.py::turn_note
+      - apps/core/src/api/entities_api/services/coding_condensation.py::turn_of
+      - apps/core/src/api/entities_api/services/coding_condensation.py::with_platform_lines
+      - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_coding_turn
+      - apps/core/src/api/entities_api/clients/delta_normalizer.py::async_iter_deltas
+      - apps/core/src/api/entities_api/clients/vllm_raw_stream.py::_sse_frames
+      - apps/core/src/api/entities_api/utilities/safe_errors.py::REPLY_CUT_OFF
+      - apps/core/src/api/entities_api/harness/recorder.py::failure_code
+      - apps/core/src/api/training/inference_worker.py::VLLMDeployment
   - id: INV-COD-40
     kind: aggregate
     context: coding
@@ -6050,7 +6138,7 @@ gaps:
       that message's text. How much a model gains by it is not proven here.
     regression_tests:
       - test_coding_model_calls.py::test_what_the_model_writes_beside_a_call_goes_back_to_it_with_the_call
-      - test_coding_model_calls.py::test_every_worker_that_saves_only_a_turns_calls_hands_over_the_words_beside_them
+      - test_coding_reply_ends.py::test_every_model_is_sent_what_it_did_and_what_came_of_it
   - id: GAP-81
     severity: medium
     status: closed
@@ -6070,8 +6158,10 @@ gaps:
     encoded_by: []
     resolution: >-
       Closed 2026-12-23 (spec 016 T109): a coding Run asks again at most three times in a row,
-      after 1, 5 and 20 seconds, on the workers that raise their failures to the engine, as those
-      of the managed models do. A refusal still ends the Run at once.
+      after 1, 5 and 20 seconds. A refusal still ends the Run at once. Until T116 this held only on
+      the workers that raise their failures to the engine, as those of the managed models do. This
+      record first said that a Run on the others ended at its first fault. That was wrong: such a Run
+      was completed (GAP-93).
     regression_tests:
       - test_coding_model_calls.py::test_a_coding_run_asks_its_model_again_when_an_answer_breaks_off
       - test_coding_model_calls.py::test_a_coding_run_ends_when_asking_again_does_not_help
@@ -6336,6 +6426,75 @@ gaps:
       - test_run_completion.py::test_no_managed_model_is_told_to_write_its_calls_as_text
       - test_run_completion.py::test_the_managed_families_are_told_the_same_of_a_task
       - test_run_completion.py::test_a_managed_model_that_only_thinks_is_asked_once_more
+  - id: GAP-92
+    severity: medium
+    status: closed
+    title: A reply that was cut off or broke off could end a coding Run as completed
+    invariants: [INV-COD-39, INV-COD-36, INV-COD-13]
+    observed:
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
+      - apps/core/src/api/entities_api/clients/vllm_raw_stream.py::VLLMRawStream
+      - apps/core/src/api/entities_api/clients/delta_normalizer.py::async_iter_deltas
+      - apps/core/src/api/training/inference_worker.py::VLLMDeployment
+    impact: >-
+      A coding Run ends with the first reply that calls no tool. The rule for cut-off replies looked
+      at tool calls alone, so on the workers that read their model's calls from the text (a
+      deployment's own models on vLLM and Ollama, and the models of Together AI and Hyperbolic) a
+      reply that reached its limit of output tokens before its call was the last word: the Run was
+      completed in the middle of its task. So it was with an answer of which the provider withheld a
+      part, one that the provider gave up and one that broke off, and a whole call in such an answer
+      was run. vLLM's client gave the end of every stream a finish reason of its own, and the
+      platform's model server said of every reply that it was whole, so nobody could know there that a
+      reply had been cut off. On the managed models such a reply was asked for again without a word of
+      why, up to three times in a row, and then failed the Run as an internal error; in one of five tasks of a
+      public benchmark the model reached its limit eight times. A summary that was cut off stood for
+      all that it covered in every later call.
+    remediation: >-
+      Ask the finish reason of every reply first, on every worker and in one place; go on after one
+      that was cut off and tell the model why, and take one that broke off for a call that failed.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-23 (spec 016 T116). Every worker of the engine hands over how a reply ended and
+      asks the engine what to do with the turn. A chat, and every other Run without the coding tool,
+      still ends with a cut-off reply, which its reader can see.
+    regression_tests:
+      - test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run
+      - test_coding_reply_ends.py::test_the_model_is_told_that_its_reply_was_cut_off_and_goes_on_to_see_it
+      - test_coding_reply_ends.py::test_a_coding_run_ends_when_its_model_is_cut_off_again_and_again
+      - test_coding_reply_ends.py::test_the_vllm_client_hands_over_how_a_reply_ended
+      - test_coding_reply_ends.py::test_the_ollama_client_hands_over_how_a_reply_ended
+      - test_coding_reply_ends.py::test_the_platforms_own_model_server_says_why_its_engine_ended_a_reply
+      - test_coding_condensation.py::test_a_summary_that_is_no_whole_reply_is_none
+  - id: GAP-93
+    severity: medium
+    status: closed
+    title: A Run whose model call had failed was completed
+    invariants: [INV-RUN-10]
+    observed:
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
+      - apps/core/src/api/entities_api/clients/vllm_raw_stream.py::VLLMRawStream
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py::VLLMDefaultBaseWorker
+    impact: >-
+      Six kinds of worker told the client of a failure themselves and ended as if the model had
+      answered: those of vLLM, Ollama, Hermes and Llama, and the text protocols of DeepSeek and of the
+      default worker. The engine learned nothing of it, found no tool call and completed the Run. It
+      concerned every Run on them, a chat and a coding Run alike, whenever the server was away, answered
+      with an error or broke the connection off. The stream showed an error, but the Run, its owner's
+      list of Runs and the ledger said that it was done, and no coding Run asked again. On vLLM the words
+      `[vLLM error 503]` were stored in the thread as the model's reply. Without the provider's key a Run
+      was completed too, on eight kinds of worker.
+    remediation: >-
+      Let every worker raise what fails, and let the engine alone say how a Run ends.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-23 (spec 005 T059, spec 016 T116). Such a Run fails in the fixed words that a
+      managed model's always did, and a coding Run asks again first. Runs that were stored as completed
+      before stay so.
+    regression_tests:
+      - test_coding_reply_ends.py::test_a_run_whose_model_call_failed_is_never_completed
+      - test_coding_reply_ends.py::test_a_refusal_ends_a_coding_run_at_once
+      - test_coding_reply_ends.py::test_a_run_without_the_key_of_its_provider_is_never_completed
+      - test_coding_reply_ends.py::test_every_worker_asks_the_engine_what_its_turn_was_and_raises_what_fails
   - id: GAP-94
     severity: medium
     status: closed
@@ -6399,6 +6558,34 @@ gaps:
       - test_coding_agent.py::test_what_a_command_leaves_unread_is_never_run_as_a_command
       - test_coding_agent.py::test_a_line_that_slips_in_after_the_end_reports_no_end
       - test_coding_agent.py::test_only_the_end_of_the_command_that_is_waited_for_is_taken
+  - id: GAP-96
+    severity: high
+    status: closed
+    title: On four kinds of worker a coding Run's model never saw what its commands had answered
+    invariants: [INV-COD-12]
+    observed:
+      - apps/core/src/api/entities_api/services/coding_condensation.py::_answers_at_calls
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/nvidia_base.py::NvidiaBaseWorker
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/service_now_base.py::ServiceNowBaseWorker
+    impact: >-
+      Four workers keep a model's calls in the thread as the model wrote them, as text without ids: the
+      default worker, that of Together AI's DeepSeek models, NVIDIA's and ServiceNow's. Since GAP-66 was
+      closed the context of a coding Run leaves out a tool message that answers no call, and it did not
+      know such a call. So the model was sent its own calls and none of their results: it could not
+      know what a command had said or whether an edit had worked, so all it could do was to call again
+      or to answer without them, and no error showed. Core 1.81.1, 1.82.0 and 1.83.0 have the fault. A chat with the same models was
+      not touched. On the NVIDIA and ServiceNow workers no coding Run could work at all, before and
+      after, because they did not say whose Run it was, so that every call was refused.
+    remediation: >-
+      Take the results behind a message with calls in its text for the answers to them, send them to the
+      model as text, and let the two workers name the Run's owner as the others do.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-23 (spec 016 T116). The proofs of the context had looked at calls with ids alone;
+      the new one drives each kind of worker through a call and compares what its model is sent next.
+    regression_tests:
+      - test_coding_reply_ends.py::test_every_model_is_sent_what_it_did_and_what_came_of_it
+      - test_coding_reply_ends.py::test_calls_that_are_kept_as_text_and_their_results_are_one_exchange
   - id: GAP-107
     severity: high
     status: closed

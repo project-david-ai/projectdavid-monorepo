@@ -17,11 +17,12 @@ and access ([002](../002-identity-access/spec.md)), threads from Conversation
 ([004](../004-agent-configuration/spec.md)); it publishes the run status language that the
 execution ledger ([006](../006-execution-ledger/spec.md)), accounting
 ([007](../007-inference-accounting/spec.md)) and the SDK ([012](../012-client-sdk/spec.md))
-follow. Its rules are the invariants `INV-RUN-01` to `INV-RUN-09` and the process invariants
+follow. Its rules are the invariants `INV-RUN-01` to `INV-RUN-10` and the process invariants
 `PI-01`, `PI-12`, `PI-13`, `PI-17` and `PI-19` in [contracts/invariants.md](contracts/invariants.md),
 proved by tests in `tests/invariants/test_runs.py`, for INV-RUN-08
 `tests/invariants/test_prompt_cache.py`, for INV-RUN-09 and PI-13
-`tests/invariants/test_run_completion.py`, for PI-17 `tests/invariants/test_tool_history.py` and for PI-19
+`tests/invariants/test_run_completion.py`, for INV-RUN-10 and PI-13 on every worker
+`tests/invariants/test_coding_reply_ends.py`, for PI-17 `tests/invariants/test_tool_history.py` and for PI-19
 `tests/invariants/test_coding_condensation.py`, where the open gap `GAP-53` is a strict expected
 failure.
 
@@ -182,9 +183,10 @@ prompt, and the ledger and the billing count a finished run.
 **Acceptance Scenarios**:
 
 1. **Given** a turn of reasoning only, a stream with nothing in it, a reply of white space or a
-   plan with no answer and no tool call, **When** the DeepSeek, Qwen, Ergo or default worker ends
+   plan with no answer and no tool call, **When** a worker of the engine ends
    its stream, **Then** nothing is saved to the thread or its history, the run's status is not
-   written and no `complete` frame is sent (PI-13; Ergo's worker since GAP-91, closed 2026-12-23).
+   written and no `complete` frame is sent (PI-13; Ergo's worker since GAP-91 and the last seven since
+   GAP-93, both closed 2026-12-23).
 2. **Given** a turn with a reply, or with a tool call and no text, **Then** it is saved and ends
    the run, or hands the call to its tool, exactly as it did before (PI-13).
 3. **Given** an empty turn, **When** the engine sees it, **Then** it asks the model once more;
@@ -196,6 +198,11 @@ prompt, and the ledger and the billing count a finished run.
    **Given** two empty turns in a row after a tool round, **Then** the run fails (PI-13).
 5. **Given** a research role, **Then** the research branch of the engine judges its output and
    the worker does not flag it (PI-13).
+6. **Given** a model server that cannot be reached, that answers with an error, that sends one in its
+   stream or that breaks the connection off, or a provider's key that is missing, **When** any worker of
+   the engine calls it for a run, **Then** the run is `failed` in fixed words with a reason code, its
+   client gets one error frame, and nothing of what the server said is saved as a reply or sent
+   (INV-RUN-10; GAP-93 closed 2026-12-23).
 
 ### User Story 6 - A model sees every tool call and result of its run (Priority: P2)
 
@@ -367,10 +374,13 @@ as_text or text_protocol"`.
   10:00 UTC`), so an assistant there cannot say what the exact time is unless a tool tells it.
 - The second try is a turn of the same run, in the same context (nothing was saved), so it counts
   against the turn limit, and a model that ends every turn empty costs two provider calls before
-  its run fails. Only the workers that save what a model said (DeepSeek, Qwen and the default
-  worker) flag an empty turn. The Llama, Hermes, GPT-OSS, Ollama and vLLM workers save only the
-  visible reply, so they never saved a wrapper, but a turn with nothing in it still completes the
-  run there; the NVIDIA and ServiceNow workers run through the legacy SDK and are unchanged.
+  its run fails. Every worker of the engine flags an empty turn since GAP-93 was closed (2026-12-23);
+  before, only those that save what a model said (DeepSeek, Qwen, Ergo and the default worker) did.
+  DeepSeek Flash, a model for chats alone, has a path of its own beside the engine and does not flag one
+  yet.
+- A chat, like every run without the coding tool, still ends with a reply that its limit of output tokens
+  cut off: its reader sees the piece and can ask for the rest. What a coding run does then is INV-COD-39 of
+  [016](../016-coding-agent/spec.md).
 
 ## Requirements *(mandatory)*
 
@@ -413,8 +423,8 @@ as_text or text_protocol"`.
   an execution epoch, originates an execution event, is under an evidence retention hold or
   parents a delegation, in any of the daemon's passes. Invariant: PI-12.
 - **FR-010** (a turn with nothing to say finishes nothing): A model turn that ends with no reply
-  and no tool call MUST complete no run and leave nothing in the thread or its history, in the
-  workers that save what a model said (DeepSeek, Qwen, Ergo and the default worker). The engine MUST
+  and no tool call MUST complete no run and leave nothing in the thread or its history, whichever of the
+  engine's workers read it. The engine MUST
   ask the model once more, a second empty turn in a row MUST fail the run in fixed words, and a
   turn that gave something MUST earn the next empty one its own second try. A reply is text that
   a reader can read: reasoning, a plan and white space are not one. The output of a research
@@ -441,6 +451,13 @@ as_text or text_protocol"`.
   the run and the settings of its Assistant, nor ask for one so when it asks again. A worker that reads
   them from the text MUST go on saying how they are written. Every managed model MUST be told the same of
   a coding task. Invariant: INV-RUN-09.
+- **FR-015** (a run whose model could not answer is no finished run): A run whose call to its model failed
+  MUST NOT be completed, whichever of the engine's workers made the call and whoever serves the model. The
+  worker MUST raise the failure and the engine alone MUST decide how the run ends: in fixed words, with a
+  reason code and one error frame, after a coding run has asked again where that may help (FR-065 of
+  [016](../016-coding-agent/spec.md)). Nothing that a server or a connection said of the failure may be
+  stored as the model's reply or sent to a client. Before a worker saves anything of a turn it MUST ask the
+  engine what the turn was. Invariant: INV-RUN-10.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -454,10 +471,10 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 14 invariants of this context (9 aggregate, 5 process) are proved by at least
-  one test (55 test functions, 2 of them on a MySQL server); checked by `test_registry.py`. PI-19 is partial: its proofs for
+- **SC-001**: All 15 invariants of this context (10 aggregate, 5 process) are proved by at least
+  one test (62 test functions, 2 of them on a MySQL server); checked by `test_registry.py`. PI-19 is partial: its proofs for
   coding runs pass and its proof for ordinary runs is the strict expected failure of GAP-53.
-- **SC-002**: All 127 required run mutants are killed; checked by
+- **SC-002**: All 172 required run mutants are killed; checked by
   `python mutation/run_kill_list.py --context runs`, and with `--mysql` for M-RUN-45.
 - **SC-003**: After remediation, GAP-13 (medium) is closed and detected by its strict expected
   failure turning into an unexpected pass. It was closed on 2026-12-12. GAP-19 (medium, a model
@@ -479,6 +496,10 @@ Full model: [data-model.md](data-model.md).
   calls as text, which its worker never reads, and because a turn of reasoning alone completed the run)
   was found when five tasks of a public benchmark were run on Ergo, and closed the same day with
   INV-RUN-09, which is new, and PI-13 restated; its regression tests and 23 required mutants guard it.
+  GAP-93 (medium: on six kinds of worker a run whose model server was away, refused or broke off was
+  completed, and on eight one whose provider's key was missing) was found when every worker was driven
+  through every end that a reply can have, and closed the same day with INV-RUN-10, which is new, and PI-13
+  restated for all workers; its regression tests and 45 required mutants guard it.
 - **SC-004**: The run status vocabulary is identical across runs, the ledger, the reconciler and
   the SDK (INV-ARC-02 in [001](../001-platform-baseline/spec.md), PI-11 in
   [012](../012-client-sdk/spec.md)).
@@ -493,7 +514,8 @@ Full model: [data-model.md](data-model.md).
   all (PI-13), not what it said, and of the prompt only that every tool exchange reaches the model
   when Core writes the prompt as text itself (PI-17), what a context keeps when the history no
   longer fits (PI-19), that one call's prompt begins like the last one's (INV-RUN-08) and that it asks for
-  calls in the form that the worker reads (INV-RUN-09).
+  calls in the form that the worker reads (INV-RUN-09). Of a call to the model that failed it covers how the
+  run ends (INV-RUN-10), not why the call failed.
 - Process invariants this context takes part in but does not own (PI-02, PI-03, PI-04, PI-05,
   PI-06, PI-07, PI-11, PI-14, PI-15) are specified by their owners and listed in the contract.
 - The code that a model wrote through the code interpreter tool runs in the execution sandbox
@@ -502,7 +524,9 @@ Full model: [data-model.md](data-model.md).
   execution ends (PI-14). This spec does not cover what the code does.
 - An empty turn that comes from a cap is still an empty turn (PI-13): a model that spends the
   assistant's `max_tokens` on hidden reasoning ends with the finish reason `length` and nothing to
-  say, the engine asks once more with the same request, and the run then fails in fixed words. The
+  say, the engine asks once more with the same request, and the run then fails in fixed words. (A coding
+  run tells its model that it was cut off and asks up to three times, INV-COD-39 of
+  [016](../016-coding-agent/spec.md).) The
   playground assistant now starts on Auto, so it has no cap of its own to spend
   ([004](../004-agent-configuration/spec.md), INV-AGT-05, GAP-26); an owner who sets a cap that is
   too small for the model's reasoning still gets the failed run, and the log line `EMPTY_TURN`

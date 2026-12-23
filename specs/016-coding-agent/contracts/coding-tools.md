@@ -257,6 +257,13 @@ workspace is refused, and the host never opens a path that the guest controls.
 | a `timeout` that is no number, or not a finite one | `A parameter that this command needs is missing or not valid.` |
 | a cut-off tool call (section 6) | `Your last reply was cut off before its tool call was complete. Make the change in smaller steps.` |
 
+One text stands in no answer of a tool but in a message of its own, after a reply that was cut off before
+it called one (section 6):
+
+> Note from the platform: your last reply reached the limit of output tokens before it called a tool, so it
+> was cut off and nothing of it was kept. Think less at a time and work in smaller steps: call the next tool
+> soon, and write a long file in several calls. If the work is done, reply with a shorter summary.
+
 The placeholders are numbers only. The texts reach the model; the record and the logs hold the
 outcome only (INV-COD-10). A command that was not run is `refused` since tasks T117; it was `ok` before.
 
@@ -270,19 +277,40 @@ outcome only (INV-COD-10). A command that was not run is `refused` since tasks T
   native tool calls hands a coding Run's cut-off reply to the engine, with each call's arguments
   only when they are a complete JSON object, and still refuses the cut-off reply of every other
   Run (research E42 and D74, tasks T055).
-- **A call to the model that fails (INV-COD-36, tasks T109, research D98).** A coding Run asks its
+- **A reply that was cut off before it called a tool (INV-COD-39, tasks T116, research D104).** A reply
+  without a tool call ends the task, so one that the completion budget cut off, in its words or in its
+  reasoning, must not be taken for it. Nothing of it is stored, the client is sent no `complete` frame, and
+  the engine asks the model again at once. The model is told why in a message of its own (section 5), role
+  `user`, behind everything that the cut-off call was sent, and that message ends with the line of the steps
+  that are left (below), counted for the reply that it asks for. The thread never holds it: the engine keeps
+  the step and the reason (`cut_off`) beside the calls of the next reply that has some, and makes the
+  message again from them, so it stands there in the Run's later calls. A later Run of the thread is not
+  told of it. Every such reply is a turn of the budget and takes one of the three further tries in a row that
+  a failed call has; a reply that ends as replies end gives all of them back. With none left the Run fails
+  with `The model reached its limit of output tokens again and again before it finished a reply or a tool
+  call. Allow it more output tokens, ask for less at once, or choose another model.` and the reason code
+  `reply_cut_off`. Between a cut-off reply and the next one with calls the reason is in the worker's memory
+  alone: a Run that another worker takes over just then is asked again without the message. A reply whose
+  stream ended without a finish reason and left nothing open is a whole one, because some servers name
+  none. Every other Run ends with a cut-off reply, as before.
+- **A call to the model that fails (INV-COD-36, tasks T109 and T116, research D98).** A coding Run asks its
   model again when the reason may be gone at the next call: a connection that failed or broke off,
   HTTP 408, 409, 425, 429 or 5xx, an error in the stream, a billing service that is away, or an
-  answer that is no whole turn (no end, no finish reason, a finish reason that denies its calls,
-  arguments that are no JSON). It waits 1, 5 and 20 seconds before the first, second and third
+  answer that is no whole turn: no end; no finish reason in the middle of something; a finish reason that
+  denies its calls, or that says that a part was withheld (`content_filter`) or that the provider gave up
+  (`error`, `abort`, `insufficient_system_resource`); a frame that cannot be read; arguments that are no
+  JSON. It waits 1, 5 and 20 seconds before the first, second and third
   further try in a row; then the Run fails as before. Nothing of the answer that broke off is stored
-  or executed; each try is a turn of the Run's budget and, on a managed model, an attempt with its own
+  or executed, a whole call in it neither; each try is a turn of the Run's budget and, on a managed model,
+  an attempt with its own
   admission; the owner's cancel ends the wait. The client sees what the answer had streamed and then
   the next answer's text, and no error. A refusal (no credit, a refused admission, a request that the
   provider confirmed invalid, a context that does not fit, any other 4xx), a whole answer without
-  usable usage and a fault of Core's own end the Run at once, and so does every fault on a worker that
-  reports it to the client itself (a deployment's own models on vLLM and Ollama, the Hermes and Llama
-  workers, the text protocols of the default and DeepSeek workers).
+  usable usage and a fault of Core's own end the Run at once. The rule is the same on every worker of the
+  engine, because each of them raises what fails (INV-RUN-10 of [005](../../005-run-execution/spec.md)).
+  Until T116 six of them (a deployment's own models on vLLM and Ollama, the Hermes and Llama workers, the
+  text protocols of the default and DeepSeek workers) told the client of a failure themselves. This
+  contract said that such a Run ended at its first fault; in truth it was completed (GAP-93).
 - **The steps of a task (INV-COD-38, tasks T112, research D102).** A step is one reply of the model,
   however many tools it calls: a turn of the Run's budget. The budget is the Assistant's `max_turns`,
   as the Run took it over when it was created, when the owner allows more than one there, and never
@@ -302,7 +330,9 @@ outcome only (INV-COD-10). A command that was not run is `refused` since tasks T
   one before it was sent and a prompt cache can serve it
   ([007](../../007-inference-accounting/contracts/prompt-caching.md)). It is not stored: the engine keeps
   the step of each turn beside the turn's calls and makes the line again from it. When a call broke off
-  and was asked again, the line of the reply that was kept stands. A later Run of the thread sees its own
+  and was asked again, the line of the reply that was kept stands. After a cut-off reply the result keeps
+  the line that this reply was told, and the message behind it ends with the next one. A later Run of the
+  thread sees its own
   lines and none of an earlier Run's. The lines count in the size of the context. The stored result stays
   what the tool answered, and no client is sent a line. A reply without a tool call ends the Run as
   completed at any step. For every Run without the coding tool `max_turns` stays advice

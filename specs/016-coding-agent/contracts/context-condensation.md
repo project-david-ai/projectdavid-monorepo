@@ -5,7 +5,8 @@ whose snapshot declares the coding tool; every other Run keeps the legacy trunca
 are the open gap GAP-53 of `runs` (the proposed PG-01). Rules: INV-COD-12, INV-COD-13, INV-COD-35,
 INV-COD-37 (that a prompt cache can serve each call; what such a cache serves is in
 [prompt-caching.md](../../007-inference-accounting/contracts/prompt-caching.md) of 007), INV-COD-38
-(the steps that are left) and PI-19 ([invariants.md](invariants.md)). Evidence: masking old observations matches LLM
+(the steps that are left), INV-COD-39 (why a reply did not end the Run) and PI-19
+([invariants.md](invariants.md)). Evidence: masking old observations matches LLM
 summarisation at half the cost of keeping everything, and a hybrid saves more (research O5); OpenHands
 keeps a head and a tail and summarises the middle (research O1).
 
@@ -60,6 +61,13 @@ start (else both defaults); `CODING_KEEP_RECENT_EXCHANGES` is a whole number fro
   (GAP-71). The context moves an answer behind its call, counts the first one, gives a call that has
   none the words that recovery stores for an unknown outcome (INV-HRN-09) and leaves out a tool
   message that answers no call. It is measured, masked and written into a summary in that form.
+- Calls that the thread keeps as text (tasks T116, GAP-96). The default worker, the DeepSeek worker and the
+  NVIDIA and ServiceNow workers store a model's reply as it was written, with its calls in `<fc>` tags and
+  without ids. The tool messages directly behind such a reply are its answers. The exchange is one unit like
+  any other; the model is sent each answer as a `user` message that begins with `Tool output:`, which is
+  how the text protocol gives a result, since a tool message without a call before it means nothing to a
+  provider; and a call of the reply that has no answer is given the words of an unknown outcome. Masking
+  shortens the long `file_editor` arguments inside of the tags too.
 - What the model wrote beside its calls, with them (INV-COD-35, tasks T108, GAP-80). The message
   that holds a turn's calls has the words in its metadata, `{"coding_note": {"text": <the words>,
   "step": <the turn's step>}}` (each of the two only when there is one), and the context gives the words as
@@ -76,6 +84,12 @@ start (else both defaults); `CODING_KEEP_RECENT_EXCHANGES` is a whole number fro
   size counts the lines. A masked result says none, and neither does the text that a summary is written
   from: the steps that were left at some point are no fact to keep. A later Run of the thread is sent none
   of an earlier Run's lines, whose numbers are not its own.
+- The message that said why a reply did not end the Run (INV-COD-39, tasks T116;
+  [coding-tools.md](coding-tools.md), section 6). It is made in the same way, from `"went_on"` in the
+  metadata of the next message with calls (`[[<step>, "cut_off"], ...]`), and stands right before that
+  message, where the model first read it. Until a reply with calls has come it is the end of the context:
+  no boundary can name it, and it never counts as the Run's request. Every size counts it; a masked
+  exchange, a summary and a later Run go without it, like the lines.
 - Every stored message, unchanged: condensation changes what a call sees, never the thread.
 
 The context is the system message; then the head items that a boundary covers; then the newest
@@ -128,6 +142,8 @@ message, and is kept or summarised with it.
   another provider's with the key that the Run's calls use. It offers no tools and asks for at most
   `CODING_SUMMARY_MAX_TOKENS` (4,096) completion tokens, or the model's completion cap when that is
   smaller.
+- Its reply must be a whole one (tasks T116). One that its limit of output tokens cut off, or that broke
+  off, would stand for all that it covers in every later call, so it is a call that failed.
 - It is stored as a message of the thread, role `user`, whose content starts with the fixed line
   `Summary of the earlier part of this conversation (made by the platform):`, with the metadata
   `{"condensation": {"boundary_message_id": <id>}}`. The metadata key `condensation` is reserved for
@@ -137,8 +153,8 @@ message, and is kept or summarised with it.
   message id, the boundary, the token sizes before and after, the turn, the usage attempt of the
   summary call (where the Run's calls are accounted) and the SHA-256 of the content as the event's
   evidence digest.
-- If the call fails (the provider, the billing service or a cancellation) or says nothing, nothing
-  is stored and section 6 applies.
+- If the call fails (the provider, the billing service, a cancellation or a reply that is no whole one) or
+  says nothing, nothing is stored and section 6 applies.
 
 ### Trust (INV-COD-13)
 
@@ -165,8 +181,7 @@ event ignored.
 - Before any step, and after them when nothing more can be left out: if the system message, the
   head and the newest exchange alone do not fit in `B`, no call is made, not even a summary. The
   Run ends as failed with the fixed text `The conversation no longer fits the model's context.` and
-  the reason code `context_exhausted` (an `agent_run_failed` of spec 014), whether the worker raises
-  the failure or reports it as a frame of its own.
+  the reason code `context_exhausted` (an `agent_run_failed` of spec 014), on every worker.
 
 ## 7. Accounting of an Agent Mode Run's calls
 

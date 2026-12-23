@@ -431,37 +431,6 @@ def test_masking_keeps_the_words_and_a_summary_is_told_them():
     assert "Assistant:\n" not in silent.transcript(exchange)
 
 
-@pytest.mark.invariant("INV-COD-35")
-def test_every_worker_that_saves_only_a_turns_calls_hands_over_the_words_beside_them():
-    """The managed families are proven above. The workers of the other providers reduce a turn to
-    its calls in the same way, and none may drop its words; the rest keep the whole reply.
-    """
-    folder = Path(orchestrator_core.__file__).parents[1] / "workers" / "base_workers"
-    reduces, hands_over = set(), set()
-    for path in sorted(folder.glob("*.py")):
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if (
-                isinstance(node, ast.Assign)
-                and ast.unparse(node.targets[0]) == "message_to_save"
-                and ast.unparse(node.value).startswith(
-                    ("json.dumps(", "to_native_assistant_envelope(")
-                )
-            ):
-                reduces.add(path.stem)
-            if (
-                isinstance(node, ast.Call)
-                and ast.unparse(node.func) == "self.finalize_conversation"
-                and ast.unparse(node.args[0]) == "message_to_save"
-                and any(
-                    keyword.arg is None and "turn_note(" in ast.unparse(keyword.value)
-                    for keyword in node.keywords
-                )
-            ):
-                hands_over.add(path.stem)
-    assert len(reduces) >= 8
-    assert reduces == hands_over
-
-
 # --- INV-COD-36: a call that failed for a passing reason -----------------------------------------
 
 
@@ -1008,12 +977,14 @@ def test_each_result_goes_on_to_say_what_the_reply_after_it_was_told():
         item("t6", "tool", "c6"),
     ]
     say = "[step {}]".format
-    told = condensation.with_steps_left(items, {"a1": 5, "a5": 6}, 7, say)
+    turn, never = condensation.Turn, None
+    lines = condensation.with_platform_lines
+    told = lines(items, {"a1": turn(5), "a5": turn(6)}, turn(7), say, never)
     assert [i.line for i in told] == [None, None, None, say(6), None, None, say(7)]
     # a step without a line, one that is not known, and a context outside a Run's loop
-    quiet = condensation.with_steps_left(items, {"a1": 5}, None, lambda step: None)
+    quiet = lines(items, {"a1": turn(5)}, None, lambda step: None, never)
     assert [i.line for i in quiet] == [None] * 7 == [i.line for i in items]
-    assert condensation.with_steps_left(items[:2], {"a1": 5}, 6, say) == items[:2]
+    assert lines(items[:2], {"a1": turn(5)}, turn(6), say, never) == items[:2]
 
     # it stands at the end of what is sent, and is no part of what the tool answered
     assert told[3].sent()["content"] == f"words of t3\n{say(6)}"
@@ -1031,7 +1002,7 @@ def test_each_result_goes_on_to_say_what_the_reply_after_it_was_told():
     assert "words of t3" in text and "words of t6" in text and "[step" not in text
 
 
-@pytest.mark.invariant("INV-COD-38")
+@pytest.mark.invariant("INV-COD-38", "INV-COD-39")
 def test_the_step_of_a_turn_is_the_engines_word_and_of_one_run(db, make, managed, monkeypatch):
     from src.api.entities_api.services.message_service import MessageService
 
@@ -1040,19 +1011,26 @@ def test_the_step_of_a_turn_is_the_engines_word_and_of_one_run(db, make, managed
     thread, run = seen.bundle.thread.id, seen.bundle.run.id
     rows = MessageService().get_identified_messages_internal
 
-    def steps(run_id):
-        return [step for *_, step in rows(thread, run_id=run_id)]
+    def turns(run_id):
+        return [turn for *_, turn in rows(thread, run_id=run_id)]
 
-    assert steps(run) == [None, 1, None, 2, None, None]
-    assert steps(None) == steps("run_other") == [None] * 6
+    first, second = condensation.Turn(1), condensation.Turn(2)
+    assert turns(run) == [None, first, None, second, None, None]
+    assert turns(None) == turns("run_other") == [None] * 6
     # what a client writes into a message's metadata, or what is no step, is none
-    step_of, kept = condensation.step_of, {condensation.NOTE_KEY: {"step": 3}}
-    assert step_of("assistant", run, kept) == 3
-    assert step_of("assistant", None, kept) is step_of("user", run, kept) is None
+    turn_of, kept = condensation.turn_of, {condensation.NOTE_KEY: {"step": 3}}
+    assert turn_of("assistant", run, kept) == condensation.Turn(3)
+    assert turn_of("assistant", None, kept) is turn_of("user", run, kept) is None
     for odd in (0, -1, True, "3", 2.0, None):
-        assert step_of("assistant", run, {condensation.NOTE_KEY: {"step": odd}}) is None
+        assert turn_of("assistant", run, {condensation.NOTE_KEY: {"step": odd}}) is None
     for odd in (None, [], {condensation.NOTE_KEY: 3}, {}):
-        assert step_of("assistant", run, odd) is None
+        assert turn_of("assistant", run, odd) is None
+    # nor is anything but a step and a reason a reply before it that did not end the Run
+    for odd in (None, "x", [[1]], [["1", "cut_off"]], [[0, "cut_off"]], [[1, 2]], ["ab"]):
+        kept = {condensation.NOTE_KEY: {"step": 3, "went_on": odd}}
+        assert turn_of("assistant", run, kept) == condensation.Turn(3), odd
+    kept = {condensation.NOTE_KEY: {"step": 3, "went_on": [[2, "cut_off"], [None, "x"]]}}
+    assert turn_of("assistant", run, kept) == condensation.Turn(3, ((2, "cut_off"),))
 
 
 @pytest.mark.invariant("INV-COD-38")

@@ -1,0 +1,919 @@
+# Required mutation kill list, part 12: how a model's reply ended, on every worker, and what the Run
+# does then (spec 016 phase 15, spec 005; GAP-92, GAP-93, GAP-96): a reply that was cut off before it
+# called a tool is asked for again and its model is told why (INV-COD-39); an answer that is only a
+# part of one is no answer, whoever reads its calls (INV-COD-36); a call to the model that failed never
+# leaves a completed Run (INV-RUN-10); a model is sent the results of the calls that its worker keeps
+# as text (INV-COD-12); and what else is made of a reply is made of a whole one (INV-COD-13,
+# INV-COD-28, PI-13). Same schema as kill_list.yaml, whose header describes it.
+version: 1
+mutants:
+  # ---------------------------------------------------------------- INV-COD-39: a reply that was cut off before it called a tool
+  - id: M-COD39-01
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "            if reason == \"length\":\n"
+        replace: "            if False:\n"
+    tests:
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[default]"
+      - test_coding_reply_ends.py::test_the_model_is_told_that_its_reply_was_cut_off_and_goes_on_to_see_it
+    rationale: "A reply that its limit of output tokens cut off is the model's last word: the Run is completed in the middle of its task."
+
+  - id: M-COD39-02
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                    self._goes_on = coding_tool.CUT_OFF\n                    return TurnEnd(kept=False, ends=False)\n"
+        replace: "                    self._goes_on = coding_tool.CUT_OFF\n                    return TurnEnd(kept=True, ends=False)\n"
+    tests:
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[default]"
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[hermes]"
+    rationale: "What was cut off is saved in the thread as the agent's message, and goes back to the model as its own words."
+
+  - id: M-COD39-03
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                    self._goes_on = coding_tool.CUT_OFF\n                    return TurnEnd(kept=False, ends=False)\n"
+        replace: "                    self._goes_on = coding_tool.CUT_OFF\n                    return TurnEnd(kept=False, ends=True)\n"
+    tests:
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[default]"
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[vllm]"
+    rationale: "The worker tells the client that the Run is complete, while the engine asks the model again."
+
+  - id: M-COD39-04
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "        if getattr(self, \"_coding\", None):\n            reason = getattr(self, \"_provider_finish_reason\", None)\n"
+        replace: "        if True:\n            reason = getattr(self, \"_provider_finish_reason\", None)\n"
+    tests: [test_coding_reply_ends.py::test_any_other_run_ends_with_a_reply_that_was_cut_off]
+    rationale: "The rule reaches a chat, whose answer that reached its limit is taken away from the person who reads it."
+
+  - id: M-COD39-05
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                if self._goes_on is not None:\n"
+        replace: "                if False:\n"
+    tests:
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[default]"
+      - test_coding_reply_ends.py::test_the_model_is_told_that_its_reply_was_cut_off_and_goes_on_to_see_it
+    rationale: "The engine does not ask what the worker found: a turn without a call is the end of the Run."
+
+  - id: M-COD39-06
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                    self._coding.setdefault(\"went_on\", []).append(\n                        (turn_count, self._goes_on)\n                    )\n"
+        replace: ""
+    tests:
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[default]"
+      - test_coding_reply_ends.py::test_the_model_is_told_that_its_reply_was_cut_off_and_goes_on_to_see_it
+    rationale: "The model is asked again with the same request and is told nothing, so it thinks until its limit once more."
+
+  - id: M-COD39-07
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                elif not self._another_try():\n                    raise SafeError(REPLY_CUT_OFF)\n"
+        replace: ""
+    tests: [test_coding_reply_ends.py::test_a_coding_run_ends_when_its_model_is_cut_off_again_and_again]
+    rationale: "A model that is cut off every time is asked until the Run has no turn left, and every reply is paid for."
+
+  - id: M-COD39-08
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                if self._goes_on != coding_tool.CUT_OFF:\n                    # The call ended as calls end: the next one that fails has all its tries.\n                    self._call_faults = 0\n                elif not self._another_try():\n"
+        replace: "                self._call_faults = 0\n                if self._goes_on == coding_tool.CUT_OFF and not self._another_try():\n"
+    tests: [test_coding_reply_ends.py::test_a_coding_run_ends_when_its_model_is_cut_off_again_and_again]
+    rationale: "Every cut-off reply gives the Run all its tries again, so they never run out."
+
+  - id: M-COD39-09
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                    raise SafeError(REPLY_CUT_OFF)\n"
+        replace: "                    raise RuntimeError(REPLY_CUT_OFF)\n"
+    tests: [test_coding_reply_ends.py::test_a_coding_run_ends_when_its_model_is_cut_off_again_and_again]
+    rationale: "The owner reads that something failed inside, and not that the model's replies were cut off."
+
+  - id: M-COD39-10
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                self._empty_turn = False\n                self._goes_on = None\n                # Each turn"
+        replace: "                self._empty_turn = False\n                # Each turn"
+    tests: [test_coding_reply_ends.py::test_the_model_is_told_that_its_reply_was_cut_off_and_goes_on_to_see_it]
+    rationale: "The reason of one turn stays for every turn after it: a reply with calls is asked for again too."
+
+  - id: M-COD39-11
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                    self._coding.pop(\"went_on\", None)\n"
+        replace: "                    pass\n"
+    tests: [test_coding_reply_ends.py::test_the_model_is_told_that_its_reply_was_cut_off_and_goes_on_to_see_it]
+    rationale: "What the Run went on after once is stored beside every later turn, and the model is told of it again and again."
+
+  - id: M-COD39-12
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "        if coding.get(\"went_on\"):\n            beside[\"went_on\"] = [list(reply) for reply in coding[\"went_on\"]]\n"
+        replace: ""
+    tests: [test_coding_reply_ends.py::test_the_model_is_told_that_its_reply_was_cut_off_and_goes_on_to_see_it]
+    rationale: "The next reply with calls forgets why the Run had gone on: what the model was told is taken away behind its back, and no prompt cache can serve the call."
+
+  - id: M-COD39-13
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "            and _is_step(reply[0])\n            and isinstance(reply[1], str)\n"
+        replace: ""
+    tests: [test_coding_model_calls.py::test_the_step_of_a_turn_is_the_engines_word_and_of_one_run]
+    rationale: "Anything that stands beside a call is taken for a step, so one odd record ends the Run."
+
+  - id: M-COD39-14
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "        texts = (goes_on(reason, step) for reason, step in later if reason)\n"
+        replace: "        texts = ()\n"
+    tests:
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[default]"
+      - test_coding_reply_ends.py::test_the_model_is_told_that_its_reply_was_cut_off_and_goes_on_to_see_it
+    rationale: "The reason is stored and nobody is told."
+
+  - id: M-COD39-15
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "    end = said(now) if now is not None else ()\n"
+        replace: "    said(now) if now is not None else ()\n    end: Tuple[str, ...] = ()\n"
+    tests:
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[default]"
+      - test_coding_reply_ends.py::test_the_model_is_told_that_its_reply_was_cut_off_and_goes_on_to_see_it
+    rationale: "The model is told only once it has called a tool again, not in the call that asks it for one."
+
+  - id: M-COD39-16
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "_platform_message(text), steering=True)\n"
+        replace: "_platform_message(text))\n"
+    tests: [test_coding_reply_ends.py::test_a_masked_or_summarised_exchange_goes_without_what_the_platform_said_there]
+    rationale: "What the platform says last passes for the Run's request, which then stays in the context for good."
+
+  - id: M-COD39-17
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "            told[newest] = steps_left(first)\n"
+        replace: "            told[newest] = steps_left(turn.step)\n"
+    tests:
+      - test_coding_reply_ends.py::test_the_model_is_told_that_its_reply_was_cut_off_and_goes_on_to_see_it
+      - test_coding_reply_ends.py::test_a_masked_or_summarised_exchange_goes_without_what_the_platform_said_there
+    rationale: "The newest result counts its steps down again at each cut-off reply, so the next call does not begin with the one before."
+
+  - id: M-COD39-18
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "        plain = [replace(item, line=None, before=()) for item in self.items]\n"
+        replace: "        plain = [replace(item, line=None) for item in self.items]\n"
+    tests: [test_coding_reply_ends.py::test_a_masked_or_summarised_exchange_goes_without_what_the_platform_said_there]
+    rationale: "A summary is told that replies were cut off, and keeps it as a fact of the task."
+
+  - id: M-COD39-19
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "    payloads = [dict(items[i].payload) for i in range(unit.start, unit.end)]\n    if not unit.tool:\n        return payloads\n"
+        replace: "    payloads = [dict(items[i].payload) for i in range(unit.start, unit.end)]\n    payloads[0][\"content\"] = \"\\n\".join([*items[unit.start].before, _text(payloads[0].get(\"content\"))])\n    if not unit.tool:\n        return payloads\n"
+    tests: [test_coding_reply_ends.py::test_a_masked_or_summarised_exchange_goes_without_what_the_platform_said_there]
+    rationale: "What was said of old replies stays in the context after they were masked."
+
+  - id: M-COD39-20
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "    said = (TEXTS_GOES_ON.get(reason), steps_line(step, budget))\n"
+        replace: "    said = (TEXTS_GOES_ON.get(reason),)\n"
+    tests:
+      - test_coding_reply_ends.py::test_what_a_model_is_told_when_its_run_goes_on
+      - test_coding_reply_ends.py::test_the_budget_ends_a_run_whose_replies_are_cut_off
+    rationale: "The model is not told that the reply that it is asked for again is its last."
+
+  - id: M-COD39-21
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "    said = (TEXTS_GOES_ON.get(reason), steps_line(step, budget))\n"
+        replace: "    said = (TEXTS_GOES_ON[CUT_OFF], steps_line(step, budget))\n"
+    tests: [test_coding_reply_ends.py::test_what_a_model_is_told_when_its_run_goes_on]
+    rationale: "A reason that another version stored is told as a reply that was cut off."
+
+  - id: M-COD39-22
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "        cut_off = bool(cut_off_calls and effective_finish_reason == \"length\")\n"
+        replace: "        cut_off = bool(\n            cut_off_calls and effective_finish_reason == \"length\" and pending_tool_calls\n        )\n"
+    tests: [test_coding_reply_ends.py::test_the_model_is_told_that_its_reply_was_cut_off_and_goes_on_to_see_it]
+    rationale: "On a managed model a cut-off reply without a call is refused as a broken one: the model is asked again and not told why."
+
+  - id: M-COD39-23
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/harness/recorder.py
+    edits:
+      - find: "    if text == safe_errors.REPLY_CUT_OFF:\n        return v.REASON_REPLY_CUT_OFF\n"
+        replace: ""
+    tests: [test_coding_reply_ends.py::test_a_coding_run_ends_when_its_model_is_cut_off_again_and_again]
+    rationale: "The Run's record says that it failed, and not of what."
+
+  - id: M-COD39-24
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "        return condensation.Turn(step, tuple(coding.get(\"went_on\") or ()))\n"
+        replace: "        return condensation.Turn(step)\n"
+    tests:
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[default]"
+      - test_coding_reply_ends.py::test_the_model_is_told_that_its_reply_was_cut_off_and_goes_on_to_see_it
+    rationale: "The context builder does not ask why the Run went on."
+
+  - id: M-COD39-25
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/clients/vllm_raw_stream.py
+    edits:
+      - find: "                            yield {\"_projectdavid_sse_done\": True}\n"
+        replace: "                            yield {\"done\": True, \"done_reason\": \"stop\", \"message\": {\"content\": \"\"}}\n"
+    tests: [test_coding_reply_ends.py::test_the_vllm_client_hands_over_how_a_reply_ended]
+    rationale: "The client of vLLM gives the end of every stream a finish reason of its own, so no reply was ever cut off there."
+
+  - id: M-COD39-26
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/clients/vllm_raw_stream.py
+    edits:
+      - find: "                            \"finish_reason\": choice.get(\"finish_reason\"),\n"
+        replace: "                            \"finish_reason\": None,\n"
+        count: 2
+    tests:
+      - test_coding_reply_ends.py::test_the_vllm_client_hands_over_how_a_reply_ended
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[vllm]"
+    rationale: "The client of vLLM drops what the server says of the end of a reply."
+
+  - id: M-COD39-27
+    invariant: INV-COD-39
+    file: apps/core/src/api/training/inference_worker.py
+    edits:
+      - find: "                final = {\"choices\": [{\"text\": \"\", \"finish_reason\": finish_reason}]}\n"
+        replace: "                final = {\"choices\": [{\"text\": \"\", \"finish_reason\": \"stop\"}]}\n"
+    tests: [test_coding_reply_ends.py::test_the_platforms_own_model_server_says_why_its_engine_ended_a_reply]
+    rationale: "The platform's own model server says of every streamed reply that it was whole."
+
+  - id: M-COD39-28
+    invariant: INV-COD-39
+    file: apps/core/src/api/training/inference_worker.py
+    edits:
+      - find: "                    \"finish_reason\": finish_reason,\n"
+        replace: "                    \"finish_reason\": \"stop\",\n"
+    tests: [test_coding_reply_ends.py::test_the_platforms_own_model_server_says_why_its_engine_ended_a_reply]
+    rationale: "The platform's own model server says of every reply that is not streamed that it was whole."
+
+  # ---------------------------------------------------------------- INV-COD-36: an answer that is only a part of one, on every worker
+  - id: M-COD36-24
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/clients/call_faults.py
+    edits:
+      - find: "        None,\n"
+        replace: ""
+    tests:
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[default]"
+    rationale: "A stream that ended in the middle passes for a whole reply."
+
+  - id: M-COD36-25
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/clients/call_faults.py
+    edits:
+      - find: "        \"abort\",\n"
+        replace: ""
+    tests:
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[default]"
+    rationale: "A request that the server dropped passes for a whole reply."
+
+  - id: M-COD36-26
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/clients/call_faults.py
+    edits:
+      - find: "        \"content_filter\",\n"
+        replace: ""
+    tests:
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[default]"
+    rationale: "An answer of which the provider withheld a part ends the task as done."
+
+  - id: M-COD36-27
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/clients/call_faults.py
+    edits:
+      - find: "        \"error\",\n"
+        replace: ""
+    tests:
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[default]"
+    rationale: "An answer that the provider gave up passes for a whole reply, and a call in it is run."
+
+  - id: M-COD36-28
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/clients/call_faults.py
+    edits:
+      - find: "        \"insufficient_system_resource\",\n"
+        replace: ""
+    tests:
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[default]"
+    rationale: "An answer for which the provider had no more room ends the task as done."
+
+  - id: M-COD36-29
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/clients/call_faults.py
+    edits:
+      - find: "        \"malformed_sse\",\n"
+        replace: ""
+    tests:
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[default]"
+    rationale: "An answer with a frame that nobody could read passes for a whole reply."
+
+  - id: M-COD36-30
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                raise BrokenAnswer(f\"The model's answer broke off ({reason})\")\n"
+        replace: "                raise RuntimeError(f\"The model's answer broke off ({reason})\")\n"
+    tests:
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[default]"
+    rationale: "An answer that broke off on a worker that reads its calls from the text ends the Run."
+
+  - id: M-COD36-31
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "            if broke_off(reason):\n"
+        replace: "            if broke_off(reason) and not tool_calls_batch:\n"
+    tests:
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[default]"
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[vllm]"
+    rationale: "A call that came with an answer that broke off is run, although the rest of the answer never came."
+
+  # ---------------------------------------------------------------- INV-RUN-10: a call to the model that failed never leaves a completed Run
+  - id: M-RUN10-01
+    invariant: INV-RUN-10
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/deepseek_base.py
+    edits:
+      - find: "            # OrchestratorCore owns run failure lifecycle.\n            raise\n"
+        replace: "            yield json.dumps(\n                {\"type\": \"error\", \"content\": \"Stream error.\", \"run_id\": run_id}\n            )\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_run_whose_model_call_failed_is_never_completed[deepseek-the server is away]"
+    rationale: "The DeepSeek worker tells the client of a failure itself and ends as if the model had answered: the engine completes the Run."
+
+  - id: M-RUN10-02
+    invariant: INV-RUN-10
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py
+    edits:
+      - find: "            # OrchestratorCore owns run failure lifecycle.\n            raise\n"
+        replace: "            yield json.dumps(\n                {\"type\": \"error\", \"content\": \"Stream error.\", \"run_id\": run_id}\n            )\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_run_whose_model_call_failed_is_never_completed[default-the server is away]"
+    rationale: "The default worker tells the client of a failure itself and ends as if the model had answered: the engine completes the Run."
+
+  - id: M-RUN10-03
+    invariant: INV-RUN-10
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/gpt_oss_base.py
+    edits:
+      - find: "            # OrchestratorCore owns run failure lifecycle.\n            raise\n"
+        replace: "            yield json.dumps(\n                {\"type\": \"error\", \"content\": \"Stream error.\", \"run_id\": run_id}\n            )\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_run_whose_model_call_failed_is_never_completed[gpt_oss-the server is away]"
+    rationale: "The GPT-OSS worker tells the client of a failure itself and ends as if the model had answered: the engine completes the Run."
+
+  - id: M-RUN10-04
+    invariant: INV-RUN-10
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/hermes_type_default_base.py
+    edits:
+      - find: "            # OrchestratorCore owns run failure lifecycle.\n            raise\n"
+        replace: "            yield json.dumps(\n                {\"type\": \"error\", \"content\": \"Stream error.\", \"run_id\": run_id}\n            )\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_run_whose_model_call_failed_is_never_completed[hermes-the server is away]"
+    rationale: "The Hermes worker tells the client of a failure itself and ends as if the model had answered: the engine completes the Run."
+
+  - id: M-RUN10-05
+    invariant: INV-RUN-10
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/llama_base.py
+    edits:
+      - find: "            # OrchestratorCore owns run failure lifecycle.\n            raise\n"
+        replace: "            yield json.dumps(\n                {\"type\": \"error\", \"content\": \"Stream error.\", \"run_id\": run_id}\n            )\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_run_whose_model_call_failed_is_never_completed[llama-the server is away]"
+    rationale: "The Llama worker tells the client of a failure itself and ends as if the model had answered: the engine completes the Run."
+
+  - id: M-RUN10-06
+    invariant: INV-RUN-10
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/nvidia_base.py
+    edits:
+      - find: "            # OrchestratorCore owns run failure lifecycle.\n            raise\n"
+        replace: "            yield json.dumps(\n                {\"type\": \"error\", \"content\": \"Stream error.\", \"run_id\": run_id}\n            )\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_run_whose_model_call_failed_is_never_completed[nvidia-the server is away]"
+    rationale: "The NVIDIA worker tells the client of a failure itself and ends as if the model had answered: the engine completes the Run."
+
+  - id: M-RUN10-07
+    invariant: INV-RUN-10
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/ollama_default_base.py
+    edits:
+      - find: "            # OrchestratorCore owns run failure lifecycle.\n            raise\n"
+        replace: "            yield json.dumps(\n                {\"type\": \"error\", \"content\": \"Stream error.\", \"run_id\": run_id}\n            )\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_run_whose_model_call_failed_is_never_completed[ollama-the server is away]"
+    rationale: "The Ollama worker tells the client of a failure itself and ends as if the model had answered: the engine completes the Run."
+
+  - id: M-RUN10-08
+    invariant: INV-RUN-10
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py
+    edits:
+      - find: "            # OrchestratorCore owns run failure lifecycle.\n            raise\n"
+        replace: "            yield json.dumps(\n                {\"type\": \"error\", \"content\": \"Stream error.\", \"run_id\": run_id}\n            )\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_run_whose_model_call_failed_is_never_completed[qwen-the server is away]"
+    rationale: "The Qwen worker tells the client of a failure itself and ends as if the model had answered: the engine completes the Run."
+
+  - id: M-RUN10-09
+    invariant: INV-RUN-10
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/service_now_base.py
+    edits:
+      - find: "            # OrchestratorCore owns run failure lifecycle.\n            raise\n"
+        replace: "            yield json.dumps(\n                {\"type\": \"error\", \"content\": \"Stream error.\", \"run_id\": run_id}\n            )\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_run_whose_model_call_failed_is_never_completed[servicenow-the server is away]"
+    rationale: "The ServiceNow worker tells the client of a failure itself and ends as if the model had answered: the engine completes the Run."
+
+  - id: M-RUN10-10
+    invariant: INV-RUN-10
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py
+    edits:
+      - find: "            # OrchestratorCore owns run failure lifecycle.\n            raise\n"
+        replace: "            yield json.dumps(\n                {\"type\": \"error\", \"content\": \"Stream error.\", \"run_id\": run_id}\n            )\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_run_whose_model_call_failed_is_never_completed[vllm-the server is away]"
+    rationale: "The vLLM worker tells the client of a failure itself and ends as if the model had answered: the engine completes the Run."
+
+  - id: M-RUN10-11
+    invariant: INV-RUN-10
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/deepseek_base.py
+    edits:
+      - find: "                raise SafeError(\"Missing API key.\")\n"
+        replace: "                yield json.dumps({\"type\": \"error\", \"content\": \"Missing API key.\"})\n                return\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_run_without_the_key_of_its_provider_is_never_completed[deepseek]"
+    rationale: "Without the provider's key the DeepSeek worker says so to the client, and the Run is completed without a call to its model."
+
+  - id: M-RUN10-12
+    invariant: INV-RUN-10
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py
+    edits:
+      - find: "                raise SafeError(\"Missing API key.\")\n"
+        replace: "                yield json.dumps({\"type\": \"error\", \"content\": \"Missing API key.\"})\n                return\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_run_without_the_key_of_its_provider_is_never_completed[default]"
+    rationale: "Without the provider's key the default worker says so to the client, and the Run is completed without a call to its model."
+
+  - id: M-RUN10-13
+    invariant: INV-RUN-10
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/gpt_oss_base.py
+    edits:
+      - find: "                raise SafeError(\"Missing API key.\")\n"
+        replace: "                yield json.dumps({\"type\": \"error\", \"content\": \"Missing API key.\"})\n                return\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_run_without_the_key_of_its_provider_is_never_completed[gpt_oss]"
+    rationale: "Without the provider's key the GPT-OSS worker says so to the client, and the Run is completed without a call to its model."
+
+  - id: M-RUN10-14
+    invariant: INV-RUN-10
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/hermes_type_default_base.py
+    edits:
+      - find: "                raise SafeError(\"Missing API key.\")\n"
+        replace: "                yield json.dumps({\"type\": \"error\", \"content\": \"Missing API key.\"})\n                return\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_run_without_the_key_of_its_provider_is_never_completed[hermes]"
+    rationale: "Without the provider's key the Hermes worker says so to the client, and the Run is completed without a call to its model."
+
+  - id: M-RUN10-15
+    invariant: INV-RUN-10
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/llama_base.py
+    edits:
+      - find: "                raise SafeError(\"Missing API key.\")\n"
+        replace: "                yield json.dumps({\"type\": \"error\", \"content\": \"Missing API key.\"})\n                return\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_run_without_the_key_of_its_provider_is_never_completed[llama]"
+    rationale: "Without the provider's key the Llama worker says so to the client, and the Run is completed without a call to its model."
+
+  - id: M-RUN10-16
+    invariant: INV-RUN-10
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/nvidia_base.py
+    edits:
+      - find: "                raise SafeError(\"Missing API key.\")\n"
+        replace: "                yield json.dumps({\"type\": \"error\", \"content\": \"Missing API key.\"})\n                return\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_run_without_the_key_of_its_provider_is_never_completed[nvidia]"
+    rationale: "Without the provider's key the NVIDIA worker says so to the client, and the Run is completed without a call to its model."
+
+  - id: M-RUN10-17
+    invariant: INV-RUN-10
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py
+    edits:
+      - find: "                raise SafeError(\"Missing API key.\")\n"
+        replace: "                yield json.dumps({\"type\": \"error\", \"content\": \"Missing API key.\"})\n                return\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_run_without_the_key_of_its_provider_is_never_completed[qwen]"
+    rationale: "Without the provider's key the Qwen worker says so to the client, and the Run is completed without a call to its model."
+
+  - id: M-RUN10-18
+    invariant: INV-RUN-10
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/service_now_base.py
+    edits:
+      - find: "                raise SafeError(\"Missing API key.\")\n"
+        replace: "                yield json.dumps({\"type\": \"error\", \"content\": \"Missing API key.\"})\n                return\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_run_without_the_key_of_its_provider_is_never_completed[servicenow]"
+    rationale: "Without the provider's key the ServiceNow worker says so to the client, and the Run is completed without a call to its model."
+
+  - id: M-RUN10-19
+    invariant: INV-RUN-10
+    file: apps/core/src/api/entities_api/clients/vllm_raw_stream.py
+    edits:
+      - find: "                        raise http_fault(\"vLLM\", response.status_code)\n"
+        replace: "                        text = f\"[vLLM error {response.status_code}]\"\n                        yield {\"choices\": [{\"delta\": {\"content\": text}, \"text\": text}]}\n                        return\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_run_whose_model_call_failed_is_never_completed[vllm-the server is away]"
+      - test_coding_reply_ends.py::test_the_vllm_client_hands_over_how_a_reply_ended
+    rationale: "What went wrong on the vLLM server is written into the thread as the model's answer."
+
+  - id: M-RUN10-20
+    invariant: INV-RUN-10
+    file: apps/core/src/api/entities_api/clients/vllm_raw_stream.py
+    edits:
+      - find: "            LOG.error(\"VLLMRawStream ▸ %s: %s\", type(exc).__name__, exc)\n            raise\n"
+        replace: "            LOG.error(\"VLLMRawStream ▸ %s: %s\", type(exc).__name__, exc)\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_run_whose_model_call_failed_is_never_completed[vllm-the connection breaks off]"
+    rationale: "A connection to the vLLM server that broke off is the end of the answer."
+
+  - id: M-RUN10-21
+    invariant: INV-RUN-10
+    file: apps/core/src/api/entities_api/clients/ollama_client.py
+    edits:
+      - find: "                raise http_fault(\"Ollama\", response.status_code)\n"
+        replace: "                return\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_run_whose_model_call_failed_is_never_completed[ollama-the server is away]"
+      - test_coding_reply_ends.py::test_the_ollama_client_hands_over_how_a_reply_ended
+    rationale: "An answer of the Ollama server that is no success is an empty reply."
+
+  - id: M-RUN10-22
+    invariant: INV-RUN-10
+    file: apps/core/src/api/entities_api/clients/ollama_client.py
+    edits:
+      - find: "                raise http_fault(\"Ollama\", response.status_code)\n"
+        replace: "                raise RuntimeError(\n                    f\"Ollama returned HTTP {response.status_code}: {body.decode()}\"\n                )\n"
+    tests: [test_coding_reply_ends.py::test_the_ollama_client_hands_over_how_a_reply_ended]
+    rationale: "What the Ollama server wrote about its failure travels on in the exception, and a passing fault is not known as one."
+
+  - id: M-RUN10-23
+    invariant: INV-RUN-10
+    file: apps/core/src/api/entities_api/clients/call_faults.py
+    edits:
+      - find: "    kind = ProviderFault if is_passing_status(status_code) else RuntimeError\n"
+        replace: "    kind = ProviderFault\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_refusal_ends_a_coding_run_at_once[vllm]"
+      - test_coding_reply_ends.py::test_the_vllm_client_hands_over_how_a_reply_ended
+    rationale: "A request that an operator's own server refuses is sent again and again."
+
+  - id: M-RUN10-24
+    invariant: INV-RUN-10
+    file: apps/core/src/api/entities_api/clients/call_faults.py
+    edits:
+      - find: "    kind = ProviderFault if is_passing_status(status_code) else RuntimeError\n"
+        replace: "    kind = RuntimeError\n"
+    tests:
+      - test_coding_reply_ends.py::test_the_vllm_client_hands_over_how_a_reply_ended
+      - test_coding_reply_ends.py::test_the_ollama_client_hands_over_how_a_reply_ended
+    rationale: "An operator's own server that is away for a moment ends the Run."
+
+  # ---------------------------------------------------------------- INV-COD-12: calls that a worker keeps as text, and their results
+  - id: M-COD12-19
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "                and exchange[0].role == \"assistant\"\n                and not _tool_calls(exchange[0].payload)\n            ):\n                exchange.append(item)\n                continue\n"
+        replace: "                and False\n            ):\n                exchange.append(item)\n                continue\n"
+    tests:
+      - "test_coding_reply_ends.py::test_every_model_is_sent_what_it_did_and_what_came_of_it[default]"
+      - test_coding_reply_ends.py::test_calls_that_are_kept_as_text_and_their_results_are_one_exchange
+    rationale: "The result of a call that the thread keeps as text answers no call that the context knows and is left out: the model never learns what its commands said."
+
+  - id: M-COD12-20
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "    if any(_tool_calls(payload) for payload in payloads):\n        return payloads\n"
+        replace: "    if payloads:\n        return payloads\n"
+    tests:
+      - "test_coding_reply_ends.py::test_every_model_is_sent_what_it_did_and_what_came_of_it[deepseek]"
+      - test_coding_reply_ends.py::test_calls_that_are_kept_as_text_and_their_results_are_one_exchange
+    rationale: "Such a result goes as a tool's message without its call, which some providers refuse."
+
+  - id: M-COD12-21
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "        open_calls = _text_calls(payloads[0]) - len(payloads[1:])\n"
+        replace: "        open_calls = 0\n"
+    tests: [test_coding_reply_ends.py::test_calls_that_are_kept_as_text_and_their_results_are_one_exchange]
+    rationale: "A call that was written as text and never answered stands there as if it were still to come."
+
+  - id: M-COD12-22
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "    masked = _masked_call(parsed)\n    if masked == parsed:\n"
+        replace: "    masked = parsed\n    if masked == parsed:\n"
+    tests: [test_coding_reply_ends.py::test_calls_that_are_kept_as_text_and_their_results_are_one_exchange]
+    rationale: "Masking leaves a long file inside of a call that was written as text, so the context does not get smaller."
+
+  - id: M-COD12-23
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "            end > index + 1 or _tool_calls(item.payload) or _text_calls(item.payload)\n"
+        replace: "            end > index + 1 or _tool_calls(item.payload)\n"
+    tests: [test_coding_reply_ends.py::test_calls_that_are_kept_as_text_and_their_results_are_one_exchange]
+    rationale: "A call that was written as text and has no result is no exchange, so it is masked and cut as ordinary words are."
+
+  - id: M-COD12-24
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/nvidia_base.py
+    edits:
+      - find: "            self._run_user_id = self._batfish_owner_user_id = run.user_id\n"
+        replace: "            self._run_user_id = run.user_id\n"
+    tests:
+      - "test_coding_reply_ends.py::test_every_model_is_sent_what_it_did_and_what_came_of_it[nvidia]"
+    rationale: "The NVIDIA worker does not say whose Run it is, so no tool of the Run is found and every call is refused."
+
+  - id: M-COD12-25
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/service_now_base.py
+    edits:
+      - find: "            self._run_user_id = self._batfish_owner_user_id = run.user_id\n"
+        replace: "            self._run_user_id = run.user_id\n"
+    tests:
+      - "test_coding_reply_ends.py::test_every_model_is_sent_what_it_did_and_what_came_of_it[servicenow]"
+    rationale: "The ServiceNow worker does not say whose Run it is, so no tool of the Run is found and every call is refused."
+
+  # ---------------------------------------------------------------- INV-COD-13 and INV-COD-28: what else is made of a model's reply
+  - id: M-COD13-12
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "        if reason == \"length\" or broke_off(reason):\n"
+        replace: "        if broke_off(reason):\n"
+    tests: [test_coding_condensation.py::test_a_summary_that_is_no_whole_reply_is_none]
+    rationale: "A summary that its limit of output tokens cut off stands for all that it covers, in every later call."
+
+  - id: M-COD13-13
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "        if reason == \"length\" or broke_off(reason):\n"
+        replace: "        if reason == \"length\":\n"
+    tests: [test_coding_condensation.py::test_a_summary_that_is_no_whole_reply_is_none]
+    rationale: "A summary that broke off stands for all that it covers, in every later call."
+
+  - id: M-COD28-97
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_explore.py
+    edits:
+      - find: "                elif kind == \"status\" and frame.get(\"status\") == \"started\":\n"
+        replace: "                elif False:\n"
+    tests: [test_coding_agent.py::test_an_explore_call_runs_read_only_explorers_on_the_runs_workspace_and_answers]
+    rationale: "An explorer's report begins with a reply that was cut off and asked for again."
+
+  # ---------------------------------------------------------------- PI-13: a turn that gave nothing, on the workers that did not ask
+  - id: M-PI13-26
+    invariant: PI-13
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/gpt_oss_base.py
+    edits:
+      - find: "            if message_to_save and not defer_research_final and turn.kept:\n"
+        replace: "            if message_to_save and not defer_research_final:\n"
+    tests:
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[gpt_oss]"
+    rationale: "The GPT-OSS worker saves the thoughts of a turn that said nothing as the agent's message."
+
+  - id: M-PI13-27
+    invariant: PI-13
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/gpt_oss_base.py
+    edits:
+      - find: "            if not defer_research_final and turn.ends:\n"
+        replace: "            if not defer_research_final:\n"
+    tests:
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[gpt_oss]"
+    rationale: "The GPT-OSS worker completes the Run at the end of such a turn, and the engine's next try finds it ended."
+
+  - id: M-PI13-28
+    invariant: PI-13
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/gpt_oss_base.py
+    edits:
+      - find: "            if not tool_calls_batch and not defer_research_final and turn.ends:\n"
+        replace: "            if not tool_calls_batch and not defer_research_final:\n"
+    tests:
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[gpt_oss]"
+    rationale: "The GPT-OSS worker tells the client that the Run is complete at the end of such a turn."
+
+  - id: M-PI13-29
+    invariant: PI-13
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/hermes_type_default_base.py
+    edits:
+      - find: "            if message_to_save and turn.kept:\n"
+        replace: "            if message_to_save:\n"
+    tests:
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[hermes]"
+    rationale: "The Hermes worker saves the thoughts of a turn that said nothing as the agent's message."
+
+  - id: M-PI13-30
+    invariant: PI-13
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/hermes_type_default_base.py
+    edits:
+      - find: "            if turn.ends:\n"
+        replace: "            if True:\n"
+    tests:
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[hermes]"
+    rationale: "The Hermes worker completes the Run at the end of such a turn, and the engine's next try finds it ended."
+
+  - id: M-PI13-31
+    invariant: PI-13
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/hermes_type_default_base.py
+    edits:
+      - find: "            if not tool_calls_batch and turn.ends:\n"
+        replace: "            if not tool_calls_batch:\n"
+    tests:
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[hermes]"
+    rationale: "The Hermes worker tells the client that the Run is complete at the end of such a turn."
+
+  - id: M-PI13-32
+    invariant: PI-13
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/llama_base.py
+    edits:
+      - find: "            if message_to_save and turn.kept:\n"
+        replace: "            if message_to_save:\n"
+    tests:
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[llama]"
+    rationale: "The Llama worker saves the thoughts of a turn that said nothing as the agent's message."
+
+  - id: M-PI13-33
+    invariant: PI-13
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/llama_base.py
+    edits:
+      - find: "            if turn.ends:\n"
+        replace: "            if True:\n"
+    tests:
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[llama]"
+    rationale: "The Llama worker completes the Run at the end of such a turn, and the engine's next try finds it ended."
+
+  - id: M-PI13-34
+    invariant: PI-13
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/llama_base.py
+    edits:
+      - find: "            if not tool_calls_batch and turn.ends:\n"
+        replace: "            if not tool_calls_batch:\n"
+    tests:
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[llama]"
+    rationale: "The Llama worker tells the client that the Run is complete at the end of such a turn."
+
+  - id: M-PI13-35
+    invariant: PI-13
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/nvidia_base.py
+    edits:
+      - find: "        if message_to_save and turn.kept:\n"
+        replace: "        if message_to_save:\n"
+    tests:
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[nvidia]"
+    rationale: "The NVIDIA worker saves the thoughts of a turn that said nothing as the agent's message."
+
+  - id: M-PI13-36
+    invariant: PI-13
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/nvidia_base.py
+    edits:
+      - find: "        if turn.ends:\n"
+        replace: "        if True:\n"
+    tests:
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[nvidia]"
+    rationale: "The NVIDIA worker completes the Run at the end of such a turn, and the engine's next try finds it ended."
+
+  - id: M-PI13-37
+    invariant: PI-13
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/nvidia_base.py
+    edits:
+      - find: "        if not tool_calls_batch and turn.ends:\n"
+        replace: "        if not tool_calls_batch:\n"
+    tests:
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[nvidia]"
+    rationale: "The NVIDIA worker tells the client that the Run is complete at the end of such a turn."
+
+  - id: M-PI13-38
+    invariant: PI-13
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/ollama_default_base.py
+    edits:
+      - find: "            if message_to_save and turn.kept:\n"
+        replace: "            if message_to_save:\n"
+    tests:
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[ollama]"
+    rationale: "The Ollama worker saves the thoughts of a turn that said nothing as the agent's message."
+
+  - id: M-PI13-39
+    invariant: PI-13
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/ollama_default_base.py
+    edits:
+      - find: "            if turn.ends:\n"
+        replace: "            if True:\n"
+    tests:
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[ollama]"
+    rationale: "The Ollama worker completes the Run at the end of such a turn, and the engine's next try finds it ended."
+
+  - id: M-PI13-40
+    invariant: PI-13
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/ollama_default_base.py
+    edits:
+      - find: "            if not tool_calls_batch and turn.ends:\n"
+        replace: "            if not tool_calls_batch:\n"
+    tests:
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[ollama]"
+    rationale: "The Ollama worker tells the client that the Run is complete at the end of such a turn."
+
+  - id: M-PI13-41
+    invariant: PI-13
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/service_now_base.py
+    edits:
+      - find: "        if message_to_save and turn.kept:\n"
+        replace: "        if message_to_save:\n"
+    tests:
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[servicenow]"
+    rationale: "The ServiceNow worker saves the thoughts of a turn that said nothing as the agent's message."
+
+  - id: M-PI13-42
+    invariant: PI-13
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/service_now_base.py
+    edits:
+      - find: "        if turn.ends:\n"
+        replace: "        if True:\n"
+    tests:
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[servicenow]"
+    rationale: "The ServiceNow worker completes the Run at the end of such a turn, and the engine's next try finds it ended."
+
+  - id: M-PI13-43
+    invariant: PI-13
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/service_now_base.py
+    edits:
+      - find: "        if not tool_calls_batch and turn.ends:\n"
+        replace: "        if not tool_calls_batch:\n"
+    tests:
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[servicenow]"
+    rationale: "The ServiceNow worker tells the client that the Run is complete at the end of such a turn."
+
+  - id: M-PI13-44
+    invariant: PI-13
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py
+    edits:
+      - find: "            if message_to_save and turn.kept:\n"
+        replace: "            if message_to_save:\n"
+    tests:
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[vllm]"
+    rationale: "The vLLM worker saves the thoughts of a turn that said nothing as the agent's message."
+
+  - id: M-PI13-45
+    invariant: PI-13
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py
+    edits:
+      - find: "            if turn.ends:\n"
+        replace: "            if True:\n"
+    tests:
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[vllm]"
+    rationale: "The vLLM worker completes the Run at the end of such a turn, and the engine's next try finds it ended."
+
+  - id: M-PI13-46
+    invariant: PI-13
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py
+    edits:
+      - find: "            if not tool_calls_batch and turn.ends:\n"
+        replace: "            if not tool_calls_batch:\n"
+    tests:
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[vllm]"
+    rationale: "The vLLM worker tells the client that the Run is complete at the end of such a turn."

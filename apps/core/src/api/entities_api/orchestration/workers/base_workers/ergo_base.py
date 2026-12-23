@@ -420,6 +420,7 @@ class ErgoBaseWorker(
 
             message_to_save = assistant_reply
             final_status = StatusEnum.completed.value
+            turn = self._judge_turn(run_id, assistant_reply, tool_calls_batch)
 
             if tool_calls_batch:
                 self._tool_queue = tool_calls_batch
@@ -448,12 +449,7 @@ class ErgoBaseWorker(
             defer_research_final = bool(
                 getattr(self, "_research_output_role", None) and not tool_calls_batch
             )
-            # No reply and no tool call: save nothing and leave the run open; the
-            # engine asks again.
-            empty_turn = self._flag_empty_turn(
-                run_id, assistant_reply, tool_calls_batch
-            )
-            if message_to_save and not defer_research_final and not empty_turn:
+            if message_to_save and not defer_research_final and turn.kept:
                 await self.finalize_conversation(
                     message_to_save,
                     thread_id,
@@ -466,10 +462,10 @@ class ErgoBaseWorker(
                     ),
                 )
 
-            if not defer_research_final and not empty_turn:
+            if not defer_research_final and turn.ends:
                 await self._native_exec.update_run_status(run_id, final_status)
 
-            if not tool_calls_batch and not defer_research_final and not empty_turn:
+            if not tool_calls_batch and not defer_research_final and turn.ends:
                 yield json.dumps(
                     {"type": "status", "status": "complete", "run_id": run_id}
                 )

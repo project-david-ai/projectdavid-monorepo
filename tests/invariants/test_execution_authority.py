@@ -704,8 +704,8 @@ def test_the_engine_takes_the_owner_of_a_run_from_the_run_row_only(code_root):
             assert re.search(
                 r"self\._batfish_owner_user_id = run\.user_id\b", text
             ), path.name
-    # every worker that captures an owner does it this way; there are eight of them
-    assert len(captured) == 8, captured
+    # every worker that captures an owner does it this way; there are ten of them
+    assert len(captured) == 10, captured
 
 
 # --- INV-AUT-05: the endpoint of a model is the operator's ---------------------------------------
@@ -750,6 +750,9 @@ def _vllm_worker(run_meta, seen):
         async def _set_up_context_window(self, **kwargs):
             return [{"role": "user", "content": "hello"}]
 
+        def parse_and_set_function_calls(self, accumulated, assistant_reply):
+            return []  # there is no reply, and this suite builds no Rust parser
+
         async def _stream_vllm_raw(self, **kwargs):
             seen.append(kwargs.get("base_url"))
             return
@@ -776,7 +779,10 @@ def _vllm_target(monkeypatch, model, run_meta, *, route=None, request_meta=None)
         ):
             pass
 
-    asyncio.run(go())
+    try:
+        asyncio.run(go())
+    except ValueError as refused:  # the model needs a route that the operator registered
+        assert "MODEL_ROUTE_UNAVAILABLE" in str(refused)
     return seen
 
 

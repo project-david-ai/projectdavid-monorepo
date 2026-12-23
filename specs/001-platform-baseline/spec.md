@@ -31,7 +31,7 @@ mutants:
 | [002-identity-access](../002-identity-access/spec.md) | Identity and access | INV-IAM-01 to INV-IAM-10, PI-02, PI-18 | none (GAP-05, GAP-10 and GAP-50 closed) |
 | [003-conversation](../003-conversation/spec.md) | Conversation | INV-CNV-01 to INV-CNV-10 | none (GAP-01, GAP-02, GAP-03, GAP-11, GAP-12 and GAP-89 closed) |
 | [004-agent-configuration](../004-agent-configuration/spec.md) | Agent configuration | INV-AGT-01 to INV-AGT-05 | none (GAP-26 closed) |
-| [005-run-execution](../005-run-execution/spec.md) | Run execution | INV-RUN-01 to INV-RUN-09, PI-01, PI-12, PI-13, PI-17, PI-19 | GAP-53 (open by decision; GAP-13, GAP-19, GAP-46, GAP-47, GAP-51, GAP-76, GAP-87 and GAP-91 closed) |
+| [005-run-execution](../005-run-execution/spec.md) | Run execution | INV-RUN-01 to INV-RUN-10, PI-01, PI-12, PI-13, PI-17, PI-19 | GAP-53 (open by decision; GAP-13, GAP-19, GAP-46, GAP-47, GAP-51, GAP-76, GAP-87, GAP-91 and GAP-93 closed) |
 | [006-execution-ledger](../006-execution-ledger/spec.md) | Execution ledger | INV-LED-01 to INV-LED-08, PI-05, PI-07, PI-22 | none (GAP-17 and GAP-73 to GAP-75 closed) |
 | [007-inference-accounting](../007-inference-accounting/spec.md) | Inference accounting and credentials | INV-INF-01 to INV-INF-18, PI-03, PI-04, PI-09 | none (GAP-52, GAP-54, GAP-70, GAP-88 and GAP-90 closed) |
 | [008-knowledge](../008-knowledge/spec.md) | Knowledge | INV-KNW-01 to INV-KNW-05, PI-08, PI-10 | none (GAP-06, GAP-07 and GAP-14 closed) |
@@ -42,7 +42,7 @@ mutants:
 | [013-execution-sandbox](../013-execution-sandbox/spec.md) | Execution sandbox (Code Interpreter and computer shell isolation) | INV-SBX-01 to INV-SBX-11, PI-14 | none (GAP-20 to GAP-25, GAP-48 and GAP-49 closed) |
 | [014-agent-harness](../014-agent-harness/spec.md) | Agent harness (Agent Mode execution) | INV-HRN-01 to INV-HRN-10, PI-15 | none (GAP-27 to GAP-30, GAP-65, GAP-71, GAP-73 and GAP-74 closed) |
 | [015-execution-authority](../015-execution-authority/spec.md) | Execution authority (who decides what an execution may do) | INV-AUT-01 to INV-AUT-22 | none (GAP-31 to GAP-35, GAP-37 to GAP-44 and GAP-64 closed; GAP-36 closed under INV-ARC-03) |
-| [016-coding-agent](../016-coding-agent/spec.md) | Coding (coding sessions, thread workspaces, their network and git, the condensation of a coding Run's context, approve mode, steering, Runs that keep running when their stream closes, explorer sub-runs, the owner's network credentials and the egress proxy's cache of anonymous downloads) | INV-COD-01 to INV-COD-38, INV-COD-40, PI-16, PI-20, PI-21 | none (GAP-55 to GAP-58, GAP-66 to GAP-69, GAP-72, GAP-79 to GAP-87, GAP-94, GAP-95 and GAP-107 closed) |
+| [016-coding-agent](../016-coding-agent/spec.md) | Coding (coding sessions, thread workspaces, their network and git, the condensation of a coding Run's context, approve mode, steering, Runs that keep running when their stream closes, explorer sub-runs, the owner's network credentials and the egress proxy's cache of anonymous downloads) | INV-COD-01 to INV-COD-40, PI-16, PI-20, PI-21 | none (GAP-55 to GAP-58, GAP-66 to GAP-69, GAP-72, GAP-79 to GAP-87, GAP-92 to GAP-96 and GAP-107 closed) |
 | [017-outbound-gateway](../017-outbound-gateway/spec.md) | Outbound gateway (the agent egress plane, the browser's and SearxNG's networks, the outbound planes' shared core) | INV-GWY-01 to INV-GWY-06 | none (GAP-59 to GAP-62 closed) |
 | this spec | Platform architecture | INV-ARC-01, INV-ARC-02, INV-ARC-03, INV-ARC-04 | none (GAP-15, GAP-16, GAP-18 and GAP-63 closed) |
 
@@ -252,9 +252,10 @@ The platform CLI validates an offline license signed by Project David.
   on Auto). Invariants: INV-AGT-02 to 05.
 - **FR-008** (run lifecycle): One active run per thread, a resolved non-blank model, coherent
   status and timestamps, final terminal states, read-only usage, admin-only status writes, and
-  (in the workers that save what a model said) no completed run for a model turn that had
-  neither a reply nor a tool call. A model is asked for its calls in the form that is read.
-  Invariants: INV-RUN-01 to 09, PI-13.
+  no completed run for a model turn that had
+  neither a reply nor a tool call, nor for a call to the model that failed. A model is asked for its
+  calls in the form that is read.
+  Invariants: INV-RUN-01 to 10, PI-13.
 - **FR-009** (execution ledger): Epochs, actors, events and delegations follow their write-once
   and lineage rules, and reconciliation never treats inactivity as proof. Invariants:
   INV-LED-01 to 07, PI-05, PI-12.

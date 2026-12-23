@@ -1148,7 +1148,7 @@ class NativeExecutionService:
         run_id: Optional[str] = None,
     ) -> list:
         """The LLM path's messages with what a coding Run ``run_id`` needs to know of each: its
-        id, its role, what the model is sent for it, whether it is steering, and its step.
+        id, its role, what the model is sent for it, whether it is steering, and its turn.
 
         FOR THE CONDENSATION OF CODING RUNS ONLY (spec 016 phase 3).
         """

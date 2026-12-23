@@ -90,6 +90,17 @@ TEXT_CUT_OFF = (
     "Your last reply was cut off before its tool call was complete. "
     "Make the change in smaller steps."
 )
+#: Why a coding Run goes on after a reply that called no tool, and what its model is told of it
+#: (INV-COD-39; contracts/coding-tools.md, 6). The reason is what is kept, never the text.
+CUT_OFF = "cut_off"
+TEXTS_GOES_ON = {
+    CUT_OFF: (
+        "Note from the platform: your last reply reached the limit of output tokens before it "
+        "called a tool, so it was cut off and nothing of it was kept. Think less at a time and "
+        "work in smaller steps: call the next tool soon, and write a long file in several calls. "
+        "If the work is done, reply with a shorter summary."
+    ),
+}
 TEXT_UNAVAILABLE = "The coding session is not available."
 TEXT_ENDED = "The coding session ended."
 TEXT_PLAN = "This Run is in plan mode: the workspace is read-only."
@@ -396,6 +407,14 @@ def steps_line(step: Optional[int], budget: Optional[int]) -> Optional[str]:
         return None
     text = STEPS_CLOSE if left * 4 <= budget else STEPS_LEFT
     return text.format(left=left, budget=budget)
+
+
+def goes_on_text(reason: str, step: Optional[int], budget: Optional[int]) -> str:
+    """What the model is told when its reply without a tool call did not end its Run, before it
+    takes step ``step``: why (``reason``), and the steps that are left by the same rule.
+    """
+    said = (TEXTS_GOES_ON.get(reason), steps_line(step, budget))
+    return "\n".join(text for text in said if text)
 
 
 # -- what the model is offered ---------------------------------------------------------------

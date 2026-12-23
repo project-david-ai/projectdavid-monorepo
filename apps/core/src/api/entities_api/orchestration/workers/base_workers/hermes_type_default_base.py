@@ -33,7 +33,7 @@ from src.api.entities_api.platform_tools.delegated_model_map.delegation_model_ma
     get_delegated_model,
 )
 from src.api.entities_api.services.coding_condensation import turn_note
-from src.api.entities_api.utilities.safe_errors import STREAM_FAILED
+from src.api.entities_api.utilities.safe_errors import SafeError
 
 load_dotenv()
 LOG = LoggingUtility()
@@ -324,8 +324,7 @@ class HermesDefaultBaseWorker(
             )
 
             if not api_key:
-                yield json.dumps({"type": "error", "content": "Missing API key."})
-                return
+                raise SafeError("Missing API key.")
 
             yield json.dumps({"type": "status", "status": "started", "run_id": run_id})
 
@@ -416,6 +415,7 @@ class HermesDefaultBaseWorker(
 
             message_to_save = assistant_reply
             final_status = StatusEnum.completed.value
+            turn = self._judge_turn(run_id, assistant_reply, tool_calls_batch)
 
             if tool_calls_batch:
                 self._tool_queue = tool_calls_batch
@@ -446,7 +446,7 @@ class HermesDefaultBaseWorker(
                     f"\n🚀[L3 AGENT MANIFEST] Turn 1 Batch of {len(tool_calls_structure)}"
                 )
 
-            if message_to_save:
+            if message_to_save and turn.kept:
                 await self.finalize_conversation(
                     message_to_save,
                     thread_id,
@@ -459,18 +459,18 @@ class HermesDefaultBaseWorker(
                     ),
                 )
 
-            await self._native_exec.update_run_status(run_id, final_status)
+            if turn.ends:
+                await self._native_exec.update_run_status(run_id, final_status)
 
-            if not tool_calls_batch:
+            if not tool_calls_batch and turn.ends:
                 yield json.dumps(
                     {"type": "status", "status": "complete", "run_id": run_id}
                 )
 
         except Exception as exc:
             LOG.error("[%s] Stream exception: %s", run_id, type(exc).__name__)
-            yield json.dumps(
-                {"type": "error", "content": STREAM_FAILED, "run_id": run_id}
-            )
+            # OrchestratorCore owns run failure lifecycle.
+            raise
 
         finally:
             stop_event.set()

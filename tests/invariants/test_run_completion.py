@@ -1,13 +1,13 @@
 """Run execution context: no run is completed with nothing done (PI-13, INV-RUN-09).
 
-PI-13: a model turn with no reply and no tool call completes no run. A model that thinks and then stops, or whose stream has nothing in it, leaves nothing for the user
-to read and nothing to run. Core used to save the empty ``<think></think>`` wrapper that it keeps in
+PI-13: a model turn with no reply and no tool call completes no run. A model that thinks and then
+stops, or whose stream has nothing in it, leaves nothing for the user to read and nothing to run.
+Core used to save the empty ``<think></think>`` wrapper that it keeps in
 place of the reasoning as the agent's message, put it into the thread's history and complete the
 run (GAP-19). The rule has two halves, and each half has its own proofs:
 
-* the workers that save what a model said (DeepSeek, Qwen, Ergo and the default worker) save
-  nothing and complete nothing when a turn ends empty, and change nothing for a turn that ends
-  with a reply or a tool call;
+* a worker saves nothing and completes nothing when a turn ends empty, and changes nothing for a
+  turn that ends with a reply or a tool call (test_coding_reply_ends.py plays every worker);
 * the engine asks the model once more, for each turn, and then fails the run in fixed words.
 
 INV-RUN-09: a model is asked for its tool calls in the one form that its worker reads. A worker
@@ -59,30 +59,24 @@ whole = model_calls.whole
 
 TERMINAL = {"completed", "failed", "cancelled", "expired"}
 FC = '<fc>{"name": "perform_web_search", "arguments": {"query": "a"}}</fc>'
-WORKERS = ["deepseek", "qwen", "default"]
+BASE_WORKERS = {
+    "deepseek": "deepseek_base.DeepSeekBaseWorker",
+    "default": "default_base.DefaultBaseWorker",
+    "gpt_oss": "gpt_oss_base.GptOssBaseWorker",
+    "hermes": "hermes_type_default_base.HermesDefaultBaseWorker",
+    "llama": "llama_base.LlamaBaseWorker",
+    "qwen": "qwen_base.QwenBaseWorker",
+}
+WORKERS = sorted(BASE_WORKERS)
 # What each worker keeps of a turn that has a reply: DeepSeek and the default worker save the
-# text with the empty wrapper that stands for the reasoning, Qwen saves the reply alone.
+# text with the empty wrapper that stands for the reasoning, the others save the reply alone.
 KEEPS_THE_REASONING_WRAPPER = {"deepseek", "default"}
 
 
 def _worker_class(name: str):
-    if name == "deepseek":
-        from src.api.entities_api.orchestration.workers.base_workers.deepseek_base import (
-            DeepSeekBaseWorker,
-        )
-
-        return DeepSeekBaseWorker
-    if name == "qwen":
-        from src.api.entities_api.orchestration.workers.base_workers.qwen_base import (
-            QwenBaseWorker,
-        )
-
-        return QwenBaseWorker
-    from src.api.entities_api.orchestration.workers.base_workers.default_base import (
-        DefaultBaseWorker,
-    )
-
-    return DefaultBaseWorker
+    module, base = BASE_WORKERS[name].split(".")
+    package = "src.api.entities_api.orchestration.workers.base_workers"
+    return getattr(importlib.import_module(f"{package}.{module}"), base)
 
 
 # --- provider transcripts (OpenAI-style chunks) -----------------------------------------------

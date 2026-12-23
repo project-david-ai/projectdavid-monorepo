@@ -33,6 +33,7 @@ from src.api.entities_api.orchestration.engine.orchestrator_core import Orchestr
 # --- MIXINS ---
 from src.api.entities_api.orchestration.mixins.provider_mixins import _ProviderMixins
 from src.api.entities_api.services.coding_condensation import turn_note
+from src.api.entities_api.utilities.safe_errors import SafeError
 
 load_dotenv()
 LOG = LoggingUtility()
@@ -421,8 +422,7 @@ class QwenBaseWorker(
             )
 
             if not api_key and not self.MANAGED_BEDROCK:
-                yield json.dumps({"type": "error", "content": "Missing API key."})
-                return
+                raise SafeError("Missing API key.")
 
             yield json.dumps({"type": "status", "status": "started", "run_id": run_id})
 
@@ -588,6 +588,7 @@ class QwenBaseWorker(
 
             message_to_save = assistant_reply
             final_status = StatusEnum.completed.value
+            turn = self._judge_turn(run_id, assistant_reply, tool_calls_batch)
 
             # ------------------------------------------------------------------
             # 10. TOOL CALL ENVELOPE CONSTRUCTION
@@ -625,12 +626,7 @@ class QwenBaseWorker(
             if defer_managed_content and stop_event.is_set():
                 raise asyncio.CancelledError()
 
-            # No reply and no tool call: save nothing and leave the run open; the
-            # engine asks again.
-            empty_turn = self._flag_empty_turn(
-                run_id, assistant_reply, tool_calls_batch
-            )
-            if message_to_save and not defer_research_final and not empty_turn:
+            if message_to_save and not defer_research_final and turn.kept:
                 await self.finalize_conversation(
                     message_to_save,
                     thread_id,
@@ -643,10 +639,10 @@ class QwenBaseWorker(
                     ),
                 )
 
-            if not defer_research_final and not empty_turn:
+            if not defer_research_final and turn.ends:
                 await self._native_exec.update_run_status(run_id, final_status)
 
-            if not tool_calls_batch and not defer_research_final and not empty_turn:
+            if not tool_calls_batch and not defer_research_final and turn.ends:
                 if defer_managed_content:
                     if stop_event.is_set():
                         raise asyncio.CancelledError()

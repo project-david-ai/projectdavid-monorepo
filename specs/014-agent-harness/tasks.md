@@ -108,6 +108,10 @@ two workers on one Run and of a cancel from another process holds on MySQL too.
 invariants are proved by 73 test functions (3 of them on MySQL, where each of the 36 writers of a Run
 meets the owner's cancel and another worker), the 110 mutants are killed, and no gap is open.
 
+## Phase 10: What the end of a coding Run's reply added (spec 016, T116)
+
+- [X] T032 LOW: record that `reply_cut_off` joins the reason codes: a coding Run whose model reached its limit of output tokens four times in a row, without a whole reply or a tool call, fails with that code and the fixed text `REPLY_CUT_OFF`, which names what its owner can change. INV-HRN-05 names the code [done 2026-12-23: `harness/vocabulary.py`, `harness/recorder.py`; no event type, detail key or status is added, and no other Run gets the code] (016: T116; 001: T154)
+
 ## Dependencies and execution order
 
 - Phase 1 is complete. T001 comes first: the catalogue names the invariants that every other task

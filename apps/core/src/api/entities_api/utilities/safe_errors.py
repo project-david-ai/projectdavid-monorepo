@@ -47,6 +47,12 @@ EMPTY_REPLY = (
     "The model finished its turn without an answer or a tool call. "
     "Try again, or choose another model."
 )
+# Stored in Run.last_error and sent as the error frame when a coding Run's model reached its limit
+# of output tokens before it called a tool, and did so again at every further try (INV-COD-39).
+REPLY_CUT_OFF = (
+    "The model reached its limit of output tokens again and again before it finished a reply "
+    "or a tool call. Allow it more output tokens, ask for less at once, or choose another model."
+)
 # Stored in Run.last_error when the harness closes an Agent Mode Run whose worker was lost
 # (INV-HRN-05): the Run stopped being executed and nobody released it.
 RUN_STALLED = (

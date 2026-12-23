@@ -130,7 +130,8 @@ chat is deliberately unchanged), and that an MCP server cannot be asked whether 
 - **D10. Failure texts and codes are fixed.** Four texts in `safe_errors` (`RUN_STALLED`,
   `RUN_ALREADY_EXECUTING`, `RUN_SUPERSEDED`, `ACTION_OUTCOME_UNKNOWN`) and nine reason codes
   (`empty_reply`, `internal_error`, `max_turns`, `worker_lost`, `run_failed`, `cancelled`,
-  `expired`, `lease_expired`, `outcome_unknown`). The ledger refuses a detail that is not on its
+  `expired`, `lease_expired`, `outcome_unknown`; the coding agent added `context_exhausted` and
+  `reply_cut_off`). The ledger refuses a detail that is not on its
   allow-list, so a harness event cannot carry a prompt, an argument, an output or an error text
   (INV-HRN-10; INV-ARC-03's scan covers the new code).
 - **D11. Nothing schedules the recovery program.** `daemons/agent_run_recovery.py` lists by

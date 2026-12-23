@@ -308,7 +308,8 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   the Hermes, Llama, NVIDIA and ServiceNow workers read the stream normaliser themselves and pass
   its last frame (`provider_finish`) on to the client, so on them a coding Run's cut-off reply ran
   every call that the worker could read, and the model was never told to work in smaller steps.
-  INV-COD-11's proof set the reason itself, as `_provider_deltas` does, and never saw it.
+  INV-COD-11's proof set the reason itself, as `_provider_deltas` does, and never saw it. (vLLM's client
+  gave each stream a reason of its own, so there the rule still never fired; E69 found it.)
   Catalogued as GAP-55 of `coding` and closed with D74. Left as it is: a worker that parses calls
   from the reply's text drops a call that the cut-off left incomplete, as it drops any text that
   does not parse; nothing of it runs.
@@ -608,6 +609,32 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
     had failed was answered with `[exit code: 0]`, and `ls` was refused six seconds after the silent command
     had ended.
   `git show 52b531c:apps/core/src/api/sandbox/services/coding/helper.py | grep -n 'self.running\|>&3\|no_output'`.
+- **E69** (2026-12-23) What ended a coding Run, and as what. Each of the eleven kinds of worker was driven
+  through every end that a model's reply can have, with a scripted server behind the real clients, on the code
+  before the change (52b531c).
+  - The rule for cut-off replies asked for tool calls alone. A reply that was cut off before its call was
+    the end of the task on the workers that read calls from the text, whether it held words or a call cut in
+    the middle: the Run was completed after one call, with the piece as the agent's message. Where only
+    reasoning had come, four workers asked once more, without a word of why, and five completed the Run with
+    nothing to read (GAP-92).
+  - Answers that broke off ended the task there in the same way: withheld by the provider's filter, given up
+    with `error`, with a frame that could not be read or without an end. A whole call in one of them was run.
+  - vLLM's client wrote `stop` at the end of every stream, whatever the server had said, and the platform's
+    model server wrote `stop` in every reply, whatever its engine had said.
+  - The managed models' strict stream took a cut-off reply without a call for a broken answer. The Run asked
+    again with the very same request, up to three times in a row, and then failed as an internal error. In one
+    of the five tasks of O44 the model reached its limit eight times.
+  - On six kinds of worker (vLLM, Ollama, Hermes, Llama, and the text protocols of DeepSeek and the default
+    worker) every failure of the call completed the Run: a server that was away (503), one that refused (400),
+    a time-out, a connection that broke off. On eight a missing key did. vLLM's worker stored
+    `[vLLM error 503]` as the model's reply (GAP-93). The records of T109 had said of these workers that their
+    Runs ended at the first fault. That was read in the code of the workers and not run.
+  - While the requests were compared: on four kinds the model was sent its calls and none of their results,
+    because the thread keeps those calls as text and the rule of T097 leaves out a tool message whose call it
+    does not know (GAP-96). The proofs of T097 had used calls with ids alone.
+  `git show 52b531c:$C/clients/vllm_raw_stream.py | grep -n 'done_reason\|vLLM error'`;
+  `git show 52b531c:apps/core/src/api/training/inference_worker.py | grep -n '"stop"'`;
+  `git show 52b531c:$C/services/coding_condensation.py | grep -n 'stray.add'`.
 - **E81** (2026-12-23, run while the egress proxy's requests were held against INV-COD-16 again) What a
   download sends. pip, uv, npm, pnpm, yarn, Go, gem, bundler, cargo, Maven, curl, Wget and git each
   fetched from the default hosts over the internet through the real proxy, 324 requests in all.
@@ -2271,8 +2298,9 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   (O41): a strict stream refuses the whole answer before a call exists that could be answered.
   Alternatives: tries inside the transport (it does not see the Run's cancel or budget, and its caller
   may have been sent half an answer already); for every Run (an ordinary chat has its user in front of
-  it, and nobody decided it for them). The workers of a deployment's own models report a failure to the
-  client themselves and raise nothing, so their Runs still end at the first fault. Rule: INV-COD-36.
+  it, and nobody decided it for them). Until T116 the workers of a deployment's own models reported a failure
+  to the client themselves and raised nothing. This record concluded that their Runs ended at the first fault;
+  they were completed (E69, D104). Rule: INV-COD-36.
 - **D99 The instructions name the environment's own folder (T110, 2026-12-23).** Core reads the
   `workspace_path` of the Run's environment from the setting that the sandbox reads; without one, or
   with a value that is no text, it is `/workspace`. Rule: INV-COD-01.
@@ -2349,6 +2377,44 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   What it saves was arithmetic from O43's prices when this was decided (contract, section 1); five real Runs
   on Ergo showed it the same day (O44). Rules: INV-RUN-08, INV-CNV-10, INV-INF-18, INV-COD-37, INV-COD-38 restated.
   Contract: [prompt-caching.md](../007-inference-accounting/contracts/prompt-caching.md) of 007.
+- **D104 The finish reason is asked first, in one place, and the model is told when it was cut off (T116,
+  2026-12-23).** A reply without a tool call is what ends a task, so before the engine believes one it has to
+  know that the reply is whole. Every worker now asks the engine what a turn was before it saves anything
+  (`_judge_turn`), and raises what fails. For a coding Run the finish reason decides first:
+  - *A part of an answer is a call that failed.* What the provider withheld, gave up or broke off is asked for
+    again as D98 says, on every worker, and a whole call in it is not run: nobody knows what else the reply
+    would have said.
+  - *A reply that reached its limit is not a failure of the call.* The model did what it does with the room
+    that it had, so the same request would end the same way, and E69 shows that it did. It is told what
+    happened and what to do. The message stands behind the whole of the call before, and stays there, so a
+    prompt cache keeps what it has (D103); the engine stores the reason and the step, never the text, for the
+    same reason as with the steps left.
+  - *Three further tries, in one count with the calls that failed.* A model that is cut off four times in a
+    row will not finish, and each reply costs up to its whole limit. The Run then says what its owner can
+    change. There is no wait, because nothing has to pass.
+  - *How a reply ended comes from who made it.* The clients hand over the server's own word, and the
+    platform's model server its engine's. A stream that ended in order without a word is whole, because some
+    servers send none and their Runs would never end.
+
+  Alternatives: give the model its piece back and let it go on from there (the piece may be all reasoning,
+  which most hosts do not take back, and a cut in the middle of a call can't be continued in every template);
+  raise the limit for the next call (the owner or the model's catalogue sets it, and a model that thinks
+  without end uses that too); store the message in the thread (its owner would read it as their own words, and
+  a later Run would be told of it); keep the piece as the agent's message (the thread would show an answer
+  that nobody finished). A chat and every other Run still end with a cut-off reply: there a person reads it
+  and can ask for the rest.
+
+  *The workers raise.* A worker that tells the client of its failure and then ends looks to the engine like a
+  model that has answered. So no worker decides any more how a Run ends (INV-RUN-10 of
+  [005](../005-run-execution/spec.md)), and PI-13 holds for all of them. This changes what a chat on these
+  workers shows: a Run whose model could not be reached is `failed` now, as on the managed models.
+
+  *Calls as text.* The context knows them by what the worker's own parser reads, and gives their results as
+  the text protocol does (contracts/context-condensation.md, section 2). Alternative: store such calls with
+  ids like the others (every reader of old threads would still have to know both forms).
+
+  Whether a model finishes more tasks when it is told is not measured: that takes runs with a real model.
+  Rules: INV-COD-39, with INV-COD-11, INV-COD-12, INV-COD-13, INV-COD-28 and INV-COD-36 to INV-COD-38 restated.
 - **D105 An end has a name, and the terminal is read between the calls (T117, 2026-12-23).** Three rules
   close what E70 showed. *The end has a number.* The line that is typed for a command sets the command's
   number, the shell reports the end under it, and the helper takes no other end. The number is set inside

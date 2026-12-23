@@ -26,7 +26,6 @@ from src.api.entities_api.platform_tools.delegated_model_map.delegation_model_ma
     get_delegated_model,
 )
 from src.api.entities_api.services.coding_condensation import turn_note
-from src.api.entities_api.utilities.safe_errors import STREAM_FAILED
 
 load_dotenv()
 LOG = LoggingUtility()
@@ -152,8 +151,6 @@ class OllamaDefaultBaseWorker(
 
         _original_assistant_id = assistant_id
 
-        redis = self.redis
-        stream_key = f"stream:{run_id}"
         stop_event = self.start_cancellation_monitor(run_id)
 
         accumulated: str = ""
@@ -363,6 +360,7 @@ class OllamaDefaultBaseWorker(
 
             message_to_save = assistant_reply
             final_status = StatusEnum.completed.value
+            turn = self._judge_turn(run_id, assistant_reply, tool_calls_batch)
 
             # ── Tool call envelope construction ───────────────────────────
             if tool_calls_batch:
@@ -389,7 +387,7 @@ class OllamaDefaultBaseWorker(
                 {"type": "status", "status": "processing", "run_id": run_id}
             )
 
-            if message_to_save:
+            if message_to_save and turn.kept:
                 await self.finalize_conversation(
                     message_to_save,
                     thread_id,
@@ -402,22 +400,18 @@ class OllamaDefaultBaseWorker(
                     ),
                 )
 
-            await self._native_exec.update_run_status(run_id, final_status)
+            if turn.ends:
+                await self._native_exec.update_run_status(run_id, final_status)
 
-            if not tool_calls_batch:
+            if not tool_calls_batch and turn.ends:
                 yield json.dumps(
                     {"type": "status", "status": "complete", "run_id": run_id}
                 )
 
         except Exception as exc:
             LOG.error("[%s] Stream exception: %s", run_id, exc, exc_info=True)
-            err = {
-                "type": "error",
-                "content": STREAM_FAILED,
-                "run_id": run_id,
-            }
-            yield json.dumps(err)
-            await self._shunt_to_redis_stream(redis, stream_key, err)
+            # OrchestratorCore owns run failure lifecycle.
+            raise
 
         finally:
             stop_event.set()
@@ -440,15 +434,12 @@ class OllamaDefaultBaseWorker(
         if not model:
             raise RuntimeError("The summary call has no model.")
         return await self._condensation_text(
-            DeltaNormalizer.async_iter_deltas(
-                self._stream_ollama_raw(
-                    messages=messages,
-                    model=model,
-                    temperature=0.1,
-                    max_tokens=max_tokens,
-                    think=False,
-                ),
-                self._active_run_id,
+            self._stream_ollama_raw(
+                messages=messages,
+                model=model,
+                temperature=0.1,
+                max_tokens=max_tokens,
+                think=False,
             )
         )
 

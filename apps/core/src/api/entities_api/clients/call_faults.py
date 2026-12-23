@@ -16,7 +16,24 @@ Each class keeps the type and the text that its place always raised, so a caller
 
 from __future__ import annotations
 
+from typing import Optional
+
 import httpx
+
+#: What the end of a stream says of an answer that is no whole one: nothing at all, or that a part
+#: of it was withheld, that the provider failed or gave up on the way, or that one of its frames
+#: could not be read (``malformed_sse``, the normaliser's own word). An answer that reached its limit
+#: of output tokens (``length``) is not among them: its model can be told, and does better then.
+BROKEN_OFF = frozenset(
+    {
+        None,
+        "abort",
+        "content_filter",
+        "error",
+        "insufficient_system_resource",
+        "malformed_sse",
+    }
+)
 
 
 class PassingFault(Exception):
@@ -31,9 +48,22 @@ class BrokenAnswer(PassingFault, ValueError):
     """The provider answered, and what came is not a whole turn that can be used."""
 
 
+def broke_off(finish_reason: Optional[str]) -> bool:
+    """Whether a reply that ended with this finish reason is only a part of one."""
+    return finish_reason in BROKEN_OFF
+
+
 def is_passing_status(status_code: int) -> bool:
     """An HTTP answer that is about the server or its load, not about the request."""
     return status_code in (408, 409, 425, 429) or status_code >= 500
+
+
+def http_fault(server: str, status_code: int) -> RuntimeError:
+    """What a client raises for a server's answer that is no success: a passing fault or not, by
+    its status alone. What the server wrote goes to the log, never into the exception.
+    """
+    kind = ProviderFault if is_passing_status(status_code) else RuntimeError
+    return kind(f"{server} answered with HTTP {status_code}.")
 
 
 def is_passing(exc: BaseException) -> bool:

@@ -38,6 +38,7 @@ import httpx
 from dotenv import load_dotenv
 from projectdavid_common.utilities.logging_service import LoggingUtility
 
+from src.api.entities_api.clients.call_faults import http_fault
 from src.api.entities_api.clients.renderers.deepseek import _render_deepseek
 from src.api.entities_api.clients.renderers.gemma import _render_gemma
 from src.api.entities_api.clients.renderers.gpt_oss import _render_gpt_oss
@@ -422,6 +423,56 @@ class VLLMRawStream:
         Adapts /v1/completions  choices[0].text
              → DeltaNormalizer  choices[0].delta.content
         """
+        async for frame in self._sse_frames(endpoint, payload):
+            choices = frame.get("choices")
+            if choices:
+                choice = choices[0]
+                frame = {
+                    "choices": [
+                        {
+                            "delta": {"content": choice.get("text", "")},
+                            "finish_reason": choice.get("finish_reason"),
+                        }
+                    ]
+                }
+            yield frame
+
+    async def _http_stream_chat(
+        self, endpoint: str, payload: Dict[str, Any]
+    ) -> AsyncGenerator[Dict[str, Any], None]:
+        """
+        POST `payload` to `endpoint`, stream SSE lines.
+        /v1/chat/completions already returns choices[0].delta.content —
+        pass through unchanged so DeltaNormalizer sees the same shape.
+        Used by the standard multimodal path (_stream_vllm_chat) only.
+        Sovereign Forge always uses _http_stream regardless of modality.
+        """
+        async for frame in self._sse_frames(endpoint, payload):
+            choices = frame.get("choices")
+            if choices:
+                choice = choices[0]
+                frame = {
+                    "choices": [
+                        {
+                            "delta": choice.get("delta", {"content": ""}),
+                            "finish_reason": choice.get("finish_reason"),
+                        }
+                    ]
+                }
+            yield frame
+
+    async def _sse_frames(
+        self, endpoint: str, payload: Dict[str, Any]
+    ) -> AsyncGenerator[Dict[str, Any], None]:
+        """
+        POST `payload` to `endpoint` and hand over what the server sends: each frame that has a
+        choice or reports an error, a mark in the place of a frame that cannot be read, and
+        [DONE] as the end of the transport, which is no finish reason of the model
+        (DeltaNormalizer knows both marks, and raises for an error).
+
+        A call that failed raises. What the server or the connection said about it goes to the
+        log only: it is no text of the model.
+        """
         try:
             async with httpx.AsyncClient(timeout=self.VLLM_REQUEST_TIMEOUT) as client:
                 async with client.stream(
@@ -438,164 +489,27 @@ class VLLMRawStream:
                             response.status_code,
                             body.decode(errors="replace")[:300],
                         )
-                        yield {
-                            "choices": [
-                                {
-                                    "delta": {
-                                        "content": f"[vLLM error {response.status_code}]"
-                                    },
-                                    "finish_reason": "error",
-                                }
-                            ]
-                        }
-                        return
+                        raise http_fault("vLLM", response.status_code)
 
                     async for line in response.aiter_lines():
                         if not line or not line.startswith("data:"):
                             continue
                         raw = line[5:].strip()
                         if raw == "[DONE]":
-                            yield {
-                                "done": True,
-                                "done_reason": "stop",
-                                "message": {"content": ""},
-                            }
+                            yield {"_projectdavid_sse_done": True}
                             return
                         try:
                             parsed = json.loads(raw)
                         except json.JSONDecodeError:
-                            continue
-                        choices = parsed.get("choices", [])
-                        if not choices:
-                            continue
-                        choice = choices[0]
-                        yield {
-                            "choices": [
-                                {
-                                    "delta": {"content": choice.get("text", "")},
-                                    "finish_reason": choice.get("finish_reason"),
-                                }
-                            ]
-                        }
+                            parsed = None
+                        if not isinstance(parsed, dict):
+                            yield {"_projectdavid_sse_malformed": True}
+                        elif parsed.get("object") == "error":
+                            # An older server's error, whose fields stand at the top.
+                            yield {"error": parsed}
+                        elif parsed.get("choices") or parsed.get("error"):
+                            yield parsed
 
-        except httpx.ConnectError as exc:
-            LOG.error("VLLMRawStream ▸ connect error: %s", exc)
-            yield {
-                "choices": [
-                    {
-                        "delta": {"content": "[vLLM connection failed]"},
-                        "finish_reason": "error",
-                    }
-                ]
-            }
-        except httpx.TimeoutException as exc:
-            LOG.error("VLLMRawStream ▸ timeout: %s", exc)
-            yield {
-                "choices": [
-                    {"delta": {"content": "[vLLM timeout]"}, "finish_reason": "error"}
-                ]
-            }
-        except Exception as exc:
-            LOG.error("VLLMRawStream ▸ unexpected: %s", exc, exc_info=True)
-            yield {
-                "choices": [
-                    {
-                        "delta": {"content": "[vLLM stream error]"},
-                        "finish_reason": "error",
-                    }
-                ]
-            }
-
-    async def _http_stream_chat(
-        self, endpoint: str, payload: Dict[str, Any]
-    ) -> AsyncGenerator[Dict[str, Any], None]:
-        """
-        POST `payload` to `endpoint`, stream SSE lines.
-        /v1/chat/completions already returns choices[0].delta.content —
-        pass through unchanged so DeltaNormalizer sees the same shape.
-        Used by the standard multimodal path (_stream_vllm_chat) only.
-        Sovereign Forge always uses _http_stream regardless of modality.
-        """
-        try:
-            async with httpx.AsyncClient(timeout=self.VLLM_REQUEST_TIMEOUT) as client:
-                async with client.stream(
-                    "POST",
-                    endpoint,
-                    json=payload,
-                    headers={"Content-Type": "application/json"},
-                ) as response:
-
-                    if response.status_code != 200:
-                        body = await response.aread()
-                        LOG.error(
-                            "VLLMRawStream ▸ chat HTTP %d: %s",
-                            response.status_code,
-                            body.decode(errors="replace")[:300],
-                        )
-                        yield {
-                            "choices": [
-                                {
-                                    "delta": {
-                                        "content": f"[vLLM error {response.status_code}]"
-                                    },
-                                    "finish_reason": "error",
-                                }
-                            ]
-                        }
-                        return
-
-                    async for line in response.aiter_lines():
-                        if not line or not line.startswith("data:"):
-                            continue
-                        raw = line[5:].strip()
-                        if raw == "[DONE]":
-                            yield {
-                                "done": True,
-                                "done_reason": "stop",
-                                "message": {"content": ""},
-                            }
-                            return
-                        try:
-                            parsed = json.loads(raw)
-                        except json.JSONDecodeError:
-                            continue
-                        choices = parsed.get("choices", [])
-                        if not choices:
-                            continue
-                        choice = choices[0]
-                        yield {
-                            "choices": [
-                                {
-                                    "delta": choice.get("delta", {"content": ""}),
-                                    "finish_reason": choice.get("finish_reason"),
-                                }
-                            ]
-                        }
-
-        except httpx.ConnectError as exc:
-            LOG.error("VLLMRawStream ▸ chat connect error: %s", exc)
-            yield {
-                "choices": [
-                    {
-                        "delta": {"content": "[vLLM connection failed]"},
-                        "finish_reason": "error",
-                    }
-                ]
-            }
-        except httpx.TimeoutException as exc:
-            LOG.error("VLLMRawStream ▸ chat timeout: %s", exc)
-            yield {
-                "choices": [
-                    {"delta": {"content": "[vLLM timeout]"}, "finish_reason": "error"}
-                ]
-            }
-        except Exception as exc:
-            LOG.error("VLLMRawStream ▸ chat unexpected: %s", exc, exc_info=True)
-            yield {
-                "choices": [
-                    {
-                        "delta": {"content": "[vLLM stream error]"},
-                        "finish_reason": "error",
-                    }
-                ]
-            }
+        except httpx.HTTPError as exc:
+            LOG.error("VLLMRawStream ▸ %s: %s", type(exc).__name__, exc)
+            raise

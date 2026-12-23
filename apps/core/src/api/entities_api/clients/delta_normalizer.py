@@ -367,8 +367,9 @@ class DeltaNormalizer:
         ``cut_off_calls`` is a coding Run's (spec 016, INV-COD-11): a reply that its completion
         budget cut off (finish ``length``) with native tool calls under way hands the engine
         those calls, each with its arguments only when they are complete (else ``{}``), and
-        the engine answers them with the cut-off rule's text instead of executing them. A
-        stream with strict native tool calls refuses such a reply for every other Run.
+        the engine answers them with the cut-off rule's text instead of executing them. Without
+        a call it ends like any other, and the engine reads the reason (INV-COD-39). A stream
+        with strict native tool calls refuses such a reply for every other Run.
         """
         # Structured transports have already parsed model control tokens.
         strict_native_tool_calls = strict_native_tool_calls or native_only
@@ -1105,12 +1106,11 @@ class DeltaNormalizer:
                 if complete:
                     effective_finish_reason = "tool_calls"
 
-        # A coding Run's reply that its completion budget cut off with native calls under
-        # way: the calls go to the engine, which answers each with the cut-off rule's text
-        # and executes none (INV-COD-11). Any other Run's strict stream refuses the reply.
-        cut_off = bool(
-            cut_off_calls and effective_finish_reason == "length" and pending_tool_calls
-        )
+        # A coding Run's reply that its completion budget cut off is handed over as far as it
+        # came. Its native calls go to the engine, which answers each with the cut-off rule's
+        # text and executes none (INV-COD-11); without a call the engine asks the model again
+        # and tells it why (INV-COD-39). Any other Run's strict stream refuses the reply.
+        cut_off = bool(cut_off_calls and effective_finish_reason == "length")
 
         if native_only:
             # The managed transport emits DONE only after accounting finalization.

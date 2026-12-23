@@ -28,6 +28,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from projectdavid_common import UtilsInterface
 
+from src.api.entities_api.clients.call_faults import BrokenAnswer, broke_off
 from src.api.entities_api.harness import vocabulary as v
 from src.api.entities_api.services import coding_condensation as condensation
 from src.api.entities_api.services import coding_tool
@@ -61,8 +62,6 @@ class CondensationMixin:
     _condensation_window: Optional[int] = None
     #: The estimate of the context the previous call was sent, and when (microseconds).
     _condensation_sent: Optional[Tuple[int, int]] = None
-    #: Set when nothing could make the context fit; the engine ends the Run.
-    _context_exhausted: bool = False
     #: What the latest preparation did (steps and sizes, no text), for logs and tests.
     _condensation_outcome: Optional[condensation.Outcome] = None
 
@@ -102,7 +101,7 @@ class CondensationMixin:
         )
         system = self._normalize_roles([dict(system_msg)])[0]
         items = []
-        for message_id, _role, payload, steering, _step in rows:
+        for message_id, _role, payload, steering, _turn in rows:
             normalized = self._normalize_roles([payload])[0]
             if payload.get("tool_calls") and payload.get("content"):
                 # What the model wrote beside its calls goes back with them (INV-COD-35).
@@ -112,17 +111,18 @@ class CondensationMixin:
                     message_id, normalized["role"], normalized, steering=steering
                 )
             )
-        # The number of steps that are left (INV-COD-38): at the end of the newest result, and
-        # still where each earlier reply of the Run was told it, so that the context begins with
-        # all that the call before was sent (INV-COD-37). For the model alone: the stored message
-        # stays what the tool answered.
-        items = condensation.with_steps_left(
+        # What the platform says to the model alone: the number of steps that are left, at the end
+        # of the newest result (INV-COD-38), and why a reply did not end the Run (INV-COD-39).
+        # Each still stands where an earlier reply of the Run was told it, so that the context
+        # begins with all that the call before was sent (INV-COD-37). The stored messages stay
+        # what they are.
+        steps = getattr(self, "_research_turn_ceiling", None)
+        items = condensation.with_platform_lines(
             items,
-            {message_id: step for message_id, *_, step in rows if step},
-            getattr(self, "_research_turn_number", None),
-            lambda step: coding_tool.steps_line(
-                step, getattr(self, "_research_turn_ceiling", None)
-            ),
+            {message_id: turn for message_id, *_, turn in rows if turn},
+            self._coding_turn(),
+            lambda step: coding_tool.steps_line(step, steps),
+            lambda reason, step: coding_tool.goes_on_text(reason, step, steps),
         )
         state = (
             await run_tracked_sync(
@@ -140,7 +140,6 @@ class CondensationMixin:
         if conversation.minimal_size(system) > budget:
             # Even the system message, the task, the request and the newest exchange do not
             # fit: no call is sent, and the engine ends the Run (INV-COD-13).
-            self._context_exhausted = True
             LOG.warning(
                 "CONDENSATION ▸ [Run: %s] context exhausted: budget=%d minimal=%d",
                 run_id,
@@ -227,7 +226,6 @@ class CondensationMixin:
         # 3. The oldest whole exchanges after the head are left out.
         cut = conversation.truncation(system, budget - delta)
         if cut is None:
-            self._context_exhausted = True
             LOG.warning(
                 "CONDENSATION ▸ [Run: %s] context exhausted after condensation: "
                 "budget=%d size=%d",
@@ -368,6 +366,14 @@ class CondensationMixin:
 
     # -- measures --------------------------------------------------------------------------------
 
+    def _coding_turn(self) -> Optional[condensation.Turn]:
+        """The turn of the Run that the next reply takes; None outside the Run's own loop."""
+        step = getattr(self, "_research_turn_number", None)
+        if not step:
+            return None
+        coding = getattr(self, "_coding", None) or {}
+        return condensation.Turn(step, tuple(coding.get("went_on") or ()))
+
     async def _condensation_owner(self, run_id: Optional[str]) -> Optional[str]:
         owner = getattr(self, "_run_user_id", None)
         if isinstance(owner, str) and owner:
@@ -428,18 +434,17 @@ class CondensationMixin:
             else {"max_tokens": max_tokens, "stream": True}
         )
         raw = client.stream_chat_completion(messages=messages, model=model, **options)
-        return await self._condensation_text(
-            self._provider_deltas(raw, self._active_run_id)
-        )
+        return await self._condensation_text(raw)
 
-    @staticmethod
-    async def _condensation_text(chunks) -> str:
+    async def _condensation_text(self, raw) -> str:
+        """The text of the summary call's reply, which must be a whole one: a summary stands for
+        what it covers in every later call, so one that was cut off or broke off is none.
+        """
         parts: List[str] = []
-        async for chunk in chunks:
-            if (
-                isinstance(chunk, dict)
-                and chunk.get("type") == "content"
-                and isinstance(chunk.get("content"), str)
-            ):
+        async for chunk in self._provider_deltas(raw, self._active_run_id):
+            if chunk.get("type") == "content" and isinstance(chunk.get("content"), str):
                 parts.append(chunk["content"])
+        reason = self._provider_finish_reason
+        if reason == "length" or broke_off(reason):
+            raise BrokenAnswer(f"The summary call's reply is not whole ({reason})")
         return "".join(parts)

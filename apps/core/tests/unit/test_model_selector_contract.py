@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+import json
 import sys
 import types
 from types import SimpleNamespace
@@ -191,12 +192,16 @@ def _load_inference_worker_with_fakes(monkeypatch):
         def __init__(self):
             self.last_lora_request = None
             self.last_engine_args = None
+            self.finish_reason = "stop"
 
         async def generate(
             self, engine_input, sampling_params, request_id, lora_request=None
         ):
             self.last_lora_request = lora_request
-            yield SimpleNamespace(outputs=[SimpleNamespace(text="adapter output")])
+            text = "adapter output"
+            for part, reason in ((text[:7], None), (text, self.finish_reason)):
+                output = SimpleNamespace(text=part, finish_reason=reason)
+                yield SimpleNamespace(outputs=[output])
 
     fake_engine = FakeEngine()
 
@@ -264,6 +269,33 @@ def test_ftm_selector_builds_and_selects_explicit_lora_request(monkeypatch):
     )
     assert response["model"] == FINE_TUNED_MODEL_ID
     assert response["choices"][0]["text"] == "adapter output"
+
+
+@pytest.mark.parametrize("reason", ["stop", "length", "abort"])
+def test_a_deployment_says_why_its_engine_ended_a_reply(monkeypatch, reason):
+    """It said "stop" of every reply, one that its token limit had cut off included."""
+    inference_worker, fake_engine = _load_inference_worker_with_fakes(monkeypatch)
+    deployment = inference_worker.VLLMDeployment(model_endpoint=HF_MODEL_ID)
+    fake_engine.finish_reason = reason
+
+    def ask(stream):
+        async def json_body():
+            return {"prompt": "test", "model": HF_MODEL_ID, "stream": stream}
+
+        return deployment(SimpleNamespace(json=json_body))
+
+    async def go():
+        body = (await ask(True)).body_iterator
+        return await ask(False), "".join([part async for part in body])
+
+    whole, streamed = asyncio.run(go())
+
+    assert whole["choices"][0]["finish_reason"] == reason
+    frames = [line[6:] for line in streamed.split("\n\n") if line]
+    assert frames.pop() == "[DONE]"
+    choices = [json.loads(frame)["choices"][0] for frame in frames]
+    assert "".join(choice["text"] for choice in choices) == "adapter output"
+    assert [choice.get("finish_reason") for choice in choices] == [None, None, reason]
 
 
 def test_vllm_deployment_omits_dtype_when_not_explicitly_configured(monkeypatch):

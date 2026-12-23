@@ -3472,12 +3472,14 @@ def _strict_worker(kind, *, coding, transcript=CUT_OFF_REPLY):
 
 def _strict_turn(worker, model):
     async def go():
-        return [
-            json.loads(frame)
-            async for frame in worker.stream(
-                "thread", "message", "run", "assistant", model, api_key="k"
-            )
-        ]
+        frames = []
+        async for frame in worker.stream(
+            "thread", "message", "run", "assistant", model, api_key="k"
+        ):
+            # the engine reads each frame before the worker goes on
+            worker._note_provider_finish(frame)
+            frames.append(json.loads(frame))
+        return frames
 
     return asyncio.run(go())
 
@@ -5981,6 +5983,8 @@ class _Explorers:
             kind = step[0]
             if kind == "say":
                 yield {"type": "content", "content": step[1], "run_id": run.id}
+            elif kind == "model_call":
+                yield {"type": "status", "status": "started", "run_id": run.id}
             elif kind == "call":
                 admitted, action_id = await self._admit_call(run.id)
                 self.admitted[index] = admitted
@@ -6186,7 +6190,14 @@ def test_an_explore_call_runs_read_only_explorers_on_the_runs_workspace_and_answ
                 ("call", "rg -n 'def add'"),
                 ("say", f"<think>scratch</think>add is in calc.py:1 {REPORT_CANARY}"),
             ],
-            2: [("call", "git log --oneline"), ("say", "No test covers add.")],
+            2: [
+                ("call", "git log --oneline"),
+                # a reply that its token limit cut off: its model is asked again (INV-COD-39)
+                ("model_call",),
+                ("say", "I would look at the tests that"),
+                ("model_call",),
+                ("say", "No test covers add."),
+            ],
         },
     )
     tasks = [f"Where is add defined? {TASK_CANARY}", "Which test covers add?"]

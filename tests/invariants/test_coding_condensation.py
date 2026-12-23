@@ -131,27 +131,13 @@ def _engine_class():
             self, thread_id, message_id, run_id, assistant_id, model, **kw
         ):
             # As a worker does: build the context, then call the model with it.
-            try:
-                context = await self._set_up_context_window(
-                    assistant_id, thread_id, trunk=True, agent_mode=True
-                )
-            except Exception:
-                if not self.reports_failures:
-                    raise
-                # The workers that report their own failure as a frame (Hermes, Llama, ...).
-                yield json.dumps(
-                    {
-                        "type": "error",
-                        "content": safe_errors.STREAM_FAILED,
-                        "run_id": run_id,
-                    }
-                )
-                return
+            context = await self._set_up_context_window(
+                assistant_id, thread_id, trunk=True, agent_mode=True
+            )
             self.called.append(context)
             yield json.dumps({"type": "content", "content": "Done.", "run_id": run_id})
             yield json.dumps({"type": "status", "status": "complete", "run_id": run_id})
 
-        reports_failures = False
         called: list = []
 
         def _get_client_instance(self, api_key):
@@ -172,12 +158,8 @@ def _engine_class():
     return Engine
 
 
-def _new_engine(bundle, *, summariser=None, reports_failures=False):
-    engine = type(
-        "CondensingEngine",
-        (_engine_class(),),
-        {"called": [], "reports_failures": reports_failures},
-    )(
+def _new_engine(bundle, *, summariser=None):
+    engine = type("CondensingEngine", (_engine_class(),), {"called": []})(
         assistant_id=bundle.assistant.id,
         thread_id=bundle.thread.id,
         assistant_cache_service=_Cache(),
@@ -327,7 +309,6 @@ def _prepare(engine, bundle):
     engine._run_user_id = bundle.owner.id
     engine._condensation_requested_model = bundle.model
     engine._condensation_sent = None
-    engine._context_exhausted = False
 
 
 def _context(engine, bundle):
@@ -992,15 +973,13 @@ def test_a_client_cannot_write_the_reserved_condensation_key(db, make, route):
 
 
 @pytest.mark.invariant("INV-COD-13")
-@pytest.mark.parametrize("worker", ["raises", "reports"])
 @pytest.mark.parametrize("too_big", ["task", "newest_exchange"])
 def test_a_run_whose_context_cannot_fit_ends_before_any_call(
-    db, make, monkeypatch, worker, too_big
+    db, make, monkeypatch, too_big
 ):
     """The system message, the task, the request and the newest exchange alone pass the budget
     (2,048 tokens for this model): no summary and no model call; the Run fails in fixed words
-    with the reason code ``context_exhausted``, whether the worker raises the failure or reports
-    it as a frame (the Hermes, Llama and vLLM workers do)."""
+    with the reason code ``context_exhausted``."""
     from projectdavid_orm.projectdavid_orm.execution_ledger import (
         RunExecutionEpoch,
     )
@@ -1021,9 +1000,7 @@ def test_a_run_whose_context_cannot_fit_ends_before_any_call(
         asked.append(messages)
         return "never"
 
-    engine = _new_engine(
-        bundle, summariser=summariser, reports_failures=worker == "reports"
-    )
+    engine = _new_engine(bundle, summariser=summariser)
     frames: list = []
 
     async def go():
@@ -1418,6 +1395,36 @@ def test_an_agent_mode_run_asked_for_at_the_route_is_accounted_on_every_managed_
     assert managed.billing.count("admit") == managed.billing.count("settle") == 1
 
 
+@pytest.mark.invariant("INV-COD-13")
+def test_a_summary_that_is_no_whole_reply_is_none(db, make, managed):
+    """It stands for all that it covers in every later call. One that its token limit cut off, or
+    that broke off, passed for one: the text of the summary call was taken, whatever its end."""
+    from src.api.entities_api.clients.call_faults import BrokenAnswer
+
+    bundle = _bundle(db, make, model=QWEN)
+    engine = _managed_engine(bundle, [])
+    engine._active_run_id = bundle.run.id
+    engine._coding = DECLARED
+
+    def summary(reason, native):
+        async def raw():
+            yield {"choices": [{"delta": {"content": SUMMARY_TEXT}, "finish_reason": None}]}
+            if reason:
+                yield {"choices": [{"delta": {}, "finish_reason": reason}]}
+            yield {"_projectdavid_sse_done": True}
+
+        engine.NATIVE_STREAM_ONLY = native
+        return asyncio.run(engine._condensation_text(raw()))
+
+    for native in (True, False):
+        assert summary("stop", native) == SUMMARY_TEXT
+        for reason in ("length", "content_filter", "error"):
+            with pytest.raises(BrokenAnswer):
+                summary(reason, native)
+    # on a text stream an end without a reason is the end of a whole reply, as in any call
+    assert summary(None, False) == SUMMARY_TEXT
+
+
 def _store_command(db, bundle, turn):
     """An exchange whose call is a long shell script: masking leaves its arguments whole."""
     script = "\n".join(
@@ -1543,6 +1550,9 @@ def _local_turn(kind, model, *, owner, coding, context):
     planned: list = []
 
     class Native:
+        async def assert_execution_active(self, run_id):
+            return None
+
         async def retrieve_run(self, run_id):
             return SimpleNamespace(user_id=owner, meta_data={})
 
@@ -1585,6 +1595,12 @@ def _local_turn(kind, model, *, owner, coding, context):
                 )
                 assert summary == "Local summary"
             return [dict(message) for message in context]
+
+        def parse_and_set_function_calls(self, accumulated, assistant_reply):
+            return []  # the reply holds no call, and this suite builds no Rust parser
+
+        async def finalize_conversation(self, *args, **kwargs):
+            return None
 
         async def _raw(self, **kwargs):
             sent.append(kwargs)

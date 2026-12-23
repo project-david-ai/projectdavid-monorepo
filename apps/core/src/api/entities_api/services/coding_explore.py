@@ -527,6 +527,10 @@ async def run_explorer(
                     # What came before a call was not the explorer's last answer.
                     text.clear()
                     on_event(_call_event(explorer.index, frame))
+                elif kind == "status" and frame.get("status") == "started":
+                    # A model call begins. Text of the one before was kept only if it ended the
+                    # Run or came with a call: a reply that was cut off is asked for again.
+                    text.clear()
         finally:
             close = getattr(frames, "aclose", None)
             if close is not None:

@@ -194,7 +194,7 @@ mutants:
     edits:
       - find: "                    **turn_note(\n                        getattr(self, \"_coding\", None),\n                        assistant_reply,\n                        tool_calls_batch,\n                    ),\n"
         replace: ""
-    tests: [test_coding_model_calls.py::test_every_worker_that_saves_only_a_turns_calls_hands_over_the_words_beside_them]
+    tests: ["test_coding_reply_ends.py::test_every_model_is_sent_what_it_did_and_what_came_of_it[llama]"]
     rationale: "A turn's words are lost on the Llama worker."
 
   - id: M-COD35-22
@@ -203,7 +203,7 @@ mutants:
     edits:
       - find: "                    **turn_note(\n                        getattr(self, \"_coding\", None),\n                        assistant_reply,\n                        tool_calls_batch,\n                    ),\n"
         replace: ""
-    tests: [test_coding_model_calls.py::test_every_worker_that_saves_only_a_turns_calls_hands_over_the_words_beside_them]
+    tests: ["test_coding_reply_ends.py::test_every_model_is_sent_what_it_did_and_what_came_of_it[hermes]"]
     rationale: "A turn's words are lost on the Hermes worker."
 
   - id: M-COD35-23
@@ -212,7 +212,7 @@ mutants:
     edits:
       - find: "                    **turn_note(\n                        getattr(self, \"_coding\", None),\n                        assistant_reply,\n                        tool_calls_batch,\n                    ),\n"
         replace: ""
-    tests: [test_coding_model_calls.py::test_every_worker_that_saves_only_a_turns_calls_hands_over_the_words_beside_them]
+    tests: ["test_coding_reply_ends.py::test_every_model_is_sent_what_it_did_and_what_came_of_it[ollama]"]
     rationale: "A turn's words are lost on the worker of a deployment's own Ollama models."
 
   - id: M-COD35-24
@@ -221,25 +221,25 @@ mutants:
     edits:
       - find: "                    **turn_note(\n                        getattr(self, \"_coding\", None),\n                        assistant_reply,\n                        tool_calls_batch,\n                    ),\n"
         replace: ""
-    tests: [test_coding_model_calls.py::test_every_worker_that_saves_only_a_turns_calls_hands_over_the_words_beside_them]
+    tests: ["test_coding_reply_ends.py::test_every_model_is_sent_what_it_did_and_what_came_of_it[vllm]"]
     rationale: "A turn's words are lost on the worker of a deployment's own vLLM models."
 
   - id: M-COD35-25
     invariant: INV-COD-35
     file: apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py
     edits:
-      - find: "                    **(\n                        turn_note(\n                            getattr(self, \"_coding\", None),\n                            state.assistant_reply,\n                            tool_calls_batch,\n                        )\n                        if g97_native_mode\n                        else {}\n                    ),\n"
-        replace: ""
-    tests: [test_coding_model_calls.py::test_every_worker_that_saves_only_a_turns_calls_hands_over_the_words_beside_them]
+      - find: "                        state.assistant_reply if g97_native_mode else \"\",\n"
+        replace: "                        \"\",\n"
+    tests: ["test_coding_reply_ends.py::test_every_model_is_sent_what_it_did_and_what_came_of_it[bonsai]"]
     rationale: "The default worker's native mode loses a turn's words."
 
   - id: M-COD35-26
     invariant: INV-COD-35
     file: apps/core/src/api/entities_api/orchestration/workers/base_workers/deepseek_base.py
     edits:
-      - find: "                        **(\n                            {}\n                            if self.TOOL_MESSAGE_FORMAT == \"legacy\"\n                            else turn_note(\n                                getattr(self, \"_coding\", None),\n                                state.assistant_reply,\n                                tool_calls_batch,\n                            )\n                        ),\n"
-        replace: ""
-    tests: [test_coding_model_calls.py::test_every_worker_that_saves_only_a_turns_calls_hands_over_the_words_beside_them]
+      - find: "                        if self.TOOL_MESSAGE_FORMAT == \"legacy\"\n                        else state.assistant_reply\n"
+        replace: "                        if True\n                        else state.assistant_reply\n"
+    tests: ["test_coding_reply_ends.py::test_every_model_is_sent_what_it_did_and_what_came_of_it[deepseek_openai]"]
     rationale: "The DeepSeek worker's native protocol loses a turn's words."
 
   # ---------------------------------------------------------------- INV-COD-36: an answer that breaks off
@@ -247,8 +247,8 @@ mutants:
     invariant: INV-COD-36
     file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
     edits:
-      - find: "        if not self._coding or not is_passing(fault):\n            return None\n"
-        replace: "        return None\n"
+      - find: "        if not self._coding or not is_passing(fault) or not self._another_try():\n            return None\n"
+        replace: "        return None\n        if not self._another_try():\n            return None\n"
     tests: [test_coding_model_calls.py::test_a_coding_run_asks_its_model_again_when_an_answer_breaks_off]
     rationale: "One answer that broke off ends the Run and throws away the work of every call before it."
 
@@ -256,8 +256,8 @@ mutants:
     invariant: INV-COD-36
     file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
     edits:
-      - find: "        if not self._coding or not is_passing(fault):\n"
-        replace: "        if not is_passing(fault):\n"
+      - find: "        if not self._coding or not is_passing(fault) or not self._another_try():\n"
+        replace: "        if not is_passing(fault) or not self._another_try():\n"
     tests: [test_coding_model_calls.py::test_only_a_coding_run_asks_again_and_never_after_a_fault_of_our_own]
     rationale: "An ordinary Agent Mode Run asks again, although nobody decided that for it."
 
@@ -265,8 +265,8 @@ mutants:
     invariant: INV-COD-36
     file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
     edits:
-      - find: "        if not self._coding or not is_passing(fault):\n"
-        replace: "        if not self._coding:\n"
+      - find: "        if not self._coding or not is_passing(fault) or not self._another_try():\n"
+        replace: "        if not self._coding or not self._another_try():\n"
     tests: [test_coding_model_calls.py::test_a_refusal_is_not_asked_again]
     rationale: "A refusal is asked again, so an owner without credit waits half a minute to hear it."
 
@@ -274,7 +274,7 @@ mutants:
     invariant: INV-COD-36
     file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
     edits:
-      - find: "        if self._call_faults >= len(CALL_FAULT_WAITS):\n            return None\n        self._call_faults += 1\n"
+      - find: "        if self._call_faults >= len(CALL_FAULT_WAITS):\n            return False\n        self._call_faults += 1\n"
         replace: "        self._call_faults = min(self._call_faults + 1, len(CALL_FAULT_WAITS))\n"
     tests: [test_coding_model_calls.py::test_a_coding_run_ends_when_asking_again_does_not_help]
     rationale: "A provider that stays away is asked until the Run has no turn left."
@@ -283,8 +283,8 @@ mutants:
     invariant: INV-COD-36
     file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
     edits:
-      - find: "                # The call ended as calls end: the next one that fails has all its tries.\n                self._call_faults = 0\n"
-        replace: ""
+      - find: "                    # The call ended as calls end: the next one that fails has all its tries.\n                    self._call_faults = 0\n"
+        replace: "                    pass\n"
     tests: [test_coding_model_calls.py::test_a_coding_run_ends_when_asking_again_does_not_help]
     rationale: "The tries are counted over the whole Run, so a long task ends at its fourth broken answer."
 
@@ -550,7 +550,7 @@ mutants:
     invariant: INV-COD-37
     file: apps/core/src/api/entities_api/services/coding_condensation.py
     edits:
-      - find: "            told[newest] = line(steps[item.id])\n"
+      - find: "            told[newest] = steps_left(first)\n"
         replace: "            pass\n"
     tests: [test_coding_model_calls.py::test_each_call_begins_with_all_that_the_call_before_it_was_sent]
     rationale: "From the middle of the budget on each call takes back the line that the one before it was sent, and nothing after it is served again (GAP-87)."
@@ -696,8 +696,8 @@ mutants:
     invariant: INV-COD-38
     file: apps/core/src/api/entities_api/services/coding_condensation.py
     edits:
-      - find: "    return [replace(item, line=told.get(at)) for at, item in enumerate(items)]\n"
-        replace: "    return list(items)\n"
+      - find: "        replace(item, line=told.get(at), before=before.get(at, ()))\n"
+        replace: "        replace(item, before=before.get(at, ()))\n"
     tests:
       - test_coding_model_calls.py::test_the_model_is_told_its_steps_and_how_a_task_ends
       - test_coding_model_calls.py::test_the_line_is_counted_and_stands_in_a_result_of_the_tool_alone
@@ -725,8 +725,8 @@ mutants:
     invariant: INV-COD-38
     file: apps/core/src/api/entities_api/services/coding_condensation.py
     edits:
-      - find: "                else unit_payloads(self.items, unit)\n            )\n            self._sizes[key]"
-        replace: "                else [self.items[i].payload for i in range(unit.start, unit.end)]\n            )\n            self._sizes[key]"
+      - find: "            self._sizes[key] = sum(estimate(p) for p in self._sent(unit, masked))\n"
+        replace: "            plain = [replace(item, line=None) for item in self.items]\n            show = masked_unit if masked else unit_payloads\n            self._sizes[key] = sum(map(estimate, _as_sent(show(plain, unit))))\n"
     tests: [test_coding_model_calls.py::test_the_line_is_counted_and_stands_in_a_result_of_the_tool_alone]
     rationale: "The context is measured without the lines, so what is sent is longer than what was planned."
 

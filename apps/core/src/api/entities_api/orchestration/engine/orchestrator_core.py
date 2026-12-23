@@ -25,9 +25,12 @@ Coding tool (specs/016-coding-agent, phase 2a):
   Run is offered nothing new and is refused both names by the gate that exists.
 - A reply that its completion budget cut off executes none of its tool calls (INV-COD-11), on
   every worker: the turn's finish reason comes from ``_provider_deltas`` or from the frame that
-  a worker passes on (``_note_provider_finish``).
+  a worker passes on (``_note_provider_finish``). One that called no tool does not end the Run:
+  the model is asked again, and told why (INV-COD-39).
 - A coding Run whose model call failed for a passing reason (its answer broke off, the provider
   was away) asks its model again, a few times in a row (INV-COD-36).
+- Every worker asks ``_judge_turn`` what to do with a turn whose stream has ended, before it saves
+  anything, and raises what fails: how a Run ends is decided here (INV-RUN-10).
 """
 
 from __future__ import annotations
@@ -41,7 +44,7 @@ import uuid
 from abc import ABC, abstractmethod
 from contextlib import aclosing
 from dataclasses import dataclass
-from typing import Any, AsyncGenerator, Dict, List, Optional, Union
+from typing import Any, AsyncGenerator, Dict, List, NamedTuple, Optional, Union
 from urllib.parse import urldefrag
 
 from projectdavid import StreamEvent
@@ -50,7 +53,7 @@ from projectdavid_common.utilities.logging_service import LoggingUtility
 from projectdavid_common.validation import StatusEnum
 
 from src.api.entities_api.cache.assistant_cache import AssistantCache
-from src.api.entities_api.clients.call_faults import is_passing
+from src.api.entities_api.clients.call_faults import BrokenAnswer, broke_off, is_passing
 from src.api.entities_api.clients.inference_accounting_context import (
     bind_accounting_harness,
     bind_accounting_supervisor,
@@ -95,8 +98,8 @@ from src.api.entities_api.services import coding_tool
 from src.api.entities_api.services.request_activity import run_tracked_sync
 from src.api.entities_api.utilities.assistant_manager import AssistantManager
 from src.api.entities_api.utilities.safe_errors import (
-    CONTEXT_EXHAUSTED,
     EMPTY_REPLY,
+    REPLY_CUT_OFF,
     RUN_ALREADY_EXECUTING,
     RUN_FAILED,
     RUN_SUPERSEDED,
@@ -113,8 +116,20 @@ LOG = LoggingUtility()
 EMPTY_TURN_RETRIES = 1
 
 # A coding Run whose model call failed for a passing reason asks again: how many seconds it waits
-# before each further try in a row, after which the failure ends the Run (INV-COD-36).
+# before each further try in a row, after which the failure ends the Run (INV-COD-36). A reply that
+# was cut off before it called a tool takes one of the same tries, without a wait (INV-COD-39).
 CALL_FAULT_WAITS = (1, 5, 20)
+
+
+class TurnEnd(NamedTuple):
+    """What a worker does with a model turn whose stream has ended (``_judge_turn``)."""
+
+    #: What the model said goes into the thread.
+    kept: bool
+    #: The Run takes the status that the turn gives it (it waits for its calls, or it is
+    #: completed), and the client is told when that was the last. When not, the Run stays in
+    #: progress and the engine asks the model again.
+    ends: bool
 
 
 @dataclass
@@ -207,6 +222,9 @@ class OrchestratorCore(
     code_mode: bool = False
     # Set by a worker when its last model turn ended with no reply and no tool call.
     _empty_turn: bool = False
+    # Why a coding Run goes on after its last model turn, which called no tool (INV-COD-39): one of
+    # the reasons in ``coding_tool.TEXTS_GOES_ON``, or None.
+    _goes_on: Optional[str] = None
 
     # ------------------------------------------------------------------
     # Abstract provider interface
@@ -671,6 +689,43 @@ class OrchestratorCore(
         )
         return True
 
+    def _judge_turn(self, run_id: str, reply: str, tool_calls_batch: Any) -> TurnEnd:
+        """
+        What the worker does with a model turn whose stream has ended.
+
+        Every worker asks this once, with the visible reply of the turn and the tool calls that
+        it parsed, before it saves anything. A turn without a reply and without a call is no turn
+        of any Run (``_flag_empty_turn``).
+
+        A coding Run goes on for as long as its model calls tools, and the first reply without a
+        call ends it. So for a coding Run the finish reason is asked first:
+
+        - a reply that is only a part of one is a call that failed, whatever came with it: a call
+          in it is not executed and its words are not kept (INV-COD-36);
+        - a reply that the limit of output tokens cut off before it called a tool says nothing of
+          the end of the task. Nothing of it is kept, and the Run goes on (INV-COD-39). With a
+          call it goes to the engine, which refuses the call (INV-COD-11).
+        """
+        if getattr(self, "_coding", None):
+            reason = getattr(self, "_provider_finish_reason", None)
+            if broke_off(reason):
+                raise BrokenAnswer(f"The model's answer broke off ({reason})")
+            if reason == "length":
+                if not tool_calls_batch:
+                    self._goes_on = coding_tool.CUT_OFF
+                    return TurnEnd(kept=False, ends=False)
+                return TurnEnd(kept=True, ends=True)
+        if self._flag_empty_turn(run_id, reply, tool_calls_batch):
+            return TurnEnd(kept=False, ends=False)
+        return TurnEnd(kept=True, ends=True)
+
+    def _another_try(self) -> bool:
+        """Take one of the tries that a coding Run's model call has in a row; False with none left."""
+        if self._call_faults >= len(CALL_FAULT_WAITS):
+            return False
+        self._call_faults += 1
+        return True
+
     def _wait_before_asking_again(self, fault: Exception) -> Optional[int]:
         """
         How long a coding Run waits before it asks its model again after ``fault``; None ends it.
@@ -680,11 +735,8 @@ class OrchestratorCore(
         meet is asked again (``clients/call_faults.py``), and only so many times in a row: a
         refusal, a cancel, a wrong setting and a fault of our own end the Run as they always did.
         """
-        if not self._coding or not is_passing(fault):
+        if not self._coding or not is_passing(fault) or not self._another_try():
             return None
-        if self._call_faults >= len(CALL_FAULT_WAITS):
-            return None
-        self._call_faults += 1
         return CALL_FAULT_WAITS[self._call_faults - 1]
 
     async def _pause(self, run_id: str, seconds: int) -> None:
@@ -835,6 +887,7 @@ class OrchestratorCore(
         self._research_synthesis_retry_reason = ""
         self._empty_turn = False
         self._empty_turn_retries = 0
+        self._goes_on = None
         self._call_faults = 0
         # The time that the model is told, one for all the calls that follow (INV-RUN-08).
         self._run_clock = None
@@ -842,11 +895,10 @@ class OrchestratorCore(
         # once the harness has opened the Run's attempt.
         self._coding = None
         # Condensation of a coding Run's context (spec 016 phase 3): the model and key that the
-        # summary call uses, what the previous call was sent, and whether nothing fits.
+        # summary call uses, and what the previous call was sent.
         self._condensation_requested_model = model if isinstance(model, str) else None
         self._condensation_api_key = api_key
         self._condensation_sent = None
-        self._context_exhausted = False
         # Non-secret child-inference reference; do not forward to provider clients.
         provider_key_id = kwargs.pop("provider_key_id", None)
 
@@ -1024,6 +1076,7 @@ class OrchestratorCore(
                 self._current_tool_call_id = None
                 self._pending_web_media_events = []
                 self._empty_turn = False
+                self._goes_on = None
                 # Each turn reports its own finish reason (the cut-off rule reads it).
                 self._provider_finish_reason = None
 
@@ -1152,22 +1205,26 @@ class OrchestratorCore(
 
                     break
 
-                # The call ended as calls end: the next one that fails has all its tries.
-                self._call_faults = 0
+                if self._goes_on != coding_tool.CUT_OFF:
+                    # The call ended as calls end: the next one that fails has all its tries.
+                    self._call_faults = 0
+                elif not self._another_try():
+                    raise SafeError(REPLY_CUT_OFF)
 
-                if self._context_exhausted:
-                    # A coding Run's context no longer fits (INV-COD-13): no call was sent. A
-                    # worker that reports its own failures as a frame lands here.
-                    await fail_run(self._native_exec, run_id, CONTEXT_EXHAUSTED)
-                    stream_failed = True
-                    yield json.dumps(
-                        {
-                            "type": "error",
-                            "content": f"Stream failure: {CONTEXT_EXHAUSTED}",
-                            "run_id": run_id,
-                        }
+                if self._goes_on is not None:
+                    # A coding Run's reply that called no tool and does not end the Run: the model
+                    # is asked again, a turn of the budget, and its context says why (INV-COD-39).
+                    LOG.warning(
+                        "ORCHESTRATOR ▸ [Run: %s] Turn %s called no tool and does not end "
+                        "the Run: %s",
+                        run_id,
+                        turn_count,
+                        self._goes_on,
                     )
-                    break
+                    self._coding.setdefault("went_on", []).append(
+                        (turn_count, self._goes_on)
+                    )
+                    continue
 
                 # ------------------------------------------------------
                 # Determine whether the model produced tool calls
@@ -1326,6 +1383,9 @@ class OrchestratorCore(
 
                 # A turn that gave something earns the next empty one its own try.
                 self._empty_turn_retries = 0
+                if self._coding:
+                    # What went before a turn with calls was stored beside them.
+                    self._coding.pop("went_on", None)
 
                 if not batch:
                     LOG.info(

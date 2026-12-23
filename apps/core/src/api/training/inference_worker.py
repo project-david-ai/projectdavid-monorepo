@@ -598,6 +598,7 @@ class VLLMDeployment:
 
             async def _event_stream():
                 prev_text = ""
+                finish_reason = None
                 async for output in self.engine.generate(
                     engine_input,
                     sampling_params,
@@ -606,6 +607,7 @@ class VLLMDeployment:
                 ):
                     if output.outputs:
                         full_text = output.outputs[0].text
+                        finish_reason = output.outputs[0].finish_reason
                         delta = full_text[len(prev_text) :]
                         prev_text = full_text
                         if delta:
@@ -619,13 +621,15 @@ class VLLMDeployment:
                             }
                             yield f"data: {_json.dumps(chunk)}\n\n"
 
-                final = {"choices": [{"text": "", "finish_reason": "stop"}]}
+                # The engine's own word: a reply that reached max_tokens ends with "length".
+                final = {"choices": [{"text": "", "finish_reason": finish_reason}]}
                 yield f"data: {_json.dumps(final)}\n\n"
                 yield "data: [DONE]\n\n"
 
             return StreamingResponse(_event_stream(), media_type="text/event-stream")
 
         output_text = ""
+        finish_reason = None
         async for output in self.engine.generate(
             engine_input,
             sampling_params,
@@ -634,6 +638,7 @@ class VLLMDeployment:
         ):
             if output.outputs:
                 output_text = output.outputs[0].text
+                finish_reason = output.outputs[0].finish_reason
 
         return {
             "id": request_id,
@@ -643,7 +648,7 @@ class VLLMDeployment:
                 {
                     "index": 0,
                     "text": output_text,
-                    "finish_reason": "stop",
+                    "finish_reason": finish_reason,
                 }
             ],
             "usage": {

@@ -8,6 +8,7 @@ import logging
 import re
 import sys
 import uuid
+from collections import namedtuple
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -93,6 +94,18 @@ def worker_factory():
                 "GptOssBaseWorker",
                 "_prepare_provider_stream",
                 {},
+            ),
+            "_flag_empty_turn": load_method(
+                "engine/orchestrator_core.py",
+                "OrchestratorCore",
+                "_flag_empty_turn",
+                {"LOG": log},
+            ),
+            "_judge_turn": load_method(
+                "engine/orchestrator_core.py",
+                "OrchestratorCore",
+                "_judge_turn",
+                {"TurnEnd": namedtuple("TurnEnd", "kept ends")},
             ),
             "prepare_native_tool_context": prepare,
             "_handle_chunk_accumulation": accumulate,
@@ -289,11 +302,15 @@ def test_cancel_at_eof_does_not_release_content(worker_factory, web, native_web)
     w.finalize_conversation.assert_not_awaited()
 
 
-def test_empty_final_has_no_content_frame(worker_factory):
+def test_empty_final_is_left_to_the_engine(worker_factory):
     w = worker_factory([])
     asyncio.run(collect(w))
     assert not texts(w.events)
-    assert w.events[-1]["status"] == "complete"
+    # nothing is saved or completed: the engine asks the model once more
+    assert w._empty_turn is True
+    assert not any(e.get("status") == "complete" for e in w.events)
+    w.finalize_conversation.assert_not_awaited()
+    w._native_exec.update_run_status.assert_not_awaited()
 
 
 @pytest.fixture

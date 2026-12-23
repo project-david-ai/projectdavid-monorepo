@@ -1,7 +1,7 @@
 # src/api/entities_api/services/message_service.py
 import json
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
 from fastapi import HTTPException
 from projectdavid_common import UtilsInterface, ValidationInterface
@@ -18,6 +18,9 @@ from src.api.entities_api.services.web_media_selection import (
     resolve_media_records,
     selected_media_ids,
 )
+
+if TYPE_CHECKING:
+    from src.api.entities_api.services.coding_condensation import Turn
 
 validator = ValidationInterface()
 logging_utility = LoggingUtility()
@@ -548,7 +551,7 @@ class MessageService:
         strict_images: bool = False,
         expected_owner_id: Optional[str] = None,
         run_id: Optional[str] = None,
-    ) -> List[Tuple[str, str, Dict[str, Any], bool, Optional[int]]]:
+    ) -> List[Tuple[str, str, Dict[str, Any], bool, "Optional[Turn]"]]:
         """``get_formatted_messages_internal`` with each message's id and role beside it.
 
         FOR THE CONDENSATION OF CODING RUNS ONLY (spec 016 phase 3): a boundary and a summary
@@ -557,10 +560,10 @@ class MessageService:
         turn's calls carry the words that the model wrote beside them (INV-COD-35).
         The fourth value says whether the message is one of the owner's messages that a Run
         took in while it worked (steering, spec 016 T079), which is never the Run's request. The
-        fifth is the step of the Run ``run_id`` that made the message's calls (INV-COD-38), None
-        for every other message.
+        fifth is the turn of the Run ``run_id`` that made the message's calls (INV-COD-38,
+        INV-COD-39), None for every other message.
         """
-        from src.api.entities_api.services.coding_condensation import note_of, step_of
+        from src.api.entities_api.services.coding_condensation import note_of, turn_of
         from src.api.entities_api.services.coding_steering import is_steering
         from src.api.entities_api.services.generated_artifact_history import (
             is_artifact_recovery_message,
@@ -607,7 +610,7 @@ class MessageService:
                     with_note(message, payload),
                     is_steering(message.role, message.run_id, message.meta_data),
                     (
-                        step_of(message.role, message.run_id, message.meta_data)
+                        turn_of(message.role, message.run_id, message.meta_data)
                         if message.run_id == run_id
                         else None
                     ),
@@ -850,7 +853,7 @@ class MessageService:
         note: Optional[Dict[str, Any]] = None,
     ) -> Optional[validator.MessageRead]:
         """``note``: what a coding Run's model wrote beside the calls that ``content`` holds, and
-        the step that the turn was (INV-COD-35, INV-COD-38, ``coding_condensation.turn_note``);
+        which turn of the Run it was (INV-COD-35, INV-COD-38, ``coding_condensation.turn_note``);
         kept in the message's metadata, which only the engine can reach here.
         """
         if bind_generated_artifacts and (

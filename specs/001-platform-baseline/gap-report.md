@@ -351,6 +351,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-73 | high | closed 2026-12-22 | X | PI-22, INV-HRN-06 | On MySQL a cancel failed when it met a write of the Run's worker |
 | GAP-74 | high | closed 2026-12-22 | III, X | PI-22, INV-HRN-03, INV-HRN-06, INV-HRN-08, PI-15 | On MySQL a writer that had waited for a Run decided from what it had read before |
 | GAP-95 | high | closed 2026-12-23 | III, IV | INV-COD-40 | The terminal could answer with the exit code of the command before |
+| GAP-96 | high | closed 2026-12-23 | III, X | INV-COD-12 | On four kinds of worker a coding Run's model never saw what its commands had answered |
 | GAP-107 | high | closed 2026-12-23 | V, IX | INV-COD-16 | The egress proxy asked less of a request than its rule says |
 | GAP-108 | high | closed 2026-12-23 | V | INV-SDK-01 | The settings of the command-line client were not held to its user's |
 | GAP-05 | medium | closed 2026-12-12 | III | INV-IAM-09 | `PUT /v1/users/{id}` answers 200 and persists nothing |
@@ -401,6 +402,8 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-88 | medium | closed 2026-12-23 | I | INV-INF-18 | One owner's request could be served from another owner's in a managed model's prompt cache |
 | GAP-89 | medium | closed 2026-12-23 | III, X | INV-CNV-10 | The first answer after a pause was given without the conversation before it |
 | GAP-91 | medium | closed 2026-12-23 | III | INV-RUN-09, PI-13 | A Run on Ergo could be completed with nothing done |
+| GAP-92 | medium | closed 2026-12-23 | X | INV-COD-39, INV-COD-36, INV-COD-13 | A reply that was cut off or broke off could end a coding Run as completed |
+| GAP-93 | medium | closed 2026-12-23 | III | INV-RUN-10 | A Run whose model call had failed was completed |
 | GAP-94 | medium | closed 2026-12-23 | X | INV-COD-40 | A command that was silent for 30 seconds held up the terminal, also when it had ended |
 | GAP-12 | low | closed 2026-12-12 | III | INV-CNV-01 | The detailed thread read never reports the owner |
 | GAP-34 | low | closed 2026-12-16 | I | INV-AUT-06 | Updating an Assistant read back another tenant's vector store |
@@ -1094,11 +1097,10 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
   run, a flag that outlives its turn, and in each of the three workers the save, the status
   write and the `complete` frame of an empty turn and the wrapper taken for a reply); all are
   killed.
-- **What it does not do**: the Llama, Hermes, GPT-OSS, Ollama and vLLM workers save only the
-  visible reply, so they never saved the wrapper, but a turn with nothing in it still completes
-  the run there, and the legacy NVIDIA and ServiceNow workers (they run through the SDK and
-  save the wrapper) are unchanged; the three guards that this fix adds to a worker would cover
-  them, and PI-13 says so. A model that stops after reasoning on every turn now costs two
+- **What it did not do**: the Llama, Hermes, GPT-OSS, Ollama and vLLM workers save only the
+  visible reply, so they never saved the wrapper, but a turn with nothing in it still completed
+  the run there, and the NVIDIA and ServiceNow workers were unchanged. All of them flag such a turn
+  since 2026-12-23 (GAP-93). A model that stops after reasoning on every turn costs two
   provider calls before its run fails. Whether the consumer shows the fixed words of the error
   frame or its own text is the consumer's choice.
 
@@ -2576,8 +2578,9 @@ task's setup, and the trials say nothing about which of the two is better.
   context of a coding Run gives them as that message's text. INV-COD-35 is new. The content of the
   message stays its calls alone.
 - **Regression tests**: `test_coding_model_calls.py::test_what_the_model_writes_beside_a_call_goes_back_to_it_with_the_call`
-  (what every managed family's provider is sent for the next turn) and
-  `test_every_worker_that_saves_only_a_turns_calls_hands_over_the_words_beside_them`.
+  (what every managed family's provider is sent for the next turn) and, since GAP-96,
+  `test_coding_reply_ends.py::test_every_model_is_sent_what_it_did_and_what_came_of_it` (what the model of
+  every worker is sent), in place of a test that read the workers' code.
 - **Guard**: M-COD35-01 to M-COD35-26.
 - **What it does not do**: how much a model gains by it is not measured. An ordinary Run's context
   leaves such words out as before, with the rest of what GAP-53 leaves open.
@@ -2598,10 +2601,12 @@ task's setup, and the trials say nothing about which of the two is better.
 - **Regression tests**: `test_coding_model_calls.py::test_a_coding_run_asks_its_model_again_when_an_answer_breaks_off`,
   `test_a_coding_run_ends_when_asking_again_does_not_help` and `test_a_refusal_is_not_asked_again`.
 - **Guard**: M-COD36-01 to M-COD36-23.
-- **What it does not do**: Runs without the coding tool end at the first fault as before, and so do
-  coding Runs on the workers that report a failure to the client themselves and raise nothing (vLLM and
-  Ollama, the Hermes and Llama workers, the text protocols of the default and DeepSeek workers). A
+- **What it does not do**: Runs without the coding tool end at the first fault as before. A
   billing service that keeps the amount it held for a call that broke off keeps it once for each try.
+- **A correction**: this section first said that coding Runs on the workers that report a failure to the
+  client themselves (vLLM and Ollama, the Hermes and Llama workers, the text protocols of the default and
+  DeepSeek workers) end at the first fault too. They were completed. That was read in the code and not run;
+  GAP-93 found it, and since then the rule holds on every worker.
 
 ### GAP-82: the model was told `/workspace` in an environment whose workspace is elsewhere (closed)
 
@@ -2812,6 +2817,76 @@ how well it works. One of them was completed after a single call, with no comman
 - **What it does not do**: a model may still write a call as text of its own accord. A managed model's Run
   then ends with that text as its answer, as before, because text that a model writes is never executed
   there.
+
+## How a model's reply ended (closed on 2026-12-23)
+
+In one of the five tasks Ergo reached its limit of output tokens eight times, and each time it was asked the
+same question again. The rule for such replies was read once more, and every kind of worker that the engine
+has was then driven through every end that a reply can have, with a scripted server behind the real clients.
+
+### GAP-92: a reply that was cut off or broke off could end a coding Run as completed (closed)
+
+- **Where it was**: `orchestration/engine/orchestrator_core.py::process_conversation`, which asked how a reply
+  ended only where it held a tool call; `clients/vllm_raw_stream.py`, which gave every stream the finish reason
+  `stop` at its end, and `training/inference_worker.py`, which wrote it into every reply; and
+  `orchestration/mixins/condensation_mixin.py`, which took any text for a summary.
+- **Impact**: a coding Run ends with the first reply that calls no tool. On the workers that read calls from
+  the text (a deployment's own models, and those of Together AI and Hyperbolic) a reply that was cut off before
+  its call was one, whether it held words or a call cut in the middle, so the Run was completed in the middle
+  of its task, with the piece as the agent's message. So it was with an answer of which the provider withheld
+  a part, that it gave up or that broke off, and a whole call in such an answer was run. A managed model was
+  asked the same again, up to three times, and then its Run failed as an internal error. A summary that was cut
+  off stood for everything that it covered in every later call.
+- **Resolution**: one method, `_judge_turn`, asks for the finish reason of every reply before anything of it is
+  stored. A reply that was cut off before it called a tool is not kept; the model is asked again and told what
+  happened, in a message behind everything that it was sent before, which stays there in the Run's later
+  calls. After three further tries in a row the Run fails in words that name the limit. An answer that is only
+  a part of one is a call that failed (GAP-81). Every client hands over the server's own reason. INV-COD-39 is
+  new; INV-COD-11, INV-COD-13, INV-COD-28 and INV-COD-36 to INV-COD-38 are restated.
+- **Regression tests**: 18 functions of 104 cases in `test_coding_reply_ends.py`, with those of GAP-93 and
+  GAP-96, over the real engine, workers and clients of eleven kinds and a scripted server. 72 of the cases fail
+  on the code before the change. For the summary,
+  `test_coding_condensation.py::test_a_summary_that_is_no_whole_reply_is_none`.
+- **Guard**: M-COD39-01 to M-COD39-28, M-COD36-24 to M-COD36-31, M-COD13-12, M-COD13-13 and M-COD28-97.
+- **What it does not do**: a chat still ends with a reply that was cut off, as before. A Run that another
+  worker takes over right after a cut-off reply is asked again without being told. Whether a model solves more
+  tasks when it is told is not measured.
+
+### GAP-93: a Run whose model call had failed was completed (closed)
+
+- **Where it was**: `clients/vllm_raw_stream.py`, `clients/ollama_client.py` and the base workers for vLLM,
+  Ollama, Hermes and Llama and for the text protocols of DeepSeek and the default worker, which sent the client
+  an error frame of their own and returned; and eight workers that did so when a provider's key was missing.
+- **Impact**: the engine takes a worker that returns for a model that has answered. So a Run, a chat's too,
+  whose model server was away, refused the request, took too long or broke the connection off ended as
+  `completed`. A program that reads the status saw a success with nothing done, and a coding Run was not asked
+  again. On vLLM the thread kept `[vLLM error 503]` as the model's reply.
+- **Resolution**: every worker of the engine raises what fails, and the engine alone decides how the Run ends:
+  `failed`, with fixed words, a reason code and one error frame, after a coding Run has asked again where that
+  may help. INV-RUN-10 is new, and PI-13 holds on every worker of the engine now.
+- **Regression tests**: `test_coding_reply_ends.py::test_a_run_whose_model_call_failed_is_never_completed`,
+  `::test_a_refusal_ends_a_coding_run_at_once`, `::test_a_run_without_the_key_of_its_provider_is_never_completed`
+  and `::test_every_worker_asks_the_engine_what_its_turn_was_and_raises_what_fails`.
+- **Guard**: M-RUN10-01 to M-RUN10-24 and M-PI13-26 to M-PI13-46.
+- **What it does not do**: DeepSeek Flash, a model for chats alone, reads its stream beside the engine and is
+  not covered. The Runs that were recorded as completed before keep that status.
+
+### GAP-96: on four kinds of worker a coding Run's model never saw what its commands had answered (closed)
+
+- **Where it was**: `services/coding_condensation.py::_answers_at_calls`, which leaves out a tool message that
+  answers no call that it knows, and knew calls with ids alone.
+- **Impact**: the default worker, the one for Together AI's DeepSeek models and those for NVIDIA and ServiceNow
+  store a model's calls as it wrote them, as text without ids. Since GAP-66 was closed, in Core 1.81.1, 1.82.0
+  and 1.83.0, a coding Run on them sent its model the calls and none of their results, and no error showed. The
+  model could only call again or answer without knowing what its commands had said. On NVIDIA and ServiceNow no
+  coding call ran at all, because their workers did not name the Run's owner, and so it was before.
+- **Resolution**: the results behind a message with calls in its text are the answers to them. The model gets
+  them as text, as the text protocol gives results, and the exchange is kept whole, completed, masked and
+  summarised like any other. The two workers name the owner. INV-COD-12 is restated.
+- **Regression tests**: `test_coding_reply_ends.py::test_every_model_is_sent_what_it_did_and_what_came_of_it`
+  and `::test_calls_that_are_kept_as_text_and_their_results_are_one_exchange`.
+- **Guard**: M-COD12-19 to M-COD12-25.
+- **What it does not do**: a Run that such a model finished without its results stays as it was recorded.
 
 ## What the terminal answered in those tasks (closed on 2026-12-23)
 

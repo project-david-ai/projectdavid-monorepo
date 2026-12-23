@@ -181,15 +181,19 @@ attempt, so it needs no table of its own
 Beside it, the message that holds a turn's calls keeps in its metadata what the model wrote beside
 them and which step of the Run the turn was (`coding_note`, `{"text": <the words>, "step": <a whole
 number above 0>}`, each of the two only when there is one; tasks T108 and T114): both are the
-turn's, no change to what a call sees, and have no event. The line with the steps that are left (tasks
-T112) is stored nowhere. Every context makes it again from the step of the turn that follows a result,
-so it stands in the Run's later calls where it first stood (tasks T114). The budget that it counts
+turn's, no change to what a call sees, and have no event. Beside the step, `"went_on"` lists the replies
+right before the turn that called no tool and did not end the Run, each as its step and the reason
+(`[[4, "cut_off"]]`; tasks T116), when there were any. The line with the steps that are left (tasks
+T112) is stored nowhere, nor is the message that says why such a reply did not end the Run. Every context
+makes them again from the turn that follows, so they stand in the Run's later calls where they first
+stood (tasks T114). The budget that the line counts
 against is the `turn_budget` of the attempt's session event ([014](../014-agent-harness/data-model.md)).
 
 Rules: INV-COD-12 (the system message, the thread's first user message, the Run's own request and
 whole tool exchanges always stay; nothing stored is edited), INV-COD-35 (the words beside a call go
 back to the model with it), INV-COD-38 (the newest result ends with the steps that are left, from the
-middle of the budget on, and goes on to say so in the Run's later calls), INV-COD-37 and INV-RUN-08
+middle of the budget on, and goes on to say so in the Run's later calls), INV-COD-39 (a reply that was
+cut off does not end the Run, and the model is told why), INV-COD-37 and INV-RUN-08
 (between two condensations a context only grows at its end, so a prompt cache can serve each call from
 the one before), INV-COD-13 (a summary is trusted only
 when an event of this kind records it with a matching digest; it is accounted; exhaustion ends the
@@ -336,8 +340,8 @@ phase 2c, `git`, `git_requests`, `git_refused`, `git_pushes`, `git_bytes_in`, `g
 | `context_summarised` | a summary is stored, in the same transaction | `summary_message_id`, `boundary_message_id`, `tokens_before`, `tokens_after`, `turn`, and `usage_attempt_id` where the Run's calls are accounted; the digest is the event's evidence digest |
 
 New reason codes: for `coding_session_closed`, `run_ended`, `attempt_superseded`, `cancelled`,
-`idle`, `lifetime`, `limit`, `sandbox_error`, `erasure`, since phase 2b `network_changed`, and in phase 2c `git_changed`; for the Run, `context_exhausted` (an
-`agent_run_failed` of spec 014 with that code). `operation` is one of `command`, `input`, `reset`,
+`idle`, `lifetime`, `limit`, `sandbox_error`, `erasure`, since phase 2b `network_changed`, and in phase 2c `git_changed`; for the Run, `context_exhausted` and, since tasks
+T116, `reply_cut_off` (each an `agent_run_failed` of spec 014 with that code). `operation` is one of `command`, `input`, `reset`,
 `view`, `create`, `str_replace`, `insert`, `undo_edit`. No event holds a command, a path, file
 content, output, a summary's text, an error text, a host name or the name of a repository or a
 branch; the proxy's log lines (phase 2b) hold the host but never a path, a query, a header value or

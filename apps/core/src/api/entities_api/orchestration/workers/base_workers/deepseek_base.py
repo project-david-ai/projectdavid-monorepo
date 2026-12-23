@@ -31,7 +31,7 @@ from src.api.entities_api.orchestration.engine.orchestrator_core import (
 # --- MIXINS ---
 from src.api.entities_api.orchestration.mixins.provider_mixins import _ProviderMixins
 from src.api.entities_api.services.coding_condensation import turn_note
-from src.api.entities_api.utilities.safe_errors import STREAM_FAILED
+from src.api.entities_api.utilities.safe_errors import SafeError
 
 load_dotenv()
 LOG = LoggingUtility()
@@ -390,8 +390,7 @@ class DeepSeekBaseWorker(
             )
 
             if not api_key:
-                yield json.dumps({"type": "error", "content": "Missing API key."})
-                return
+                raise SafeError("Missing API key.")
 
             yield json.dumps({"type": "status", "status": "started", "run_id": run_id})
 
@@ -532,6 +531,7 @@ class DeepSeekBaseWorker(
 
             message_to_save = state.accumulated
             final_status = StatusEnum.completed.value
+            turn = self._judge_turn(run_id, state.assistant_reply, tool_calls_batch)
 
             if tool_calls_batch:
                 self._tool_queue = tool_calls_batch
@@ -560,12 +560,17 @@ class DeepSeekBaseWorker(
             defer_research_final = bool(
                 getattr(self, "_research_output_role", None) and not tool_calls_batch
             )
-            # No reply and no tool call: the saved wrapper would be all that is left of
-            # the turn. Save nothing and leave the run open; the engine asks again.
-            empty_turn = self._flag_empty_turn(
-                run_id, state.assistant_reply, tool_calls_batch
-            )
-            if message_to_save and not defer_research_final and not empty_turn:
+            if message_to_save and not defer_research_final and turn.kept:
+                note = turn_note(
+                    getattr(self, "_coding", None),
+                    # The text protocol's messages hold the words already.
+                    (
+                        ""
+                        if self.TOOL_MESSAGE_FORMAT == "legacy"
+                        else state.assistant_reply
+                    ),
+                    tool_calls_batch,
+                )
                 fc_start = message_to_save.find("<fc>")
 
                 if tool_calls_batch and fc_start > 0:
@@ -578,48 +583,34 @@ class DeepSeekBaseWorker(
                             len(prose_part),
                             len(fc_part),
                         )
+                        # The first of the turn's messages says which turn it was.
                         await self.finalize_conversation(
-                            prose_part, thread_id, self.assistant_id, run_id
+                            prose_part, thread_id, self.assistant_id, run_id, **note
                         )
+                        note = {}
 
                     if fc_part:
                         await self.finalize_conversation(
-                            fc_part, thread_id, self.assistant_id, run_id
+                            fc_part, thread_id, self.assistant_id, run_id, **note
                         )
                 else:
                     # Either no tool call, or <fc> is at the start — save as one message
                     await self.finalize_conversation(
-                        message_to_save,
-                        thread_id,
-                        self.assistant_id,
-                        run_id,
-                        # The text protocol's messages hold the whole reply already.
-                        **(
-                            {}
-                            if self.TOOL_MESSAGE_FORMAT == "legacy"
-                            else turn_note(
-                                getattr(self, "_coding", None),
-                                state.assistant_reply,
-                                tool_calls_batch,
-                            )
-                        ),
+                        message_to_save, thread_id, self.assistant_id, run_id, **note
                     )
 
-            if not defer_research_final and not empty_turn:
+            if not defer_research_final and turn.ends:
                 await self._native_exec.update_run_status(run_id, final_status)
 
-            if not tool_calls_batch and not defer_research_final and not empty_turn:
+            if not tool_calls_batch and not defer_research_final and turn.ends:
                 yield json.dumps(
                     {"type": "status", "status": "complete", "run_id": run_id}
                 )
 
         except Exception as exc:
             LOG.error("[%s] Stream exception: %s", run_id, exc, exc_info=True)
-            if getattr(self, "_research_output_role", None):
-                raise
-            yield json.dumps(
-                {"type": "error", "content": STREAM_FAILED, "run_id": run_id}
-            )
+            # OrchestratorCore owns run failure lifecycle.
+            raise
 
         finally:
             stop_event.set()

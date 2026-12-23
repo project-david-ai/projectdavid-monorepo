@@ -689,7 +689,7 @@ class ConsumerToolHandlersMixin:
         this operation to perform a transition.
 
         ``note``: what a coding Run's model wrote beside the calls that ``assistant_reply``
-        holds, and the step that the turn was; it is stored with them
+        holds, and which turn of the Run it was; it is stored with them
         (``coding_condensation.turn_note``, INV-COD-35, INV-COD-38).
         """
         if not assistant_reply:
