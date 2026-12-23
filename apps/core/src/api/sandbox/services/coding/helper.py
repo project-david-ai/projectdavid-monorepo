@@ -1287,7 +1287,7 @@ def run_check(config, shell, request, emit):
         request,
         workspace=config["workspace"],
         scratch=os.path.join(config["tmp"], ".pd-check"),
-        shell=config["shell"],
+        shell=config["shell"],  # nosec B604 - the path of bash, no shell is run here
         env=environment,
     )
     child = subprocess.Popen(  # nosec B603 - this interpreter, with the service's own program
