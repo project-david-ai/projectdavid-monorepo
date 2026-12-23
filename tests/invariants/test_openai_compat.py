@@ -1323,6 +1323,47 @@ def test_every_parameter_accepted_and_not_applied_is_named_in_a_header(world):
 
 
 @pytest.mark.invariant("INV-INF-11")
+@pytest.mark.parametrize("calls", [False, True], ids=["text", "a call"])
+def test_a_reply_can_be_sent_back_as_it_was_received(world, calls):
+    """A client goes on by adding the reply's message to its own, as OpenAI's libraries show it. A
+    message with reasoning was refused, so a conversation with a model that reasons ended at its
+    second request."""
+    asked = [{"role": "user", "content": "Look."}]
+    frames = _calls_reply(("look", '{"path": "a"}')) if calls else Provider.reply("Hello.")
+    thought = {"index": 0, "delta": {"reasoning_content": f"thinking {CANARY}"}}
+    world.provider.frames = [*frames[:1], {**frames[0], "choices": [thought]}, *frames[1:]]
+    tools = [{"type": "function", "function": {"name": "look", "parameters": {"type": "object"}}}]
+    message = _complete(world, messages=asked, tools=tools).json()["choices"][0]["message"]
+    assert message["reasoning_content"] == f"thinking {CANARY}"
+
+    world.provider.frames = Provider.reply("Done.")
+    then = (
+        {"role": "tool", "tool_call_id": message["tool_calls"][0]["id"], "content": "ok"}
+        if calls
+        else {"role": "user", "content": "Go on."}
+    )
+    answer = _complete(world, messages=[*asked, message, then], tools=tools)
+    assert answer.status_code == 200, answer.text
+    assert answer.headers["X-ProjectDavid-Ignored-Params"] == "messages.reasoning_content"
+    # The model reads its text and its calls again, not what it thought.
+    kept = {name: value for name, value in message.items() if name != "reasoning_content"}
+    assert world.provider.calls[-1]["messages"][-3:] == [*asked, kept, then]
+
+    # It is a text, and an assistant's.
+    spent = _spent(world)
+    for role, value, code in (
+        ("assistant", ["thinking"], "invalid_value"),
+        ("user", "thinking", "unknown_parameter"),
+    ):
+        odd = {"role": role, "content": "x", "reasoning_content": value}
+        refused = _complete(world, messages=[*asked, odd])
+        assert refused.status_code == 400
+        error = refused.json()["error"]
+        assert (error["code"], error["param"]) == (code, "messages[1].reasoning_content")
+    assert _spent(world) == spent
+
+
+@pytest.mark.invariant("INV-INF-11")
 def test_the_prompt_cache_and_safety_hints_that_clients_send_are_accepted(world):
     # GAP-52 (closed): OpenHands sends its conversation id as `prompt_cache_key` with every
     # request to an `openai/` model, so the route refused every request of the client that

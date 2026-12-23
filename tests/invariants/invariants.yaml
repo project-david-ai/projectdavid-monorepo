@@ -972,7 +972,8 @@ invariants:
     aggregate: InferenceUsageAttempt
     rule: >-
       The route refuses an unknown parameter and a parameter it cannot honour for the model (such
-      as `stop` for a model that does not honour it), naming it, before anything is spent; it
+      as `stop` for a model that does not honour it), naming it, before anything is spent; it takes
+      back every message that it has answered with, as it answered; it
       names in a header every parameter it accepts without applying; every error is an OpenAI
       error object with a fixed text, whatever JSON the body holds (a list or an object where one
       word belongs is refused by its name; a body that is not a JSON object, that nests more than 200
@@ -982,6 +983,7 @@ invariants:
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/openai_compat_service.py::parse_request
+      - apps/core/src/api/entities_api/services/openai_compat_service.py::_messages
       - apps/core/src/api/entities_api/services/openai_compat_service.py::check_for_model
       - apps/core/src/api/entities_api/services/openai_compat_service.py::CompatError
       - apps/core/src/api/entities_api/services/openai_compat_service.py::_local_frames
@@ -6806,3 +6808,25 @@ gaps:
       - test_openai_compat.py::test_a_reply_that_was_paid_for_is_written_whatever_text_it_holds
       - test_openai_compat.py::test_an_error_that_names_a_place_is_written_whatever_the_place_is_called
       - test_openai_compat.py::test_the_callers_messages_reach_the_model_in_order_and_its_calls_come_back_whole
+  - id: GAP-115
+    severity: medium
+    status: closed
+    title: Chat Completions refused its own reply when a client sent it back with its reasoning
+    invariants: [INV-INF-11]
+    observed:
+      - apps/core/src/api/entities_api/services/openai_compat_service.py::_messages
+    impact: >-
+      The route answers with the model's reasoning as `reasoning_content` of the message, and knew no
+      such field in a request. A client that goes on as OpenAI's libraries show it, by adding the
+      message it received to its own, was refused with 400 at the second request of every conversation
+      with a model that shows its reasoning. The other two dialects took theirs back.
+    remediation: >-
+      Take the field on an assistant's message, show it to no model and name it.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-23 (spec 007 T024, spec 016 T138). A text in `reasoning_content` of an assistant's
+      message is accepted, not applied and named as `messages.reasoning_content` in
+      `X-ProjectDavid-Ignored-Params`, as the Responses API does with a reasoning item and the Messages
+      API with a thinking block.
+    regression_tests:
+      - test_openai_compat.py::test_a_reply_can_be_sent_back_as_it_was_received

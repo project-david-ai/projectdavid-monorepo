@@ -343,6 +343,8 @@ always said; an editor that starts `python -m projectdavid.cli.code` starts `pro
 
 - [X] T137 MEDIUM [US2] Never let a completion be paid for and end in a plain 500 (GAP-114; research E83, D119; INV-INF-09 and INV-INF-11 of 007 restated; contracts/chat-completions.md, section 7, responses-api.md, section 4, anthropic-messages.md, sections 5 and 6): half of an emoji in the model's text kept a reply that is not streamed from being written, in all three dialects, and so did a number that JSON cannot carry, or very deep nesting, in what a Responses reply repeats of its request [done 2026-12-23: `services/openai_compat_service.py::read_json`, `routers/openai_compat_router.py::JSONReply`; 3 new test functions (9 cases) in `test_openai_compat.py`; M-INF09-19 to -23 and M-INF11-12 to -19 in `kill_list_second_reading.yaml`, M-INF11-11 and M-INF16-39 restated] (007: T023; 001: T164)
 
+- [X] T138 MEDIUM [US1] Take the route's own reply back (GAP-115; research E83, D119; INV-INF-11 of 007 restated; contracts/chat-completions.md, section 3): Chat Completions answers with a message's `reasoning_content` and refused it in a request, so a client that adds each reply to its messages was refused at its second request to a model that shows its reasoning [done 2026-12-23: `services/openai_compat_service.py::_messages`; 1 new test function (2 cases) in `test_openai_compat.py`; M-INF11-20 to -24 in `kill_list_second_reading.yaml`] (007: T024; 001: T164)
+
 
 ## Dependencies
 

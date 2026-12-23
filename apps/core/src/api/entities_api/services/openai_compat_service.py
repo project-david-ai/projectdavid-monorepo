@@ -505,12 +505,12 @@ def _tool_call(call, where: str) -> dict:
     }
 
 
-def _messages(raw, limit: int) -> tuple[list, Optional[int], bool]:
+def _messages(raw, limit: int) -> tuple[list, Optional[int], set]:
     if not isinstance(raw, list) or not 1 <= len(raw) <= limit:
         raise invalid("messages")
     out = []
     first_image = None
-    named = False
+    ignored: set = set()  # accepted and not applied
     answerable: set = set()
     for index, message in enumerate(raw):
         where = f"messages[{index}]"
@@ -528,11 +528,17 @@ def _messages(raw, limit: int) -> tuple[list, Optional[int], bool]:
                 continue
             if key in ("function_call", "audio"):
                 raise unsupported(f"{where}.{key}")
+            if key == "reasoning_content" and role == "assistant":
+                # The route's own reply, sent back as it came: no model is shown it again.
+                if not isinstance(value, str):
+                    raise invalid(f"{where}.{key}")
+                ignored.add("messages.reasoning_content")
+                continue
             raise unknown(f"{where}.{key}")
         if message.get("name") is not None:
             if not isinstance(message["name"], str):
                 raise invalid(f"{where}.name")
-            named = True  # accepted and not applied
+            ignored.add("name")
         content = message.get("content")
         clean = {"role": "system" if role == "developer" else role}
         if isinstance(content, str):
@@ -579,7 +585,7 @@ def _messages(raw, limit: int) -> tuple[list, Optional[int], bool]:
         if clean["content"] is None and role != "assistant":
             raise invalid(f"{where}.content")
         out.append(clean)
-    return out, first_image, named
+    return out, first_image, ignored
 
 
 def _tools(raw, limit: int) -> tuple[list, bool]:
@@ -690,7 +696,7 @@ def parse_request(body: bytes) -> ChatRequest:
     model = data.get("model")
     if not isinstance(model, str) or not 1 <= len(model) <= 256:
         raise invalid("model")
-    messages, first_image, named = _messages(data.get("messages"), max_messages())
+    messages, first_image, left_out = _messages(data.get("messages"), max_messages())
     tools, strict = _tools(data.get("tools"), max_tools())
     tool_choice = _tool_choice(data.get("tool_choice"), tools)
     stream = data.get("stream", False)
@@ -721,8 +727,7 @@ def parse_request(body: bytes) -> ChatRequest:
     if effort is not None and not _one_of(effort, _EFFORTS):
         raise invalid("reasoning_effort")
     stop = _stop(data.get("stop"))
-    if named:
-        ignored.append("name")
+    ignored.extend(left_out)
     if strict:
         ignored.append("strict")
     return ChatRequest(

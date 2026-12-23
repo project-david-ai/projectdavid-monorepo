@@ -411,6 +411,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-112 | medium | closed 2026-12-23 | III | INV-INF-09 | Credit stayed held for calls that the provider had turned away or never received |
 | GAP-113 | medium | closed 2026-12-23 | X | INV-COD-28 | A Run that its owner cancelled while it explored went on until its explorers had ended |
 | GAP-114 | medium | closed 2026-12-23 | III | INV-INF-09, INV-INF-11, INV-INF-16 | A completion of the compatible routes was paid for and then answered with a plain 500 |
+| GAP-115 | medium | closed 2026-12-23 | VII | INV-INF-11 | Chat Completions refused its own reply when a client sent it back with its reasoning |
 | GAP-12 | low | closed 2026-12-12 | III | INV-CNV-01 | The detailed thread read never reports the owner |
 | GAP-34 | low | closed 2026-12-16 | I | INV-AUT-06 | Updating an Assistant read back another tenant's vector store |
 | GAP-35 | low | closed 2026-12-16 | V | INV-AUT-07 | The sandbox ticket signer had a default secret |
@@ -3085,6 +3086,17 @@ they doubted, and named the sentence of the contract that each finding breaks.
   `test_a_reply_that_was_paid_for_is_written_whatever_text_it_holds` and
   `test_an_error_that_names_a_place_is_written_whatever_the_place_is_called` in `test_openai_compat.py`.
 - **Guard**: M-INF09-19 to M-INF09-23, M-INF11-12 to M-INF11-19; M-INF11-11 and M-INF16-39 restated.
+
+### GAP-115: Chat Completions refused its own reply when a client sent it back with its reasoning (closed)
+
+- **Where it was**: `services/openai_compat_service.py::_messages`, which knew no `reasoning_content`, the field
+  in which the route itself hands the model's reasoning over.
+- **Impact**: a client that adds each reply to its messages, as OpenAI's libraries show it, was refused with 400
+  at the second request of a conversation with any model that shows its reasoning. Nothing was spent.
+- **Resolution**: the field is accepted on an assistant's message, shown to no model and named in
+  `X-ProjectDavid-Ignored-Params`, as the two other dialects do with theirs. INV-INF-11 is restated.
+- **Regression test**: `test_openai_compat.py::test_a_reply_can_be_sent_back_as_it_was_received`.
+- **Guard**: M-INF11-20 to M-INF11-24.
 
 ## Other observations (not invariant violations)
 

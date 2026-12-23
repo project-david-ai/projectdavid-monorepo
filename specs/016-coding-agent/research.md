@@ -685,6 +685,8 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   - A Responses request with `1e999`, or with half of a surrogate pair, in its `metadata`: one call admitted and
     settled, and a plain 500 (T137). The same half in the text of the model does it in all three dialects; the
     streams, which escape it, are not touched. Metadata nested 960 deep is read and cannot be written back.
+  - A reply of Chat Completions with `reasoning_content`, sent back as it came: 400, `unknown_parameter` (T138).
+    A reasoning item of the Responses API and a thinking block of the Messages API were taken.
 
 ## 3. Outside facts (read 2026-12-17)
 
@@ -2517,6 +2519,8 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
     no reply could repeat it, in every dialect, though only the Responses API repeats anything: a provider could
     not read it either. 200 levels are far beyond any tool's schema and leave room for the calls that write the
     reply. What a model says is not refused: UTF-8 has no bytes for half of a pair, JSON has an escape for it.
+  - *Reasoning that comes back is left out and named (T138).* It is what the other two dialects do, and what the
+    model would have read is unchanged for every client that did not send it.
 
 ## 5. Relation to each bounded context
 

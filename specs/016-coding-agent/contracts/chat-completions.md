@@ -62,7 +62,7 @@ field below is checked before the attempt is claimed, so a refused request spend
 | `messages` | required; 1 to `OPENAI_COMPAT_MAX_MESSAGES` (default 4,096) |
 | message roles | `system`, `developer` (sent as `system`), `user`, `assistant`, `tool`; `function` is refused |
 | message content | a string, or a list of parts. Text parts are concatenated in order (OpenHands sends lists, research O2); `cache_control` on a text part is ignored; an image part is accepted only for a model the registry marks as vision; any other part is refused |
-| `assistant` messages | may carry `tool_calls` (type `function`, `id`, `function.name`, `function.arguments` as a string) with empty or null content |
+| `assistant` messages | may carry `tool_calls` (type `function`, `id`, `function.name`, `function.arguments` as a string) with empty or null content; a message of the route's own (section 5) is accepted as it came |
 | `tool` messages | need a `tool_call_id` that answers a call of the closest preceding `assistant` message; otherwise 400 (a provider would refuse it after admission) |
 | `tools` | 0 to `OPENAI_COMPAT_MAX_TOOLS` (default 128) tools of type `function`; a name matches `^[A-Za-z0-9_-]{1,64}$`; `parameters` is a JSON Schema object; `strict` is accepted and not applied |
 | `tool_choice` | `auto`, `none`, `required`, or a named function that is declared; passed through |
@@ -76,7 +76,9 @@ field below is checked before the attempt is claimed, so a refused request spend
 
 `temperature`, `top_p`, `presence_penalty`, `frequency_penalty`, `seed`, `parallel_tool_calls`,
 `user`, `metadata`, `store`, `service_tier`, `prompt_cache_key`, `prompt_cache_retention`,
-`safety_identifier` and a message's `name`. The managed transport keeps each model's verified
+`safety_identifier`, a message's `name` and the `reasoning_content` of an assistant's message, which the
+route itself puts there (section 5; named `messages.reasoning_content`, and shown to no model; tasks T138,
+GAP-115). The managed transport keeps each model's verified
 provider defaults (research E5), so these change nothing; the response names every one that was
 sent in the header `X-ProjectDavid-Ignored-Params`, so that nothing is dropped silently. Nothing is
 stored whatever `store` says. The prompt cache and safety hints replace `user` in OpenAI's API and

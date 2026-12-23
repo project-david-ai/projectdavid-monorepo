@@ -337,7 +337,8 @@ mark_stands or served_and_stored or every_managed_model"`.
   Invariant: INV-INF-10.
 - **FR-014** (route parameters and errors): The route MUST refuse unknown parameters and
   parameters it cannot honour for the model (such as `stop`), naming them, and a body that no reply
-  could repeat (nested deeper than 200 levels, or with a number that JSON cannot carry); MUST name the
+  could repeat (nested deeper than 200 levels, or with a number that JSON cannot carry); MUST take back
+  every message that it has answered with; MUST name the
   parameters it accepts without applying; and MUST answer every error with an OpenAI error object
   with a fixed text. Invariant: INV-INF-11.
 - **FR-015** (route limits): The body size, the message and tool counts, the completion budget and

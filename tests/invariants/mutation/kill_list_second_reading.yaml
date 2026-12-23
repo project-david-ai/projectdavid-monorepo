@@ -439,3 +439,48 @@ mutants:
         replace: "    from fastapi.responses import JSONResponse\n\n    return JSONResponse(reply.body(), headers=headers)\n"
     tests: ["test_openai_compat.py::test_a_reply_that_was_paid_for_is_written_whatever_text_it_holds[messages]"]
     rationale: "A paid reply of the Messages API cannot be written."
+
+  - id: M-INF11-20
+    invariant: INV-INF-11
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "            if key == \"reasoning_content\" and role == \"assistant\":\n"
+        replace: "            if False:\n"
+    tests: ["test_openai_compat.py::test_a_reply_can_be_sent_back_as_it_was_received"]
+    rationale: "The route refuses the message that it answered with."
+
+  - id: M-INF11-21
+    invariant: INV-INF-11
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "            if key == \"reasoning_content\" and role == \"assistant\":\n"
+        replace: "            if key == \"reasoning_content\":\n"
+    tests: ["test_openai_compat.py::test_a_reply_can_be_sent_back_as_it_was_received"]
+    rationale: "A caller's own message may hold a field that the route does not know, and is not told."
+
+  - id: M-INF11-22
+    invariant: INV-INF-11
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "                if not isinstance(value, str):\n                    raise invalid(f\"{where}.{key}\")\n                ignored.add(\"messages.reasoning_content\")\n"
+        replace: "                ignored.add(\"messages.reasoning_content\")\n"
+    tests: ["test_openai_compat.py::test_a_reply_can_be_sent_back_as_it_was_received"]
+    rationale: "Any value passes for a reasoning text."
+
+  - id: M-INF11-23
+    invariant: INV-INF-11
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "                ignored.add(\"messages.reasoning_content\")\n"
+        replace: ""
+    tests: ["test_openai_compat.py::test_a_reply_can_be_sent_back_as_it_was_received"]
+    rationale: "The reasoning that a caller sent back is left out without a word."
+
+  - id: M-INF11-24
+    invariant: INV-INF-11
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "        out.append(clean)\n    return out, first_image, ignored\n"
+        replace: "        if message.get(\"reasoning_content\"):\n            clean[\"reasoning_content\"] = message[\"reasoning_content\"]\n        out.append(clean)\n    return out, first_image, ignored\n"
+    tests: ["test_openai_compat.py::test_a_reply_can_be_sent_back_as_it_was_received"]
+    rationale: "A model is sent a field that its provider may refuse after the hold."

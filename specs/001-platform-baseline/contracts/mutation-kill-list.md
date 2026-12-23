@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 2202 mutants. The 1083 of the context `coding` stand in [its own contract](../../../specs/016-coding-agent/contracts/invariants.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 2207 mutants. The 1083 of the context `coding` stand in [its own contract](../../../specs/016-coding-agent/contracts/invariants.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1138,3 +1138,8 @@ The list has 2202 mutants. The 1083 of the context `coding` stand in [its own co
 | M-INF09-21 | INV-INF-09 | `apps/core/src/api/entities_api/routers/openai_compat_router.py` | A paid reply of Chat Completions cannot be written. | `test_a_reply_that_was_paid_for_is_written_whatever_text_it_holds[chat]` |
 | M-INF09-22 | INV-INF-09 | `apps/core/src/api/entities_api/routers/openai_compat_router.py` | A paid reply of the Responses API cannot be written. | `test_a_reply_that_was_paid_for_is_written_whatever_text_it_holds[responses]` |
 | M-INF09-23 | INV-INF-09 | `apps/core/src/api/entities_api/routers/anthropic_compat_router.py` | A paid reply of the Messages API cannot be written. | `test_a_reply_that_was_paid_for_is_written_whatever_text_it_holds[messages]` |
+| M-INF11-20 | INV-INF-11 | `apps/core/src/api/entities_api/services/openai_compat_service.py` | The route refuses the message that it answered with. | `test_a_reply_can_be_sent_back_as_it_was_received` |
+| M-INF11-21 | INV-INF-11 | `apps/core/src/api/entities_api/services/openai_compat_service.py` | A caller's own message may hold a field that the route does not know, and is not told. | `test_a_reply_can_be_sent_back_as_it_was_received` |
+| M-INF11-22 | INV-INF-11 | `apps/core/src/api/entities_api/services/openai_compat_service.py` | Any value passes for a reasoning text. | `test_a_reply_can_be_sent_back_as_it_was_received` |
+| M-INF11-23 | INV-INF-11 | `apps/core/src/api/entities_api/services/openai_compat_service.py` | The reasoning that a caller sent back is left out without a word. | `test_a_reply_can_be_sent_back_as_it_was_received` |
+| M-INF11-24 | INV-INF-11 | `apps/core/src/api/entities_api/services/openai_compat_service.py` | A model is sent a field that its provider may refuse after the hold. | `test_a_reply_can_be_sent_back_as_it_was_received` |
