@@ -360,6 +360,30 @@ def test_only_a_whole_reply_ends_a_coding_run(db, make, monkeypatch, kind):
     assert seen.said.count('"status": "complete"') == 1
 
 
+@pytest.mark.invariant("INV-COD-39", "INV-COD-36")
+@pytest.mark.parametrize("kind", WORKERS)
+def test_a_client_reads_the_replies_in_a_row_as_paragraphs(db, make, monkeypatch, kind):
+    """What a client was shown of a reply stays on its screen when the model is asked again, and the
+    next words followed it without a space. A turn that showed nothing leaves nothing to part."""
+    script = [
+        CUT_OFF["cut off in its words"],
+        CUT_OFF["cut off before a word"],
+        said("Half of", finish=None, done=False),
+        said(shell("ls")),
+    ]
+    seen = play(db, make, monkeypatch, kind, script)
+    frames = [
+        json.loads(line.removeprefix("data: "))
+        for line in seen.said.splitlines()
+        if line.startswith("data: {")
+    ]
+    words = [f["content"] for f in frames if f.get("type") == "content"]
+    assert "".join(words) == f"{TALK}\n\nHalf of\n\nDone."
+    # it is for the client alone: the thread and the model are told nothing of it
+    assert seen.thread[-1].content == "Done."
+    assert all("Half of" not in _text(body) for body in seen.calls)
+
+
 @pytest.mark.invariant("INV-COD-39")
 def test_a_reply_with_its_end_and_no_reason_is_a_whole_one(db, make, monkeypatch):
     """Some servers send the end of the stream and no finish reason: that is no broken answer."""

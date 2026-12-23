@@ -279,38 +279,40 @@ outcome only (INV-COD-10). A command that was not run is `refused` since tasks T
   Run (research E42 and D74, tasks T055).
 - **A reply that was cut off before it called a tool (INV-COD-39, tasks T116, research D104).** A reply
   without a tool call ends the task, so one that the completion budget cut off, in its words or in its
-  reasoning, must not be taken for it. Nothing of it is stored, the client is sent no `complete` frame, and
-  the engine asks the model again at once. The model is told why in a message of its own (section 5), role
-  `user`, behind everything that the cut-off call was sent, and that message ends with the line of the steps
-  that are left (below), counted for the reply that it asks for. The thread never holds it: the engine keeps
-  the step and the reason (`cut_off`) beside the calls of the next reply that has some, and makes the
-  message again from them, so it stands there in the Run's later calls. A later Run of the thread is not
-  told of it. Every such reply is a turn of the budget and takes one of the three further tries in a row that
-  a failed call has; a reply that ends as replies end gives all of them back. With none left the Run fails
-  with `The model reached its limit of output tokens again and again before it finished a reply or a tool
-  call. Allow it more output tokens, ask for less at once, or choose another model.` and the reason code
-  `reply_cut_off`. Between a cut-off reply and the next one with calls the reason is in the worker's memory
-  alone: a Run that another worker takes over just then is asked again without the message. A reply whose
-  stream ended without a finish reason and left nothing open is a whole one, because some servers name
-  none. Every other Run ends with a cut-off reply, as before.
-- **A call to the model that fails (INV-COD-36, tasks T109 and T116, research D98).** A coding Run asks its
-  model again when the reason may be gone at the next call: a connection that failed or broke off,
-  HTTP 408, 409, 425, 429 or 5xx, an error in the stream, a billing service that is away, or an
-  answer that is no whole turn: no end; no finish reason in the middle of something; a finish reason that
-  denies its calls, or that says that a part was withheld (`content_filter`) or that the provider gave up
+  reasoning, must not be taken for it. Nothing of it is stored, the client is sent no `complete` frame,
+  and the engine asks the model again at once. A client that was shown words of it gets a `content` frame
+  with a blank line, so that the next reply's do not run into them (tasks T140). The model is told why in
+  a message of its own (section 5), role `user`, behind everything that the cut-off call was sent, and
+  that message ends with the line of the steps that are left (below), counted for the reply that it asks
+  for. The thread never holds it: the engine keeps the step and the reason (`cut_off`) beside the calls of
+  the next reply that has some, and makes the message again from them, so it stands there in the Run's
+  later calls. A later Run of the thread is not told of it. Every such reply is a turn of the budget and
+  takes one of the three further tries in a row that a failed call has; a reply that ends as replies end
+  gives all of them back. With none left the Run fails with `The model reached its limit of output tokens
+  again and again before it finished a reply or a tool call. Allow it more output tokens, ask for less at
+  once, or choose another model.` and the reason code `reply_cut_off`. Between a cut-off reply and the
+  next one with calls the reason is in the worker's memory alone: a Run that another worker takes over
+  just then is asked again without the message. A reply whose stream ended without a finish reason and
+  left nothing open is a whole one, because some servers name none. Every other Run ends with a cut-off
+  reply, as before.
+- **A call to the model that fails (INV-COD-36, tasks T109 and T116, research D98).** A coding Run asks
+  its model again when the reason may be gone at the next call: a connection that failed or broke off,
+  HTTP 408, 409, 425, 429 or 5xx, an error in the stream, a billing service that is away, or an answer
+  that is no whole turn: no end; no finish reason in the middle of something; a finish reason that denies
+  its calls, or that says that a part was withheld (`content_filter`) or that the provider gave up
   (`error`, `abort`, `insufficient_system_resource`); a frame that cannot be read; arguments that are no
-  JSON. It waits 1, 5 and 20 seconds before the first, second and third
-  further try in a row; then the Run fails as before. Nothing of the answer that broke off is stored
-  or executed, a whole call in it neither; each try is a turn of the Run's budget and, on a managed model,
-  an attempt with its own
-  admission; the owner's cancel ends the wait. The client sees what the answer had streamed and then
-  the next answer's text, and no error. A refusal (no credit, a refused admission, a request that the
-  provider confirmed invalid, a context that does not fit, any other 4xx), a whole answer without
-  usable usage and a fault of Core's own end the Run at once. The rule is the same on every worker of the
-  engine, because each of them raises what fails (INV-RUN-10 of [005](../../005-run-execution/spec.md)).
-  Until T116 six of them (a deployment's own models on vLLM and Ollama, the Hermes and Llama workers, the
-  text protocols of the default and DeepSeek workers) told the client of a failure themselves. This
-  contract said that such a Run ended at its first fault; in truth it was completed (GAP-93).
+  JSON. It waits 1, 5 and 20 seconds before the first, second and third further try in a row; then the Run
+  fails as before. Nothing of the answer that broke off is stored or executed, a whole call in it neither;
+  each try is a turn of the Run's budget and, on a managed model, an attempt with its own admission; the
+  owner's cancel ends the wait. The client sees what the answer had streamed, a blank line behind it where
+  that had words, and then the next answer's text, and no error. A refusal (no credit, a refused
+  admission, a request that the provider confirmed invalid, a context that does not fit, any other 4xx), a
+  whole answer without usable usage and a fault of Core's own end the Run at once. The rule is the same on
+  every worker of the engine, because each of them raises what fails (INV-RUN-10 of
+  [005](../../005-run-execution/spec.md)). Until T116 six of them (a deployment's own models on vLLM and
+  Ollama, the Hermes and Llama workers, the text protocols of the default and DeepSeek workers) told the
+  client of a failure themselves. This contract said that such a Run ended at its first fault; in truth it
+  was completed (GAP-93).
 - **The steps of a task (INV-COD-38, tasks T112, research D102).** A step is one reply of the model,
   however many tools it calls: a turn of the Run's budget. The budget is the Assistant's `max_turns`,
   as the Run took it over when it was created, when the owner allows more than one there, and never

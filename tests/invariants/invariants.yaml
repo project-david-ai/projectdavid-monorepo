@@ -3337,7 +3337,8 @@ invariants:
       the number of steps that are left, INV-COD-38), is a turn of the Run's budget and, on a managed
       model, an attempt of its own with its own admission. Nothing of an answer that broke off is
       stored or executed, a whole call in it neither, the client is told of
-      no failure, and the owner's cancel ends the wait. Everything else ends the Run at once: a
+      no failure (words that it was shown are parted from the next answer's, as in INV-COD-39), and
+      the owner's cancel ends the wait. Everything else ends the Run at once: a
       refusal (no credit, a refused admission, a request that the provider confirmed invalid, a
       context that does not fit, any other 4xx), a whole answer whose usage cannot be billed, a
       setting that is wrong and a fault of Core's own. So does every fault of a Run that does not
@@ -3419,8 +3420,9 @@ invariants:
     rule: >-
       A reply that its limit of output tokens cut off does not end a coding Run, whichever worker
       read it. When it called no tool, whether it held words or the model's reasoning alone, nothing
-      of it is stored and no client is told of an end. The engine asks the model again at once, which
-      is a turn of the Run's budget, and the model is told why: a message of the platform's own,
+      of it is stored and no client is told of an end; the client that was shown words of it gets a
+      blank line, so that the next reply's do not run into them. The engine asks the model again at
+      once, which is a turn of the Run's budget, and the model is told why: a message of the platform's own,
       behind everything that the cut-off call was sent, says that the reply was cut off at its limit,
       that nothing of it was kept and that smaller steps are needed, and ends with the steps that are
       left (INV-COD-38). The thread never holds that message. The engine stores the step and the

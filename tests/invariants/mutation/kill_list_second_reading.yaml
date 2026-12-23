@@ -709,3 +709,30 @@ mutants:
         replace: ""
     tests: ["test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[llama_data]"]
     rationale: "A Llama model's call that its budget cut off is never answered, so the model is not told that it did not run."
+
+  - id: M-COD39-30
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                    if shown:\n                        yield _blank_line(run_id)\n                    continue\n"
+        replace: "                    continue\n"
+    tests: ["test_coding_reply_ends.py::test_a_client_reads_the_replies_in_a_row_as_paragraphs[default]"]
+    rationale: "The words of a reply that was cut off run into the next reply's on the client's screen."
+
+  - id: M-COD39-31
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                            shown = shown or _holds_words(chunk)\n"
+        replace: "                            shown = True\n"
+    tests: ["test_coding_reply_ends.py::test_a_client_reads_the_replies_in_a_row_as_paragraphs[default]"]
+    rationale: "A client gets a blank line for each reply that showed it nothing."
+
+  - id: M-COD36-34
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                        if shown:\n                            yield _blank_line(run_id)\n                        await self._pause(run_id, wait)\n"
+        replace: "                        await self._pause(run_id, wait)\n"
+    tests: ["test_coding_reply_ends.py::test_a_client_reads_the_replies_in_a_row_as_paragraphs[default]"]
+    rationale: "The words of an answer that broke off run into the next answer's."

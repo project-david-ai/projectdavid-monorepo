@@ -144,6 +144,17 @@ class StreamState:
     current_block: str | None = None
 
 
+def _holds_words(chunk: Any) -> bool:
+    """Whether a worker's frame shows the client words of the model's reply."""
+    return isinstance(chunk, str) and '"type": "content"' in chunk
+
+
+def _blank_line(run_id: str) -> str:
+    """The frame that parts a reply which the model is asked for again from the next one: a client
+    has shown the words of the first, and writes those of the next right behind them."""
+    return json.dumps({"type": "content", "content": "\n\n", "run_id": run_id})
+
+
 def _should_handoff_to_sdk_user_tool(
     *,
     tool_name: Optional[str],
@@ -1079,6 +1090,8 @@ class OrchestratorCore(
                 self._goes_on = None
                 # Each turn reports its own finish reason (the cut-off rule reads it).
                 self._provider_finish_reason = None
+                # Whether the client was shown words of this turn.
+                shown = False
 
                 # ------------------------------------------------------
                 # Inference turn
@@ -1144,6 +1157,7 @@ class OrchestratorCore(
                                 for event in self._web_media_before_completion(chunk):
                                     yield event
                             yield chunk
+                            shown = shown or _holds_words(chunk)
 
                 except TimeoutError:
                     if self._research_output_role and not self._research_finalizing:
@@ -1174,6 +1188,8 @@ class OrchestratorCore(
                             self._call_faults,
                             len(CALL_FAULT_WAITS),
                         )
+                        if shown:
+                            yield _blank_line(run_id)
                         await self._pause(run_id, wait)
                         continue
 
@@ -1224,6 +1240,8 @@ class OrchestratorCore(
                     self._coding.setdefault("went_on", []).append(
                         (turn_count, self._goes_on)
                     )
+                    if shown:
+                        yield _blank_line(run_id)
                     continue
 
                 # ------------------------------------------------------
