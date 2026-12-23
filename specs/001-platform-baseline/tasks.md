@@ -820,3 +820,9 @@ cases, 2811 without the mutants (156 of them on MySQL), 4875 collected, 2064 mut
   - GAP-115 (medium, INV-INF-11 restated: Chat Completions refused its own reply when a client sent it back with its reasoning; 016: T138, 007: T024). 1 new test function of 2 cases; 5 required mutants (M-INF11-20 to -24) in the same file [done 2026-12-23]
   - GAP-116 (medium, INV-COD-12 and INV-INF-12 restated: what Core itself does not send a vision model ended as an internal error or a failure of its provider; 016: T139, 007: T025). 4 new test functions of 7 cases and 2 stronger ones; 19 required mutants (M-COD12-26 to -31, M-COD13-25 and -26, M-INF12-05 to -15) in the same file [done 2026-12-23]
   - GAP-117 (high, INV-RUN-09 restated: on Llama models a call that came as data was lost, and the Run was completed after its first reply; found when the whole stack ran one coding task on every kind of model; 005: T061). 1 new test function of 3 cases, and 14 more cases of three others; 6 required mutants (M-RUN09-20 to -24, M-COD11-11) in the same file [done 2026-12-23]
+
+**Checkpoint (2026-12-23, how a reply ends, and an independent reading)**: INV-COD-39, INV-RUN-10 and INV-SDK-01
+are added and enforced; GAP-92, GAP-93, GAP-96 and GAP-108 to GAP-117 are registered and closed; none but GAP-53
+is encoded as an expected failure; 2235 of 2235 mutants are killed (171 of them new). The counts are 194
+invariants in 17 contexts, 2171 invariant test cases, 3041 without the mutants (156 of them on MySQL), 5276
+collected, 2235 mutants and 107 gaps (1 open, 106 closed).

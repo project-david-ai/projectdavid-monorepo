@@ -40,7 +40,9 @@ invariants, 77 test functions and 135 required mutants. On 2026-12-23 prompt cac
 all owners share one cache there, and what it stored was shown to nobody (GAP-88, medium, and GAP-90, low,
 both closed the same day): every request to such a model begins with its owner's mark, and the compatible
 routes show the written tokens (INV-INF-18, T020): 21 invariants, 83 test functions and 155 required
-mutants.
+mutants. The same day an independent reading of the released code found five promises that did not hold at
+their edges (GAP-109, GAP-112 and GAP-114 to GAP-116, all medium and closed the same day; INV-INF-09,
+INV-INF-11 and INV-INF-12 restated; T021 to T025): 21 invariants, 94 test functions and 195 required mutants.
 On 2026-12-18 the review of that pull request found that an erasure could delete the attempt of a
 managed call that ran on after its caller left, and refused the call's end: the end of an attempt
 admitted before the quarantine is now recorded while the erasure is pending, the erasure waits for
@@ -95,7 +97,7 @@ against v6.2.0 on 2026-12-23.*
 | V Secrets never leave, errors say nothing | Passes | INV-INF-04, INV-INF-06, INV-INF-07, PI-09 enforced; keyed operations fail closed |
 | VI Outbound access policy-gated | Not applicable | provider calls are made by the run worker, outside this context |
 | VII One published language | Passes | no finding in this context |
-| VIII Invariants are executable | Passes | 21 of 21 invariants proved, 155 of 155 mutants killed |
+| VIII Invariants are executable | Passes | 21 of 21 invariants proved, 195 of 195 mutants killed |
 
 ## Project Structure
 

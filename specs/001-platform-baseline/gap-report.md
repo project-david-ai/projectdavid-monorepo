@@ -64,15 +64,20 @@ INV-COD-38 restated, constitution v6.2.0; five tasks of a public benchmark on Er
 registered and closed with PI-13 restated, no amendment; what the terminal answered in those tasks:
 INV-COD-40, GAP-94 and GAP-95 registered and closed, no amendment; what the egress proxy asks of a
 request: GAP-107 registered and closed with INV-COD-16, INV-COD-30 and INV-COD-31 restated, no
-amendment) |
+amendment; every end that a model's reply can have, on every kind of worker: INV-COD-39 and INV-RUN-10,
+GAP-92, GAP-93 and GAP-96 registered and closed with PI-13, INV-COD-11 to INV-COD-13, INV-COD-28,
+INV-COD-36 to INV-COD-38 and INV-HRN-05 restated, no amendment; an independent reading of the released
+code: INV-SDK-01, GAP-108 to GAP-116 registered and closed with INV-COD-12, INV-COD-13, INV-COD-28,
+INV-INF-09, INV-INF-11 and INV-INF-12 restated, no amendment; one coding task on every kind of model on the
+whole stack: GAP-117 registered and closed with INV-RUN-09 restated, no amendment) |
 **Constitution**: v6.2.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (191 invariants, 94 gaps: 1 open, 93 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` (194 invariants, 107 gaps: 1 open, 106 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 2064 of 2064 required mutants of those guards are killed by the suite. The
+enforced in code, and 2235 of 2235 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -84,9 +89,9 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   outbound policy (GAP-33, execution authority context), and the computer shell ran the commands a
   model chose outside the sandbox, with the sandbox service's whole environment (GAP-48, sandbox
   context).
-- **21 high, all closed** (four on 2026-12-12, two on 2026-12-14, two on 2026-12-15, two on
+- **24 high, all closed** (four on 2026-12-12, two on 2026-12-14, two on 2026-12-15, two on
   2026-12-16, one on 2026-12-18, two on 2026-12-19, one on 2026-12-20, three on 2026-12-21, two on
-  2026-12-22, two on 2026-12-23): thread
+  2026-12-22, five on 2026-12-23): thread
   enumeration of any user (GAP-02), forgeable message senders that also corrupt erasure (GAP-03),
   soft-deleted files that stayed readable (GAP-06), an SDK run monitor that never saw tool calls
   or completion (GAP-09), the two runtimes that an operator could select besides gVisor, which did
@@ -110,11 +115,14 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   the order of the owner's cancel, so that on MySQL the cancel failed (GAP-73), writers that had
   waited for a Run and went on with what they had read before, so that two workers could execute one
   Run (GAP-74), a coding session's terminal whose answers could give the exit code of the command
-  before, so that a test run that had failed was told as one that had passed (GAP-95), and an egress
-  proxy that asked less of a coding session's request than its rule says (GAP-107).
-- **49 medium** and **19 low**, all closed but one medium, GAP-53, open by decision since
+  before, so that a test run that had failed was told as one that had passed (GAP-95), an egress
+  proxy that asked less of a coding session's request than its rule says (GAP-107), four kinds of worker
+  on which a coding Run's model never saw what its commands had answered (GAP-96), a command-line
+  client whose settings were not held to its user's (GAP-108), and the Llama models' worker, which lost
+  the calls that came as data and completed the Run (GAP-117).
+- **59 medium** and **19 low**, all closed but one medium, GAP-53, open by decision since
   2026-12-19: the legacy truncation of every Run that is not a coding Run leaves out the task
-  first and may cut through a tool exchange (GAP-80 to GAP-91 and GAP-94 on 2026-12-23, GAP-72 and
+  first and may cut through a tool exchange (GAP-80 to GAP-94 and GAP-109 to GAP-116 on 2026-12-23, GAP-72 and
   GAP-75 to GAP-79 on 2026-12-22, GAP-68 to GAP-71 on 2026-12-21, GAP-57 to GAP-64 on 2026-12-20, GAP-51 and GAP-55 on 2026-12-19, GAP-46, GAP-47 and GAP-50 on
   2026-12-18, GAP-45 on
   2026-12-17,
@@ -303,8 +311,26 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   context).
 - **1 found when the egress proxy's code was read against its rule again, closed** (2026-12-23): the rule
   that a coding session's requests are downloads was checked in part (GAP-107, high, coding context).
+- **3 found when every kind of worker was driven through every end that a reply can have, all closed**
+  (2026-12-23): a reply that was cut off or broke off could end a coding Run as completed (GAP-92, medium,
+  coding context), on the workers that read their model's calls from its text a call to the model that
+  failed could end any Run as completed (GAP-93, medium, run execution context), and on four kinds of worker
+  a coding Run's model never saw what its commands had answered (GAP-96, high, coding context).
+- **9 found when the released code was read by readers who had not written it, all closed** (2026-12-23): the
+  settings of the command-line client were not held to its user's (GAP-108, high, client SDK context); a
+  GPT-OSS reply that ended inside of its reasoning was charged and answered with an error (GAP-109); on Ergo
+  no summary could be made of a long coding task (GAP-110), and one that could not be made was asked for, and
+  paid, at every later step (GAP-111); credit stayed held for calls that the provider had turned away or never
+  received (GAP-112); a Run that its owner cancelled while it explored went on until its explorers had ended
+  (GAP-113); a completion of the compatible routes was paid for and then answered with a plain 500 (GAP-114);
+  Chat Completions refused its own reply when a client sent it back with its reasoning (GAP-115); and what
+  Core itself does not send a vision model ended as an internal error or a failure of its provider (GAP-116),
+  the last eight all medium (accounting and coding contexts).
+- **1 found when the whole stack ran one coding task on every kind of model, closed** (2026-12-23): on the
+  Llama models that Together and Hyperbolic serve a call that came as data was lost, and the Run was completed
+  after its first reply (GAP-117, high, run execution context).
 
-All 94 gaps are registered: 93 are closed, and GAP-53 is open by decision, encoded as a strict
+All 107 gaps are registered: 106 are closed, and GAP-53 is open by decision, encoded as a strict
 expected failure. GAP-21 to GAP-24, all of the sandbox context,
 were first left open on purpose (the story that asked for the work forbade replacing production
 before acceptance, and each of them changes what operators run today); on 2026-12-14 the
@@ -314,7 +340,7 @@ what a deployer must do about it is in
 [../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md). A gap
 that is registered and not yet fixed is encoded as a strict expected failure
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated. The 93 closed ones keep their entries
+catalogue is updated. The 106 closed ones keep their entries
 (`status: closed`, resolution, regression tests), and required mutants that reopen them are
 killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
 release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
@@ -3290,8 +3316,8 @@ they doubted, and named the sentence of the contract that each finding breaks.
 
 ## What was verified and what was not
 
-- **Verified offline**: 1971 invariant test cases against the real production code (191 invariants,
-  17 contexts), 2064 required mutants (all killed), registry checks for catalogue, markers, kill
+- **Verified offline**: 2171 invariant test cases against the real production code (194 invariants,
+  17 contexts), 2235 required mutants (all killed), registry checks for catalogue, markers, kill
   list, closed gaps and rendered contracts. 156 of the cases and 14 of the mutants need a MySQL server
   on the same machine: about 13 minutes and 2 minutes. The other tests take about 2 to 13 minutes on 4 cores
   (688 seconds as an unprivileged user for the 2335 after the writers of one Run on a MySQL server

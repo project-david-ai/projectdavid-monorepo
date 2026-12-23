@@ -402,12 +402,12 @@ Full model: [data-model.md](data-model.md).
 ### Measurable Outcomes
 
 - **SC-001**: All 21 invariants of this context (18 aggregate, 3 process) are proved by at least
-  one test (83 test functions: 9 in `test_inference_accounting.py`, 6 in `test_credentials.py`, 52
-  in `test_openai_compat.py`, 3 in `test_coding_condensation.py`, 3 in
+  one test (94 test functions: 9 in `test_inference_accounting.py`, 6 in `test_credentials.py`, 60
+  in `test_openai_compat.py`, 3 in `test_coding_condensation.py`, 3 in `test_coding_model_calls.py`, 3 in
   `test_managed_bridge_policy.py`, 4 in `test_mysql_meetings.py` and 6 in `test_prompt_cache.py`);
   checked by `test_registry.py`.
-- **SC-002**: All 155 required accounting mutants are killed (M-INF-01 to M-INF-13, M-PI03-01,
-  M-PI03-02, M-PI04-01, M-PI09-01, M-INF02-01 to M-INF02-04, M-INF08-01 to M-INF13-04, M-INF14-01
+- **SC-002**: All 195 required accounting mutants are killed (M-INF-01 to M-INF-13, M-PI03-01,
+  M-PI03-02, M-PI04-01, M-PI09-01, M-INF02-01 to M-INF02-04, all of M-INF08 to M-INF13, M-INF14-01
   to M-INF14-16, M-INF15-01 to M-INF15-22, M-INF16-01 to M-INF16-39, M-INF17-01 to M-INF17-06 and
   M-INF18-01 to M-INF18-20);
   checked by `python mutation/run_kill_list.py --context accounting`, and with `--mysql` for M-INF-13
@@ -416,8 +416,9 @@ Full model: [data-model.md](data-model.md).
   catalogued with a test. GAP-52 (2026-12-19, the route), GAP-54 (2026-12-19, an Agent Mode
   Run's calls refused by the usage ledger), GAP-70 (2026-12-21, a body with an unexpected JSON
   value), this context's part of GAP-78 (2026-12-22, a revocation that met a call), GAP-88 and GAP-90
-  (2026-12-23, a prompt cache that did not tell owners apart, and written tokens that no caller saw)
-  were found and closed the same day.
+  (2026-12-23, a prompt cache that did not tell owners apart, and written tokens that no caller saw),
+  and GAP-109, GAP-112 and GAP-114 to GAP-116 (the same day, what the calls to a model and the compatible
+  routes promise and did not hold at their edges) were found and closed the same day.
 
 ## Assumptions
 

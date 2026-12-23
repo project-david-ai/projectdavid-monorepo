@@ -337,12 +337,12 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: 100% of catalogued invariants (191) are proved by at least one test; checked by
+- **SC-001**: 100% of catalogued invariants (194) are proved by at least one test; checked by
   `test_registry.py`.
-- **SC-002**: 100% of required mutants (2064, 14 of them on MySQL) are killed; checked by
+- **SC-002**: 100% of required mutants (2235, 14 of them on MySQL) are killed; checked by
   `test_kill_list.py` and `mutation/run_kill_list.py`.
-- **SC-003**: Every registered gap (94) is either open, and then encoded as a strict expected
-  failure (one today, GAP-53), or closed (93), and then guarded by its regression tests and at
+- **SC-003**: Every registered gap (107) is either open, and then encoded as a strict expected
+  failure (one today, GAP-53), or closed (106), and then guarded by its regression tests and at
   least one required mutant; fixing an open gap is detected automatically.
 - **SC-004**: After remediation of the baseline's gaps, zero critical and zero high gaps remained
   (at baseline: 2 critical, 4 high; GAP-01 and GAP-04 closed on 2026-12-11 and GAP-02, GAP-03,
@@ -404,8 +404,15 @@ Full model: [data-model.md](data-model.md).
   done), and what the terminal had answered in them a medium and a high one (GAP-94, a silent command
   held up the terminal after it had ended; GAP-95, a failed test run could be told as passed). The code of
   the coding session's network, read against its contract once more, registered and closed one high gap
-  more the same day (GAP-107, the egress proxy asked less of a request than its rule says): zero
-  critical and zero high gaps are open.
+  more the same day (GAP-107, the egress proxy asked less of a request than its rule says). Every end that a
+  model's reply can have, played on every kind of worker, registered and closed two medium ones and a high
+  one the same day (GAP-92 and GAP-93, a reply that was cut off or never came could complete a Run; GAP-96,
+  four kinds of worker kept a coding Run's results from its model), and an independent reading of the
+  released code a high one and eight medium ones (GAP-108, the settings of the command-line client were not
+  held to its user's; GAP-109 to GAP-116, what the calls to a model promise did not hold at their edges).
+  One coding task on every kind of model, on the whole stack, registered and closed the last high one the
+  same day (GAP-117, on Llama models a call that came as data was lost): zero critical and zero high gaps are
+  open.
 - **SC-005**: The suite runs offline on a 4-core machine (the tests on MySQL against a server on it,
   in about 13 minutes more): the tests in about 12 minutes and the
   whole suite, kill list included, in about 80 (the baseline's 5 minutes ended with the mutants that
