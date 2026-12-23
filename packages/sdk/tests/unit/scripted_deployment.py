@@ -24,6 +24,7 @@ import re
 import select
 import socket
 import subprocess
+import sys
 import tarfile
 import threading
 import time
@@ -33,6 +34,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, Generator, Iterator, List, Optional, Set, Tuple, Union
 
+SDK = Path(__file__).resolve().parents[2]
 NOW = 1_766_000_000
 DONE = b"data: [DONE]\n\n"
 #: In a Run's frames: where the connection of the stream that reads them is lost (``{"cut": True}``).
@@ -231,6 +233,23 @@ def git(root: Path, *arguments: str) -> str:
         ["git", *arguments], cwd=root, check=True, capture_output=True, text=True
     )
     return done.stdout
+
+
+def installed_command(folder: Path) -> List[str]:
+    """How a shell or an editor starts ``projectdavid-code``: by the program that pip writes for
+    the entry point in pyproject.toml, here written into ``folder``."""
+    entry = re.search(
+        r'^projectdavid-code = "([\w.]+):(\w+)"$',
+        (SDK / "pyproject.toml").read_text(),
+        re.MULTILINE,
+    )
+    assert entry is not None, "the package installs no projectdavid-code"
+    module, function = entry.groups()
+    program = folder / "projectdavid-code"
+    program.write_text(
+        f"import sys\nfrom {module} import {function}\nsys.exit({function}())\n"
+    )
+    return [sys.executable, str(program)]
 
 
 def make_repo(root: Path) -> Path:

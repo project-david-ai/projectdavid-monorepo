@@ -1269,7 +1269,9 @@ Clients and self-hosted deployments (contract: contracts/clients-and-self-hostin
   diff only after the editor's permission request, all of it or none (research D78: with
   `git apply`, not with the editor's file writes). No invariant: the SDK's own tests prove it
   (`packages/sdk/tests/unit/test_code_cli.py` and `test_code_acp.py`), since nothing of it runs in
-  Core.
+  Core. The command's settings MUST be its user's: its options, the environment that it was started
+  with and its own record, and no `.env` file (since 2026-12-23; research D118; INV-SDK-01 of
+  [012](../012-client-sdk/spec.md)).
 - **FR-047** (self-host stack, phase 2c): The self-host stack MUST carry the git proxy on a network
   of its own with its two volumes, mounted as contracts/git-push.md says, git off by default, and
   the steps for an operator's own GitHub App. No invariant: the platform package's tests and the

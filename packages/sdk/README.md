@@ -531,6 +531,8 @@ projectdavid-code "make the failing test pass" --model <model>
 
 The model is remembered after its first use (or set `PROJECTDAVID_CODE_MODEL`). Ctrl-C cancels the Run, and nothing is applied.
 
+The command takes these settings from the environment that you start it in, never from a `.env` file. Start it as `projectdavid-code`, the program that pip installs, not as a module of the SDK.
+
 While the agent works, type a line and press Enter to send it to the agent: it reads the line after its current step. A line that came after the agent's last step is offered as your next request on the same workspace. In code, `client.runs.steer(run_id, text)` sends such a message, and the Run's stream answers with a `CodingSteeringEvent` that names the messages it took in (`taken`) or did not take in before it ended (`left`).
 
 ### In an editor

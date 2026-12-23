@@ -38,6 +38,7 @@ from scripted_deployment import (
     ScriptedDeployment,
     approve_frames,
     git,
+    installed_command,
     make_repo,
 )
 
@@ -135,6 +136,7 @@ class Agent:
             "ENTITIES_BASE_URL": deployment.base_url,
             code.HOME_ENV: str(tmp_path / "home"),
         }
+        self.command = installed_command(tmp_path)
         self.errors = tmp_path / "agent-stderr.txt"
         self.returncode: Optional[int] = None
 
@@ -143,9 +145,7 @@ class Agent:
         with self.errors.open("ab") as errors:
             async with spawn_agent_process(
                 editor,
-                sys.executable,
-                "-m",
-                "projectdavid.cli.code",
+                *self.command,
                 "--acp",
                 "--model",
                 "bedrock/coder",
@@ -625,9 +625,7 @@ def test_cores_refusal_reaches_the_editor_and_only_the_protocol_is_on_stdout(
         # --verbose sends to standard error and which must never reach the protocol.
         with agent.errors.open("ab") as errors:
             process = await asyncio.create_subprocess_exec(
-                sys.executable,
-                "-m",
-                "projectdavid.cli.code",
+                *agent.command,
                 "--acp",
                 "--model",
                 "bedrock/coder",

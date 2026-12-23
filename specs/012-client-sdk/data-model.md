@@ -17,6 +17,14 @@ Reverse-engineered from `packages/sdk` (`utils/run_monitor.py`) and `packages/co
 | `TERMINAL_STATUSES`, `ACTION_REQUIRED_STATUS` | the comparison constants | a frozenset of the four published terminal strings and the string `action_required`, taken from the values of `StatusEnum`; before GAP-09 was closed they were a tuple wrapping a set and the tuple `("pending_action",)`, so no status string matched |
 | `_published` | the status of a poll as the string the server publishes | the value of an enum member, a string as is; the callbacks still receive the status as the run carried it |
 
+### CommandLineClient (`projectdavid-code`)
+
+| Part | Meaning | Rule |
+|---|---|---|
+| options, environment | the platform's address, the key, the model and what the session may do | the only sources of its settings beside its own record; no `.env` file is opened (INV-SDK-01) |
+| its record | the model last used, the Assistants, the thread of each directory and the diffs, per deployment | in a file of the user's own, without a key ([016](../016-coding-agent/contracts/clients-and-self-hosting.md), section 5) |
+| its start | `projectdavid_code.main`, a package beside the SDK's | turns off the SDK's reading of a `.env` file before it imports the SDK; the command's module in the SDK's own package can't be started |
+
 ## Published statuses
 
 The server publishes `StatusEnum` values as strings. For runs, which the SDK reads as

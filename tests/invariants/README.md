@@ -11,7 +11,8 @@ what a deployment offers and bounds for coding and the shipped policy's ceilings
 model, one after another, `kill_list_mysql.yaml` the faults that only a MySQL server shows,
 `kill_list_prompt_cache.yaml` what a provider's prompt cache can serve, whom, and how it is counted,
 `kill_list_review.yaml` the eight minor points of an independent review and what a second reading
-of the merged code found, `kill_list_terminal.yaml` whose end an answer of the coding agent's terminal
+of the merged code found, `kill_list_second_reading.yaml` what an independent reading of the
+released code found, `kill_list_terminal.yaml` whose end an answer of the coding agent's terminal
 tells), so that no file passes the 500 KB that the repository's pre-commit check
 allows. For the same reason the rendered list, `mutation-kill-list.md`, leaves the coding agent's
 mutants to that context's own contract.

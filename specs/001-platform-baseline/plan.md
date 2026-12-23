@@ -492,6 +492,7 @@ tests/invariants/                # the domain invariant suite (new; imports prod
     ├── kill_list.yaml           # the required mutants: 2064 with the next nine files
     ├── kill_list_coding.yaml    # the coding agent's (spec 016), read after it
     ├── kill_list_downloads.yaml # what a coding session may send while it downloads (016 phase 17), read after it
+    ├── kill_list_second_reading.yaml # what an independent reading of the released code found (from 016 phase 18)
     ├── kill_list_gateway.yaml   # the outbound gateway's (spec 017), read after them
     ├── kill_list_limits.yaml    # what a deployment offers and bounds for coding (016 phase 5) and the shipped policy's ceilings, read after them
     ├── kill_list_model_calls.yaml # the calls that a coding Run makes to its model, one after another (016 phases 10 and 11), read after them

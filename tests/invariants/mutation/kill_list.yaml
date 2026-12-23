@@ -24,8 +24,9 @@
 # what a deployment offers and bounds for coding, and the shipped policy's ceilings;
 # `kill_list_model_calls.yaml`: the calls that a coding Run makes to its model, one after another;
 # `kill_list_prompt_cache.yaml`: what a provider's prompt cache can serve, whom, and how it is counted;
-# `kill_list_review.yaml`: the eight minor points of an independent review; `kill_list_terminal.yaml`:
-# whose end an answer of the coding agent's terminal tells). Ids are unique across the files; the
+# `kill_list_review.yaml`: the eight minor points of an independent review;
+# `kill_list_second_reading.yaml`: what an independent reading of the released code found;
+# `kill_list_terminal.yaml`: whose end an answer of the coding agent's terminal tells). Ids are unique across the files; the
 # runner and the registry read them all.
 version: 1
 mutants:

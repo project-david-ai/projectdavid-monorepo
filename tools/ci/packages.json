@@ -107,7 +107,7 @@
       "lint": [
         "black --check .",
         "isort --check .",
-        "mypy src/projectdavid",
+        "mypy src/projectdavid src/projectdavid_code",
         "bandit -r src/ -x tests/",
         "safety check || true"
       ],

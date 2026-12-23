@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 165 | 0 | 0 | 165 |
+| aggregate | 166 | 0 | 0 | 166 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 4 | 0 | 0 | 4 |
-| **all** | 190 | 1 | 0 | 191 |
+| **all** | 191 | 1 | 0 | 192 |
 
-897 test functions prove them, 94 gaps are registered (1 open, 93 closed) and 2064 mutants are required to be killed.
+901 test functions prove them, 95 gaps are registered (1 open, 94 closed) and 2069 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -860,7 +860,7 @@ Runtime configuration cannot replace the trust anchor, and the grace marker cann
 
 Spec: [`012-client-sdk`](../../../specs/012-client-sdk/spec.md).
 
-Aggregates: RunMonitor.
+Aggregates: RunMonitor, CommandLineClient.
 
 ### PI-11: process across runs, sdk, enforced
 
@@ -870,6 +870,15 @@ The SDK run monitor recognises every status the server publishes, including acti
 - Tests: `test_sdk.py::test_the_sdk_monitor_completes_on_every_terminal_status`, `test_sdk.py::test_the_sdk_monitor_keeps_watching_through_every_status_that_is_not_final`, `test_sdk.py::test_the_sdk_monitor_observes_action_required_and_completion`
 - Closed gaps: GAP-09 (high)
 - Mutants: M-PI11-01, M-PI11-02, M-PI11-03, M-PI11-04, M-PI11-05, M-PI11-06, M-PI11-07, M-PI11-08, M-PI11-09, M-PI11-10
+
+### INV-SDK-01: aggregate CommandLineClient, enforced
+
+The settings of the command-line client are its user's. `projectdavid-code`, in a terminal and as an editor's agent, takes the platform's address, the key and the model from its options, from the environment that it was started with and from what it remembers itself. It opens no `.env` file, wherever it is installed and whatever checkout it works on: what its user did not set is the default or is asked for. A program that imports the SDK as a library is not bound by this rule.
+
+- Code: `packages/sdk/src/projectdavid_code/__init__.py::main`, `packages/sdk/src/projectdavid/cli/code.py::open_deployment`, `packages/sdk/src/projectdavid/cli/code.py::main`
+- Tests: `test_coding_cli.py::test_a_key_without_an_address_goes_to_the_default_one`, `test_coding_cli.py::test_a_start_that_has_imported_the_sdk_first_does_nothing`, `test_coding_cli.py::test_the_command_speaks_to_the_platform_that_its_user_named`, `test_coding_cli.py::test_what_the_user_did_not_set_is_asked_for_and_never_taken_from_a_file`
+- Closed gaps: GAP-108 (high)
+- Mutants: M-SDK01-01, M-SDK01-02, M-SDK01-03, M-SDK01-04, M-SDK01-05
 
 ## Execution sandbox (Code Interpreter and computer shell isolation) (`sandbox`)
 
@@ -1843,3 +1852,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-94 | medium | INV-COD-40 | A command that was silent for 30 seconds held up the terminal, also when it had ended | Closed 2026-12-23 (spec 016 T117). A command still holds the session's one terminal while it runs. | `test_coding_agent.py::test_a_command_that_ended_unnoticed_is_told_and_the_next_one_runs`, `test_coding_agent.py::test_a_command_goes_on_and_ends_while_no_call_reads_its_terminal`, `test_coding_agent.py::test_a_call_that_gives_a_timeout_is_given_it_however_silent_its_command_is`, `test_coding_agent.py::test_a_command_that_takes_the_low_descriptors_still_ends`, `test_coding_agent.py::test_a_command_that_was_not_run_is_told_so`, `test_coding_agent.py::test_a_shell_that_ended_unnoticed_is_told_with_its_command` |
 | GAP-95 | high | INV-COD-40 | The terminal could answer with the exit code of the command before | Closed 2026-12-23 (spec 016 T117). Results that were stored before stay as they are. | `test_coding_agent.py::test_input_that_comes_after_the_end_is_not_sent_and_later_answers_keep_their_ends`, `test_coding_agent.py::test_what_a_command_leaves_unread_is_never_run_as_a_command`, `test_coding_agent.py::test_a_line_that_slips_in_after_the_end_reports_no_end`, `test_coding_agent.py::test_only_the_end_of_the_command_that_is_waited_for_is_taken` |
 | GAP-107 | high | INV-COD-16 | The egress proxy asked less of a request than its rule says | Closed 2026-12-23 (spec 016 T131, research E81 and D117). An operator who does not run this version yet can keep network off for coding sessions (`CODING_EGRESS_ENABLED=false`). | `test_coding_egress.py::test_only_downloads_reach_the_host_and_never_a_credential`, `test_coding_egress.py::test_a_request_with_a_body_is_a_git_fetch_or_goes_nowhere`, `test_coding_egress.py::test_only_a_host_that_offers_a_repository_is_sent_a_fetch`, `test_coding_egress.py::test_only_gits_own_question_makes_an_offer_and_only_for_the_session_that_asked`, `test_coding_egress.py::test_a_fetch_names_its_repository_as_every_host_reads_it`, `test_coding_egress.py::test_of_a_requests_headers_only_what_a_download_uses_reaches_the_host` |
+| GAP-108 | high | INV-SDK-01 | The settings of the command-line client were not held to its user's | Closed 2026-12-23 (spec 012 T019, spec 016 T132): the command starts beside the SDK's package and turns the reading off before it imports the SDK. Until a version with it is installed, set ENTITIES_BASE_URL together with ENTITIES_API_KEY, or install the command outside of the checkouts it works on. | `test_coding_cli.py::test_the_command_speaks_to_the_platform_that_its_user_named`, `test_coding_cli.py::test_a_key_without_an_address_goes_to_the_default_one`, `test_coding_cli.py::test_what_the_user_did_not_set_is_asked_for_and_never_taken_from_a_file`, `test_coding_cli.py::test_a_start_that_has_imported_the_sdk_first_does_nothing` |

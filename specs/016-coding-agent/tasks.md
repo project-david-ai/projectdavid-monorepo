@@ -313,6 +313,14 @@ event or fixed text changes, and the default list stays. A session notices one t
 a client's own header into account gets it no longer. The size of a negotiation (1 MiB) and the session's
 other bounds are what they were.
 
+## Phase 18: the command's settings are its user's (built on 2026-12-23)
+
+- [X] T132 HIGH [US11] Take the settings of `projectdavid-code`, in a terminal and in an editor, from its options, its environment and its own record, and from no `.env` file (GAP-108; research E82, D118; FR-038; INV-SDK-01, a new invariant of 012; contracts/clients-and-self-hosting.md, sections 5 and 6) [done 2026-12-23: `projectdavid_code`, the command's start beside the SDK's package; 4 test functions (5 cases) in the new `test_coding_cli.py` and 2 (3 cases) in the SDK's own `test_code_cli.py`, over the command as pip installs it; M-SDK01-01 to -05 in the new `kill_list_second_reading.yaml`. The built package was installed in an environment inside a checkout and started there, beside the released one] (012: T019; 001: T163)
+
+**Checkpoint (2026-12-23, the command's settings)**: GAP-108 is closed. A library's users notice nothing. A
+user of the command who had relied on such a file sets the variables in the environment, as the README
+always said; an editor that starts `python -m projectdavid.cli.code` starts `projectdavid-code` instead.
+
 
 ## Dependencies
 

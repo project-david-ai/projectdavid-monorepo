@@ -483,7 +483,10 @@ Core opens with the operator's app (git-push.md, section 10), and prints its add
 As built (research D77):
 
 - Settings: the SDK's `ENTITIES_API_KEY` and `ENTITIES_BASE_URL`; the model from `--model`, else
-  `PROJECTDAVID_CODE_MODEL`, else the one last used with that deployment. What the CLI remembers
+  `PROJECTDAVID_CODE_MODEL`, else the one last used with that deployment. The variables are those of
+  the environment that the command was started with: it opens no `.env` file (INV-SDK-01 of
+  [012](../../012-client-sdk/contracts/invariants.md), research D118). So it is started as
+  `projectdavid-code`, the program that pip installs, and not as a module of the SDK. What the CLI remembers
   (the model, its Assistants, the thread of each directory, the diffs) is in a file of the user's
   own under `$XDG_STATE_HOME/projectdavid-code` (`PROJECTDAVID_CODE_HOME`), kept apart per base URL
   and key; no key is stored. Each thing is written as soon as it is known, on top of what the file
@@ -585,7 +588,8 @@ stdio (ACP v1, through the protocol's Python SDK, research O15; as built, `agent
   and its file writes (`terminal/*`, `fs/write_text_file`) are not used, and its file reads only to
   see unsaved buffers (D78). The editor starts the command with the CLI's settings in its
   environment (`ENTITIES_API_KEY`, `ENTITIES_BASE_URL`) and its arguments (`--acp`, `--model`); a
-  missing key or model ends it at once, with the CLI's message on standard error.
+  missing key or model ends it at once, with the CLI's message on standard error, and none is taken
+  from a file of the project that the editor has open (section 5).
 - An agent that runs inside the editor and needs only models uses the OpenAI-compatible route
   (section 1).
 - Later, if needed: a VS Code extension over the CLI's event stream, for VS Code, Cursor and

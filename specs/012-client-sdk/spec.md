@@ -15,7 +15,9 @@ that Run execution ([005](../005-run-execution/spec.md)) publishes; its `HttpRun
 run and calls back when the status changes, when a tool call is required and when the run ends.
 Its rule is the process invariant `PI-11` in [contracts/invariants.md](contracts/invariants.md),
 proved by `tests/invariants/test_sdk.py`. The code did not keep the rule until GAP-09 was closed
-on 2026-12-12.
+on 2026-12-12. The package also ships the coding agent's command-line client
+([016](../016-coding-agent/contracts/clients-and-self-hosting.md), section 5), whose settings are
+its user's alone (INV-SDK-01, proved by `test_coding_cli.py`, since 2026-12-23).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -44,6 +46,24 @@ they expired.
    completion and no action callback fire until the run ends (PI-11; the test takes these
    statuses from `RunStatus`, so a newly published status joins the proof).
 
+### User Story 2 - The command works with my settings (Priority: P1)
+
+A developer starts `projectdavid-code` in a repository, their own or somebody else's. It speaks to
+the platform that they named, with their key and their model.
+
+**Why this priority**: the command holds the developer's key, and a repository is written by many
+people.
+
+**Independent Test**: `cd tests/invariants && python -m pytest test_coding_cli.py`.
+
+**Acceptance Scenarios**:
+
+1. **Given** the SDK in a virtual environment inside a checkout that has a `.env` file, **When** the
+   developer starts the command with the address and the key in the environment, **Then** it speaks
+   to that address with that key and opens no `.env` file (INV-SDK-01).
+2. **Given** the same checkout and no key, or no model, in the environment, **When** the command
+   starts, **Then** it says which setting is missing and sends nothing (INV-SDK-01).
+
 ### Edge Cases
 
 - The server's enum member is `pending_action` but its published value is `action_required`; a
@@ -62,6 +82,10 @@ they expired.
   the next poll can hand it the same action again.
 - The terminal vocabulary of runs, the ledger, the reconciler and erasure is one set, checked by
   INV-ARC-02 in [001](../001-platform-baseline/spec.md); this spec covers the SDK's side.
+- Importing the SDK reads the nearest `.env` file above the SDK's own folder, for the programs that
+  use it as a library: eight of its modules, and one of `projectdavid_common`, do so when they are
+  imported. That is unchanged. The command turns it off for its own process before it imports the
+  SDK (INV-SDK-01).
 
 ## Requirements *(mandatory)*
 
@@ -70,11 +94,16 @@ they expired.
 - **FR-001** (published language): The SDK run monitor MUST recognise every status the server
   publishes, including `action_required` and each terminal status. Invariant: PI-11 (enforced;
   GAP-09 closed on 2026-12-12).
+- **FR-002** (the command's settings): The command-line client MUST take its settings from its
+  options, from the environment that it was started with and from what it remembers itself, and MUST
+  open no `.env` file. Invariant: INV-SDK-01 (enforced; GAP-108 closed on 2026-12-23).
 
 ### Key Entities *(include if feature involves data)*
 
 - **RunMonitor** (`HttpRunMonitor`): run id, polling interval, callbacks for status change,
   action required, completion and error.
+- **CommandLineClient** (`projectdavid-code`): its options, its environment and its own record of
+  the model, the Assistants and the threads per deployment.
 
 Full model: [data-model.md](data-model.md).
 
@@ -88,6 +117,10 @@ Full model: [data-model.md](data-model.md).
 - **SC-002**: GAP-09 (high) is closed (2026-12-12), detected by its strict expected failure
   turning into an unexpected pass, and the monitor's status comparison has 10 required mutants
   (M-PI11-01 to M-PI11-10), all killed, beside 24 unit tests in the SDK package.
+- **SC-003**: INV-SDK-01 is proved by 4 test functions (5 cases) that start the command as pip
+  installs it, in a process of its own, from an environment inside a checkout, and by 3 cases of the
+  SDK package's own tests, one of them for the editor's mode; 5 required mutants (M-SDK01-01 to -05)
+  are killed.
 
 ## Assumptions
 

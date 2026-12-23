@@ -800,3 +800,7 @@ GAP-107 is registered and closed; none but GAP-53 is encoded as an expected fail
 mutants are killed (42 of them new). The counts are 191 invariants in 17 contexts, 1971 invariant test
 cases, 2811 without the mutants (156 of them on MySQL), 4875 collected, 2064 mutants and 94 gaps
 (1 open, 93 closed).
+
+## Phase 56: the command-line client's settings are its user's (no amendment)
+
+- [X] T163 HIGH [US3] Close what an independent reading of the released code showed of the command-line client: GAP-108 (high, INV-SDK-01, a new invariant: the settings of the command were not held to its user's; 012: T019, 016: T132). It starts beside the SDK's package now and opens no `.env` file; what importing the SDK does for a library's users is unchanged. Tests: 4 functions of 5 cases in the new `test_coding_cli.py`; 5 required mutants (M-SDK01-01 to -05) in the new `kill_list_second_reading.yaml` [done 2026-12-23]

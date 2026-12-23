@@ -352,6 +352,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-74 | high | closed 2026-12-22 | III, X | PI-22, INV-HRN-03, INV-HRN-06, INV-HRN-08, PI-15 | On MySQL a writer that had waited for a Run decided from what it had read before |
 | GAP-95 | high | closed 2026-12-23 | III, IV | INV-COD-40 | The terminal could answer with the exit code of the command before |
 | GAP-107 | high | closed 2026-12-23 | V, IX | INV-COD-16 | The egress proxy asked less of a request than its rule says |
+| GAP-108 | high | closed 2026-12-23 | V | INV-SDK-01 | The settings of the command-line client were not held to its user's |
 | GAP-05 | medium | closed 2026-12-12 | III | INV-IAM-09 | `PUT /v1/users/{id}` answers 200 and persists nothing |
 | GAP-07 | medium | closed 2026-12-12 | V | PI-10 | The caller chooses a signed link's lifetime without an upper bound |
 | GAP-08 | medium | closed 2026-12-12 | V | INV-DST-02 | `PDAVID_PUBLIC_KEY_B64` and a future-dated grace marker defeat licensing |
@@ -2899,6 +2900,25 @@ reader who had not written either.
 - **Guard**: M-COD16-11 to M-COD16-52, with the older ones of INV-COD-16.
 - **For an operator**: a deployment whose coding sessions have network runs this version, or keeps network
   off for them (`CODING_EGRESS_ENABLED=false`) until it does.
+
+## What an independent reading of the released code found (closed on 2026-12-23)
+
+Readers who had not written the coding agent compared its released code with its specification, ran what
+they doubted, and named the sentence of the contract that each finding breaks.
+
+### GAP-108: the settings of the command-line client were not held to its user's (closed)
+
+- **Where it was**: `projectdavid-code` started as any program does that imports the SDK, so what the SDK
+  reads for a library's users held for it as well.
+- **Impact**: the contract names the command's options, its environment and its own record as the sources of
+  its settings, and nothing kept it to them. It concerns an installation inside of the checkout that the
+  command works on. One outside of it was not affected, nor was a user who sets both the address and the key.
+- **Resolution**: the command starts in a package beside the SDK's, which turns the reading off before it
+  imports the SDK. INV-SDK-01 is new. What importing the SDK does for a library's users is unchanged.
+- **Regression tests**: the four of `test_coding_cli.py`, which start the command as pip installs it.
+- **Guard**: M-SDK01-01 to M-SDK01-05.
+- **For a user**: until a version with it is installed, set `ENTITIES_BASE_URL` together with
+  `ENTITIES_API_KEY`, or install the command outside of the checkouts it works on.
 
 ## Other observations (not invariant violations)
 

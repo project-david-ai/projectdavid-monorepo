@@ -630,6 +630,14 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
     its query (`X-Amz-Signature`, `sig`, `jwt`). A query with a field of that kind is a download like
     any other.
 
+- **E82** (2026-12-23) Where the command's settings came from. Importing the SDK calls
+  `load_dotenv()` in eight of its modules and in one of `projectdavid_common`, and python-dotenv looks
+  for the file from the folder of the calling module upwards, not from the working directory. The
+  built package was installed in a virtual environment inside of a checkout and started there, beside
+  the released one (1.127.2): the settings of the released command were not its user's alone, those of
+  the changed one are.
+  Command: `git grep -n '^load_dotenv()' -- packages/sdk/src packages/common/src`.
+
 ## 3. Outside facts (read 2026-12-17)
 
 - **O1** OpenHands software agent SDK, MIT (`LICENSE` of
@@ -2389,6 +2397,19 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   (a client's harmless one would cost the download, and the model would look for the fault in the wrong
   place). Rule: INV-COD-16 restated, with INV-COD-30 and INV-COD-31. Contract:
   [egress-and-abuse.md](contracts/egress-and-abuse.md), section 3.
+
+- **D118 The command has its own start (T132, 2026-12-23).** The settings of a program that works in
+  other people's repositories are its user's (INV-SDK-01). The SDK reads a `.env` file when it is
+  imported, for programs that rely on it (E82), and Python imports a package before any module in it,
+  so nothing inside of the SDK's package can come first. `projectdavid-code` therefore starts in a
+  small package beside it, which replaces `load_dotenv` for its own process and then imports the SDK:
+  that covers the SDK, `projectdavid_common` in every released version, and any module added later.
+  `python -m projectdavid.cli.code` would start on the inside, so it says how to start the command
+  and ends. Alternatives: stop reading the file for everybody (it changes what a library's users
+  have today, which is a decision of its own); `PYTHON_DOTENV_DISABLED` (only newer versions of
+  python-dotenv know it, and the command's children would inherit it); put the environment back
+  after the import (what other modules had read by then would stay). Contract:
+  [clients-and-self-hosting.md](contracts/clients-and-self-hosting.md), section 5.
 
 ## 5. Relation to each bounded context
 

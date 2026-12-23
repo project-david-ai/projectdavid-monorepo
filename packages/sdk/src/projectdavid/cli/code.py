@@ -21,7 +21,8 @@ network_credentials``), never typed here, and the session never holds it.
 
 The work runs in Core's session sandbox, never on this machine. The same command works against
 the hosted platform and a self-hosted Core: the base URL and the key are the SDK's settings
-(``ENTITIES_BASE_URL``, ``ENTITIES_API_KEY``).
+(``ENTITIES_BASE_URL``, ``ENTITIES_API_KEY``), from the environment that the command was started
+with and never from a ``.env`` file. It starts in ``projectdavid_code``, which sees to that.
 """
 
 from __future__ import annotations
@@ -113,6 +114,9 @@ WORKSPACE = "/workspace"
 #: The lines of a proposed change that approve mode shows before it asks (tasks T045).
 SHOWN_LINES = 40
 TEXT_ONE_MODE = "Choose one of --approve and --plan."
+TEXT_START = (
+    f"start this command as `{PROG}`, the program that pip installs with the SDK."
+)
 #: How often the lines typed while a Run works are looked for and sent (steering, tasks T079).
 TYPED_POLL = 0.1
 TEXT_STEERING = (
@@ -1977,8 +1981,11 @@ def _serve_acp(
 
 
 def main() -> None:
-    """The ``projectdavid-code`` console script."""
-    sys.exit(run())
+    """Refuse a start from inside of the SDK's package, which was imported by then and has read
+    a ``.env`` file: the command starts in ``projectdavid_code``, before that (INV-SDK-01).
+    """
+    print(f"{PROG}: {TEXT_START}", file=sys.stderr)
+    sys.exit(EXIT_USAGE)
 
 
 if __name__ == "__main__":

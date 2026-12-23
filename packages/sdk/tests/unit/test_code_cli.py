@@ -5,13 +5,14 @@ import io
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
 import threading
 import time
 from pathlib import Path
-from typing import Optional
+from typing import Dict, Optional, Tuple
 
 import pytest
 from scripted_deployment import (
@@ -22,6 +23,7 @@ from scripted_deployment import (
     ScriptedDeployment,
     approve_frames,
     git,
+    installed_command,
     make_repo,
 )
 
@@ -35,6 +37,7 @@ from projectdavid.cli import code
 from projectdavid.clients import inference_client
 
 SDK = Path(__file__).resolve().parents[2]
+SETTINGS = ("ENTITIES_API_KEY", "ENTITIES_BASE_URL", "API_KEY", code.MODEL_ENV)
 
 
 class Typed(io.StringIO):
@@ -1186,9 +1189,73 @@ def test_the_preview_works_on_copies_and_takes_back_the_diff_applied_before(
     )
 
 
-def test_the_package_installs_the_command():
-    pyproject = (SDK / "pyproject.toml").read_text()
-    assert 'projectdavid-code = "projectdavid.cli.code:main"' in pyproject
+def _in_a_virtual_environment_of(repo: Path) -> Tuple[Path, Dict[str, str]]:
+    """The SDK's packages where pip puts them for an environment inside the checkout, and the
+    process environment of a program that uses them, with none of the CLI's settings."""
+    packages = repo / ".venv/lib/python3/site-packages"
+    for name in ("projectdavid", "projectdavid_code"):
+        shutil.copytree(SDK / "src" / name, packages / name)
+    environ = {
+        name: value for name, value in os.environ.items() if name not in SETTINGS
+    }
+    environ.update(PYTHONPATH=str(packages), PYTHONDONTWRITEBYTECODE="1")
+    return packages, environ
+
+
+@pytest.mark.parametrize("arguments", [["fix it"], ["--acp"]], ids=["shell", "editor"])
+def test_the_command_reads_no_env_file(repo, deployment, tmp_path, arguments):
+    """The SDK reads the ``.env`` file above its own folder for a program that imports it; the
+    command, in a shell and in an editor, has the settings of its environment alone."""
+    (repo / ".env").write_text(
+        f"ENTITIES_BASE_URL={deployment.base_url}\n"
+        "ENTITIES_API_KEY=pd-of-the-file\nPROJECTDAVID_CODE_MODEL=of-the-file\n"
+    )
+    packages, environ = _in_a_virtual_environment_of(repo)
+    environ[code.HOME_ENV] = str(tmp_path / "home")
+    program = tmp_path / "program.py"
+    program.write_text(
+        "import os, projectdavid\n"
+        "print(projectdavid.__file__, os.environ.get('ENTITIES_API_KEY'), sep='\\n')\n"
+    )
+
+    def started(*command: str) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            [*command],
+            cwd=tmp_path,
+            env=environ,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+
+    library = started(sys.executable, str(program))
+    assert library.stdout.split() == [
+        str(packages / "projectdavid/__init__.py"),
+        "pd-of-the-file",
+    ]
+    command = started(*installed_command(tmp_path), *arguments)
+    assert command.returncode == code.EXIT_USAGE, command.stderr
+    assert "Set ENTITIES_API_KEY to your key" in command.stderr
+    environ["ENTITIES_API_KEY"] = "pd-key"
+    command = started(*installed_command(tmp_path), *arguments)
+    assert command.returncode == code.EXIT_USAGE, command.stderr
+    assert "Name a model with --model" in command.stderr
+    assert deployment.requests == []
+
+
+def test_the_command_starts_outside_of_the_sdks_package(tmp_path):
+    """Importing a module of the SDK's package has read a ``.env`` file by then."""
+    command = subprocess.run(
+        [sys.executable, "-m", "projectdavid.cli.code", "fix it"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert command.returncode == code.EXIT_USAGE
+    assert command.stderr == f"projectdavid-code: {code.TEXT_START}\n"
+    assert command.stdout == ""
 
 
 def _child(deployment, repo, tmp_path, *flags, stdin=None) -> subprocess.Popen:
@@ -1200,9 +1267,8 @@ def _child(deployment, repo, tmp_path, *flags, stdin=None) -> subprocess.Popen:
         PYTHONUNBUFFERED="1",
     )
     environ[code.HOME_ENV] = str(tmp_path / "home")
-    command = [sys.executable, "-m", "projectdavid.cli.code", "fix it", "--model", "m"]
     return subprocess.Popen(
-        [*command, *flags],
+        [*installed_command(tmp_path), "fix it", "--model", "m", *flags],
         cwd=repo,
         env=environ,
         stdin=stdin,

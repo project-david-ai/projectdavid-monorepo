@@ -1,0 +1,61 @@
+# Required mutation kill list, part 11: what an independent reading of the released code found on
+# 2026-12-23 (001 gap report, GAP-108 on), each with its repair: the command-line client takes its
+# settings from its user (INV-SDK-01). Same schema as kill_list.yaml, whose header describes it.
+version: 1
+mutants:
+  # ---------------------------------------------------------------- INV-SDK-01: the command's settings
+  - id: M-SDK01-01
+    invariant: INV-SDK-01
+    file: packages/sdk/src/projectdavid_code/__init__.py
+    edits:
+      - find: "    dotenv.load_dotenv = _read_nothing\n"
+        replace: ""
+    tests:
+      - test_coding_cli.py::test_a_key_without_an_address_goes_to_the_default_one
+      - test_coding_cli.py::test_what_the_user_did_not_set_is_asked_for_and_never_taken_from_a_file
+    rationale: The command starts as any program does that imports the SDK.
+
+  - id: M-SDK01-02
+    invariant: INV-SDK-01
+    file: packages/sdk/src/projectdavid_code/__init__.py
+    edits:
+      - find: "    dotenv.load_dotenv = _read_nothing\n    from projectdavid.cli.code import run\n"
+        replace: "    from projectdavid.cli.code import run\n\n    dotenv.load_dotenv = _read_nothing\n"
+    tests:
+      - test_coding_cli.py::test_a_key_without_an_address_goes_to_the_default_one
+      - test_coding_cli.py::test_the_command_speaks_to_the_platform_that_its_user_named
+    rationale: The reading is turned off once the SDK is imported, when the file has been read.
+
+  - id: M-SDK01-03
+    invariant: INV-SDK-01
+    file: packages/sdk/src/projectdavid_code/__init__.py
+    edits:
+      - find: "import dotenv\n"
+        replace: "import dotenv\nimport projectdavid  # noqa: F401\n"
+    tests:
+      - test_coding_cli.py::test_a_key_without_an_address_goes_to_the_default_one
+      - test_coding_cli.py::test_the_command_speaks_to_the_platform_that_its_user_named
+    rationale: The start imports the SDK at the top of its module, as modules usually do.
+
+  - id: M-SDK01-04
+    invariant: INV-SDK-01
+    file: packages/sdk/src/projectdavid/cli/code.py
+    edits:
+      - find: "    print(f\"{PROG}: {TEXT_START}\", file=sys.stderr)\n    sys.exit(EXIT_USAGE)\n"
+        replace: "    sys.exit(run())\n"
+    tests: [test_coding_cli.py::test_a_start_that_has_imported_the_sdk_first_does_nothing]
+    rationale: The command runs from inside of the SDK's package too, after a file was read.
+
+  - id: M-SDK01-05
+    invariant: INV-SDK-01
+    file: packages/sdk/src/projectdavid/cli/code.py
+    edits:
+      - find: "    base_url = environ.get(\"ENTITIES_BASE_URL\") or None\n"
+        replace: |2
+              base_url = environ.get("ENTITIES_BASE_URL") or __import__("dotenv").dotenv_values(
+                  ".env"
+              ).get("ENTITIES_BASE_URL")
+    tests:
+      - test_coding_cli.py::test_a_key_without_an_address_goes_to_the_default_one
+      - test_coding_cli.py::test_what_the_user_did_not_set_is_asked_for_and_never_taken_from_a_file
+    rationale: The command itself reads the address from the file of the folder that it works in.

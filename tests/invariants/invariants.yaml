@@ -67,7 +67,7 @@ contexts:
     spec: specs/011-distribution-licensing
   sdk:
     name: Client SDK (published language consumer)
-    aggregates: [RunMonitor]
+    aggregates: [RunMonitor, CommandLineClient]
     spec: specs/012-client-sdk
   sandbox:
     name: Execution sandbox (Code Interpreter and computer shell isolation)
@@ -1351,6 +1351,22 @@ invariants:
     status: enforced
     code:
       - packages/sdk/src/projectdavid/utils/run_monitor.py::HttpRunMonitor
+  - id: INV-SDK-01
+    kind: aggregate
+    context: sdk
+    aggregate: CommandLineClient
+    rule: >-
+      The settings of the command-line client are its user's. `projectdavid-code`, in a terminal and
+      as an editor's agent, takes the platform's address, the key and the model from its options,
+      from the environment that it was started with and from what it remembers itself. It opens no
+      `.env` file, wherever it is installed and whatever checkout it works on: what its user did not
+      set is the default or is asked for. A program that imports the SDK as a library is not bound
+      by this rule.
+    status: enforced
+    code:
+      - packages/sdk/src/projectdavid_code/__init__.py::main
+      - packages/sdk/src/projectdavid/cli/code.py::open_deployment
+      - packages/sdk/src/projectdavid/cli/code.py::main
   # ------------------------------------------------------------------ sandbox
   - id: INV-SBX-01
     kind: aggregate
@@ -6414,3 +6430,30 @@ gaps:
       - test_coding_egress.py::test_only_gits_own_question_makes_an_offer_and_only_for_the_session_that_asked
       - test_coding_egress.py::test_a_fetch_names_its_repository_as_every_host_reads_it
       - test_coding_egress.py::test_of_a_requests_headers_only_what_a_download_uses_reaches_the_host
+  - id: GAP-108
+    severity: high
+    status: closed
+    title: The settings of the command-line client were not held to its user's
+    invariants: [INV-SDK-01]
+    observed:
+      - packages/sdk/src/projectdavid/cli/code.py::open_deployment
+      - packages/sdk/src/projectdavid/clients/inference_client.py
+    impact: >-
+      The contract names the command's options, its environment and its own record as the sources of
+      its settings. The command started as any program does that imports the SDK, so what the SDK
+      reads for a library's users held for it as well. It concerns an installation inside of the
+      checkout that the command works on. One outside of it (pipx, uv tool, an environment
+      elsewhere) was not affected, nor was a user who sets both the address and the key.
+    remediation: >-
+      Let the command read no such file, whatever the SDK does for the programs that import it.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-23 (spec 012 T019, spec 016 T132): the command starts beside the SDK's package
+      and turns the reading off before it imports the SDK. Until a version with it is installed,
+      set ENTITIES_BASE_URL together with ENTITIES_API_KEY, or install the command outside of the
+      checkouts it works on.
+    regression_tests:
+      - test_coding_cli.py::test_the_command_speaks_to_the_platform_that_its_user_named
+      - test_coding_cli.py::test_a_key_without_an_address_goes_to_the_default_one
+      - test_coding_cli.py::test_what_the_user_did_not_set_is_asked_for_and_never_taken_from_a_file
+      - test_coding_cli.py::test_a_start_that_has_imported_the_sdk_first_does_nothing
