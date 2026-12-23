@@ -270,7 +270,7 @@ exports the diff, and checks that the diff holds exactly the change.
    what its owner allowed (INV-COD-48).
 10. **Given** a Run that changed code (tasks T118 to T120), **When** its model replies without a tool
     call, **Then** the platform itself runs all tests of the project on the work and compares them with
-    the state that the thread began with: the Run completes when nothing that passed fails and a new
+    the state before that work: the Run completes when nothing that passed fails and a new
     test shows the change, or the reply says why none can; otherwise the model reads what is missing and
     goes on, and a Run that is never put right ends as failed with `Not verified` and the reason, whatever
     its model says (INV-COD-41, INV-COD-42, INV-COD-43).
@@ -1132,8 +1132,9 @@ Phase 2 (coding tools):
   this. Contract: contracts/work-check.md. Invariant: INV-COD-41.
 - **FR-072** (what the tests are held against; tasks T118, built on 2026-12-23): The check MUST run all tests of
   the project's commands and MUST count a failure against the Run only when one and the same choice of tests was
-  seen to fail with the change and to pass on the state that the thread began with, and the test does not pass when
-  it is repeated. Tests that the Run changed or
+  seen to fail with the change and to pass on the state before it, and the test does not pass when it is repeated.
+  That state is the one that the thread began with, together with what earlier Runs had changed and a check has
+  passed, as far as the work left that as it was. Tests that the Run changed or
   removed MUST also run in their earlier version. The tests MUST run in the session with no right more than the
   model's commands have, and MUST NOT leave anything in the workspace or change the starting state. Tests that
   together need more memory than the session has MUST run in parts, before the session ends for them. What did
@@ -1142,7 +1143,9 @@ Phase 2 (coding tools):
   contracts/work-check.md. Invariant: INV-COD-42.
 - **FR-073** (a test of the change; tasks T118, T119, built on 2026-12-23): Work that changed more than documents
   MUST come with a test in the project's own suite that is seen to fail without the change and to pass with it, be it
-  new or one that the project had, or with a reason in the reply that the owner reads. The model MUST be told so before it starts. Contract:
+  new or one that the project had, or with a reason in the reply that the owner reads. What an earlier Run of the
+  thread built or repaired MUST NOT count as shown by the change of a later one, nor a test of it that the project
+  has as a test of that change. The model MUST be told so before it starts. Contract:
   contracts/work-check.md, sections 3 and 5. Invariant: INV-COD-43.
 - **FR-074** (work from the code; tasks T121, built on 2026-12-23): The instructions of a Run that may change its
   workspace MUST ask for a small change early, a short list of what must be true with a test for each point, and

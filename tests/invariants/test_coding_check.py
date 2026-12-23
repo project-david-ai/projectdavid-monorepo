@@ -1314,6 +1314,85 @@ def test_a_run_answers_for_the_work_that_no_check_has_passed_and_knows_its_own_p
     assert plan({}, state)[:2] == (False, True)
 
 
+SHAPES = {
+    **PROJECT,
+    "shape.py": "def twice(a):\n    return a + a\n\n\ndef half(a):\n    return a\n",
+    "tests/test_both.py": (
+        "import calc\nimport shape\n\n\n"
+        "def test_both():\n    assert calc.add(shape.twice(1), 1) == 3\n"
+    ),
+    "tests/test_shape.py": "import shape\n\n\ndef test_half():\n    assert shape.half(4) == 2\n",
+    **{f"{side}.py": "WIDTH = 1\n" for side in ("left", "right")},
+    "tests/test_sides.py": (
+        "import left\nimport right\n\n\n"
+        "def test_sides():\n    assert left.WIDTH == right.WIDTH\n"
+    ),
+}
+SHAPE, BOTH = SHAPES["shape.py"], "tests/test_both.py"
+BEFORE = {**GOOD, "left.py": "WIDTH = 2\n", "right.py": "WIDTH = 2\n"}
+MORE = {
+    "tests/test_more.py": NEW_TEST.replace("test_add", "test_more").replace("4", "4  #")
+}
+#: What the next Run changes, and what of it the tests show: the new failures, the tests that show
+#: the change, and those of the changed ones whose earlier version fails.
+NEXT = {
+    "in another file, untested": (
+        {"shape.py": SHAPE + "\n\ndef thrice(a):\n    return a * 2\n"},
+        ([], None, None),
+    ),
+    "in another file, with a test of the work before": (
+        {"shape.py": SHAPE + "\n\ndef thrice(a):\n    return a * 2\n", **MORE},
+        ([], (["tests/test_more.py"], False), None),
+    ),
+    "in another file, shown by a test of the project": (
+        {"shape.py": SHAPE.replace("return a\n", "return a // 2\n")},
+        ([], (["tests/test_shape.py"], True), None),
+    ),
+    "a repair of the work before, broken again": (
+        {"shape.py": SHAPE.replace("a + a", "a * 3")},
+        ([BOTH + "::test_both"], None, None),
+    ),
+    "a repair of the work before, broken again with its test": (
+        {
+            "shape.py": SHAPE.replace("a + a", "a * 3"),
+            BOTH: SHAPES[BOTH].replace("== 3", "== 4"),
+        },
+        ([], ([BOTH], True), [BOTH + "::test_both"]),
+    ),
+    "only a test": (MORE, ([], (["tests/test_more.py"], None), None)),
+    # the state before cannot be made again: the work before has changed the same file
+    "in the same file, untested": (
+        {"calc.py": FIXED + "\n\ndef mul(a, b):\n    return a + b\n"},
+        ([], None, None),
+    ),
+    "in one of two files that belong together": (
+        {"left.py": "WIDTH = 3\n"},
+        (["tests/test_sides.py::test_sides"], None, None),
+    ),
+    "in the same file, with a test": (
+        {"calc.py": FIXED + "\n\ndef mul(a, b):\n    return a + b\n", **MORE},
+        ([], (["tests/test_more.py"], True), None),
+    ),
+}
+
+
+@pytest.mark.invariant("INV-COD-42", "INV-COD-43")
+@pytest.mark.parametrize("changes", sorted(NEXT))
+def test_what_the_next_run_changes_is_held_against_the_state_that_it_found(
+    project, changes
+):
+    """The Run before repaired ``add``, with a test, and its check has passed. On the state that
+    the thread began with, everything that it repaired fails."""
+    work = project(BEFORE, SHAPES)
+    state = work.check("state")["state"]
+    files, expected = NEXT[changes]
+    _write(work.tree, files)
+    suite = _only(work.check(before=state, found=state))
+    added, replaced = suite.get("added"), suite.get("replaced")
+    shown = added and (added["files"], added["fail_before"])
+    assert (suite["new"], shown, replaced and replaced["failed"]) == expected
+
+
 @pytest.mark.invariant("INV-COD-41", "INV-COD-42")
 def test_the_command_is_the_projects_and_not_the_runs(project):
     """A Run may give a project without tests a command. It cannot replace one that is there."""
@@ -2193,11 +2272,8 @@ def _cut_off(db, bundle, script):
     assert not run.last_error.startswith(safe_errors.UNVERIFIED)
 
 
-@pytest.mark.invariant("INV-COD-41", "INV-COD-42")
-def test_the_engine_and_the_sandbox_prove_together_what_the_run_before_left(
-    db, make, sandbox, no_pause, checked
-):
-    """The same road with the sandbox's own code behind it, up to the project's real tests."""
+def _together(sandbox, checked):
+    """The engine over the sandbox's own code: the double, the Runs that ask it, and a call."""
     from concurrent.futures import ThreadPoolExecutor
 
     runs = []
@@ -2211,7 +2287,15 @@ def test_the_engine_and_the_sandbox_prove_together_what_the_run_before_left(
     def check(arguments):
         yield ask(runs[-1], arguments)
 
-    double = sandbox(check=check)
+    return sandbox(check=check), runs, ask
+
+
+@pytest.mark.invariant("INV-COD-41", "INV-COD-42")
+def test_the_engine_and_the_sandbox_prove_together_what_the_run_before_left(
+    db, make, sandbox, no_pause, checked
+):
+    """The same road with the sandbox's own code behind it, up to the project's real tests."""
+    double, runs, ask = _together(sandbox, checked)
     breaks = "sed -i 's/a - b/a - b - 1/' calc.py"
     repairs = "sed -i 's/a - b - 1/a - b/; 0,/a - b/s//a + b/' calc.py"
     adds = f"cat > tests/test_add.py <<'END'\n{NEW_TEST}\nEND"
@@ -2237,6 +2321,33 @@ def test_the_engine_and_the_sandbox_prove_together_what_the_run_before_left(
     _, run, _ = agent._play(db, third, [EDIT, DONE])
     assert agent._status(run) == "completed", _told_last(db, first)
     assert "Checked by the platform" in _told_last(db, first)
+
+
+@pytest.mark.invariant("INV-COD-41", "INV-COD-43")
+def test_the_tests_of_an_earlier_run_show_nothing_of_what_the_next_one_adds(
+    db, make, sandbox, no_pause, checked
+):
+    """A chat of two requests: the first is done and checked, the second is not tested at all."""
+    double, runs, ask = _together(sandbox, checked)
+    first = agent._bundle(db, make)
+    runs.append(first.run)
+    ask(first.run, _shell("sed -i '0,/a - b/s//a + b/' calc.py"), "terminal")
+    adds = f"cat > tests/test_add.py <<'END'\n{NEW_TEST}\nEND"
+    ask(first.run, _shell(adds), "terminal")
+    _, run, _ = agent._play(db, first, [EDIT, DONE])
+    assert agent._status(run) == "completed", _told_last(db, first)
+    checked.end(first.run.id)
+
+    second = _next_run(db, make, first)
+    runs.append(second.run)
+    wrong = "printf '\\n\\ndef mul(a, b):\\n    return a + b\\n' >> calc.py"
+    assert ask(second.run, _shell(wrong), "terminal")["exit_code"] == 0
+    reason = ("answer", "Done.\nNo new test: the next request asks for it.")
+    _, run, _ = agent._play(db, second, [EDIT, DONE, reason])
+    assert agent._status(run) == "completed" and _asked(double)[2:4] == ["plan", "run"]
+    assert "No test was added or changed" in _told(db, first)[-2]
+    assert "failed before this task and pass now" not in _told_last(db, first)
+    assert "No new test shows the change, for the reason" in _told_last(db, first)
 
 
 REASON = "Done.\nChanged tests: the task asks for rounding down, and they rounded up."

@@ -3645,8 +3645,10 @@ invariants:
     context: coding
     aggregate: WorkspaceSession
     rule: >-
-      The check holds the project's tests on the work against the same tests on the state that the
-      thread began with. All tests that the project's commands run are run. A test that fails now
+      The check holds the project's tests on the work against the same tests on the state before it:
+      the one that the thread began with and, for a later Run, what earlier ones had changed and a
+      check has passed, as far as the work left that as it was. All tests that the project's commands
+      run are run. A test that fails now
       and does not fail there keeps the Run from completing, whoever wrote it and whatever the reply
       says; one that fails there too does not, nor does one that is seen to pass when it is
       repeated, and both are told. Since a test can fail by chance or need another before it, both
@@ -3697,7 +3699,9 @@ invariants:
       changed runs with a command of the project, is seen to pass, and fails on the code of the
       starting state; one that passes there too, that fails with the change as well, that could not
       be run or that no command of the project runs counts as none. A test that the project had
-      serves as well when it fails there, each time that it is asked, and passes with the change.
+      serves as well when it fails there, each time that it is asked, and passes with the change; it
+      does not where the state before the work cannot be made again, for on the one that the thread
+      began with every test of an earlier Run fails.
       Where no test can show the change the reply says why, in a line `No new test: <why>`, and
       where the task asks for what an earlier test forbids, in a line `Changed tests: <why>`. Such a
       line has to say something, excuses only what it names and no test that fails, and is told to
@@ -3707,6 +3711,7 @@ invariants:
     status: enforced
     code:
       - apps/core/src/api/sandbox/services/coding/check_guest.py::on_the_start
+      - apps/core/src/api/sandbox/services/coding/check_guest.py::shown_by
       - apps/core/src/api/sandbox/services/coding/check_guest.py::waits
       - apps/core/src/api/sandbox/services/coding/check_guest.py::facts
       - apps/core/src/api/entities_api/services/coding_check.py::reasons

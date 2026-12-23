@@ -683,6 +683,10 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
     change that was right was sent back until its tries were used up. Asked for in the same way it fails in both
     states.
   - "Make this failing test pass" is a task whose test is there before it. The Run was asked for a new one.
+  - Since then an old test that fails without the change shows it. In the second Run of a thread each test did that
+    which the first one had written, because the state that the thread began with has neither the test nor what it
+    tests: played on the engine with every worker, a wrong function without a test ended as completed, with the
+    words that tests of the project had failed before the task.
 - **E74** (2026-12-23) The calls of one reply ran one after another, in every Run (`process_tool_calls`). For
   a coding Run that has a reason: its calls share one shell, so a `cd` or a file that one of them writes is
   meant for the next one. It has none for calls that only read (GAP-98).
@@ -2699,7 +2703,10 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   or removed test therefore also runs in its earlier version, and the earlier settings of the runner count. A
   task may ask for just that, so here the reply can give a reason, which the owner reads. The test of the change
   itself has to fail on the starting code, or it shows nothing; it may be one that the project had, for a task that
-  asks to make it pass needs no other. *What was not seen*: no conclusion is drawn from
+  asks to make it pass needs no other. *A later Run of the thread* is held against the state before its own work,
+  or the work of the Run before it would answer for it (E73). The service has digests of that state and not its
+  content, so it is made by putting back the later Run's own files, as long as no earlier Run had changed one of
+  them; else an old test shows nothing. *What was not seen*: no conclusion is drawn from
   it, in either direction (E73). A test shows something when its runner said how it did; one that did not run is
   neither passed nor failed. So a new test counts when it was seen to pass on the work and to fail on the
   starting code, a failure is new when that test was seen without it there, and a repeated run excuses what

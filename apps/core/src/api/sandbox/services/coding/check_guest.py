@@ -400,6 +400,10 @@ class Work:
         )
         now = {key(path): held for path, held in self.changed.items()}
         self.touched, self.own = now != before, now != found
+        #: Whether the state before this work can be made again: it left as it was what earlier Runs
+        #: had changed. ``back`` are the files to put back for it, or else for the starting state.
+        self.apart = all(now.get(name) == held for name, held in before.items())
+        self.back = self.mine if self.apart else sorted(self.changed)
 
     def state(self):
         """What is kept of the state in which a Run found the workspace: digests, no path. With
@@ -1468,7 +1472,7 @@ class Check:
         report["unseen"] = [name for name in report["unseen"] if name not in judged]
         files = self.files_of(suite, names)
         single = suite.kind != "other" and bool(files)
-        old, unseen, back = [], [], sorted(self.work.changed)
+        old, unseen, back = [], [], self.work.back
         before, say_so = None, "The same tests on the starting state"
         # a new file for which the runner breaks off: does it so without the change too?
         apart = ran.silent.difference(self.work.old, self.folders)
@@ -1688,11 +1692,12 @@ class Check:
 
     def shown_by(self, suite, others, now):
         """The project's own tests that show the change of a Run that wrote none, as when the task
-        was to make them pass: they fail on the starting state, each time, and pass ``now``.
+        was to make them pass: they fail on the state before it, each time, and pass ``now``. On the
+        state that the thread began with, every test of an earlier Run fails and shows nothing.
         """
-        back = sorted(self.work.changed)
-        room = self.runner.left(KEPT_SECONDS)
-        if self.explained.get("no_new_test") or now.seconds > room:
+        back, room = self.work.back, self.runner.left(KEPT_SECONDS)
+        explained = self.explained.get("no_new_test")
+        if explained or not self.work.apart or now.seconds > room:
             return None
         say_so = "The same tests on the starting state, where one may fail"
         before = self.runner.each(suite, others, room, back, say_so=say_so)
@@ -1709,7 +1714,7 @@ class Check:
     def on_the_start(self, suite, added, now):
         """The new and changed tests on the starting code: one that shows the change was seen to
         fail there and to pass ``now``."""
-        back = sorted(path for path in self.work.changed if not is_test(path))
+        back = [path for path in self.work.back if not is_test(path)]
         room = self.runner.left(KEPT_SECONDS)
         if not back or now.seconds > room:
             return {"files": added, "fail_before": None}
@@ -1749,7 +1754,7 @@ class Check:
                 suite,
                 files,
                 runner.left(KEPT_SECONDS),
-                sorted(work.changed),
+                work.back,
                 tests=asked(ran, failed),
                 alone=ran.silent,
             )

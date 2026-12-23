@@ -33,8 +33,17 @@ passed the check of all that was there. One that was cut off, was stopped or end
 and the next Run that can change the workspace answers for that work and for its own. The service keeps, in
 digests, the state in which each Run found the workspace, and Core names the first Run whose work is open: what
 differs from the state that this one found is to be proved. So what a check has passed is not proved again.
-Where the service has no record of that state, the whole difference to the starting state is to be proved. The
-tests are compared with the state that the thread began with, whatever Runs came between.
+Where the service has no record of that state, the whole difference to the state that the thread began with is to
+be proved.
+
+**The starting state** that the tests are held against is the one before the open work. For the first Run of a
+thread it is the state that the thread began with; for a later one it has in it what earlier Runs had changed and a
+check has passed. The service keeps the content of the first alone, and of the others digests. So the state before
+a later Run's work can be made again where that work left as it was what the earlier Runs had changed: then only
+its own files are put back. Where it changed one of these files too, the state that the thread began with stands
+in for it. On that one every test fails that an earlier Run wrote or made to pass. So a test that the project had
+shows nothing there, and the Run goes back to its model for a test of the change or a reason; a new test counts
+when it fails there, and a failure does not when it fails there too.
 
 **A Run that changed nothing itself**, and finds such work, is checked like any other: its `completed` would be
 read as a word about that work. But its owner may only have asked a question. So it is sent back once and not

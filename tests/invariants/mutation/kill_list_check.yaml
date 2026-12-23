@@ -796,8 +796,8 @@ mutants:
     invariant: INV-COD-43
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "        back = sorted(path for path in self.work.changed if not is_test(path))\n"
-        replace: "        back = sorted(self.work.changed)\n"
+      - find: "        back = [path for path in self.work.back if not is_test(path)]\n"
+        replace: "        back = self.work.back\n"
     tests: [test_coding_check.py::test_a_new_test_that_passes_without_the_change_shows_nothing]
     rationale: "The new tests are taken away with the change, and their absence counts as their failure."
 
@@ -2367,3 +2367,94 @@ mutants:
       - test_coding_check.py::test_a_run_answers_for_the_work_that_no_check_has_passed_and_knows_its_own_part
       - test_coding_check.py::test_the_service_keeps_the_state_that_each_run_found
     rationale: "A Run that changed nothing counts as one that made the work it found."
+
+  - id: M-COD42-143
+    invariant: INV-COD-43
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        if explained or not self.work.apart or now.seconds > room:\n"
+        replace: "        if explained or now.seconds > room:\n"
+    tests:
+      - test_coding_check.py::test_what_the_next_run_changes_is_held_against_the_state_that_it_found
+      - test_coding_check.py::test_the_tests_of_an_earlier_run_show_nothing_of_what_the_next_one_adds
+    rationale: "In every chat of two requests the tests of the first one show whatever the second one does."
+
+  - id: M-COD42-144
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        self.apart = all(now.get(name) == held for name, held in before.items())\n"
+        replace: "        self.apart = all(name in now for name in before)\n"
+    tests:
+      - test_coding_check.py::test_what_the_next_run_changes_is_held_against_the_state_that_it_found
+    rationale: "A file that both Runs changed goes back to the starting state, and the work before it with it."
+
+  - id: M-COD42-145
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        self.apart = all(now.get(name) == held for name, held in before.items())\n"
+        replace: "        self.apart = not before\n"
+    tests:
+      - test_coding_check.py::test_what_the_next_run_changes_is_held_against_the_state_that_it_found
+    rationale: "The next Run is held against the state that the thread began with, where every repair of the one before still fails."
+
+  - id: M-COD42-146
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        self.back = self.mine if self.apart else sorted(self.changed)\n"
+        replace: "        self.back = sorted(self.changed)\n"
+    tests:
+      - test_coding_check.py::test_what_the_next_run_changes_is_held_against_the_state_that_it_found
+    rationale: "What an earlier Run had repaired may break again: it failed on the starting state."
+
+  - id: M-COD42-147
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        self.back = self.mine if self.apart else sorted(self.changed)\n"
+        replace: "        self.back = self.mine\n"
+    tests:
+      - test_coding_check.py::test_what_the_next_run_changes_is_held_against_the_state_that_it_found
+    rationale: "A state that was never there: one file as the thread began with it beside those of the work before."
+
+  - id: M-COD42-148
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        old, unseen, back = [], [], self.work.back\n"
+        replace: "        old, unseen, back = [], [], sorted(self.work.changed)\n"
+    tests:
+      - test_coding_check.py::test_what_the_next_run_changes_is_held_against_the_state_that_it_found
+    rationale: "A test that the Run before made to pass counts as one that always failed."
+
+  - id: M-COD42-149
+    invariant: INV-COD-43
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        back, room = self.work.back, self.runner.left(KEPT_SECONDS)\n"
+        replace: "        back = sorted(self.work.changed)\n        room = self.runner.left(KEPT_SECONDS)\n"
+    tests:
+      - test_coding_check.py::test_what_the_next_run_changes_is_held_against_the_state_that_it_found
+    rationale: "A test that the Run before made to pass shows what this one changed in another file."
+
+  - id: M-COD42-150
+    invariant: INV-COD-43
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        back = [path for path in self.work.back if not is_test(path)]\n"
+        replace: "        back = [path for path in sorted(self.work.changed) if not is_test(path)]\n"
+    tests:
+      - test_coding_check.py::test_what_the_next_run_changes_is_held_against_the_state_that_it_found
+    rationale: "A new test of what the Run before had built shows the change of this one."
+
+  - id: M-COD42-151
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "                work.back,\n                tests=asked(ran, failed),\n"
+        replace: "                sorted(work.changed),\n                tests=asked(ran, failed),\n"
+    tests:
+      - test_coding_check.py::test_what_the_next_run_changes_is_held_against_the_state_that_it_found
+    rationale: "The earlier version of a test that this Run weakened is excused, because it failed before the Run before."
