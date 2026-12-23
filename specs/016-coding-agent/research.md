@@ -664,6 +664,11 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   the released one (1.127.2): the settings of the released command were not its user's alone, those of
   the changed one are.
   Command: `git grep -n '^load_dotenv()' -- packages/sdk/src packages/common/src`.
+- **E83** (2026-12-23) What an independent reading of the released code found of the calls to a model. Its
+  readers played what they doubted through the real routes, engine, transport and ledger, over a scripted
+  provider and billing service, on Core 1.83.0 and on the code before the change, with the same results.
+  - GPT-OSS on Bedrock, a reply that its limit cut off before `</reasoning>`: the route answers 502, and the
+    ledger and the billing service have a settled call. A Run on it fails as an internal error (T133).
 
 ## 3. Outside facts (read 2026-12-17)
 
@@ -2476,6 +2481,12 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   python-dotenv know it, and the command's children would inherit it); put the environment back
   after the import (what other modules had read by then would stay). Contract:
   [clients-and-self-hosting.md](contracts/clients-and-self-hosting.md), section 5.
+
+- **D119 What the calls to a model promise holds at their edges too (T133, 2026-12-23).** Each point is a
+  sentence of a contract that a case at its edge did not keep (E83).
+  - *A reply ends as its finish reason says (T133).* The tags in GPT-OSS's text are that host's way of
+    writing two fields. A reply that the limit cut off inside of them is not damaged, it is short, like any
+    other that was cut off. So only one that calls itself whole is held to having closed them.
 
 ## 5. Relation to each bounded context
 

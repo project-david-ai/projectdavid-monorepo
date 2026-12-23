@@ -405,6 +405,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-92 | medium | closed 2026-12-23 | X | INV-COD-39, INV-COD-36, INV-COD-13 | A reply that was cut off or broke off could end a coding Run as completed |
 | GAP-93 | medium | closed 2026-12-23 | III | INV-RUN-10 | A Run whose model call had failed was completed |
 | GAP-94 | medium | closed 2026-12-23 | X | INV-COD-40 | A command that was silent for 30 seconds held up the terminal, also when it had ended |
+| GAP-109 | medium | closed 2026-12-23 | III, X | INV-INF-09, INV-COD-39, INV-COD-36 | A GPT-OSS reply that ended inside of its reasoning was charged and answered with an error |
 | GAP-12 | low | closed 2026-12-12 | III | INV-CNV-01 | The detailed thread read never reports the owner |
 | GAP-34 | low | closed 2026-12-16 | I | INV-AUT-06 | Updating an Assistant read back another tenant's vector store |
 | GAP-35 | low | closed 2026-12-16 | V | INV-AUT-07 | The sandbox ticket signer had a default secret |
@@ -2994,6 +2995,21 @@ they doubted, and named the sentence of the contract that each finding breaks.
 - **Guard**: M-SDK01-01 to M-SDK01-05.
 - **For a user**: until a version with it is installed, set `ENTITIES_BASE_URL` together with
   `ENTITIES_API_KEY`, or install the command outside of the checkouts it works on.
+
+### GAP-109: a GPT-OSS reply that ended inside of its reasoning was charged and answered with an error (closed)
+
+- **Where it was**: `clients/bedrock_gpt_oss_stream.py::ReasoningPrefix.finish`, which raised for every reply
+  that had not closed its reasoning.
+- **Impact**: GPT-OSS on Bedrock writes its reasoning into its text, between two tags. When its limit of output
+  tokens cut it off before the second one, the compatible routes answered 502 after the call had been settled,
+  and a Run ended as an internal error. Nobody was told that the reply had been too long.
+- **Resolution**: only a reply that calls itself whole must have closed its reasoning. Any other is handed over
+  with the reasoning that came and its own finish reason; a coding Run goes on after it (INV-COD-39).
+  INV-INF-09 is restated.
+- **Regression tests**: `test_openai_compat.py::test_a_reply_that_ended_inside_of_its_reasoning_is_handed_over`,
+  `test_coding_reply_ends.py::test_the_model_is_told_that_its_reply_was_cut_off_and_goes_on_to_see_it` (its case
+  of GPT-OSS) and `::test_a_reply_whose_reasoning_never_ended_is_asked_for_again`.
+- **Guard**: M-INF09-08 to M-INF09-12, M-COD39-29, M-COD36-32 and M-COD36-33.
 
 ## Other observations (not invariant violations)
 

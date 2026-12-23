@@ -808,3 +808,8 @@ cases, 2811 without the mutants (156 of them on MySQL), 4875 collected, 2064 mut
 ## Phase 56: the command-line client's settings are its user's (no amendment)
 
 - [X] T163 HIGH [US3] Close what an independent reading of the released code showed of the command-line client: GAP-108 (high, INV-SDK-01, a new invariant: the settings of the command were not held to its user's; 012: T019, 016: T132). It starts beside the SDK's package now and opens no `.env` file; what importing the SDK does for a library's users is unchanged. Tests: 4 functions of 5 cases in the new `test_coding_cli.py`; 5 required mutants (M-SDK01-01 to -05) in the new `kill_list_second_reading.yaml` [done 2026-12-23]
+
+## Phase 57: what that reading found of the calls to a model (no amendment)
+
+- [X] T164 MEDIUM [US3] [US4] Close what the same reading showed of the calls that a Run or a caller makes to a model:
+  - GAP-109 (medium, INV-INF-09 restated: a GPT-OSS reply that ended inside of its reasoning was charged and answered with an error; 016: T133, 007: T021). 2 new test functions of 4 cases; 8 required mutants (M-INF09-08 to -12, M-COD39-29, M-COD36-32 and -33) in `kill_list_second_reading.yaml` [done 2026-12-23]

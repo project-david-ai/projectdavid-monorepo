@@ -327,7 +327,9 @@ mark_stands or served_and_stored or every_managed_model"`.
   dispatched without admission, and the body or `[DONE]` MUST be sent only after the provider's
   final usage and an acknowledged settlement; a request that the provider confirms invalid (a value
   it refuses, or an input longer than the model's window) MUST release its hold, and any other
-  refusal MUST keep it for reconciliation; a caller who leaves MUST NOT cut the call short, and
+  refusal MUST keep it for reconciliation; a reply that was cut off or withheld in part MUST be handed
+  over as far as it came, with its finish reason, wherever it ended; a caller who leaves MUST NOT cut the
+  call short, and
   the call MUST keep the owner's in-flight slot until it ends. Invariant: INV-INF-09.
 - **FR-013** (route statelessness): The route MUST create no Thread, Message, Run or Action, MUST
   execute no tool, and MUST NOT store or log any text of the request or the reply.

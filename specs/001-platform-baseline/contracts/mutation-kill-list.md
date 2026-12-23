@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 2160 mutants. The 1065 of the context `coding` stand in [its own contract](../../../specs/016-coding-agent/contracts/invariants.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 2168 mutants. The 1068 of the context `coding` stand in [its own contract](../../../specs/016-coding-agent/contracts/invariants.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1114,3 +1114,8 @@ The list has 2160 mutants. The 1065 of the context `coding` stand in [its own co
 | M-SDK01-03 | INV-SDK-01 | `packages/sdk/src/projectdavid_code/__init__.py` | The start imports the SDK at the top of its module, as modules usually do. | `test_a_key_without_an_address_goes_to_the_default_one`, `test_the_command_speaks_to_the_platform_that_its_user_named` |
 | M-SDK01-04 | INV-SDK-01 | `packages/sdk/src/projectdavid/cli/code.py` | The command runs from inside of the SDK's package too, after a file was read. | `test_a_start_that_has_imported_the_sdk_first_does_nothing` |
 | M-SDK01-05 | INV-SDK-01 | `packages/sdk/src/projectdavid/cli/code.py` | The command itself reads the address from the file of the folder that it works in. | `test_a_key_without_an_address_goes_to_the_default_one`, `test_what_the_user_did_not_set_is_asked_for_and_never_taken_from_a_file` |
+| M-INF09-08 | INV-INF-09 | `apps/core/src/api/entities_api/clients/bedrock_gpt_oss_stream.py` | A reply that was cut off while the model reasoned is an error again, after it was settled. | `test_a_reply_that_ended_inside_of_its_reasoning_is_handed_over[length]`, `test_a_reply_that_ended_inside_of_its_reasoning_is_handed_over[content_filter]` |
+| M-INF09-09 | INV-INF-09 | `apps/core/src/api/entities_api/clients/bedrock_gpt_oss_stream.py` | A reply of which the provider withheld the rest is an error, not the piece that came. | `test_a_reply_that_ended_inside_of_its_reasoning_is_handed_over[content_filter]` |
+| M-INF09-10 | INV-INF-09 | `apps/core/src/api/entities_api/clients/bedrock_gpt_oss_stream.py` | A reply that calls itself whole and never said anything but reasoning is one. | `test_a_reply_that_ended_inside_of_its_reasoning_is_handed_over` |
+| M-INF09-11 | INV-INF-09 | `apps/core/src/api/entities_api/clients/bedrock_gpt_oss_stream.py` | The end of the reasoning is handed over as the answer. | `test_a_reply_that_ended_inside_of_its_reasoning_is_handed_over` |
+| M-INF09-12 | INV-INF-09 | `apps/core/src/api/entities_api/clients/bedrock_gpt_oss_stream.py` | What was held back when the reply ended is lost. | `test_a_reply_that_ended_inside_of_its_reasoning_is_handed_over` |

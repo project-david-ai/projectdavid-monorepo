@@ -473,13 +473,16 @@ def test_any_other_run_ends_with_a_reply_that_was_cut_off(db, make, monkeypatch,
 # --- INV-COD-39 on the managed families: what the model is told, and where -----------------------
 
 
-def cut_off(words=None, call=None, thinks=TALK):
-    """A managed model's answer that reached its limit of output tokens."""
-    thought = [model_calls._delta({"reasoning_content": thinks})]
+def cut_off(words=None, call=None, thinks=TALK, family=None):
+    """A managed model's answer that reached its limit of output tokens. GPT-OSS on Bedrock writes
+    its reasoning into its text, in an envelope, and may reach the limit before it closes that."""
+    thought = {"reasoning_content": thinks}
+    if family == "gpt_oss":
+        closed = "</reasoning>" if words or call else ""
+        thought = {"content": f"<reasoning>{thinks}{closed}"}
     end = model_calls._delta({}, "length")
-    return lambda body: model_calls._answer(
-        [*thought, *model_calls._turn(words, call), end, model_calls._usage(body)]
-    )
+    turn = [model_calls._delta(thought), *model_calls._turn(words, call), end]
+    return lambda body: model_calls._answer([*turn, model_calls._usage(body)])
 
 
 def _notices(message):
@@ -497,12 +500,12 @@ def test_the_model_is_told_that_its_reply_was_cut_off_and_goes_on_to_see_it(
     """
     script = [
         model_calls.whole(model_calls.LOOK, model_calls.LS),
-        cut_off(),
+        cut_off(family=family),
         model_calls.whole(model_calls.FOUND, model_calls.CAT),
-        cut_off(words=TALK),
-        cut_off(),
+        cut_off(words=TALK, family=family),
+        cut_off(family=family),
         model_calls.whole(None, model_calls.LS),
-        cut_off(),
+        cut_off(family=family),
     ]
     seen = model_calls._play(
         db, make, monkeypatch, managed, script, family=family, steps=9
@@ -564,6 +567,27 @@ def test_the_model_is_told_that_its_reply_was_cut_off_and_goes_on_to_see_it(
     assert '"type": "error"' not in client and seen.waited == []
     # every reply was made and is paid for, those that were cut off as well
     assert managed.billing.count("settle") == len(seen.calls) == 8
+
+
+@pytest.mark.invariant("INV-COD-36")
+@pytest.mark.parametrize("reason", ["stop", None])
+def test_a_reply_whose_reasoning_never_ended_is_asked_for_again(
+    db, make, managed, monkeypatch, reason
+):
+    """GPT-OSS on Bedrock: the answer calls itself whole, or says nothing of its end, and is not."""
+    end = [model_calls._delta({}, reason)] if reason else []
+    turn = [*model_calls._turn(f"<reasoning>{TALK}"), *end]
+    script = [
+        lambda body: model_calls._answer([*turn, model_calls._usage(body)]),
+        model_calls.whole(None, model_calls.LS),
+    ]
+    seen = model_calls._play(
+        db, make, monkeypatch, managed, script, family="gpt_oss"
+    )
+    client = seen.go()
+    assert model_calls._run(db, seen).status == "completed", client
+    assert len(seen.waited) == orchestrator_core.CALL_FAULT_WAITS[0]
+    assert model_calls._ran(seen) == ["ls"] and len(seen.calls) == 3
 
 
 @pytest.mark.invariant("INV-COD-39", "INV-COD-38")

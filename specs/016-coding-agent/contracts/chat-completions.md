@@ -172,7 +172,9 @@ are metered is M17.
 - one choice, `index` 0, with `message` (`role` `assistant`, `content` as a string or null,
   `tool_calls` when the model called tools, `reasoning_content` when the provider returned reasoning
   text and the maintainer keeps it, research M9) and `finish_reason` (`stop`, `length`, `tool_calls`
-  or `content_filter`);
+  or `content_filter`). A reply that ended while the model still reasoned is answered in the same way, with
+  the reasoning that came, no content and its own finish reason, also where the model writes its reasoning
+  into its text (GPT-OSS; GAP-109, tasks T133);
 - `usage`: `prompt_tokens`, `completion_tokens`, `total_tokens`,
   `prompt_tokens_details.cached_tokens` (the part of the prompt that the host served from its prompt
   cache), and, when the provider reports them, `prompt_tokens_details.cache_write_tokens` (the part that it

@@ -644,6 +644,33 @@ def test_a_failed_or_unfinished_reply_is_held_and_never_done(world):
 
 
 @pytest.mark.invariant("INV-INF-09")
+@pytest.mark.parametrize("reason", ["length", "content_filter"])
+def test_a_reply_that_ended_inside_of_its_reasoning_is_handed_over(world, reason):
+    """GPT-OSS on Bedrock writes its reasoning into its text, in an envelope. A reply that ended
+    before it had closed that was settled and answered with a 502."""
+    world.provider.frames = Provider.reply("<reasoning>Hm", "m.</reaso", finish=reason)
+    choice = _complete(world, model=NO_STOP).json()["choices"][0]
+    assert choice["finish_reason"] == reason
+    message = {"role": "assistant", "content": ""}
+    assert choice["message"] == {**message, "reasoning_content": "Hmm.</reaso"}
+
+    *chunks, done = _events(_complete(world, model=NO_STOP, stream=True))
+    assert done == "data: [DONE]"
+    choices = [json.loads(chunk[6:])["choices"][0] for chunk in chunks]
+    thought = "".join(c["delta"].get("reasoning_content", "") for c in choices)
+    assert (thought, choices[-1]["finish_reason"]) == ("Hmm.</reaso", reason)
+    assert not any(choice["delta"].get("content") for choice in choices)
+
+    response = _respond(world, model=NO_STOP).json()
+    assert response["status"] == "incomplete"
+    assert _spent(world) == (3, 3, 3, 0, 3)
+
+    # one that calls itself whole and never closed its reasoning is no reply
+    world.provider.frames = Provider.reply("<reasoning>Hmm.", finish="stop")
+    assert _complete(world, model=NO_STOP).status_code == 502
+
+
+@pytest.mark.invariant("INV-INF-09")
 def test_nothing_is_done_until_the_settlement_is_acknowledged(world):
     world.billing.settles = False
     response = _complete(world)

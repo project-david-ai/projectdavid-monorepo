@@ -102,3 +102,5 @@ of 135 accounting mutants killed; no gap open.
 
 **Checkpoint (2026-12-23, prompt caching)**: 21 invariants proved by 83 test functions and 155 of 155
 accounting mutants killed; GAP-88 and GAP-90 are closed and the context has no open gap.
+
+- [X] T021 MEDIUM [US4] GAP-109: a GPT-OSS reply that ended inside of its reasoning was settled and then answered with a 502 (016: T133): the model writes its reasoning into its text on Bedrock, between two tags, and `ReasoningPrefix.finish` raised when the second one was missing, whatever the finish reason said. Only a reply that calls itself whole (`stop`, `tool_calls`) is held to it now; any other is handed over with the reasoning that came and its own finish reason, in the three dialects. Restate INV-INF-09, prove it in `tests/invariants/test_openai_compat.py` (1 new test function of 2 cases, both of which fail on the code before the change) and require M-INF09-08 to M-INF09-12 [done 2026-12-23: `clients/bedrock_gpt_oss_stream.py`] (001: T164)

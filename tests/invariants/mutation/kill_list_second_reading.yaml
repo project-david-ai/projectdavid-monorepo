@@ -1,6 +1,7 @@
 # Required mutation kill list, part 11: what an independent reading of the released code found on
 # 2026-12-23 (001 gap report, GAP-108 on), each with its repair: the command-line client takes its
-# settings from its user (INV-SDK-01). Same schema as kill_list.yaml, whose header describes it.
+# settings from its user (INV-SDK-01), and what the calls to a model promise holds at their edges too.
+# Same schema as kill_list.yaml, whose header describes it.
 version: 1
 mutants:
   # ---------------------------------------------------------------- INV-SDK-01: the command's settings
@@ -59,3 +60,76 @@ mutants:
       - test_coding_cli.py::test_a_key_without_an_address_goes_to_the_default_one
       - test_coding_cli.py::test_what_the_user_did_not_set_is_asked_for_and_never_taken_from_a_file
     rationale: The command itself reads the address from the file of the folder that it works in.
+
+  # ---------------------------------------------------------------- GAP-109: a reply that ends in its reasoning
+  - id: M-INF09-08
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/clients/bedrock_gpt_oss_stream.py
+    edits:
+      - find: "        if inside and finish_reason in _WHOLE:\n"
+        replace: "        if inside:\n"
+    tests: ["test_openai_compat.py::test_a_reply_that_ended_inside_of_its_reasoning_is_handed_over[length]", "test_openai_compat.py::test_a_reply_that_ended_inside_of_its_reasoning_is_handed_over[content_filter]"]
+    rationale: A reply that was cut off while the model reasoned is an error again, after it was settled.
+
+  - id: M-INF09-09
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/clients/bedrock_gpt_oss_stream.py
+    edits:
+      - find: '_WHOLE = frozenset({"stop", "tool_calls"})'
+        replace: '_WHOLE = frozenset({"stop", "tool_calls", "content_filter"})'
+    tests: ["test_openai_compat.py::test_a_reply_that_ended_inside_of_its_reasoning_is_handed_over[content_filter]"]
+    rationale: A reply of which the provider withheld the rest is an error, not the piece that came.
+
+  - id: M-INF09-10
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/clients/bedrock_gpt_oss_stream.py
+    edits:
+      - find: "        if inside and finish_reason in _WHOLE:\n"
+        replace: "        if False:\n"
+    tests: [test_openai_compat.py::test_a_reply_that_ended_inside_of_its_reasoning_is_handed_over]
+    rationale: A reply that calls itself whole and never said anything but reasoning is one.
+
+  - id: M-INF09-11
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/clients/bedrock_gpt_oss_stream.py
+    edits:
+      - find: '        return (rest, "") if inside else ("", rest)'
+        replace: '        return "", rest'
+    tests: [test_openai_compat.py::test_a_reply_that_ended_inside_of_its_reasoning_is_handed_over]
+    rationale: The end of the reasoning is handed over as the answer.
+
+  - id: M-INF09-12
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/clients/bedrock_gpt_oss_stream.py
+    edits:
+      - find: '        return (rest, "") if inside else ("", rest)'
+        replace: '        return ("", "") if inside else ("", rest)'
+    tests: [test_openai_compat.py::test_a_reply_that_ended_inside_of_its_reasoning_is_handed_over]
+    rationale: What was held back when the reply ended is lost.
+
+  - id: M-COD39-29
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/clients/bedrock_gpt_oss_stream.py
+    edits:
+      - find: "        if inside and finish_reason in _WHOLE:\n"
+        replace: "        if inside and finish_reason != \"content_filter\":\n"
+    tests: ["test_coding_reply_ends.py::test_the_model_is_told_that_its_reply_was_cut_off_and_goes_on_to_see_it[gpt_oss]"]
+    rationale: A coding Run on GPT-OSS cannot tell its model that it was cut off while it reasoned.
+
+  - id: M-COD36-32
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/clients/bedrock_gpt_oss_stream.py
+    edits:
+      - find: 'raise BrokenAnswer("Incomplete Bedrock GPT-OSS reasoning envelope")'
+        replace: 'raise ValueError("Incomplete Bedrock GPT-OSS reasoning envelope")'
+    tests: ["test_coding_reply_ends.py::test_a_reply_whose_reasoning_never_ended_is_asked_for_again[stop]"]
+    rationale: One answer that never closed its reasoning ends a coding Run of many calls.
+
+  - id: M-COD36-33
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/clients/bedrock_gpt_oss_stream.py
+    edits:
+      - find: 'raise BrokenAnswer("Incomplete Bedrock GPT-OSS content stream")'
+        replace: 'raise ValueError("Incomplete Bedrock GPT-OSS content stream")'
+    tests: ["test_coding_reply_ends.py::test_a_reply_whose_reasoning_never_ended_is_asked_for_again[None]"]
+    rationale: One that broke off inside of its reasoning without a finish reason does.

@@ -937,8 +937,10 @@ invariants:
       the provider's final usage and an acknowledged settlement, never when either is missing. A
       request that the provider confirms invalid (a value it refuses, or an input longer than the
       model's context window) releases its hold; a refusal of any other shape keeps it for
-      reconciliation. A caller who leaves never cuts the call short: it runs to its end like any
-      other (INV-INF-14) and keeps the owner's in-flight slot until then.
+      reconciliation. A reply that its budget cut off, or of which the provider withheld the rest, is
+      handed over as far as it came with its finish reason, also when it ended inside of the reasoning
+      that a model writes into its text. A caller who leaves never cuts the call short: it runs to its
+      end like any other (INV-INF-14) and keeps the owner's in-flight slot until then.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/openai_compat_service.py::managed_events
@@ -946,6 +948,7 @@ invariants:
       - apps/core/src/api/entities_api/routers/openai_compat_router.py::chat_completions
       - apps/core/src/api/entities_api/clients/unified_async_client.py::_stream_chat_completion
       - apps/core/src/api/entities_api/clients/unified_async_client.py::_confirmed_validation_rejection
+      - apps/core/src/api/entities_api/clients/bedrock_gpt_oss_stream.py::ReasoningPrefix
   - id: INV-INF-10
     kind: aggregate
     context: accounting
@@ -3414,6 +3417,7 @@ invariants:
       - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_coding_turn
       - apps/core/src/api/entities_api/clients/delta_normalizer.py::async_iter_deltas
       - apps/core/src/api/entities_api/clients/vllm_raw_stream.py::_sse_frames
+      - apps/core/src/api/entities_api/clients/bedrock_gpt_oss_stream.py::ReasoningPrefix
       - apps/core/src/api/entities_api/utilities/safe_errors.py::REPLY_CUT_OFF
       - apps/core/src/api/entities_api/harness/recorder.py::failure_code
       - apps/core/src/api/training/inference_worker.py::VLLMDeployment
@@ -6644,3 +6648,28 @@ gaps:
       - test_coding_cli.py::test_a_key_without_an_address_goes_to_the_default_one
       - test_coding_cli.py::test_what_the_user_did_not_set_is_asked_for_and_never_taken_from_a_file
       - test_coding_cli.py::test_a_start_that_has_imported_the_sdk_first_does_nothing
+  - id: GAP-109
+    severity: medium
+    status: closed
+    title: A GPT-OSS reply that ended inside of its reasoning was charged and answered with an error
+    invariants: [INV-INF-09, INV-COD-39, INV-COD-36]
+    observed:
+      - apps/core/src/api/entities_api/clients/bedrock_gpt_oss_stream.py::ReasoningPrefix
+    impact: >-
+      GPT-OSS on Bedrock writes its reasoning into its text, between two tags. Core's reader took a
+      reply that ended before the second tag for a damaged one, whatever its finish reason, and raised.
+      A reply that its limit of output tokens had cut off while the model still reasoned was so
+      answered with a 502 on the compatible routes, after the call had been settled, and nothing told
+      the caller to allow it more tokens. A Run ended as an internal error, and a coding Run could not
+      be told that its model had been cut off.
+    remediation: >-
+      Hold only a reply that says that it is whole to having closed its reasoning.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-23 (spec 007 T021, spec 016 T133). Such a reply ends with its own finish reason and
+      the reasoning that came. One that calls itself whole and never closed its reasoning is still no
+      reply; a coding Run asks for it again.
+    regression_tests:
+      - test_openai_compat.py::test_a_reply_that_ended_inside_of_its_reasoning_is_handed_over
+      - test_coding_reply_ends.py::test_the_model_is_told_that_its_reply_was_cut_off_and_goes_on_to_see_it
+      - test_coding_reply_ends.py::test_a_reply_whose_reasoning_never_ended_is_asked_for_again

@@ -331,6 +331,10 @@ other bounds are what they were.
 user of the command who had relied on such a file sets the variables in the environment, as the README
 always said; an editor that starts `python -m projectdavid.cli.code` starts `projectdavid-code` instead.
 
+## Phase 19: what an independent reading found of the calls to a model (built on 2026-12-23)
+
+- [X] T133 MEDIUM [US1] [US6] Hand over a GPT-OSS reply that ended inside of its reasoning (GAP-109; research E83, D119; FR-069; INV-INF-09 of 007 restated, INV-COD-39, INV-COD-36; contracts/chat-completions.md, section 5): the route answered 502 after it had settled the call, and a coding Run could not tell its model that it had been cut off. Only a reply that calls itself whole must have closed its reasoning; one that never did is asked for again by a coding Run [done 2026-12-23: `clients/bedrock_gpt_oss_stream.py`; 1 new test function (2 cases) and GPT-OSS's own way of writing in 1 older one in `test_coding_reply_ends.py`, 1 (2 cases) in `test_openai_compat.py`; M-INF09-08 to -12, M-COD39-29, M-COD36-32 and -33 in `kill_list_second_reading.yaml`] (007: T021; 001: T164)
+
 
 ## Dependencies
 
