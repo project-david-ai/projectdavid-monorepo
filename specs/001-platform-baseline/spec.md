@@ -337,12 +337,12 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: 100% of catalogued invariants (194) are proved by at least one test; checked by
+- **SC-001**: 100% of catalogued invariants (198) are proved by at least one test; checked by
   `test_registry.py`.
-- **SC-002**: 100% of required mutants (2235, 14 of them on MySQL) are killed; checked by
+- **SC-002**: 100% of required mutants (2334, 14 of them on MySQL) are killed; checked by
   `test_kill_list.py` and `mutation/run_kill_list.py`.
-- **SC-003**: Every registered gap (107) is either open, and then encoded as a strict expected
-  failure (one today, GAP-53), or closed (106), and then guarded by its regression tests and at
+- **SC-003**: Every registered gap (108) is either open, and then encoded as a strict expected
+  failure (one today, GAP-53), or closed (107), and then guarded by its regression tests and at
   least one required mutant; fixing an open gap is detected automatically.
 - **SC-004**: After remediation of the baseline's gaps, zero critical and zero high gaps remained
   (at baseline: 2 critical, 4 high; GAP-01 and GAP-04 closed on 2026-12-11 and GAP-02, GAP-03,
@@ -411,8 +411,9 @@ Full model: [data-model.md](data-model.md).
   released code a high one and eight medium ones (GAP-108, the settings of the command-line client were not
   held to its user's; GAP-109 to GAP-116, what the calls to a model promise did not hold at their edges).
   One coding task on every kind of model, on the whole stack, registered and closed the last high one the
-  same day (GAP-117, on Llama models a call that came as data was lost): zero critical and zero high gaps are
-  open.
+  same day (GAP-117, on Llama models a call that came as data was lost).
+  The command-line client's words for commands in the background registered and closed one medium gap more
+  the same day (GAP-102, a yes ran a command that was not shown): zero critical and zero high gaps are open.
 - **SC-005**: The suite runs offline on a 4-core machine (the tests on MySQL against a server on it,
   in about 13 minutes more): the tests in about 12 minutes and the
   whole suite, kill list included, in about 80 (the baseline's 5 minutes ended with the mutants that
