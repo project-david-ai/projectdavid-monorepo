@@ -6622,9 +6622,14 @@ def test_the_owners_cancel_stops_a_run_while_it_explores(
 ):
     """A cancelled Run waited for its explorers, for as long as they may run (ten minutes), and
     they went on to call their model for nobody. ``busy``: an explorer that makes one call after
-    another never leaves the engine without an event to pass on."""
+    another never leaves the engine without an event to pass on. The other explorers are silent
+    when the cancel comes, so that only the clock can bring the engine to ask again."""
     from projectdavid_orm import Thread
     from projectdavid_orm.enums import StatusEnum
+
+    from src.api.entities_api.services.native_execution_service import (
+        NativeExecutionService,
+    )
 
     monkeypatch.delenv("CODING_EXPLORERS", raising=False)
     bundle = _explore_bundle(db, make)
@@ -6636,17 +6641,28 @@ def test_the_owners_cancel_stops_a_run_while_it_explores(
             2: [("call", "ls"), ("hang",)],
         },
     )
-    calling: set = set()
+    at_work: set = set()
     cancelled: list = []
+    active = NativeExecutionService.assert_execution_active
 
-    def cancel(frame):
-        if frame.get("event") == "explorer_call" and not cancelled:
-            calling.add(frame["explorer"])
-            if calling == {1, 2}:
-                _set(db, Run, bundle.run.id, status=StatusEnum.cancelled)
-                cancelled.append(time.monotonic())
+    def passed_on(frame):
+        if frame.get("event") == "explorer_call":
+            at_work.add(frame["explorer"])
+        elif frame.get("event") == "explorer_finished":
+            at_work.discard(frame["explorer"])
         return False
 
+    async def then_cancelled(self, run_id):
+        """The Run is active when the engine asks while both explorers work, and cancelled just
+        after it. Where the engine never asks meanwhile, it is not cancelled at all."""
+        await active(self, run_id)
+        if run_id == bundle.run.id and at_work == {1, 2} and not cancelled:
+            _set(db, Run, run_id, status=StatusEnum.cancelled)
+            cancelled.append(time.monotonic())
+
+    monkeypatch.setattr(
+        NativeExecutionService, "assert_execution_active", then_cancelled
+    )
     with pytest.raises(asyncio.CancelledError):
         _explore_play(
             db,
@@ -6655,7 +6671,7 @@ def test_the_owners_cancel_stops_a_run_while_it_explores(
             explorers,
             monkeypatch,
             seconds=12,
-            close_after=cancel,
+            close_after=passed_on,
         )
     assert time.monotonic() - cancelled[0] < 4
     db.expire_all()
