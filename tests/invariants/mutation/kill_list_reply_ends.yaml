@@ -1008,8 +1008,8 @@ mutants:
     invariant: INV-RUN-11
     file: apps/core/src/api/entities_api/platform_tools/handlers/computer/shell_command_client.py
     edits:
-      - find: "                logger.debug(\"Unrecognised message type '%s'\", msg_type)\n"
-        replace: "                logger.debug(\"Unrecognised message type '%s': %s\", msg_type, data)\n"
+      - find: "                logger.debug(\"Unrecognised message type\")\n"
+        replace: "                logger.debug(\"Unrecognised message: %s\", data)\n"
     tests:
       - test_coding_reply_ends.py::test_the_log_holds_nothing_of_what_a_runs_commands_are_and_print
     rationale: "A message that the computer's client does not know stands in the log as a whole."
@@ -1028,8 +1028,8 @@ mutants:
     invariant: INV-RUN-11
     file: apps/core/src/api/entities_api/platform_tools/handlers/computer/shell_command_client.py
     edits:
-      - find: "                    \"Error while receiving output for command %d/%d: %s\",\n                    idx + 1,\n                    len(commands),\n                    exc,\n"
-        replace: "                    \"Error while receiving output for command '%s': %s\",\n                    cmd,\n                    exc,\n"
+      - find: "                    \"Error while receiving output for command %d/%d: %s\",\n                    idx + 1,\n                    len(commands),\n                    type(exc).__name__,\n"
+        replace: "                    \"Error while receiving output for command '%s': %s\",\n                    cmd,\n                    type(exc).__name__,\n"
     tests:
       - test_coding_reply_ends.py::test_the_log_holds_nothing_of_what_a_runs_commands_are_and_print
     rationale: "A command whose connection broke stands in the log."
@@ -1038,8 +1038,8 @@ mutants:
     invariant: INV-RUN-11
     file: apps/core/src/api/entities_api/platform_tools/handlers/code_interpreter/code_execution_client.py
     edits:
-      - find: "                        \"Execution Error: %s\", error.partition(\":\")[0]\n"
-        replace: "                        \"Execution Error: %s\", error\n"
+      - find: "                    logging_utility.error(\"Execution Error: %s\", kind[:80])\n"
+        replace: "                    logging_utility.error(\"Execution Error: %s\", error)\n"
     tests:
       - test_coding_reply_ends.py::test_the_log_holds_nothing_of_what_a_runs_commands_are_and_print
     rationale: "What the sandbox quotes of the code that it refused stands in the log."
@@ -1058,11 +1058,71 @@ mutants:
     invariant: INV-RUN-11
     file: apps/core/src/api/entities_api/orchestration/mixins/code_interpreter_mixin.py
     edits:
-      - find: "                            str(content).partition(\":\")[0],\n"
-        replace: "                            str(content),\n"
+      - find: "                            \"CodeInterpreter ▸ Sandbox error chunk: %s\", kind[:80]\n"
+        replace: "                            \"CodeInterpreter ▸ Sandbox error chunk: %s\", content\n"
     tests:
       - test_coding_reply_ends.py::test_the_log_holds_nothing_of_what_the_interpreter_says_of_a_failure
     rationale: "What the sandbox quotes of a code that it refused stands in the log, written by the engine."
+
+  - id: M-RUN11-15
+    invariant: INV-RUN-11
+    file: apps/core/src/api/entities_api/platform_tools/handlers/computer/shell_command_client.py
+    edits:
+      - find: "                logger.info(\"computer_file received\")\n"
+        replace: "                logger.info(\"computer_file received: %s\", data.get(\"filename\"))\n"
+    tests:
+      - "test_tooling.py::test_the_log_says_nothing_of_what_a_command_or_a_program_was_or_wrote[computer-done]"
+    rationale: "The name of each file that a command made stands in the log."
+
+  - id: M-RUN11-16
+    invariant: INV-RUN-11
+    file: apps/core/src/api/entities_api/orchestration/mixins/shell_execution_mixin.py
+    edits:
+      - find: "                        file_id,\n                        type(url_err).__name__,\n"
+        replace: "                        filename,\n                        type(url_err).__name__,\n"
+    tests:
+      - "test_tooling.py::test_the_log_says_nothing_of_what_a_command_or_a_program_was_or_wrote[computer-done]"
+    rationale: "A file whose address cannot be made stands in the log with its name."
+
+  - id: M-RUN11-17
+    invariant: INV-RUN-11
+    file: apps/core/src/api/entities_api/orchestration/mixins/shell_execution_mixin.py
+    edits:
+      - find: "                        file_id,\n                        type(url_err).__name__,\n"
+        replace: "                        file_id,\n                        url_err,\n"
+    tests:
+      - "test_tooling.py::test_the_log_says_nothing_of_what_a_command_or_a_program_was_or_wrote[computer-done]"
+    rationale: "What the store says of a file stands in the log, and the name of the file is in it."
+
+  - id: M-RUN11-18
+    invariant: INV-RUN-11
+    file: apps/core/src/api/entities_api/platform_tools/handlers/code_interpreter/code_execution_client.py
+    edits:
+      - find: "            logging_utility.error(\"StreamOutput Bridge Error: %s\", type(e).__name__)\n"
+        replace: "            logging_utility.error(\"StreamOutput Bridge Error: %s\", e)\n"
+    tests:
+      - "test_tooling.py::test_the_log_says_nothing_of_what_a_command_or_a_program_was_or_wrote[code_interpreter-refused]"
+    rationale: "The code that the sandbox refused stands in the log when the interpreter's client gives up."
+
+  - id: M-RUN11-19
+    invariant: INV-RUN-11
+    file: apps/core/src/api/entities_api/platform_tools/handlers/code_interpreter/code_execution_client.py
+    edits:
+      - find: "                    kind = error.partition(\":\")[0].partition(\"\\n\")[0]\n"
+        replace: "                    kind = error.partition(\":\")[0]\n"
+    tests:
+      - "test_coding_reply_ends.py::test_the_log_holds_nothing_of_what_a_runs_commands_are_and_print[on the next line]"
+    rationale: "The start of a code that the sandbox refused stands in the log where no colon parts it from the reason."
+
+  - id: M-RUN11-20
+    invariant: INV-RUN-11
+    file: apps/core/src/api/entities_api/orchestration/mixins/code_interpreter_mixin.py
+    edits:
+      - find: "                        kind = str(content).partition(\":\")[0].partition(\"\\n\")[0]\n"
+        replace: "                        kind = str(content).partition(\":\")[0]\n"
+    tests:
+      - "test_coding_reply_ends.py::test_the_log_holds_nothing_of_what_the_interpreter_says_of_a_failure[on the next line]"
+    rationale: "The engine writes the start of a refused code into the log where no colon parts it from the reason."
 
   # ---------------------------------------------------------------- INV-COD-12: calls that a worker keeps as text, and their results
   - id: M-COD12-19

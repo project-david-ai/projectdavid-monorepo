@@ -1357,9 +1357,17 @@ class _Socket:
         pass
 
 
+#: How the sandbox quotes a code that it refuses: behind a colon, or on the next line.
+QUOTED = {
+    "behind a colon": f"Syntax Error during validation:\n{COMMAND}",
+    "on the next line": f"Syntax Error during validation\n{COMMAND}: line 1",
+}
+
+
 @pytest.mark.invariant("INV-RUN-11")
+@pytest.mark.parametrize("where", QUOTED)
 def test_the_log_holds_nothing_of_what_a_runs_commands_are_and_print(
-    monkeypatch, caplog, capsys
+    monkeypatch, caplog, capsys, where
 ):
     """The computer's shell and the code interpreter: their code, what it prints, what the sandbox
     quotes of it, and the ticket that opens the room."""
@@ -1369,7 +1377,7 @@ def test_the_log_holds_nothing_of_what_a_runs_commands_are_and_print(
         f"{handlers}.code_interpreter.code_execution_client"
     )
     caplog.set_level(logging.DEBUG)
-    quoted = f"Syntax Error during validation:\n{COMMAND}"
+    quoted = QUOTED[where]
     rooms = [
         _Socket([{"type": "shell_output", "content": LAST}, {"type": "x", "said": LAST}]),
         _Socket([{"type": "stdout", "content": LAST}, {"error": quoted}]),
@@ -1400,14 +1408,15 @@ def test_the_log_holds_nothing_of_what_a_runs_commands_are_and_print(
 
 
 @pytest.mark.invariant("INV-RUN-11")
+@pytest.mark.parametrize("where", QUOTED)
 def test_the_log_holds_nothing_of_what_the_interpreter_says_of_a_failure(
-    monkeypatch, caplog, capsys
+    monkeypatch, caplog, capsys, where
 ):
     mixin = importlib.import_module(
         "src.api.entities_api.orchestration.mixins.code_interpreter_mixin"
     )
     caplog.set_level(logging.DEBUG)
-    quoted = f"Syntax Error during validation:\n{COMMAND}"
+    quoted = QUOTED[where]
     frames = [
         {"type": "stderr", "content": LAST},
         {"type": "error", "content": quoted},

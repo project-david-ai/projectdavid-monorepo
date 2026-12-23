@@ -106,9 +106,7 @@ class ShellClient:
                 # the mixin detects these by attempting json.loads and checking
                 # for the "computer_file" type key, exactly as code_interpreter
                 # mixin does for "code_interpreter_file".
-                logger.info(
-                    "computer_file received: %s", data.get("filename", "<unknown>")
-                )
+                logger.info("computer_file received")
                 yield json.dumps({"type": "computer_file", **data})
 
             elif msg_type == "command_complete":
@@ -119,7 +117,7 @@ class ShellClient:
                 pass  # heartbeat reply — ignore
 
             else:
-                logger.debug("Unrecognised message type '%s'", msg_type)
+                logger.debug("Unrecognised message type")
 
     # ── Command streaming ─────────────────────────────────────────────────────
 
@@ -152,7 +150,7 @@ class ShellClient:
                     "Error while receiving output for command %d/%d: %s",
                     idx + 1,
                     len(commands),
-                    exc,
+                    type(exc).__name__,
                 )
                 yield "\n[Connection Error]\n"
                 return

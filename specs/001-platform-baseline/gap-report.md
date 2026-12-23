@@ -88,7 +88,7 @@ no amendment) |
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 2774 of 2774 required mutants of those guards are killed by the suite. The
+enforced in code, and 2780 of 2780 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -3426,7 +3426,8 @@ Found when the log of the whole stack was read after one task on every kind of m
   `vllm_raw_worker.py`, which wrote the start of a decision record that they could not read;
   `clients/delta_normalizer.py`, which wrote a call whose JSON was broken, and `clients/ollama_client.py`, which
   wrote a line that was no JSON; `computer/shell_command_client.py`, which wrote each command and the address of
-  the computer's room with its ticket; and `code_interpreter_mixin.py` with `code_execution_client.py`, which
+  the computer's room with its ticket; `shell_execution_mixin.py`, which wrote the names of the files that the
+  computer had made; and `code_interpreter_mixin.py` with `code_execution_client.py`, which
   wrote what the code printed as an error and what the sandbox quotes of a code that it refuses.
 - **Impact**: every Run, a chat too, on a model behind Ollama and on ServiceNow's models at Together; every Run with
   the computer tool or the code interpreter; and a call that a model wrote wrongly, on each worker that reads its
@@ -3434,14 +3435,17 @@ Found when the log of the whole stack was read after one task on every kind of m
   operator's own; nothing of it went to another owner or left the deployment.
 - **Resolution**: the lines name the Run, the number of messages and the size of a call, a command or an output. Of
   what the sandbox says of a failure the log keeps its fixed words, up to the colon behind which it quotes the code.
+  A file is named by its id, and a connection or a store that failed by the kind of the failure.
   INV-RUN-11 is new, for every Run. What stays is what a model's server says of its own failure, shortened and
   without known secrets, which an operator needs to repair it.
 - **Regression tests**: `test_coding_reply_ends.py::test_the_log_holds_nothing_of_what_a_run_says_or_is_told`, on
   16 kinds of worker, `::test_the_log_holds_nothing_of_a_chat`,
-  `::test_the_log_holds_nothing_of_what_a_runs_commands_are_and_print` and
-  `::test_the_log_holds_nothing_of_what_the_interpreter_says_of_a_failure`. Core's own test of the workers' log
+  `::test_the_log_holds_nothing_of_what_a_runs_commands_are_and_print`,
+  `::test_the_log_holds_nothing_of_what_the_interpreter_says_of_a_failure`, and for the two tools from the engine
+  to the socket `test_tooling.py::test_the_log_says_nothing_of_what_a_command_or_a_program_was_or_wrote`: 27 cases,
+  of which 22 fail on the lines as they were. Core's own test of the workers' log
   calls had read six workers and reads all of them (`test_inference_log_hardening.py`).
-- **Guard**: M-RUN11-01 to M-RUN11-14.
+- **Guard**: M-RUN11-01 to M-RUN11-20.
 - **For an operator**: lines that an older version wrote stay in the log until it is deleted.
 
 ## A call that nobody can read (closed on 2026-12-23)
@@ -3625,8 +3629,8 @@ Found when the rule for replies that are of no use was built, and it was asked w
 
 ## What was verified and what was not
 
-- **Verified offline**: 2663 invariant test cases against the real production code (208 invariants,
-  17 contexts), 2774 required mutants (all killed), registry checks for catalogue, markers, kill
+- **Verified offline**: 2670 invariant test cases against the real production code (208 invariants,
+  17 contexts), 2780 required mutants (all killed), registry checks for catalogue, markers, kill
   list, closed gaps and rendered contracts. 156 of the cases and 14 of the mutants need a MySQL server
   on the same machine: about 13 minutes and 2 minutes. The other tests take about 2 to 13 minutes on 4 cores
   (688 seconds as an unprivileged user for the 2335 after the writers of one Run on a MySQL server

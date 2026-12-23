@@ -58,7 +58,7 @@ functions and 45 mutants guard both. One coding task on every kind of model, on 
 that Llama's worker offered its tools as data and read its calls from the text alone: INV-RUN-09 is restated,
 GAP-117 records the defect and its closure (T061), and a test function and 5 mutants guard it. The log of those
 runs held every conversation with two kinds of model. INV-RUN-11 says that no line of it holds what is said in a
-run, GAP-122 records the defect and its closure (T062), and four test functions and 14 mutants guard it. The
+run, GAP-122 records the defect and its closure (T062), and five test functions and 20 mutants guard it. The
 shared method is recorded in
 [001 research](../001-platform-baseline/research.md).
 
@@ -85,7 +85,7 @@ GAP-46, GAP-47 and GAP-51 are closed, and GAP-53 is open with one strict xfail),
 
 **Project Type**: web service (one bounded context of Core)
 
-**Performance Goals**: the context's tests in about two minutes; its 191 mutants in about eleven
+**Performance Goals**: the context's tests in about two minutes; its 197 mutants in about eleven
 minutes on 4 cores
 
 **Constraints**: the baseline made no edit under `apps/` or `packages/`; convergence tasks
@@ -110,7 +110,7 @@ v1.0.0; the row of principle X was added against v6.2.0 on 2026-12-23.*
 | V Secrets never leave, errors say nothing | Passes | the run engine stores a fixed text, or the words of a failure raised for the caller, in `Run.last_error` and streams the same in its error frame; the exception goes to the server log with the run id, the `failed` transition does not depend on writing the reason, and a refused transition does not stop the frame: GAP-18 (INV-ARC-03) closed 2026-12-12, tasks T011 and T032 to T034; the run list route and the creation of an action, which belong to this aggregate, answer an unexpected failure with a fixed message too (M-ARC03-24 and M-ARC03-25); INV-RUN-11 enforced: the log holds nothing of what is said in a run, on any worker (GAP-122, medium, closed 2026-12-23) |
 | VI Outbound access policy-gated | Passes (not owned here) | runs drive the web reader; PI-06 is enforced since GAP-04 closed on 2026-12-11 in [009](../009-tool-integration/spec.md) |
 | VII One published language | Passes here | the vocabulary is one `StatusEnum` (INV-ARC-02 in [001](../001-platform-baseline/spec.md)); the SDK's mismatch, GAP-09 in [012](../012-client-sdk/spec.md), was closed on 2026-12-12 |
-| VIII Invariants are executable | Passes | 16 of 16 invariants proved (PI-19 partly by its strict expected failure), 191 of 191 mutants killed |
+| VIII Invariants are executable | Passes | 16 of 16 invariants proved (PI-19 partly by its strict expected failure), 197 of 197 mutants killed |
 | X Agent execution explicit, bounded and durable (since v6.2.0 also what any run sends its model) | Passes | INV-RUN-08 enforced for chats and agents alike: one clock for all the calls of a run, cuts far apart where the host may serve a prompt again (GAP-87, medium, closed 2026-12-23) |
 
 The baseline was allowed to fail principle III here because it described existing behaviour; the
@@ -191,7 +191,7 @@ tests/invariants/test_tool_history.py    # every family sees each call and resul
 tests/invariants/test_coding_condensation.py  # a long run keeps its task and whole exchanges (PI-19; GAP-53 strict xfail)
 tests/invariants/test_prompt_cache.py    # each request begins with the one before it (INV-RUN-08, GAP-87)
 tests/invariants/mutation/kill_list_prompt_cache.yaml  # M-RUN08-01 to M-RUN08-20
-tests/invariants/mutation/kill_list_reply_ends.yaml  # M-RUN10-01 to 24, M-RUN11-01 to 14, M-PI13-26 to 46
+tests/invariants/mutation/kill_list_reply_ends.yaml  # M-RUN10-01 to 24, M-RUN11-01 to 20, M-PI13-26 to 46
 tests/invariants/mutation/kill_list.yaml # M-RUN-01 to M-RUN-42, M-PI01-01 and 02, M-PI12-01 to 05 (new),
                                          # M-PI13-01 to 25, M-RUN09-01 to 19, M-PI17-01 to 10, M-PI19-01; the engine's failure paths: M-ARC03-11 to 16
                                          # and 42 to 47

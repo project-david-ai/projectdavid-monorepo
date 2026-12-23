@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 2774 mutants. The 1593 of the context `coding` stand in [a list of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 2780 mutants. The 1593 of the context `coding` stand in [a list of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1061,6 +1061,12 @@ The list has 2774 mutants. The 1593 of the context `coding` stand in [a list of 
 | M-RUN11-12 | INV-RUN-11 | `apps/core/src/api/entities_api/platform_tools/handlers/code_interpreter/code_execution_client.py` | What the sandbox quotes of the code that it refused stands in the log. | `test_the_log_holds_nothing_of_what_a_runs_commands_are_and_print` |
 | M-RUN11-13 | INV-RUN-11 | `apps/core/src/api/entities_api/orchestration/mixins/code_interpreter_mixin.py` | What the interpreter's code printed as its error stands in the log. | `test_the_log_holds_nothing_of_what_the_interpreter_says_of_a_failure` |
 | M-RUN11-14 | INV-RUN-11 | `apps/core/src/api/entities_api/orchestration/mixins/code_interpreter_mixin.py` | What the sandbox quotes of a code that it refused stands in the log, written by the engine. | `test_the_log_holds_nothing_of_what_the_interpreter_says_of_a_failure` |
+| M-RUN11-15 | INV-RUN-11 | `apps/core/src/api/entities_api/platform_tools/handlers/computer/shell_command_client.py` | The name of each file that a command made stands in the log. | `test_the_log_says_nothing_of_what_a_command_or_a_program_was_or_wrote[computer-done]` |
+| M-RUN11-16 | INV-RUN-11 | `apps/core/src/api/entities_api/orchestration/mixins/shell_execution_mixin.py` | A file whose address cannot be made stands in the log with its name. | `test_the_log_says_nothing_of_what_a_command_or_a_program_was_or_wrote[computer-done]` |
+| M-RUN11-17 | INV-RUN-11 | `apps/core/src/api/entities_api/orchestration/mixins/shell_execution_mixin.py` | What the store says of a file stands in the log, and the name of the file is in it. | `test_the_log_says_nothing_of_what_a_command_or_a_program_was_or_wrote[computer-done]` |
+| M-RUN11-18 | INV-RUN-11 | `apps/core/src/api/entities_api/platform_tools/handlers/code_interpreter/code_execution_client.py` | The code that the sandbox refused stands in the log when the interpreter's client gives up. | `test_the_log_says_nothing_of_what_a_command_or_a_program_was_or_wrote[code_interpreter-refused]` |
+| M-RUN11-19 | INV-RUN-11 | `apps/core/src/api/entities_api/platform_tools/handlers/code_interpreter/code_execution_client.py` | The start of a code that the sandbox refused stands in the log where no colon parts it from the reason. | `test_the_log_holds_nothing_of_what_a_runs_commands_are_and_print[on the next line]` |
+| M-RUN11-20 | INV-RUN-11 | `apps/core/src/api/entities_api/orchestration/mixins/code_interpreter_mixin.py` | The engine writes the start of a refused code into the log where no colon parts it from the reason. | `test_the_log_holds_nothing_of_what_the_interpreter_says_of_a_failure[on the next line]` |
 | M-PI13-26 | PI-13 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/gpt_oss_base.py` | The GPT-OSS worker saves the thoughts of a turn that said nothing as the agent's message. | `test_only_a_whole_reply_ends_a_coding_run[gpt_oss]` |
 | M-PI13-27 | PI-13 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/gpt_oss_base.py` | The GPT-OSS worker completes the Run at the end of such a turn, and the engine's next try finds it ended. | `test_only_a_whole_reply_ends_a_coding_run[gpt_oss]` |
 | M-PI13-28 | PI-13 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/gpt_oss_base.py` | The GPT-OSS worker tells the client that the Run is complete at the end of such a turn. | `test_only_a_whole_reply_ends_a_coding_run[gpt_oss]` |

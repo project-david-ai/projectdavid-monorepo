@@ -135,10 +135,9 @@ class CodeExecutionClient:
                     error = data["error"]
                     if not isinstance(error, str):
                         raise CodeExecutionClientError("Invalid sandbox error frame")
-                    # what follows the colon can quote the code
-                    logging_utility.error(
-                        "Execution Error: %s", error.partition(":")[0]
-                    )
+                    # What follows the colon, or stands on a later line, can quote the code.
+                    kind = error.partition(":")[0].partition("\n")[0]
+                    logging_utility.error("Execution Error: %s", kind[:80])
                     if "Security" in error:
                         raise ExecutionSecurityViolation(error)
                     yield json.dumps({"type": "error", "content": error})
@@ -202,7 +201,7 @@ class StreamOutput:
                 except StopAsyncIteration:
                     break
         except Exception as e:
-            logging_utility.error(f"StreamOutput Bridge Error: {e}")
+            logging_utility.error("StreamOutput Bridge Error: %s", type(e).__name__)
             raise e
         finally:
             try:

@@ -276,10 +276,10 @@ class CodeInterpreterMixin:
                         # A server error frame is authoritative, unlike stdout text.
                         saw_sandbox_error = True
                         execution_had_error = True
-                        # what follows the colon can quote the code
+                        # What follows the colon, or stands on a later line, can quote the code.
+                        kind = str(content).partition(":")[0].partition("\n")[0]
                         LOG.error(
-                            "CodeInterpreter ▸ Sandbox error chunk: %s",
-                            str(content).partition(":")[0],
+                            "CodeInterpreter ▸ Sandbox error chunk: %s", kind[:80]
                         )
                         hot_code_buffer.append(f"[Code Exec Error] {content}")
                         yield self._code_status(

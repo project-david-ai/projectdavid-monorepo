@@ -538,7 +538,7 @@ Full model: [data-model.md](data-model.md).
   same day with INV-RUN-09 restated; its regression test and 5 required mutants guard it. GAP-122 (medium: two
   workers wrote every conversation into Core's log, and a call that could not be read, the computer's commands
   and the interpreter's errors stood there too) was found in the log of the same runs and closed that day with
-  INV-RUN-11, which is new; its regression tests and 14 required mutants guard it.
+  INV-RUN-11, which is new; its regression tests and 20 required mutants guard it.
 - **SC-004**: The run status vocabulary is identical across runs, the ledger, the reconciler and
   the SDK (INV-ARC-02 in [001](../001-platform-baseline/spec.md), PI-11 in
   [012](../012-client-sdk/spec.md)).
