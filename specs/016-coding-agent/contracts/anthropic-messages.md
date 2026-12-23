@@ -185,7 +185,7 @@ Run or Action is created (INV-INF-10, INV-INF-16).
 
 | Client | Settings |
 |---|---|
-| Claude Code | `ANTHROPIC_BASE_URL=https://<core-host>/anthropic`, `ANTHROPIC_API_KEY=<key>`, `--model bedrock/qwen.qwen3-coder-next` (or `ANTHROPIC_MODEL`), `CLAUDE_CODE_MAX_OUTPUT_TOKENS` at most the model's completion cap (16384 for Qwen3 Coder Next; Claude Code asks for 32000 otherwise, which is refused), `CLAUDE_CODE_MAX_CONTEXT_TOKENS` the model's window from `GET /v1/models`, and `CLAUDE_CODE_ATTRIBUTION_HEADER=0` so that the system text is the same on every turn |
+| Claude Code | `ANTHROPIC_BASE_URL=https://<core-host>/anthropic`, `ANTHROPIC_API_KEY=<key>`, `--model projectdavid/qwen3-coder-next` (or `ANTHROPIC_MODEL`), `CLAUDE_CODE_MAX_OUTPUT_TOKENS` at most the model's completion cap (16384 for Qwen3 Coder Next; Claude Code asks for 32000 otherwise, which is refused), `CLAUDE_CODE_MAX_CONTEXT_TOKENS` the model's window from `GET /v1/models`, and `CLAUDE_CODE_ATTRIBUTION_HEADER=0` so that the system text is the same on every turn |
 | Anthropic Python client | `Anthropic(base_url="https://<core-host>/anthropic", api_key="<key>")`, then `client.messages.create(...)` or `client.messages.stream(...)` |
 | `curl` | `-H "x-api-key: <key>"` on `POST https://<core-host>/anthropic/v1/messages` |
 

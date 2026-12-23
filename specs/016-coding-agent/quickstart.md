@@ -27,7 +27,7 @@ The operator sets `OPENAI_COMPAT_ENABLED=true` beside the managed switches that 
 (`BEDROCK_ENABLED`, `MANAGED_BILLING_TRANSPORT_ENABLED`, `MANAGED_BILLING_ROUTING_ENABLED`).
 
 Most examples of this section name Qwen3 Coder Next, with which the routes were tested. The model for
-coding is Ergo 1.0 since 2026-12-23 (research M23), `bedrock/global.amazon.ergo-1.0`: with it, take the
+coding is Ergo 1.0 since 2026-12-23 (research M23), `projectdavid/ergo-1.0`: with it, take the
 window and the completion cap from the answer of `GET /v1/models`.
 
 ```bash
@@ -35,7 +35,7 @@ curl -s https://<core-host>/v1/models -H "Authorization: Bearer $PD_KEY"
 
 curl -s https://<core-host>/v1/chat/completions \
   -H "Authorization: Bearer $PD_KEY" -H "Content-Type: application/json" \
-  -d '{"model": "bedrock/qwen.qwen3-coder-next", "stream": true,
+  -d '{"model": "projectdavid/qwen3-coder-next", "stream": true,
        "stream_options": {"include_usage": true},
        "messages": [{"role": "user", "content": "Write a Python function that reverses a list."}]}'
 ```
@@ -45,12 +45,12 @@ from openai import OpenAI
 
 client = OpenAI(base_url="https://<core-host>/v1", api_key=PD_KEY)
 reply = client.chat.completions.create(
-    model="bedrock/qwen.qwen3-coder-next",
+    model="projectdavid/qwen3-coder-next",
     messages=[{"role": "user", "content": "Explain what a race condition is."}],
 )
 ```
 
-OpenHands: in its LLM settings, custom model `openai/bedrock/global.amazon.ergo-1.0`, base URL
+OpenHands: in its LLM settings, custom model `openai/projectdavid/ergo-1.0`, base URL
 `https://<core-host>/v1`, API key `$PD_KEY`. Every call is billed to the key's owner like a Run's
 call, and shows in `GET /v1/usage` (where the operator has turned usage persistence on) without a
 Run id.
@@ -60,7 +60,7 @@ Codex speaks only OpenAI's Responses API (research O36), which the route serves 
 `~/.codex/config.toml`:
 
 ```toml
-model = "bedrock/qwen.qwen3-coder-next"
+model = "projectdavid/qwen3-coder-next"
 model_provider = "projectdavid"
 model_context_window = 262144
 
@@ -77,7 +77,7 @@ never offered. The same route from the OpenAI client:
 
 ```python
 reply = client.responses.create(
-    model="bedrock/qwen.qwen3-coder-next",
+    model="projectdavid/qwen3-coder-next",
     instructions="Answer briefly.",
     input="Explain what a race condition is.",
 )
@@ -96,7 +96,7 @@ export ANTHROPIC_API_KEY=$PD_KEY
 export CLAUDE_CODE_MAX_OUTPUT_TOKENS=16384     # at most the model's completion cap
 export CLAUDE_CODE_MAX_CONTEXT_TOKENS=262144   # the model's window, from GET /v1/models
 export CLAUDE_CODE_ATTRIBUTION_HEADER=0        # the same system text on every turn
-claude --model bedrock/qwen.qwen3-coder-next
+claude --model projectdavid/qwen3-coder-next
 ```
 
 Without `CLAUDE_CODE_MAX_OUTPUT_TOKENS` Claude Code asks for 32000 tokens, which the route
@@ -110,7 +110,7 @@ from anthropic import Anthropic
 
 claude = Anthropic(base_url="https://<core-host>/anthropic", api_key=PD_KEY)
 message = claude.messages.create(
-    model="bedrock/qwen.qwen3-coder-next",
+    model="projectdavid/qwen3-coder-next",
     max_tokens=1024,
     messages=[{"role": "user", "content": "Explain what a race condition is."}],
 )
@@ -127,7 +127,7 @@ container says whether coding sessions can start in each environment. The limits
 
 ```text
 1. Create an Assistant in Agent Mode with tools [{"type": "coding", "mode": "build"}]
-   and a managed model, for example bedrock/global.amazon.ergo-1.0.
+   and a managed model, for example projectdavid/ergo-1.0.
 2. Upload the project as an archive (Files API) and create a thread.
 3. PUT /v1/threads/{thread_id}/workspace  {"source_file_id": "<file id>"}
 4. Add a message ("make the failing test in tests/test_parser.py pass") and start a Run.
@@ -142,7 +142,7 @@ With the SDK:
 from projectdavid import CodingCallEvent, CodingOutputEvent, Entity
 
 client = Entity(base_url="https://<core-host>", api_key=PD_KEY)
-model = "bedrock/global.amazon.ergo-1.0"
+model = "projectdavid/ergo-1.0"
 assistant = client.assistants.create_assistant(
     name="coder", model=model, tools=[{"type": "coding", "mode": "build"}], agent_mode=True
 )
@@ -476,7 +476,7 @@ run = client.runs.create_run(assistant_id=assistant.id, thread_id=thread.id)
 
 stream = client.synchronous_inference_stream
 stream.setup(thread_id=thread.id, assistant_id=assistant.id, message_id=message.id, run_id=run.id)
-for event in stream.stream_events(model="bedrock/global.amazon.ergo-1.0"):
+for event in stream.stream_events(model="projectdavid/ergo-1.0"):
     if isinstance(event, CodingCallEvent):
         print("$", event.command or event.path)
     elif isinstance(event, (CodingOutputEvent, ContentEvent)):

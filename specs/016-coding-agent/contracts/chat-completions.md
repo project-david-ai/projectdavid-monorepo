@@ -58,7 +58,7 @@ field below is checked before the attempt is claimed, so a refused request spend
 
 | Field | Rule |
 |---|---|
-| `model` | required; an id from `GET /v1/models` (for example `bedrock/qwen.qwen3-coder-next`); otherwise 404 `model_not_found` |
+| `model` | required; an id from `GET /v1/models` (for example `projectdavid/qwen3-coder-next`), or a managed model's earlier id (section 8); otherwise 404 `model_not_found` |
 | `messages` | required; 1 to `OPENAI_COMPAT_MAX_MESSAGES` (default 4,096) |
 | message roles | `system`, `developer` (sent as `system`), `user`, `assistant`, `tool`; `function` is refused |
 | message content | a string, or a list of parts. Text parts are concatenated in order (OpenHands sends lists, research O2); `cache_control` on a text part is ignored; an image part is accepted only for a model the registry marks as vision, and only as Core sends one to it: the data of a PNG or a JPEG in the URL itself, at most four in a request, each of at most 5 MiB and 16 million pixels (section 7); any other part is refused |
@@ -237,7 +237,7 @@ therefore not retried, and an agent out of credit stops.
 
 ```json
 {"object": "list", "data": [
-  {"id": "bedrock/qwen.qwen3-coder-next", "object": "model", "created": 1770163200,
+  {"id": "projectdavid/qwen3-coder-next", "object": "model", "created": 1770163200,
    "owned_by": "projectdavid", "context_window": 262144, "max_completion_tokens": 16384,
    "supports_tools": true, "supports_vision": false, "supports_reasoning_effort": false}
 ]}
@@ -248,6 +248,9 @@ therefore not retried, and an agent out of credit stops.
   list otherwise. For a local model, `context_window` comes from its deployment's record or
   `MODEL_LIMITS`, `max_completion_tokens` from `MODEL_LIMITS` or else 4,096, and the `supports_*`
   fields are left out.
+- The `id` of a public managed model is its name for customers, `projectdavid/<name>`, and the replies of the
+  three routes, the Runs, the Assistants and the usage records name the model so. Its earlier id,
+  `bedrock/<route>`, is still taken wherever a request names a model.
 - `created` is a fixed value per model kept in the registry, not the time of the request.
 - `context_window` comes from the capability data that the maintainer provides (research M8) and,
   until that data gives it, from the provider's documentation (research O18), a rounded figure
@@ -270,6 +273,6 @@ usage attempt is the only record; no Thread, Message, Run or Action is created.
 
 | Client | Settings |
 |---|---|
-| OpenAI Python client | `OpenAI(base_url="https://<core-host>/v1", api_key="<key>")`, model `bedrock/qwen.qwen3-coder-next` |
-| OpenHands (LiteLLM) | custom model `openai/bedrock/qwen.qwen3-coder-next`, base URL `https://<core-host>/v1`, API key `<key>` |
+| OpenAI Python client | `OpenAI(base_url="https://<core-host>/v1", api_key="<key>")`, model `projectdavid/qwen3-coder-next` |
+| OpenHands (LiteLLM) | custom model `openai/projectdavid/qwen3-coder-next`, base URL `https://<core-host>/v1`, API key `<key>` |
 | `curl` | `-H "Authorization: Bearer <key>"` on `POST https://<core-host>/v1/chat/completions` |

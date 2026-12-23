@@ -163,7 +163,7 @@ Message, Run or Action is created, and no response is kept (INV-INF-10, INV-INF-
 
 | Client | Settings |
 |---|---|
-| Codex CLI | in `config.toml`: `model = "bedrock/qwen.qwen3-coder-next"`, `model_provider = "projectdavid"`, `model_context_window = 262144`, and a `[model_providers.projectdavid]` table with `name = "Project David"`, `base_url = "https://<core-host>/v1"`, `env_key = "PROJECTDAVID_API_KEY"` and `wire_api = "responses"`; the key in that variable |
+| Codex CLI | in `config.toml`: `model = "projectdavid/qwen3-coder-next"`, `model_provider = "projectdavid"`, `model_context_window = 262144`, and a `[model_providers.projectdavid]` table with `name = "Project David"`, `base_url = "https://<core-host>/v1"`, `env_key = "PROJECTDAVID_API_KEY"` and `wire_api = "responses"`; the key in that variable |
 | OpenAI Python client | `OpenAI(base_url="https://<core-host>/v1", api_key="<key>")`, then `client.responses.create(...)` or `client.responses.stream(...)` |
 | `curl` | `-H "Authorization: Bearer <key>"` on `POST https://<core-host>/v1/responses` |
 
