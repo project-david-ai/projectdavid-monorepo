@@ -5393,19 +5393,21 @@ def test_a_command_that_ended_unnoticed_is_told_and_the_next_one_runs(
 @pytest.mark.invariant("INV-COD-40")
 def test_a_command_goes_on_and_ends_while_no_call_reads_its_terminal(coding):
     """Through the service: a program that has much to say stops when nobody reads its terminal."""
-    service = coding(no_output_seconds=1)
+    service = coding(no_output_seconds=3)
     admission = _admission()
 
     def call(command):
         return coding.run(service.call(admission, "terminal", {"command": command}))
 
-    slow = call("sleep 1.5; seq 1 50000; touch ended; (exit 1)")
+    held = "until [ -e go ]; do sleep 0.02; done"
+    slow = call(f"{held}; seq 1 50000; touch ended; (exit 1)")
     assert slow["still_running"] is True
     tree, deadline = _tree(service, admission), time.monotonic() + 20
+    (tree / "go").touch()
     while not (tree / "ended").exists() and time.monotonic() < deadline:
         time.sleep(0.05)
     assert (tree / "ended").exists(), "the command did not end by itself"
-    time.sleep(0.2)
+    time.sleep(1)  # it wrote that file just before its end
     result = call("echo next")
     assert result["text"].startswith(
         "[the command before this one has ended with exit code 1 after "
@@ -5625,12 +5627,15 @@ def test_a_command_starts_with_what_the_one_before_it_left(terminal):
 @pytest.mark.invariant("INV-COD-40")
 def test_what_a_background_process_writes_between_two_calls_is_kept(terminal, tmp_path):
     written = (tmp_path / "written").exists
-    terminal("(sleep 0.5; echo from the background; touch written) &")
+    terminal(f"({terminal.held}; echo from the background; touch written) &")
+    terminal.go()
     terminal.pause(written)
     result = terminal()
     assert result["text"] == f"from the background\n{helper.TEXT_NOTHING_TO_READ}"
     (tmp_path / "written").unlink()
-    terminal("(sleep 0.5; echo from the background; touch written) &")
+    terminal.wait()
+    terminal(f"({terminal.held}; echo from the background; touch written) &")
+    terminal.go()
     terminal.pause(written)
     assert terminal("echo mine")["text"].startswith("from the background\nmine\n")
 
