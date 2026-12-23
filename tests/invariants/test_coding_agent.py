@@ -5172,8 +5172,13 @@ def test_a_timeout_that_no_clock_can_measure_starts_nothing(coding, timeout):
 
 @pytest.fixture
 def terminal(tmp_path):
-    """The terminal of a session as the guest's helper runs it, with a real bash: a call without a
-    timeout gives up after 0.3 s of silence. ``pause`` is the time between two calls."""
+    """The terminal of a session as the guest's helper runs it, with a real bash.
+
+    What a call answers does not depend on the machine's speed. A command that ends by itself is
+    waited for; only a call that gives ``silence`` returns after so many seconds without output.
+    ``held`` keeps a command running until ``go`` is called. ``pause`` is the time between two
+    calls."""
+    gate = tmp_path / "go"
     shell = helper.Shell(
         dict(
             workspace=str(tmp_path),
@@ -5184,13 +5189,14 @@ def terminal(tmp_path):
             output_file_bytes=1 << 20,
             output_files_bytes=1 << 23,
             background_commands=4,
-            no_output_seconds=0.3,
+            no_output_seconds=10,
             call_timeout_seconds=20,
             max_call_timeout_seconds=30,
         )
     )
 
-    def call(command="", **more):
+    def call(command="", *, silence=10, **more):
+        shell.config["no_output_seconds"] = silence
         streamed = []
         result = shell.run({"command": command, **more}, streamed.append)
         # what a client was streamed, and then the rest, is the output that the model gets
@@ -5219,19 +5225,24 @@ def terminal(tmp_path):
 
     call.shell = shell
     call.pause = pause
+    call.held = f"until [ -e {gate} ]; do sleep 0.02; done"
+    call.go = gate.touch
+    call.wait = lambda: gate.unlink(missing_ok=True)  # the next command that is held waits again
     call.own = lambda: [call(f"echo {n}; (exit {n})")["exit_code"] for n in (0, 5, 0)]
     yield call
     shell.kill_everything(reset=True)
 
 
 def _left_running(terminal, command, listening=True):
-    """Start a command that is silent for longer than its call waits, and let it end while there
-    is no call: the helper was listening, or finds the end with the next call."""
-    slow = terminal(command)
+    """Start a command that holds until its call has returned, and let it end while there is no
+    call: the helper was listening, or finds the end with the next call."""
+    terminal.wait()
+    slow = terminal(command, silence=0.3)
     assert slow["still_running"] is True and slow["exit_code"] is None
     assert slow["text"].startswith(
         "[still running after 0.3 s without new output] [an empty command waits for it"
     )
+    terminal.go()
     if listening:
         terminal.pause()
     else:
@@ -5244,17 +5255,18 @@ def _left_running(terminal, command, listening=True):
 def test_a_command_that_ended_unnoticed_is_told_and_the_next_one_runs(
     terminal, listening
 ):
-    _left_running(terminal, "sleep 0.6; echo 2 failed; (exit 3)", listening)
+    held = terminal.held
+    _left_running(terminal, f"{held}; echo 2 failed; (exit 3)", listening)
     result = terminal("echo next")
     told = re.match(
         r"\[the command before this one has ended with exit code 3 after ([\d.]+) s; its last "
         r"output:\]\n2 failed\n\[the output of this command:\]\nnext\n\[exit code: 0\] ",
         result["text"],
     )
-    assert told and 0.6 <= float(told[1]) < 10
+    assert told and 0.3 <= float(told[1]) < 10
     assert (result["outcome"], result["exit_code"]) == ("ok", 0)
 
-    _left_running(terminal, "sleep 0.6; (exit 4)", listening)  # it said nothing more
+    _left_running(terminal, f"{held}; (exit 4)", listening)  # it said nothing more
     result = terminal("(exit 6)")
     assert re.match(
         r"\[the command before this one has ended with exit code 4 after [\d.]+ s\]\n"
@@ -5263,7 +5275,7 @@ def test_a_command_that_ended_unnoticed_is_told_and_the_next_one_runs(
     )
 
     # its last output gets half of what an answer may hold, and the cut is said
-    _left_running(terminal, "sleep 0.6; seq 1 2000; echo 7 failed", listening)
+    _left_running(terminal, f"{held}; seq 1 2000; echo 7 failed", listening)
     result = terminal("seq 5001 9000")
     earlier, _, own = result["text"].partition("\n[the output of this command:]\n")
     assert "\n1\n2\n" in earlier and "characters omitted" in earlier
@@ -5273,7 +5285,7 @@ def test_a_command_that_ended_unnoticed_is_told_and_the_next_one_runs(
     said = re.sub(r"\[[^]]+\]", "", result["text"])  # without the lines of facts
     assert len(said) < 420
     # and a cut of that output alone is said as well
-    _left_running(terminal, "sleep 0.6; seq 1 2000", listening)
+    _left_running(terminal, f"{held}; seq 1 2000", listening)
     assert terminal("true")["truncated"] is True
     assert terminal("true")["truncated"] is False
 
@@ -5312,13 +5324,13 @@ def test_input_that_comes_after_the_end_is_not_sent_and_later_answers_keep_their
     terminal, late, listening
 ):
     terminal("kept=1")
-    _left_running(terminal, "sleep 0.6; echo slow; (exit 3)", listening)
+    _left_running(terminal, f"{terminal.held}; echo slow; (exit 3)", listening)
     result = terminal(late, is_input=True)
     assert result["exit_code"] == 3 and result["still_running"] is False
     assert result["text"].startswith("slow\n[exit code: 3] [working directory: /")
     assert (helper.TEXT_INPUT_LATE in result["text"]) is bool(late)
     duration = re.search(r"\[duration: ([\d.]+) s\]$", result["text"])
-    assert 0.6 <= float(duration[1]) < 10  # of the command, not of this call
+    assert 0.3 <= float(duration[1]) < 10  # of the command, not of this call
     assert terminal.own() == [0, 5, 0]
     assert terminal("echo $kept")["text"].startswith("1\n")  # and it is the same shell
     nothing = terminal(late, is_input=True)
@@ -5331,9 +5343,11 @@ def test_what_a_command_leaves_unread_is_never_run_as_a_command(
     terminal, unread, tmp_path
 ):
     terminal("kept=1")
-    assert terminal("sleep 1; echo slow")["still_running"] is True
-    typed = terminal(unread, is_input=True)
+    slow = terminal(f"{terminal.held}; echo slow", silence=0.3)
+    assert slow["still_running"] is True
+    typed = terminal(unread, is_input=True, silence=0.3)
     assert typed["still_running"] is True
+    terminal.go()
     ended = terminal(timeout=10)
     assert ended["text"].startswith("slow\n[exit code: 0] ")
     assert terminal.own() == [0, 5, 0]
@@ -5343,9 +5357,9 @@ def test_what_a_command_leaves_unread_is_never_run_as_a_command(
 
 @pytest.mark.invariant("INV-COD-40")
 def test_only_input_is_typed_into_a_running_command(terminal):
-    terminal("read -r line; echo got=$line")
+    terminal("read -r line; echo got=$line", silence=0.3)
     for only_read in ("", "  "):
-        assert terminal(only_read)["still_running"] is True
+        assert terminal(only_read, silence=0.3)["still_running"] is True
     assert terminal("one", is_input=True)["text"].startswith("got=one\n[exit code: 0] ")
 
 
@@ -5353,7 +5367,7 @@ def test_only_input_is_typed_into_a_running_command(terminal):
 def test_a_line_that_slips_in_after_the_end_reports_no_end(terminal):
     """Between the look at the running command and the write to its terminal the command can
     end: then the shell itself gets the text, whatever the helper does."""
-    _left_running(terminal, "sleep 0.6; (exit 3)", listening=False)
+    _left_running(terminal, f"{terminal.held}; (exit 3)", listening=False)
     os.write(terminal.shell.fd, b"sleep 0.5; echo slipped; false\n")
     result = terminal("echo mine; (exit 7)", timeout=10)
     assert result["exit_code"] == 7
@@ -5380,18 +5394,19 @@ def test_a_command_that_takes_the_low_descriptors_still_ends(terminal):
 def test_a_call_that_gives_a_timeout_is_given_it_however_silent_its_command_is(
     terminal,
 ):
-    whole = terminal("sleep 0.9; echo done; (exit 2)", timeout=10)
+    whole = terminal("sleep 0.9; echo done; (exit 2)", timeout=10, silence=0.3)
     assert whole["text"].startswith("done\n[exit code: 2] ")
 
     began = time.monotonic()
-    terminal("sleep 30")  # without one, silence ends the wait
-    assert time.monotonic() - began < 0.9
+    terminal("sleep 30", silence=0.3)  # without one, silence ends the wait
+    assert time.monotonic() - began < 10
     time.sleep(0.4)
     began = time.monotonic()
-    assert terminal()["still_running"] is True  # and an empty command waits anew
+    again = terminal(silence=0.3)  # and an empty command waits anew
+    assert again["still_running"] is True
     assert time.monotonic() - began >= 0.3
     began = time.monotonic()
-    waited = terminal(timeout=1)
+    waited = terminal(timeout=1, silence=0.3)
     assert time.monotonic() - began >= 1
     assert waited["still_running"] is True
     assert waited["text"].startswith(
@@ -5404,7 +5419,7 @@ def test_a_call_that_gives_a_timeout_is_given_it_however_silent_its_command_is(
 def test_a_command_that_was_not_run_is_told_so(terminal, tmp_path):
     for number in range(4):
         terminal(f"sleep 30; echo {number}", background=True, timeout=1)
-    terminal("sleep 1; echo slow; (exit 3)")
+    terminal(f"{terminal.held}; echo slow; (exit 3)", silence=0.3)
     for more in ({}, {"background": True}):
         refused = terminal("touch wrong", **more)
         assert (refused["outcome"], refused["still_running"]) == ("refused", False)
@@ -5412,6 +5427,7 @@ def test_a_command_that_was_not_run_is_told_so(terminal, tmp_path):
             "[this command was not run: 4 commands run in the background, which is the most; "
             "wait for one with its background_id and an empty command, or stop it with reset]\n"
         )
+    terminal.go()
     ended = terminal(timeout=10)  # and the running one is as it was
     assert ended["text"].startswith("slow\n[exit code: 3] ")
     assert not (tmp_path / "wrong").exists()
@@ -5427,7 +5443,7 @@ def test_a_shell_that_ended_unnoticed_is_told_with_its_command(terminal, listeni
             os.waitid(os.P_PID, shell, os.WEXITED | os.WNOWAIT)
 
     terminal("kept=1")
-    ends_with("sleep 0.6; echo last words; exit 7")
+    ends_with(f"{terminal.held}; echo last words; exit 7")
     result = terminal("echo kept=$kept")
     assert re.match(
         r"\[the command before this one has ended with exit code 7 after [\d.]+ s; its last "
@@ -5436,7 +5452,7 @@ def test_a_shell_that_ended_unnoticed_is_told_with_its_command(terminal, listeni
         result["text"],
     )
 
-    ends_with("sleep 0.6; echo last words; exit 7")
+    ends_with(f"{terminal.held}; echo last words; exit 7")
     result = terminal()
     assert result["exit_code"] == 7
     assert result["text"].startswith("last words\n[exit code: 7] ")
@@ -5455,7 +5471,7 @@ def test_a_shell_that_ended_unnoticed_is_told_with_its_command(terminal, listeni
     assert result["text"].startswith(
         "[the shell exited; a new shell was started]\n[the output of this command:]\nnext\n"
     )
-    _left_running(terminal, "mkdir sub; cd sub; sleep 0.6; (exit 3)", listening)
+    _left_running(terminal, f"mkdir sub; cd sub; {terminal.held}; (exit 3)", listening)
     killed()  # after an end that no answer has told yet
     result = terminal()
     assert re.search(
@@ -5471,14 +5487,15 @@ def test_the_end_of_a_shell_is_heard_although_a_process_it_left_holds_its_termin
     terminal,
 ):
     began = time.monotonic()
-    _left_running(terminal, "sleep 20 & sleep 0.6; exit 7")
+    _left_running(terminal, f"sleep 20 & {terminal.held}; exit 7")
     assert time.monotonic() - began < 5
     assert terminal()["exit_code"] == 7
 
 
 @pytest.mark.invariant("INV-COD-40")
 def test_a_terminal_that_was_closed_does_not_keep_the_helper_busy(terminal):
-    slow = terminal(f"exec {helper.MARKER_FD}>&-")  # its end can no longer be told
+    # its end can no longer be told
+    slow = terminal(f"exec {helper.MARKER_FD}>&-", silence=0.3)
     assert slow["still_running"] is True
     looks, take = [], terminal.shell._take
     terminal.shell._take = lambda *args: looks.append(1) or take(*args)

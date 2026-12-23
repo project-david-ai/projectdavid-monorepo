@@ -68,6 +68,18 @@ def _named(result, what="the whole output"):
     return Path(path)
 
 
+def _holds(terminal, command, words):  # noqa: F811
+    """Start a command that stops after ``words``, and leave it once an answer has them: on a
+    slow machine the first call can return before the command has said anything."""
+    answer = terminal(command, silence=0.3)
+    for _again in range(30):
+        if words in answer["text"]:
+            break
+        answer = terminal(silence=0.3)
+    assert words in answer["text"] and answer["still_running"] is True
+    return answer
+
+
 def _files(terminal):  # noqa: F811
     directory = Path(terminal.shell.records.directory)
     return sorted(directory.iterdir()) if directory.exists() else []
@@ -83,7 +95,9 @@ def test_an_output_that_an_answer_cannot_hold_is_whole_in_the_file_that_the_answ
     assert terminal("seq 1 50")["truncated"] is False
     assert _files(terminal) == []  # an answer that holds everything names no file
 
-    result = terminal("seq 1 3000; (exit 4)")
+    # in two parts, the second after the file was begun with the first
+    begun = f"until [ -e {terminal.shell.records.directory}/1.txt ]; do sleep 0.02; done"
+    result = terminal(f"seq 1 2500; {begun}; seq 2501 3000; (exit 4)", timeout=10)
     assert result["truncated"] is True and result["exit_code"] == 4
     path = _named(result)
     assert path.read_text() == _numbers(1, 3000)
@@ -98,14 +112,17 @@ def test_an_output_that_an_answer_cannot_hold_is_whole_in_the_file_that_the_answ
 def test_the_file_holds_a_command_from_its_first_character_whichever_answer_names_it(
     terminal,  # noqa: F811
 ):
-    slow = terminal("seq 1 20; sleep 0.6; seq 21 3000")
-    assert slow["still_running"] is True and slow["truncated"] is False
+    slow = _holds(terminal, f"seq 1 20; {terminal.held}; seq 21 3000", "20\n")
+    assert slow["truncated"] is False
+    terminal.go()
     last = terminal(timeout=10)
     assert last["text"].startswith("21\n") and last["exit_code"] == 0
     assert _named(last).read_text() == _numbers(1, 3000)
 
     # and when the command ended while there was no call, in a file of its own
-    terminal("seq 1 20; sleep 0.6; seq 21 2500")
+    terminal.wait()
+    _holds(terminal, f"seq 1 20; {terminal.held}; seq 21 2500", "20\n")
+    terminal.go()
     terminal.pause()
     told = terminal("echo next")
     assert told["text"].startswith("[the command before this one has ended with exit ")
@@ -131,7 +148,7 @@ def test_the_files_are_bounded_each_and_together_and_the_oldest_makes_room(
 
     # a file that is still written to keeps its place, and an output without a file says nothing
     records.all_bytes = 1500
-    terminal("seq 1 20; sleep 5")
+    _holds(terminal, "seq 1 20; sleep 30", "20\n")
     (kept,) = _files(terminal)
     beside = terminal("seq 1 3000")
     assert re.search(r"\n\[\.\.\. [\d,]+ characters omitted \.\.\.\]\n", beside["text"])
@@ -230,7 +247,7 @@ def test_a_background_command_leaves_the_terminal_free_and_its_end_is_told_once(
     terminal, quick  # noqa: F811
 ):
     started = terminal(
-        "sleep 0.8; echo 2 failed; (exit 3)", background=True, call="act_1"
+        f"{terminal.held}; echo 2 failed; (exit 3)", background=True, call="act_1"
     )
     assert started["still_running"] is True and started["exit_code"] is None
     assert re.match(
@@ -244,8 +261,9 @@ def test_a_background_command_leaves_the_terminal_free_and_its_end_is_told_once(
 
     free = terminal("echo free")
     assert free["text"].startswith("free\n[exit code: 0] ")
-    assert free["text"].endswith("\n[running in the background: 1, for 0 s]")
+    assert re.search(r"\n\[running in the background: 1, for \d+ s\]$", free["text"])
 
+    terminal.go()
     _ended(terminal, 1)
     told = terminal("echo next")
     assert told["exit_code"] == 0 and told["text"].startswith("next\n[exit code: 0] ")
@@ -256,7 +274,7 @@ def test_a_background_command_leaves_the_terminal_free_and_its_end_is_told_once(
     )
     (fact,) = told["background"]
     assert (fact["call"], fact["state"], fact["exit_code"]) == ("act_1", "ended", 3)
-    assert 800 <= fact["duration_ms"] < 10_000
+    assert 100 <= fact["duration_ms"] < 10_000  # it ran for longer than its call
 
     later = terminal("echo later")
     assert "background command" not in later["text"] and later["background"] == []
@@ -305,7 +323,11 @@ def test_the_next_command_runs_beside_the_one_that_is_not_finished(
         "cd 'sub dir'; plain='a b'; export SEEN=yes; list=(1 'two words'); umask 027; "
         "greet() { echo \"hello $1\"; }; alias shout='echo LOUD'; shopt -s nullglob; set -f"
     )
-    slow = terminal("plain=changed; sleep 0.8; echo slow $plain; (exit 5)", call="act_7")
+    slow = terminal(
+        f"plain=changed; {terminal.held}; echo slow $plain; (exit 5)",
+        call="act_7",
+        silence=0.3,
+    )
     assert slow["still_running"] is True
 
     result = terminal(
@@ -325,6 +347,7 @@ def test_the_next_command_runs_beside_the_one_that_is_not_finished(
     )
     (fact,) = result["background"]
     assert (fact["call"], fact["state"]) == ("act_7", "running")
+    terminal.go()
     waited = terminal(background_id=1, timeout=10)
     assert waited["text"].startswith("slow changed\n[exit code: 5] ")
     assert terminal.own() == [0, 5, 0]
@@ -332,14 +355,16 @@ def test_the_next_command_runs_beside_the_one_that_is_not_finished(
 
 @pytest.mark.invariant("INV-COD-46")
 def test_a_background_command_is_waited_for_answered_and_stopped_by_its_number(
-    terminal, quick  # noqa: F811
+    terminal, quick, monkeypatch  # noqa: F811
 ):
-    asked = terminal(
-        "read -p 'name? ' name; echo hi $name; (exit 6)", background=True
-    )
+    with monkeypatch.context() as slower:  # it has the time to ask
+        slower.setattr(helper, "FIRST_SECONDS", 2)
+        asked = terminal(
+            "read -p 'name? ' name; echo hi $name; (exit 6)", background=True
+        )
     assert asked["text"].startswith("name? \n[background command 1 runs: ")
     terminal("sleep 30 & sleep 31", background=True)
-    waited = terminal(background_id=1)
+    waited = terminal(background_id=1, silence=0.3)
     assert waited["still_running"] is True
     assert waited["text"].startswith(
         "[still running after 0.3 s without new output] [it goes on as background command 1]"
@@ -416,9 +441,11 @@ def test_the_end_of_the_shell_spares_the_background_and_a_reset_ends_all_of_it(
 def test_the_shell_of_a_background_command_goes_with_it_unless_something_is_left_in_it(
     terminal, quick, tmp_path  # noqa: F811
 ):
-    terminal("sleep 0.3", background=True)
-    terminal("sleep 0.3; (sleep 30; touch late) & echo left", background=True)
+    held = terminal.held
+    terminal(held, background=True)
+    terminal(f"{held}; (sleep 30; touch late) & echo left", background=True)
     pids = [_beside(terminal, number).pid for number in (1, 2)]
+    terminal.go()
     _ended(terminal, 1)
     _ended(terminal, 2)
     terminal("true")
@@ -426,8 +453,10 @@ def test_the_shell_of_a_background_command_goes_with_it_unless_something_is_left
     assert [_alive(pid) for pid in pids] == [False, True]
     assert terminal(background_id=2)["text"].startswith("left\n[exit code: 0] ")
     # the ends that were told long ago are forgotten, never one that still has a process
-    for _turn in range(helper.KEPT_ENDS + 3):
+    for turn in range(helper.KEPT_ENDS + 3):
         terminal("true", background=True)
+        _ended(terminal, 3 + turn)
+    terminal("true")  # tells the last end, if its own call did not see it
     terminal("true")
     assert 2 in terminal.shell.beside and 3 not in terminal.shell.beside
     assert len(terminal.shell.beside) <= helper.KEPT_ENDS + 1
