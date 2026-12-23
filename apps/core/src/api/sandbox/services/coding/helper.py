@@ -72,14 +72,17 @@ TEXT_MEANWHILE = (
     "another command moves it to the background]"
 )
 TEXT_MEANWHILE_BESIDE = "[it goes on as background command {}]"
-TEXT_STARTED = (
-    "[background command {0} runs: background_id {0} with an empty command waits for it and "
-    "reads its new output{1}]"
+# How to deal with a command in the background, told where its number is: a model does not come
+# back to the tool's description for it.
+TEXT_HOW = (
+    "; to wait for its end and read its new output: background_id {0} with an empty command and "
+    "a timeout; to stop it: background_id {0} with reset{1}]"
 )
+TEXT_STARTED = "[background command {0} runs" + TEXT_HOW
 TEXT_MOVED = (
-    "[the command before this one still runs after {2} s and goes on as background command {0}: "
-    "background_id {0} with an empty command waits for it and reads its new output{1}] [this "
-    "is a new shell, with the directory and the variables from before that command]"
+    "[the command before this one still runs after {2} s and goes on as background command {0}"
+    + TEXT_HOW
+    + " [this is a new shell, with the directory and the variables from before that command]"
 )
 TEXT_BESIDE_ENDED = "[background command {} has ended with exit code {} after {} s{}]"
 TEXT_BESIDE_STOPPED = "[background command {} was stopped after {} s{}]"
@@ -113,6 +116,8 @@ CONTROL_KEYS = {"C-c": b"\x03", "C-d": b"\x04", "C-z": b"\x1a"}
 FIRST_SECONDS = 2.0
 # How many background commands that have ended can still be asked for.
 KEPT_ENDS = 16
+# How much of its text names a background command in the answers of other calls.
+NAME_CHARS = 72
 # Where the shell reports the end of a command. Scripts take the low descriptors for
 # themselves (``exec 3>&1``), and bash those from 10 on, in order.
 MARKER_FD = 198
@@ -414,6 +419,15 @@ class Background:
     def _file(self):
         return self.shell.record.where() if self.shell.record else ""
 
+    def name(self):
+        """The beginning and the end of its command, on one line: the number alone says nothing
+        to a model that has made many calls since."""
+        text = "".join(c for c in " ".join(self.shell.text.split()) if c.isprintable())
+        if len(text) <= NAME_CHARS:
+            return text
+        half = (NAME_CHARS - 5) // 2
+        return "{} ... {}".format(text[:half], text[-half:])
+
     def start(self):
         text, self.news = self.news, None
         return text.format(self.number, self._file(), int(self.seconds()))
@@ -466,6 +480,7 @@ class Shell:
         self.marker_buffer = b""
         self.number = 0  # of the command that was typed last
         self.typed_at = 0.0
+        self.text = ""  # that was typed
         self.call = None  # that typed it
         self.record = None  # the file of its whole output, once there is one
         self.finish = None  # its exit code and its seconds, once it has ended
@@ -628,6 +643,7 @@ class Shell:
             self.record.close()
         self.record = self.finish = None
         self.call = call
+        self.text = command
         self.number += 1
         write_private(self.script, command.encode("utf-8") + b"\n")
         line = '. "${{__pd_script:$((__pd_number={},0))}}"\n'.format(self.number)
@@ -965,8 +981,9 @@ class Shell:
                 if command.news:
                     lines.append(command.start())
                 elif command is not about:
+                    name, seconds = command.name(), int(command.seconds())
                     going.append(
-                        "{}, for {} s".format(command.number, int(command.seconds()))
+                        "{} ({}), for {} s".format(command.number, name, seconds)
                     )
             else:
                 command.told = True

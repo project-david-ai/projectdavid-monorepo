@@ -3801,7 +3801,9 @@ invariants:
       most four at once, and a command past them is not run and told so. The end of each is told
       once, with the next answer of the terminal or of the file editor, with its exit code and its
       time, or as stopped, which has no exit code; each answer of the terminal names those that
-      still run. Its shell ends with it, unless it left a process there. None outlives its session:
+      still run, by their numbers and in short by their commands, and the answer that gives one its
+      number says how to wait for its end in one call and how to stop it. Its shell ends with it,
+      unless it left a process there. None outlives its session:
       a reset of the terminal, the end of the Run or of its attempt and each bound of the session
       end them all (INV-COD-05, INV-COD-06, PI-16), and when the thread's next session opens, the
       model and the owner are told that nothing of the last one runs. What shows a call to its

@@ -260,16 +260,19 @@ model's own word: an owner who decides about a call decides about what the call 
   out does; any other value that is no positive whole number is refused before a session opens. A call with
   a number, or with `reset`, may leave `command` out: it counts as an empty one.
 
-  A session runs at most four at once (`background_commands`; fixed). The end of each is told once, with
-  the next answer of either tool, and each answer of the terminal names those that still run. What one
-  wrote is told when the model asks for it, and all of it is in its file. The shell of a command ends with
-  it unless it left a process there, such as a server that it started with `&`.
+  A session runs at most four at once (`background_commands`; fixed). The answer that gives a command its
+  number says how to wait for its end in one call and how to stop it. The end of each is told once, with
+  the next answer of either tool, and each answer of the terminal names those that still run, by their
+  numbers and by their commands (tasks T153): on one line, without characters that have no shape, and past
+  72 characters by the first 33 and the last 33. What one wrote is told when the model asks for it, and all
+  of it is in its file. The shell of a command ends with it unless it left a process there, such as a server
+  that it started with `&`.
 
   | Case | Text |
   |---|---|
-  | it started there | `[background command 1 runs: background_id 1 with an empty command waits for it and reads its new output; the whole output is in /tmp/pd-output/1.txt]` |
-  | the next command came | `[the command before this one still runs after 34 s and goes on as background command 1: background_id 1 with an empty command waits for it and reads its new output; the whole output is in /tmp/pd-output/1.txt] [this is a new shell, with the directory and the variables from before that command]` |
-  | it still runs | `[running in the background: 1, for 63 s; 2, for 5 s]` |
+  | it started there | `[background command 1 runs; to wait for its end and read its new output: background_id 1 with an empty command and a timeout; to stop it: background_id 1 with reset; the whole output is in /tmp/pd-output/1.txt]` |
+  | the next command came | `[the command before this one still runs after 34 s and goes on as background command 1; to wait for its end and read its new output: background_id 1 with an empty command and a timeout; to stop it: background_id 1 with reset; the whole output is in /tmp/pd-output/1.txt] [this is a new shell, with the directory and the variables from before that command]` |
+  | it still runs | `[running in the background: 1 (npm start), for 63 s; 2 (cd tests && python run.py), for 5 s]` |
   | it ended | `[background command 1 has ended with exit code 1 after 88.2 s; the whole output is in /tmp/pd-output/1.txt]` |
   | it was stopped | `[background command 1 was stopped after 63.1 s; the whole output is in /tmp/pd-output/1.txt]` |
   | four run already | `[this command was not run: 4 commands run in the background, which is the most; wait for one with its background_id and an empty command, or stop it with reset]` |

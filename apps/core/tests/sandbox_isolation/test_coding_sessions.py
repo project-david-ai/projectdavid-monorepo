@@ -651,7 +651,7 @@ def test_a_slow_command_runs_beside_the_terminal_and_is_told_and_stopped_gvisor(
         background=True,
     )
     assert server["still_running"] is True, server
-    assert "[background command 1 runs: " in server["text"], server
+    assert "[background command 1 runs; " in server["text"], server
     read = coding.terminal(
         admission,
         "pwd; for try in $(seq 100); do "
@@ -660,14 +660,14 @@ def test_a_slow_command_runs_beside_the_terminal_and_is_told_and_stopped_gvisor(
         'print(u.urlopen("http://127.0.0.1:8123/page").read().decode())\'',
     )
     assert _lines(read)[:2] == ["/workspace", "hello"], read
-    assert "[running in the background: 1, for " in read["text"], read
+    assert "[running in the background: 1 (mkdir -p site && " in read["text"], read
 
     coding.terminal(admission, "mkdir -p here; cd here; export KEPT=yes")
     slow = coding.terminal(admission, "cd /; KEPT=no; sleep 4; (exit 3)", timeout=1)
     assert slow["still_running"] is True, slow
     moved = coding.terminal(admission, 'echo "$PWD $KEPT"')
     assert _lines(moved)[0] == "/workspace/here yes", moved
-    assert " and goes on as background command 2: " in moved["text"], moved
+    assert " and goes on as background command 2; " in moved["text"], moved
     ended = coding.terminal(admission, None, background_id=2, timeout=30)
     assert ended["exit_code"] == 3 and ended["still_running"] is False, ended
     assert "background command 2" not in coding.terminal(admission, "true")["text"]

@@ -842,6 +842,16 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   the file the same 4 fail in both. No work was judged wrongly by it, because such a test fails on the starting
   state too, but none could show anything either. Where the file names `::1` `localhost` as well, that address
   comes first, and a server of Node.js on `localhost` is not found at 127.0.0.1; so it names 127.0.0.1 alone.
+- **E102** (2026-12-23, in the records of the first two Runs of a real model with T126) The model wrote a note
+  with every call that it made before the platform's own check, and no command blocked the terminal. In one of
+  the Runs four commands were in the background: two searches that went there when the next command came, and
+  a test suite of several minutes that the model started there, twice. It never used `background_id`. To end
+  a search it tried `kill %1`, `jobs` and `pkill`; the first one ended so, the second went on for eleven
+  minutes beside the suite, on the same CPUs. To learn how far the suite was it read the kept file five times,
+  twice after a `sleep`. Twelve calls after the start it started the suite again, while the first still ran.
+  Each answer in between had ended with a line such as `[running in the background: 2, for 577 s; 3, for
+  165 s]`: true, and of no use to a reader who no longer knows what 2 and 3 are. That `reset` stops one stood
+  in the definition only, and that a `timeout` lets one call wait for the end stood nowhere beside the number.
 
 ## 3. Outside facts (read 2026-12-17)
 
@@ -2794,6 +2804,13 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   image, whose screen the model would have to read); refusing until the command ends (what T117 left);
   commands that outlive their session (a session is one attempt's, principle X, and nobody would be there to
   stop them). Rule: INV-COD-46.
+
+  *A number needs its name, and the way to use it (T153, E102).* The line of what still runs names each
+  command by its text, cut short, because it is read many calls after the number was given; and the answer
+  that gives the number says how to wait for the end in one call and how to stop it. Not chosen: to stop a
+  command at the time that its call was given (a build that needs a minute more would be lost, and the model
+  is told that it goes on), and to refuse a command that runs already (the second may be meant). Whether a
+  model now waits and stops as it should is not measured.
 - **D114 The model says what a call is for, and nobody has to believe it (T127, 2026-12-23).** `note` is the
   first field of both tools and required by their definitions, because a field that is only offered is
   filled in one task and left out in the next (E78), and because most models write a call's fields in the

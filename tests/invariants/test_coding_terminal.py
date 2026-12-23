@@ -251,8 +251,8 @@ def test_a_background_command_leaves_the_terminal_free_and_its_end_is_told_once(
     )
     assert started["still_running"] is True and started["exit_code"] is None
     assert re.match(
-        r"\[background command 1 runs: background_id 1 with an empty command waits for it and "
-        r"reads its new output; the whole output is in /\S+/pd-output/1\.txt\]$",
+        r"\[background command 1 runs; to wait for its end .*; the whole output is in "
+        r"/\S+/pd-output/1\.txt\]$",
         started["text"],
     )
     (fact,) = started["background"]
@@ -261,7 +261,10 @@ def test_a_background_command_leaves_the_terminal_free_and_its_end_is_told_once(
 
     free = terminal("echo free")
     assert free["text"].startswith("free\n[exit code: 0] ")
-    assert re.search(r"\n\[running in the background: 1, for \d+ s\]$", free["text"])
+    assert re.search(
+        r"\n\[running in the background: 1 \(until .*\(exit 3\)\), for \d+ s\]$",
+        free["text"],
+    )
 
     terminal.go()
     _ended(terminal, 1)
@@ -340,9 +343,8 @@ def test_the_next_command_runs_beside_the_one_that_is_not_finished(
     assert said[4].endswith("/sub dir") and result["exit_code"] == 0
     assert re.search(
         r"\n\[the command before this one still runs after \d+ s and goes on as background "
-        r"command 1: background_id 1 with an empty command waits for it and reads its new "
-        r"output; the whole output is in /\S+\] \[this is a new shell, with the directory and "
-        r"the variables from before that command\]$",
+        r"command 1; to wait for its end .*; the whole output is in /\S+\] \[this is a new "
+        r"shell, with the directory and the variables from before that command\]$",
         result["text"],
     )
     (fact,) = result["background"]
@@ -354,6 +356,36 @@ def test_the_next_command_runs_beside_the_one_that_is_not_finished(
 
 
 @pytest.mark.invariant("INV-COD-46")
+def test_a_model_is_told_what_runs_in_the_background_and_how_to_wait_and_to_stop(
+    terminal, quick  # noqa: F811
+):
+    """Many calls later a number alone says nothing: a model started the same suite twice, waited
+    with ``sleep`` and looked for the processes to stop. So the number comes with both ways, and
+    each later answer names the command beside it."""
+    how = (
+        "; to wait for its end and read its new output: background_id {0} with an empty command "
+        "and a timeout; to stop it: background_id {0} with reset; the whole output is in /"
+    )
+    terminal("echo first")
+    started = terminal("cd /\nsleep 30  # \x07\u202eserves\tall", background=True)
+    assert started["text"].startswith("[background command 1 runs" + how.format(1))
+    terminal("cd / && sleep 31; " + "echo again; " * 9 + "echo the end", silence=0.1)
+    moved = terminal("echo free")["text"]
+    assert " and goes on as background command 2" + how.format(2) in moved
+    one = "[running in the background: 1 (cd / sleep 30 # serves all), for "
+    assert one in moved and " 2 (" not in moved
+    both = terminal("echo free")["text"]
+    assert one in both
+    two = "; 2 (cd / && sleep 31; echo again; ech ... o again; echo again; echo the end), for "
+    assert two in both, both
+    # and both ways do what the notices say
+    waited = terminal(background_id=2, timeout=1)
+    assert "[still running after the call's timeout of 1 s]" in waited["text"]
+    stopped = terminal(background_id=2, reset=True)
+    assert stopped["text"].startswith("[background command 2 was stopped after ")
+
+
+@pytest.mark.invariant("INV-COD-46")
 def test_a_background_command_is_waited_for_answered_and_stopped_by_its_number(
     terminal, quick, monkeypatch  # noqa: F811
 ):
@@ -362,7 +394,7 @@ def test_a_background_command_is_waited_for_answered_and_stopped_by_its_number(
         asked = terminal(
             "read -p 'name? ' name; echo hi $name; (exit 6)", background=True
         )
-    assert asked["text"].startswith("name? \n[background command 1 runs: ")
+    assert asked["text"].startswith("name? \n[background command 1 runs; ")
     terminal("sleep 30 & sleep 31", background=True)
     waited = terminal(background_id=1, silence=0.3)
     assert waited["still_running"] is True

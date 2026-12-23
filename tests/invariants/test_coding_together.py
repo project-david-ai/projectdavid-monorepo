@@ -705,9 +705,10 @@ def test_a_group_tells_of_the_commands_in_the_background_as_single_calls_do(shel
     # what still runs goes on there, and the calls run in the shell that takes its place
     first, second = _together(shell, "echo a", "echo b")
     assert first["text"].startswith("a\n[exit code: 0]")
-    assert "still runs" in first["text"] and "background command 1:" in first["text"]
+    assert "still runs" in first["text"] and "background command 1;" in first["text"]
     assert second["text"].startswith("b\n[exit code: 0]")
-    assert "\n[running in the background: 1, for " in second["text"]
+    running = "\n[running in the background: 1 (sleep 2.6; echo done), for "
+    assert running in second["text"]
     # beside it they run at the same time, and its end is told once, whoever ends next
     slow, quick, last = _together(
         shell,
@@ -716,7 +717,7 @@ def test_a_group_tells_of_the_commands_in_the_background_as_single_calls_do(shel
         {"command": "sleep 3.3; echo e", "timeout": 20},
     )
     assert [r["text"][:2] for r in (slow, quick, last)] == ["c\n", "d\n", "e\n"]
-    assert "\n[running in the background: 1, for " in quick["text"]
+    assert running in quick["text"]
     assert "\n[background command 1 has ended with exit code 0 after " in slow["text"]
     assert "background" not in last["text"]
     facts = [r["background"] for r in (first, second, quick, slow, last)]

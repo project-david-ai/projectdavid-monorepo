@@ -1162,7 +1162,8 @@ Phase 2 (coding tools):
   a command beside its work, to wait for it, read its new output, type into it and stop it by its number,
   and a command that still runs when the next one comes MUST go on beside that one instead of refusing
   it. The end of each MUST be told once, with its own exit code, with the next answer of either tool, and
-  every answer of the terminal MUST name those that run. At most four may run in a session, all of them
+  every answer of the terminal MUST name those that run, by number and by command, with how to wait for one
+  and how to stop it in the answer that gives it its number (T153). At most four may run in a session, all of them
   within the session's own bounds, and none MUST outlive it; a session that has taken another one's place
   MUST say so. In approve mode each of these calls MUST wait for the owner like any other. Contract:
   contracts/coding-tools.md, sections 2, 3 and 7. Invariant: INV-COD-46.
