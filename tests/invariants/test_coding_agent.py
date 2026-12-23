@@ -3958,6 +3958,9 @@ def _settings(root: Path, **overrides):
 def coding(tmp_path):
     """A coding service over the stand-in runtime; ``coding(**settings)`` builds another."""
     services: list = []
+    # where a guest that mounts nothing finds the starting state: an empty one
+    start = tmp_path / "start"
+    start.mkdir()
 
     def build(**overrides):
         runtime = _StandInRuntime(tmp_path)
@@ -3975,7 +3978,7 @@ def coding(tmp_path):
                     workspace_path="/workspace",
                     python=sys.executable,
                     shell="/bin/bash",
-                    start_path="/mnt",
+                    start_path=str(start),
                 )
             },
             runtime=runtime,
@@ -4668,14 +4671,12 @@ def test_the_guest_gets_no_credential_and_its_spec_closes_the_network(
     assert all(caps == [] for caps in process["capabilities"].values())
     assert spec["root"]["readonly"] is True
     # the last is the state that the Run found, which nothing in the session can change
+    start = service.environments["standard"].start_path
     assert sorted(m["destination"] for m in spec["mounts"]) == sorted(
-        ["/proc", "/dev", "/dev/shm", "/tmp", "/workspace", "/mnt"]
+        ["/proc", "/dev", "/dev/shm", "/tmp", "/workspace", start]
     )
-    assert all(
-        "ro" in m["options"]
-        for m in spec["mounts"]
-        if m["destination"] == "/mnt"
-    )
+    (mount,) = [m for m in spec["mounts"] if m["destination"] == start]
+    assert "ro" in mount["options"]
     assert "--network=none" in runsc_command(
         GVisorSettings(), bundle="b", container_id="c", rootless=True
     )

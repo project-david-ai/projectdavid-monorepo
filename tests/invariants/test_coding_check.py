@@ -19,6 +19,7 @@ from __future__ import annotations
 import importlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -125,6 +126,7 @@ class _Project:
             "env": {"PATH": path, "HOME": str(self.base / "home"), **(env or {})},
             "suite_seconds": 60,
             "other_seconds": 60,
+            "seconds": 300,
             **config,
         }
         done = subprocess.run(
@@ -201,6 +203,14 @@ def test_a_new_test_that_passes_without_the_change_shows_nothing(project):
     # once its reply says why no test can show the change, the project's own still have to pass
     suite = _only(work.check(explained={"no_new_test": True}))
     assert suite["whole"]["complete"] is True
+    # one that is skipped on the work was not seen to pass, though it fails without the change
+    skipped = NEW_TEST.replace(
+        "    assert",
+        "    if calc.add(3, 1) == 4:\n        pytest.skip('done')\n    assert",
+    )
+    skipped = {"calc.py": FIXED, "tests/test_add.py": "import pytest\n" + skipped}
+    suite = _only(project(skipped, name="skipped").check())
+    assert suite["added"] == {"files": ["tests/test_add.py"], "fail_before": False}
 
 
 @pytest.mark.invariant("INV-COD-42", "INV-COD-43")
@@ -317,6 +327,447 @@ def test_a_suite_that_runs_out_of_its_time_says_what_ran_and_what_failed(project
     }
     facts = project(now, waits, "hangs").check(source=hanging, other_seconds=12)
     assert "tests/test_wait.py::test_wait" in _only(facts)["new"]
+
+
+def _patched(**constants):
+    """The guest with other times, so that a test need not wait for minutes."""
+    source = GUEST
+    for name, value in constants.items():
+        source, found = re.subn(rf"(?m)^{name} = .*$", f"{name} = {value}", source)
+        assert found == 1, name
+    return source
+
+
+def _passes(facts, **given):
+    """The verdict of Core on what the guest found, as the service hands it over."""
+    given = {**NOT_SAID, **given}
+    return coding_check.judge(work_check.clean(facts), given)
+
+
+#: Tests that fail before the task as after it, a second each, and one that passes and is slow.
+OLD_AND_SLOW = "import time\n\n\ndef test_fine():\n    time.sleep(4)\n" + "".join(
+    f"\n\ndef test_old_{n}():\n    time.sleep(1)\n    assert False\n" for n in range(6)
+)
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_a_failure_that_nobody_saw_on_the_starting_state_is_told_and_held_against_nobody(
+    project,
+):
+    """A large project can have more old failures than the time lets repeat (GAP-97)."""
+    start = {**PROJECT, "tests/test_known.py": OLD_AND_SLOW}
+    # the change breaks a test that is far from it, and that runs first
+    start["tests/test_a.py"] = "def test_a():\n    assert open('price').read() == '1'\n"
+    start["price"] = "1"
+    old = [f"tests/test_known.py::test_old_{n}" for n in range(6)]
+    short = _patched(KEPT_SECONDS=4)
+
+    facts = project(start=start).check(source=short)
+    suite = _only(facts)
+    assert suite["whole"]["failed"] == 7 and suite["new"] == []
+    seen = [name for name in suite["old"] if name != KNOWN]
+    assert seen == old[: len(seen)] and suite["unseen"] == old[len(seen) :]
+    assert 0 < len(seen) < 6
+    verdict = _passes(facts)
+    assert verdict.passed, verdict
+    assert "the check could not see whether" in verdict.line()
+    assert f"`{suite['unseen'][0]}`" in verdict.line()
+
+    # and what was seen to pass there still counts
+    facts = project({**GOOD, "price": "2"}, start, "broken").check(source=short)
+    assert _only(facts)["new"] == ["tests/test_a.py::test_a"]
+    assert _only(facts)["unseen"] and not _passes(facts).passed
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_of_a_file_only_the_tests_that_fail_run_on_the_starting_state(project):
+    """Else the slow ones that pass take the time in which old failures are told from new ones."""
+    slow = OLD_AND_SLOW.replace("time.sleep(1)", "pass").replace("sleep(4)", "sleep(6)")
+    work = project(start={**PROJECT, "tests/test_known.py": slow})
+    suite = _only(work.check(source=_patched(KEPT_SECONDS=5)))
+    assert (suite["new_count"], suite["unseen_count"], suite["old_count"]) == (0, 0, 7)
+    # a parameter without a name of its own has another one in every run
+    odd = (
+        "import pytest\n\n\n@pytest.mark.parametrize('it', [object()], ids=repr)\n"
+        "def test_odd(it):\n    assert False\n"
+    )
+    suite = _only(
+        project(start={**PROJECT, "tests/test_o.py": odd}, name="odd").check()
+    )
+    assert (suite["new_count"], suite["old_count"]) == (0, 2)
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_a_module_that_no_longer_loads_is_new_also_when_the_time_was_up(project):
+    start = {
+        **PROJECT,
+        "calc.py": CALC + "\n\ndef gone():\n    pass\n",
+        "tests/test_a.py": "import calc\n" + OLD_AND_SLOW,
+        "tests/test_b.py": "from calc import gone\n\n\ndef test_gone():\n    gone()\n",
+    }
+    # and so is a test in a file that this Run wrote, which has no earlier state
+    work = {**GOOD, "tests/test_add.py": NEW_TEST.replace("== 4", "== 5")}
+    suite = _only(project(work, start).check(source=_patched(KEPT_SECONDS=4)))
+    assert suite["new"] == ["tests/test_add.py::test_add", "tests/test_b.py"]
+    assert suite["unseen_count"] > 0
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_a_second_run_that_was_cut_off_excuses_only_what_it_saw_pass(project):
+    slow = "import calc, time\n" + "".join(
+        f"\n\ndef test_{n}():\n    time.sleep(3 * (calc.sub(3, 1) != 2))\n"
+        "    assert calc.sub(3, 1) == 2\n"
+        for n in range(3)
+    )
+    work = project({**GOOD, "calc.py": SPOILT}, {**PROJECT, "tests/test_s.py": slow})
+    suite = _only(work.check(source=_patched(KEPT_SECONDS=5)))
+    assert suite["flaky"] == [] and suite["new_count"] == 4
+
+
+@pytest.mark.invariant("INV-COD-42", "INV-COD-43")
+def test_what_the_time_did_not_show_of_the_new_and_the_earlier_tests_is_no_fault(
+    project,
+):
+    waits = "import calc, time\n\n\ndef test_add():\n    good = calc.add(3, 1) == 4\n"
+    waits += "    time.sleep(0 if good else 60)\n    assert good{}\n"
+    # the new test would fail without the change, but it hangs there first
+    work = project({"calc.py": FIXED, "tests/test_add.py": waits.format("")})
+    facts = work.check(source=_patched(KEPT_SECONDS=4))
+    assert _only(facts)["added"]["fail_before"] is None
+    assert _only(facts)["whole"]["complete"] is True and _passes(facts).passed
+    # an earlier version that fails now, and of which nobody saw how it did before
+    start = {**PROJECT, "tests/test_add.py": waits.format(" is None")}
+    work = project({**GOOD, "calc.py": FIXED}, start, "earlier")
+    suite = _only(work.check(source=_patched(KEPT_SECONDS=4)))
+    assert suite["replaced"]["failed"] == []
+    assert "tests/test_add.py::test_add" in suite["unseen"]
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_a_command_that_fails_as_a_whole_is_held_only_against_what_was_seen_of_it(
+    project,
+):
+    """``make test`` and its like, which name no test."""
+    explained = {"no_new_test": True}
+    source = _patched(KEPT_SECONDS=2)
+    short = source.replace("2 * ran.seconds + 30", "2 * ran.seconds + 3")
+    assert short != source
+
+    def found(name, there, now, source=short):
+        script = f"if grep -q 1 value; then {there}; else {now}; fi\n"
+        work = project({"value": "2\n"}, {"value": "1\n", "run.sh": script}, name)
+        facts = work.check(command="sh run.sh", explained=explained, source=source)
+        suite = _only(facts)
+        counts = [suite[f"{kind}_count"] for kind in ("new", "old", "unseen")]
+        return counts, _passes(facts, **explained)
+
+    # it still ran there when the time was up
+    counts, verdict = found("cut", "sleep 60", "echo 5 passing; exit 1")
+    assert counts == [0, 0, 1] and verdict.passed
+    told = "`sh run.sh` ends with exit code 1, and the check could not see whether"
+    assert told in verdict.line()
+    # without a number that says how many tests ran, nothing shows the work
+    counts, verdict = found("silent", "sleep 60", "exit 1")
+    assert counts == [0, 0, 1] and verdict.error == E.UNVERIFIED_NOT_RUN
+    assert "not only because of the change" not in verdict.line()
+    # it ran tests there, of which one failed, and now it runs none any more
+    there = "echo 5 passing; echo 1 failing; exit 1"
+    counts, verdict = found("breaks off", there, "exit 2")
+    assert counts == [1, 0, 0] and verdict.error == E.UNVERIFIED_FAILURES
+    # one that takes longer gets the time that the whole suites have left
+    there = "sleep 6; echo 5 passing; echo 1 failing; exit 1"
+    counts, verdict = found("slow", there, there, source)
+    assert counts == [0, 1, 0] and verdict.passed
+
+
+#: A test program of the project's own, as Django has one: it takes modules, says how each test did,
+#: and gives up before the first one when it cannot run what it was asked for.
+OWN_RUNNER = """
+import os, sys, unittest
+
+here = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [here, os.path.dirname(here)]
+labels = [name for name in sys.argv[1:] if name not in ("-v", "2")]
+with open(os.environ.get("STARTED", os.devnull), "a") as started:
+    started.write(" ".join(labels) + "\\n")
+if any(name.startswith("geo_tests") for name in labels):
+    sys.exit("Aborting: geo_tests need a database that is not here.")
+import settings
+labels = labels or ["calc_tests." + name[:-3] for name in sorted(os.listdir(here + "/calc_tests"))]
+tests = unittest.defaultTestLoader.loadTestsFromNames(name for name in labels if "test_" in name)
+sys.exit(not unittest.TextTestRunner(verbosity=2).run(tests).wasSuccessful())
+"""
+
+
+def _case(name, asserts):
+    return (
+        f"import unittest\n\nimport calc\n\n\nclass {name.title()}(unittest.TestCase):\n"
+        f"    def test_{name}(self):\n        self.assertEqual({asserts})\n"
+    )
+
+
+SUB_CASE, ADD_CASE = _case("sub", "calc.sub(3, 1), 2"), _case(
+    "add", "calc.add(3, 1), 4"
+)
+
+
+def _flaky(marker, held):
+    """A case of which one part fails the first time that it runs, and never again."""
+    decorated = "    @classmethod\n" if held.endswith("(cls)") else ""
+    return (
+        "import os\nimport unittest\n\n\nclass Now(unittest.TestCase):\n"
+        f"{decorated}    def {held}:\n        first = not os.path.exists({str(marker)!r})\n"
+        f"        open({str(marker)!r}, 'w').close()\n        assert not first\n"
+        "\n    def test_fine(self):\n        pass\n"
+    )
+
+
+def _in_a_function(case, name):
+    """The case is made when the module loads: the name that it then has finds nothing."""
+    imports, _, case = case.rpartition("\n\n\n")
+    case = "    " + case.replace("\n    ", "\n        ")
+    return (
+        f"{imports}\n\n\ndef made():\n{case}\n    return {name}\n\n\n{name} = made()\n"
+    )
+
+
+LABELS = {
+    "calc.py": CALC,
+    "tests/runtests.py": OWN_RUNNER,
+    "tests/settings.py": "",
+    "tests/calc_tests/test_calc.py": SUB_CASE,
+    "tests/calc_tests/test_others.py": SUB_CASE.replace("Sub", "Others"),
+    "tests/geo_tests/test_calc.py": SUB_CASE,
+}
+GEO = "tests/geo_tests/test_calc.py"
+ADD = "tests/calc_tests/test_add.py"
+
+
+@pytest.mark.invariant("INV-COD-42", "INV-COD-43")
+@pytest.mark.parametrize("where", ["a new file", "a file that was there"])
+def test_a_test_that_fails_before_and_after_the_change_never_shows_it(project, where):
+    """The runner breaks off for a file near the change, and with it for the new test (GAP-97)."""
+    wrong = {"calc.py": CALC.replace("a - b", "a * b", 1)}
+    if where == "a new file":
+        wrong[ADD], failing = ADD_CASE, "calc_tests.test_add.Add.test_add"
+    else:
+        added = ADD_CASE[ADD_CASE.index("class") :]
+        wrong["tests/calc_tests/test_calc.py"] = SUB_CASE + "\n\n" + added
+        failing = "calc_tests.test_calc.Add.test_add"
+    facts = project(wrong, LABELS).check()
+    suite = _only(facts)
+    assert suite["new"] == [failing] and "added" not in suite and "whole" not in suite
+    assert _passes(facts).error == E.UNVERIFIED_FAILURES
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_a_file_for_which_the_runner_breaks_off_keeps_no_other_from_being_run(project):
+    work = project({"calc.py": FIXED, ADD: ADD_CASE}, LABELS)
+    facts = work.check()
+    suite = _only(facts)
+    # the neighbours that can run did, and the one that cannot is named: before the task as after it
+    assert suite["near"]["passed"] == 3 and suite["added"]["fail_before"] is True
+    assert (suite["new"], suite["old"]) == ([], [GEO])
+    assert _passes(facts).passed and f"`{GEO}`" in _passes(facts).line()
+    assert work.shown.count(f"The runner broke off for {GEO}\n") == 2
+    # a neighbour that ran before and for which the runner breaks off now is a new failure
+    spoilt = {
+        "calc.py": FIXED,
+        ADD: ADD_CASE,
+        "tests/settings.py": "raise SystemExit(3)\n",
+    }
+    suite = _only(project(spoilt, LABELS, "spoilt").check())
+    assert {ADD, "tests/calc_tests/test_calc.py"} <= set(suite["new"])
+    assert GEO in suite["old"]
+
+    # pytest breaks off in the same way when a folder's conftest.py does not load
+    start = {**PROJECT, "tests/geo/conftest.py": "raise RuntimeError('no database')\n"}
+    start["tests/geo/test_calc.py"] = OLD_TESTS
+    facts = project(start=start, name="pytest").check()
+    suite = _only(facts)
+    assert suite["near"]["passed"] == 2 and suite["new"] == []
+    assert set(suite["old"]) == {KNOWN, "tests/geo/test_calc.py", "tests/geo"}
+    assert _passes(facts).passed
+
+
+@pytest.mark.invariant("INV-COD-42", "INV-COD-43")
+@pytest.mark.parametrize("where", ["a new file", "a file that was there"])
+def test_a_new_test_that_cannot_run_shows_nothing(project, where):
+    geo, path = SUB_CASE + "\n\n" + ADD_CASE[ADD_CASE.index("class") :], GEO
+    if where == "a new file":
+        geo, path = ADD_CASE, "tests/geo_tests/test_add.py"
+    work = project({"calc.py": FIXED, path: geo}, LABELS)
+    facts = work.check()
+    suite = _only(facts)
+    assert suite["added"] == {"files": [path], "fail_before": False}
+    assert (suite["new"], suite["old"]) == ([], [GEO])
+    verdict = _passes(facts)
+    assert verdict.error == E.UNVERIFIED_NO_NEW_TEST
+    # the model reads why
+    assert "Aborting: geo_tests need a database that is not here." in verdict.answer(1)
+    facts = work.check(explained={"no_new_test": True})
+    assert _passes(facts, no_new_test=True).passed
+    assert _only(facts)["whole"]["passed"] == 2
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_a_runner_that_runs_nothing_is_not_asked_file_by_file(project, tmp_path):
+    start = {**LABELS, "tests/settings.py": "raise SystemExit(3)\n"}
+    start.update({f"tests/calc_tests/test_{n}.py": SUB_CASE for n in range(9)})
+    started = tmp_path / "started"
+    work = project({"calc.py": FIXED, ADD: ADD_CASE}, start)
+    facts = work.check(env={"STARTED": str(started)})
+    # of twelve files near the change two alone, and the same two and the new one without the change
+    assert len(started.read_text().splitlines()) == 1 + 4 + 3
+    # and no test of the task is blamed for what keeps every one from being run
+    assert _only(facts)["new"] == [] and not _only(facts)["near"]["counted"]
+    verdict = _passes(facts)
+    assert verdict.error == E.UNVERIFIED_NOT_RUN
+    assert "exit code 3, and not only because of the change" in verdict.answer(1)
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_only_a_test_that_is_seen_to_pass_when_repeated_is_excused(project):
+    """A runner does not find each failure by the name that it gave it."""
+    apart = SUB_CASE.replace("import calc\n", "calc = __import__('ca' + 'lc')\n")
+    apart = apart.replace(
+        "    def test_sub",
+        "    @classmethod\n    def setUpClass(cls):\n        assert calc.sub(3, 1) == 2\n\n"
+        "    def test_sub",
+    )
+    start = {**LABELS, "tests/calc_tests/test_others.py": apart}
+    facts = project({"calc.py": SPOILT, ADD: ADD_CASE}, start).check()
+    assert "calc_tests.test_calc.Sub.test_sub" in _only(facts)["new"]
+    del start["tests/calc_tests/test_calc.py"]
+    facts = project({"calc.py": SPOILT, ADD: ADD_CASE}, start, "class").check()
+    suite = _only(facts)
+    assert suite["flaky"] == []
+    assert suite["new"] == ["calc_tests.test_others.Sub.setUpClass"]
+    start["tests/calc_tests/test_others.py"] = _in_a_function(SUB_CASE, "Sub")
+    suite = _only(project({"calc.py": SPOILT, ADD: ADD_CASE}, start, "made").check())
+    assert suite["flaky"] == []
+    assert suite["new"] == ["calc_tests.test_others.made.<locals>.Sub.test_sub"]
+
+
+@pytest.mark.invariant("INV-COD-42")
+@pytest.mark.parametrize("how", ["its class", "made in a function", "not taken"])
+def test_a_failure_that_the_runner_cannot_repeat_by_name_is_repeated_with_its_file(
+    project, tmp_path, how
+):
+    held, start = "test_now_and_then(self)", dict(LABELS)
+    if how == "its class":
+        held = "setUpClass(cls)"
+    case, name = _flaky(tmp_path / "ran-once", held), "Now." + held.split("(")[0]
+    if how == "made in a function":
+        case, name = _in_a_function(case, "Now"), "made.<locals>." + name
+    elif how == "not taken":
+        start["tests/settings.py"] = (
+            "import sys\n\nif any(name.count('.') > 1 for name in sys.argv):\n    sys.exit(2)\n"
+        )
+    start["tests/calc_tests/test_others.py"] = case
+    suite = _only(project({"calc.py": FIXED, ADD: ADD_CASE}, start).check())
+    assert (suite["new"], suite["flaky"]) == ([], ["calc_tests.test_others." + name])
+
+
+@pytest.mark.invariant("INV-COD-42", "INV-COD-43")
+def test_an_earlier_test_for_which_the_runner_breaks_off_now_fails(project):
+    needs = (
+        "import calc\n\nif not hasattr(calc, 'sub'):\n    raise SystemExit('no sub')\n"
+    )
+    start = {**LABELS, "tests/calc_tests/test_calc.py": needs + SUB_CASE}
+    for other in ("tests/calc_tests/test_others.py", GEO):
+        del start[other]
+    work = {
+        "calc.py": "def add(a, b):\n    return a + b\n",
+        "tests/calc_tests/test_calc.py": ADD_CASE,
+    }
+    facts = project(work, start).check()
+    assert _only(facts)["replaced"]["failed"] == ["tests/calc_tests/test_calc.py"]
+    assert _passes(facts).error == E.UNVERIFIED_CHANGED_TESTS
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_a_runner_that_dies_on_its_way_has_not_shown_the_rest(project):
+    dies = "import os\n\n\ndef test_dies():\n    if open('price').read() in '{}':\n        os._exit(3)\n"
+    start = {**PROJECT, "price": "1", "tests/test_dies.py": dies.format("2")}
+    start["tests/test_zz.py"] = "def test_never():\n    assert True\n"
+    facts = project({**GOOD, "price": "2"}, start).check()
+    suite = _only(facts)
+    assert suite["old"] == [KNOWN] and (suite["new"], suite["new_count"]) == ([], 1)
+    assert "ends with exit code 3, which it did not before" in _passes(facts).line()
+    # where it dies before the task too, the owner is told that the rest did not run
+    start["tests/test_dies.py"] = dies.format("12")
+    facts = project({**GOOD, "price": "2"}, start, "both").check()
+    verdict = _passes(facts)
+    assert verdict.passed and _only(facts)["new_count"] == 0
+    assert "when it broke off with exit code 3; the rest did not run" in verdict.line()
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_of_a_module_that_did_not_load_before_only_the_runs_own_test_answers(project):
+    late = "import calc\n\nLATE = calc.late\n\n\ndef test_known():\n    assert False\n"
+    start = {**PROJECT, "tests/test_late.py": late}
+    loads = {**GOOD, "calc.py": FIXED + "\n\ndef late():\n    pass\n"}
+    facts = project(loads, start).check()
+    assert "tests/test_late.py::test_known" in _only(facts)["old"]
+    assert _passes(facts).passed
+    wrong = {
+        **loads,
+        "tests/test_late.py": late + "\n\ndef test_mine():\n    assert 0\n",
+    }
+    facts = project(wrong, start, "wrong").check()
+    assert _only(facts)["new"] == ["tests/test_late.py::test_mine"]
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_a_test_of_the_runs_own_answers_for_itself_also_when_the_time_was_up(project):
+    start = {**PROJECT, "tests/test_known.py": "import calc\n" + OLD_AND_SLOW}
+    mine = start["tests/test_known.py"] + "\n\ndef test_mine():\n    assert False\n"
+    work = project({**GOOD, "tests/test_known.py": mine}, start)
+    suite = _only(work.check(source=_patched(KEPT_SECONDS=4)))
+    assert suite["new"] == ["tests/test_known.py::test_mine"]
+    assert suite["unseen_count"] > 0
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_with_other_settings_only_tests_that_were_seen_to_pass_are_left_out(project):
+    """The whole suite runs with the earlier settings, under which a new test may not load."""
+    start = {**PROJECT, "pytest.ini": "[pytest]\npythonpath = . src\n"}
+    slow = (
+        NEW_TEST
+        + "\n\ndef test_slow():\n    import time\n\n    time.sleep(6)\n    assert 0\n"
+    )
+    work = {
+        "calc.py": FIXED,
+        "tests/test_add.py": slow,
+        "pytest.ini": PROJECT["pytest.ini"],
+    }
+    suite = _only(project(work, start).check(source=_patched(NEAR_SECONDS=4)))
+    assert suite["config"] == ["pytest.ini"]
+    assert suite["new"] == ["tests/test_add.py::test_slow"]
+
+
+@pytest.mark.parametrize("which", ["near", "whole"])
+@pytest.mark.invariant("INV-COD-42")
+def test_a_check_ends_before_the_service_gives_it_up(project, which):
+    """However much is left to look at: later than that nothing at all would be known."""
+    imports = "import calc\n" if which == "near" else ""
+    start = {**PROJECT, "tests/test_known.py": imports + OLD_AND_SLOW}
+    began = time.monotonic()
+    work = project(start=start)
+    suite = _only(work.check(source=_patched(END_SECONDS=5), seconds=14))
+    assert time.monotonic() - began < 30
+    assert (suite.get(which) or {"complete": False})["complete"] is False
+    # on a slow machine there is no time left to begin with the whole suite
+    assert which == "near" or "whole" in suite or suite["left_out"]
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_more_files_than_a_command_can_name_are_run_with_all_the_others(project):
+    work = project({**GOOD, "calc.py": SPOILT})
+    suite = _only(work.check(source=_patched(LONGEST=30)))
+    assert (suite["new"], suite["old"]) == ([SUB], [KNOWN])
+    assert "Tests near the change: python -m pytest\n" in work.shown
 
 
 @pytest.mark.invariant("INV-COD-41")
@@ -466,6 +917,15 @@ def test_without_pytest_pythons_own_runner_finds_the_tests(project, tmp_path):
     assert (suite["whole"]["passed"], suite["added"]["fail_before"]) == (2, True)
     spoilt = project({"calc.py": SPOILT, "test_add.py": new}, start, "spoilt")
     assert _only(spoilt.check(env=env))["new"] == ["test_sub.Sub.test_sub"]
+    # it names a test by the folder in which it looked, and finds it from there by its file only
+    start = {"calc.py": CALC, "tests/test_sub.py": old}
+    start["tests/test_now.py"] = _flaky(
+        tmp_path / "ran-once", "test_now_and_then(self)"
+    )
+    apart = project({"calc.py": FIXED, "tests/test_add.py": new}, start, "apart")
+    suite = _only(apart.check(env=env))
+    assert suite["command"] == "python -m unittest discover -v -s tests"
+    assert (suite["new"], suite["flaky"]) == ([], ["test_now.Now.test_now_and_then"])
 
 
 @pytest.mark.invariant("INV-COD-42")
@@ -556,10 +1016,12 @@ def _environment(tmp_path, made=(), workspace="/workspace"):
 
 @pytest.mark.invariant("INV-COD-42")
 def test_every_mount_of_a_session_goes_to_a_folder_that_its_environment_has(
-    coding, tmp_path
+    coding, tmp_path, monkeypatch
 ):
     """The root may itself be mounted read-only, so nothing can be made there for a mount."""
-    root, environment, refused = _environment(tmp_path, ("mnt", "srv", "media"))
+    # the stand-in mounts nothing: it must not look into this machine's own /mnt
+    monkeypatch.setattr(environments, "START_PLACES", ("/start-of-this-test",))
+    root, environment, refused = _environment(tmp_path, ("start-of-this-test",))
     assert refused is None
     service = coding.default
     service.environments["standard"] = replace(environment, python=sys.executable)
@@ -578,7 +1040,7 @@ def test_every_mount_of_a_session_goes_to_a_folder_that_its_environment_has(
         mounts = json.loads((Path(bundle) / "config.json").read_text())["mounts"]
         places.append([m["destination"] for m in mounts if m["type"] == "bind"])
     # only a session that can change something has the starting state beside the workspace
-    assert places == [["/workspace", "/mnt"], ["/workspace"]]
+    assert places == [["/workspace", "/start-of-this-test"], ["/workspace"]]
     assert all((root / place.lstrip("/")).is_dir() for place in places[0])
 
 
@@ -777,7 +1239,7 @@ def _suite(**more):
     facts.update(declared="start", left_out=False, concerned=True, config=[])
     facts.update(near=_ran(1), whole=_ran(), replaced=None)
     facts["added"] = {"files": ["tests/test_x.py"], "fail_before": True}
-    for name in ("new", "old", "flaky"):
+    for name in ("new", "old", "flaky", "unseen"):
         facts.update({name: [], name + "_count": len(more.get(name, ()))})
     return {**facts, **more}
 
@@ -1289,11 +1751,37 @@ JUDGED = {
         None,
         "failed before this task too: `t::a`",
     ),
+    "failures that nobody saw before the task": (
+        _found(
+            _suite(whole=_ran(3, 9), unseen=["t::b", "t::c"], unseen_count=2),
+        ),
+        {},
+        None,
+        "2 tests fail, and the check could not see whether they did before this task: `t::b`, "
+        "`t::c`.",
+    ),
+    "a command of which nobody saw how it ends before the task": (
+        _found(_suite(**OTHER, whole=_ran(5, code=2), unseen_count=1)),
+        {},
+        None,
+        "`make test` ends with exit code 2, and the check could not see whether it did before "
+        "this task.",
+    ),
     "failed once": (
         _found(_suite(flaky=["t::a"], flaky_count=1)),
         {},
         None,
         "passed when repeated: `t::a`",
+    ),
+    "a suite that broke off": (
+        _found(
+            _suite(
+                whole=_ran(90, 1, complete=False, code=139), old=["t::a"], old_count=2
+            ),
+        ),
+        {},
+        None,
+        "90 passed, 1 failed after 2 s, when it broke off with exit code 139; the rest did not run",
     ),
     "only a part ran": (
         _found(_suite(whole=_ran(90, complete=False, code=None, seconds=600))),
@@ -1392,7 +1880,7 @@ JUDGED = {
         _found(_suite(added={"files": ["t.py"], "fail_before": False})),
         {},
         E.UNVERIFIED_NO_NEW_TEST,
-        "pass without the change too",
+        "None of the tests of this task was seen to fail without the change and to pass with it",
     ),
     "a test that nothing runs": (
         _found(_suite(added=None), tests=[], stray=["t.sh"]),
@@ -1417,6 +1905,14 @@ JUDGED = {
         {},
         E.UNVERIFIED_NOT_RUN,
         "exit code 1, and not only because of the change",
+    ),
+    "a command that shows nothing, and nobody saw what it did before": (
+        _found(
+            _suite(**OTHER, whole=_ran(0, code=2, counted=False), unseen_count=1),
+        ),
+        {},
+        E.UNVERIFIED_NOT_RUN,
+        "`make test` showed no test that ran: it ended with exit code 2.",
     ),
     "a command of the task that shows nothing": (
         _found(_suite(**OTHER, whole=SILENT, declared="run")),

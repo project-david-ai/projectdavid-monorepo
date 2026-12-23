@@ -399,8 +399,8 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "            report[\"old\"] += [name for name in old if name not in report[\"old\"]]\n            failed = [name for name in failed if name not in old]\n"
-        replace: "            report[\"old\"] += [name for name in old if name not in report[\"old\"]]\n"
+      - find: "            if how == \"failed\":\n                old.append(name)\n"
+        replace: "            if how == \"failed\":\n                continue\n"
     tests: [test_coding_check.py::test_every_test_of_the_project_runs_on_work_whose_own_test_shows_it]
     rationale: "A test that failed before the task as well keeps every task of the project from completing."
 
@@ -408,7 +408,7 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "                failed = [name for name in failed if name not in passes]\n"
+      - find: "            failed = [name for name in failed if name not in passed]\n"
         replace: ""
     tests: [test_coding_check.py::test_a_failure_that_does_not_come_back_is_told_and_does_not_count]
     rationale: "A test that fails now and then sends the model after a fault that its work does not have."
@@ -435,8 +435,8 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "        if not ran.failed and (ran.code or ran.failures):\n            failed = [None]\n"
-        replace: ""
+      - find: "        nameless = whole and (ran.broke or not ran.failed)\n"
+        replace: "        nameless = False\n"
     tests: [test_coding_check.py::test_a_command_that_runs_no_single_files_is_compared_as_a_whole]
     rationale: "A command that says no names of tests fails, and nothing is said of it."
 
@@ -785,8 +785,8 @@ mutants:
     invariant: INV-COD-43
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "        return {\"files\": added, \"fail_before\": bool(shows) or broken}\n"
-        replace: "        return {\"files\": added, \"fail_before\": True}\n"
+      - find: "        return {\"files\": added, \"fail_before\": shows if known else None}\n"
+        replace: "        return {\"files\": added, \"fail_before\": True if known else None}\n"
     tests: [test_coding_check.py::test_a_new_test_that_passes_without_the_change_shows_nothing]
     rationale: "A new test is said to fail without the change although it does not."
 
@@ -803,8 +803,8 @@ mutants:
     invariant: INV-COD-43
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "        broken = not ran.failed and bool(ran.code) and ran.code != 5\n"
-        replace: "        broken = False\n"
+      - find: "            shows = now.code == 0\n"
+        replace: "            shows = False\n"
     tests: [test_coding_check.py::test_a_command_that_runs_no_single_files_is_compared_as_a_whole]
     rationale: "A new test whose command names no failed test never shows its change."
 
@@ -927,6 +927,33 @@ mutants:
     rationale: "A Run in plan mode is told to write tests into a workspace that it cannot change."
 
   # ---------------------------------------------------------------- INV-COD-38: a reminder after many steps without a change
+  - id: M-COD43-19
+    invariant: INV-COD-43
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            near = suite.own = runner.each(\n                suite, added, runner.left(room), say_so=\"The tests of this task\"\n            )\n"
+        replace: "            near = suite.own = runner.each(\n                suite, added, runner.left(room), say_so=\"The tests of this task\"\n            )\n            near.failed = []\n"
+    tests: [test_coding_check.py::test_a_test_that_fails_before_and_after_the_change_never_shows_it]
+    rationale: "A new test that fails with the change and without it is the proof of the change."
+
+  - id: M-COD43-20
+    invariant: INV-COD-43
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        shows = \"passed\" in self.shown(suite, now, ran.failed).values()\n"
+        replace: "        shows = \"failed\" not in self.shown(suite, now, ran.failed).values() and bool(\n            ran.failed\n        )\n"
+    tests: [test_coding_check.py::test_a_new_test_that_passes_without_the_change_shows_nothing]
+    rationale: "A new test that is skipped on the work shows the change, because it was not seen to fail."
+
+  - id: M-COD43-21
+    invariant: INV-COD-43
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            self.excerpt(\"The output of the tests of this task\", now.output, 3000)\n"
+        replace: "            pass\n"
+    tests: [test_coding_check.py::test_a_new_test_that_cannot_run_shows_nothing]
+    rationale: "The model is told that its new test shows nothing, and not that the runner refuses to run it."
+
   - id: M-COD38-31
     invariant: INV-COD-38
     file: apps/core/src/api/entities_api/services/coding_tool.py
@@ -1069,3 +1096,317 @@ mutants:
         replace: ""
     tests: [test_coding_check.py::test_every_mount_of_a_session_goes_to_a_folder_that_its_environment_has]
     rationale: "The runtime gets a mount without a place, so no session that can change anything starts."
+
+  - id: M-COD42-47
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            elif not ran.ended or ran.silent and not files:\n                how = None\n"
+        replace: ""
+    tests: [test_coding_check.py::test_a_failure_that_nobody_saw_on_the_starting_state_is_told_and_held_against_nobody]
+    rationale: "An old failure that the time did not let run on the starting state is held against the work, so no work on a large project passes."
+
+  - id: M-COD42-48
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            else:\n                how = \"other\" if ran.exact else \"passed\"\n"
+        replace: "            else:\n                how = None\n"
+    tests:
+      - test_coding_check.py::test_the_earlier_version_of_a_changed_or_removed_test_still_runs
+      - test_coding_check.py::test_of_a_module_that_did_not_load_before_only_the_runs_own_test_answers
+      - test_coding_check.py::test_without_pytest_pythons_own_runner_finds_the_tests
+    rationale: "A test that did not fail there is told as one that nobody saw, and the Run completes."
+
+  - id: M-COD42-49
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "                tests=asked(ran, names),\n                alone=ran.silent,\n"
+        replace: "                alone=ran.silent,\n"
+    tests: [test_coding_check.py::test_of_a_file_only_the_tests_that_fail_run_on_the_starting_state]
+    rationale: "Every test of a file with one old failure runs again, and the time is up before the old failures are known."
+
+  - id: M-COD42-50
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "                tests=asked(ran, names),\n                alone=ran.silent,\n"
+        replace: "                tests=[\"none\"],\n                alone=ran.silent,\n"
+    tests: [test_coding_check.py::test_every_test_of_the_project_runs_on_work_whose_own_test_shows_it]
+    rationale: "A failure that is not looked for on the starting state counts as new."
+
+  - id: M-COD42-51
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "    how = dict(did=\"failed\") if report.failed else dict(loaded=True)\n"
+        replace: "    how = dict(did=\"failed\") if report.failed else dict()\n"
+    tests: [test_coding_check.py::test_a_module_that_no_longer_loads_is_new_also_when_the_time_was_up]
+    rationale: "A module that the change broke is told as one that nobody saw before the task."
+
+  - id: M-COD42-52
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            name = re.sub(\"0x[0-9a-fA-F]+\", \"0x\", item.nodeid)\n"
+        replace: "            name = item.nodeid\n"
+    tests: [test_coding_check.py::test_of_a_file_only_the_tests_that_fail_run_on_the_starting_state]
+    rationale: "An old failure whose name holds an address is not found on the starting state."
+
+  - id: M-COD42-53
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        if files and not self.work.old.intersection(files):\n            return True\n"
+        replace: "        if files and not self.work.old.intersection(files):\n            return False\n"
+    tests: [test_coding_check.py::test_a_module_that_no_longer_loads_is_new_also_when_the_time_was_up]
+    rationale: "A failing test in a file that this Run wrote is told as one that nobody saw before the task."
+
+  - id: M-COD42-54
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        known = shows or ran.complete and now.complete\n"
+        replace: "        known = True\n"
+    tests: [test_coding_check.py::test_what_the_time_did_not_show_of_the_new_and_the_earlier_tests_is_no_fault]
+    rationale: "A new test that hangs without the change is said to pass there."
+
+  - id: M-COD42-55
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            old, unseen = self.there_too(suite, failed, before)\n            report[\"unseen\"] += unseen\n            failed = [name for name in failed if name not in {*old, *unseen}]\n"
+        replace: "            old, unseen = self.there_too(suite, failed, before)\n            failed = [name for name in failed if name not in {*old}]\n"
+    tests: [test_coding_check.py::test_what_the_time_did_not_show_of_the_new_and_the_earlier_tests_is_no_fault]
+    rationale: "An earlier test that hung before the task is held against the work."
+
+  - id: M-COD42-56
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "    return \"new\" if before.complete else \"unseen\"\n"
+        replace: "    return \"new\"\n"
+    tests: [test_coding_check.py::test_a_command_that_fails_as_a_whole_is_held_only_against_what_was_seen_of_it]
+    rationale: "A command that still ran on the starting state when the time was up is said to have ended well there."
+
+  - id: M-COD42-57
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "    if before.tests and not ran.tests or before.ended and ran.broke:\n"
+        replace: "    if before.ended and ran.tests and ran.broke:\n"
+    tests: [test_coding_check.py::test_a_command_that_fails_as_a_whole_is_held_only_against_what_was_seen_of_it]
+    rationale: "Work after which the project runs no test at all passes where one test failed before."
+
+  - id: M-COD42-58
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            room = max(runner.left(KEPT_SECONDS), runner.suite_room())\n"
+        replace: "            room = runner.left(KEPT_SECONDS)\n"
+    tests: [test_coding_check.py::test_a_command_that_fails_as_a_whole_is_held_only_against_what_was_seen_of_it]
+    rationale: "A command that takes minutes and failed before the task too is never compared, though there is time."
+
+  - id: M-COD42-59
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        left = min(self.other_until, self.until) - time.monotonic()\n"
+        replace: "        left = self.other_until - time.monotonic()\n"
+    tests: [test_coding_check.py::test_a_check_ends_before_the_service_gives_it_up]
+    rationale: "The service gives the check up while the tests near the change still run, and nothing is known."
+
+  - id: M-COD42-60
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        return min(self.suite_left, self.until - time.monotonic())\n"
+        replace: "        return self.suite_left\n"
+    tests: [test_coding_check.py::test_a_check_ends_before_the_service_gives_it_up]
+    rationale: "The service gives the check up while the whole suite still runs, and nothing is known."
+
+  - id: M-COD42-61
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        return command if len(command) < LONGEST else self.command\n"
+        replace: "        return command\n"
+    tests: [test_coding_check.py::test_more_files_than_a_command_can_name_are_run_with_all_the_others]
+    rationale: "A change that breaks every module of a large project cannot be checked: no program takes so long a command."
+
+  - id: M-COD42-62
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            passed = {name for name, how in passed.items() if how == \"passed\"}\n"
+        replace: "            passed = {name for name, how in passed.items() if how != \"failed\"}\n"
+    tests: [test_coding_check.py::test_a_second_run_that_was_cut_off_excuses_only_what_it_saw_pass]
+    rationale: "New failures that the second run did not reach are told as passing ones."
+
+  - id: M-COD42-63
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check.py
+    edits:
+      - find: "    for name in (\"new\", \"old\", \"flaky\", \"unseen\"):\n"
+        replace: "    for name in (\"new\", \"old\", \"flaky\"):\n"
+    tests: [test_coding_check.py::test_a_failure_that_nobody_saw_on_the_starting_state_is_told_and_held_against_nobody]
+    rationale: "Core never hears of the failures that nobody compared, and its reply says nothing of them."
+
+  - id: M-COD42-64
+    invariant: INV-COD-42
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "        if suite.get(\"unseen_count\"):\n            yield _unseen_told(suite, suite[\"unseen_count\"])\n"
+        replace: ""
+    tests: [test_coding_check.py::test_what_follows_from_what_the_sandbox_found]
+    rationale: "The owner is not told that failures were left open."
+
+  - id: M-COD42-65
+    invariant: INV-COD-42
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "    if suite.get(\"unseen_count\"):\n        return ended\n"
+        replace: ""
+    tests: [test_coding_check.py::test_what_follows_from_what_the_sandbox_found]
+    rationale: "The owner reads that a command failed before the task as well, which nobody saw."
+  - id: M-COD42-66
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "                if len(part) > 1:\n"
+        replace: "                if False:\n"
+    tests: [test_coding_check.py::test_a_file_for_which_the_runner_breaks_off_keeps_no_other_from_being_run]
+    rationale: "One file that needs a database which is not there keeps all tests near the change from being run, and nobody hears of it."
+
+  - id: M-COD42-67
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "                last.failed = sorted({*last.failed, *part})\n"
+        replace: ""
+    tests: [test_coding_check.py::test_a_file_for_which_the_runner_breaks_off_keeps_no_other_from_being_run]
+    rationale: "A test file that the change made impossible to run is passed over in silence."
+
+  - id: M-COD42-68
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            if len(shown.silent.difference(alone)) > 1 and not works:\n                break  # it runs none of them\n"
+        replace: ""
+    tests: [test_coding_check.py::test_a_runner_that_runs_nothing_is_not_asked_file_by_file]
+    rationale: "Where nothing can run, the check asks for every file by itself, in every try."
+
+  - id: M-COD42-69
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        there = [path for path in files if path in self.work.old or path in apart]\n"
+        replace: "        there = [path for path in files if path in self.work.old]\n"
+    tests:
+      - test_coding_check.py::test_a_runner_that_runs_nothing_is_not_asked_file_by_file
+      - test_coding_check.py::test_a_new_test_that_cannot_run_shows_nothing
+    rationale: "A project whose tests cannot run at all blames the new test of the task, and the model repairs the wrong thing."
+
+  - id: M-COD42-70
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "                if again.broke or strange:\n"
+        replace: "                if again.broke:\n"
+    tests: [test_coding_check.py::test_only_a_test_that_is_seen_to_pass_when_repeated_is_excused]
+    rationale: "A second run that does not find the test by its name counts as one in which it passed."
+
+  - id: M-COD42-71
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "                if again.broke or strange:\n                    again = None  # it does not find a test by the name that it gave it\n"
+        replace: "                if strange:\n                    again = None  # it does not find a test by the name that it gave it\n"
+    tests: [test_coding_check.py::test_a_failure_that_the_runner_cannot_repeat_by_name_is_repeated_with_its_file]
+    rationale: "A second run that breaks off, because the runner takes no such name, is no second run: a failure that comes and goes counts as new."
+
+  - id: M-COD42-72
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        for name in (\"good\", \"seen\", \"silent\"):\n"
+        replace: "        for name in (\"good\", \"seen\"):\n"
+    tests: [test_coding_check.py::test_a_file_for_which_the_runner_breaks_off_keeps_no_other_from_being_run]
+    rationale: "Of a stage that ran in parts nobody knows for which file its runner broke off, and an old failure counts as new."
+
+  - id: M-COD42-73
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "    if before.tests and not ran.tests or before.ended and ran.broke:\n"
+        replace: "    if before.tests and not ran.tests:\n"
+    tests: [test_coding_check.py::test_a_runner_that_dies_on_its_way_has_not_shown_the_rest]
+    rationale: "Work that kills the test runner on its way passes when one test failed before."
+
+  - id: M-COD42-74
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            \"complete\": self.ended,\n"
+        replace: "            \"complete\": self.complete,\n"
+    tests: [test_coding_check.py::test_a_runner_that_dies_on_its_way_has_not_shown_the_rest]
+    rationale: "A suite whose runner died half way is told as one that ran."
+
+  - id: M-COD42-75
+    invariant: INV-COD-42
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "            if whole.get(\"code\") is not None:\n"
+        replace: "            if False:\n"
+    tests: ["test_coding_check.py::test_what_follows_from_what_the_sandbox_found[a suite that broke off]"]
+    rationale: "The owner reads that the time was up, and the runner had died."
+
+  - id: M-COD42-76
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            elif how in (\"held\", None) and not self.wrote(suite, name):\n                (old if how else unseen).append(name)\n"
+        replace: "            elif how is None and not self.wrote(suite, name):\n                unseen.append(name)\n"
+    tests: [test_coding_check.py::test_of_a_module_that_did_not_load_before_only_the_runs_own_test_answers]
+    rationale: "The task repairs a module that did not load, and answers for every test that it held."
+
+  - id: M-COD42-77
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            elif how in (\"held\", None) and not self.wrote(suite, name):\n"
+        replace: "            elif how in (\"held\", None):\n"
+    tests:
+      - test_coding_check.py::test_of_a_module_that_did_not_load_before_only_the_runs_own_test_answers
+      - test_coding_check.py::test_a_test_of_the_runs_own_answers_for_itself_also_when_the_time_was_up
+    rationale: "A new test of the task fails, and is excused because nothing of its module ran before."
+
+  - id: M-COD42-78
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "                if passed[name] != \"passed\" or not self.files_of(suite, [name])\n"
+        replace: "                if not self.files_of(suite, [name])\n"
+    tests: [test_coding_check.py::test_with_other_settings_only_tests_that_were_seen_to_pass_are_left_out]
+    rationale: "A Run that changes the settings of the test runner need not pass its own tests."
+
+  - id: M-COD42-79
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        ran.ended = ran.code == 0 or ran.complete and ran.counted\n"
+        replace: "        ran.ended = ran.complete\n"
+    tests: [test_coding_check.py::test_a_file_for_which_the_runner_breaks_off_keeps_no_other_from_being_run]
+    rationale: "A runner that gives up before the first test has run them all."
+
+  - id: M-COD42-80
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            ran.ended = ran.code in (0, 5) or"
+        replace: "            ran.ended = ran.complete or"
+    tests:
+      - test_coding_check.py::test_a_file_for_which_the_runner_breaks_off_keeps_no_other_from_being_run
+      - test_coding_check.py::test_a_runner_that_dies_on_its_way_has_not_shown_the_rest
+    rationale: "For pytest too: one conftest.py that does not load, and no test near the change ran."

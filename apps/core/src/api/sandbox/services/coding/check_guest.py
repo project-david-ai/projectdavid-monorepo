@@ -140,12 +140,12 @@ COUNTS = tuple(
 )
 #: The line of each test that Python's own runner writes as it goes, for a run that was cut short.
 UNIT_LINE = re.compile(
-    r"^(\w+) \(([\w.]+)\)(?:\n[^\n]*?)?? \.\.\. (ok|FAIL|ERROR|skipped|expected failure)",
+    r"^(\w+) \(([\w.<>]+)\)(?:\n[^\n]*?)?? \.\.\. (ok|FAIL|ERROR|skipped|expected failure)",
     re.M,
 )
 #: How test runners name a test that failed.
 FAILED_NAMES = re.compile(
-    r"^(?:FAIL|ERROR): (?P<unit>\S+) \((?P<of>[\w.]+)\)"
+    r"^(?:FAIL|ERROR): (?P<unit>\S+) \((?P<of>[\w.<>]+)\)"
     r"|^\s*FAIL\s+(?P<file>\S+\.[cm]?[jt]sx?)(?: > (?P<in>.+))?$"
     r"|^\s*\u25cf (?!Console$)(?P<jest>\S.*)$|^\s+\d+\) (?P<numbered>\S.*)$"
     r"|^\s*not ok \d+ -? ?(?P<tap>\S[^#\n]*)"
@@ -170,15 +170,22 @@ NEAR_SECONDS = 150
 KEPT_SECONDS = 120
 #: A test that still runs when the time is up counts as one that hangs after so many seconds.
 HANGS_SECONDS = 60
+#: What is kept of the service's patience for the end of the check, after its last stage.
+END_SECONDS = 60
+#: A command that names more files than fit into one argument of a program runs without them.
+LONGEST = 100000
+#: How often a runner may break off before the rest of a stage's files are left to the whole suite.
+BREAKS = 20
 
 NEW_USER, NEW_MOUNTS, NEW_PIDS = 0x10000000, 0x00020000, 0x20000000
 
 #: Loaded into the project's own pytest: what each test did, as it is known, so that a suite that
-#: runs out of time still says what ran. It takes itself out of the environment, for a project's
-#: tests may start pytest themselves.
+#: runs out of time still says what ran; and, where only some tests are asked for, no others. It
+#: takes itself out of the environment, for a project's tests may start pytest themselves.
 PLUGIN = """
-import json, os, time
+import json, os, re, time
 _path = os.environ.pop("PD_CHECK_RESULTS", None)
+_only = os.environ.get("PD_CHECK_ONLY")
 os.environ.pop("PYTEST_ADDOPTS", None)
 def _say(**fact):
     if _path:
@@ -196,8 +203,19 @@ def pytest_runtest_logreport(report):
 def pytest_runtest_logfinish(nodeid, location):
     _say(id=nodeid, ended=True)
 def pytest_collectreport(report):
-    if report.failed:
-        _say(id=report.nodeid or "collection", did="failed")
+    how = dict(did="failed") if report.failed else dict(loaded=True)
+    _say(id=report.nodeid or "collection", **how)
+def pytest_collection_modifyitems(config, items):
+    if _only:
+        with open(_only) as handle:
+            names = set(json.load(handle))
+        asked, others = [], []
+        for item in items:
+            name = re.sub("0x[0-9a-fA-F]+", "0x", item.nodeid)
+            whole = name.split("::")[0] + "::*"
+            (asked if name in names or whole in names else others).append(item)
+        config.hook.pytest_deselected(items=others)
+        items[:] = asked
 def pytest_sessionfinish(session, exitstatus):
     _say(finished=int(exitstatus))
 """
@@ -485,6 +503,7 @@ class Suite:
         self.command, self.source = command, source
         self.declared = "start"  # or "run" (this Run wrote it), "owner"
         self.changed = False  # this Run gave the project another command
+        self.own = None  # what the tests that this Run wrote showed on its work
 
     def holds(self, path):
         return path.startswith(self.at)
@@ -537,7 +556,8 @@ class Suite:
             command, names = self.command, [self.label(name) for name in names]
         else:
             command = self.command + (" --" if self.command.startswith("npm ") else "")
-        return command + " " + " ".join(shlex.quote(name) for name in names)
+        command += " " + " ".join(shlex.quote(name) for name in names)
+        return command if len(command) < LONGEST else self.command
 
     def without_pytest(self, files):
         """The tests of a project where pytest is not installed may still be Python's own kind."""
@@ -853,13 +873,22 @@ def stage_main(config, back, configuration, command, at, env, status):
 
 
 class Ran:
-    """What one stage showed."""
+    """What one stage showed. What it did not show is no evidence, neither for a test nor against
+    it: a runner can give up before it runs any, or die on its way."""
 
     def __init__(self, code, seconds, output):
         self.code = code  # None: the time was up
         self.seconds, self.output = seconds, output
         self.failed, self.passed, self.skipped, self.counted = [], 0, 0, False
         self.failures = 0
+        self.ended = False  # the runner came to its own end, and named what failed
+        self.exact = (
+            False  # it says of each test how it did, not only of those that fail
+        )
+        self.good = set()  # what was seen to pass, by name, and what holds it
+        self.seen = set()  # what was seen to end or to be loaded, by name
+        self.silent = set()  # files for which the runner alone broke off
+        self.files = None  # those that it was asked for, if not for all
 
     @property
     def tests(self):
@@ -869,13 +898,33 @@ class Ran:
     def complete(self):
         return self.code is not None
 
+    @property
+    def broke(self):
+        """Its runner broke off: before the time was up, and before it came to its end."""
+        return self.complete and not self.ended
+
+    def join(self, other):
+        """What two stages showed together, each of some files."""
+        code = (self.code or other.code) if self.complete and other.complete else None
+        both = Ran(code, self.seconds + other.seconds, self.output + other.output)
+        both.failed = sorted({*self.failed, *other.failed})
+        for name in ("passed", "skipped", "failures"):
+            setattr(both, name, getattr(self, name) + getattr(other, name))
+        for name in ("good", "seen", "silent"):
+            setattr(both, name, getattr(self, name) | getattr(other, name))
+        both.counted = self.counted or other.counted
+        both.ended = self.ended and other.ended
+        both.exact = self.exact and other.exact
+        both.files = self.files | other.files
+        return both
+
     def view(self):
         return {
             "passed": self.passed,
             "failed": self.failures,
             "skipped": self.skipped,
             "seconds": int(round(self.seconds)),
-            "complete": self.complete,
+            "complete": self.ended,
             "code": self.code,
             "counted": self.counted,
         }
@@ -901,8 +950,11 @@ class Runner:
         with open(os.path.join(plugins, "pd_check_results.py"), "w") as handle:
             handle.write(PLUGIN)
         self.plugins = plugins
-        self.other_until = time.monotonic() + config["other_seconds"]
+        now = time.monotonic()
+        self.other_until = now + config["other_seconds"]
         self.suite_left = config["suite_seconds"]
+        #: The service gives the check up later than this, and then nothing would be known.
+        self.until = now + config["seconds"] - END_SECONDS
 
     def has_pytest(self, suite):
         return (
@@ -914,8 +966,16 @@ class Runner:
 
     def left(self, most=None):
         """Seconds that a stage beside the whole suite may take."""
-        left = self.other_until - time.monotonic()
+        left = min(self.other_until, self.until) - time.monotonic()
         return max(5.0, left if most is None else min(left, most))
+
+    def suite_room(self):
+        """Seconds that the whole suites have left."""
+        return min(self.suite_left, self.until - time.monotonic())
+
+    def announce(self, say_so, suite, command):
+        shown = suite.shown() if command == suite.command else command[:300]
+        emit("{}: {}".format(say_so, shown))
 
     def run(
         self,
@@ -926,16 +986,14 @@ class Runner:
         configuration=(),
         say_so=None,
         whole=False,
+        tests=(),
     ):
         """One stage; the files ``back`` have the content of the starting state in it, and of
         ``configuration`` the part that says how the tests run. The time of a ``whole`` suite is
-        counted apart from that of the others."""
+        counted apart from that of the others. Of the command's files pytest runs only ``tests``,
+        if any are named."""
         if say_so:
-            emit(
-                "{}: {}".format(
-                    say_so, suite.shown() if command == suite.command else command[:300]
-                )
-            )
+            self.announce(say_so, suite, command)
         env, results = dict(self.env), None
         if suite.kind == "pytest":
             self.count += 1
@@ -947,6 +1005,10 @@ class Runner:
                 filter(None, [self.plugins, env.get("PYTHONPATH")])
             )
             env["PYTEST_ADDOPTS"] = PYTEST_OPTIONS
+            if tests:
+                env["PD_CHECK_ONLY"] = results + ".only"
+                with open(env["PD_CHECK_ONLY"], "w") as handle:
+                    json.dump([same(name[len(suite.at) :]) for name in tests], handle)
         ran = self.stage(suite, command, seconds, back, configuration, env)
         self.read_results(suite, ran, results)
         if whole:
@@ -955,6 +1017,58 @@ class Runner:
         if say_so:
             emit(summary(ran))
         return ran
+
+    def each(
+        self,
+        suite,
+        files,
+        seconds,
+        back=(),
+        configuration=(),
+        say_so=None,
+        tests=(),
+        alone=(),
+    ):
+        """The tests of ``files``, as ``run``. A runner can break off as a whole because of one of
+        them, before it ran any: for a database that is not there, for a ``conftest.py`` that does
+        not load. Then they run in parts, and a file for which it breaks off alone counts as a
+        test that fails. ``alone`` are those of which that is known already."""
+        if say_so:
+            self.announce(say_so, suite, suite.only(files))
+        began, shown, last, breaks, works = time.monotonic(), None, None, 0, False
+        rest = [path for path in files if path not in alone]
+        parts = [[path] for path in files if path in alone] + ([rest] if rest else [])
+        while parts and (last is None or time.monotonic() - began < seconds):
+            part, room = parts.pop(0), max(5.0, began + seconds - time.monotonic())
+            last = self.run(
+                suite, suite.only(part), room, back, configuration, tests=tests
+            )
+            last.files = set(part)
+            if last.broke:
+                breaks += 1
+                if breaks > BREAKS:
+                    parts.append(part)
+                    break
+                if len(part) > 1:
+                    # until one is known to run, a single file is the quickest question
+                    cut = len(part) // 2 if works else 1
+                    parts[:0] = [part[:cut], part[cut:]]
+                    continue
+                last.ended, last.silent = True, set(part)
+                last.failed = sorted({*last.failed, *part})
+            shown = shown.join(last) if shown else last
+            works = len(shown.files) > len(shown.silent)
+            if len(shown.silent.difference(alone)) > 1 and not works:
+                break  # it runs none of them
+        shown = shown or last
+        shown.seconds = time.monotonic() - began
+        if parts:
+            shown.ended = False
+        if say_so:
+            emit(summary(shown))
+            if shown.silent:
+                emit("The runner broke off for " + ", ".join(sorted(shown.silent)))
+        return shown
 
     def stage(self, suite, command, seconds, back, configuration, env):
         if not self.python:  # an environment may know it by its other name only
@@ -1033,7 +1147,9 @@ class Runner:
             for line in read("/", results, 64 << 20).splitlines():
                 fact = parsed(line)
                 name = str(fact.get("id"))
-                if "began" in fact:
+                if "loaded" in fact:
+                    ran.seen.add(same(suite.at + name))
+                elif "began" in fact:
                     began[name] = fact["began"]
                 elif "ended" in fact:
                     began.pop(name, None)
@@ -1046,24 +1162,24 @@ class Runner:
                         did[name] = "failed"
             if os.path.exists(results):
                 os.unlink(results)
+            ran.exact = True
             ran.failed = sorted(
                 suite.at + name for name, how in did.items() if how == "failed"
             )
+            for name, how in did.items():
+                name = same(suite.at + name)
+                ran.seen.add(name)
+                if how == "passed":
+                    ran.good.update([name, *above(suite, name)])
             ran.failures = len(ran.failed)
             ran.passed = sum(1 for how in did.values() if how == "passed")
             ran.skipped = sum(1 for how in did.values() if how == "skipped")
             ran.counted = bool(did)
-            if did or ran.code in (0, 5):
+            # 1: tests failed, and then it named one; 5: there was none to run
+            ran.ended = ran.code in (0, 5) or ran.code == 1 and bool(ran.failed or did)
+            if did or ran.ended:
                 return
         numbers = {}
-        if ran.code is None and suite.kind in ("labels", "unittest"):
-            for unit, of, how in UNIT_LINE.findall(ran.output):
-                ran.counted = True
-                name = {"ok": "passed", "FAIL": "failed", "ERROR": "failed"}.get(
-                    how, "skipped"
-                )
-                numbers[name] = numbers.get(name, 0) + 1
-                ran.failed += [unit_name(unit, of)] if name == "failed" else []
         for pattern in COUNTS:
             for match in pattern.finditer(ran.output):
                 ran.counted = True
@@ -1073,6 +1189,18 @@ class Runner:
                         numbers[name] = numbers.get(name, 0) + (
                             int(value) if value.isdigit() else 1
                         )
+        ran.ended = ran.code == 0 or ran.complete and ran.counted
+        if not ran.counted and suite.kind in ("labels", "unittest"):
+            # without its last words it still said how each test did, as it went
+            for unit, of, how in UNIT_LINE.findall(ran.output):
+                ran.counted, test = True, unit_name(unit, of)
+                name = {"ok": "passed", "FAIL": "failed", "ERROR": "failed"}.get(
+                    how, "skipped"
+                )
+                numbers[name] = numbers.get(name, 0) + 1
+                ran.failed += [test] if name == "failed" else []
+                ran.good.update([same(test)] if name == "passed" else [])
+                ran.seen.add(same(test))
         ran.failures, ran.skipped = numbers.get("failed", 0), numbers.get("skipped", 0)
         whole = numbers.get("ran", 0) - ran.failures - ran.skipped
         ran.passed = numbers.get("passed", max(whole, 0))
@@ -1119,6 +1247,42 @@ def same(name):
     return re.sub(r"0x[0-9a-fA-F]+", "0x", name)
 
 
+def above(suite, name):
+    """The names of what holds a test: when its module does not load, or its class is not set up,
+    the runner names that and not the test."""
+    if suite.kind in ("unittest", "labels"):
+        parts = name.split(".")
+        held = [".".join(parts[:end]) for end in range(1, len(parts))]
+        return held + [
+            of + ".setUp" + what for of in held for what in ("Class", "Module")
+        ]
+    if suite.kind != "pytest":
+        return []
+    parts, folder = name.split("::"), os.path.dirname(name.split("::")[0])
+    held = ["::".join(parts[:end]) for end in range(1, len(parts))]
+    while folder:
+        held += [folder, folder + "/__init__.py"]
+        folder = os.path.dirname(folder)
+    return held
+
+
+def asked(ran, names):
+    """These tests for the plugin; of a file for which the runner broke off, all that it holds."""
+    return [name + "::*" if name in ran.silent else name for name in names if name]
+
+
+def whole_too(ran, before):
+    """Whether a command that failed without the name of a test is an "old" failure, by what
+    ``before`` showed of the starting state, or an "unseen" one; else it is new."""
+    if before is None:
+        return "unseen"
+    if before.tests and not ran.tests or before.ended and ran.broke:
+        return "new"  # there it ran tests, or came to its end
+    if before.code or before.failures:
+        return "old"
+    return "new" if before.complete else "unseen"
+
+
 # -- the stages ---------------------------------------------------------------------------------
 
 
@@ -1145,82 +1309,182 @@ class Check:
             )
             base = "" if base == "." else base + "/"
         for name in names:
+            paths = [name]  # a file that failed as a whole
             if suite.kind == "labels":
                 parts = name.split(".")
-                paths = [
+                paths += [
                     base + "/".join(parts[:end]) + ".py"
                     for end in range(len(parts), 0, -1)
                 ]
             else:
                 name = re.split(r"::| > ", name)[0]
-                paths = [name, os.path.normpath(base + name)]
-            files.update([path for path in paths if path in self.work.files][:1])
+                paths += [name, os.path.normpath(base + name)]
+            known = (self.work.files, self.work.old)
+            files.update([p for p in paths if any(p in some for some in known)][:1])
         return sorted(files)
 
-    def sort_failures(self, suite, ran, report, configuration=(), room=0):
+    def shown(self, suite, ran, names):
+        """How these tests did in that stage: "failed", "held" when what holds them failed, so that
+        they could not run, "passed", "other" when they are not there or were skipped, and None
+        when nobody saw it."""
+        failing, found = {same(name) for name in ran.failed}, {}
+        for name in names:
+            plain, files = same(name), self.files_of(suite, [name])
+            if plain in failing:
+                how = "failed"
+            elif plain in ran.good:
+                how = "passed"
+            elif failing.intersection(above(suite, plain)):
+                how = "held"
+            elif ran.silent.intersection(files):
+                how = "held"
+            elif plain in ran.seen:
+                how = "other"
+            elif not ran.ended or ran.silent and not files:
+                how = None
+            elif files and ran.files is not None and not ran.files.intersection(files):
+                how = None
+            else:
+                how = "other" if ran.exact else "passed"
+            found[name] = how
+        return found
+
+    def wrote(self, suite, name):
+        """Whether this Run wrote that test: its file is new, or names it now and did not before."""
+        files = self.files_of(suite, [name])
+        if files and not self.work.old.intersection(files):
+            return True
+        if suite.kind in ("unittest", "labels"):
+            title = name.split(".")[-1]
+        else:
+            title = re.split(r"::| > | \u203a ", re.sub(r"\[.*", "", name))[-1]
+        word = re.compile(r"(?<!\w)" + re.escape(title) + r"(?!\w)")
+        files = files or [path for path in self.work.mine if holds_tests(path)]
+        now, before = (
+            any(word.search(read(root, path, LARGE)) for path in files)
+            for root in (self.work.root, self.work.start)
+        )
+        return now and not before
+
+    def there_too(self, suite, names, before):
+        """Which of these tests fail on the starting state as well, by what ``before`` showed of
+        it, and which nobody saw there. One that this Run wrote answers for itself."""
+        old, unseen = [], []
+        for name, how in self.shown(suite, before, names).items():
+            if how == "failed":
+                old.append(name)
+            elif how in ("held", None) and not self.wrote(suite, name):
+                (old if how else unseen).append(name)
+        return old, unseen
+
+    def sort_failures(self, suite, ran, report, configuration=(), whole=False):
         """Say in the report which failures are new: neither those that the starting state has as
-        well, nor those that a second run does not show. One without a name is None: the command
-        failed as a whole, or its output does not say which test it was."""
+        well, nor those that a second run sees pass. Those that nobody saw on the starting state
+        are ``unseen``: they are told, and held against nobody. One without a name is None: the
+        ``whole`` command failed or broke off, or its output does not say which test it was.
+        """
         runner, known = self.runner, set()
         # with the other runners two tests can share a name
         if suite.kind not in ("node", "other"):
             known = {same(name) for name in report["old"] if name}
-        failed = [name for name in ran.failed if same(name) not in known]
-        if not ran.failed and (ran.code or ran.failures):
-            failed = [None]
-        if not failed:
-            return
-        files = [] if failed == [None] else self.files_of(suite, failed)
+        names = [name for name in ran.failed if same(name) not in known]
+        nameless = whole and (ran.broke or not ran.failed)
+        judged = set(names)
+        report["unseen"] = [name for name in report["unseen"] if name not in judged]
+        files = self.files_of(suite, names)
         single = suite.kind != "other" and bool(files)
-        old_files = [path for path in files if path in self.work.old]
-        room = max(runner.left(KEPT_SECONDS), room)
-        if old_files or (not single and ran.seconds < room):
-            before = runner.run(
+        old, unseen, back = [], [], sorted(self.work.changed)
+        say_so = "The same tests on the starting state"
+        # a new file for which the runner breaks off: does it so without the change too?
+        apart = ran.silent - self.work.old
+        there = [path for path in files if path in self.work.old or path in apart]
+        if single and there:
+            before = runner.each(
                 suite,
-                suite.only(old_files) if single else suite.command,
-                room,
-                sorted(self.work.changed),
-                say_so="The same tests on the starting state",
-                whole=room > KEPT_SECONDS,
-            )
-            if failed == [None]:
-                old = failed if before.code != 0 or before.failures else []
-            else:
-                there = {same(name) for name in before.failed}
-                old = [name for name in failed if same(name) in there]
-                more = ran.failures > before.failures > 0 and not known
-                if more and len(old) == len(failed):
-                    # one more than there, all of one name: two tests share it
-                    old, failed = [], [None]
-            report["old"] += [name for name in old if name not in report["old"]]
-            failed = [name for name in failed if name not in old]
-        if failed and (single or ran.seconds < runner.left(KEPT_SECONDS)):
-            names = files if suite.kind == "node" or len(failed) > 200 else failed
-            again = runner.run(
-                suite,
-                suite.only(names) if single else suite.command,
+                there,
                 runner.left(KEPT_SECONDS),
-                (),
-                configuration,
-                "The new failures again",
+                [path for path in back if path not in apart],
+                say_so=say_so,
+                tests=asked(ran, names),
+                alone=ran.silent,
             )
-            if again.complete:
-                still = {same(name) for name in again.failed}
-                passes = [
-                    n
-                    for n in failed
-                    if (again.code == 0 if n is None else same(n) not in still)
-                ]
-                report["flaky"] += passes
-                failed = [name for name in failed if name not in passes]
+            old, unseen = self.there_too(suite, names, before)
+            names = [name for name in names if name not in apart.intersection(old)]
+            old = [name for name in old if name not in apart]
+            twice = before.ended and ran.failures > before.failures > 0 and not known
+            shared = {same(name) for name in before.failed}
+            if twice and not ran.exact and shared.issuperset(map(same, names)):
+                # one more than there, all of one name: two tests share it
+                old, names = [], [None]
+        if nameless or names and not single:
+            # only the whole command can say it: in the time of the whole suites, if need be
+            room = max(runner.left(KEPT_SECONDS), runner.suite_room())
+            room, before = min(room, 2 * ran.seconds + 30), None
+            if ran.seconds < room:
+                before = runner.run(
+                    suite,
+                    suite.command,
+                    room,
+                    back,
+                    say_so=say_so,
+                    whole=room > KEPT_SECONDS,
+                    tests=() if nameless else asked(ran, names),
+                )
+            if not single:
+                old, unseen = (
+                    self.there_too(suite, names, before) if before else ([], names)
+                )
+            if nameless:
+                names = [*names, None]
+                verdict = whole_too(ran, before)
+                old += [None] if verdict == "old" else []
+                unseen += [None] if verdict == "unseen" else []
+        report["old"] += [name for name in old if name not in report["old"]]
+        report["unseen"] += unseen
+        failed = [name for name in names if name not in {*old, *unseen}]
+        room = runner.left(KEPT_SECONDS)
+        if failed and (single or ran.seconds < room):
+            named = [name for name in failed if name]
+            say_so, again = "The new failures again", None
+            files = self.files_of(suite, named) or files
+            few = suite.kind in ("unittest", "labels") and 0 < len(named) <= 200
+            if few and single and not ran.silent.intersection(named):
+                again = runner.run(
+                    suite, suite.only(named), room, (), configuration, say_so
+                )
+                strange = {same(name) for name in again.failed} - set(map(same, named))
+                if again.broke or strange:
+                    again = None  # it does not find a test by the name that it gave it
+            if again is None and single:
+                again = runner.each(
+                    suite,
+                    files,
+                    runner.left(KEPT_SECONDS),
+                    (),
+                    configuration,
+                    say_so,
+                    asked(ran, named),
+                    ran.silent,
+                )
+            elif again is None:
+                again = runner.run(
+                    suite, suite.command, room, (), configuration, say_so
+                )
+            passed = self.shown(suite, again, named)
+            passed = {name for name, how in passed.items() if how == "passed"}
+            if again.code == 0 and not (nameless and single):
+                passed.add(None)
+            report["flaky"] += [name for name in failed if name in passed]
+            failed = [name for name in failed if name not in passed]
             ran = again
         if failed:
             report["new"] += failed
             self.excerpt("The output of the new failures", ran.output)
 
     def beside(self, suite):
-        """What is cheap: the tests near the change, the new ones on the starting state, and the
-        earlier version of those that this Run changed. It comes first for every command.
+        """What is cheap: the tests of this Run, first and by themselves, those near the change,
+        the new ones on the starting state, and the earlier version of those that it changed. It
+        comes first for every command.
         """
         work, runner = self.work, self.runner
         if (
@@ -1229,30 +1493,33 @@ class Check:
             and not runner.has_pytest(suite)
         ):
             suite.without_pytest(work.files)
-        report = dict(suite.view(), new=[], old=[], flaky=[])
+        report = dict(suite.view(), new=[], old=[], flaky=[], unseen=[])
         report["concerned"] = suite.concerned(work.mine)
         report["config"] = [path for path in work.config_changed() if suite.holds(path)]
         mine = [path for path in work.mine if suite.holds(path)]
         added = suite.tests(path for path in mine if path in work.files)
         others = [path for path in mine if not is_test(path) and not is_document(path)]
-        near = added + [
-            path for path in related(work, suite, others) if path not in added
-        ]
-        if near:
-            ran = runner.run(
-                suite,
-                suite.only(near),
-                runner.left(NEAR_SECONDS),
-                say_so="Tests near the change",
+        others = [path for path in related(work, suite, others) if path not in added]
+        near, room = None, NEAR_SECONDS
+        if added:
+            near = suite.own = runner.each(
+                suite, added, runner.left(room), say_so="The tests of this task"
             )
-            report["near"] = ran.view()
-            if ran.failed:
-                self.sort_failures(suite, ran, report)
+            room -= near.seconds
+        if others:
+            ran = runner.each(
+                suite, others, runner.left(room), say_so="Tests near the change"
+            )
+            near = near.join(ran) if near else ran
+        if near:
+            report["near"] = near.view()
+            if near.failed:
+                self.sort_failures(suite, near, report)
             if added and not report["new"]:
-                report["added"] = self.on_the_start(suite, added, ran)
+                report["added"] = self.on_the_start(suite, added, suite.own)
         replaced = suite.tests(path for path in mine if path in work.old)
         if replaced and not report["new"]:
-            report["replaced"] = self.old_versions(suite, replaced)
+            report["replaced"] = self.old_versions(suite, replaced, report)
         return report
 
     def waits(self, reports):
@@ -1271,44 +1538,55 @@ class Check:
         )
 
     def on_the_start(self, suite, added, now):
-        """The new and changed tests on the starting code: one that shows the change fails there
-        and passes ``now``."""
+        """The new and changed tests on the starting code: one that shows the change was seen to
+        fail there and to pass ``now``."""
         back = sorted(path for path in self.work.changed if not is_test(path))
         room = self.runner.left(KEPT_SECONDS)
         if not back or now.seconds > room:
             return {"files": added, "fail_before": None}
-        ran = self.runner.run(
-            suite,
-            suite.command if suite.kind == "other" else suite.only(added),
-            room,
-            back,
-            say_so="The new tests on the starting state, where one must fail",
-        )
-        shows = {same(name) for name in ran.failed} - {
-            same(name) for name in now.failed
-        }
-        # without a name of a test that failed its module cannot be loaded there
-        broken = not ran.failed and bool(ran.code) and ran.code != 5
-        return {"files": added, "fail_before": bool(shows) or broken}
+        say_so = "The new tests on the starting state, where one must fail"
+        files = [path for path in added if path not in now.silent]
+        if suite.kind == "other":
+            ran = self.runner.run(suite, suite.command, room, back, say_so=say_so)
+        elif files:
+            ran = self.runner.each(suite, files, room, back, say_so=say_so)
+        else:
+            ran = now  # none of them runs on the work
+        shows = "passed" in self.shown(suite, now, ran.failed).values()
+        if not ran.failed and not ran.exact and (ran.code or ran.failures):
+            # it does not name what fails there: is all well now?
+            shows = now.code == 0
+        if not shows and now.failed:
+            self.excerpt("The output of the tests of this task", now.output, 3000)
+        # only the time is an excuse for what was not seen
+        known = shows or ran.complete and now.complete
+        return {"files": added, "fail_before": shows if known else None}
 
-    def old_versions(self, suite, files):
+    def old_versions(self, suite, files, report):
         """The tests that this Run changed or removed, as they were, on the new code, with the
         settings that it removed."""
-        work = self.work
+        work, runner = self.work, self.runner
         settings = [path for path in work.config_changed() if path not in work.files]
-        command, room = suite.only(files), self.runner.left(KEPT_SECONDS)
-        ran = self.runner.run(
+        ran = runner.each(
             suite,
-            command,
-            room,
+            files,
+            runner.left(KEPT_SECONDS),
             files + settings,
             say_so="The earlier version of the changed tests",
         )
         failed = ran.failed
         if failed:
-            before = self.runner.run(suite, command, room, sorted(work.changed))
-            there = {same(name) for name in before.failed}
-            failed = [name for name in failed if same(name) not in there]
+            before = runner.each(
+                suite,
+                files,
+                runner.left(KEPT_SECONDS),
+                sorted(work.changed),
+                tests=asked(ran, failed),
+                alone=ran.silent,
+            )
+            old, unseen = self.there_too(suite, failed, before)
+            report["unseen"] += unseen
+            failed = [name for name in failed if name not in {*old, *unseen}]
         if failed:
             self.excerpt("The earlier tests on the new code", ran.output, 3000)
         gone = [path for path in files if path not in work.files]
@@ -1319,31 +1597,33 @@ class Check:
         this Run only when its reply says why it changed them."""
         runner = self.runner
         configuration = () if self.explained.get("changed_tests") else report["config"]
-        room = max(5.0, runner.suite_left)
+        room = max(5.0, runner.suite_room())
         ran = runner.run(
             suite, suite.command, room, (), configuration, "All tests", whole=True
         )
         report["whole"] = ran.view()
+        if ran.broke or not ran.tests and ran.code:
+            self.excerpt("The end of the output", ran.output, 3000)
         if not ran.tests and ran.code:
             # it does not start, or it breaks off: also at the start?
-            self.excerpt("The end of the output", ran.output, 3000)
-            room = min(max(runner.suite_left, 5.0), 2 * ran.seconds + 30)
-            self.sort_failures(suite, ran, report, configuration, room)
+            self.sort_failures(suite, ran, report, configuration, whole=True)
             return
-        if configuration and report.get("near") and ran.failed:
+        if configuration and suite.own and ran.failed:
             # With the earlier configuration only the tests that nobody changed are judged: those
-            # that this Run wrote for the new one have passed near the change.
-            changed = set(suite.tests(self.work.mine))
+            # that this Run wrote for the new one were seen to pass with it.
+            passed = self.shown(suite, suite.own, ran.failed)
             ran.failed = [
-                n
-                for n in ran.failed
-                if not changed.intersection(self.files_of(suite, [n]))
+                name
+                for name in ran.failed
+                if passed[name] != "passed" or not self.files_of(suite, [name])
             ]
-            if not ran.failed:
+            if not ran.failed and not ran.broke:
                 return
-        runner.other_until = max(runner.other_until, time.monotonic() + KEPT_SECONDS)
+        # its failures are looked at twice: on the starting state, and once more
+        looks = time.monotonic() + 2 * KEPT_SECONDS
+        runner.other_until = max(runner.other_until, looks)
         if ran.failed or ran.failures or ran.code:
-            self.sort_failures(suite, ran, report, configuration)
+            self.sort_failures(suite, ran, report, configuration, whole=True)
         elif suite.kind == "other" and ran.complete:
             # its tests cannot be asked for by file
             tests = [path for path in self.work.tests() if suite.runs(path)]
@@ -1423,14 +1703,14 @@ def run_check(config):
             break
     if config.get("whole", True) and not check.waits(reports):
         for suite, report in zip(suites, reports):
-            if check.runner.suite_left < 5:
+            if check.runner.suite_room() < 5:
                 report["left_out"] = True
                 continue
             check.whole(suite, report)
             if report["new"]:
                 break
     for report in reports:
-        for name in ("new", "old", "flaky"):
+        for name in ("new", "old", "flaky", "unseen"):
             # a failure that its runner did not name counts too
             report[name + "_count"] = len(report[name])
             report[name] = [test for test in report[name] if test][:NAMES]

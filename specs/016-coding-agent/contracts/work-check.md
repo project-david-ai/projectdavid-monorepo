@@ -68,20 +68,37 @@ the environment has: `/mnt`, else `/srv` or `/media` (workspace-session.md, sect
 
 | Stage | What it settles |
 |---|---|
-| the tests near the change: those that the Run wrote or changed, and those whose name or imports point at a changed file | new failures are found early, and the whole suite then waits |
-| the Run's own tests on the code of the starting state | one that shows the change fails there |
+| the tests that the Run wrote or changed, first and by themselves | they pass on the work |
+| the tests near the change: those whose name or imports point at a changed file | new failures are found early, and the whole suite then waits |
+| the Run's own tests on the code of the starting state | one that shows the change was seen to pass on the work and fails there |
 | the earlier version of tests that the Run changed or removed, on the new code | what they guarded still holds |
 | **all tests of every command** | nothing that did not fail before fails now |
-| tests that failed, on the starting state | what failed there too does not count |
+| tests that failed, on the starting state: these and no others, where the runner is pytest | what failed there too does not count |
 | new failures once more | what then passes comes and goes: it is told and does not count |
 
 The whole suites come last and only when nothing is left that the model has to do first. The settings of the
 test runner that the starting state had count for them, until the reply says why the Run changed them.
 
 Times: the whole suites have `CODING_CHECK_SECONDS` together (600 as a default), the other stages 300 seconds
-together. A suite that runs out of its time is judged by what ran, and the result says so. The session's own
+together, and up to 240 more for the failures of a whole suite. A suite that runs out of its time is judged by
+what ran, and the result says so. Everything ends before the service gives the check up. The session's own
 limits (memory, processor time, lifetime) hold as for any command. When the session ends during the whole
 suites, the next check leaves them out and says so.
+
+**What was not seen is no evidence**, neither for the work nor against it:
+
+- A new test shows the change only when it was seen to pass on the work and to fail on the starting state. One
+  that could not run, or that fails with and without the change, shows nothing, and the Run goes back to its
+  model. Only the time is an excuse: a new test that did not get to its end on the starting state is told as
+  one of which nobody knows.
+- A failure is new when the same test was seen not to fail on the starting state, or when the Run wrote it. One
+  of which nobody saw that is told and held against nobody.
+- What fails is excused by a second run only when it was seen to pass there.
+- A test runner can break off as a whole because of one file: for a database that is not there, for a
+  `conftest.py` that does not load. The files of a stage then run in parts, so that the others are seen, and a
+  file for which it breaks off alone counts as a test that fails. When it does so without the change too, that is
+  told. A whole suite whose runner dies on its way is told as one of which the rest did not run, and it is a new
+  failure when it came to its end on the starting state.
 
 Commands that the model left running, in the terminal or in the background (section 3 of
 [coding-tools.md](coding-tools.md)), run on beside the tests. They may serve them, as a database does, and they
@@ -92,8 +109,8 @@ into the workspace meanwhile makes the result worthless: the model is told to st
 
 | Found | What the Run ends with when it is never put right (`last_error`) |
 |---|---|
-| a test fails now that did not fail before, whoever wrote it | `Not verified: tests of the project fail that did not fail before this task.` |
-| no test was added or changed, or the new ones pass without the change too, and the reply gives no reason | `Not verified: no test shows the change, and the reply does not say why.` |
+| a test fails now that does not on the starting state, whoever wrote it | `Not verified: tests of the project fail that did not fail before this task.` |
+| no test was added or changed, or none of them was seen to fail without the change and to pass with it, and the reply gives no reason | `Not verified: no test shows the change, and the reply does not say why.` |
 | the earlier version of a changed or removed test fails, and the reply gives no reason | `Not verified: tests that this task changed fail in their earlier version, and the reply does not say why.` |
 | the project declares no command, and the Run declared none | `Not verified: no way to run tests was found in this project.` |
 | the command does not start, or no test ran | `Not verified: the project's tests could not be run.` |
@@ -136,9 +153,10 @@ that fails in its present version, and it stands below the reply for the owner t
 - **The owner and the client**: the call with the commands in its stream (`coding_call`, `coding_output` with
   the progress, `coding_result` with exit code 0 when the check passed and 1 when it did not), and the line
   below the last reply. The line says openly when only a part of the tests ran; which tests failed before or
-  only once; that the Run itself declared the command; that it changed the settings of the test runner; which
-  tests it removed; which earlier tests fail, for the reason in the reply; that no new test shows the change; and
-  which installed packages were changed in the session.
+  only once; which fail while the time was up before anybody saw whether they did before; that the Run itself
+  declared the command; that it changed the settings of the test runner; which tests it removed; which earlier
+  tests fail, for the reason in the reply; that no new test shows the change; and which installed packages were
+  changed in the session.
 - **The records**: the Action and the ledger keep the operation, the outcome, the sizes and whether the check
   passed. They hold no test's name, no command and no output (INV-COD-10).
 
@@ -167,4 +185,6 @@ and does not wait.
 - **A workspace from before this feature** has no record of what earlier Runs changed: their changes count as
   those of its next Run.
 - **How hard a suite is on the session is not known beforehand.** With one processor and little memory a large
-  suite does not end in its time, and the result then says that only a part ran.
+  suite does not end in its time, and the result then says that only a part ran. Where thousands of tests failed
+  before, a new failure can stand among those that the time left open: the owner is told their number and a few
+  of their names.

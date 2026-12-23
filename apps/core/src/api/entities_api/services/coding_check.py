@@ -318,9 +318,10 @@ def _how_it_ended(suite: Mapping[str, Any]) -> str:
     ran = suite.get("whole") or suite.get("near") or {}
     if ran.get("code") is None:
         return " until its time was up"
-    return (
-        f": it ended with exit code {ran['code']}, and not only because of the change"
-    )
+    ended = f": it ended with exit code {ran['code']}"
+    if suite.get("unseen_count"):
+        return ended
+    return f"{ended}, and not only because of the change"
 
 
 def _earlier_tests(suites: List[Mapping[str, Any]]) -> List[Problem]:
@@ -360,7 +361,10 @@ def _no_test_of_its_own(
         )
     elif added and not any(tests.get("fail_before") is not False for tests in added):
         files = [name for tests in added for name in tests.get("files") or ()]
-        fact = f"The new tests pass without the change too, so they do not show it: {_names(files)}."
+        fact = (
+            "None of the tests of this task was seen to fail without the change and to pass with it: "
+            f"{_names(files)}."
+        )
     else:
         return []
     return [Problem(safe_errors.UNVERIFIED_NO_NEW_TEST, fact, advice)]
@@ -383,9 +387,12 @@ def _suite_told(suite: Mapping[str, Any]) -> str:
         if _counted(whole) and whole.get("complete"):
             return f"{name}: {_counts(whole)}."
         if _counted(whole):
+            up = "its time was up"
+            if whole.get("code") is not None:
+                up = f"it broke off with exit code {whole['code']}"
             return (
-                f"{name}: {_counts(whole)} after {whole.get('seconds'):,} s, when its time was up; "
-                "the rest did not run."
+                f"{name}: {_counts(whole)} after {whole.get('seconds'):,} s, when {up}; the rest did "
+                "not run."
             )
         if whole.get("code") == 0:
             return f"{name} ended well, without saying how many tests ran."
@@ -393,6 +400,17 @@ def _suite_told(suite: Mapping[str, Any]) -> str:
     if _counted(near):
         return f"{name}, only the tests near the change: {_counts(near)}. The others did not run."
     return f"{name} did not run: the time was up." if suite.get("left_out") else ""
+
+
+def _unseen_told(suite: Mapping[str, Any], count: int) -> str:
+    """Failures that are held against nobody, because nobody saw whether they are new."""
+    unseen = "the check could not see whether"
+    if not suite.get("unseen"):
+        code = (suite.get("whole") or suite.get("near") or {}).get("code")
+        return f"{_shown(suite)} ends with exit code {code}, and {unseen} it did before this task."
+    fail, they = ("fails", "it") if count == 1 else ("fail", "they")
+    names = _names(suite["unseen"], count)
+    return f"{_tests(count)} {fail}, and {unseen} {they} did before this task: {names}."
 
 
 def _told(
@@ -406,6 +424,8 @@ def _told(
         old, flaky = suite.get("old_count") or 0, suite.get("flaky_count") or 0
         if old and suite.get("old"):
             yield f"{_tests(old)} failed before this task too: {_names(suite['old'], old)}."
+        if suite.get("unseen_count"):
+            yield _unseen_told(suite, suite["unseen_count"])
         if flaky and suite.get("flaky"):
             yield (
                 f"{_tests(flaky)} failed and then passed when repeated: "

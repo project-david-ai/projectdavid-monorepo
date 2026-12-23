@@ -1052,14 +1052,15 @@ Phase 2 (coding tools):
   verified and why. A Run that changed nothing or only documents, a Run in plan mode and an explorer MUST end as
   before, and no other Agent Mode Run is held to this. Contract: contracts/work-check.md. Invariant: INV-COD-41.
 - **FR-072** (what the tests are held against; tasks T118, built on 2026-12-23): The check MUST run all tests of
-  the project's commands and MUST count a failure against the Run only when the same test does not fail on
-  the state that the thread began with and fails again when it is repeated. Tests that the Run changed or
+  the project's commands and MUST count a failure against the Run only when the same test was seen not to fail
+  on the state that the thread began with and does not pass when it is repeated. Tests that the Run changed or
   removed MUST also run in their earlier version. The tests MUST run in the session with no right more than the
   model's commands have, and MUST NOT leave anything in the workspace or change the starting state. What did
-  not run, and what the owner should know about the tests, MUST be said in the result. Contract:
+  not run, which failures could not be held against that state in the time, and what else the owner should know
+  about the tests, MUST be said in the result. Contract:
   contracts/work-check.md. Invariant: INV-COD-42.
 - **FR-073** (a test of the change; tasks T118, T119, built on 2026-12-23): Work that changed more than documents
-  MUST come with a test in the project's own suite that fails without the change and passes with it, or with a
+  MUST come with a test in the project's own suite that is seen to fail without the change and to pass with it, or with a
   reason in the reply that the owner reads. The model MUST be told so before it starts. Contract:
   contracts/work-check.md, sections 3 and 5. Invariant: INV-COD-43.
 - **FR-074** (work from the code; tasks T121, built on 2026-12-23): The instructions of a Run that may change its

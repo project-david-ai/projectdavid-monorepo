@@ -661,7 +661,16 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   own the 241 tests near a change took one second and showed the new test failing on the starting state. Its whole
   suite broke off by itself after two minutes, also when it was run by hand, and with a limit of one minute the
   3,234 tests that had passed by then were counted. A runner's words can be forged by the project's code: the exit
-  code and the counts are what the program saw, no proof against a hostile test.
+  code and the counts are what the program saw, no proof against a hostile test. Two things that small projects
+  do not show, measured on large ones later that day:
+  - A project can have thousands of tests that fail without any change. With 20,000 tests, 2,000 of them failing
+    before in 400 files, a run of just these on the starting state took 25 seconds in a gVisor session, the suite
+    145. A second run of the same 2,000 on the new code first had left no time for it, and what the time had not
+    shown was then taken for new.
+  - The runner of that web framework aborts before its first test when one of the named modules needs a database
+    that is not there. One such module among the 24 near a change kept the other 23 from being run, for the work
+    and for the starting state alike, and a new test that failed with and without the change was taken for one
+    that shows it.
 - **E74** (2026-12-23) The calls of one reply ran one after another, in every Run (`process_tool_calls`). For
   a coding Run that has a reason: its calls share one shell, so a `cd` or a file that one of them writes is
   meant for the next one. It has none for calls that only read (GAP-98).
@@ -2587,15 +2596,21 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   bad work through. A test counts against the Run when it fails now and did not fail on the starting state. That
   state is only tested for what fails at the end: a run of the whole suite before the first edit would cost each
   task its time twice, also the ones that end up changing nothing. A failure is repeated once, because some come
-  and go; what then passes is told and does not count. Weakened tests are the way around such a rule: a changed or
-  removed test therefore also runs in its earlier version, and the earlier settings of the runner count. A task may
-  ask for just that, so here the reply can give a reason, which the owner reads. The test of the change itself has
-  to fail on the starting code, or it shows nothing. *Time*: the tests near the change run first, the whole suites
-  last and with ten minutes together; when they do not end, the result says that only a part ran. *Tries*: the
-  model gets five, since each one costs calls and minutes, and then the owner is told the truth. Alternatives: the
-  whole suite before and after (above); coverage or mutation of the changed lines (a runner of its own for each
-  language, and many times the time); no way out for a changed test (tasks that change behaviour on purpose
-  could never end).
+  and go; what then passes is told and does not count. Weakened tests are the way around such a rule: a changed
+  or removed test therefore also runs in its earlier version, and the earlier settings of the runner count. A
+  task may ask for just that, so here the reply can give a reason, which the owner reads. The test of the change
+  itself has to fail on the starting code, or it shows nothing. *What was not seen*: no conclusion is drawn from
+  it, in either direction (E73). A test shows something when its runner said how it did; one that did not run is
+  neither passed nor failed. So a new test counts when it was seen to pass on the work and to fail on the
+  starting code, a failure is new when that test was seen without it there, and a repeated run excuses what
+  passed in it. Where the runner says nothing, because it breaks off as a whole, the files are run in halves
+  until those that it can run have run; at most twenty such breaks, since each costs a start. *Time*: the tests
+  near the change run first, the whole suites last and with ten minutes together; when they do not end, the
+  result says that only a part ran. *Tries*: the model gets five, since each one costs calls and minutes, and
+  then the owner is told the truth. Alternatives: the whole suite before and after (above); each file in a run
+  of its own from the start (a start of a large project's runner costs a second or more, and there are thousands
+  of files); coverage or mutation of the changed lines (a runner of its own for each language, and many times
+  the time); no way out for a changed test (tasks that change behaviour on purpose could never end).
 - **D109 Work from the code, and a word after twelve steps without a change (T121, 2026-12-23).** In the two
   longest Runs of the records behind E71 the first change of a file came after three quarters of the task: the
   model looked for a finished fix in the history, on the disk and in installed packages. The instruction block now

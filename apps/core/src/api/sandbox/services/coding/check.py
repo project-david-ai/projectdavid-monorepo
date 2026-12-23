@@ -129,7 +129,7 @@ def _suite(value: dict[str, Any]) -> dict[str, Any]:
         "added": None,
         "replaced": None,
     }
-    for name in ("new", "old", "flaky"):
+    for name in ("new", "old", "flaky", "unseen"):
         suite[name] = _names(value.get(name))
         suite[name + "_count"] = max(
             _count(value.get(name + "_count")), len(suite[name])

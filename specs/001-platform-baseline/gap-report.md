@@ -83,7 +83,7 @@ and closed with INV-COD-07 and INV-COD-41 restated, no amendment) |
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 2583 of 2583 required mutants of those guards are killed by the suite. The
+enforced in code, and 2620 of 2620 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -3255,7 +3255,7 @@ on.
   `::test_a_run_whose_work_never_passes_ends_as_not_verified_whatever_its_model_says`,
   `::test_a_test_that_passed_before_and_fails_now_is_named_whoever_wrote_it` and
   `::test_a_new_test_that_passes_without_the_change_shows_nothing`.
-- **Guard**: M-COD41-01 to M-COD41-42, M-COD42-01 to M-COD42-41 and M-COD43-01 to M-COD43-18.
+- **Guard**: M-COD41-01 to M-COD41-42, M-COD42-01 to M-COD42-80 and M-COD43-01 to M-COD43-21.
 - **What it does not do**: the project's tests are the measure. They are code of the session, so a program there
   could forge what they say, and what no test looks at is not seen. What else the check cannot see stands in its
   contract (specs/016-coding-agent/contracts/work-check.md, section 7). Runs without the coding tool end as
@@ -3466,8 +3466,8 @@ on.
 
 ## What was verified and what was not
 
-- **Verified offline**: 2438 invariant test cases against the real production code (202 invariants,
-  17 contexts), 2583 required mutants (all killed), registry checks for catalogue, markers, kill
+- **Verified offline**: 2466 invariant test cases against the real production code (202 invariants,
+  17 contexts), 2620 required mutants (all killed), registry checks for catalogue, markers, kill
   list, closed gaps and rendered contracts. 156 of the cases and 14 of the mutants need a MySQL server
   on the same machine: about 13 minutes and 2 minutes. The other tests take about 2 to 13 minutes on 4 cores
   (688 seconds as an unprivileged user for the 2335 after the writers of one Run on a MySQL server

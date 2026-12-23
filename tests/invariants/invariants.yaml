@@ -3551,8 +3551,11 @@ invariants:
       The check holds the project's tests on the work against the same tests on the state that the
       thread began with. All tests that the project's commands run are run. A test that fails now
       and does not fail there keeps the Run from completing, whoever wrote it and whatever the
-      reply says; one that fails there too does not, nor does one that passes when it is
-      repeated, and both are told. Tests that the Run changed or removed also run in their earlier
+      reply says; one that fails there too does not, nor does one that is seen to pass when it is
+      repeated, and both are told. What was not seen is no evidence: a failure of which nobody saw
+      how that test does there is told and held against nobody, and where a test runner breaks off as
+      a whole because of one file, the others run apart from it and that file counts as a test that
+      fails. Tests that the Run changed or removed also run in their earlier
       version, and one of these that fails now keeps the Run from completing until the reply gives
       the reason, which the owner is shown. The earlier settings of the test runner count until the
       reply gives that reason too. A Run answers for what it changed itself, not for what earlier
@@ -3588,12 +3591,13 @@ invariants:
     aggregate: WorkspaceSession
     rule: >-
       Work that changed more than documents has a test of its own. A test that the Run added or
-      changed runs with a command of the project, passes, and fails on the code of the starting
-      state; one that passes there too, or that no command of the project runs, counts as none.
+      changed runs with a command of the project, is seen to pass, and fails on the code of the
+      starting state; one that passes there too, that fails with the change as well, that could not
+      be run or that no command of the project runs counts as none.
       Where no test can show the change the reply says why, in a line `No new test: <why>`, and
       where the task asks for what an earlier test forbids, in a line `Changed tests: <why>`. Such a
       line has to say something, excuses only what it names and no test that fails, and is told to
-      the owner below the reply. When it cannot be seen whether a new test fails without the
+      the owner below the reply. When the time does not show whether a new test fails without the
       change, that is told and is no fault of the work. The model is told the rule, the two lines
       and an owner's command before it starts, in every Run that may change its workspace.
     status: enforced
