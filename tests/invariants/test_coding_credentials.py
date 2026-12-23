@@ -569,12 +569,15 @@ def test_each_kind_of_credential_reaches_the_host_as_its_one_header(
 
 
 @pytest.mark.invariant("INV-COD-30")
-@pytest.mark.parametrize("header", ["X-Index-Token", "User-Agent"])
+@pytest.mark.parametrize(
+    "header, own",
+    [("X-Index-Token", "guest-" + OTHER_SECRET), ("User-Agent", "pip/25.0.1")],
+)
 def test_a_header_of_the_guest_with_the_credentials_name_is_replaced_never_added_to(
-    proxy, upstream, header
+    proxy, upstream, header, own
 ):
     # One that no download uses, so that the guest's own goes nowhere (INV-COD-16), and one
-    # that goes upstream without a credential: some hosts know their clients by it.
+    # that goes upstream as it is without a credential: some hosts know their clients by it.
     session = proxy.open(
         credentials=[entry("pypi.org", "header", SECRET, header=header)]
     )
@@ -584,7 +587,7 @@ def test_a_header_of_the_guest_with_the_credentials_name_is_replaced_never_added
         "pypi.org",
         headers=[
             ("Host", "pypi.org"),
-            (header.swapcase(), "guest-" + OTHER_SECRET),
+            (header.swapcase(), own),
             ("Accept", "text/html"),
         ],
     )
