@@ -69,8 +69,13 @@ MODELS = {
     "servicenow": "together-ai/ServiceNow-AI/Apriel",
     "vllm": "vllm/test-org/coder",
 }
-#: The one whose provider sends its calls as data: the default worker's other mode.
-CALLS_ARE_DATA = {"bonsai"}
+WORKERS = sorted(MODELS)
+#: Those whose worker offers the tools as data, so that their provider sends a call as data too. They
+#: are played once more like that, for a model may still write its calls as it is told to.
+AS_DATA = {f"{kind}_data": kind for kind in ("gpt_oss", "kimi", "llama", "qwen")}
+MODELS |= {name: MODELS[kind] for name, kind in AS_DATA.items()}
+#: Beside them the default worker's other mode, which reads its calls as data alone.
+CALLS_ARE_DATA = {"bonsai", *AS_DATA}
 #: Those whose worker keeps a turn in the thread as it was written, its calls inside the text.
 KEEP_THE_TEXT = {"default", "deepseek", "nvidia", "servicenow"}
 #: Those that run on the operator's own servers, without a provider's key.
@@ -423,7 +428,7 @@ FAILED = {
 
 @pytest.mark.invariant("INV-RUN-10")
 @pytest.mark.parametrize("fault", sorted(FAILED))
-@pytest.mark.parametrize("kind", sorted(MODELS))
+@pytest.mark.parametrize("kind", WORKERS)
 def test_a_run_whose_model_call_failed_is_never_completed(
     db, make, monkeypatch, kind, fault
 ):
@@ -441,7 +446,7 @@ def test_a_run_whose_model_call_failed_is_never_completed(
 
 
 @pytest.mark.invariant("INV-RUN-10", "INV-COD-36")
-@pytest.mark.parametrize("kind", sorted(MODELS))
+@pytest.mark.parametrize("kind", WORKERS)
 def test_a_refusal_ends_a_coding_run_at_once(db, make, monkeypatch, kind):
     seen = play(db, make, monkeypatch, kind, [said(status=400)])
     assert (seen.run.status, seen.run.error) == ("failed", safe_errors.RUN_FAILED)
@@ -449,7 +454,7 @@ def test_a_refusal_ends_a_coding_run_at_once(db, make, monkeypatch, kind):
 
 
 @pytest.mark.invariant("INV-RUN-10")
-@pytest.mark.parametrize("kind", sorted(set(MODELS) - LOCAL))
+@pytest.mark.parametrize("kind", sorted({*WORKERS} - LOCAL))
 def test_a_run_without_the_key_of_its_provider_is_never_completed(
     db, make, monkeypatch, kind
 ):

@@ -31,7 +31,7 @@ mutants:
 | [002-identity-access](../002-identity-access/spec.md) | Identity and access | INV-IAM-01 to INV-IAM-10, PI-02, PI-18 | none (GAP-05, GAP-10 and GAP-50 closed) |
 | [003-conversation](../003-conversation/spec.md) | Conversation | INV-CNV-01 to INV-CNV-10 | none (GAP-01, GAP-02, GAP-03, GAP-11, GAP-12 and GAP-89 closed) |
 | [004-agent-configuration](../004-agent-configuration/spec.md) | Agent configuration | INV-AGT-01 to INV-AGT-05 | none (GAP-26 closed) |
-| [005-run-execution](../005-run-execution/spec.md) | Run execution | INV-RUN-01 to INV-RUN-10, PI-01, PI-12, PI-13, PI-17, PI-19 | GAP-53 (open by decision; GAP-13, GAP-19, GAP-46, GAP-47, GAP-51, GAP-76, GAP-87, GAP-91 and GAP-93 closed) |
+| [005-run-execution](../005-run-execution/spec.md) | Run execution | INV-RUN-01 to INV-RUN-10, PI-01, PI-12, PI-13, PI-17, PI-19 | GAP-53 (open by decision; GAP-13, GAP-19, GAP-46, GAP-47, GAP-51, GAP-76, GAP-87, GAP-91, GAP-93 and GAP-117 closed) |
 | [006-execution-ledger](../006-execution-ledger/spec.md) | Execution ledger | INV-LED-01 to INV-LED-08, PI-05, PI-07, PI-22 | none (GAP-17 and GAP-73 to GAP-75 closed) |
 | [007-inference-accounting](../007-inference-accounting/spec.md) | Inference accounting and credentials | INV-INF-01 to INV-INF-18, PI-03, PI-04, PI-09 | none (GAP-52, GAP-54, GAP-70, GAP-88, GAP-90, GAP-109, GAP-112 and GAP-114 to GAP-116 closed) |
 | [008-knowledge](../008-knowledge/spec.md) | Knowledge | INV-KNW-01 to INV-KNW-05, PI-08, PI-10 | none (GAP-06, GAP-07 and GAP-14 closed) |

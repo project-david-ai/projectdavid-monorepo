@@ -443,9 +443,21 @@ class LlamaBaseWorker(
                 stream=True,
             )
 
-            async for chunk in DeltaNormalizer.async_iter_deltas(raw_stream, run_id):
+            structured_tool_calls: list[Dict[str, Any]] = []
+
+            async for chunk in DeltaNormalizer.async_iter_deltas(
+                raw_stream,
+                run_id,
+                # a coding Run's cut-off call is answered, not lost (INV-COD-11)
+                cut_off_calls=bool(getattr(self, "_coding", None)),
+            ):
                 if stop_event.is_set():
                     break
+
+                if chunk.get("type") == "tool_call":
+                    structured_call = chunk.get("content")
+                    if isinstance(structured_call, dict):
+                        structured_tool_calls.append(structured_call)
 
                 (
                     current_block,
@@ -481,9 +493,13 @@ class LlamaBaseWorker(
                 except Exception:
                     LOG.warning("Failed to parse decision buffer")
 
-            tool_calls_batch = self.parse_and_set_function_calls(
-                accumulated, assistant_reply
-            )
+            # The tools were offered as data, and a provider sends its calls in kind. A
+            # call that the model wrote into its text is read from there.
+            tool_calls_batch = self.set_structured_function_calls(structured_tool_calls)
+            if not tool_calls_batch:
+                tool_calls_batch = self.parse_and_set_function_calls(
+                    accumulated, assistant_reply
+                )
 
             message_to_save = assistant_reply
             final_status = StatusEnum.completed.value

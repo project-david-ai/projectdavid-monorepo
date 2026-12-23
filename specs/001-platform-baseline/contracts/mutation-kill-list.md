@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 2226 mutants. The 1091 of the context `coding` stand in [its own contract](../../../specs/016-coding-agent/contracts/invariants.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 2232 mutants. The 1092 of the context `coding` stand in [its own contract](../../../specs/016-coding-agent/contracts/invariants.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1154,3 +1154,8 @@ The list has 2226 mutants. The 1091 of the context `coding` stand in [its own co
 | M-INF12-13 | INV-INF-12 | `apps/core/src/api/entities_api/clients/managed_vision.py` | Images cost nothing of what a request may hold. | `test_an_image_counts_for_a_fixed_part_of_what_core_sends_a_vision_model` |
 | M-INF12-14 | INV-INF-12 | `apps/core/src/api/entities_api/clients/managed_vision.py` | An image counts as the text of its data. | `test_an_image_counts_for_a_fixed_part_of_what_core_sends_a_vision_model` |
 | M-INF12-15 | INV-INF-12 | `apps/core/src/api/entities_api/clients/managed_vision.py` | Core sends a vision model whatever it is given. | `test_what_core_itself_does_not_send_to_a_vision_model_is_refused_with_the_reason`, `test_an_image_counts_for_a_fixed_part_of_what_core_sends_a_vision_model` |
+| M-RUN09-20 | INV-RUN-09 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/llama_base.py` | A Llama model's call that comes as data is lost, and its Run is completed with nothing done. | `test_a_worker_that_offers_its_tools_as_data_takes_the_calls_that_come_as_data[llama]` |
+| M-RUN09-21 | INV-RUN-09 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/llama_base.py` | What a Llama model's text holds takes the place of the calls that came as data. | `test_a_worker_that_offers_its_tools_as_data_takes_the_calls_that_come_as_data[llama]` |
+| M-RUN09-22 | INV-RUN-09 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/llama_base.py` | A call that a Llama model writes into its text without its last tag is lost. | `test_a_turn_with_a_tool_call_and_no_text_is_handed_to_the_tool[llama-open]` |
+| M-RUN09-23 | INV-RUN-09 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py` | A Qwen model's call that comes as data is lost. | `test_a_worker_that_offers_its_tools_as_data_takes_the_calls_that_come_as_data[qwen]` |
+| M-RUN09-24 | INV-RUN-09 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/gpt_oss_base.py` | A GPT-OSS model's call that comes as data is lost. | `test_a_worker_that_offers_its_tools_as_data_takes_the_calls_that_come_as_data[gpt_oss]` |

@@ -655,3 +655,57 @@ mutants:
         replace: "    if False:\n"
     tests: ["test_openai_compat.py::test_what_core_itself_does_not_send_to_a_vision_model_is_refused_with_the_reason", "test_openai_compat.py::test_an_image_counts_for_a_fixed_part_of_what_core_sends_a_vision_model"]
     rationale: "Core sends a vision model whatever it is given."
+
+  - id: M-RUN09-20
+    invariant: INV-RUN-09
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/llama_base.py
+    edits:
+      - find: "                        structured_tool_calls.append(structured_call)\n"
+        replace: "                        pass\n"
+    tests: ["test_run_completion.py::test_a_worker_that_offers_its_tools_as_data_takes_the_calls_that_come_as_data[llama]"]
+    rationale: "A Llama model's call that comes as data is lost, and its Run is completed with nothing done."
+
+  - id: M-RUN09-21
+    invariant: INV-RUN-09
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/llama_base.py
+    edits:
+      - find: "            if not tool_calls_batch:\n                tool_calls_batch = self.parse_and_set_function_calls(\n"
+        replace: "            if True:\n                tool_calls_batch = self.parse_and_set_function_calls(\n"
+    tests: ["test_run_completion.py::test_a_worker_that_offers_its_tools_as_data_takes_the_calls_that_come_as_data[llama]"]
+    rationale: "What a Llama model's text holds takes the place of the calls that came as data."
+
+  - id: M-RUN09-22
+    invariant: INV-RUN-09
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/llama_base.py
+    edits:
+      - find: "            if not tool_calls_batch:\n                tool_calls_batch = self.parse_and_set_function_calls(\n"
+        replace: "            if False:\n                tool_calls_batch = self.parse_and_set_function_calls(\n"
+    tests: ["test_run_completion.py::test_a_turn_with_a_tool_call_and_no_text_is_handed_to_the_tool[llama-open]"]
+    rationale: "A call that a Llama model writes into its text without its last tag is lost."
+
+  - id: M-RUN09-23
+    invariant: INV-RUN-09
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py
+    edits:
+      - find: "                        structured_tool_calls.append(structured_call)\n"
+        replace: "                        pass\n"
+    tests: ["test_run_completion.py::test_a_worker_that_offers_its_tools_as_data_takes_the_calls_that_come_as_data[qwen]"]
+    rationale: "A Qwen model's call that comes as data is lost."
+
+  - id: M-RUN09-24
+    invariant: INV-RUN-09
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/gpt_oss_base.py
+    edits:
+      - find: "                        structured_tool_calls.append(structured_call)\n"
+        replace: "                        pass\n"
+    tests: ["test_run_completion.py::test_a_worker_that_offers_its_tools_as_data_takes_the_calls_that_come_as_data[gpt_oss]"]
+    rationale: "A GPT-OSS model's call that comes as data is lost."
+
+  - id: M-COD11-11
+    invariant: INV-COD-11
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/llama_base.py
+    edits:
+      - find: "                cut_off_calls=bool(getattr(self, \"_coding\", None)),\n"
+        replace: ""
+    tests: ["test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[llama_data]"]
+    rationale: "A Llama model's call that its budget cut off is never answered, so the model is not told that it did not run."

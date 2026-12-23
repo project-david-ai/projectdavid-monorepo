@@ -94,6 +94,16 @@ def _stops(reason="stop"):
     return {"choices": [{"delta": {}, "finish_reason": reason}]}
 
 
+def _calls(index, name, *parts):
+    """One call as data: its name first, its arguments in parts behind it."""
+    first = {"id": f"call_{index}", "type": "function", "function": {"name": name}}
+    rest = [{"function": {"arguments": part}} for part in parts]
+    return [
+        {"choices": [{"delta": {"tool_calls": [{"index": index, **delta}]}}]}
+        for delta in (first, *rest)
+    ]
+
+
 # --- the workers --------------------------------------------------------------------------------
 
 
@@ -113,13 +123,16 @@ class _Execution:
         self.status = status
 
 
-def _worker(name, chunks, *, role=None):
-    """The real worker ``name`` over one provider transcript, for one turn of ``stream``."""
+def _worker(name, chunks, *, role=None, tools=None):
+    """The real worker ``name`` over one provider transcript, for one turn of ``stream``. With
+    ``tools`` its context offers them, and it hands them to its provider as it does everywhere."""
+    base = _worker_class(name)
 
-    class Worker(_worker_class(name)):
-        USE_NATIVE_TOOLS = False
+    class Worker(base):
+        USE_NATIVE_TOOLS = getattr(base, "USE_NATIVE_TOOLS", False) and bool(tools)
 
         def __init__(self):
+            self.offered = None
             self.assistant_id = "assistant"
             self.assistant_config = {}
             self._native_exec_svc = _Execution()
@@ -134,6 +147,7 @@ def _worker(name, chunks, *, role=None):
             raise AssertionError("Unexpected transport")
 
         async def stream_chat_completion(self, **kwargs):
+            self.offered = kwargs.get("tools")
             for chunk in chunks:
                 yield chunk
 
@@ -145,7 +159,11 @@ def _worker(name, chunks, *, role=None):
 
         async def _set_up_context_window(self, **kwargs):
             self._research_output_role = role
-            return [{"role": "user", "content": "Is it generative recursion?"}]
+            told = f"Look it up.\ntools:\n{json.dumps(tools)}" if tools else "Look it up."
+            return [
+                {"role": "system", "content": told},
+                {"role": "user", "content": "Is it generative recursion?"},
+            ]
 
         def start_cancellation_monitor(self, run_id):
             return threading.Event()
@@ -235,10 +253,12 @@ def test_a_turn_with_a_reply_ends_the_way_it_always_did(name):
     assert getattr(worker, "_empty_turn", False) is False
 
 
-@pytest.mark.invariant("PI-13")
+@pytest.mark.invariant("PI-13", "INV-RUN-09")
+@pytest.mark.parametrize("text", [FC, FC.removesuffix("</fc>")], ids=["whole", "open"])
 @pytest.mark.parametrize("name", WORKERS)
-def test_a_turn_with_a_tool_call_and_no_text_is_handed_to_the_tool(name):
-    worker = _worker(name, [_reasoning(), _says(FC), _stops()])
+def test_a_turn_with_a_tool_call_and_no_text_is_handed_to_the_tool(name, text):
+    """A model may leave the last tag of its call out: the end of its reply closes it."""
+    worker = _worker(name, [_reasoning(), _says(text), _stops()])
 
     frames = _one_turn(worker)
 
@@ -250,6 +270,41 @@ def test_a_turn_with_a_tool_call_and_no_text_is_handed_to_the_tool(name):
     assert worker._native_exec.statuses == [StatusEnum.pending_action.value]
     assert "complete" not in _statuses(frames)
     assert getattr(worker, "_empty_turn", False) is False
+
+
+#: The workers that take the tools out of the system message and offer them as data.
+OFFER_TOOLS_AS_DATA = [
+    name for name in WORKERS if getattr(_worker_class(name), "USE_NATIVE_TOOLS", False)
+]
+TOOLS = [
+    {"type": "function", "function": {"name": name, "parameters": {"type": "object"}}}
+    for name in ("perform_web_search", "get_weather")
+]
+
+
+@pytest.mark.invariant("INV-RUN-09")
+@pytest.mark.parametrize("name", OFFER_TOOLS_AS_DATA)
+def test_a_worker_that_offers_its_tools_as_data_takes_the_calls_that_come_as_data(name):
+    """GAP-117: Llama's worker offered its tools as data and read its calls from the text alone. A
+    provider answers in kind, so each call was lost, and the turn completed its run."""
+    calls = [
+        *_calls(0, "perform_web_search", '{"que', 'ry": "a"}'),
+        *_calls(1, "get_weather", '{"city": "Oslo"}'),
+    ]
+    worker = _worker(name, [_says("I ask."), *calls, _stops("tool_calls")], tools=TOOLS)
+
+    frames = _one_turn(worker)
+
+    assert worker.offered == TOOLS
+    asked = [("perform_web_search", {"query": "a"}), ("get_weather", {"city": "Oslo"})]
+    state = worker.get_function_call_state()
+    assert [(call["name"], call["arguments"]) for call in state] == asked
+    # the calls are what the thread keeps of the turn, and they end it, not a completion
+    (saved,) = worker.saved
+    kept = [call["function"] for call in json.loads(saved)]
+    assert [(f["name"], json.loads(f["arguments"])) for f in kept] == asked
+    assert worker._native_exec.statuses == [StatusEnum.pending_action.value]
+    assert "complete" not in _statuses(frames)
 
 
 @pytest.mark.invariant("PI-13")

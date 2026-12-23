@@ -15,7 +15,7 @@ Aggregates: CodingWorkspace, WorkspaceSession, ContextCondensation, GitAccountLi
 | process | 3 | 0 | 0 | 3 |
 | **all** | 43 | 0 | 0 | 43 |
 
-398 test functions prove them, 0 open gaps touch them (30 closed) and 1091 mutants are required to be killed.
+398 test functions prove them, 0 open gaps touch them (30 closed) and 1092 mutants are required to be killed.
 
 ## Verify
 
@@ -122,7 +122,7 @@ A tool call in a reply that its completion budget cut off is not executed: whate
 - Code: `apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_refuse_cut_off_calls`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_note_provider_finish`, `apps/core/src/api/entities_api/orchestration/mixins/streaming_mixin.py::_provider_deltas`, `apps/core/src/api/entities_api/clients/delta_normalizer.py::async_iter_deltas`, `apps/core/src/api/entities_api/clients/delta_normalizer.py::_cut_off_arguments`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py::stream`
 - Tests: `test_coding_agent.py::test_a_cut_off_reply_executes_none_of_its_calls`, `test_coding_agent.py::test_a_cut_off_reply_executes_none_of_its_calls_whatever_the_worker`, `test_coding_agent.py::test_a_strict_stream_hands_a_coding_runs_cut_off_reply_to_the_engine`, `test_coding_agent.py::test_a_strict_stream_still_refuses_the_cut_off_reply_of_any_other_run`, `test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run`
 - Closed gaps: GAP-55 (medium)
-- Mutants: M-COD11-01, M-COD11-02, M-COD11-03, M-COD11-04, M-COD11-05, M-COD11-06, M-COD11-07, M-COD11-08, M-COD11-09, M-COD11-10
+- Mutants: M-COD11-01, M-COD11-02, M-COD11-03, M-COD11-04, M-COD11-05, M-COD11-06, M-COD11-07, M-COD11-08, M-COD11-09, M-COD11-10, M-COD11-11
 
 ### INV-COD-12: aggregate ContextCondensation, enforced
 
@@ -1510,6 +1510,7 @@ Method and the other contexts' mutants: [mutation-kill-list.md](../../../specs/0
 | M-COD12-31 | INV-COD-12 | `apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py` | Every model is held to the bound of the vision models. | `test_every_context_of_two_coding_runs_keeps_the_task_the_request_and_whole_exchanges[managed]` |
 | M-COD13-25 | INV-COD-13 | `apps/core/src/api/entities_api/services/coding_condensation.py` | The call for a summary holds more than Core sends, so none is made and the oldest steps are left out. | `test_a_long_run_on_a_vision_model_stays_within_what_core_sends_it_at_once` |
 | M-COD13-26 | INV-COD-13 | `apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py` | The call for a summary is given as much as the window holds. | `test_a_long_run_on_a_vision_model_stays_within_what_core_sends_it_at_once` |
+| M-COD11-11 | INV-COD-11 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/llama_base.py` | A Llama model's call that its budget cut off is never answered, so the model is not told that it did not run. | `test_only_a_whole_reply_ends_a_coding_run[llama_data]` |
 | M-COD40-01 | INV-COD-40 | `apps/core/src/api/sandbox/services/coding/helper.py` | Any end that stands on the pipe is taken for the running command's, so one line too many shifts every later exit code by one (GAP-95). | `test_only_the_end_of_the_command_that_is_waited_for_is_taken` |
 | M-COD40-02 | INV-COD-40 | `apps/core/src/api/sandbox/services/coding/helper.py` | Nobody looks whether the running command has ended before the next one is refused or its input is typed (GAP-94, GAP-95). | `test_a_command_that_ended_unnoticed_is_told_and_the_next_one_runs[False]`, `test_input_that_comes_after_the_end_is_not_sent_and_later_answers_keep_their_ends[False-echo hi]` |
 | M-COD40-03 | INV-COD-40 | `apps/core/src/api/sandbox/services/coding/helper.py` | Between two calls nobody reads the terminal, so a command that has much to say stops for good (GAP-94). | `test_a_command_goes_on_and_ends_while_no_call_reads_its_terminal` |

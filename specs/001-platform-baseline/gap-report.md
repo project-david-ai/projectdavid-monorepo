@@ -413,6 +413,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-114 | medium | closed 2026-12-23 | III | INV-INF-09, INV-INF-11, INV-INF-16 | A completion of the compatible routes was paid for and then answered with a plain 500 |
 | GAP-115 | medium | closed 2026-12-23 | VII | INV-INF-11 | Chat Completions refused its own reply when a client sent it back with its reasoning |
 | GAP-116 | medium | closed 2026-12-23 | III, V | INV-COD-12, INV-COD-13, INV-INF-12 | What Core itself does not send a vision model ended as an internal error or a failure of its provider |
+| GAP-117 | high | closed 2026-12-23 | III | INV-RUN-09 | On Llama models a call that came as data was lost, and the Run was completed after its first reply |
 | GAP-12 | low | closed 2026-12-12 | III | INV-CNV-01 | The detailed thread read never reports the owner |
 | GAP-34 | low | closed 2026-12-16 | I | INV-AUT-06 | Updating an Assistant read back another tenant's vector store |
 | GAP-35 | low | closed 2026-12-16 | V | INV-AUT-07 | The sandbox ticket signer had a default secret |
@@ -3116,6 +3117,23 @@ they doubted, and named the sentence of the contract that each finding breaks.
   `test_what_core_itself_does_not_send_to_a_vision_model_is_refused_with_the_reason` and
   `test_an_image_counts_for_a_fixed_part_of_what_core_sends_a_vision_model` in `test_openai_compat.py`.
 - **Guard**: M-COD12-26 to M-COD12-31, M-COD13-25, M-COD13-26, M-INF12-05 to M-INF12-15.
+
+### GAP-117: On Llama models a call that came as data was lost, and the Run was completed after its first reply (closed)
+
+- **Where it was**: `workers/base_workers/llama_base.py::LlamaBaseWorker`, the worker of the Llama models that Together
+  and Hyperbolic serve.
+- **Impact**: the worker takes the tools out of the system message and offers them to the provider as data, as Qwen's,
+  Kimi's and GPT-OSS's do, and read its calls from the text of the reply alone. A provider that is offered tools as
+  data answers in kind. Each such call was dropped without a word, and a reply with nothing to run is the last one:
+  the Run, a coding task or any other, was completed with nothing done.
+- **Resolution**: the worker takes the calls that come as data, reads the text where none did, and hands a coding Run's
+  cut-off call to the engine, which answers it (INV-COD-11). INV-RUN-09 is restated. It was found when the whole stack
+  ran one coding task on every kind of model, with a scripted model behind each protocol. The proofs that had driven
+  every worker through every end of a reply had written these workers' calls as text; they play both forms now.
+- **Regression tests**: `test_run_completion.py::test_a_worker_that_offers_its_tools_as_data_takes_the_calls_that_come_as_data`,
+  and the cases with calls as data of `test_only_a_whole_reply_ends_a_coding_run` and
+  `test_every_model_is_sent_what_it_did_and_what_came_of_it` in `test_coding_reply_ends.py`.
+- **Guard**: M-RUN09-20 to M-RUN09-24, M-COD11-11.
 
 ## Other observations (not invariant violations)
 

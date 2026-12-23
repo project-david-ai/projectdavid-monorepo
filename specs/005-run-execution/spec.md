@@ -331,6 +331,9 @@ as_text or text_protocol"`.
    call as data (INV-RUN-09).
 5. **Given** a worker that reads calls from its model's text, **Then** the model is told how to write one,
    as before (INV-RUN-09).
+6. **Given** a worker that offers its tools to the provider as data, **When** the provider sends a call as
+   data, **Then** the call is carried out, and a call that the model wrote into its text is too where none
+   came as data (INV-RUN-09; GAP-117 closed 2026-12-23).
 
 ### Edge Cases
 
@@ -450,7 +453,8 @@ as_text or text_protocol"`.
   alone MUST NOT tell the model to write a call, a plan or a decision record as text, whatever the role of
   the run and the settings of its Assistant, nor ask for one so when it asks again. A worker that reads
   them from the text MUST go on saying how they are written. Every managed model MUST be told the same of
-  a coding task. Invariant: INV-RUN-09.
+  a coding task. A worker that offers its tools to the provider as data MUST take the calls that come as
+  data. Invariant: INV-RUN-09.
 - **FR-015** (a run whose model could not answer is no finished run): A run whose call to its model failed
   MUST NOT be completed, whichever of the engine's workers made the call and whoever serves the model. The
   worker MUST raise the failure and the engine alone MUST decide how the run ends: in fixed words, with a
@@ -472,9 +476,9 @@ Full model: [data-model.md](data-model.md).
 ### Measurable Outcomes
 
 - **SC-001**: All 15 invariants of this context (10 aggregate, 5 process) are proved by at least
-  one test (62 test functions, 2 of them on a MySQL server); checked by `test_registry.py`. PI-19 is partial: its proofs for
+  one test (63 test functions, 2 of them on a MySQL server); checked by `test_registry.py`. PI-19 is partial: its proofs for
   coding runs pass and its proof for ordinary runs is the strict expected failure of GAP-53.
-- **SC-002**: All 172 required run mutants are killed; checked by
+- **SC-002**: All 177 required run mutants are killed; checked by
   `python mutation/run_kill_list.py --context runs`, and with `--mysql` for M-RUN-45.
 - **SC-003**: After remediation, GAP-13 (medium) is closed and detected by its strict expected
   failure turning into an unexpected pass. It was closed on 2026-12-12. GAP-19 (medium, a model
@@ -499,7 +503,10 @@ Full model: [data-model.md](data-model.md).
   GAP-93 (medium: on six kinds of worker a run whose model server was away, refused or broke off was
   completed, and on eight one whose provider's key was missing) was found when every worker was driven
   through every end that a reply can have, and closed the same day with INV-RUN-10, which is new, and PI-13
-  restated for all workers; its regression tests and 45 required mutants guard it.
+  restated for all workers; its regression tests and 45 required mutants guard it. GAP-117 (high: on the
+  Llama models of Together and Hyperbolic a call that came as data was lost, and the run was completed after
+  its first reply) was found when the whole stack ran one coding task on every kind of model, and closed the
+  same day with INV-RUN-09 restated; its regression test and 5 required mutants guard it.
 - **SC-004**: The run status vocabulary is identical across runs, the ledger, the reconciler and
   the SDK (INV-ARC-02 in [001](../001-platform-baseline/spec.md), PI-11 in
   [012](../012-client-sdk/spec.md)).

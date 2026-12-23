@@ -267,3 +267,10 @@ functions and 127 required mutants, and one open gap (GAP-53).
 **Checkpoint (2026-12-23, how a turn ended)**: this context has 15 invariants, 62 test functions and 172
 required mutants, and one open gap (GAP-53). DeepSeek Flash, a model for chats alone, reads its stream
 beside the engine and keeps neither rule yet.
+
+## Phase 21: Calls are read in the form in which the tools were offered
+
+- [X] T061 HIGH [US9] GAP-117: on the Llama models that Together and Hyperbolic serve no call that came as data was carried out. The whole stack ran one coding task on every kind of model, with a scripted model behind each protocol, and on this one the run was completed after its first reply: Llama's worker takes the tools out of the system message and offers them to the provider as data, as Qwen's, Kimi's and GPT-OSS's do, but read its calls from the text alone, and a provider answers in kind. The proofs of T059 had played these workers with calls written as text, the form that their instructions ask for. The worker takes the calls that come as data, reads the text where none did, and hands a coding run's cut-off call to the engine, which answers it (INV-COD-11). Restate INV-RUN-09, prove it in `tests/invariants/test_run_completion.py` (1 new test function of 3 cases, one for each worker that offers its tools as data, and 6 more cases of a call written as text, whose last tag may be missing) and play the coding runs of `test_coding_reply_ends.py` on these four kinds with calls as data too (8 more cases); the 3 on Llama fail on the code before the change. Require M-RUN09-20 to M-RUN09-24 and M-COD11-11, per FR-014 [done 2026-12-23: `orchestration/workers/base_workers/llama_base.py`; no route, field or setting is added or changed] (001: T164)
+
+**Checkpoint (2026-12-23, calls as data)**: this context has 15 invariants, 63 test functions and 177
+required mutants, and one open gap (GAP-53).

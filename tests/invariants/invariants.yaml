@@ -571,13 +571,18 @@ invariants:
       Assistant, and it asks a research role that made no progress for the next call as data too: a
       model that did as it was told would have given its last answer, and its Run would be completed
       with nothing done. The managed families are told the same of a coding task. A worker that reads
-      calls from the text goes on saying how to write one.
+      calls from the text goes on saying how to write one. A worker that offers its tools to the
+      provider as data takes the calls that come as data, for a provider answers in kind, and reads the
+      text where none did.
     status: enforced
     code:
       - apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_operational_protocols
       - apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_set_up_context_window
       - apps/core/src/api/entities_api/orchestration/instructions/include_lists.py
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/ergo_base.py::ErgoBaseWorker
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/gpt_oss_base.py::GptOssBaseWorker
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/llama_base.py::LlamaBaseWorker
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py::QwenBaseWorker
   - id: INV-RUN-10
     kind: aggregate
     context: runs
@@ -6866,3 +6871,26 @@ gaps:
       - test_coding_model_calls.py::test_a_chat_that_core_does_not_send_whole_to_a_vision_model_ends_with_the_reason
       - test_openai_compat.py::test_what_core_itself_does_not_send_to_a_vision_model_is_refused_with_the_reason
       - test_openai_compat.py::test_an_image_counts_for_a_fixed_part_of_what_core_sends_a_vision_model
+  - id: GAP-117
+    severity: high
+    status: closed
+    title: On Llama models a call that came as data was lost, and the Run was completed after its first reply
+    invariants: [INV-RUN-09]
+    observed:
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/llama_base.py::LlamaBaseWorker
+    impact: >-
+      The worker of the Llama models that Together and Hyperbolic serve takes the tools out of the system
+      message and offers them to the provider as data, as Qwen's, Kimi's and GPT-OSS's workers do, and
+      read its calls from the text of the reply alone. A provider that is offered tools as data answers in
+      kind. Each such call was dropped without a word, and a reply with nothing else to run is the last
+      one: the Run, a coding task or any other, was completed with nothing done.
+    remediation: >-
+      Take the calls that come as data, as the other workers do that offer their tools so.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-23 (spec 005 T061), found when the whole stack ran one coding task on every kind of
+      model. The worker takes the calls that come as data, reads the text where none did, and hands a coding
+      Run's cut-off call to the engine (INV-COD-11). Every worker that offers its tools as data is played
+      with both forms of a call now; they had been played with calls written as text alone.
+    regression_tests:
+      - test_run_completion.py::test_a_worker_that_offers_its_tools_as_data_takes_the_calls_that_come_as_data
