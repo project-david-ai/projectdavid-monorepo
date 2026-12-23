@@ -16,7 +16,7 @@ from projectdavid_common.utilities.logging_service import LoggingUtility
 from projectdavid_common.validation import StatusEnum
 
 from src.api.entities_api.cache.assistant_cache import AssistantCache
-from src.api.entities_api.clients.call_faults import BrokenAnswer
+from src.api.entities_api.clients.call_faults import UnreadCall
 from src.api.entities_api.clients.delta_normalizer import DeltaNormalizer
 
 # --- DEPENDENCIES ---
@@ -455,19 +455,19 @@ class DefaultBaseWorker(
                         or not call["id"].strip()
                         for call in calls
                     ):
-                        raise BrokenAnswer("G97_NATIVE_PROVIDER_TOOL_ID_MISSING")
+                        raise UnreadCall("G97_NATIVE_PROVIDER_TOOL_ID_MISSING")
                     if not g97_native_tools or any(
                         isinstance(call.get("arguments"), str)
                         and not call["arguments"].strip()
                         for call in calls
                     ):
-                        raise BrokenAnswer("G97_NATIVE_TOOL_CALL_VALIDATION_FAILED")
+                        raise UnreadCall("G97_NATIVE_TOOL_CALL_VALIDATION_FAILED")
                     tool_calls_batch = self.normalize_structured_function_calls(calls)
                     if len(tool_calls_batch) != len(calls):
-                        raise BrokenAnswer("G97_NATIVE_TOOL_CALL_VALIDATION_FAILED")
+                        raise UnreadCall("G97_NATIVE_TOOL_CALL_VALIDATION_FAILED")
                     message_to_save = to_native_assistant_envelope(tool_calls_batch)
                 elif "<fc>" in state.accumulated or "<｜DSML｜" in state.accumulated:
-                    raise BrokenAnswer("G97_TEXT_TOOL_CALL_IN_NATIVE_MODE")
+                    raise UnreadCall("G97_TEXT_TOOL_CALL_IN_NATIVE_MODE")
             else:
                 tool_calls_batch = self.parse_and_set_function_calls(
                     state.accumulated, state.assistant_reply

@@ -375,11 +375,7 @@ def test_only_a_whole_reply_ends_a_coding_run(db, make, monkeypatch, caplog, kin
         **dict.fromkeys(CUT_OFF, "told of its limit, at once"),
         **dict.fromkeys(BROKEN, "asked again, after a wait"),
         **dict.fromkeys(EMPTY, "asked again, at once"),
-        # this worker refuses such a call itself, and the others leave it to the engine
-        **dict.fromkeys(
-            UNREADABLE,
-            "asked again, after a wait" if kind == "bonsai" else "told of its call, at once",
-        ),
+        **dict.fromkeys(UNREADABLE, "told of its call, at once"),
         **refused,
     }
     # nothing of these replies is kept, sent back or run; a call that is refused has its answer
@@ -394,10 +390,11 @@ def test_only_a_whole_reply_ends_a_coding_run(db, make, monkeypatch, caplog, kin
     assert '"type": "error"' not in seen.said and "h-31" not in seen.said
     assert seen.said.count('"status": "complete"') == 1
     # whether a reply had come is what decides how often the Run may ask again
-    counted = re.findall(r"failed in a row: (\d) calls, (\d) replies", caplog.text)
-    broken = [*BROKEN, *(UNREADABLE if kind == "bonsai" else [])]
-    assert dict(zip(broken, counted, strict=True)) == {
-        name: ("1", "0") if name in UNSERVED else ("0", "1") for name in broken
+    counted = re.findall(
+        r"asking again in 1 s \(failed in a row: (\d) calls, (\d) replies", caplog.text
+    )
+    assert dict(zip(BROKEN, counted, strict=True)) == {
+        name: ("1", "0") if name in UNSERVED else ("0", "1") for name in BROKEN
     }
 
 
@@ -658,23 +655,19 @@ def test_a_call_in_a_form_that_nobody_reads_is_asked_for_again(
 
 @pytest.mark.invariant("INV-COD-36", "INV-COD-39")
 @pytest.mark.parametrize(
-    "written, followed",
-    [
-        (shell("echo never"), "asked again, after a wait"),
-        (FORMS["DeepSeek, newer"], "asked again, after a wait"),
-        (WITH_A_LINE_BREAK, "told of its call, at once"),
-    ],
+    "written",
+    [shell("echo never"), FORMS["DeepSeek, newer"], WITH_A_LINE_BREAK],
     ids=["whole", "in DeepSeek's form", "with a line break"],
 )
 def test_a_model_that_writes_its_call_where_data_is_due_is_asked_once_more(
-    db, make, monkeypatch, written, followed
+    db, make, monkeypatch, written
 ):
     """The default worker's other mode takes calls as data alone. One in the text failed the Run, or
     ended it as done."""
     script = [said(written, as_text=True), said(shell("ls"))]
     seen = play(db, make, monkeypatch, "bonsai", script)
     assert (seen.run.status, seen.ran) == ("completed", ["ls"])
-    assert _what_followed(seen, 0) == followed
+    assert _what_followed(seen, 0) == "told of its call, at once"
 
 
 #: Replies that speak of calls and make none, as those about the code of an agent do.

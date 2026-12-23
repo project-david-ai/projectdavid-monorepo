@@ -3414,8 +3414,7 @@ invariants:
       connection that failed or broke off, HTTP 408, 409, 425, 429 or 5xx, an error in the stream), or
       the answer is no whole turn (its stream stops before its end, or ends in the middle of something
       without a finish reason; its finish reason denies its calls, or says that a part was withheld or
-      that the provider gave up; one of its frames cannot be read; on a stream that takes calls as data
-      alone, a call's arguments are no JSON).
+      that the provider gave up; one of its frames cannot be read).
       While nothing of an answer has come there is nothing to pay for: it asks at most three more times
       in a row, after 1, 5 and 20 seconds, and then the Run fails in the fixed words. An answer of which
       a part had come is paid for, of use or not, whatever ended it, the settlement of a whole one that
@@ -3533,7 +3532,8 @@ invariants:
       what was wrong, with the reason code `reply_cut_off` or `reply_broken`. A call could not be read
       when its JSON is broken, when it was never closed, or when the reply ends with it in a form that
       Core does not read. The reader of the stream counts the calls that a reply began, each once, and
-      the engine compares their number with the calls that the worker found. A reply that names the tags
+      the engine compares their number with the calls that the worker found; a worker that takes calls as
+      data alone refuses such a reply itself, and its model is told the same. A reply that names the tags
       of a call, or that shows one and goes on, is a whole one, and so is one whose stream came to its
       end without a finish reason, with nothing in it left open. Every other Run ends with such a reply,
       as before.
@@ -3550,6 +3550,8 @@ invariants:
       - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_coding_turn
       - apps/core/src/api/entities_api/clients/delta_normalizer.py::async_iter_deltas
       - apps/core/src/api/entities_api/clients/delta_normalizer.py::_CallsBegun
+      - apps/core/src/api/entities_api/clients/call_faults.py::UnreadCall
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_wait_before_asking_again
       - apps/core/src/api/entities_api/orchestration/mixins/streaming_mixin.py::_provider_deltas
       - apps/core/src/api/entities_api/clients/vllm_raw_stream.py::_sse_frames
       - apps/core/src/api/entities_api/clients/bedrock_gpt_oss_stream.py::ReasoningPrefix

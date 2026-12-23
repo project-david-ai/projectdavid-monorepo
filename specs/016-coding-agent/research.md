@@ -2961,6 +2961,9 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
     compares. A call that came twice, as data and in the text, counts once, as a worker runs it once.
   - *Told what was wrong.* A model that writes line breaks as they stand in a file would write the same again. The
     message says how a line break, a quotation mark and a backslash stand in JSON.
+  - *On every kind of model.* A managed model's stream, and the default worker's native mode, take calls as data
+    alone and refuse the reply as a whole. It was asked for again like one that broke off, after a second and
+    without a word. Now that only one more reply in a row is asked for (D125), its model is told as well, at once.
   - *None of the reply's calls runs.* One that comes behind the lost one may build on it, and the model would be told of
     results in an order that it did not write.
   - *Forms of a model's own.* Core does not read them, because the server that knows the model can, and tells the

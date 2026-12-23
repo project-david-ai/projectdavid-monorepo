@@ -568,7 +568,7 @@ mutants:
     invariant: INV-COD-39
     file: apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py
     edits:
-      - find: "                    raise BrokenAnswer(\"G97_TEXT_TOOL_CALL_IN_NATIVE_MODE\")\n"
+      - find: "                    raise UnreadCall(\"G97_TEXT_TOOL_CALL_IN_NATIVE_MODE\")\n"
         replace: "                    raise RuntimeError(\"G97_TEXT_TOOL_CALL_IN_NATIVE_MODE\")\n"
     tests:
       - "test_coding_reply_ends.py::test_a_model_that_writes_its_call_where_data_is_due_is_asked_once_more[in DeepSeek's form]"
@@ -578,7 +578,7 @@ mutants:
     invariant: INV-COD-39
     file: apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py
     edits:
-      - find: "                    if len(tool_calls_batch) != len(calls):\n                        raise BrokenAnswer("
+      - find: "                    if len(tool_calls_batch) != len(calls):\n                        raise UnreadCall("
         replace: "                    if len(tool_calls_batch) != len(calls):\n                        raise RuntimeError("
     tests:
       - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[bonsai]"
@@ -588,11 +588,53 @@ mutants:
     invariant: INV-COD-39
     file: apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py
     edits:
-      - find: "                        raise BrokenAnswer(\"G97_NATIVE_PROVIDER_TOOL_ID_MISSING\")\n"
+      - find: "                        raise UnreadCall(\"G97_NATIVE_PROVIDER_TOOL_ID_MISSING\")\n"
         replace: "                        raise RuntimeError(\"G97_NATIVE_PROVIDER_TOOL_ID_MISSING\")\n"
     tests:
       - "test_coding_reply_ends.py::test_a_model_that_writes_its_call_where_data_is_due_is_asked_once_more[whole]"
     rationale: "A coding Run fails at once when its model writes a whole call as text, where calls are due as data."
+
+  - id: M-COD39-59
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "            raise UnreadCall(\"Invalid Ergo tool envelope\") from None\n"
+        replace: "            raise BrokenAnswer(\"Invalid Ergo tool envelope\") from None\n"
+    tests:
+      - "test_coding_model_calls.py::test_a_managed_model_is_told_of_a_call_that_could_not_be_read[ergo]"
+    rationale: "A managed model is asked for one more reply and not told that its call could not be read."
+
+  - id: M-COD39-60
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                        if isinstance(stream_exc, UnreadCall):\n"
+        replace: "                        if False:\n"
+    tests:
+      - "test_coding_model_calls.py::test_a_managed_model_is_told_of_a_call_that_could_not_be_read[ergo]"
+      - "test_coding_reply_ends.py::test_a_model_that_writes_its_call_where_data_is_due_is_asked_once_more"
+    rationale: "Where the reader of the stream refuses the reply itself, the engine keeps to itself what was wrong."
+
+  - id: M-COD39-61
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "            return 0 if isinstance(fault, UnreadCall) else CALL_FAULT_WAITS[0]\n"
+        replace: "            return CALL_FAULT_WAITS[0]\n"
+    tests:
+      - "test_coding_model_calls.py::test_a_managed_model_is_told_of_a_call_that_could_not_be_read[ergo]"
+      - "test_coding_reply_ends.py::test_a_model_that_writes_its_call_where_data_is_due_is_asked_once_more"
+    rationale: "The Run waits after a reply that was whole, although nothing has to pass."
+
+  - id: M-COD39-62
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/clients/call_faults.py
+    edits:
+      - find: "class UnreadCall(BrokenAnswer):\n"
+        replace: "class UnreadCall(ValueError):\n"
+    tests:
+      - "test_coding_model_calls.py::test_a_managed_model_is_told_of_a_call_that_could_not_be_read[ergo]"
+    rationale: "A managed model's call that cannot be read ends the Run, with the work of all the calls before."
 
   # ---------------------------------------------------------------- INV-COD-36: an answer that is only a part of one, on every worker
   - id: M-COD36-24

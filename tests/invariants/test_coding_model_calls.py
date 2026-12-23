@@ -154,7 +154,6 @@ BROKEN = {
     "the connection fails": _raises(httpx.ConnectError("no route to h-31")),
     "the provider is busy": lambda body: httpx.Response(429, json={"error": "slow"}),
     "the provider is away": lambda body: httpx.Response(503, text="h-31 is away"),
-    "the arguments are no JSON": whole(LOOK, ("terminal", '{"command": "echo never')),
     "the reason denies the call": lambda body: _answer(
         [*_turn(LOOK, NEVER), _delta({}, "stop"), _usage(body)]
     ),
@@ -531,6 +530,31 @@ def test_the_owner_pays_for_one_more_answer_that_breaks_off_in_a_row(
     ended = (vocabulary.RUN_ENDED["failed"],)
     (event,) = condensing._events(db, seen.bundle.thread.id, ended)
     assert event.details["reason_code"] == "reply_broken"
+
+
+@pytest.mark.invariant("INV-COD-39", "INV-COD-36")
+@pytest.mark.parametrize("family", sorted(condensing.FAMILIES))
+def test_a_managed_model_is_told_of_a_call_that_could_not_be_read(
+    db, make, managed, monkeypatch, family
+):
+    """Its stream takes calls as data alone and refuses the reply itself. That reply was whole, so
+    its owner has paid for it and nothing has to pass: its model is asked at once, and told."""
+    # a real line break inside a text, which JSON doesn't allow
+    unread = whole(LOOK, ("terminal", '{"command": "echo never\nls"}'))
+    script = [whole(LOOK, LS), unread, whole(FOUND, CAT), unread, unread]
+    seen = _play(db, make, monkeypatch, managed, script, family=family)
+
+    said = seen.go()
+
+    _, lost, again, _, _ = (call["messages"][1:] for call in seen.calls)
+    notice = coding_tool.TEXTS_GOES_ON[coding_tool.UNREAD_CALL]
+    assert again[:-1] == lost and again[-1]["role"] == "user"
+    assert again[-1]["content"].startswith(notice)
+    # there are two of them in a row then, and no third is asked for
+    assert _run(db, seen).error == safe_errors.REPLY_BROKEN, said
+    assert (_ran(seen), seen.waited) == (["ls", "cat cart.py"], [])
+    assert "never" not in "".join(m.content for m in _thread(db, seen))
+    assert [managed.billing.count(act) for act in ("admit", "settle")] == [5, 5]
 
 
 def _no_credit(managed, monkeypatch):

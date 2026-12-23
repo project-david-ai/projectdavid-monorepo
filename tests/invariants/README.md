@@ -25,7 +25,7 @@ mutants to that context's own list, `specs/016-coding-agent/contracts/mutation-k
 
 ```bash
 python -m pytest -m "not mutation"   # invariants, gaps, registry (about 12 min on 4 cores)
-python -m pytest                     # plus the 2850 required mutants (about 80 min on 4 cores)
+python -m pytest                     # plus the 2854 required mutants (about 80 min on 4 cores)
 ```
 
 The tests with the marker `mysql` let two requests meet, step by step, on a MySQL server

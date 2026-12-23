@@ -13,6 +13,7 @@ from src.api.entities_api.clients.call_faults import (
     AnswerFrames,
     BrokenAnswer,
     ProviderFault,
+    UnreadCall,
 )
 
 load_dotenv()
@@ -367,7 +368,7 @@ class DeltaNormalizer:
                 "arguments": json.dumps(value["arguments"], allow_nan=False),
             }
         except (ValueError, TypeError, RecursionError):
-            raise BrokenAnswer("Invalid Ergo tool envelope") from None
+            raise UnreadCall("Invalid Ergo tool envelope") from None
 
     @classmethod
     async def async_iter_ergo_raw(

@@ -303,7 +303,7 @@ mutants:
     invariant: INV-COD-36
     file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
     edits:
-      - find: "        if isinstance(fault, BrokenAnswer):\n            return CALL_FAULT_WAITS[0] if self._ask_for_another_reply() else None\n"
+      - find: "        if isinstance(fault, BrokenAnswer):\n            if not self._ask_for_another_reply():\n                return None\n            return 0 if isinstance(fault, UnreadCall) else CALL_FAULT_WAITS[0]\n"
         replace: ""
     tests:
       - test_coding_model_calls.py::test_the_owner_pays_for_one_more_answer_that_breaks_off_in_a_row
@@ -314,8 +314,8 @@ mutants:
     invariant: INV-COD-36
     file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
     edits:
-      - find: "            return CALL_FAULT_WAITS[0] if self._ask_for_another_reply() else None\n"
-        replace: "            return 0 if self._ask_for_another_reply() else None\n"
+      - find: "            return 0 if isinstance(fault, UnreadCall) else CALL_FAULT_WAITS[0]\n"
+        replace: "            return 0\n"
     tests: [test_coding_model_calls.py::test_the_owner_pays_for_one_more_answer_that_breaks_off_in_a_row]
     rationale: "The provider that just broke an answer off is asked again in the same second."
 

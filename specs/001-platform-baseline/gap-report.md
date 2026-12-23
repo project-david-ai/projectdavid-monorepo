@@ -90,7 +90,7 @@ amendment) |
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 2850 of 2850 required mutants of those guards are killed by the suite. The
+enforced in code, and 2854 of 2854 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -3516,16 +3516,17 @@ Found when the rule for replies that are of no use was built, and it was asked w
   model that wrote a real line break or a quotation mark into a command, or a brace too few, had its Run completed
   in the middle of the task. Where the reply held another call too, that one was run, and the model was never told
   that the first was not. The same became of a call in a form of the model's own, which its server was to read and
-  did not. An answer of a managed model is refused as a whole and asked for again.
+  did not. An answer of a managed model is refused as a whole and was asked for again, without a word on what was
+  wrong with it.
 - **Resolution**: the reader of the stream counts the calls that a reply began, each once, and the engine compares
   their number with the calls that the worker found. When one is missing, nothing of the reply is kept or run, and the
-  model is asked once more and told how to write the call. INV-COD-39 is restated.
+  model is asked once more and told how to write the call; so is a managed one now. INV-COD-39 is restated.
 - **Regression tests**: `test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run` with three endings more
   on 16 kinds of worker, `::test_a_call_with_a_brace_too_many_is_run_or_asked_for_again`,
   `::test_a_call_in_a_form_that_nobody_reads_is_asked_for_again`,
   `::test_a_model_that_writes_its_call_where_data_is_due_is_asked_once_more` and three more; 50 cases fail without the
-  comparison.
-- **Guard**: M-COD39-32 to M-COD39-58.
+  comparison. For the managed models `test_coding_model_calls.py::test_a_managed_model_is_told_of_a_call_that_could_not_be_read`.
+- **Guard**: M-COD39-32 to M-COD39-62.
 - **What it does not do**: a chat, and a Run that does not declare the coding tool, still end with such a reply: a
   person reads it and can ask again. Core mends no JSON.
 
@@ -3684,8 +3685,8 @@ Found when the rule for replies that are of no use was built, and it was asked w
 
 ## What was verified and what was not
 
-- **Verified offline**: 2706 invariant test cases against the real production code (208 invariants,
-  17 contexts), 2850 required mutants (all killed), registry checks for catalogue, markers, kill
+- **Verified offline**: 2708 invariant test cases against the real production code (208 invariants,
+  17 contexts), 2854 required mutants (all killed), registry checks for catalogue, markers, kill
   list, closed gaps and rendered contracts. 156 of the cases and 14 of the mutants need a MySQL server
   on the same machine: about 13 minutes and 2 minutes. The other tests take about 2 to 13 minutes on 4 cores
   (688 seconds as an unprivileged user for the 2335 after the writers of one Run on a MySQL server

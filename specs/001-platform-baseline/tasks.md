@@ -892,9 +892,9 @@ MySQL), 6328 collected, 2747 mutants and 117 gaps (1 open, 116 closed).
 
 ## Phase 63: a call that nobody can read (no amendment)
 
-- [X] T171 MEDIUM [US4] Ask again for a tool call that could not be read, instead of ending a coding Run as completed: GAP-123 (medium; INV-COD-39 restated; 016: T150). 6 test functions of 45 cases in `test_coding_reply_ends.py`, and three more endings of a reply in the tests of every worker; 27 required mutants (M-COD39-32 to -58), and 3 older ones follow the engine's new lines [done 2026-12-23]
+- [X] T171 MEDIUM [US4] Ask again for a tool call that could not be read, instead of ending a coding Run as completed: GAP-123 (medium; INV-COD-39 restated; 016: T150). 6 test functions of 45 cases in `test_coding_reply_ends.py`, one of four cases in `test_coding_model_calls.py`, and three more endings of a reply in the tests of every worker; 31 required mutants (M-COD39-32 to -62), and 5 older ones follow the engine's new lines [done 2026-12-23]
 
 **Checkpoint (2026-12-23, a call that nobody can read)**: INV-COD-39 is restated; GAP-123 is registered and closed;
-none but GAP-53 is encoded as an expected failure; 2850 of 2850 mutants are killed (27 of them new). The counts are
-208 invariants in 17 contexts, 2706 invariant test cases, 3687 without the mutants (156 of them on MySQL), 6537
-collected, 2850 mutants and 120 gaps (1 open, 119 closed).
+none but GAP-53 is encoded as an expected failure; 2854 of 2854 mutants are killed (27 of them new). The counts are
+208 invariants in 17 contexts, 2708 invariant test cases, 3690 without the mutants (156 of them on MySQL), 6544
+collected, 2854 mutants and 120 gaps (1 open, 119 closed).

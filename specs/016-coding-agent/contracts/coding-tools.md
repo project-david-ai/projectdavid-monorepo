@@ -431,8 +431,9 @@ outcome only (INV-COD-10). A command that was not run is `refused` since tasks T
   forms that Core knows and does not read are those of Kimi, DeepSeek, GPT-OSS, Llama, Mistral and Qwen Coder
   models, and a bare JSON object with `name` and `arguments`; each counts only where the reply ends with it. A
   reply that names the tags of a call, or shows one and goes on, is a whole one. The streams that take calls as
-  data alone (the managed models, the default worker's native mode) refuse the whole answer instead, which is a
-  call that failed (below). Every other Run ends with such a reply, as before.
+  data alone (the managed models, the default worker's native mode) refuse such a reply themselves
+  (`UnreadCall`), and what follows is the same: a whole reply, paid for, whose model is told. Every other Run ends
+  with such a reply, as before.
 - **One more reply in a row (INV-COD-36, tasks T149, research D125).** Whoever pays for a Run's calls pays
   for a reply that is of no use as for any other. That is a reply that broke off or is no whole turn, one
   that was cut off (with a call in it or without), one with a call that cannot be read and one that says
@@ -447,9 +448,9 @@ outcome only (INV-COD-10). A command that was not run is `refused` since tasks T
   HTTP 408, 409, 425, 429 or 5xx, an error in the stream, a billing service that is away, or an answer
   that is no whole turn: no end; no finish reason in the middle of something; a finish reason that denies
   its calls, or that says that a part was withheld (`content_filter`) or that the provider gave up
-  (`error`, `abort`, `insufficient_system_resource`); a frame that cannot be read; on a stream that takes calls
-  as data alone, arguments that are no JSON. While nothing of an answer has come it waits 1, 5 and 20 seconds before the first, second and third
-  further try in a row; then the Run fails as before. An answer has begun with its first frame that is not
+  (`error`, `abort`, `insufficient_system_resource`); a frame that cannot be read. While nothing of an answer has
+  come it waits 1, 5 and 20 seconds before the first, second and third further try in a row; then the Run fails
+  as before. An answer has begun with its first frame that is not
   itself the report of an error. After one that had begun, whatever ended it (the settlement of a whole one
   that failed as well), the Run waits one second and asks for one more reply in a row, as the rule above
   says; then it fails with `The model's reply did not arrive whole or could not be read, and asking it again

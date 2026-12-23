@@ -56,7 +56,12 @@ from projectdavid_common.utilities.logging_service import LoggingUtility
 from projectdavid_common.validation import StatusEnum
 
 from src.api.entities_api.cache.assistant_cache import AssistantCache
-from src.api.entities_api.clients.call_faults import BrokenAnswer, broke_off, is_passing
+from src.api.entities_api.clients.call_faults import (
+    BrokenAnswer,
+    UnreadCall,
+    broke_off,
+    is_passing,
+)
 from src.api.entities_api.clients.inference_accounting_context import (
     bind_accounting_harness,
     bind_accounting_supervisor,
@@ -784,7 +789,9 @@ class OrchestratorCore(
         if not self._coding or not is_passing(fault):
             return None
         if isinstance(fault, BrokenAnswer):
-            return CALL_FAULT_WAITS[0] if self._ask_for_another_reply() else None
+            if not self._ask_for_another_reply():
+                return None
+            return 0 if isinstance(fault, UnreadCall) else CALL_FAULT_WAITS[0]
         if self._call_faults >= len(CALL_FAULT_WAITS):
             return None
         self._call_faults += 1
@@ -1221,6 +1228,11 @@ class OrchestratorCore(
                     if wait is not None:
                         # The turn saved nothing, so the model is asked with the same context:
                         # a call of its own, with its own admission, and a turn of the budget.
+                        if isinstance(stream_exc, UnreadCall):
+                            # The worker refused the reply itself; only what was wrong is told.
+                            self._coding.setdefault("went_on", []).append(
+                                (turn_count, coding_tool.UNREAD_CALL)
+                            )
                         LOG.warning(
                             "ORCHESTRATOR ▸ [Run: %s] Turn %s: the model call failed (%s); "
                             "asking again in %d s (failed in a row: %d calls, %d replies)",

@@ -50,6 +50,11 @@ class BrokenAnswer(PassingFault, ValueError):
     the Run's calls pays for this one as well."""
 
 
+class UnreadCall(BrokenAnswer):
+    """The answer is whole, but a tool call in it cannot be read. Nothing was wrong on the way, so its
+    model is asked again at once, and is told of the call (INV-COD-39)."""
+
+
 class AnswerFrames:
     """The frames of one answer as they come. Once a part of the answer is there, a fault that passes
     is one of an answer that broke off (``BrokenAnswer``), whatever ended it: the connection, the
