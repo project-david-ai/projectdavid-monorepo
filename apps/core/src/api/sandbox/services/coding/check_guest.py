@@ -228,7 +228,12 @@ def pytest_sessionfinish(session, exitstatus):
 
 
 #: One broken module must not keep the others from being run, nor the first failure the rest.
-PYTEST_OPTIONS = "-p pd_check_results --continue-on-collection-errors --maxfail=0 --tb=short --disable-warnings"
+PYTEST_OPTIONS = (
+    "-p pd_check_results --continue-on-collection-errors --maxfail=0 --disable-warnings"
+)
+#: Where thousands of tests fail, their tracebacks take longer than the tests. The failures that
+#: count are looked at once more by themselves, and the model reads what these runs print.
+TRACEBACKS = {True: " --tb=no", False: " --tb=short"}
 
 
 class Unavailable(Exception):
@@ -364,7 +369,7 @@ class Work:
     def __init__(self, config):
         self.root, self.start = config["workspace"], config["start"]
         self.old = set(walk(self.start))
-        known = set()
+        self.known = known = set()
         for path in self.old:
             while "/" in path:
                 path = path.rsplit("/", 1)[0]
@@ -400,6 +405,7 @@ class Work:
         )
         now = {key(path): held for path, held in self.changed.items()}
         self.touched, self.own = now != before, now != found
+        self.proved = [before, now]
         #: Whether the state before this work can be made again: it left as it was what earlier Runs
         #: had changed. ``back`` are the files to put back for it, or else for the starting state.
         self.apart = all(now.get(name) == held for name, held in before.items())
@@ -411,6 +417,20 @@ class Work:
         if len(self.changed) > STATE:
             return {}
         return {key(path): held for path, held in self.changed.items()}
+
+    def mark(self):
+        """A name for what is to be proved: it stays the same until something changes that the tests
+        can read, be it in a file that is no part of the work because the repository ignores it.
+        """
+        ignored = []
+        for path in sorted(set(walk(self.root, self.known)) - self.files):
+            if not made_by_tools(path, self.known):
+                try:
+                    info = os.lstat(os.path.join(self.root, path))
+                except OSError:
+                    continue
+                ignored.append([path, info.st_size, info.st_mtime_ns])
+        return digest(json.dumps([self.proved, ignored], sort_keys=True).encode())
 
     def tests(self):
         """The files of the Run's change that hold tests."""
@@ -1055,7 +1075,7 @@ class Runner:
             env["PYTHONPATH"] = os.pathsep.join(
                 filter(None, [self.plugins, env.get("PYTHONPATH")])
             )
-            env["PYTEST_ADDOPTS"] = PYTEST_OPTIONS
+            env["PYTEST_ADDOPTS"] = PYTEST_OPTIONS + TRACEBACKS[whole]
             if tests:
                 env["PD_CHECK_ONLY"] = results + ".only"
                 with open(env["PD_CHECK_ONLY"], "w") as handle:
@@ -1862,6 +1882,7 @@ def facts(work, suites):
     return {
         "touched": work.touched,
         "own": work.own,
+        "mark": work.mark(),
         "documents": bool(mine) and all(is_document(path) for path in mine),
         "changed": len(mine),
         "tests": run[:NAMES],

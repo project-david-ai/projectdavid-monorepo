@@ -179,6 +179,7 @@ def clean(facts: Any) -> dict[str, Any]:
         "unavailable": False,
         "touched": facts["touched"] is not False,
         "own": facts.get("own") is not False,
+        "mark": _text(facts.get("mark"), 16),
         "documents": facts.get("documents") is True,
         "changed": _count(facts.get("changed")),
         "tests": _names(facts.get("tests")),

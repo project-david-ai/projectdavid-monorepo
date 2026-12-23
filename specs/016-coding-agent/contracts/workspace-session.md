@@ -158,7 +158,8 @@ A session is opened by the first coding call of an attempt, after that call is a
 ### Living
 
 The session keeps one bash process for the terminal and, since T126, one more for each command that runs
-in the background, at most four (section 3 of coding-tools.md), and nothing else of its own. All of
+in the background, at most four and one that a check has set aside (section 3 of coding-tools.md), and nothing
+else of its own. All of
 them share the session's memory, processes, CPU time and `/tmp`, and a command that runs on keeps no
 session open: idle time counts from the last call. A session that can change the tree also sees the state
 that the thread began with (the baseline), read-only, in an empty folder of its environment (`/mnt`; section

@@ -260,7 +260,8 @@ model's own word: an owner who decides about a call decides about what the call 
   out does; any other value that is no positive whole number is refused before a session opens. A call with
   a number, or with `reset`, may leave `command` out: it counts as an empty one.
 
-  A session runs at most four at once (`background_commands`; fixed). The answer that gives a command its
+  A session runs at most four at once (`background_commands`; fixed); the platform's own check alone may set
+  one more aside, the one that it finds in the terminal. The answer that gives a command its
   number says how to wait for its end in one call and how to stop it. The end of each is told once, with
   the next answer of either tool, and each answer of the terminal names those that still run, by their
   numbers and by their commands (tasks T153): on one line, without characters that have no shape, and past
@@ -372,6 +373,7 @@ the session's own `/tmp`, where long outputs are kept (section 3); nothing else 
 | a command past the four in the background, a number that no command has, a new command beside a number | the texts of section 3, "The background" |
 | a `terminal` call without a `command` that has neither a `background_id` nor `reset`; a `timeout` that is no number, or not a finite one; a `background` that is not `true` or `false`; a `background_id` that is no whole number or below 0 | `A parameter that this command needs is missing or not valid.` |
 | a cut-off tool call (section 6) | `Your last reply was cut off before its tool call was complete. Make the change in smaller steps.` |
+| a call at the last step of a Run (section 6) | `Not run: the steps of this task are used up.` |
 | a call to the web without the words, the address or the part of the page that its tool needs, or with an address of more than 2,048 characters (section 13) | `A parameter that this tool needs is missing or not valid.` |
 | a web search, or words to look up on a page, of more than 400 characters (section 13) | `A search takes at most 400 characters.` |
 | an address that neither the owner nor a search nor a page named (section 13) | `This page was not opened: its address came neither from the user nor from a web search or a page that you read. Search for what you need, or read a page that links to it.` |
@@ -494,6 +496,15 @@ outcome only (INV-COD-10). A command that was not run is `refused` since tasks T
   what the tool answered, and no client is sent a line. A reply without a tool call ends the Run as
   completed at any step. For every Run without the coding tool `max_turns` stays advice
   ([014](../../014-agent-harness/tasks.md), T017).
+- **The last step is for the reply (INV-COD-38, tasks T112, research D102).** The request of the last step offers
+  the same tools as the ones before it and allows no call (`tool_choice` `none`), so that a task that is done ends
+  as completed and one that is not ends with a word on what is open. The tools stay in the request: without them
+  it would begin otherwise than the one before, and nothing of it could come from a prompt cache. Where a host
+  refuses such a request, however it says so, the step is asked for once more at once with the choice left open; a
+  fault that passes and a refusal of Core's own are treated as at any step. A model that writes its calls as text
+  is sent no tools as data and therefore no choice. What a model calls at the last step all the same is not run,
+  because its result would reach nobody and nothing would look at what it did: each call gets the fixed text above,
+  and the Run fails with the words for a budget that is used up.
 - **A Run that changes nothing for many steps (INV-COD-38, tasks T121, research D109).** In `build` and
   `approve` mode the newest result ends with one more line when twelve steps in a row have shown no change of a
   file, and again after every twelve further ones:
@@ -516,7 +527,8 @@ outcome only (INV-COD-10). A command that was not run is `refused` since tasks T
   session it ran in is closed with its attempt.
 - **The check before the end (INV-COD-41 to INV-COD-43, tasks T118 to T120).** In `build` and `approve` mode a
   reply without a tool call ends the Run only after the platform has run the project's tests on what the Run
-  changed: [work-check.md](work-check.md).
+  changed. It runs them once of its own accord, too, when the last quarter of the steps begins:
+  [work-check.md](work-check.md).
 - **Names (research D12, M3).** `terminal` and `file_editor` join the routed names of spec 015
   (`services/tool_authority.py`), and `coding` joins Core's platform tool types (research E41). A
   Run that does not declare the coding tool and calls either name is refused by the gate that

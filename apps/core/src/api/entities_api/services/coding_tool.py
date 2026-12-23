@@ -103,6 +103,7 @@ TEXT_CUT_OFF = (
     "Your last reply was cut off before its tool call was complete. "
     "Make the change in smaller steps."
 )
+TEXT_NO_STEP = "Not run: the steps of this task are used up."
 #: Why a coding Run goes on after a reply of which nothing is kept, and what its model is told of it
 #: (INV-COD-39; contracts/coding-tools.md, 6). The reason is what is kept, never the text.
 CUT_OFF, UNREAD_CALL = "cut_off", "unread_call"
@@ -442,6 +443,29 @@ def step_budget(run_id: str, most: int) -> int:
         return min(own, most) if own and own > 1 else most
 
 
+def closing(step: int, budget: int) -> bool:
+    """Whether step ``step`` lies in the last quarter of the budget, in which a Run is to bring
+    its work to an end."""
+    return (budget - step + 1) * 4 <= budget
+
+
+def offered(coding: Any, tools: Any) -> dict[str, Any]:
+    """The tools of a model call, as its request takes them; nothing without any. ``coding`` is
+    what the engine knows of a coding Run.
+
+    At the last step the model may not call one: no result would reach it, and only a reply can end
+    the Run as done (INV-COD-38). They stay in the request, so that it begins with all that the
+    call before it was sent (INV-COD-37).
+    """
+    if not tools:
+        return {}
+    steps = (coding or {}).get("steps")
+    if not steps or coding.get("step") != steps or coding.get("open"):
+        return {"tools": tools}
+    coding["closed"] = True
+    return {"tools": tools, "tool_choice": "none"}
+
+
 def steps_line(step: Optional[int], budget: Optional[int]) -> Optional[str]:
     """What the newest result says of the steps that are left before step ``step`` is taken;
     None in the first half of the budget, which the instruction block has named."""
@@ -452,7 +476,7 @@ def steps_line(step: Optional[int], budget: Optional[int]) -> Optional[str]:
         return STEPS_LAST
     if left * 2 > budget:
         return None
-    text = STEPS_CLOSE if left * 4 <= budget else STEPS_LEFT
+    text = STEPS_CLOSE if closing(step, budget) else STEPS_LEFT
     return text.format(left=left, budget=budget)
 
 

@@ -5,7 +5,8 @@ workspace ends as completed only after the platform itself has run the project's
 (INV-COD-41), has held them against the state that the thread began with (INV-COD-42), and has seen a test
 of the work itself or a reason for having none (INV-COD-43). Work that an earlier Run of the thread left
 without such a check is the next one's to prove. The model's words decide nothing: it does not
-name the command, does not run the check and does not report its result.
+name the command, does not run the check and does not report its result. A model that does not come to an end
+is told what is missing while it has steps left for it.
 
 The rule holds for coding Runs only. A Run without the coding tool, a Run in plan mode and an explorer
 have no check.
@@ -26,7 +27,8 @@ engine keeps that reply back and decides in this order:
    the like, outside a directory of tests), it ends as before too, with a line that says so. When the
    session does not answer, it is asked once more, and the Run then ends as not verified.
 3. **The tests.** A `terminal` call of the platform runs them (section 3). It stands in the thread and in the
-   client's stream like any other call, and its Action has the operation `check`.
+   client's stream like any other call, with a note that says what it is for, and its Action has the operation
+   `check`.
 
 **Work stays open until a check has passed it**, whichever Run made it. A Run that ended as completed has
 passed the check of all that was there. One that was cut off, was stopped or ended as not verified has not,
@@ -55,6 +57,23 @@ call that can do something, a reason in the reply (section 5) or another command
 they show. Without one they do not run again: the call says that the last result stands, asks nobody for
 approval and counts as a try. That holds from one Run to the next too. A check that did not get to a result, or
 under which files changed, is made again.
+
+**What has passed is not tested again while it is the same.** The session gives a state of the work a name: a
+digest of what is changed, of what it is compared with, and of the files that the repository ignores (their sizes
+and times; caches, installed packages and what else tools write are left out). The Action of a check that has
+passed keeps that name. When a reply comes and the work still has it, no test runs again, whatever was called in
+between, and the Run completes with what that check had shown. The next Run of the thread does the same: a Run
+whose steps were used up after a check that passed has failed, and its work has not. Another command of the
+owner's begins anew. A sandbox service of an older release gives no name, and then the tests run again.
+
+**The check comes in time.** A model that never says that it is done would have its work looked at by nobody, and
+one that says so with its last step could put nothing right. So the platform checks the work of its own accord,
+once, when the last quarter of a Run's steps begins: behind the results of that turn, as a call like that of any
+other check. The model reads what is missing and that it should reply once that is put right, or that the check
+has passed and that it may reply now. No reply has asked for this check, so it takes none of the five tries.
+Where the Run has changed nothing itself by then, or only documents, it is made behind the next calls that show a
+change of a file. It is left out where its answer would be of no use: in a Run of fewer than eight steps and in
+one whose work was checked before.
 
 The check takes no step of the Run's budget, and it is also made after the last step. A turn whose check did
 not pass ends like every turn with a call: with its checkpoint, and with the owner's messages that came
@@ -111,7 +130,9 @@ test runner that the starting state had count for them, until the reply says why
 
 Times: the whole suites have `CODING_CHECK_SECONDS` together (600 as a default), the other stages 300 seconds
 together, and up to 240 more for the failures of a whole suite. A suite that runs out of its time is judged by
-what ran, and the result says so. Everything ends before the service gives the check up. The session's own
+what ran, and the result says so. Where pytest runs them, the whole suites print no details of what fails: with
+thousands of old failures these take longer than the tests. A failure that is new is looked at again by itself,
+and that run prints them. Everything ends before the service gives the check up. The session's own
 limits (memory, processor time, lifetime) hold as for any command. When the session ends during the whole
 suites, the next check leaves them out and says so.
 
@@ -146,7 +167,8 @@ it showed until then, and the result says why the rest did not run. A runner tha
 gets as many as the session has.
 
 Commands that the model left running, in the terminal or in the background (section 3 of
-[coding-tools.md](coding-tools.md)), run on beside the tests. They may serve them, as a database does, and they
+[coding-tools.md](coding-tools.md)), run on beside the tests. One that still runs in the terminal goes on in the
+background, as it does for the model's next command. They may serve the tests, as a database does, and they
 share the session's limits with them. Their end is told with the model's next call, as always. One that writes
 into the workspace meanwhile makes the result worthless: the model is told to stop it or to wait for it.
 
@@ -177,7 +199,8 @@ into the workspace meanwhile makes the result worthless: the model is told to st
 The status is `failed` because the Run model has no other for work that ended without its proof. The reason
 code of the ledger's `agent_run_failed` is `unverified`, so that these Runs can be told from others.
 
-A check that was cut short (a lost worker, a session that ended) is no result, and it counts as one try. A
+A check that was cut short (a lost worker, a session that ended) is no result, and it counts as one try, unless
+no reply had asked for it. A
 worker that takes the Run over reads the tries from the Run's Actions and goes on counting.
 
 ## 5. The two reasons
@@ -204,8 +227,9 @@ that fails in its present version, and it stands below the reply for the owner t
   tests fail, for the reason in the reply; that no new test shows the change; and which installed packages were
   changed in the session.
 - **The records**: the Action and the ledger keep the operation, the outcome, the sizes and whether the check
-  passed; the Action also which of the fixed texts of section 4 stands. They hold no test's name, no command
-  and no output (INV-COD-10).
+  passed; the Action also which of the fixed texts of section 4 stands, or the name of the state that has
+  passed, and whether the check came before the end. They hold no test's name, no command and no output
+  (INV-COD-10).
 
 In approve mode the run of the tests waits for the owner's yes like every command, with the commands in the
 request (section 7 of [coding-tools.md](coding-tools.md)). The question what there is to check reads files only

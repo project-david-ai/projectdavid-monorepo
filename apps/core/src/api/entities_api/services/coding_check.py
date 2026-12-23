@@ -40,6 +40,9 @@ NEVER_RAN = ("refused", "declined", "expired")
 NO_COMMAND = "# no test command was found"
 NOT_AGAIN = "# nothing was done since the last check of the platform"
 COMMENT = "  # the platform checks the work"
+#: What the platform's call is for, for whoever follows the work. A call of the platform says it
+#: too: a model writes its next calls the way the ones before them stand in its context.
+NOTE = "Check that the work passes the project's tests"
 SHOWN = 5
 
 #: The results of tests that would come out the same until something is done.
@@ -84,6 +87,10 @@ class Past:
     stands: str = ""
     #: The first Run before this one whose work no check has passed: it is this one's to prove too.
     from_run: Optional[str] = None
+    #: A check was made in this Run already.
+    checked: bool = False
+    #: Which state of the work the last check saw, if it passed.
+    passed: str = ""
 
 
 def past(run_id: str) -> Past:
@@ -97,9 +104,11 @@ def past(run_id: str) -> Past:
         run, found = db.get(Run, run_id), Past()
         for earlier in _open_before(db, run) if run is not None else ():
             left = _after_calls(db, earlier.id, found)
+            # the owner may have named another test command since then
+            same = _command(earlier) == _command(run)
             found = Past(
-                # the owner may have named another test command since then
-                stands=left.stands if _command(earlier) == _command(run) else "",
+                stands=left.stands if same else "",
+                passed=left.passed if same else "",
                 from_run=found.from_run or (earlier.id if left.worked else None),
             )
         return _after_calls(db, run_id, found)
@@ -162,12 +171,15 @@ def _after_calls(db: Any, run_id: str, found: Past) -> Past:
 def _after(found: Past, result: Mapping[str, Any]) -> Past:
     kept = result.get("check")
     kept = kept if isinstance(kept, dict) else {}
-    error = kept.get("error")
+    error, passed = kept.get("error"), kept.get("passed") is True
     return replace(
         found,
-        returned=found.returned + (kept.get("passed") is not True),
+        # one that the platform made ahead of the end takes no try from the Run
+        returned=found.returned + (not passed and kept.get("ahead") is not True),
         ended=found.ended or kept.get("ended") is True,
         stands=error if error in STANDING else "",
+        checked=True,
+        passed=str(kept.get("mark") or "") if passed else "",
     )
 
 
@@ -221,33 +233,50 @@ class Verdict:
     def error(self) -> str:
         return self.problems[0].error if self.problems else ""
 
+    def ahead(self) -> str:
+        """What the model reads of a check that no reply of its own has asked for."""
+        begin = "The steps of this task run out soon, so the platform checked the work as it is"
+        if self.passed:
+            return (
+                f"{begin}. The check passed. {self.told} If the task needs nothing more, reply now, "
+                "without a tool call."
+            )
+        return self._found(
+            f"{begin} and found:",
+            "Put this right with the steps that are left, finish the task, and reply without a tool "
+            "call: the check runs again then, and without a passing one the task ends as not "
+            "verified.",
+        )
+
+    def _found(self, begin: str, go_on: str) -> str:
+        lines = [begin]
+        lines += [f"- {problem.fact} {problem.advice}" for problem in self.problems]
+        if self.told:
+            lines += ["", self.told]
+        if self.output:
+            lines += ["", self.output]
+        return "\n".join([*lines, "", go_on])
+
     def answer(self, tries: int, own: bool = True) -> str:
         """What the model reads as the answer of the check, which it has had ``tries`` times.
         Without a change of its ``own`` in this Run it is not told to make one: its owner may have
         asked for something else than the work that is still open."""
         if self.passed:
             return f"The check of the platform passed. {self.told}"
-        lines = ["The task is not done yet. The platform checked the work and found:"]
         if not own:
-            lines = [f"{EARLIER_WORK} The platform checked it and found:"]
-        lines += [f"- {problem.fact} {problem.advice}" for problem in self.problems]
-        if self.told:
-            lines += ["", self.told]
-        if self.output:
-            lines += ["", self.output]
-        go_on = (
-            "Go on with the task, and reply without a tool call when it is done: the check runs "
-            f"again then. This was try {tries} of {RETURNS + 1}; without a passing one the task ends "
-            "as not verified."
-        )
-        if not own:
-            go_on = (
+            return self._found(
+                f"{EARLIER_WORK} The platform checked it and found:",
                 "If the user wants that work finished, go on with it, and reply without a tool call "
                 "when it is done: the check runs again then. If the user asked for something that "
                 "needs no change, change nothing and give your reply again: the task ends then, and "
-                "the user is told that the earlier work is not verified."
+                "the user is told that the earlier work is not verified.",
             )
-        return "\n".join([*lines, "", go_on])
+        return self._found(
+            "The task is not done yet. The platform checked the work and found:",
+            "Go on with the task, and reply without a tool call when it is done: the check runs "
+            f"again then. This was try {tries} of {RETURNS + 1}; without a passing one the task ends "
+            "as not verified.",
+        )
 
     def line(self, own: bool = True) -> str:
         """What stands below the reply that ends the Run, for the owner."""
@@ -271,16 +300,29 @@ def standing(found: Past, given: Mapping[str, bool]) -> Optional[Verdict]:
     )
 
 
+def proven(found: Past, plan: Mapping[str, Any]) -> bool:
+    """Whether the last check has passed and the work is still what it saw: the tests would only
+    show it again."""
+    return bool(found.passed) and found.passed == plan.get("mark")
+
+
 def verdict_of(
     result: Mapping[str, Any], given: Mapping[str, bool], ended: bool = False
 ) -> Verdict:
     """What follows from the session's answer to the run of the tests; ``ended`` when an earlier
     one ended the session, so that this one left the whole suites out."""
     if result.get("outcome") == "refused":
-        return BUSY
+        return _refused(result)
     if "check" not in result:
         return SESSION_ENDED
     return judge(result["check"], given, ended)
+
+
+def _refused(result: Mapping[str, Any]) -> Verdict:
+    """The sandbox did not take the call, for a reason in fixed words of its own."""
+    why = f"The project's tests were not run. {result.get('text') or ''}".strip()
+    problem = Problem(safe_errors.UNVERIFIED_NOT_RUN, why, "")
+    return Verdict(problems=(problem,), kept={"passed": False})
 
 
 def judge(facts: Any, given: Mapping[str, bool], ended: bool = False) -> Verdict:
@@ -299,12 +341,15 @@ def judge(facts: Any, given: Mapping[str, bool], ended: bool = False) -> Verdict
     ]
     if not problems and not any(_showed(suite) for suite in suites):
         problems = [NOTHING_RAN]
-    error = {"error": problems[0].error} if problems else {}
+    # for the next check: why this one did not pass, or which state of the work has passed
+    kept = {"error": problems[0].error} if problems else {}
+    if not problems and facts.get("mark"):
+        kept = {"mark": facts["mark"]}
     return Verdict(
         problems=tuple(problems),
         told=" ".join(_told(facts, suites, given, ended)),
         output=str(facts.get("output") or "").strip(),
-        kept={"passed": not problems, **error},
+        kept={"passed": not problems, **kept},
     )
 
 
@@ -602,6 +647,8 @@ def _told(
         )
 
 
+#: What an earlier check showed, where only its result is known.
+PASSED = "all of the project's tests that ran had passed on this state of the work."
 #: Only files changed that say something and run nothing.
 DOCUMENTS = Verdict(told="only documentation changed, so no tests were run.")
 CANNOT_RUN = Verdict(
@@ -625,16 +672,6 @@ SESSION_ENDED = Verdict(
         ),
     ),
     kept={"passed": False, "ended": True},
-)
-BUSY = Verdict(
-    problems=(
-        Problem(
-            safe_errors.UNVERIFIED_NOT_RUN,
-            "A command still runs in the terminal, so the project's tests were not run.",
-            "Wait for it, interrupt it or reset the shell.",
-        ),
-    ),
-    kept={"passed": False},
 )
 NOT_APPROVED = Verdict(
     problems=(

@@ -103,7 +103,7 @@ background, attached to one workspace for one attempt of one Run.
 | network | (phase 2b) `none`, `allowlist` (its own socket of the egress proxy) or `unavailable` (asked for and not given), with the EgressPolicy (below) that it opened with |
 | opened, last call | times for the idle and lifetime limits |
 | calls | the number of calls it served |
-| commands in the background | (T126) at most four that run, each with the Action that started it, its number, its state (`running`, `ended` or `stopped`), its exit code and its time; they are the guest's processes and end with the session |
+| commands in the background | (T126) at most four that run, and one more that a check has set aside, each with the Action that started it, its number, its state (`running`, `ended` or `stopped`), its exit code and its time; they are the guest's processes and end with the session |
 | kept outputs | (T125) the whole output of a command that was longer than an answer or that outlived its call, a numbered file in the session's own `/tmp`, within its bounds; never on the host and never in the workspace |
 | repository's file | (T128) `AGENTS.md`, else `CLAUDE.md`, read once when the session opens and returned with its first call; an explorer's session reads none |
 | CPU seconds | the CPU time its processes used, measured on the host, against its budget |
@@ -289,8 +289,11 @@ the rows. Rules: INV-COD-29; the proxy's side is INV-COD-30.
   where they came from; for each stage the exit code, whether it ended in time and the counts of the runner;
   the names of tests that fail now and did not before, that failed before too, that failed only once, that
   the Run removed or that fail in their earlier version; settings of the test runner and installed packages
-  that the Run changed. Core judges it (`services/coding_check.py`) and answers the model and the owner in
-  words of its own; only whether the check passed goes into a record
+  that the Run changed; and a name for the state of the work, a digest of 16 characters that holds nothing of
+  it (`mark`). Core judges it (`services/coding_check.py`) and answers the model and the owner in
+  words of its own. The Action of the check keeps whether it passed (`passed`), the fixed text that stands
+  (`error`) or the name of the state that has passed (`mark`), whether the session ended (`ended`) and whether no
+  reply had asked for the check (`ahead`); no other record keeps more than whether it passed
   ([contracts/work-check.md](contracts/work-check.md)).
 - **OutsideCall** (tasks T141 to T143): what a coding Run asks of the platform's web tools or of an MCP
   server, checked before anybody is shown it or asked about it: the operation, what the call names (`query`,

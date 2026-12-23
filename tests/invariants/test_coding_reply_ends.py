@@ -34,8 +34,6 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
-from projectdavid_orm import Run
-from sqlalchemy import select
 
 from src.api.entities_api.clients import call_faults, ollama_client
 from src.api.entities_api.clients import unified_async_client, vllm_raw_stream
@@ -170,7 +168,7 @@ def _output_of(tool, arguments):
     yield agent._result(f"output of {arguments['command']}", exit_code=0)
 
 
-def play(db, make, monkeypatch, kind, script, *, coding=True, key="k"):
+def play(db, make, monkeypatch, kind, script, *, coding=True, key="k", steps=None):
     """A Run asked for at the completions route, over ``script``: what the server answers to each
     call, in order, then "Done.". Returns what each side saw."""
     from src.api.entities_api.orchestration.mixins.context_mixin import ContextMixin
@@ -181,6 +179,8 @@ def play(db, make, monkeypatch, kind, script, *, coding=True, key="k"):
     bundle.assistant.agent_mode = coding
     if coding:
         bundle.assistant.tool_configs = [condensing.DECLARED]
+    if steps is not None:
+        bundle.run.max_turns = steps
     condensing._store(db, bundle, "user", TASK)
     db.commit()
     if kind == "vllm":
@@ -534,6 +534,24 @@ def test_every_model_is_sent_what_it_did_and_what_came_of_it(
         for earlier, later in zip(seen.calls, seen.calls[1:]):
             sent = earlier["messages"]
             assert later["messages"][: len(sent)] == sent
+
+
+@pytest.mark.invariant("INV-COD-38")
+@pytest.mark.parametrize("kind", sorted(MODELS))
+def test_a_call_in_the_last_reply_of_a_runs_steps_is_not_run(db, make, monkeypatch, kind):
+    """No result of it would reach the model, and nothing would look at what it did."""
+    script = [said(f"I look. {shell('ls')}"), said(f"I go on. {shell('pwd')}")]
+
+    seen = play(db, make, monkeypatch, kind, script, steps=2)
+
+    over = ("failed", "Maximum conversation turns exceeded")
+    assert (seen.run.status, seen.run.error) == over
+    assert len(seen.calls) == 2 and seen.ran == ["ls"]
+    answers = [m.content for m in seen.thread if m.role == "tool"]
+    assert answers == ["output of ls", coding_tool.TEXT_NO_STEP]
+    # a model that is offered its tools as data is also told by the request; the others by words
+    last = seen.calls[-1]
+    assert last.get("tool_choice") == ("none" if last.get("tools") else None)
 
 
 # --- any other Run -------------------------------------------------------------------------------

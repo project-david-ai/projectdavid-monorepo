@@ -777,7 +777,7 @@ mutants:
     invariant: INV-COD-38
     file: apps/core/src/api/entities_api/services/coding_tool.py
     edits:
-      - find: "    text = STEPS_CLOSE if left * 4 <= budget else STEPS_LEFT\n"
+      - find: "    text = STEPS_CLOSE if closing(step, budget) else STEPS_LEFT\n"
         replace: "    text = STEPS_LEFT\n"
     tests:
       - test_coding_model_calls.py::test_the_model_is_told_its_steps_and_how_a_task_ends

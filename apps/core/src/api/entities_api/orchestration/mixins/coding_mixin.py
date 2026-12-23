@@ -182,19 +182,21 @@ class CodingMixin:
         turn: int,
         batch: List[Dict[str, Any]],
         harness: Any,
+        text: str = coding_tool.TEXT_CUT_OFF,
     ) -> None:
-        """A reply that its completion budget cut off executes none of its tool calls.
+        """A reply that its completion budget cut off executes none of its tool calls, and neither
+        does one at the last step of the Run, whose results would reach nobody.
 
-        Each call gets the fixed text that asks for smaller steps, as its tool answer, so the
-        thread stays whole; nothing reaches the sandbox (INV-COD-11). The turn ends with its
-        checkpoint like any other (INV-HRN-04).
+        Each call gets a fixed text as its tool answer, the one that asks for smaller steps or
+        ``text``, so the thread stays whole; nothing reaches the sandbox (INV-COD-11, INV-COD-38).
+        The turn ends with its checkpoint like any other (INV-HRN-04).
         """
         LOG.warning(
-            "CODING ▸ [Run: %s] Turn %s was cut off by its completion budget; its %d tool "
-            "call(s) are not executed",
+            "CODING ▸ [Run: %s] Turn %s: its %d tool call(s) are not executed: %s",
             run_id,
             turn,
             len(batch),
+            text,
         )
         for call in batch:
             call_id = call.get("id") or self._current_tool_call_id
@@ -204,7 +206,7 @@ class CodingMixin:
                 thread_id=thread_id,
                 assistant_id=self.assistant_id,
                 tool_call_id=call_id,
-                content=coding_tool.TEXT_CUT_OFF,
+                content=text,
                 is_error=True,
             )
         if harness is not None:

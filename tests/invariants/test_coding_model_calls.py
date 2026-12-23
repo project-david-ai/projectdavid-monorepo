@@ -39,7 +39,7 @@ from src.api.entities_api.clients import call_faults
 from src.api.entities_api.harness import vocabulary
 from src.api.entities_api.orchestration.engine import orchestrator_core
 from src.api.entities_api.services import coding_condensation as condensation
-from src.api.entities_api.services import coding_tool
+from src.api.entities_api.services import coding_check, coding_tool
 from src.api.entities_api.utilities import safe_errors
 
 from invariant_support import SharedRedis
@@ -1071,6 +1071,9 @@ def test_the_model_is_told_its_steps_and_how_a_task_ends(
     # it is said to the model alone: the thread holds what the tool answered, the client saw that
     assert not any(_of_steps(m.content) for m in _thread(db, seen))
     assert "steps left" not in said and "last step" not in said
+    # and at the last step it may not call a tool: the request offers the same ones and allows none
+    assert [call["tool_choice"] for call in seen.calls] == ["auto"] * 7 + ["none"]
+    assert [call["tools"] for call in seen.calls] == [seen.calls[0]["tools"]] * 8
 
 
 @pytest.mark.invariant("INV-COD-38")
@@ -1360,21 +1363,153 @@ def test_the_step_of_a_turn_is_the_engines_word_and_of_one_run(db, make, managed
 
 
 @pytest.mark.invariant("INV-COD-38")
-def test_the_owners_budget_ends_a_coding_run(db, make, managed, monkeypatch):
-    seen = _play(
-        db, make, monkeypatch, managed, [whole(LOOK, LS), *[whole(None, CAT)] * 5], steps=3
-    )
+@pytest.mark.parametrize("family", sorted(condensing.FAMILIES))
+def test_the_owners_budget_ends_a_coding_run(db, make, managed, monkeypatch, family):
+    script = [whole(LOOK, LS), *[whole(None, CAT)] * 5]
+    seen = _play(db, make, monkeypatch, managed, script, family=family, steps=3)
 
     seen.go()
 
     run = _run(db, seen)
     assert (run.status, run.error) == ("failed", "Maximum conversation turns exceeded")
-    assert len(seen.calls) == 3 and _ran(seen) == ["ls", "cat cart.py", "cat cart.py"]
+    # a model that calls a tool at the last step all the same has nothing run by it
+    assert len(seen.calls) == 3 and _ran(seen) == ["ls", "cat cart.py"]
+    answers = [m.content for m in _thread(db, seen) if m.role == "tool"]
+    assert len(answers) == 3 and answers[-1] == coding_tool.TEXT_NO_STEP
     # the Run's record, which its owner reads the progress from, has the budget that counts
     started = condensing._events(
         db, seen.bundle.thread.id, types=(condensing.v.SESSION_STARTED,)
     )
     assert [event.details["turn_budget"] for event in started] == [3]
+
+
+#: What a host may say to a request that offers tools and allows none.
+NO_CHOICE = {
+    "it names the field": _refused("invalid_value", "none is not supported", "tool_choice"),
+    "it names nothing": lambda body: httpx.Response(400, text="Bad request"),
+}
+
+
+def _last_step(db, make, monkeypatch, managed, *answers):
+    """Two calls of a Run with three steps, and what comes at the last of them."""
+    script = [whole(LOOK, LS), whole(FOUND, CAT), *answers]
+    seen = _play(db, make, monkeypatch, managed, script, steps=3)
+    seen.go()
+    return seen, _run(db, seen), [call["tool_choice"] for call in seen.calls]
+
+
+@pytest.mark.invariant("INV-COD-38")
+@pytest.mark.parametrize("says", sorted(NO_CHOICE))
+def test_a_host_that_takes_no_step_without_calls_is_asked_the_last_one_openly(
+    db, make, managed, monkeypatch, says
+):
+    refuse = NO_CHOICE[says]
+    openly = ["auto", "auto", "none", "auto"]
+
+    seen, run, choices = _last_step(
+        db, make, monkeypatch, managed, refuse, whole("Done.")
+    )
+    assert (run.status, choices) == ("completed", openly)
+    # the same request otherwise, at once, and it is the same step
+    asked, again = ({**call, "tool_choice": ""} for call in seen.calls[2:])
+    assert again == asked and seen.waited == []
+    assert db.get(Run, seen.bundle.run.id).current_turn == 3
+    # a call of its own, that is admitted and paid for like any other
+    assert managed.billing.count("admit") == 4 and managed.billing.count("settle") == 3
+
+    # what it calls there does not run either, and it is asked once
+    seen, run, choices = _last_step(
+        db, make, monkeypatch, managed, refuse, whole(None, LS), whole("Done.")
+    )
+    assert run.error == "Maximum conversation turns exceeded" and choices == openly
+    assert _ran(seen) == ["ls", "cat cart.py"]
+    seen, run, choices = _last_step(
+        db, make, monkeypatch, managed, refuse, refuse, whole("Done.")
+    )
+    assert run.error == safe_errors.RUN_FAILED and choices == openly
+
+
+@pytest.mark.invariant("INV-COD-38", "INV-COD-36")
+def test_the_last_step_is_not_asked_openly_for_any_other_fault(
+    db, make, managed, monkeypatch
+):
+    # one that passes: the step is used up by it, like every other
+    away = BROKEN["the provider is away"]
+    seen, run, choices = _last_step(db, make, monkeypatch, managed, away, whole("Done."))
+    assert run.error == "Maximum conversation turns exceeded"
+    assert choices == ["auto", "auto", "none"] and len(seen.waited) > 0
+
+    # a refusal of our own: the owner has no credit any more
+    post, admitted = managed.billing.post, []
+
+    async def refuse_the_third(action, body):
+        admitted.append(action)
+        if admitted.count("admit") == 3 and action == "admit":
+            raise safe_errors.InsufficientManagedCredit()
+        return await post(action, body)
+
+    monkeypatch.setattr(managed.billing, "post", refuse_the_third)
+    seen, run, choices = _last_step(db, make, monkeypatch, managed, whole("Done."))
+    assert run.error == safe_errors.InsufficientManagedCredit().args[0]
+    assert choices == ["auto", "auto"] and admitted.count("admit") == 3
+
+
+@pytest.mark.invariant("INV-COD-38")
+def test_only_the_last_step_of_a_coding_run_allows_no_call():
+    tools = [{"type": "function"}]
+
+    def offered(coding, tools=tools):
+        return coding_tool.offered(coding, tools), (coding or {}).get("closed")
+
+    openly, closed = {"tools": tools}, {"tools": tools, "tool_choice": "none"}
+    assert offered({"step": 8, "steps": 8}) == (closed, True)
+    assert offered({"step": 7, "steps": 8}) == (openly, None)
+    # after a host has refused it; any other Run; and a context built outside a Run's loop
+    assert offered({"step": 8, "steps": 8, "open": True}) == (openly, None)
+    assert offered(None) == offered({}) == (openly, None)
+    # a request without tools has no choice of one either
+    for none in (None, []):
+        assert offered({"step": 8, "steps": 8}, none) == ({}, None)
+
+
+@pytest.mark.invariant("INV-COD-41", "INV-COD-37")
+@pytest.mark.parametrize("family", sorted(condensing.FAMILIES))
+def test_a_check_ahead_stands_behind_the_results_of_its_turn(
+    db, make, managed, monkeypatch, family
+):
+    """The model reads it at once, and the context grows only at its end, as after any call."""
+    checks = importlib.import_module("test_coding_check")
+    edit = ("terminal", checks.EDIT[2])
+    script = [whole(LOOK, LS), *[whole(None, edit)] * 6]
+    seen = _play(db, make, monkeypatch, managed, script, family=family, steps=8)
+    seen.sandbox.check = checks._checks(checks.BROKEN_WORK, checks.GOOD_WORK)
+
+    said = seen.go()
+
+    assert _run(db, seen).status == "completed", said
+    sent = [call["messages"] for call in seen.calls]
+    for earlier, later in zip(sent, sent[1:]):
+        assert later[: len(earlier)] == earlier
+    assert [len(later) - len(earlier) for earlier, later in zip(sent, sent[1:])] == [
+        2,
+        2,
+        2,
+        2,
+        2,
+        4,
+        2,
+    ]
+    _, result, call, answer = sent[6][-4:]
+    (called,) = call["tool_calls"]
+    assert answer["tool_call_id"] == called["id"] and answer["role"] == "tool"
+    assert answer["content"].startswith("The steps of this task run out soon")
+    # it is the newest, so it says how many steps are left; it was none of them itself
+    assert _of_steps(result["content"]) == []
+    assert _of_steps(answer["content"]) == [_close(2, 8)]
+    assert _of_steps(sent[7][-1]["content"]) == [LAST]
+    # a call of the platform is written as the model is asked to write its own
+    given = json.loads(called["function"]["arguments"])
+    assert list(given) == ["note", "command"] and given["note"] == coding_check.NOTE
 
 
 @pytest.mark.invariant("INV-COD-38")

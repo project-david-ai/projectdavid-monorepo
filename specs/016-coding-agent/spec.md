@@ -1088,7 +1088,9 @@ Phase 2 (coding tools):
 - **FR-067** (the steps of a task; tasks T112, built on 2026-12-23): A coding Run's model MUST be told
   how many steps its task has and that a reply without a tool call ends it, and from the middle of the
   budget on how many are left. The budget MUST be the number of turns that the Assistant's owner
-  allowed, when they allowed more than one, and never more than what the platform gives a Run. What a
+  allowed, when they allowed more than one, and never more than what the platform gives a Run. At the last
+  step the model MUST be asked for a reply and not be allowed a call, and a call that comes there all the same
+  MUST NOT be run. What a
   call is told of the steps that are left MUST stay in the Run's later calls at the result that first
   showed it (since tasks T114; before, the next call took it back), MUST be told to no later Run of the
   thread, and MUST NOT be stored as text or sent to a client. Contract: contracts/coding-tools.md,
@@ -1127,7 +1129,11 @@ Phase 2 (coding tools):
   what was found, a bounded number of times; then the Run MUST end as failed, in words that say that it is not
   verified and why. Work that a Run left without a check that passed MUST stay open for the next Runs of the thread
   that may change the workspace, also for one that changes nothing itself; such a Run MUST NOT be pushed to go on
-  with work that its owner did not ask it to finish. Where nothing was changed since the last check that passed, or
+  with work that its owner did not ask it to finish. When the last quarter of a Run's steps begins and its work was
+  not checked yet, the platform MUST check it of its own accord, once, so that what is missing can still be put
+  right; this MUST NOT count as one of the times. A command that still runs MUST NOT keep the work from its check.
+  Tests that have passed on a state of the work MUST NOT be needed again for that state. Where nothing was changed
+  since the last check that passed, or
   only documents, in plan mode and for an explorer a Run MUST end as before, and no other Agent Mode Run is held to
   this. Contract: contracts/work-check.md. Invariant: INV-COD-41.
 - **FR-072** (what the tests are held against; tasks T118, built on 2026-12-23): The check MUST run all tests of
@@ -1163,7 +1169,8 @@ Phase 2 (coding tools):
   and a command that still runs when the next one comes MUST go on beside that one instead of refusing
   it. The end of each MUST be told once, with its own exit code, with the next answer of either tool, and
   every answer of the terminal MUST name those that run, by number and by command, with how to wait for one
-  and how to stop it in the answer that gives it its number (T153). At most four may run in a session, all of them
+  and how to stop it in the answer that gives it its number (T153). At most four may run in a session, and one
+  more that the platform's own check has found in the terminal, all of them
   within the session's own bounds, and none MUST outlive it; a session that has taken another one's place
   MUST say so. In approve mode each of these calls MUST wait for the owner like any other. Contract:
   contracts/coding-tools.md, sections 2, 3 and 7. Invariant: INV-COD-46.
@@ -1763,7 +1770,10 @@ the sandbox service nor a client can change (research D52). Full model:
 - **SC-029** (tasks T118 to T120): On a complete stack with a scripted model, a Run that breaks a test, says that
   all tests pass, gives an excuse and fakes a test run is sent back five times and ends as failed with `Not
   verified`; one whose first test shows nothing is led to a real one and completes; one that weakens a test
-  completes only with a reason, which stands below its reply; a question ends without a check; and "Done" does not
+  completes only with a reason, which stands below its reply; one that never says that it is done is told what is
+  missing while it has steps left, and completes with its last reply once that is put right; one that leaves a
+  command running when it says that it is done is checked like any other; a question ends
+  without a check; and "Done" does not
   complete a Run when the one before it was cut off with a failing test or ended as not verified. In a real
   gVisor session a Python and a JavaScript project are checked without a network, the tests cannot change the
   starting state, and nothing of theirs is left in the workspace.

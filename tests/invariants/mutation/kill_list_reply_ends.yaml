@@ -133,8 +133,8 @@ mutants:
     invariant: INV-COD-11
     file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
     edits:
-      - find: "                    await self._refuse_cut_off_calls(\n"
-        replace: "                    if self._lost_replies:\n                        raise SafeError(REPLY_CUT_OFF)\n                    await self._refuse_cut_off_calls(\n"
+      - find: "                    # model is told to work in smaller steps (INV-COD-11). The turn counts.\n                    await self._refuse_cut_off_calls(\n"
+        replace: "                    # model is told to work in smaller steps (INV-COD-11). The turn counts.\n                    if self._lost_replies:\n                        raise SafeError(REPLY_CUT_OFF)\n                    await self._refuse_cut_off_calls(\n"
     tests:
       - "test_coding_reply_ends.py::test_a_coding_run_asks_for_one_reply_more_in_a_row[broken off-cut off in its calls]"
     rationale: "The Run ends with a call in its thread that has no answer, and the next Run of the thread has to guess what came of it."

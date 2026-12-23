@@ -105,10 +105,6 @@ TEXT_NOTHING_RUNNING = "[no command is running; the input was not sent]"
 TEXT_NOTHING_TO_READ = "[no command is running]"
 TEXT_NEW_SHELL = "[the shell exited; a new shell was started]"
 TEXT_STOPPED = "[stopped {}: it ran beside other calls; send it alone to let it go on]"
-TEXT_BUSY = (
-    "A command is still running in the terminal, so the project's tests were not run. Wait for "
-    "it, interrupt it or reset the shell."
-)
 
 CONTROL_KEYS = {"C-c": b"\x03", "C-d": b"\x04", "C-z": b"\x1a"}
 # How long the call that starts a background command stays with it: one that fails at once, or
@@ -1055,15 +1051,12 @@ class Shell:
         return "\n".join([*lines, *moves, 'return "$__pd_status"; } 2>/dev/null'])
 
     def environment(self):
-        """The variables that the next command would get, for the project's own tests; None while
-        a command still runs. What the next command finds and is told stays as it was.
-        """
+        """The variables that the next command would get, for the project's own tests, when no
+        command runs. What the next command finds and is told stays as it was."""
         if self.started:
             self._take()
         else:
             self.start()
-        if self.running:
-            return None
         ended, path = self.ended, os.path.join(self.config["tmp"], ".pd-environment")
         write_private(path, b"")
         self._type_command(
@@ -1295,11 +1288,15 @@ CHECK_BOOTSTRAP = (
 
 def run_check(config, shell, request, emit):
     """Core asks for the check of a Run's work (INV-COD-41): a program of its own runs the
-    project's tests with the variables of the model's shell, beside the shell."""
+    project's tests with the variables of the model's shell, beside the shell. A command that
+    still runs there goes on in the background, as it would for the model's next command.
+    """
     began = time.monotonic()
+    if shell.started:
+        shell._attend(0)
+        if shell.running:
+            shell._set_aside()
     environment = shell.environment()
-    if environment is None:
-        return refusal(TEXT_BUSY, "check", began)
     work = dict(
         request,
         workspace=config["workspace"],

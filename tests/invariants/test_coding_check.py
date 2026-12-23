@@ -16,6 +16,8 @@ that out by itself. Three programs have a part in it, and each is proven here as
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import importlib
 import json
 import os
@@ -194,6 +196,24 @@ def test_a_test_that_passed_before_and_fails_now_is_named_whoever_wrote_it(proje
     assert "assert -2 == 2" in facts["output"]
     # with a new failure in hand, nothing else is worth its time
     assert "whole" not in suite
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_all_tests_print_no_traceback_and_a_new_failure_still_has_one(project):
+    """In a suite with thousands of old failures they took more time than its tests."""
+    how = 'def test_how(request):\n    assert request.config.option.tbstyle == "no"\n'
+    far = (  # no test near the change: nothing in it names the file
+        "import importlib\n\n\ndef test_far():\n"
+        '    assert importlib.import_module("ca" + "lc").sub(3, 1) == 2\n'
+    )
+    start = {**PROJECT, "unit/test_how.py": how, "unit/test_far.py": far}
+    start["tests/test_calc.py"] = "def test_nothing():\n    pass\n"
+    work = project({**GOOD, "calc.py": SPOILT}, start)
+    facts = work.check()
+    suite = _only(facts)
+    assert "All tests: python -m pytest" in work.shown
+    assert suite["new"] == ["unit/test_far.py::test_far"] and suite["old"] == []
+    assert "\nE   " in facts["output"], facts["output"]
 
 
 @pytest.mark.invariant("INV-COD-43")
@@ -1393,6 +1413,43 @@ def test_what_the_next_run_changes_is_held_against_the_state_that_it_found(
     assert (suite["new"], shown, replaced and replaced["failed"]) == expected
 
 
+@pytest.mark.invariant("INV-COD-42")
+def test_a_state_of_the_work_keeps_its_name_until_something_changes_that_tests_can_read(
+    project,
+):
+    """Core does not run the tests again on a state that they have passed: it knows it by name."""
+    work = project()
+    _write(work.tree, {".gitignore": "local.json\nprints.log\n", "local.json": "{}"})
+
+    def mark(**more):
+        return work.check("plan", **more)["mark"]
+
+    first = mark()
+    assert re.fullmatch(r"[0-9a-f]{16}", first) and mark() == first
+    # the tests ran on it under the same name, and what tools leave behind is no change
+    assert work.check("run")["mark"] == first
+    left = ("__pycache__/calc.pyc", ".pytest_cache/v", "node_modules/x.js", "old.pyc")
+    _write(work.tree, {path: "x" for path in left})
+    assert mark() == first
+    # another content has another name, and the same one the same again
+    was = (work.tree / "calc.py").read_text()
+    _write(work.tree, {"calc.py": was + "\n"})
+    assert mark() != first
+    _write(work.tree, {"calc.py": was})
+    assert mark() == first
+    # what it is compared with is part of what was shown
+    assert mark(before=work.check("state")["state"]) != first
+    # a file that the repository ignores is no part of the work, but the tests may read it
+    for path, text in (
+        ("local.json", '{"rate": 2}'),
+        ("prints.log", ""),
+        ("local.json", None),
+    ):
+        before = mark()
+        _write(work.tree, {path: text})
+        assert mark() != before, path
+
+
 @pytest.mark.invariant("INV-COD-41", "INV-COD-42")
 def test_the_command_is_the_projects_and_not_the_runs(project):
     """A Run may give a project without tests a command. It cannot replace one that is there."""
@@ -1815,9 +1872,7 @@ def test_the_tests_are_told_the_limits_of_a_session_whose_memory_is_watched(
 
 
 @pytest.mark.invariant("INV-COD-41", "INV-COD-42")
-def test_only_a_run_that_may_change_the_workspace_is_checked_and_not_while_a_command_runs(
-    checked,
-):
+def test_only_a_run_that_may_change_the_workspace_is_checked(checked):
     from sandbox.services.coding.service import TEXT_PARAMETER
 
     run = {"action": "run", "explained": {}}
@@ -1834,14 +1889,33 @@ def test_only_a_run_that_may_change_the_workspace_is_checked_and_not_while_a_com
     ]
     refused += [checked.ask("run_a", arguments) for arguments in wrong]
     assert {(r.outcome, r.text) for r in refused} == {("refused", TEXT_PARAMETER)}
-    # the tests would run beside a program of the model's own shell
-    checked.ask("run_a", _shell("sleep 30", timeout=1), "terminal")
-    busy = checked.ask("run_a", run)
-    assert busy.outcome == "refused" and not hasattr(busy, "check")
-    checked.ask("run_a", _shell("C-c", is_input=True), "terminal")
-    done = checked.ask("run_a", _shell("echo free"), "terminal")
-    assert done.exit_code == 0
+    assert not any(hasattr(answer, "check") for answer in refused)
     assert checked.ask("run_a", run).outcome == "ok"
+
+
+@pytest.mark.invariant("INV-COD-41", "INV-COD-46")
+def test_a_command_that_still_runs_in_the_terminal_goes_on_beside_the_check(checked):
+    """As it does for the model's next command, which is told of it."""
+    asked = {"action": "run", "explained": {"no_new_test": True}}
+    told = checked.ask("run_a", _shell("export RATE=2"), "terminal")
+    # four are the most for the model, and only the check sets one more aside
+    for _ in range(4):
+        told = checked.ask("run_a", _shell("sleep 90", background=True), "terminal")
+    assert [c["state"] for c in told.background] == ["running"] * 4
+    checked.ask("run_a", _shell("sleep 91", timeout=1), "terminal")
+    for action in ("plan", "run"):
+        found = checked.ask("run_a", {**asked, "action": action})
+        assert found.outcome == "ok" and found.check["touched"] is False
+    told = checked.ask("run_a", _shell("echo $RATE"), "terminal")
+    assert (told.exit_code, told.text.split("\n")[0]) == (0, "2")
+    assert "goes on as background command 5" in told.text
+    assert [c["state"] for c in told.background] == ["running"] * 5
+    # nothing is new to it when the command has ended by itself before the check
+    checked.ask("run_a", _shell("sleep 1.2; echo late", timeout=1), "terminal")
+    time.sleep(1)
+    assert checked.ask("run_a", {**asked, "action": "plan"}).outcome == "ok"
+    told = checked.ask("run_a", _shell("echo next"), "terminal")
+    assert "late" in told.text and "background command 6" not in told.text
 
 
 @pytest.mark.invariant("INV-COD-42", "INV-COD-46")
@@ -1901,6 +1975,7 @@ def test_what_the_guest_says_is_data_with_bounds():
             "documents": "yes",
             "changed": -4,
             "tests": ["a" * 100_000, 7, None, *many],
+            "mark": "a" * 100_000,
             "commands": ["x" * 100_000, {"rm": 1}],
             "suites": [
                 {
@@ -1921,7 +1996,8 @@ def test_what_the_guest_says_is_data_with_bounds():
     assert len(json.dumps(facts)) < 60_000 and "verdict" not in facts
     assert len(facts["tests"]) == 48 and len(facts["suites"][0]["new"]) == 50
     assert facts["touched"] is True and facts["documents"] is False
-    assert facts["changed"] == 0
+    assert facts["changed"] == 0 and facts["mark"] == "a" * 16
+    assert work_check.clean({"touched": True, "mark": ["a"]})["mark"] == ""
     (suite,) = facts["suites"]
     assert suite["whole"]["passed"] == 0 and suite["whole"]["code"] is None
     assert suite["added"]["fail_before"] is None
@@ -1982,7 +2058,11 @@ BROKEN_WORK = _found(
     _suite(whole=None, new=["tests/test_old.py::test_a"], added=None), output=CANARY
 )
 ENDED = {"type": "result", "outcome": "failed", "text": coding_tool.TEXT_ENDED}
-RUNNING = {"type": "result", "outcome": "refused", "text": "A command still runs."}
+NO_ROOM = {
+    "type": "result",
+    "outcome": "refused",
+    "text": coding_session.TEXT_SANDBOX_FULL,
+}
 
 
 def _checks(*runs, plan=None):
@@ -2051,6 +2131,7 @@ def test_a_run_that_changed_its_workspace_completes_once_the_projects_tests_have
     ]
     assert shown[0]["operation"] == "check" and shown[0]["tool"] == "terminal"
     assert shown[0]["command"].startswith("python -m pytest")
+    assert shown[0]["note"] == coding_check.NOTE
     assert (shown[2]["outcome"], shown[2]["exit_code"]) == ("ok", 0)
     line = next(f["content"] for f in frames if "Checked by" in f.get("content", ""))
     assert frames.index(shown[2]) < _completes(frames)[0]
@@ -2201,6 +2282,300 @@ def test_the_check_costs_no_step_and_the_last_step_is_checked_too(
     assert agent._status(run) == "completed" and len(engine.played) == 2
 
 
+# --- a Run that does not say that it is done ---
+
+MARK = "5f2d0a91c3b7e846"
+PROVEN = {**GOOD_WORK, "mark": MARK}
+#: The last quarter of eight steps begins with the seventh.
+STEPS = 8
+
+
+def _of(steps, db, make, **more):
+    bundle = agent._bundle(db, make, **more)
+    bundle.run.max_turns = steps
+    db.commit()
+    return bundle
+
+
+@pytest.mark.invariant("INV-COD-41", "INV-COD-38")
+def test_work_is_checked_while_there_are_steps_left_to_put_it_right(
+    db, make, sandbox, no_pause, steering_queue
+):
+    """Two paid tasks used up their steps and never said that they were done, so nothing had
+    looked at their work."""
+    double = sandbox(check=_checks(BROKEN_WORK, GOOD_WORK))
+    bundle = _of(STEPS, db, make)
+    asked = []
+    frames, run, engine = agent._play(
+        db,
+        bundle,
+        [EDIT] * (STEPS - 1) + [DONE],
+        on_turn=lambda turn: asked.append(len(double.checks)),
+    )
+    assert agent._status(run) == "completed" and len(engine.played) == STEPS
+    # behind the sixth turn, once, and then as always when the model says that it is done
+    assert asked == [0] * 6 + [2, 2] and _asked(double) == ["plan", "run"] * 2
+    told = _told(db, bundle)
+    ahead, last = told[5], told[7]
+    assert ahead.startswith("The steps of this task run out soon, so the platform")
+    for part in ("tests/test_old.py::test_a", CANARY, "the check runs again then"):
+        assert part in ahead
+    assert "try" not in ahead and "The check of the platform passed" in last
+    # its client sees it like the check of a reply, and the Run goes on
+    shown = [f for f in frames if f["type"] == "coding_call"][6]
+    assert (shown["operation"], shown["tool"]) == ("check", "terminal")
+    assert shown["command"].startswith("python -m pytest")
+    assert shown["note"] == coding_check.NOTE
+    ends = [f["exit_code"] for f in frames if f["type"] == "coding_result"]
+    assert ends == [0] * 6 + [1, 0, 0] and _completes(frames) == [len(frames) - 1]
+    # it belongs to the turn that it stands behind
+    turns = [
+        (e.details["turn"], e.details["outcome"])
+        for e in agent._events(db, run.id)
+        if e.event_type == v.CHECKPOINT
+    ]
+    assert turns == [(turn, "continue") for turn in range(1, STEPS)]
+    # nothing that the tests said is in the record of the Run (INV-COD-10)
+    kept = [a.result.get("check") for a in db.query(Action).order_by(Action.id)]
+    refused = {"passed": False, "error": safe_errors.UNVERIFIED_FAILURES}
+    assert {**refused, "ahead": True} in kept and refused not in kept
+
+
+@pytest.mark.invariant("INV-COD-41")
+@pytest.mark.parametrize(
+    "script", [[EDIT, DONE], [EDIT] * STEPS], ids=["of a reply", "ahead of one"]
+)
+@pytest.mark.parametrize("who", ["its owner", "its client"])
+def test_a_run_that_is_stopped_during_a_check_goes_no_further(
+    db, make, sandbox, no_pause, monkeypatch, script, who
+):
+    from src.api.entities_api.services.runs_service import RunService
+
+    double = sandbox(check=_checks(BROKEN_WORK))
+    bundle = _of(STEPS, db, make)
+    engine, ask = agent._route(monkeypatch, db, bundle, script, keep_running=False)
+
+    async def go():
+        reader = (await ask()).body_iterator
+        async for text in reader:
+            if CANARY not in text:
+                continue
+            if who == "its client":
+                break
+            await asyncio.to_thread(
+                RunService().cancel_run, bundle.run.id, user_id=bundle.owner.id
+            )
+        await reader.aclose()
+
+    with contextlib.suppress(asyncio.CancelledError):
+        asyncio.run(asyncio.wait_for(go(), 60))
+    db.expire_all()
+    assert agent._status(db.get(agent.Run, bundle.run.id)) == "cancelled"
+    assert _asked(double) == ["plan", "run"]
+    assert len(engine.played) == (2 if DONE in script else 6)
+
+
+@pytest.mark.invariant("INV-COD-41", "INV-COD-42")
+def test_a_check_that_no_reply_has_asked_for_takes_none_of_its_tries(
+    db, make, sandbox, no_pause
+):
+    tries = coding_check.RETURNS + 1
+
+    def play(script):
+        double = sandbox(check=_checks(*[BROKEN_WORK] * (tries + 1)))
+        bundle = _of(60, db, make)
+        _, run, engine = agent._play(db, bundle, [EDIT] * 45 + script)
+        assert run.last_error == safe_errors.UNVERIFIED_FAILURES
+        assert len(engine.played) == 45 + len(script)
+        return _asked(double), _told(db, bundle)
+
+    asked, told = play([EDIT, DONE] * tries)
+    assert asked == ["plan", "run"] * (tries + 1)
+    assert "try 1 of 6" in told[46]
+    # and it stands for a reply that comes without anything done: the tests do not run again
+    asked, told = play([DONE] * tries)
+    assert asked == ["plan", "run"] + ["plan"] * tries
+    assert "try 1 of 6" in told[45] and "Nothing was done since" in told[45]
+
+
+@pytest.mark.invariant("INV-COD-41", "INV-COD-42")
+def test_work_that_has_passed_is_not_tested_again_until_it_changes(
+    db, make, sandbox, no_pause
+):
+    look = ("call", "terminal", {"command": "git diff"})
+    begins = [EDIT] * (STEPS - 2)
+    line = "Checked by the platform: `python -m pytest`: 3 passed."
+
+    def play(plan, script, *runs):
+        double = sandbox(check=_checks(*runs, plan=plan))
+        bundle = _of(STEPS, db, make)
+        _, run, _ = agent._play(db, bundle, begins + script)
+        assert agent._status(run) == "completed"
+        return _asked(double), bundle
+
+    # nothing was changed since, whatever else was called: the model is told to end, and it does
+    marked = _found(mark=MARK)
+    for script in ([DONE], [look, DONE]):
+        asked, bundle = play(marked, script, PROVEN)
+        assert asked == ["plan", "run", "plan"]
+        assert "The check passed." in _told(db, bundle)[5]
+        assert "reply now, without a tool call" in _told(db, bundle)[5]
+        assert _told_last(db, bundle).startswith(DONE[1]) and line in _told_last(
+            db, bundle
+        )
+    # the work is another now, or an older sandbox cannot say what it is
+    unnamed = {**GOOD_WORK, "mark": ""}
+    for plan, first in (
+        (_found(mark="0" * 16), PROVEN),
+        (_found(), GOOD_WORK),
+        (_found(mark=""), unnamed),
+    ):
+        asked, _ = play(plan, [EDIT, DONE], first, GOOD_WORK)
+        assert asked == ["plan", "run"] * 2
+
+
+@pytest.mark.invariant("INV-COD-41", "INV-COD-42")
+def test_the_next_run_need_not_test_again_what_a_check_has_passed(
+    db, make, sandbox, no_pause
+):
+    """The steps were used up after the check that passed: the Run has failed, its work has not."""
+    passed = {"passed": True, "mark": MARK, "ahead": True}
+    plan = _found(mark=MARK, own=False)
+
+    def play(result, command=None):
+        double = sandbox(check=_checks(GOOD_WORK, plan=plan))
+        first = agent._bundle(db, make)
+        _stored(db, make, first.run, "command", {"outcome": "ok"}, 1)
+        _stored(db, make, first.run, "check", {"check": result}, 2)
+        more = {"test_command": command} if command else {}
+        following = _next_run(db, make, first, ended="failed", **more)
+        _, run, _ = agent._play(db, following, [DONE])
+        assert agent._status(run) == "completed"
+        return _asked(double), _told_last(db, first)
+
+    asked, reply = play(passed)
+    assert asked == ["plan"]
+    assert f"Checked by the platform: {coding_check.PASSED}" in reply
+    # by the command that its owner has named since, nothing has passed; and nothing where the
+    # check did not pass, whatever its Action holds
+    assert play(passed, "make test")[0] == ["plan", "run"]
+    assert play({**passed, "passed": False})[0] == ["plan", "run"]
+
+
+@pytest.mark.invariant("INV-COD-41", "INV-COD-38")
+@pytest.mark.parametrize(
+    ("steps", "mode", "script", "plan", "asked"),
+    [
+        (7, "build", [EDIT] * 7, None, []),
+        (8, "build", [EDIT] * 5, None, ["plan", "run"]),
+        (8, "plan", [("call", "terminal", {"command": "ls"})] * 7, None, []),
+        (
+            8,
+            "build",
+            [("call", "file_editor", {"command": "view", "path": "/workspace/x"})] * 7,
+            None,
+            [],
+        ),
+        (8, "build", [EDIT] * 7, _found(touched=False, changed=0), ["plan"] * 2),
+        (8, "build", [EDIT] * 7, _found(documents=True), ["plan"] * 2),
+        (8, "build", [EDIT] * 7, _found(own=False), ["plan", "plan", "run"]),
+        (24, "build", [EDIT, DONE] + [EDIT] * 20, None, ["plan", "run"] * 2),
+    ],
+    ids=[
+        "too few steps to put anything right",
+        "done before",
+        "plan mode",
+        "only views",
+        "nothing changed",
+        "only documents",
+        "only the work of an earlier Run",
+        "checked already",
+    ],
+)
+def test_no_work_is_checked_ahead_where_that_tells_the_model_nothing(
+    db, make, sandbox, no_pause, steps, mode, script, plan, asked
+):
+    first = BROKEN_WORK if len(script) > 9 else GOOD_WORK
+    double = sandbox(check=_checks(first, GOOD_WORK, plan=plan))
+    bundle = _of(steps, db, make, mode=mode)
+    script = script[: steps - 1] + [DONE]
+    _, run, engine = agent._play(db, bundle, script)
+    assert agent._status(run) == "completed" and len(engine.played) == len(script)
+    if steps == 7:
+        assert _asked(double) == ["plan", "run"]  # when it says that it is done
+    else:
+        assert _asked(double) == asked
+    assert not any("run out soon" in text for text in _told(db, bundle))
+
+
+@pytest.mark.invariant("INV-COD-41", "INV-COD-38")
+def test_a_run_whose_first_change_comes_late_is_checked_behind_it(
+    db, make, sandbox, no_pause
+):
+    results = iter([BROKEN_WORK, GOOD_WORK])
+
+    def check(arguments):
+        if arguments["action"] == "run":
+            yield agent._checked(**next(results))
+            return
+        edited = any(call.arguments == EDIT[2] for call in double.calls)
+        yield agent._checked(**_found(touched=edited, changed=int(edited)))
+
+    double = sandbox(check=check)
+    look = ("call", "terminal", {"command": "grep -rn rate ."})
+    bundle, asked = _of(16, db, make), []
+    _, run, _ = agent._play(
+        db,
+        bundle,
+        [look] * 13 + [EDIT, EDIT, DONE],
+        on_turn=lambda turn: asked.append(_asked(double)),
+    )
+    assert agent._status(run) == "completed"
+    # nothing was there when the last quarter began, and a turn that only looks brings nothing;
+    # the change is checked once, and what follows it is for the reply
+    assert asked[11:] == [
+        [],
+        ["plan"],
+        ["plan"],
+        ["plan", "plan", "run"],
+        ["plan", "plan", "run"],
+    ]
+    assert _asked(double) == ["plan", "plan", "run"] + ["plan", "run"]
+
+
+@pytest.mark.invariant("INV-COD-41", "PI-16")
+def test_a_new_worker_does_not_check_ahead_again(db, make, sandbox, no_pause):
+    double = sandbox(check=_checks(GOOD_WORK))
+    bundle = _of(STEPS, db, make)
+    refused = {"passed": False, "error": safe_errors.UNVERIFIED_FAILURES}
+    _stored(db, make, bundle.run, "command", {"outcome": "ok"}, 1)
+    _stored(db, make, bundle.run, "check", {"check": {**refused, "ahead": True}}, 2)
+    known = coding_check.past(bundle.run.id)
+    assert (known.checked, known.returned) == (True, 0)
+    _, run, _ = agent._play(db, bundle, [EDIT] * 7 + [DONE])
+    assert agent._status(run) == "completed" and _asked(double) == ["plan", "run"]
+
+
+@pytest.mark.invariant("INV-COD-41", "INV-COD-27")
+def test_the_owner_who_approves_commands_is_asked_for_the_check_ahead_too(
+    db, make, sandbox, no_pause, monkeypatch
+):
+    double = sandbox(check=_checks(GOOD_WORK))
+    bundle = _of(STEPS, db, make, mode="approve")
+    asked = []
+
+    def decide(frame):
+        asked.append("python -m pytest" in frame["command"])
+        return "decline" if asked.count(True) == 1 and asked[-1] else "approve"
+
+    script = [EDIT] * 7 + [DONE]
+    _, run, _ = agent._approve_play(db, bundle, script, decide, monkeypatch)
+    # a no ends nothing here: the Run goes on, and its reply is checked as ever
+    assert agent._status(run) == "completed"
+    assert asked == [False] * 6 + [True, False, True]
+    assert _asked(double) == ["plan", "plan", "run"]
+
+
 NOTHING = _found(touched=False, tests=[], changed=0)
 WORDS = _found(documents=True, tests=[], changed=1)
 
@@ -2348,6 +2723,24 @@ def test_the_tests_of_an_earlier_run_show_nothing_of_what_the_next_one_adds(
     assert "No test was added or changed" in _told(db, first)[-2]
     assert "failed before this task and pass now" not in _told_last(db, first)
     assert "No new test shows the change, for the reason" in _told_last(db, first)
+
+
+@pytest.mark.invariant("INV-COD-41", "INV-COD-42", "INV-COD-46")
+def test_a_command_that_the_model_left_running_keeps_no_work_from_its_check(
+    db, make, sandbox, no_pause, checked
+):
+    """A server, or a search that nobody waited for: the reply that ends the Run came beside it."""
+    double, runs, ask = _together(sandbox, checked)
+    bundle = agent._bundle(db, make)
+    runs.append(bundle.run)
+    ask(bundle.run, _shell("sed -i '0,/a - b/s//a + b/' calc.py"), "terminal")
+    adds = f"cat > tests/test_add.py <<'END'\n{NEW_TEST}\nEND"
+    ask(bundle.run, _shell(adds), "terminal")
+    left = ask(bundle.run, _shell("sleep 60", timeout=1), "terminal")
+    assert left["exit_code"] is None
+    _, run, _ = agent._play(db, bundle, [EDIT, DONE])
+    assert agent._status(run) == "completed", (run.last_error, _told(db, bundle))
+    assert _asked(double) == ["plan", "run"]
 
 
 REASON = "Done.\nChanged tests: the task asks for rounding down, and they rounded up."
@@ -2580,13 +2973,21 @@ def test_a_reason_in_the_reply_reaches_the_check_and_is_told_to_the_owner(
 
 
 @pytest.mark.invariant("INV-COD-41", "PI-20")
+@pytest.mark.parametrize(
+    ("script", "begins"),
+    [
+        ([EDIT, DONE, EDIT, DONE], "The task is not done yet."),
+        ([EDIT] * 7 + [DONE], "The steps of this task run out soon"),
+    ],
+    ids=["of a reply", "ahead of one"],
+)
 def test_what_the_owner_writes_during_a_check_that_does_not_pass_is_taken_in_behind_it(
-    db, make, sandbox, no_pause, steering_queue
+    db, make, sandbox, no_pause, steering_queue, script, begins
 ):
     from src.api.entities_api.services import coding_steering
 
     sandbox(check=_checks(BROKEN_WORK, GOOD_WORK))
-    bundle = agent._bundle(db, make)
+    bundle = _of(STEPS, db, make)
     sent = []
 
     def on_frame(frame):
@@ -2595,16 +2996,14 @@ def test_what_the_owner_writes_during_a_check_that_does_not_pass_is_taken_in_beh
                 coding_steering.send(bundle.owner.id, bundle.run.id, "keep it short")
             )
 
-    frames, run, _ = agent._play(
-        db, bundle, [EDIT, DONE, EDIT, DONE], on_frame=on_frame
-    )
+    frames, run, _ = agent._play(db, bundle, script, on_frame=on_frame)
     assert agent._status(run) == "completed"
     steered = [f["status"] for f in frames if f["type"] == "coding_steering"]
     assert steered == ["taken"]
     stored = agent._thread_messages(db, bundle.thread.id)
     said = [m.role for m in stored].index("user")
     assert stored[said].content == "keep it short"
-    assert stored[said - 1].content.startswith("The task is not done yet.")
+    assert stored[said - 1].content.startswith(begins)
 
 
 @pytest.mark.invariant("INV-COD-41", "INV-COD-27")
@@ -2631,12 +3030,15 @@ def test_a_check_that_was_cut_short_is_no_result_and_the_next_one_asks_for_less(
     db, make, sandbox, no_pause
 ):
     beside = _found(_suite(whole=None))
-    double = sandbox(check=_checks(RUNNING, ENDED, beside))
+    double = sandbox(check=_checks(NO_ROOM, ENDED, beside))
     bundle = agent._bundle(db, make)
     _, run, engine = agent._play(db, bundle, [EDIT, DONE, DONE, DONE])
     assert agent._status(run) == "completed"
-    busy, ended, passed = _told(db, bundle)
-    assert "A command still runs" in busy and "The session ended" in ended
+    refused, ended, passed = _told(db, bundle)
+    # the sandbox's own words say why it took no call
+    assert (
+        f"were not run. {NO_ROOM['text']}" in refused and "The session ended" in ended
+    )
     assert passed.startswith("The check of the platform passed.")
     why = "The others did not run, because the session ended when they did."
     assert why in passed
@@ -2650,8 +3052,6 @@ def test_a_check_that_was_cut_short_is_no_result_and_the_next_one_asks_for_less(
 def test_a_worker_that_is_lost_during_the_check_leaves_no_result_and_the_next_one_checks_again(
     db, make, sandbox, no_pause
 ):
-    import asyncio
-
     from src.api.entities_api.harness import lease
     from src.api.entities_api.harness.session import open_session
 
@@ -2682,22 +3082,49 @@ def test_a_worker_that_is_lost_during_the_check_leaves_no_result_and_the_next_on
     ("made", "past"),
     [
         # what a call did to the workspace: nothing, or something, or nobody knows
-        ([("view", {"outcome": "ok"}), ("plan", {"outcome": "ok"})], (False, 0, False)),
-        ([("command", {"outcome": "refused"})], (False, 0, False)),
-        ([("create", {"outcome": "declined"})], (False, 0, False)),
-        ([("command", {"outcome": "expired"})], (False, 0, False)),
-        ([("command", {"outcome": "ok"})], (True, 0, False)),
-        ([("command", {"outcome": "unknown"})], (True, 0, False)),
-        ([("str_replace", None)], (True, 0, False)),
+        ([("view", {"outcome": "ok"}), ("plan", {"outcome": "ok"})], {}),
+        ([("command", {"outcome": "refused"})], {}),
+        ([("create", {"outcome": "declined"})], {}),
+        ([("command", {"outcome": "expired"})], {}),
+        ([("command", {"outcome": "ok"})], {"worked": True}),
+        ([("command", {"outcome": "unknown"})], {"worked": True}),
+        ([("str_replace", None)], {"worked": True}),
         # the checks before: only one that passed is none that was sent back
-        ([("check", {"check": {"passed": True}})], (False, 0, False)),
-        ([("check", {"check": {"passed": False}}), ("check", None)], (False, 2, False)),
+        ([("check", {"check": {"passed": True}})], {"checked": True}),
+        (
+            [("check", {"check": {"passed": False}}), ("check", None)],
+            {"checked": True, "returned": 2},
+        ),
         (
             [
                 ("check", {"check": {"passed": False, "ended": True}}),
                 ("check", {"check": {"passed": "yes"}}),
             ],
-            (False, 2, True),
+            {"checked": True, "returned": 2, "ended": True},
+        ),
+        # one that no reply has asked for sends nothing back, and only the platform says so
+        (
+            [("check", {"check": {"passed": False, "ahead": True}})],
+            {"checked": True},
+        ),
+        (
+            [("check", {"check": {"passed": False, "ahead": "yes"}})],
+            {"checked": True, "returned": 1},
+        ),
+        # what the last one saw is known when it has passed, whatever was called since
+        (
+            [
+                ("check", {"check": {"passed": True, "mark": MARK}}),
+                ("command", {"outcome": "ok"}),
+            ],
+            {"checked": True, "worked": True, "passed": MARK},
+        ),
+        (
+            [
+                ("check", {"check": {"passed": True, "mark": MARK}}),
+                ("check", {"check": {"passed": False, "mark": MARK}}),
+            ],
+            {"checked": True, "returned": 1},
         ),
     ],
 )
@@ -2711,7 +3138,7 @@ def test_what_a_run_did_and_how_often_it_was_checked_is_read_from_its_actions(
         action.function_args, action.result = {"operation": operation}, result
         action.triggered_at = datetime(2026, 1, 1, second=at)
     db.commit()
-    assert coding_check.past(bundle.run.id) == coding_check.Past(*past)
+    assert coding_check.past(bundle.run.id) == coding_check.Past(**past)
     assert coding_check.past("run_other") == coding_check.Past()
 
 
@@ -2855,7 +3282,7 @@ def test_only_what_the_tests_did_show_stands_for_the_next_check(db, make):
         _stored(db, make, bundle.run, "check", result)
         stands = error if error in stand else ""
         found = coding_check.past(bundle.run.id)
-        assert found == coding_check.Past(returned=1, stands=stands)
+        assert found == coding_check.Past(returned=1, stands=stands, checked=True)
 
 
 @pytest.mark.invariant("INV-COD-41")

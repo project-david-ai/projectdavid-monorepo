@@ -217,14 +217,15 @@ def test_the_check_is_the_engines_own_call_in_a_session_that_can_change_gvisor(
     coding,  # noqa: F811
 ):
     admission = _project(coding, "thread_busy", PYTHON)
-    running = coding.terminal(admission, "sleep 30", timeout=1)
+    running = coding.terminal(admission, "sleep 300", timeout=1)
     assert running["still_running"] is True, running
-    refused = _check(coding, admission)
-    assert refused["outcome"] == "refused" and "check" not in refused, refused
-    assert "still running" in refused["text"], refused
-    coding.terminal(admission, "C-c", is_input=True)
-    kept = coding.terminal(admission, "(exit 7)")
-    assert kept["exit_code"] == 7
+    beside = _check(coding, admission)  # the command goes on in the background
+    assert beside["check"]["touched"] is False, beside
+    told = coding.terminal(admission, "(exit 7)")
+    assert " goes on as background command 1" in told["text"], told
+    assert told["exit_code"] == 7 and told["background"][0]["state"] == "running"
+    coding.terminal(admission, "", background_id=1, reset=True)
+    assert coding.terminal(admission, "(exit 7)")["exit_code"] == 7
     assert _check(coding, admission)["check"]["touched"] is False
     assert _last_line(coding.terminal(admission, "echo $?")) == "7"
     coding.run(coding.service.close_run(admission.run_id, "run_ended"))

@@ -842,6 +842,14 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   the file the same 4 fail in both. No work was judged wrongly by it, because such a test fails on the starting
   state too, but none could show anything either. Where the file names `::1` `localhost` as well, that address
   comes first, and a server of Node.js on `localhost` is not found at 127.0.0.1; so it names 127.0.0.1 alone.
+- **E101** (2026-12-23, the check's first two meetings with a real model, in two long tasks of a public benchmark)
+  Both Runs used up their hundred steps and ended as failed with the words for that. One never sent a reply
+  without a call, so nothing ever looked at its work; it had written no test. The other said that it was done at
+  step 99. The check found the five tests that its change had broken and sent it back, with one step left, which it
+  spent on three more commands. The same check on both states of the work after step 75, rebuilt from the recorded
+  edits, says the same: the five tests in 42 seconds, and that no test shows the change. So what was missing could
+  have been told with a quarter of the steps left. Beside it: all 244 calls that the model had made before the
+  check had a note, and none of the three after it had one; the platform's own call stood in the context without.
 - **E102** (2026-12-23, in the records of the first two Runs of a real model with T126) The model wrote a note
   with every call that it made before the platform's own check, and no command blocked the terminal. In one of
   the Runs four commands were in the background: two searches that went there when the next command came, and
@@ -2575,7 +2583,13 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   chat the field stays advice. Alternatives: the number in the system message (it would change the first
   tokens of every call); a message of its own (the owner's words are `user` messages, and the newest one
   is the Run's request to the condensation); the number at every step (while most of the budget is left
-  it decides nothing); no reminder, only a lower limit (it cuts a task off without a word). O42 speaks
+  it decides nothing); no reminder, only a lower limit (it cuts a task off without a word). *The last step*: a
+  model reads that line and calls a tool all the same (E101), so the request of the last step allows no call. The
+  tools stay in it for the prompt cache. Hosts differ in what they take there, and their documentation does not
+  say it for each route, so a refusal is no end: the step is asked for once more with the choice open. What is
+  called there all the same is not run, or a change would be made that nobody looks at. Alternatives: a request
+  without tools (a long context would be paid for in full again); one step more for the reply (the owner's number
+  would not be the limit any more). O42 speaks
   for it; whether a model solves more tasks or ends sooner with it in this harness is not measured, and
   needs runs with a real model. Rule: INV-COD-38.
 - **D103 Contexts grow at their end, and a cache that all owners share is told them apart (T114,
@@ -2686,7 +2700,17 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   passed it, whichever Run made it. What Core knows of a thread's Runs already, that only `completed` stands for a
   check that passed, says from which Run on it is open; a mark of its own in the workspace would be a second
   truth. A question after such a Run would otherwise cost all tests and a push into work that nobody asked for, so
-  a result stands until something is done, and a Run that changed nothing is sent back once. Alternatives: a better
+  a result stands until something is done, and a Run that changed nothing is sent back once. *When*: at the reply
+  that ends the Run, and once before, when the last quarter of the steps begins and the model reads anyway that it
+  should come to an end. A model that goes on until its steps are used up never sends that reply, and one that
+  sends it late cannot use the answer any more (E101). The suites of a large project take minutes, so what has
+  passed is not tested again while the session says that the work is the same; what was not seen is no evidence,
+  so files that the repository ignores and that the tests may read count as well. All tests print no details of what
+  fails (2,000 failing tests of twelve frames each: 2.4 seconds instead of 19.3). Alternatives: a check after every
+  change (minutes each time, and a half-done change always fails); one at every quarter (while most of the work is
+  missing it says little); steps that are given back for a check that did not pass (the owner's number is a limit
+  of cost); the check in the words of the instructions alone (the model runs what it thinks of). Alternatives to
+  the check as a whole: a better
   worded habit (E71 shows what a habit is worth); a
   `finish` tool with a report (a model can call it with any words, and one that just replies has to be handled
   anyway); a judge model (it costs a call, can be talked round, and sees no more than the text); a status of its

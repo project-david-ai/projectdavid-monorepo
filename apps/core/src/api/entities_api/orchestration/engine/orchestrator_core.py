@@ -797,6 +797,22 @@ class OrchestratorCore(
         self._call_faults += 1
         return CALL_FAULT_WAITS[self._call_faults - 1]
 
+    def _asks_openly(self, fault: Exception) -> bool:
+        """
+        Whether a coding Run's last step is asked again, its tools open like at every other.
+
+        Not every host takes a request that offers tools and allows none (``coding_tool.offered``),
+        and the Run is not to end for that. It is asked once: a host that refuses this one too
+        refuses something else. A fault that passes, and a refusal of our own, say nothing of the
+        request's tools.
+        """
+        if not self._coding.pop("closed", False):
+            return False
+        if is_passing(fault) or isinstance(fault, SafeError):
+            return False
+        self._coding["open"] = True
+        return True
+
     async def _pause(self, run_id: str, seconds: int) -> None:
         """Wait, but no longer than the Run may be executed: a cancel ends the wait."""
         for _ in range(seconds):
@@ -1224,6 +1240,11 @@ class OrchestratorCore(
                         exc_info=True,
                     )
 
+                    if self._coding and self._asks_openly(stream_exc):
+                        # Nothing was answered, so the step is still there.
+                        turn_count -= 1
+                        continue
+
                     wait = self._wait_before_asking_again(stream_exc)
                     if wait is not None:
                         # The turn saved nothing, so the model is asked with the same context:
@@ -1528,6 +1549,18 @@ class OrchestratorCore(
                     current_message_id = None
                     continue
 
+                if self._coding and turn_count >= max_turns:
+                    # No result would reach the model any more (INV-COD-38).
+                    await self._refuse_cut_off_calls(
+                        thread_id=thread_id,
+                        run_id=run_id,
+                        turn=turn_count,
+                        batch=batch,
+                        harness=harness,
+                        text=coding_tool.TEXT_NO_STEP,
+                    )
+                    continue
+
                 # ------------------------------------------------------
                 # Validate tools and detect authorized SDK handoffs
                 # ------------------------------------------------------
@@ -1620,6 +1653,20 @@ class OrchestratorCore(
                     "Looping internally...",
                     turn_count,
                 )
+
+                if self._coding and harness is not None:
+                    # Not every model says that it is done before its steps are used up: the work
+                    # is checked while some are left to put it right (INV-COD-41).
+                    async with aclosing(
+                        self._check_ahead(
+                            thread_id=thread_id,
+                            run_id=run_id,
+                            turn=turn_count,
+                            calls=batch,
+                        )
+                    ) as check:
+                        async for frame in check:
+                            yield frame
 
                 if harness is not None:
                     await harness.checkpoint(turn_count, "continue")
