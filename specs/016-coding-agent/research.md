@@ -549,6 +549,17 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   `git show f953a71:$C/orchestration/engine/orchestrator_core.py | grep -n 'asyncio.sleep(0.5)'`;
   `git show f953a71:$C/orchestration/mixins/context_mixin.py | grep -n 'strftime'`;
   `git grep -n 'max_turns=assistant.max_turns' -- $C/services/runs_service.py`.
+- **E67** (2026-12-23, when the storage of [018](../018-durable-object-storage/spec.md) was read against
+  what the coding agent keeps in the Files service) The Files service holds no client of the Samba share
+  any more: `FileService.__init__` sets `self.samba_client = None`, and a reader of a stored file gets
+  the storage from the file's record. The import of T056 was the one reader outside the service that
+  used that client. It handed `files.samba_client` to `fetch_archive`, which called `download_file` on
+  `None`, so every import answered 500 `Failed to retrieve file.`, with the files on the local disk, in
+  S3 and on the share alike. The tests of T056 gave the route a Files service with a client of its own,
+  and the inventory of 018 took the route for one that reads through the service. An export is stored by
+  the service itself and follows the setting. Core 1.82.0 and 1.83.0 have the fault.
+  `git show f953a71:$C/routers/workspaces_router.py | grep -n 'files.samba_client'`;
+  `git grep -n 'self.samba_client = None' -- packages/services`.
 
 ## 3. Outside facts (read 2026-12-17)
 
@@ -1500,15 +1511,16 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   never learn why its Run failed, and a coding task is long enough for a large edit to meet the
   budget.
 - **D75 An imported archive passes through a file on Core's disk (decided while the phase 2a
-  follow-ups were built, T056).** After the route's owner check (INV-COD-04) and the recorded
-  size check, Core reads the stored archive from the Files service's share by its stored path into
-  a temporary file (`fetch_archive`), checks its size once more and streams the file to the
-  sandbox in chunks, as before; the share's client writes the file as it reads it, and the
-  temporary directory is removed when the import ends. Why not stream from the share: its client
-  downloads only to a path or into memory, and Core's image installs the services package from its
-  registry, so a new reader in that package would reach Core only with its next release. Why not a
-  lower limit: it would refuse archives that the workspace's own limit admits, for a reason of
-  Core's memory that the caller cannot see.
+  follow-ups were built, T056; restated by T113, 2026-12-23).** After the route's owner check
+  (INV-COD-04) and the recorded size check, Core reads the stored archive by its stored path, from
+  the storage that the file's own record names, into a temporary file (`fetch_archive`), checks its
+  size once more and streams the file to the sandbox in chunks, as before; the storage's code writes
+  the file as it reads it, and the temporary directory is removed when the import ends. Until T113
+  Core read the Files service's share alone, with the service's client, which spec 018 took away
+  (E67). Why not stream from the storage, which the services package offers since spec 018: an archive
+  that is larger than its record says would be found out only when a part of it had reached the
+  sandbox. Why not a lower limit: it would refuse archives that the workspace's own limit admits, for
+  a reason of Core's memory that the caller cannot see.
 - **D76 Core, not the sandbox service, opens a session's egress socket (decided while T059 was
   built).** The egress proxy gains a second control socket, in a volume that only the API and the
   proxy mount (`coding_egress_control`, `CODING_EGRESS_CONTROL_DIR`), and opens a session's socket

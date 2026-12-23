@@ -2198,12 +2198,14 @@ invariants:
       workspaces on a named volume that only the sandbox mounts, and the sandbox image gives that
       volume to the user that runs the service. A workspace's binding to a repository (INV-COD-22)
       is deleted with the workspace, in each of these ways, and when the workspace is emptied or
-      replaced by an import.
+      replaced by an import. An import reads its archive from the storage that the file's own record
+      names, whatever the deployment stores new files in.
     status: enforced
     code:
       - apps/core/src/api/entities_api/routers/workspaces_router.py::_owned_thread
       - apps/core/src/api/entities_api/routers/workspaces_router.py::put_workspace
       - apps/core/src/api/entities_api/routers/workspaces_router.py::_unbind
+      - apps/core/src/api/entities_api/services/coding_workspaces.py::fetch_archive
       - apps/core/src/api/entities_api/services/coding_git.py::delete_binding
       - apps/core/src/api/entities_api/services/coding_git.py::delete_owner_facts
       - apps/core/src/api/entities_api/services/coding_workspaces.py::delete_after_thread
@@ -6014,3 +6016,29 @@ gaps:
       here.
     regression_tests:
       - test_coding_model_calls.py::test_each_call_begins_with_all_that_the_call_before_it_was_sent
+  - id: GAP-86
+    severity: medium
+    status: closed
+    title: No archive could be imported into a workspace
+    invariants: [INV-COD-04]
+    observed:
+      - apps/core/src/api/entities_api/routers/workspaces_router.py::put_workspace
+      - apps/core/src/api/entities_api/services/coding_workspaces.py::fetch_archive
+    impact: >-
+      Since the operator chooses where the Files service keeps its files (spec 018), the service
+      holds no connection to the Samba share for others to use. The import went on taking that
+      connection from it, got nothing and answered every owner `Failed to retrieve file.` (500),
+      whatever the storage, the share included, so no task could start from an archive. An empty
+      workspace, a clone and every export worked, and no file was lost. The proofs of the import
+      gave the route a stand-in of the Files service that still had a connection, so they passed.
+      Core 1.82.0 and 1.83.0 have the fault.
+    remediation: >-
+      Read the archive as the other readers of a stored file do, from the storage that its record
+      names.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-23 (spec 016 T113): the import reads the archive with the storage code of the
+      Files service and by the file's own record, so one that was stored before the operator changed
+      the storage is read where it lies. The proof stores the archive with the real Files service.
+    regression_tests:
+      - test_coding_agent.py::test_an_import_reads_the_archive_where_the_files_service_stored_it

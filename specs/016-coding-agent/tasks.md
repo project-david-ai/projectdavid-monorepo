@@ -273,6 +273,13 @@ stays open, with the protocol of [contracts/evaluation-protocol.md](contracts/ev
 closed. An owner who set `max_turns` above one on an Assistant with the coding tool got 200 turns before
 and gets their own number now. T043 stays open.
 
+## Phase 12: an import after the Files service's new storage (built on 2026-12-23)
+
+- [X] T113 MEDIUM [US4] Read an imported archive from the storage that the file's record names (GAP-86; research E67, D75 restated): the import route handed the Files service's Samba client to `fetch_archive`, and since spec 018 the service holds none, so every import of an archive answered 500 `Failed to retrieve file.`, whatever the storage. `fetch_archive` gets the storage from the record, as the ingestion of a knowledge source does, and closes it after the read; the checks before it, the file on Core's disk, the second look at the size and the fixed texts stay (INV-COD-04 restated; contracts/workspace-session.md, section 2) [done 2026-12-23: `services/coding_workspaces.py`, `routers/workspaces_router.py`; 1 new test function of 2 cases in `test_coding_agent.py`, which stores the archive with the real Files service and fails on the code before the change, and 1 of 9 cases in `apps/core/tests/unit/test_coding_tool.py`, each storage that a record can name beside each that the deployment can write to; M-COD04-25 and M-COD04-26] (001: T151)
+
+**Checkpoint (2026-12-23, an import after the new storage)**: a task can start from an archive again,
+wherever the file lies. An export needed no change: the Files service stores it where the operator says.
+
 ## Dependencies
 
 - Phase 1 depends on nothing and can start at once. Phase 2a needs spec 014 (merged) and uses spec

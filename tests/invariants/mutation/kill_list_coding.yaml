@@ -279,6 +279,24 @@ mutants:
     tests: [test_coding_agent.py::test_an_import_reads_only_a_file_of_the_threads_owner]
     rationale: "An import reads any tenant's archive, or a deleted one, by its id alone."
 
+  - id: M-COD04-25
+    invariant: INV-COD-04
+    file: apps/core/src/api/entities_api/services/coding_workspaces.py
+    edits:
+      - find: "        backend = get_storage_backend(storage.storage_system)\n"
+        replace: "        backend = get_storage_backend()\n"
+    tests: ["test_coding_agent.py::test_an_import_reads_the_archive_where_the_files_service_stored_it[s3]"]
+    rationale: An import looks for every archive where the deployment stores new files, so one that was stored before the operator changed the storage is not found.
+
+  - id: M-COD04-26
+    invariant: INV-COD-04
+    file: apps/core/src/api/entities_api/services/coding_workspaces.py
+    edits:
+      - find: "        backend = get_storage_backend(storage.storage_system)\n"
+        replace: "        backend = get_storage_backend(\"samba\")\n"
+    tests: ["test_coding_agent.py::test_an_import_reads_the_archive_where_the_files_service_stored_it[local]"]
+    rationale: An import reads the Samba share alone, so no archive that lies anywhere else can be imported.
+
   - id: M-COD05-01
     invariant: INV-COD-05
     file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py

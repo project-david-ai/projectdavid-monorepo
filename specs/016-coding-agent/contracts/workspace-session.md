@@ -80,9 +80,9 @@ reached) as `too_large` (413); the guest never ends with an error of its own, wh
 would have to take for a fault of the sandbox (INV-COD-03). The baseline is a copy of the imported
 tree made in the same execution. Core answers an import of any file but the owner's own live one
 like a missing file (404 `File not found`) and checks the archive's recorded size against the
-limit before it reads anything; it then reads the archive into a temporary file on its own disk,
-checks its size again and streams the file to the sandbox, so it never holds the archive in memory
-(research E43 and D75, tasks T056).
+limit before it reads anything; it then reads the archive, from the storage that the file's own
+record names, into a temporary file on its own disk, checks its size again and streams the file to
+the sandbox, so it never holds the archive in memory (research E43 and D75, tasks T056 and T113).
 
 Export rules: a diff is `git diff --no-index --binary` between the baseline and the tree, with
 paths relative to the workspace root and every `.git` directory left out; an archive is a `.tar.gz`

@@ -3628,15 +3628,12 @@ def test_an_import_reads_only_a_file_of_the_threads_owner(db, make, monkeypatch)
     """The import reads the archive's storage by its id alone, so the route answers every
     file but the owner's own live one like a missing one before anything is read."""
     routes = importlib.import_module("src.api.entities_api.routers.workspaces_router")
-    services = importlib.import_module("projectdavid_services.services.file_service")
-    # the suite never opens a connection to the Files service's share
-    monkeypatch.setattr(services, "SambaClient", lambda *args, **kwargs: None)
 
     owner, other = make.user(), make.user()
     thread = make.thread(owner)
     reads, imported = [], []
 
-    def fetch(db_, samba, file_id, destination, *, limit):
+    def fetch(db_, file_id, destination, *, limit):
         reads.append(file_id)
         destination.write_bytes(b"archive")
 
@@ -3668,6 +3665,56 @@ def test_an_import_reads_only_a_file_of_the_threads_owner(db, make, monkeypatch)
     assert put(mine.id)[0] is None
     assert reads == [mine.id]
     assert imported == [(owner.id, thread.id, b"archive")]
+
+
+@pytest.mark.invariant("INV-COD-04")
+@pytest.mark.parametrize("now", ["local", "s3"])
+def test_an_import_reads_the_archive_where_the_files_service_stored_it(
+    db, make, monkeypatch, tmp_path, now
+):
+    """The real Files service stores an uploaded archive and the import hands its bytes on whole,
+    also when the deployment writes new files to another storage by then."""
+    routes = importlib.import_module("src.api.entities_api.routers.workspaces_router")
+    storages = importlib.import_module("projectdavid_services.storage.factory")
+
+    def elsewhere(*args, **kwargs):
+        raise AssertionError("the archive is not in this storage")
+
+    # the suite opens no connection to a share or to S3, and a faulty import must not either
+    monkeypatch.setattr(storages, "S3StorageBackend", elsewhere)
+    monkeypatch.setattr(storages, "SambaStorageBackend", elsewhere)
+    owner = make.user()
+    thread = make.thread(owner)
+    monkeypatch.setenv("STORAGE_BACKEND", "local")
+    monkeypatch.setenv("STORAGE_LOCAL_ROOT", str(tmp_path / "store"))
+    archive = b"an archive " * 200_000
+    uploaded = routes.FileService(db).upload_file(
+        file=SimpleNamespace(
+            filename="project.tar.gz", content_type=None, file=io.BytesIO(archive)
+        ),
+        request=SimpleNamespace(purpose="assistants", user_id=owner.id),
+    )
+    imported = []
+
+    def import_archive(owner_id, thread_id, source):
+        imported.append((owner_id, thread_id, source.read()))
+        return {"thread_id": thread_id}
+
+    monkeypatch.setattr(routes.coding_workspaces, "import_archive", import_archive)
+    monkeypatch.setenv("STORAGE_BACKEND", now)
+    monkeypatch.setenv("STORAGE_S3_BUCKET", "a-bucket")
+    monkeypatch.setenv("STORAGE_S3_REGION", "eu-west-1")
+
+    status, _ = answer(
+        routes.put_workspace,
+        thread.id,
+        routes.WorkspacePut(source_file_id=uploaded.id),
+        db=db,
+        auth_key=principal(owner.id),
+    )
+
+    assert status is None
+    assert imported == [(owner.id, thread.id, archive)]
 
 
 @pytest.mark.invariant("INV-COD-04")

@@ -753,3 +753,12 @@ INV-COD-38 are added and enforced; GAP-83 to GAP-85 are registered and closed; n
 encoded as an expected failure; 1913 of 1913 mutants are killed (36 of them new). The counts are
 186 invariants in 17 contexts, 1787 invariant test cases, 2594 without the mutants (156 of them on
 MySQL), 4507 collected, 1913 mutants and 85 gaps (1 open, 84 closed).
+
+## Phase 50: an import after the Files service's new storage (no amendment)
+
+- [X] T151 MEDIUM [US4] Close what showed when the storage of spec 018 was read against what the coding agent keeps in the Files service: GAP-86 (medium: the import of an archive still took its connection to the Samba share from the Files service, which no longer holds one, so every import failed; 016: T113), with INV-COD-04 restated. Tests: 1 new function of 2 cases in `test_coding_agent.py`, which stores the archive with the real Files service and fails on the code before the change, and 1 of 9 cases in Core's own `test_coding_tool.py`, for each storage that a record can name; the required mutants M-COD04-25 and M-COD04-26. The inventory of spec 018 names the import. No table, column, route or setting changes. The counts in `spec.md`, `plan.md`, `quickstart.md`, `gap-report.md` and `tests/invariants/README.md`, and the rendered contracts, follow [done 2026-12-23]
+
+**Checkpoint (2026-12-23, an import after the new storage)**: no invariant is added and none but GAP-53
+is encoded as an expected failure; GAP-86 is registered and closed; 1915 of 1915 mutants are killed (2
+of them new). The counts are 186 invariants in 17 contexts, 1789 invariant test cases, 2597 without
+the mutants (156 of them on MySQL), 4512 collected, 1915 mutants and 86 gaps (1 open, 85 closed).

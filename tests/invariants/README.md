@@ -15,7 +15,7 @@ allows.
 
 ```bash
 python -m pytest -m "not mutation"   # invariants, gaps, registry (about 12 min on 4 cores)
-python -m pytest                     # plus the 1913 required mutants (about 80 min on 4 cores)
+python -m pytest                     # plus the 1915 required mutants (about 80 min on 4 cores)
 ```
 
 The tests with the marker `mysql` let two requests meet, step by step, on a MySQL server

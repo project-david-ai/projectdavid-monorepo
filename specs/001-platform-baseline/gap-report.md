@@ -57,15 +57,16 @@ private repositories: GAP-79 registered and closed with INV-COD-25 restated, no 
 2026-12-23 (the coding agent's first trials beside another harness: INV-COD-35 and INV-COD-36, GAP-80
 to GAP-82 registered and closed with INV-COD-01 restated, no amendment; the records of those trials,
 read again: INV-COD-37, INV-COD-38 and INV-IAM-12, GAP-83 to GAP-85 registered and closed with
-INV-COD-36 restated, no amendment) |
+INV-COD-36 restated, no amendment; the import of an archive after the Files service's new storage:
+GAP-86 registered and closed with INV-COD-04 restated, no amendment) |
 **Constitution**: v6.1.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (186 invariants, 85 gaps: 1 open, 84 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` (186 invariants, 86 gaps: 1 open, 85 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 1913 of 1913 required mutants of those guards are killed by the suite. The
+enforced in code, and 1915 of 1915 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -272,8 +273,12 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   model was told neither how many steps it has nor how a task ends, and the number of turns that its
   owner had set bound nothing (GAP-84, medium), and the time of the call at the head of every context
   kept every prompt cache from serving it (GAP-85, medium; coding context).
+- **1 found when the Files service's new storage was read against what the coding agent keeps there,
+  closed** (2026-12-23): the import of an archive still asked the service for its connection to the
+  Samba share, which the service no longer holds, so no task could start from an archive (GAP-86,
+  medium, coding context).
 
-All 85 gaps are registered: 84 are closed, and GAP-53 is open by decision, encoded as a strict
+All 86 gaps are registered: 85 are closed, and GAP-53 is open by decision, encoded as a strict
 expected failure. GAP-21 to GAP-24, all of the sandbox context,
 were first left open on purpose (the story that asked for the work forbade replacing production
 before acceptance, and each of them changes what operators run today); on 2026-12-14 the
@@ -283,7 +288,7 @@ what a deployer must do about it is in
 [../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md). A gap
 that is registered and not yet fixed is encoded as a strict expected failure
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated. The 84 closed ones keep their entries
+catalogue is updated. The 85 closed ones keep their entries
 (`status: closed`, resolution, regression tests), and required mutants that reopen them are
 killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
 release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
@@ -362,6 +367,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-83 | medium | closed 2026-12-23 | X | INV-COD-37, INV-IAM-12 | A coding Run lost a second of its own at every call |
 | GAP-84 | medium | closed 2026-12-23 | X | INV-COD-38 | Nobody told a coding Run's model how many steps it has or how a task ends |
 | GAP-85 | medium | closed 2026-12-23 | X | INV-COD-37 | No prompt cache could serve a coding Run |
+| GAP-86 | medium | closed 2026-12-23 | III | INV-COD-04 | No archive could be imported into a workspace |
 | GAP-12 | low | closed 2026-12-12 | III | INV-CNV-01 | The detailed thread read never reports the owner |
 | GAP-34 | low | closed 2026-12-16 | I | INV-AUT-06 | Updating an Assistant read back another tenant's vector store |
 | GAP-35 | low | closed 2026-12-16 | V | INV-AUT-07 | The sandbox ticket signer had a default secret |
@@ -2626,6 +2632,32 @@ task's setup, and the trials say nothing about which of the two is better.
 - **Regression test**: `test_coding_model_calls.py::test_each_call_begins_with_all_that_the_call_before_it_was_sent`.
 - **Guard**: M-COD37-09 to M-COD37-12.
 
+## An import after the Files service's new storage (closed on 2026-12-23)
+
+### GAP-86: no archive could be imported into a workspace (closed)
+
+- **Where it was**: `routers/workspaces_router.py::put_workspace`, which handed the Files service's
+  Samba client to `services/coding_workspaces.py::fetch_archive`.
+- **Impact**: since the operator chooses where the Files service keeps its files
+  ([018](../018-durable-object-storage/spec.md)), the service makes a client of the share only for a
+  file that lies there and keeps none for others. The import got nothing and answered every owner
+  `Failed to retrieve file.` (500), with the files on the local disk, in S3 and on the share alike, so
+  no task could start from an archive. An empty workspace, a clone and every export worked, and no file
+  was lost. The proofs of the import gave the route a stand-in of the Files service that still had a
+  client, so they passed, and the inventory of spec 018 took the route for one that reads through the
+  service. Core 1.82.0 and 1.83.0 have the fault.
+- **Resolution**: `fetch_archive` gets the storage from the file's own record, as the ingestion of a
+  knowledge source does, so an archive that was stored before the operator changed the storage is read
+  where it lies. INV-COD-04 is restated.
+- **Regression tests**: `test_coding_agent.py::test_an_import_reads_the_archive_where_the_files_service_stored_it`
+  (the real Files service stores the archive and the route imports it) and, in Core's own tests,
+  `test_coding_tool.py::test_an_archive_is_read_from_the_storage_that_its_record_names`, for each
+  storage that a record can name.
+- **Guard**: M-COD04-25 (the storage of new files instead of the record's) and M-COD04-26 (the share
+  alone).
+- **What it does not do**: S3 and the share are stand-ins in these tests. The code that speaks to them
+  is the services package's and is tested there.
+
 ## Other observations (not invariant violations)
 
 - `api_key_router` is included twice in `routers/__init__.py` (lines 45 and 47): duplicate
@@ -2781,8 +2813,8 @@ task's setup, and the trials say nothing about which of the two is better.
 
 ## What was verified and what was not
 
-- **Verified offline**: 1787 invariant test cases against the real production code (186 invariants,
-  17 contexts), 1913 required mutants (all killed), registry checks for catalogue, markers, kill
+- **Verified offline**: 1789 invariant test cases against the real production code (186 invariants,
+  17 contexts), 1915 required mutants (all killed), registry checks for catalogue, markers, kill
   list, closed gaps and rendered contracts. 156 of the cases and 14 of the mutants need a MySQL server
   on the same machine: about 13 minutes and 2 minutes. The other tests take about 2 to 13 minutes on 4 cores
   (688 seconds as an unprivileged user for the 2335 after the writers of one Run on a MySQL server
