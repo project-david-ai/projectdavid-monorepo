@@ -244,6 +244,15 @@ change of this repository (see the checkpoint of phase 5).
 another worker and itself on MySQL with every change (001: T043), and T073 is done, so what is left of
 git is the operator's: the app, one push through a test app (T071, SC-013) and the switch.
 
+## Phase 9: what the first task on GitHub itself showed (built on 2026-12-22)
+
+- [X] T107 MEDIUM [US12] Open a pull request in a private repository (GAP-79): Core asked GitHub for a token that could write pull requests and nothing else, and GitHub, which wants to read the two branches that a pull request names, refuses such a token for every request in a private repository, while anyone can read those of a public one (research O40). The token of a pull request also carries `contents` (read), which the app has in any case; it still cannot write the contents, is narrowed to the binding's repository, serves one request and is revoked before the answer. Rejected: `contents` (write), which the token does not need, and a second token for the refused request alone, which would answer a refusal of GitHub's with a guess at its cause (contracts/git-push.md, section 10; FR-048 and INV-COD-25 restated; D80) [done 2026-12-22: `services/coding_git.py`; the scripted GitHub of `test_coding_git.py` refuses in a private repository what GitHub refuses there; 1 new test function (2 cases) and 2 extended, which fail on the code before the change; M-COD25-22, and the finds of M-COD25-04 and M-COD25-05 follow the code] (001: T148)
+
+**Checkpoint (2026-12-22, the first task on GitHub itself)**: a session cloned a private repository
+through an operator's app, a hosted model fixed its failing tests and the session pushed its branch; the
+clone and the push needed no change. The pull request from it was the one fault (GAP-79, closed). T071
+stays open: the refusal of a workflow file and the measurements against the bounds are not done.
+
 ## Dependencies
 
 - Phase 1 depends on nothing and can start at once. Phase 2a needs spec 014 (merged) and uses spec

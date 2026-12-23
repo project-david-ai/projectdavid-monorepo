@@ -53,6 +53,14 @@
 
 * **mcp:** expose server credential rotation ([62760ca](https://github.com/project-david-ai/projectdavid/commit/62760caebbe0cea5bf9d63dff1f150f74a633a72))
 
+## [1.127.2](https://github.com/project-david-ai/projectdavid-monorepo/compare/sdk-v1.127.1...sdk-v1.127.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* **core:** open pull requests in private repositories ([2ab52e1](https://github.com/project-david-ai/projectdavid-monorepo/commit/2ab52e1746743f032d65de3e9a147d83685ccb08))
+* **sdk:** name Xin Xu as an author of the package ([141ee1d](https://github.com/project-david-ai/projectdavid-monorepo/commit/141ee1d54de4d7bebe492f03e473174ff5aa692a))
+
 ## [1.127.1](https://github.com/project-david-ai/projectdavid-monorepo/compare/sdk-v1.127.0...sdk-v1.127.1) (2026-12-22)
 
 

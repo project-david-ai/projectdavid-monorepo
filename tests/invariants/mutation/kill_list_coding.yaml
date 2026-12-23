@@ -2075,8 +2075,8 @@ mutants:
     invariant: INV-COD-25
     file: apps/core/src/api/entities_api/services/coding_git.py
     edits:
-      - find: "            {\"pull_requests\": \"write\"},\n"
-        replace: "            {\"pull_requests\": \"write\", \"contents\": \"write\"},\n"
+      - find: "            {\"contents\": \"read\", \"pull_requests\": \"write\"},\n"
+        replace: "            {\"contents\": \"write\", \"pull_requests\": \"write\"},\n"
     tests: [test_coding_git.py::test_a_pull_request_is_opened_from_the_workspaces_own_branch_only_after_the_checks_in_their_order]
     rationale: "The pull request's token may also write the repository's contents."
 
@@ -2084,8 +2084,8 @@ mutants:
     invariant: INV-COD-25
     file: apps/core/src/api/entities_api/services/coding_git.py
     edits:
-      - find: "            {\"pull_requests\": \"write\"},\n            repository_id=binding.repository_id,\n"
-        replace: "            {\"pull_requests\": \"write\"},\n            repository_name=binding.full_name,\n"
+      - find: "            {\"contents\": \"read\", \"pull_requests\": \"write\"},\n            repository_id=binding.repository_id,\n"
+        replace: "            {\"contents\": \"read\", \"pull_requests\": \"write\"},\n            repository_name=binding.full_name,\n"
     tests: [test_coding_git.py::test_a_pull_request_is_opened_from_the_workspaces_own_branch_only_after_the_checks_in_their_order]
     rationale: "The token is narrowed by the repository's name, which another repository can take after a rename, not by its id."
 
@@ -2232,6 +2232,15 @@ mutants:
         replace: "                if found is None:\n                    raise\n                created = True\n"
     tests: [test_coding_git.py::test_a_pull_request_asked_for_again_after_a_race_or_a_lost_answer_is_the_open_one]
     rationale: "A pull request that another request opened, or whose opening's answer was lost, is answered as opened by this request (201, created)."
+
+  - id: M-COD25-22
+    invariant: INV-COD-25
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "            {\"contents\": \"read\", \"pull_requests\": \"write\"},\n"
+        replace: "            {\"pull_requests\": \"write\"},\n"
+    tests: [test_coding_git.py::test_a_pull_request_opens_in_a_private_repository_as_in_a_public_one]
+    rationale: "The token cannot read the two branches that it names, so GitHub refuses every pull request in a private repository (GAP-79)."
 
   - id: M-COD26-01
     invariant: INV-COD-26

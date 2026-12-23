@@ -30,6 +30,20 @@
 * **accounting:** integrate durable persistence into inference transport ([b7b473a](https://github.com/project-david-ai/projectdavid-core/commit/b7b473a734ba602ec29a2686e53f4bbf67fa3a09))
 * **db:** introduce durable inference usage ledger migration ([133a04f](https://github.com/project-david-ai/projectdavid-core/commit/133a04fd1c34f751908abeea4e534a6241858ae6))
 
+## [1.83.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.82.0...core-v1.83.0) (2026-12-22)
+
+
+### Features
+
+* **core:** require projectdavid-services 1.5.0 and boto3 for S3 storage ([e5dfe18](https://github.com/project-david-ai/projectdavid-monorepo/commit/e5dfe18792ea0eeb3d86f2e30a6008a69fee1768))
+* **core:** require projectdavid-services 1.5.0 and boto3 for S3 storage ([0bbbc8e](https://github.com/project-david-ai/projectdavid-monorepo/commit/0bbbc8e24e839e851da25c08d830040f4d5e6ed7))
+
+
+### Bug Fixes
+
+* **core:** open pull requests in private repositories ([2ab52e1](https://github.com/project-david-ai/projectdavid-monorepo/commit/2ab52e1746743f032d65de3e9a147d83685ccb08))
+* **core:** open pull requests in private repositories ([7ae3a37](https://github.com/project-david-ai/projectdavid-monorepo/commit/7ae3a37713661a6bd32d0f73a069fde904db35eb))
+
 ## [1.82.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.81.1...core-v1.82.0) (2026-12-22)
 
 
