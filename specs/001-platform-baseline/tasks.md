@@ -733,3 +733,13 @@ GAP-53 is encoded as an expected failure; GAP-79 is registered and closed; 1826 
 killed (1 of them new). The counts are 181 invariants in 17 contexts, 1736 invariant test cases, 2511
 without the mutants (156 of them on MySQL), 4337 collected, 1826 mutants and 79 gaps (1 open, 78
 closed).
+
+## Phase 48: what the coding agent's first trials beside another harness showed (no amendment)
+
+- [X] T149 MEDIUM [US4] Close three faults of the coding agent's own that its first trials on a task of a public benchmark showed: GAP-80 (medium, INV-COD-35, a new invariant: the words that a model writes beside its calls were dropped from the thread; 016: T108), GAP-81 (medium, INV-COD-36, a new invariant: one model answer that broke off ended the Run; 016: T109) and GAP-82 (low, INV-COD-01 restated: the instructions named a folder that the Run's environment did not have; 016: T110). Tests: 14 functions of 30 cases in the new `test_coding_model_calls.py`, over the real workers, the real engine and scripted providers, and 1 in `test_coding_agent.py`; 51 required mutants in the new `kill_list_model_calls.yaml`. No table, column, route or setting changes. The counts in `spec.md`, `plan.md`, `quickstart.md`, `gap-report.md` and `tests/invariants/README.md`, and the rendered contracts, follow [done 2026-12-23]
+
+**Checkpoint (2026-12-23, trials beside another harness)**: INV-COD-35 and INV-COD-36 are added and
+enforced; GAP-80 to GAP-82 are registered and closed; none but GAP-53 is encoded as an expected
+failure; 1877 of 1877 mutants are killed (51 of them new). The counts are 183 invariants in 17
+contexts, 1767 invariant test cases, 2555 without the mutants (156 of them on MySQL), 4432 collected,
+1877 mutants and 82 gaps (1 open, 81 closed).

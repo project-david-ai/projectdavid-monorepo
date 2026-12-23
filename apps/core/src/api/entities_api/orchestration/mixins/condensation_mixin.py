@@ -103,6 +103,9 @@ class CondensationMixin:
         items = []
         for message_id, _role, payload, steering in rows:
             normalized = self._normalize_roles([payload])[0]
+            if payload.get("tool_calls") and payload.get("content"):
+                # What the model wrote beside its calls goes back with them (INV-COD-35).
+                normalized["content"] = payload["content"]
             items.append(
                 condensation.Item(
                     message_id, normalized["role"], normalized, steering=steering

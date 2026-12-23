@@ -177,8 +177,13 @@ attempt, so it needs no table of its own
 | tokens before, tokens after | the measured or estimated prompt size before and after |
 | usage attempt | for `summary`: the accounted inference attempt that produced it |
 
+Beside it, the message that holds a turn's calls keeps in its metadata what the model wrote beside
+them (`coding_note`, `{"text": <the words>}`, tasks T108): the words are the turn's, no change to
+what a call sees, and have no event.
+
 Rules: INV-COD-12 (the system message, the thread's first user message, the Run's own request and
-whole tool exchanges always stay; nothing stored is edited), INV-COD-13 (a summary is trusted only
+whole tool exchanges always stay; nothing stored is edited), INV-COD-35 (the words beside a call go
+back to the model with it), INV-COD-13 (a summary is trusted only
 when an event of this kind records it with a matching digest; it is accounted; exhaustion ends the
 Run with `context_exhausted`).
 

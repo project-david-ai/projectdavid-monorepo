@@ -18,6 +18,7 @@ from src.api.entities_api.services.request_activity import request_activity
 
 from .bedrock_models import MODELS, permits_qwen_vl_commissioning, valid_stop
 from .bedrock_runtime_config import BedrockRuntimeConfig, is_bedrock_runtime_url
+from .call_faults import ProviderFault, is_passing_status
 from .inference_usage import ChatCompletionFinalUsageMeter, InferenceAttemptMeter
 from .managed_billing_bridge import ManagedBillingBridge
 from .managed_vision import prepare_managed_vision_request
@@ -435,6 +436,8 @@ class AsyncUnifiedInferenceClient:
                             raise _REJECTIONS[rejection](
                                 "Inference provider unavailable."
                             )
+                        if is_passing_status(response.status_code):
+                            raise ProviderFault("Inference provider unavailable.")
                         raise RuntimeError("Inference provider unavailable.")
                     error_content = await response.aread()
                     err_msg = f"Error {response.status_code}: {error_content.decode()}"
@@ -475,7 +478,7 @@ class AsyncUnifiedInferenceClient:
                                 provider_error = True
                                 status = "failed"
                                 if managed:
-                                    raise RuntimeError(
+                                    raise ProviderFault(
                                         "Inference provider unavailable."
                                     )
                             if usage_meter is not None:
@@ -536,9 +539,11 @@ class AsyncUnifiedInferenceClient:
             # Never release a success marker on missing or ambiguous usage.
             # The Portal independently retrieves the durable ledger; no raw
             # measurements from this process are accepted by settlement.
+            if not sse_done:
+                # The answer ended before the provider said that it was whole.
+                raise ProviderFault("Managed billing reconciliation required.")
             if (
                 receipt is None
-                or not sse_done
                 or usage_meter.usage_is_final is not True
                 or usage_meter.usage is None
                 or any(

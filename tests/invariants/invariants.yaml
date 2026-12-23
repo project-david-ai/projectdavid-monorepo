@@ -2103,8 +2103,9 @@ invariants:
       (and explore's, with explorers), the instruction block and the dispatcher's authorisation of
       those names come from the Run's snapshot alone, so a Run without the declaration is offered
       nothing new and its calls to those names run no handler, and a Run with it is offered the tool
-      whichever worker Core builds for its model (INV-HRN-01). A coding Run is refused, in fixed
-      words, by a route that cannot call tools.
+      whichever worker Core builds for its model (INV-HRN-01). The block names the folder where the
+      Run's environment has its workspace. A coding Run is refused, in fixed words, by a route that
+      cannot call tools.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/coding_tool.py::declaration_refusal
@@ -2112,6 +2113,8 @@ invariants:
       - apps/core/src/api/entities_api/egress/policy.py::credentials_refusal
       - apps/core/src/api/entities_api/services/coding_tool.py::run_tools_refusal
       - apps/core/src/api/entities_api/services/coding_tool.py::run_declaration
+      - apps/core/src/api/entities_api/services/coding_tool.py::instructions
+      - apps/core/src/api/entities_api/services/coding_tool.py::workspace_path
       - apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_set_up_context_window
       - apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py::_resolve_allowed_platform_tool_names
       - apps/core/src/api/entities_api/routers/inference_router.py::completions
@@ -3081,6 +3084,60 @@ invariants:
     code:
       - apps/core/src/api/entities_api/services/account_erasure.py::cancel_coding_runs
       - apps/core/src/api/entities_api/services/account_erasure.py::begin_erasure
+  - id: INV-COD-35
+    kind: aggregate
+    context: coding
+    aggregate: ContextCondensation
+    rule: >-
+      What a coding Run's model writes beside its calls goes back to it with them. The words of a
+      turn that calls a tool are stored with that turn's calls, by every worker that keeps only the
+      calls of such a turn, and every later context of the thread's coding Runs gives them as the
+      text of the message that holds the calls, a masked one too; a summary is told them. The
+      content of the stored message stays its calls alone, which every reader of a thread relies
+      on, and no other Run stores such words or is sent them. They are the model's only on a
+      message that the engine wrote for a Run: what a client puts into a message's metadata is not,
+      and the message service refuses them from every caller but the engine. A reply that is
+      nothing but an object or a fenced block, as a model leaves that writes its call as text, is
+      no such words.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/coding_condensation.py::turn_note
+      - apps/core/src/api/entities_api/services/coding_condensation.py::note_of
+      - apps/core/src/api/entities_api/services/coding_condensation.py::_render
+      - apps/core/src/api/entities_api/services/message_service.py::save_assistant_message_chunk
+      - apps/core/src/api/entities_api/services/message_service.py::get_identified_messages_internal
+      - apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py::finalize_conversation
+      - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_condensed_coding_context
+  - id: INV-COD-36
+    kind: aggregate
+    context: coding
+    aggregate: WorkspaceSession
+    rule: >-
+      A coding Run asks its model again when a call failed for a reason that the next call may not
+      meet: the provider or the billing service was away or busy (a connection that failed or
+      broke off, HTTP 408, 409, 425, 429 or 5xx, an error in the stream), or the answer is no whole
+      turn (it stops before its end or without a finish reason, its finish reason denies its calls,
+      a call's arguments are no JSON). It asks at most three more times in a row, after 1, 5 and 20
+      seconds, and a call that ends as calls end gives the next fault all its tries; then the Run
+      fails in the fixed words, as it did at the first fault. Each try has the same context, is a
+      turn of the Run's budget and, on a managed model, an attempt of its own with its own
+      admission. Nothing of an answer that broke off is stored or executed, the client is told of
+      no failure, and the owner's cancel ends the wait. Everything else ends the Run at once: a
+      refusal (no credit, a refused admission, a request that the provider confirmed invalid, a
+      context that does not fit, any other 4xx), a whole answer whose usage cannot be billed, a
+      setting that is wrong and a fault of Core's own. So does every fault of a Run that does not
+      declare the coding tool, and every fault that a worker reports to the client itself instead
+      of raising it, as the workers of a deployment's own models do.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/clients/call_faults.py::is_passing
+      - apps/core/src/api/entities_api/clients/call_faults.py::is_passing_status
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_wait_before_asking_again
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_pause
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
+      - apps/core/src/api/entities_api/clients/unified_async_client.py::AsyncUnifiedInferenceClient
+      - apps/core/src/api/entities_api/clients/managed_billing_bridge.py::_post
+      - apps/core/src/api/entities_api/clients/delta_normalizer.py::async_iter_deltas
   - id: PI-16
     kind: process
     context: coding
@@ -5746,3 +5803,73 @@ gaps:
     regression_tests:
       - test_coding_git.py::test_a_pull_request_opens_in_a_private_repository_as_in_a_public_one
       - test_coding_git.py::test_a_pull_request_is_opened_from_the_workspaces_own_branch_only_after_the_checks_in_their_order
+  - id: GAP-80
+    severity: medium
+    status: closed
+    title: A coding Run's model never saw again what it had written beside its calls
+    invariants: [INV-COD-35]
+    observed:
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py::QwenBaseWorker
+      - apps/core/src/api/entities_api/services/message_service.py::get_identified_messages_internal
+    impact: >-
+      A model says what it found and what it tries next in the turn that calls the tool. The
+      worker saved such a turn as its calls alone, and the next context gave the calls with no
+      text, so the model met its own steps without the reasons for them. In a trial on a public
+      benchmark task a third of the model's turns had such words, none came back, and the model
+      made the same searches again and again and changed no file. The words had been streamed to
+      the client, so nobody who watched the Run could see that they were gone. An ordinary Run's
+      context leaves such words out as well, and that is as it was.
+    remediation: >-
+      Store the words with the turn's calls, and give them back with them.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-23 (spec 016 T108): the words are kept in the metadata of the message that
+      holds the calls, whose content is unchanged, and the context of a coding Run gives them as
+      that message's text. How much a model gains by it is not proven here.
+    regression_tests:
+      - test_coding_model_calls.py::test_what_the_model_writes_beside_a_call_goes_back_to_it_with_the_call
+      - test_coding_model_calls.py::test_every_worker_that_saves_only_a_turns_calls_hands_over_the_words_beside_them
+  - id: GAP-81
+    severity: medium
+    status: closed
+    title: One model answer that broke off ended a coding Run
+    invariants: [INV-COD-36]
+    observed:
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
+      - apps/core/src/api/entities_api/clients/unified_async_client.py::AsyncUnifiedInferenceClient
+    impact: >-
+      A coding task is one model call after another, often fifty or more. When one of them failed
+      because the provider's stream broke off, the provider was busy or a call's arguments were no
+      JSON, the Run failed with it. The workspace kept its files, but the owner had to notice, and
+      to ask for a new Run that took the work up. In the trial above one of about 120 calls broke
+      off, 31 calls into the task.
+    remediation: >-
+      Tell a fault that passes from one that does not, and ask the model again after the first.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-23 (spec 016 T109): a coding Run asks again at most three times in a row,
+      after 1, 5 and 20 seconds, on the workers that raise their failures to the engine, as those
+      of the managed models do. A refusal still ends the Run at once.
+    regression_tests:
+      - test_coding_model_calls.py::test_a_coding_run_asks_its_model_again_when_an_answer_breaks_off
+      - test_coding_model_calls.py::test_a_coding_run_ends_when_asking_again_does_not_help
+      - test_coding_model_calls.py::test_a_refusal_is_not_asked_again
+  - id: GAP-82
+    severity: low
+    status: closed
+    title: The model was told /workspace in an environment whose workspace is elsewhere
+    invariants: [INV-COD-01]
+    observed:
+      - apps/core/src/api/entities_api/services/coding_tool.py::instructions
+    impact: >-
+      An operator may give an environment a `workspace_path` of its own, and the session has its
+      workspace there. The instructions said /workspace all the same, so the model's first
+      commands failed and it had to find the folder by itself. The shipped environment has its
+      workspace at /workspace, so no deployment without environments of its own met it.
+    remediation: >-
+      Name the folder of the Run's environment.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-23 (spec 016 T110): the instructions read the same setting as the sandbox.
+    regression_tests:
+      - test_coding_agent.py::test_the_model_is_told_the_folder_that_its_runs_environment_has

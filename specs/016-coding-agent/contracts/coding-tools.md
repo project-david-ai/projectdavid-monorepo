@@ -85,10 +85,11 @@ research E32) is refused with the fixed text `The coding tool needs a model that
 | `plan` | all of it, workspace mounted read-only | `view` only |
 | `approve` | as in `build`, each command waiting for the owner's yes | as in `build`, each operation but `view` waiting for the owner's yes |
 
-And a short instruction block (the include list of the `coding` type): the workspace path, whether
-there is network and, if there is, the hosts it can download from, the mode, what the environment
-contains, and four habits (view before editing, keep each edit small, run the tests, search with
-`rg`). In phase 2c it also names the workspace's repository and the session's branch, says whether
+And a short instruction block (the include list of the `coding` type): the folder where the Run's
+environment has its workspace (`/workspace` unless its `workspace_path` names another, tasks T110),
+whether there is network and, if there is, the hosts it can download from, the mode, what the
+environment contains, and four habits (view before editing, keep each edit small, run the tests,
+search with `rg`). In phase 2c it also names the workspace's repository and the session's branch, says whether
 the session may fetch or push, and that a push may only create or fast-forward that branch.
 
 ### `terminal`
@@ -227,6 +228,19 @@ outcome only (INV-COD-10).
   native tool calls hands a coding Run's cut-off reply to the engine, with each call's arguments
   only when they are a complete JSON object, and still refuses the cut-off reply of every other
   Run (research E42 and D74, tasks T055).
+- **A call to the model that fails (INV-COD-36, tasks T109, research D98).** A coding Run asks its
+  model again when the reason may be gone at the next call: a connection that failed or broke off,
+  HTTP 408, 409, 425, 429 or 5xx, an error in the stream, a billing service that is away, or an
+  answer that is no whole turn (no end, no finish reason, a finish reason that denies its calls,
+  arguments that are no JSON). It waits 1, 5 and 20 seconds before the first, second and third
+  further try in a row; then the Run fails as before. Nothing of the answer that broke off is stored
+  or executed; each try is a turn of the Run's budget and, on a managed model, an attempt with its own
+  admission; the owner's cancel ends the wait. The client sees what the answer had streamed and then
+  the next answer's text, and no error. A refusal (no credit, a refused admission, a request that the
+  provider confirmed invalid, a context that does not fit, any other 4xx), a whole answer without
+  usable usage and a fault of Core's own end the Run at once, and so does every fault on a worker that
+  reports it to the client itself (a deployment's own models on vLLM and Ollama, the Hermes and Llama
+  workers, the text protocols of the default and DeepSeek workers).
 - **Completion budget.** A coding Run whose Assistant leaves its maximum completion tokens on Auto
   asks for the model's completion cap (16,384 for Qwen3 Coder Next), not the worker's 2,048
   (research E8, D21); for the deployment's own models (`vllm/`, `ollama/`), the cap in the

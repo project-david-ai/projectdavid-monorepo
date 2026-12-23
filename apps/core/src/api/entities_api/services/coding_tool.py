@@ -47,6 +47,8 @@ MODES = ("plan", "build", APPROVE)
 #: The modes whose calls may change the workspace (approve mode's once approved).
 WRITE_MODES = ("build", APPROVE)
 DEFAULT_ENVIRONMENT = "standard"
+#: Where a session has its workspace, unless its environment names another folder.
+DEFAULT_WORKSPACE_PATH = "/workspace"
 EDITOR_COMMANDS = {
     "build": ["view", "create", "str_replace", "insert", "undo_edit"],
     "plan": ["view"],
@@ -142,20 +144,33 @@ def completion_cap(model: Any) -> Optional[int]:
 # -- the declaration ------------------------------------------------------------------------
 
 
-def environment_names(environ: Mapping[str, str] | None = None) -> frozenset[str]:
-    """The names of the operator's environments (``CODING_ENVIRONMENTS``), as the sandbox
-    reads them; unset, the coding toolset of the sandbox image (``standard``)."""
+def _environments(environ: Mapping[str, str] | None) -> dict[str, Any]:
+    """The operator's environments (``CODING_ENVIRONMENTS``) by name, as the sandbox reads
+    them; unset, the coding toolset of the sandbox image (``standard``)."""
     environ = os.environ if environ is None else environ
     raw = (environ.get("CODING_ENVIRONMENTS") or "").strip()
     if not raw:
-        return frozenset({DEFAULT_ENVIRONMENT})
+        return {DEFAULT_ENVIRONMENT: {}}
     try:
         document = json.loads(raw)
     except ValueError:
-        return frozenset()
-    if not isinstance(document, dict):
-        return frozenset()
-    return frozenset(name for name in document if isinstance(name, str))
+        return {}
+    return document if isinstance(document, dict) else {}
+
+
+def environment_names(environ: Mapping[str, str] | None = None) -> frozenset[str]:
+    """The names of the operator's environments."""
+    return frozenset(_environments(environ))
+
+
+def workspace_path(environment: Any, environ: Mapping[str, str] | None = None) -> str:
+    """Where a session in this environment has its workspace: the ``workspace_path`` that the
+    operator gave it, else ``/workspace`` (contracts/workspace-session.md, section 5).
+    """
+    entry = _environments(environ).get(environment)
+    path = entry.get("workspace_path") if isinstance(entry, dict) else None
+    path = path.rstrip("/") if isinstance(path, str) else ""
+    return path or DEFAULT_WORKSPACE_PATH
 
 
 def coding_entries(tools: Any) -> list[dict[str, Any]]:
@@ -506,8 +521,9 @@ def git_line(coding: Mapping[str, Any]) -> Optional[str]:
     )
 
 
-def instructions(coding: Mapping[str, Any], workspace_path: str = "/workspace") -> str:
+def instructions(coding: Mapping[str, Any]) -> str:
     """The instruction block of the coding tool (the include list of the ``coding`` type)."""
+    environment = coding.get("environment", DEFAULT_ENVIRONMENT)
     mode = coding.get("mode")
     if mode == "build":
         mode_line = "You are in build mode: you may change files in the workspace and run commands."
@@ -528,14 +544,14 @@ def instructions(coding: Mapping[str, Any], workspace_path: str = "/workspace") 
     return "\n".join(
         [
             "### CODING WORKSPACE",
-            f"The workspace is at {workspace_path}. {network_line(coding)}",
+            f"The workspace is at {workspace_path(environment)}. {network_line(coding)}",
             *([git] if git else []),
             mode_line,
             *([coding_explore.instruction_line(explorers)] if explorers else []),
             (
                 "The environment has bash, the core utilities, git, rg (ripgrep), diff, "
                 "patch, Python 3 and build tools."
-                if coding.get("environment", DEFAULT_ENVIRONMENT) == DEFAULT_ENVIRONMENT
+                if environment == DEFAULT_ENVIRONMENT
                 else "The environment is one that the operator prepared; check what it "
                 "contains with the terminal."
             ),

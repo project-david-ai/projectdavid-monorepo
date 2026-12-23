@@ -552,14 +552,24 @@ class MessageService:
 
         FOR THE CONDENSATION OF CODING RUNS ONLY (spec 016 phase 3): a boundary and a summary
         are named by message id. System messages are left out, as the context builder leaves
-        them out; what the model is sent for a message is exactly what the LLM path builds.
+        them out; what the model is sent for a message is what the LLM path builds, and a
+        turn's calls carry the words that the model wrote beside them (INV-COD-35).
         The fourth value says whether the message is one of the owner's messages that a Run
         took in while it worked (steering, spec 016 T079), which is never the Run's request.
         """
+        from src.api.entities_api.services.coding_condensation import note_of
         from src.api.entities_api.services.coding_steering import is_steering
         from src.api.entities_api.services.generated_artifact_history import (
             is_artifact_recovery_message,
         )
+
+        def with_note(message: Message, payload: Dict[str, Any]) -> Dict[str, Any]:
+            note = note_of(message.role, message.run_id, message.meta_data)
+            return (
+                {**payload, "content": note}
+                if note and payload.get("tool_calls")
+                else payload
+            )
 
         with SessionLocal() as db:
             db_thread = db.query(Thread).filter(Thread.id == thread_id).first()
@@ -591,7 +601,7 @@ class MessageService:
                 (
                     message.id,
                     message.role,
-                    payload,
+                    with_note(message, payload),
                     is_steering(message.role, message.run_id, message.meta_data),
                 )
                 for message, payload in zip(messages, formatted)
@@ -829,13 +839,19 @@ class MessageService:
         run_id: Optional[str] = None,
         harness_epoch_id: Optional[str] = None,
         bind_generated_artifacts: bool = False,
+        note: Optional[str] = None,
     ) -> Optional[validator.MessageRead]:
+        """``note``: what a coding Run's model wrote beside the calls that ``content`` holds
+        (INV-COD-35); kept in the message's metadata, which only the engine can reach here.
+        """
         if bind_generated_artifacts and (
             not run_id or user_id is not None or role != "assistant"
         ):
             raise ValueError(
                 "Generated artifact binding is internal assistant output only"
             )
+        if note and (not run_id or user_id is not None or role != "assistant"):
+            raise ValueError("A turn's note is internal assistant output only")
         with SessionLocal() as db:
             if user_id is not None:
                 self._assert_thread_owner(db, thread_id, user_id)
@@ -884,6 +900,10 @@ class MessageService:
                 metadata = self._resolve_reply_media(
                     db, thread_id, assistant_id, web_media_run_id, complete_message
                 )
+            if note:
+                from src.api.entities_api.services.coding_condensation import NOTE_KEY
+
+                metadata = {**metadata, NOTE_KEY: {"text": note}}
             db_message = Message(
                 id=UtilsInterface.IdentifierService.generate_message_id(),
                 assistant_id=assistant_id,

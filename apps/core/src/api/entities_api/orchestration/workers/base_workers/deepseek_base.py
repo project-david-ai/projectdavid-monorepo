@@ -30,6 +30,7 @@ from src.api.entities_api.orchestration.engine.orchestrator_core import (
 
 # --- MIXINS ---
 from src.api.entities_api.orchestration.mixins.provider_mixins import _ProviderMixins
+from src.api.entities_api.services.coding_condensation import turn_note
 from src.api.entities_api.utilities.safe_errors import STREAM_FAILED
 
 load_dotenv()
@@ -588,7 +589,20 @@ class DeepSeekBaseWorker(
                 else:
                     # Either no tool call, or <fc> is at the start — save as one message
                     await self.finalize_conversation(
-                        message_to_save, thread_id, self.assistant_id, run_id
+                        message_to_save,
+                        thread_id,
+                        self.assistant_id,
+                        run_id,
+                        # The text protocol's messages hold the whole reply already.
+                        **(
+                            {}
+                            if self.TOOL_MESSAGE_FORMAT == "legacy"
+                            else turn_note(
+                                getattr(self, "_coding", None),
+                                state.assistant_reply,
+                                tool_calls_batch,
+                            )
+                        ),
                     )
 
             if not defer_research_final and not empty_turn:

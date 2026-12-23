@@ -35,6 +35,7 @@ from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.dependencies import get_redis, get_redis_sync
 from src.api.entities_api.orchestration.engine.orchestrator_core import OrchestratorCore
 from src.api.entities_api.orchestration.mixins.provider_mixins import _ProviderMixins
+from src.api.entities_api.services.coding_condensation import turn_note
 from src.api.entities_api.services.inference_resolver import InferenceResolver
 from src.api.entities_api.utilities.safe_errors import STREAM_FAILED
 
@@ -732,7 +733,15 @@ class VLLMDefaultBaseWorker(
 
             if message_to_save:
                 await self.finalize_conversation(
-                    message_to_save, thread_id, self.assistant_id, run_id
+                    message_to_save,
+                    thread_id,
+                    self.assistant_id,
+                    run_id,
+                    **turn_note(
+                        getattr(self, "_coding", None),
+                        assistant_reply,
+                        tool_calls_batch,
+                    ),
                 )
 
             await self._native_exec.update_run_status(run_id, final_status)

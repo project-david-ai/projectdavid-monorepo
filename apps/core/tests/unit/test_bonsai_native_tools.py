@@ -14,6 +14,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from src.api.entities_api.clients.delta_normalizer import DeltaNormalizer
+from src.api.entities_api.services.coding_condensation import turn_note
 
 ROOT = Path(__file__).resolve().parents[2] / "src/api/entities_api/orchestration"
 HISTORY = runpy.run_path(str(ROOT / "mixins/g97_native_history.py"))
@@ -137,6 +138,7 @@ def worker_factory(monkeypatch):
                 pending_action=SimpleNamespace(value="pending_action"),
             ),
             "is_multimodal": lambda ctx: False,
+            "turn_note": turn_note,
         },
     )
     update_stream_state = load_method(

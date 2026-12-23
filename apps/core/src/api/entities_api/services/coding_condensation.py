@@ -70,6 +70,9 @@ TEXT_EXHAUSTED = CONTEXT_EXHAUSTED
 #: The metadata key of a summary message, reserved for the engine: a client that sends it on a
 #: message is refused with 422 (``services/message_service.py``).
 METADATA_KEY = "condensation"
+#: The metadata key of a turn's message of calls that holds what the model wrote beside them (its
+#: note). The message's content is the calls alone, which every reader of a thread relies on.
+NOTE_KEY = "coding_note"
 
 MASK_OUTPUT = "[output of {tool} omitted: {chars} characters]"
 MASK_ARGUMENT = "[omitted: {chars} characters]"
@@ -254,6 +257,39 @@ def estimate(payload: Mapping[str, Any]) -> int:
 def digest(content: str) -> str:
     """The digest that a ``context_summarised`` event records for its summary's content."""
     return hashlib.sha256(content.encode("utf-8")).hexdigest()
+
+
+# -- the words beside a call ---------------------------------------------------------------------
+
+
+def turn_note(coding: Any, reply: Any, calls: Any) -> Dict[str, str]:
+    """What a coding Run's model wrote beside its calls, as ``finalize_conversation`` takes it.
+
+    Models say what they found and what they try next in the same turn as the call that does it.
+    A message of calls has no place for these words, so they are kept beside it, and the model
+    finds them again with the call (INV-COD-35). Nothing for a turn without a call (its reply is
+    its message), for any other Run, and for a reply that is nothing but an object or a fenced
+    block: a model that writes its calls as text wrote the call itself there.
+    """
+    text = reply.strip() if isinstance(reply, str) else ""
+    if not coding or not calls or not text:
+        return {}
+    if text.startswith(("{", "```")) and text.endswith(("}", "```")):
+        return {}
+    return {"note": text}
+
+
+def note_of(role: str, run_id: Optional[str], meta_data: Any) -> Optional[str]:
+    """The note that the engine stored with a message, or None.
+
+    Only the engine writes messages with a Run's id, so a message that a client created, whatever
+    its metadata says, has none.
+    """
+    if role != "assistant" or not run_id or not isinstance(meta_data, Mapping):
+        return None
+    stored = meta_data.get(NOTE_KEY)
+    text = stored.get("text") if isinstance(stored, Mapping) else None
+    return text if isinstance(text, str) and text else None
 
 
 # -- the thread as the model sees it -------------------------------------------------------------
@@ -721,7 +757,8 @@ def _render(payload: Mapping[str, Any], names: Mapping[str, str]) -> str:
             rendered.append(
                 f"Assistant called {function.get('name', 'a tool')} with {arguments}"
             )
-        return "\n".join(rendered)
+        note = _text(payload.get("content"))
+        return "\n".join([f"Assistant:\n{note}", *rendered] if note else rendered)
     label = "User" if role == "user" else "Assistant"
     return f"{label}:\n{_text(payload.get('content'))}"
 

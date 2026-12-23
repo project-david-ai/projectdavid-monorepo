@@ -112,6 +112,7 @@ Core = extracted_class(
     {
         "process_conversation",
         "_note_provider_finish",
+        "_wait_before_asking_again",
         "_bounded_tool_calls",
         "_research_citation_failure",
         "_schedule_research_synthesis_retry",

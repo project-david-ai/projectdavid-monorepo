@@ -32,6 +32,7 @@ from src.api.entities_api.orchestration.mixins.provider_mixins import _ProviderM
 from src.api.entities_api.platform_tools.delegated_model_map.delegation_model_map import (
     get_delegated_model,
 )
+from src.api.entities_api.services.coding_condensation import turn_note
 from src.api.entities_api.utilities.safe_errors import STREAM_FAILED
 
 load_dotenv()
@@ -520,7 +521,15 @@ class LlamaBaseWorker(
             # ------------------------------------------------------------------
             if message_to_save:
                 await self.finalize_conversation(
-                    message_to_save, thread_id, self.assistant_id, run_id
+                    message_to_save,
+                    thread_id,
+                    self.assistant_id,
+                    run_id,
+                    **turn_note(
+                        getattr(self, "_coding", None),
+                        assistant_reply,
+                        tool_calls_batch,
+                    ),
                 )
 
             await self._native_exec.update_run_status(run_id, final_status)

@@ -614,6 +614,38 @@ def test_only_a_declared_agent_mode_run_is_offered_the_tools_in_its_own_mode(db,
 
 
 @pytest.mark.invariant("INV-COD-01")
+def test_the_model_is_told_the_folder_that_its_runs_environment_has(
+    db, make, monkeypatch
+):
+    """GAP-82: the block named /workspace also where an operator's environment has another
+    folder, so the model's first commands failed there."""
+    roots = {
+        "standard": {"root": "/opt/coding-environments/standard"},
+        "repo": {"root": "/srv/roots/repo", "workspace_path": "/testbed/"},
+    }
+    monkeypatch.setenv("CODING_ENVIRONMENTS", json.dumps(roots))
+    bundle = _bundle(db, make)
+    declared = coding_tool.run_declaration(bundle.run)
+
+    def told(environment):
+        coding = {**declared, "environment": environment}
+        block = _context(db, bundle, coding=coding)[0]["content"]
+        return block.split("### CODING WORKSPACE\n", 1)[1].split(". ", 1)[0]
+
+    assert told("standard") == "The workspace is at /workspace"
+    assert told("repo") == "The workspace is at /testbed"
+    monkeypatch.delenv("CODING_ENVIRONMENTS")
+    assert told("standard") == "The workspace is at /workspace"
+    # what the sandbox would refuse to start with names no folder, and breaks no context
+    for entry in ({}, {"workspace_path": ""}, {"workspace_path": 7}, "/testbed", None):
+        environ = {"CODING_ENVIRONMENTS": json.dumps({"repo": entry})}
+        assert coding_tool.workspace_path("repo", environ) == "/workspace", entry
+    for broken in ("", "{", "[]", "7"):
+        environ = {"CODING_ENVIRONMENTS": broken}
+        assert coding_tool.workspace_path("repo", environ) == "/workspace", broken
+
+
+@pytest.mark.invariant("INV-COD-01")
 def test_a_coding_run_cannot_be_driven_by_a_route_that_cannot_call_tools(db, make):
     bundle = _bundle(db, make)
     coding = coding_tool.run_declaration(bundle.run)
@@ -643,7 +675,8 @@ def test_a_coding_run_asked_for_at_the_route_reaches_its_model_and_its_sandbox(
 ):
     """The whole way of a deployment: the completions route, Core's own arbiter, selector and
     provider handler, and the worker they build. Only the provider's endpoint is scripted, and
-    the parser of calls written as text, a Rust extension that is not built for this suite."""
+    the parser of calls written as text, a Rust extension that is not built for this suite.
+    """
     from src.api.entities_api.orchestration.workers.togeterai.together_qwen import (
         TogetherQwenWorker,
     )
@@ -1094,7 +1127,9 @@ def _approve_play(db, bundle, script, decide, monkeypatch, *, seconds=30):
     """
     from src.api.entities_api.services import coding_approval
 
-    monkeypatch.setattr(coding_approval, "approval_seconds", lambda environ=None: seconds)
+    monkeypatch.setattr(
+        coding_approval, "approval_seconds", lambda environ=None: seconds
+    )
     waiting: list = []
 
     def on_frame(frame):
@@ -1294,13 +1329,9 @@ def test_a_call_that_is_declined_or_not_decided_in_time_never_runs(
     assert written[-1] == StatusEnum.completed.value
     events = _events(db, run.id)
     assert [
-        e.details["outcome"]
-        for e in events
-        if e.event_type == v.CODING_CALL_FINISHED
+        e.details["outcome"] for e in events if e.event_type == v.CODING_CALL_FINISHED
     ] == [outcome]
-    assert [
-        e.details for e in events if e.event_type == v.CODING_CALL_DECIDED
-    ] == (
+    assert [e.details for e in events if e.event_type == v.CODING_CALL_DECIDED] == (
         [{"tool_name": "file_editor", "outcome": "declined", "operation": "create"}]
         if decision
         else []
@@ -1308,9 +1339,10 @@ def test_a_call_that_is_declined_or_not_decided_in_time_never_runs(
     stored = _stored(db)
     assert CONTENT_CANARY not in stored and PATH_CANARY not in stored
     # a decision after the end of the wait changes nothing
-    assert answer(
-        coding_approval.decide, action.id, bundle.owner.id, "approve"
-    ) == (409, coding_approval.TEXT_NOT_WAITING)
+    assert answer(coding_approval.decide, action.id, bundle.owner.id, "approve") == (
+        409,
+        coding_approval.TEXT_NOT_WAITING,
+    )
 
 
 @pytest.mark.invariant("INV-COD-27")
@@ -1342,7 +1374,9 @@ def test_a_run_cancelled_while_its_call_waits_stops_waiting_and_runs_nothing(
     assert time.monotonic() - started < 4
     assert double.calls == []
     db.expire_all()
-    (action,) = db.execute(select(Action).where(Action.run_id == bundle.run.id)).scalars()
+    (action,) = db.execute(
+        select(Action).where(Action.run_id == bundle.run.id)
+    ).scalars()
     assert action.result == {"operation": "command", "approval": "required"}
     assert _status(db.get(Run, bundle.run.id)) == "cancelled"
     # and its call can no longer be approved
@@ -1396,9 +1430,10 @@ def test_core_admits_an_approve_mode_call_only_once_its_owner_said_yes(db, make)
 
     # and build mode asks for none
     built = _admission_bundle(db, make)
-    assert _admit(
-        _claims(built.run.id, built.session.epoch_id, built.action.id)
-    )["mode"] == "build"
+    assert (
+        _admit(_claims(built.run.id, built.session.epoch_id, built.action.id))["mode"]
+        == "build"
+    )
 
 
 def _waiting_call(db, make, *, mode="approve"):
@@ -1698,9 +1733,7 @@ def test_the_owners_messages_are_taken_in_after_the_turns_tool_results_and_befor
                 sent.append(coding_steering.send(bundle.owner.id, bundle.run.id, text))
 
     def on_turn(n):
-        seen[n] = [
-            (m.role, m.content) for m in _thread_messages(db, bundle.thread.id)
-        ]
+        seen[n] = [(m.role, m.content) for m in _thread_messages(db, bundle.thread.id)]
 
     frames, run, _ = _play(
         db,
@@ -1935,9 +1968,7 @@ def test_a_superseded_attempt_takes_no_message_in_and_leaves_them_for_the_curren
 
     # the lost worker's boundary writes nothing and leaves both, in order, for the current one
     with pytest.raises(HarnessFenced):
-        asyncio.run(
-            engine._take_in_steering(lost, bundle.run.id, bundle.thread.id, 3)
-        )
+        asyncio.run(engine._take_in_steering(lost, bundle.run.id, bundle.thread.id, 3))
     assert [m.role for m in _thread_messages(db, bundle.thread.id)] == []
     assert v.CODING_STEERING_TAKEN not in [
         e.event_type for e in _events(db, bundle.run.id)
@@ -1957,9 +1988,10 @@ def test_a_superseded_attempt_takes_no_message_in_and_leaves_them_for_the_curren
         "status": "taken",
         "ids": [first["id"], second["id"]],
     }
-    assert [
-        (m.role, m.content) for m in _thread_messages(db, bundle.thread.id)
-    ] == [("user", "first"), ("user", "second")]
+    assert [(m.role, m.content) for m in _thread_messages(db, bundle.thread.id)] == [
+        ("user", "first"),
+        ("user", "second"),
+    ]
     (record,) = [
         e for e in _events(db, bundle.run.id) if e.event_type == v.CODING_STEERING_TAKEN
     ]
@@ -1968,7 +2000,9 @@ def test_a_superseded_attempt_takes_no_message_in_and_leaves_them_for_the_curren
 
 
 @pytest.mark.invariant("PI-20")
-@pytest.mark.parametrize("failure", ["a_database_that_fails", "a_run_that_is_cancelled"])
+@pytest.mark.parametrize(
+    "failure", ["a_database_that_fails", "a_run_that_is_cancelled"]
+)
 def test_a_take_in_that_fails_for_any_reason_leaves_the_messages_for_the_next_boundary(
     db, make, steering_queue, failure
 ):
@@ -1998,9 +2032,14 @@ def test_a_take_in_that_fails_for_any_reason_leaves_the_messages_for_the_next_bo
     # The write fails, and the failure goes on: the messages are put back, in their order,
     # and nothing was written.
     with pytest.raises(type(error)):
-        asyncio.run(engine._take_in_steering(broken, bundle.run.id, bundle.thread.id, 3))
+        asyncio.run(
+            engine._take_in_steering(broken, bundle.run.id, bundle.thread.id, 3)
+        )
     assert [m.role for m in _thread_messages(db, bundle.thread.id)] == []
-    assert _waiting(steering_queue, bundle.owner.id, bundle.run.id) == ["first", "second"]
+    assert _waiting(steering_queue, bundle.owner.id, bundle.run.id) == [
+        "first",
+        "second",
+    ]
     # The next boundary takes them in, once and in their order.
     frame = asyncio.run(
         engine._take_in_steering(bundle.session, bundle.run.id, bundle.thread.id, 4)
@@ -3329,7 +3368,12 @@ def _native_call(index, call_id, name, arguments):
     return _native(
         {
             "tool_calls": [
-                {"index": index, "id": call_id, "type": "function", "function": function}
+                {
+                    "index": index,
+                    "id": call_id,
+                    "type": "function",
+                    "function": function,
+                }
             ]
         }
     )
@@ -3464,7 +3508,11 @@ def test_a_strict_stream_hands_a_coding_runs_cut_off_reply_to_the_engine(
     if kind == "managed":
         assert worker._provider_finish_reason == "length"
     else:
-        assert {"type": "provider_finish", "reason": "length", "run_id": "run"} in frames
+        assert {
+            "type": "provider_finish",
+            "reason": "length",
+            "run_id": "run",
+        } in frames
     assert [f for f in frames if f.get("type") == "error"] == []
 
 
@@ -4189,7 +4237,9 @@ def test_a_coding_tool_that_is_off_starts_nothing_and_still_deletes_what_it_kept
     coding.run(service.sweep())
     assert kept.meta("owner_a", "thread_old") is None  # its retention has ended
     assert kept.meta("owner_a", "thread_new") is not None
-    assert coding.run(service.delete("owner_a", "thread_a"))  # its owner's, or its thread's
+    assert coding.run(
+        service.delete("owner_a", "thread_a")
+    )  # its owner's, or its thread's
     assert kept.meta("owner_a", "thread_a") is None
 
 
@@ -4843,7 +4893,8 @@ def _undo_files(paths):
 @pytest.mark.invariant("INV-COD-04", "INV-COD-07")
 def test_a_workspace_reads_its_record_back_however_many_files_a_run_edits(coding):
     """A Run may edit hundreds of files, and the record holds each one's undo history: a record
-    that is written and cannot be read again would lose the workspace with the next session."""
+    that is written and cannot be read again would lose the workspace with the next session.
+    """
     store = coding.default.store
     where = ("owner_a", "thread_a")
     store.ensure(*where)
@@ -5115,14 +5166,17 @@ def test_no_number_of_calls_at_once_passes_the_total_and_a_failed_start_gives_it
 
     async def together():
         return await asyncio.gather(
-            *(
-                service.call(a, "file_editor", _view(service, a))
-                for a in admissions
-            )
+            *(service.call(a, "file_editor", _view(service, a)) for a in admissions)
         )
 
     answers = coding.run(together())
-    assert sorted(a["outcome"] for a in answers) == ["ok", "ok", "refused", "refused", "refused"]
+    assert sorted(a["outcome"] for a in answers) == [
+        "ok",
+        "ok",
+        "refused",
+        "refused",
+        "refused",
+    ]
     assert {a["text"] for a in answers if a["outcome"] == "refused"} == {
         coding_session.TEXT_SANDBOX_FULL
     }
@@ -5142,7 +5196,10 @@ def test_no_number_of_calls_at_once_passes_the_total_and_a_failed_start_gives_it
     assert fresh._opening == set()
     monkeypatch.setattr(fresh, "_open", real)
     later = _admission(owner="owner_y", run="run_y")
-    assert coding.run(fresh.call(later, "file_editor", _view(fresh, later)))["outcome"] == "ok"
+    assert (
+        coding.run(fresh.call(later, "file_editor", _view(fresh, later)))["outcome"]
+        == "ok"
+    )
 
 
 @pytest.mark.invariant("INV-COD-05", "INV-COD-33")
@@ -5150,7 +5207,8 @@ def test_no_number_of_calls_at_once_passes_an_owners_runs_or_a_runs_explorers(
     coding, monkeypatch
 ):
     """The owner's limit counts Runs and a Run holds at most its number of explorers: the
-    sessions that are being opened count, so that calls that begin together pass neither."""
+    sessions that are being opened count, so that calls that begin together pass neither.
+    """
     from sandbox.services.coding import service as coding_service
 
     async def together(service, calls):
@@ -5173,18 +5231,28 @@ def test_no_number_of_calls_at_once_passes_an_owners_runs_or_a_runs_explorers(
     # a refusal opened no directory
     refused = [r for r, a in zip(runs, answers) if a["outcome"] == "refused"]
     for admission in refused:
-        assert not Path(service.store.paths("owner_a", admission.thread_id).directory).exists()
+        assert not Path(
+            service.store.paths("owner_a", admission.thread_id).directory
+        ).exists()
     # the Runs that are live go on, and a Run that ends makes room for another
     held = next(r for r, a in zip(runs, answers) if a["outcome"] == "ok")
     assert coding.run(service.close_run(held.run_id, "run_ended")) == 1
     again = refused[0]
-    assert coding.run(service.call(again, "file_editor", _view(service, again)))["outcome"] == "ok"
+    assert (
+        coding.run(service.call(again, "file_editor", _view(service, again)))["outcome"]
+        == "ok"
+    )
 
     # four explorers of one Run at once, two allowed
     monkeypatch.setattr(coding_service, "EXPLORERS_PER_RUN", 2)
     service = coding(sessions_per_owner=5, sessions_total=8)
     parent = _admission()
-    assert coding.run(service.call(parent, "file_editor", _view(service, parent)))["outcome"] == "ok"
+    assert (
+        coding.run(service.call(parent, "file_editor", _view(service, parent)))[
+            "outcome"
+        ]
+        == "ok"
+    )
     explorers = [
         _admission(
             run=f"run_x{n}", attempt=f"att_x{n}", mode="plan", parent_run_id="run_a"
@@ -5242,7 +5310,9 @@ def test_an_import_or_a_clone_that_would_pass_the_limit_is_refused_before_it_sta
     account = Path(store.paths("owner_a", "t1").account)
 
     def staging_directories():
-        return sorted(p.name for p in account.iterdir() if p.name.startswith("staging-"))
+        return sorted(
+            p.name for p in account.iterdir() if p.name.startswith("staging-")
+        )
 
     # one place left: the first import takes a staging directory; a workspace that lands first
     # takes the place, and the import that lands later is refused with nothing left behind
@@ -5250,9 +5320,7 @@ def test_an_import_or_a_clone_that_would_pass_the_limit_is_refused_before_it_sta
     assert len(staging_directories()) == 1
     coding.run(service.create("owner_a", "t_other"))
     with pytest.raises(WorkspaceError) as late:
-        store.install_import(
-            "owner_a", "t_new", staging, source_sha256=None, files=0
-        )
+        store.install_import("owner_a", "t_new", staging, source_sha256=None, files=0)
     assert late.value.code == "limit"
     assert not Path(store.paths("owner_a", "t_new").directory).exists()
     # no place left: a start is refused before it makes a staging directory
@@ -5278,7 +5346,9 @@ def test_two_creations_at_once_cannot_both_pass_the_owners_limit(coding, monkeyp
 
     def slow(self, owner_id):
         found = real(self, owner_id)
-        time.sleep(0.05)  # every creation has counted before the first one has made its directory
+        time.sleep(
+            0.05
+        )  # every creation has counted before the first one has made its directory
         return found
 
     monkeypatch.setattr(type(store), "count", slow)
@@ -5310,7 +5380,9 @@ def test_two_imports_at_once_cannot_both_pass_the_owners_limit(coding, monkeypat
 
     def slow(self, owner_id):
         found = real(self, owner_id)
-        time.sleep(0.05)  # every import has counted before the first one has made its directory
+        time.sleep(
+            0.05
+        )  # every import has counted before the first one has made its directory
         return found
 
     monkeypatch.setattr(type(store), "count", slow)
@@ -5319,7 +5391,9 @@ def test_two_imports_at_once_cannot_both_pass_the_owners_limit(coding, monkeypat
     def land(thread):
         try:
             staging = store.staging("owner_d", thread)
-            store.install_import("owner_d", thread, staging, source_sha256=None, files=0)
+            store.install_import(
+                "owner_d", thread, staging, source_sha256=None, files=0
+            )
         except WorkspaceError as error:
             refused.append(error.code)
 
@@ -5353,13 +5427,17 @@ def test_a_coding_call_for_a_thread_without_a_workspace_is_refused_at_the_limit_
     )
     # the thread that has its workspace works, and so does another owner's
     mine = _admission(thread="t1", run="run_t1")
-    assert coding.run(service.call(mine, "file_editor", _view(service, mine)))[
-        "outcome"
-    ] == "ok"
+    assert (
+        coding.run(service.call(mine, "file_editor", _view(service, mine)))["outcome"]
+        == "ok"
+    )
     theirs = _admission(owner="owner_b", thread="t1", run="run_b")
-    assert coding.run(service.call(theirs, "file_editor", _view(service, theirs)))[
-        "outcome"
-    ] == "ok"
+    assert (
+        coding.run(service.call(theirs, "file_editor", _view(service, theirs)))[
+            "outcome"
+        ]
+        == "ok"
+    )
 
 
 @pytest.mark.invariant("INV-COD-33")
@@ -5667,7 +5745,9 @@ def test_explore_is_offered_only_to_a_run_whose_snapshot_declares_explorers(
     kept = coding_tool.extend_system_message(
         content, coding_tool.run_declaration(plain.run)
     )
-    assert _offered({"content": kept})["explore"]["description"] == "the Assistant's own"
+    assert (
+        _offered({"content": kept})["explore"]["description"] == "the Assistant's own"
+    )
     extended = coding_tool.extend_system_message(content, declared)
     listed = json.loads(extended.rsplit("tools:\n", 1)[1].splitlines()[0])
     assert [tool["function"]["name"] for tool in listed].count("explore") == 1
@@ -5756,7 +5836,11 @@ def test_an_explore_call_runs_read_only_explorers_on_the_runs_workspace_and_answ
         {"explorer": 1, "outcome": "completed"},
         {"explorer": 2, "outcome": "completed"},
     ]
-    started = {f["explorer"]: f["explorer_run_id"] for f in seen if f["event"] == "explorer_started"}
+    started = {
+        f["explorer"]: f["explorer_run_id"]
+        for f in seen
+        if f["event"] == "explorer_started"
+    }
     assert started == {1: runs[0].id, 2: runs[1].id}
     calls = sorted(
         (f["explorer"], f["tool"], f["operation"], f["command"])
@@ -5909,7 +5993,11 @@ def test_an_explore_call_whose_tasks_are_not_valid_starts_no_explorer(
     bundle = _explore_bundle(db, make)
     explorers = _Explorers(db, {})
     frames, run, engine = _explore_play(
-        db, bundle, [("call", "explore", arguments), ("answer",)], explorers, monkeypatch
+        db,
+        bundle,
+        [("call", "explore", arguments), ("answer",)],
+        explorers,
+        monkeypatch,
     )
     assert explorers.requests == []
     assert [f["event"] for f in _explore_frames(frames)] == ["refused"]
@@ -6119,7 +6207,9 @@ def test_what_is_being_created_as_the_stream_closes_is_removed_all_the_same(
 
     monkeypatch.setattr(NativeExecutionService, "create_assistant", slow_assistant)
     again = _explore_bundle(db, make)
-    _explore_play(db, again, script, _Explorers(db, {}), monkeypatch, on_task=tasks.append)
+    _explore_play(
+        db, again, script, _Explorers(db, {}), monkeypatch, on_task=tasks.append
+    )
     assert _explorer_runs(db, again.run.id) == []
     assert _explorer_assistants(db, again.owner.id) == []
 
@@ -6239,7 +6329,9 @@ def test_an_explorers_calls_are_admitted_read_only_on_its_parents_workspace_whil
     ):
         assert _admit(explorer(tools=tools).claims) == ("denied", 403), tools
     # plan mode never carries git: a snapshot that names it gets none
-    named = _admit(explorer(tools=[{"type": "coding", "mode": "plan", "git": "push"}]).claims)
+    named = _admit(
+        explorer(tools=[{"type": "coding", "mode": "plan", "git": "push"}]).claims
+    )
     assert named["mode"] == "plan" and "git" not in named
     # it is bound to a Run of its own owner that declares explorers, in its environment
     stranger = make.user()
@@ -6381,7 +6473,9 @@ def test_the_ledger_keeps_only_checked_facts_of_an_explore_call():
         "explorers_completed": 1,
         "duration_ms": 1200,
     }
-    assert REPORT_CANARY not in json.dumps(facts) and TASK_CANARY not in json.dumps(facts)
+    assert REPORT_CANARY not in json.dumps(facts) and TASK_CANARY not in json.dumps(
+        facts
+    )
     bad = hooks.coding_explore_facts(
         SimpleNamespace(
             turn_index=None,
@@ -6437,9 +6531,9 @@ def test_an_explorers_report_is_cut_to_its_share_and_says_what_was_left_out():
     # a share is never cut below 1000 characters
     small = coding_explore.answer(reports[:1], 600, 10)
     assert "x" * 1000 + "\n[the rest" in small
-    assert coding_explore.clean_report("<think>a\nb</think> Found <think>c</think>it ") == (
-        "Found it"
-    )
+    assert coding_explore.clean_report(
+        "<think>a\nb</think> Found <think>c</think>it "
+    ) == ("Found it")
 
 
 @pytest.mark.invariant("INV-COD-28")
@@ -6600,9 +6694,7 @@ def test_an_explorers_session_reads_its_parents_workspace_beside_the_parents_own
     # owner is at the limit
     other = _admission(thread="thread_b", run="run_c", attempt="att_c")
     assert (
-        coding.run(service.call(other, "file_editor", _view(service, other)))[
-            "outcome"
-        ]
+        coding.run(service.call(other, "file_editor", _view(service, other)))["outcome"]
         == "ok"
     )
     second = explorer(2)
@@ -6618,7 +6710,10 @@ def test_an_explorers_session_reads_its_parents_workspace_beside_the_parents_own
     # and a Run holds at most the service's number of explorers
     monkeypatch.setattr(coding_service, "EXPLORERS_PER_RUN", 2)
     third = coding.run(service.call(explorer(3), "file_editor", notes))
-    assert (third["outcome"], third["text"]) == ("refused", coding_session.TEXT_TOO_MANY)
+    assert (third["outcome"], third["text"]) == (
+        "refused",
+        coding_session.TEXT_TOO_MANY,
+    )
 
     # the workspace is in use while any session mounts it, the explorers' included
     assert coding.run(service.close_run("run_a", "run_ended")) == 1

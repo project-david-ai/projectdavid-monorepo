@@ -253,6 +253,17 @@ through an operator's app, a hosted model fixed its failing tests and the sessio
 clone and the push needed no change. The pull request from it was the one fault (GAP-79, closed). T071
 stays open: the refusal of a workflow file and the measurements against the bounds are not done.
 
+## Phase 10: what the first trials beside another harness showed (built on 2026-12-23)
+
+- [X] T108 MEDIUM [US6] Give a coding Run's model back what it wrote beside its calls (GAP-80; research E65, O41, D97, FR-064): every worker that turned a turn's native calls into a message kept the calls alone, so the model met its own steps later without the reasons for them. The words go into the metadata of the message that holds the calls (`coding_note`), on a message that the engine wrote for a Run only, and the context of a coding Run gives them as that message's text; the stored content stays the list of the calls, and an ordinary Run's context is unchanged (GAP-53) (INV-COD-35; contracts/context-condensation.md, section 2; data-model.md) [done 2026-12-23: `services/coding_condensation.py`, `services/message_service.py`, the two mixins and the nine base workers; 5 test functions of 8 cases in `test_coding_model_calls.py`; M-COD35-01 to M-COD35-26] (001: T149)
+- [X] T109 MEDIUM [US4] Ask a coding Run's model again when an answer broke off (GAP-81; research E65, O41, D98, FR-065): one stream that broke, one busy provider or one call whose arguments were no JSON ended a task that takes fifty calls or more. The clients mark a fault that passes, and the engine asks at most three more times in a row, after 1, 5 and 20 seconds; each try is a turn of the budget with its own admission, a refusal still ends the Run at once, and the owner's cancel ends the wait (INV-COD-36; contracts/coding-tools.md, section 6) [done 2026-12-23: the new `clients/call_faults.py`, `clients/unified_async_client.py`, `clients/delta_normalizer.py`, `clients/managed_billing_bridge.py`, `orchestration/engine/orchestrator_core.py`; 9 test functions of 22 cases in `test_coding_model_calls.py`; M-COD36-01 to M-COD36-23. The workers of a deployment's own models report a failure to the client themselves, and their Runs end at the first one as before] (001: T149)
+- [X] T110 LOW [US4] Tell the model the folder that its Run's environment has (GAP-82; research E65, D99): the instructions said `/workspace` in an environment whose `workspace_path` is another folder (INV-COD-01 restated; contracts/coding-tools.md, section 2) [done 2026-12-23: `services/coding_tool.py`; 1 test in `test_coding_agent.py`; M-COD01-20 and M-COD01-21] (001: T149)
+
+**Checkpoint (2026-12-23, the first trials beside another harness)**: the harness ran a task of
+SWE-bench Verified beside OpenHands on the same hosted model, three times, before any run that counts.
+The trials showed the three faults, which are closed, and nothing about which harness is better: T043
+stays open, with the protocol of [contracts/evaluation-protocol.md](contracts/evaluation-protocol.md).
+
 ## Dependencies
 
 - Phase 1 depends on nothing and can start at once. Phase 2a needs spec 014 (merged) and uses spec

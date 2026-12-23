@@ -53,15 +53,17 @@ Run on a MySQL server: PI-22, GAP-73 to GAP-75 registered and closed, no amendme
 the engine meets at its own write: GAP-76 registered and closed with INV-RUN-04 restated, no
 amendment; the check of an API key beside the event loop: INV-IAM-11, GAP-77 registered and closed,
 no amendment; a MySQL server in CI: GAP-78 registered and closed, no amendment; pull requests in
-private repositories: GAP-79 registered and closed with INV-COD-25 restated, no amendment) |
+private repositories: GAP-79 registered and closed with INV-COD-25 restated, no amendment),
+2026-12-23 (the coding agent's first trials beside another harness: INV-COD-35 and INV-COD-36, GAP-80
+to GAP-82 registered and closed with INV-COD-01 restated, no amendment) |
 **Constitution**: v6.1.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (181 invariants, 79 gaps: 1 open, 78 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` (183 invariants, 82 gaps: 1 open, 81 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 1826 of 1826 required mutants of those guards are killed by the suite. The
+enforced in code, and 1877 of 1877 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -258,8 +260,13 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   the first pull request that Core was asked for in a private repository on GitHub itself was
   refused, because its token could not read the branches that it named (GAP-79, medium, coding
   context).
+- **3 found in the coding agent's first trials beside another harness, all closed** (2026-12-23): what
+  the model wrote beside a call was streamed to the client and never given back to the model (GAP-80,
+  medium), one model answer that broke off ended a Run of many calls (GAP-81, medium), and the model
+  was sent to `/workspace` in an environment whose workspace is elsewhere (GAP-82, low; coding
+  context).
 
-All 79 gaps are registered: 78 are closed, and GAP-53 is open by decision, encoded as a strict
+All 82 gaps are registered: 81 are closed, and GAP-53 is open by decision, encoded as a strict
 expected failure. GAP-21 to GAP-24, all of the sandbox context,
 were first left open on purpose (the story that asked for the work forbade replacing production
 before acceptance, and each of them changes what operators run today); on 2026-12-14 the
@@ -269,7 +276,7 @@ what a deployer must do about it is in
 [../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md). A gap
 that is registered and not yet fixed is encoded as a strict expected failure
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated. The 78 closed ones keep their entries
+catalogue is updated. The 81 closed ones keep their entries
 (`status: closed`, resolution, regression tests), and required mutants that reopen them are
 killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
 release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
@@ -343,6 +350,8 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-77 | medium | closed 2026-12-22 | I | INV-IAM-11 | While Core checked an API key, it answered nobody else |
 | GAP-78 | medium | closed 2026-12-22 | I, II, X | PI-22, PI-02, INV-IAM-06, INV-INF-05, INV-CNV-01 | Two requests that met on MySQL could end with an error for one of them |
 | GAP-79 | medium | closed 2026-12-22 | III | INV-COD-25 | An owner could open no pull request in a private repository |
+| GAP-80 | medium | closed 2026-12-23 | III | INV-COD-35 | A coding Run's model never saw again what it had written beside its calls |
+| GAP-81 | medium | closed 2026-12-23 | X | INV-COD-36 | One model answer that broke off ended a coding Run |
 | GAP-12 | low | closed 2026-12-12 | III | INV-CNV-01 | The detailed thread read never reports the owner |
 | GAP-34 | low | closed 2026-12-16 | I | INV-AUT-06 | Updating an Assistant read back another tenant's vector store |
 | GAP-35 | low | closed 2026-12-16 | V | INV-AUT-07 | The sandbox ticket signer had a default secret |
@@ -360,6 +369,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-69 | low | closed 2026-12-21 | I, II | INV-COD-31 | The egress proxy's cache could keep an answer to a credential, and an erased owner's download |
 | GAP-70 | low | closed 2026-12-21 | V, VII | INV-INF-11, INV-INF-15, INV-INF-16, INV-COD-29 | A body with an unexpected JSON value answered a plain 500 instead of the route's refusal |
 | GAP-76 | low | closed 2026-12-22 | III | INV-RUN-04 | A cancelled run could carry the text of a failure |
+| GAP-82 | low | closed 2026-12-23 | III | INV-COD-01 | The model was told `/workspace` in an environment whose workspace is elsewhere |
 
 ## Critical gaps (both closed on 2026-12-11)
 
@@ -2496,6 +2506,61 @@ reached the caller as a plain 500, and the work of that caller was undone.
   from its status, the private repository and what other projects saw of GitHub's words, which Core
   does not log; a pull request opened in a private repository with this change is the last proof.
 
+## What the coding agent's first trials beside another harness showed (closed on 2026-12-23)
+
+The coding agent worked on a task of SWE-bench Verified beside OpenHands, on the same hosted model
+([016 research](../016-coding-agent/research.md), E65). These are faults of Core's own, not of the
+task's setup, and the trials say nothing about which of the two is better.
+
+### GAP-80: a coding Run's model never saw again what it had written beside its calls (closed)
+
+- **Where it was**: the base workers under `orchestration/workers/base_workers`, which saved a turn with
+  native calls as `json.dumps(tool_calls_structure)` and dropped its text, and
+  `services/message_service.py::get_identified_messages_internal`, whose message had no text to give.
+- **Impact**: a model says what it found and what it tries next in the turn that calls the tool, and it
+  met its own steps later without that. In the trial 16 of 46 turns had such words and none came back;
+  the model made the same searches again and changed no file. The words had been streamed to the
+  client, so nobody who watched the Run could see that they were gone.
+- **Resolution**: the words are stored in the metadata of the message that holds the calls, and the
+  context of a coding Run gives them as that message's text. INV-COD-35 is new. The content of the
+  message stays its calls alone.
+- **Regression tests**: `test_coding_model_calls.py::test_what_the_model_writes_beside_a_call_goes_back_to_it_with_the_call`
+  (what every managed family's provider is sent for the next turn) and
+  `test_every_worker_that_saves_only_a_turns_calls_hands_over_the_words_beside_them`.
+- **Guard**: M-COD35-01 to M-COD35-26.
+- **What it does not do**: how much a model gains by it is not measured. An ordinary Run's context
+  leaves such words out as before, with the rest of what GAP-53 leaves open.
+
+### GAP-81: one model answer that broke off ended a coding Run (closed)
+
+- **Where it was**: `orchestration/engine/orchestrator_core.py::process_conversation`, which failed the
+  Run at the first exception of a turn, and the clients below it, which raised every failure as the
+  same kind of exception.
+- **Impact**: a coding task is one model call after another, often fifty or more, so a fault that is
+  rare for one answer is not rare for a task. One of about 120 calls of the trials broke off, and the
+  Run failed with it. The workspace kept its files, but the owner had to notice the failure and ask for
+  a new Run.
+- **Resolution**: the clients mark a fault that says nothing about the request
+  (`clients/call_faults.py`), and the engine asks again: at most three times in a row, after 1, 5 and 20
+  seconds. INV-COD-36 is new. A refusal, a whole answer that cannot be billed and a fault of Core's own
+  end the Run at once, as before.
+- **Regression tests**: `test_coding_model_calls.py::test_a_coding_run_asks_its_model_again_when_an_answer_breaks_off`,
+  `test_a_coding_run_ends_when_asking_again_does_not_help` and `test_a_refusal_is_not_asked_again`.
+- **Guard**: M-COD36-01 to M-COD36-23.
+- **What it does not do**: Runs without the coding tool end at the first fault as before, and so do
+  coding Runs on the workers that report a failure to the client themselves and raise nothing (vLLM and
+  Ollama, the Hermes and Llama workers, the text protocols of the default and DeepSeek workers). A
+  billing service that keeps the amount it held for a call that broke off keeps it once for each try.
+
+### GAP-82: the model was told `/workspace` in an environment whose workspace is elsewhere (closed)
+
+- **Where it was**: `services/coding_tool.py::instructions`, whose second argument no caller gave.
+- **Impact**: the model's first commands failed in an environment with a `workspace_path` of its own.
+  The shipped environment has its workspace at `/workspace`.
+- **Resolution**: Core reads the folder from the setting that the sandbox reads. INV-COD-01 is restated.
+- **Regression test**: `test_coding_agent.py::test_the_model_is_told_the_folder_that_its_runs_environment_has`.
+- **Guard**: M-COD01-20 and M-COD01-21.
+
 ## Other observations (not invariant violations)
 
 - `api_key_router` is included twice in `routers/__init__.py` (lines 45 and 47): duplicate
@@ -2651,8 +2716,8 @@ reached the caller as a plain 500, and the work of that caller was undone.
 
 ## What was verified and what was not
 
-- **Verified offline**: 1736 invariant test cases against the real production code (181 invariants,
-  17 contexts), 1826 required mutants (all killed), registry checks for catalogue, markers, kill
+- **Verified offline**: 1767 invariant test cases against the real production code (183 invariants,
+  17 contexts), 1877 required mutants (all killed), registry checks for catalogue, markers, kill
   list, closed gaps and rendered contracts. 156 of the cases and 14 of the mutants need a MySQL server
   on the same machine: about 13 minutes and 2 minutes. The other tests take about 2 to 13 minutes on 4 cores
   (688 seconds as an unprivileged user for the 2335 after the writers of one Run on a MySQL server

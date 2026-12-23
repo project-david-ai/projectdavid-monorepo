@@ -26,6 +26,8 @@ Coding tool (specs/016-coding-agent, phase 2a):
 - A reply that its completion budget cut off executes none of its tool calls (INV-COD-11), on
   every worker: the turn's finish reason comes from ``_provider_deltas`` or from the frame that
   a worker passes on (``_note_provider_finish``).
+- A coding Run whose model call failed for a passing reason (its answer broke off, the provider
+  was away) asks its model again, a few times in a row (INV-COD-36).
 """
 
 from __future__ import annotations
@@ -48,6 +50,7 @@ from projectdavid_common.utilities.logging_service import LoggingUtility
 from projectdavid_common.validation import StatusEnum
 
 from src.api.entities_api.cache.assistant_cache import AssistantCache
+from src.api.entities_api.clients.call_faults import is_passing
 from src.api.entities_api.clients.inference_accounting_context import (
     bind_accounting_harness,
     bind_accounting_supervisor,
@@ -108,6 +111,10 @@ LOG = LoggingUtility()
 
 # A model turn that ends with no reply and no tool call is asked once more, then fails.
 EMPTY_TURN_RETRIES = 1
+
+# A coding Run whose model call failed for a passing reason asks again: how many seconds it waits
+# before each further try in a row, after which the failure ends the Run (INV-COD-36).
+CALL_FAULT_WAITS = (1, 5, 20)
 
 
 @dataclass
@@ -664,6 +671,28 @@ class OrchestratorCore(
         )
         return True
 
+    def _wait_before_asking_again(self, fault: Exception) -> Optional[int]:
+        """
+        How long a coding Run waits before it asks its model again after ``fault``; None ends it.
+
+        A task is many calls, one after another, so one answer that broke off must not end the
+        work of all the calls before it (INV-COD-36). Only a fault that the next call may not
+        meet is asked again (``clients/call_faults.py``), and only so many times in a row: a
+        refusal, a cancel, a wrong setting and a fault of our own end the Run as they always did.
+        """
+        if not self._coding or not is_passing(fault):
+            return None
+        if self._call_faults >= len(CALL_FAULT_WAITS):
+            return None
+        self._call_faults += 1
+        return CALL_FAULT_WAITS[self._call_faults - 1]
+
+    async def _pause(self, run_id: str, seconds: int) -> None:
+        """Wait, but no longer than the Run may be executed: a cancel ends the wait."""
+        for _ in range(seconds):
+            await asyncio.sleep(1)
+            await self._native_exec.assert_execution_active(run_id)
+
     # ------------------------------------------------------------------
     # Assistant configuration loading
     # ------------------------------------------------------------------
@@ -806,6 +835,7 @@ class OrchestratorCore(
         self._research_synthesis_retry_reason = ""
         self._empty_turn = False
         self._empty_turn_retries = 0
+        self._call_faults = 0
         # The coding tool's declaration from the Run's own snapshot (spec 016); set below,
         # once the harness has opened the Run's attempt.
         self._coding = None
@@ -1058,6 +1088,23 @@ class OrchestratorCore(
                         exc_info=True,
                     )
 
+                    wait = self._wait_before_asking_again(stream_exc)
+                    if wait is not None:
+                        # The turn saved nothing, so the model is asked with the same context:
+                        # a call of its own, with its own admission, and a turn of the budget.
+                        LOG.warning(
+                            "ORCHESTRATOR ▸ [Run: %s] Turn %s: the model call failed (%s); "
+                            "asking again in %d s (%d of %d)",
+                            run_id,
+                            turn_count,
+                            type(stream_exc).__name__,
+                            wait,
+                            self._call_faults,
+                            len(CALL_FAULT_WAITS),
+                        )
+                        await self._pause(run_id, wait)
+                        continue
+
                     authored = public_text(stream_exc, "")
                     await fail_run(self._native_exec, run_id, authored or RUN_FAILED)
 
@@ -1085,6 +1132,9 @@ class OrchestratorCore(
                     )
 
                     break
+
+                # The call ended as calls end: the next one that fails has all its tries.
+                self._call_faults = 0
 
                 if self._context_exhausted:
                     # A coding Run's context no longer fits (INV-COD-13): no call was sent. A

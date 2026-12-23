@@ -21,6 +21,7 @@
 # schema and a section of mutants (`kill_list_coding.yaml`: the coding agent's, spec 016 from
 # phase 2a; `kill_list_gateway.yaml`: the outbound gateway's, spec 017; `kill_list_limits.yaml`:
 # what a deployment offers and bounds for coding, and the shipped policy's ceilings;
+# `kill_list_model_calls.yaml`: what a coding Run keeps of a model's answer and when it asks again;
 # `kill_list_review.yaml`: the eight minor points of an independent review). Ids are
 # unique across the files; the runner and the registry read them all.
 version: 1

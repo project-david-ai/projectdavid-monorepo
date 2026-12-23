@@ -506,6 +506,24 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   `git grep -n 'completion_cap' -- $C/clients/bedrock_models.py $C/services/coding_tool.py`;
   `git grep -n 'output_token_ceiling' -- packages/platform/projectdavid_platform`.
 
+- **E65** (found while the harness made its first trials on a task of a public benchmark, beside
+  OpenHands on the same hosted model, 2026-12-22) Three facts.
+  - Every worker that turns a model's native calls into a message of the thread kept the calls alone
+    (`message_to_save = json.dumps(tool_calls_structure)`), and the formatter gives such a message
+    with `content: null`. The text that the model had written beside the call went to the client's
+    stream and to nothing else. In one trial 16 of 46 turns had such text, none of it came back in a
+    later request, and the model made searches again that it had made, opened one file three times
+    and changed none in 47 calls. That it repeated itself because its own words were gone is likely
+    and not proven: the trial has no twin without the fault.
+  - The engine ended a Run at the first exception of a turn, whatever it was. In about 120 calls of
+    the trials one answer broke off (HTTP 200, then an error in the stream), 31 calls into a Run,
+    and the Run failed with it.
+  - `instructions(coding, workspace_path="/workspace")` was never given its second argument, so the
+    model was sent to `/workspace` in an environment whose `workspace_path` is `/testbed`.
+  `git grep -n 'message_to_save = json.dumps' -- $C/orchestration/workers/base_workers`;
+  `git grep -n 'except Exception as stream_exc' -- $C/orchestration/engine/orchestrator_core.py`;
+  `git show 2ab52e1:$C/services/coding_tool.py | grep -n 'def instructions'`.
+
 ## 3. Outside facts (read 2026-12-17)
 
 - **O1** OpenHands software agent SDK, MIT (`LICENSE` of
@@ -939,6 +957,12 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   one is concluded from them; the first pull request that a release with T107 opens in a private
   repository settles it. Sources: https://github.com/devthenet-labs/patchy/pull/125,
   https://github.com/DrHayt/ghapp/pull/7 and https://github.com/ajac-zero/pim/pull/179.
+
+- **O41** (read 2026-12-22, in the source of the package `openhands-sdk` 1.73.1) What OpenHands does
+  in the two cases of E65. It sends an assistant message back with its text and its calls. It asks
+  its model again after a connection error, a time-out, a rate limit, an answer 500, 502 or 503 and
+  an empty answer, up to five times with growing waits (`LLM.num_retries` 5, `retry_min_wait` 8
+  seconds), and it gives arguments that are not valid back to the model as the tool's error.
 
 ## 4. Decisions
 
@@ -2048,6 +2072,41 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   after a drop with `after=<id>` as its own stream does; the default is unchanged, `with_ids`
   without `keep_running` is a `ValueError`, and the synchronous wrapper has the same argument.
   No invariant: the SDK's own tests prove it.
+
+- **D97 What the model writes beside its calls is kept with them (T108, 2026-12-23).** The words go
+  into the metadata of the message that holds the turn's calls, `{"coding_note": {"text": ...}}`, and
+  the context of a coding Run gives them as that message's `content` beside its `tool_calls`, as the
+  model wrote them. The stored content stays the JSON list of the calls alone: the readers of a
+  thread (the formatter, the clients that show a Run) take such a message for calls because its whole
+  content is that list. Only a message that the engine wrote for a Run (one
+  with a `run_id`, which no client can set) has such words, so a client that sends the key says
+  nothing to the model. A reply that is only an object or a fenced block is left out: models that
+  write their calls as text leave the call itself there, and it would come back twice. The words
+  count in the estimate of the context like any content; masking keeps them, since they are what the
+  model has of an output that is masked, and a summary is given them. Alternatives: a message of its
+  own before the calls (two messages for one turn, merged with the task for providers whose templates
+  want the roles to alternate, and a new kind of message for every client to show); the words inside
+  the list of calls (every reader would have to know). Only coding Runs: an ordinary Run's context is
+  what GAP-53 leaves open, and is not changed here. Rule: INV-COD-35.
+- **D98 A coding Run asks its model again after a fault that passes (T109, 2026-12-23).** The clients
+  mark a fault that says nothing about the request (`clients/call_faults.py`), and the engine, which
+  alone knows the Run, its budget and its cancel, asks again: at most three times in a row, after 1, 5
+  and 20 seconds, which is enough for a stream that broke and for a short absence, and still tells an
+  owner within half a minute that a provider stays away. The turn stored nothing, so the next call has the
+  same context; it is a turn of the budget, and a managed model's has its own attempt and admission,
+  because the ledger's attempt is one call and an answer that broke off stays in it as what it was (a
+  billing service may keep the amount it held for that attempt until it is reconciled, once for each
+  try, as it did for the one before). Not asked again: every refusal, a whole answer whose usage
+  cannot be billed (the next costs as much and may end the same), and an exception of Core's own.
+  Arguments that are no JSON are asked for again rather than given back to the model as an error
+  (O41): a strict stream refuses the whole answer before a call exists that could be answered.
+  Alternatives: tries inside the transport (it does not see the Run's cancel or budget, and its caller
+  may have been sent half an answer already); for every Run (an ordinary chat has its user in front of
+  it, and nobody decided it for them). The workers of a deployment's own models report a failure to the
+  client themselves and raise nothing, so their Runs still end at the first fault. Rule: INV-COD-36.
+- **D99 The instructions name the environment's own folder (T110, 2026-12-23).** Core reads the
+  `workspace_path` of the Run's environment from the setting that the sandbox reads; without one, or
+  with a value that is no text, it is `/workspace`. Rule: INV-COD-01.
 
 ## 5. Relation to each bounded context
 

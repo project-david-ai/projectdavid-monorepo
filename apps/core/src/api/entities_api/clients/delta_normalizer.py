@@ -9,6 +9,8 @@ from typing import Any, AsyncGenerator
 from dotenv import load_dotenv
 from projectdavid_common.utilities.logging_service import LoggingUtility
 
+from src.api.entities_api.clients.call_faults import BrokenAnswer, ProviderFault
+
 load_dotenv()
 LOG = LoggingUtility()
 
@@ -303,7 +305,7 @@ class DeltaNormalizer:
                 "arguments": json.dumps(value["arguments"], allow_nan=False),
             }
         except (ValueError, TypeError, RecursionError):
-            raise ValueError("Invalid Ergo tool envelope") from None
+            raise BrokenAnswer("Invalid Ergo tool envelope") from None
 
     @classmethod
     async def async_iter_ergo_raw(
@@ -389,14 +391,14 @@ class DeltaNormalizer:
             finish_reason = None
 
             if native_only and not is_dict:
-                raise ValueError("Invalid native inference frame")
+                raise BrokenAnswer("Invalid native inference frame")
             if is_dict:
                 if token.get("_projectdavid_sse_malformed") is True:
                     malformed_frame = True
                     continue
                 if token.get("_projectdavid_sse_done") is True:
                     if native_only and sse_done:
-                        raise ValueError("Duplicate native transport termination")
+                        raise BrokenAnswer("Duplicate native transport termination")
                     sse_done = True
                     malformed_frame = malformed_frame or bool(
                         token.get("malformed_frame")
@@ -426,18 +428,18 @@ class DeltaNormalizer:
                         safe_detail(error.get("type")),
                         safe_detail(error.get("message")),
                     )
-                    raise RuntimeError(
+                    raise ProviderFault(
                         "Provider returned an error in the inference stream"
                     )
                 if native_only:
                     choices = token.get("choices")
                     if sse_done or not isinstance(choices, list):
-                        raise ValueError("Invalid native inference choices")
+                        raise BrokenAnswer("Invalid native inference choices")
                     if not choices:
                         # Usage-only frames are valid before transport DONE.
                         continue
                     if len(choices) != 1 or not isinstance(choices[0], dict):
-                        raise ValueError("Invalid native inference choice")
+                        raise BrokenAnswer("Invalid native inference choice")
                     delta = choices[0].get("delta", {})
                     finish_reason = choices[0].get("finish_reason")
                 elif "done" in token or "message" in token or "response" in token:
@@ -468,7 +470,7 @@ class DeltaNormalizer:
                 or last_finish_reason is not None
                 or sse_done
             ):
-                raise ValueError("Unexpected native inference frame")
+                raise BrokenAnswer("Unexpected native inference frame")
             if finish_reason:
                 last_finish_reason = finish_reason
             if isinstance(delta, dict):
@@ -496,7 +498,7 @@ class DeltaNormalizer:
                 or (seg is not None and not isinstance(seg, str))
                 or (t_calls is not None and not isinstance(t_calls, list))
             ):
-                raise ValueError("Invalid native inference delta")
+                raise BrokenAnswer("Invalid native inference delta")
 
             if r_content:
                 yield {"type": "reasoning", "content": r_content, "run_id": run_id}
@@ -510,7 +512,7 @@ class DeltaNormalizer:
                         or not isinstance(tc.get("function", {}), dict)
                         or tc.get("type", "function") != "function"
                     ):
-                        raise ValueError("Invalid native tool delta")
+                        raise BrokenAnswer("Invalid native tool delta")
                     if isinstance(tc, dict):
                         t_index = tc.get("index", 0)
                         call_id = tc.get("id")
@@ -534,7 +536,7 @@ class DeltaNormalizer:
                             fn_args is not None and not isinstance(fn_args, (str, dict))
                         )
                     ):
-                        raise ValueError("Invalid native tool fields")
+                        raise BrokenAnswer("Invalid native tool fields")
                     if isinstance(fn_args, dict):
                         fn_args = json.dumps(fn_args)
                     elif fn_args is None:
@@ -543,7 +545,9 @@ class DeltaNormalizer:
                     tool_data = pending_tool_calls[t_index]
                     if strict_native_tool_calls and call_id:
                         if tool_data.get("id", call_id) != call_id:
-                            raise ValueError("Native tool call changed its provider ID")
+                            raise BrokenAnswer(
+                                "Native tool call changed its provider ID"
+                            )
                         tool_data["id"] = call_id
                     if fn_name:
                         tool_data["function"]["name"] += fn_name
@@ -567,7 +571,7 @@ class DeltaNormalizer:
                     name = data["function"]["name"]
                     args = data["function"]["arguments"]
                     if strict_native_tool_calls and not name:
-                        raise ValueError(
+                        raise BrokenAnswer(
                             "Native tool call is missing its function name"
                         )
                     if name:
@@ -587,7 +591,7 @@ class DeltaNormalizer:
                 and finish_reason != "tool_calls"
                 and not (cut_off_calls and finish_reason == "length")
             ):
-                raise ValueError(
+                raise BrokenAnswer(
                     "Native tool call stream ended without tool_calls finish"
                 )
 
@@ -1112,14 +1116,14 @@ class DeltaNormalizer:
             # The managed transport emits DONE only after accounting finalization.
             # A complete batch must be validated before publishing any call.
             if not sse_done or malformed_frame:
-                raise ValueError("Incomplete native inference stream")
+                raise BrokenAnswer("Incomplete native inference stream")
             if not cut_off:
                 if effective_finish_reason not in {"stop", "tool_calls"}:
-                    raise ValueError("Native inference ended without a complete turn")
+                    raise BrokenAnswer("Native inference ended without a complete turn")
                 if bool(pending_tool_calls) != (
                     effective_finish_reason == "tool_calls"
                 ):
-                    raise ValueError("Native tool calls disagree with finish reason")
+                    raise BrokenAnswer("Native tool calls disagree with finish reason")
 
             validated = []
             seen_ids = set()
@@ -1128,7 +1132,7 @@ class DeltaNormalizer:
                 args = data["function"]["arguments"]
                 call_id = data.get("id")
                 if not name.strip() or not call_id or call_id in seen_ids:
-                    raise ValueError("Invalid native tool identity")
+                    raise BrokenAnswer("Invalid native tool identity")
                 if cut_off:
                     validated_call = {
                         "name": name,
@@ -1150,7 +1154,7 @@ class DeltaNormalizer:
         # ── Flush pending tool calls ──────────────────────────────────────────
         if pending_tool_calls:
             if strict_native_tool_calls and not cut_off:
-                raise ValueError(
+                raise BrokenAnswer(
                     "Native tool call stream ended without tool_calls finish"
                 )
             for idx, data in list(pending_tool_calls.items()):

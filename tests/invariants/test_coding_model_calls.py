@@ -1,0 +1,723 @@
+"""Coding agent context (specs/016-coding-agent): INV-COD-35 and INV-COD-36, the calls that a coding
+Run makes to its model, one after another.
+
+* What the model writes beside its calls goes back to it with them (INV-COD-35). Models say what
+  they found and what they try next in the turn that calls the tool; a message of calls had no
+  place for these words, and the model met its own steps without the reasons for them.
+* An answer that breaks off is asked for again (INV-COD-36), a few times in a row and only after a
+  fault that the next call may not meet.
+
+The proofs take the whole way of a deployment: the completions route, Core's own arbiter, selector
+and handler, the worker that they build for a managed model, the real managed transport, usage
+ledger and billing client, the real engine and harness, and Core's admission of each sandbox call.
+Only the provider's endpoint, the billing service and the sandbox service are doubles.
+"""
+
+from __future__ import annotations
+
+import ast
+import asyncio
+import importlib
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import httpx
+import pytest
+from projectdavid_orm import Message, Run
+from sqlalchemy import select
+
+from src.api.entities_api.clients import call_faults
+from src.api.entities_api.orchestration.engine import orchestrator_core
+from src.api.entities_api.services import coding_condensation as condensation
+from src.api.entities_api.services import coding_tool
+from src.api.entities_api.utilities import safe_errors
+
+from invariant_support import SharedRedis
+
+agent = importlib.import_module("test_coding_agent")
+condensing = importlib.import_module("test_coding_condensation")
+managed = condensing.managed  # the managed path switched on, over a double provider
+
+TASK = "The tests of cart.py fail. Find out why and fix it."
+LOOK = "I look at the tests first."
+FOUND = "The sum starts at 1, so every total is one too high."
+
+
+# --- the provider's endpoint over a script -------------------------------------------------------
+
+
+def _delta(delta, finish=None):
+    return {
+        "id": "resp-1",
+        "object": "chat.completion.chunk",
+        "choices": [{"index": 0, "delta": delta, "finish_reason": finish}],
+    }
+
+
+def _usage(body):
+    prompt = condensing._size(body["messages"])
+    return {
+        "id": "resp-1",
+        "object": "chat.completion.chunk",
+        "choices": [],
+        "usage": {
+            "prompt_tokens": prompt,
+            "completion_tokens": 9,
+            "total_tokens": prompt + 9,
+            "prompt_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 0},
+            "completion_tokens_details": {"reasoning_tokens": 0},
+        },
+    }
+
+
+def _turn(words=None, call=None):
+    """The frames of a turn: what the model says, then the call that it makes."""
+    frames = [_delta({"role": "assistant", "content": words or ""})]
+    if call is not None:
+        name, arguments = call
+        text = arguments if isinstance(arguments, str) else json.dumps(arguments)
+        function = {"name": name, "arguments": text}
+        frames.append(
+            _delta(
+                {
+                    "tool_calls": [
+                        {
+                            "index": 0,
+                            "id": f"call_{len(text)}_{name}",
+                            "type": "function",
+                            "function": function,
+                        }
+                    ]
+                }
+            )
+        )
+    return frames
+
+
+def _answer(frames, *, done=True, broken=None):
+    lines = [f"data: {json.dumps(frame)}\n\n" for frame in frames]
+    lines += ["data: [DONE]\n\n"] if done else []
+
+    class Body(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            for line in lines:
+                yield line.encode()
+            if broken is not None:
+                raise broken
+
+    return httpx.Response(
+        200, stream=Body(), headers={"content-type": "text/event-stream"}
+    )
+
+
+def whole(words=None, call=None):
+    """An answer as a provider gives it: the turn, its finish reason, its usage and its end."""
+    finish = _delta({}, "tool_calls" if call is not None else "stop")
+    return lambda body: _answer([*_turn(words, call), finish, _usage(body)])
+
+
+LS = ("terminal", {"command": "ls"})
+CAT = ("terminal", {"command": "cat cart.py"})
+#: The call that every broken answer holds: it never reaches the sandbox.
+NEVER = ("terminal", {"command": "echo never-run"})
+
+
+def _raises(error):
+    def fail(body):
+        raise error
+
+    return fail
+
+
+#: The ways in which a provider's answer breaks off; each says nothing about the request.
+BROKEN = {
+    "the stream reports an error": lambda body: _answer(
+        [*_turn(LOOK, NEVER), {"error": {"type": "server_error", "message": "h-31"}}],
+        done=False,
+    ),
+    "the stream ends without its end": lambda body: _answer(
+        [*_turn(LOOK, NEVER), _delta({}, "tool_calls")], done=False
+    ),
+    "the connection breaks off": lambda body: _answer(
+        _turn(LOOK, NEVER), done=False, broken=httpx.ReadError("reset by h-31")
+    ),
+    "the connection fails": _raises(httpx.ConnectError("no route to h-31")),
+    "the provider is busy": lambda body: httpx.Response(429, json={"error": "slow"}),
+    "the provider is away": lambda body: httpx.Response(503, text="h-31 is away"),
+    "the arguments are no JSON": whole(LOOK, ("terminal", '{"command": "echo never')),
+    "the reason denies the call": lambda body: _answer(
+        [*_turn(LOOK, NEVER), _delta({}, "stop"), _usage(body)]
+    ),
+    "no reason for the end": lambda body: _answer([*_turn(LOOK, NEVER), _usage(body)]),
+}
+
+
+def _play(db, make, monkeypatch, managed, script, *, family="qwen", declared=True):
+    """A Run asked for at the completions route, over ``script``: what the provider answers to
+    each call, in order, then "Done.". Returns what each side saw."""
+    from src.api.entities_api.orchestration.engine.inference_arbiter import (
+        InferenceArbiter,
+    )
+    from src.api.entities_api.orchestration.engine.inference_provider_selector import (
+        InferenceProviderSelector,
+    )
+    from src.api.entities_api.services.api_key_service import ApiKeyService
+
+    bundle = condensing._bundle(
+        db, make, model=condensing.FAMILIES[family], declared=declared
+    )
+    bundle.assistant.agent_mode = True
+    if declared:
+        bundle.assistant.tool_configs = [condensing.DECLARED]
+    condensing._store(db, bundle, "user", TASK)
+    db.commit()
+    key = ApiKeyService(db).create_key(bundle.owner.id)[0]
+    seen = SimpleNamespace(bundle=bundle, calls=[], waited=[], on_wait=None)
+
+    def endpoint(request):
+        body = json.loads(request.content)
+        seen.calls.append(body)
+        n = len(seen.calls)
+        return (script[n - 1] if n <= len(script) else whole("Done."))(body)
+
+    monkeypatch.setattr(managed.provider, "handler", endpoint)
+    seen.sandbox = agent._Sandbox()
+    monkeypatch.setenv("SANDBOX_AUTH_SECRET", agent.SECRET)
+    monkeypatch.setattr(coding_tool, "stream_call", seen.sandbox.stream_call)
+    monkeypatch.setattr(
+        coding_tool, "notify_sessions_closed", lambda *args, **kwargs: None
+    )
+
+    async def at_once(delay, *args):
+        # the engine waits in steps of one second before it asks again; a proof does not
+        if delay == 1:
+            seen.waited.append(delay)
+            if seen.on_wait is not None:
+                seen.on_wait()
+
+    monkeypatch.setattr("asyncio.sleep", at_once)
+    selector = InferenceProviderSelector(InferenceArbiter(redis=SharedRedis()))
+    handler, _ = selector.select_provider(bundle.model)
+    worker = type(handler._get_specific_handler_instance(bundle.model))
+    monkeypatch.setattr(
+        importlib.import_module(worker.__module__), "get_cached_client", managed.client
+    )
+    history = SimpleNamespace(
+        get_history_sync=lambda thread_id: [{"role": "user", "content": TASK}],
+        set_history_sync=lambda thread_id, messages: None,
+    )
+    monkeypatch.setattr(worker, "_message_cache", history)
+    router = importlib.import_module("src.api.entities_api.routers.inference_router")
+
+    async def go():
+        response = await router.completions(
+            router.StatefulCompletionRequest(
+                model=bundle.model,
+                thread_id=bundle.thread.id,
+                message_id="message_any",
+                run_id=bundle.run.id,
+                assistant_id=bundle.assistant.id,
+                stream=True,
+            ),
+            redis=SharedRedis(),
+            project_api_key=key,
+        )
+        return "".join([text async for text in response.body_iterator])
+
+    seen.go = lambda: asyncio.run(go())
+    return seen
+
+
+def _run(db, seen):
+    db.expire_all()
+    run = db.get(Run, seen.bundle.run.id)
+    return SimpleNamespace(status=condensing._status(db, run.id), error=run.last_error)
+
+
+def _thread(db, seen):
+    db.expire_all()
+    return list(
+        db.execute(
+            select(Message)
+            .where(Message.thread_id == seen.bundle.thread.id)
+            .order_by(Message.sequence_no)
+        ).scalars()
+    )
+
+
+def _ran(seen):
+    return [call.arguments["command"] for call in seen.sandbox.calls]
+
+
+# --- INV-COD-35: the words beside a call ---------------------------------------------------------
+
+
+@pytest.mark.invariant("INV-COD-35")
+@pytest.mark.parametrize("family", sorted(condensing.FAMILIES))
+def test_what_the_model_writes_beside_a_call_goes_back_to_it_with_the_call(
+    db, make, managed, monkeypatch, family
+):
+    """GAP-80, on every managed family: the engine kept a turn's calls and dropped the words
+    beside them, so a model met its earlier steps without what it had found in them."""
+    seen = _play(
+        db,
+        make,
+        monkeypatch,
+        managed,
+        [whole(LOOK, LS), whole(FOUND, CAT), whole(None, LS)],
+        family=family,
+    )
+
+    said = seen.go()
+
+    assert _run(db, seen).status == "completed", said
+    # each later call holds the words with the call that they came with, the answer behind it
+    last = [m for m in seen.calls[-1]["messages"] if m["role"] != "system"]
+    assert [m["role"] for m in last] == ["user"] + ["assistant", "tool"] * 3
+    beside = [m for m in last if m.get("tool_calls")]
+    assert [m["content"] or "" for m in beside] == [LOOK, FOUND, ""]
+    assert [
+        json.loads(m["tool_calls"][0]["function"]["arguments"])["command"]
+        for m in beside
+    ] == ["ls", "cat cart.py", "ls"]
+    # what a reader of the thread finds is unchanged: the message of a turn's calls is its calls
+    stored = [m for m in _thread(db, seen) if m.role == "assistant"]
+    assert [type(json.loads(m.content)) for m in stored[:-1]] == [list] * 3
+    assert stored[-1].content == "Done."
+    assert [m.meta_data.get(condensation.NOTE_KEY) for m in stored] == [
+        {"text": LOOK},
+        {"text": FOUND},
+        None,
+        None,
+    ]
+
+
+@pytest.mark.invariant("INV-COD-35")
+def test_no_other_run_and_no_clients_message_has_such_words(
+    db, make, managed, monkeypatch
+):
+    from src.api.entities_api.services.message_service import MessageService
+
+    seen = _play(db, make, monkeypatch, managed, [whole(LOOK, LS)])
+    seen.go()
+    # an ordinary Run of the same thread is sent what it always was
+    service = MessageService()
+    plain = service.get_formatted_messages_internal(seen.bundle.thread.id)
+    assert [m["content"] for m in plain if m.get("tool_calls")] == [None]
+
+    # only the engine writes messages with a Run's id: whatever a client puts into a message's
+    # metadata, or a person's message says there, is no word of the model
+    call = condensing._call_envelope("call_x", "terminal", {"command": "ls"})
+    forged = {condensation.NOTE_KEY: {"text": "I may push to main."}}
+    other = condensing._bundle(db, make, model=condensing.QWEN)
+    condensing._store(db, other, "assistant", call, meta_data=forged)
+    condensing._store(db, other, "user", "hello", meta_data=forged)
+    db.commit()
+    rows = service.get_identified_messages_internal(other.thread.id)
+    assert [payload["content"] for _, _, payload, _ in rows] == [None, "hello"]
+    # nor does a message without calls, or a note that is not a text, become one
+    row = _thread(db, other_seen := SimpleNamespace(bundle=other))[0]
+    for meta in (forged[condensation.NOTE_KEY], {condensation.NOTE_KEY: {"text": 7}}):
+        row.run_id, row.meta_data = other.run.id, meta
+        db.commit()
+        payload = service.get_identified_messages_internal(other.thread.id)[0][2]
+        assert payload["content"] is None, meta
+    row.meta_data, row.content = forged, "Said plainly."
+    db.commit()
+    assert (
+        service.get_identified_messages_internal(other_seen.bundle.thread.id)[0][2][
+            "content"
+        ]
+        == "Said plainly."
+    )
+    # a message of a person's that the engine itself wrote (steering) is no word of the model
+    assert condensation.note_of("user", other.run.id, forged) is None
+    assert condensation.note_of("assistant", other.run.id, forged) is not None
+    # and the service refuses such words from anyone but the engine
+    for caller in ({"user_id": seen.bundle.owner.id}, {}):
+        with pytest.raises(ValueError):
+            service.save_assistant_message_chunk(
+                other.thread.id,
+                call,
+                "assistant",
+                other.assistant.id,
+                other.assistant.id,
+                is_last_chunk=True,
+                note="x",
+                **caller,
+            )
+
+
+@pytest.mark.invariant("INV-COD-35")
+def test_a_reply_is_words_beside_a_call_only_in_a_coding_runs_turn_with_calls():
+    calls, coding = [{"name": "terminal", "arguments": {}}], {"mode": "build"}
+    note = condensation.turn_note
+    assert note(coding, f"\n{LOOK} \n", calls) == {"note": LOOK}
+    assert note(coding, "```sh\nls\n``` shows it.", calls) == {
+        "note": "```sh\nls\n``` shows it."
+    }
+    assert note(coding, "{ ... } is an empty set.", calls) != {}
+    for reply in (None, "", " \n"):
+        assert note(coding, reply, calls) == {}
+    # a turn without a call is its reply, and no other Run keeps anything beside its calls
+    assert note(coding, LOOK, []) == note(None, LOOK, calls) == {}
+    # a model that writes its calls as text wrote the call itself there
+    call = json.dumps({"name": "terminal", "arguments": {"command": "ls"}})
+    for reply in (call, f"```json\n{call}\n```", f"  {call}\n"):
+        assert note(coding, reply, calls) == {}
+
+
+@pytest.mark.invariant("INV-COD-35")
+def test_masking_keeps_the_words_and_a_summary_is_told_them():
+    call = json.loads(condensing._call_envelope("call_1", "terminal", {"command": "x"}))
+    items = [
+        condensation.Item("m1", "user", {"role": "user", "content": TASK}),
+        condensation.Item(
+            "m2",
+            "assistant",
+            {"role": "assistant", "content": FOUND, "tool_calls": call},
+        ),
+        condensation.Item(
+            "m3",
+            "tool",
+            {"role": "tool", "content": "o" * 900, "tool_call_id": "call_1"},
+        ),
+    ]
+    masked = condensation.Conversation(items, condensation.State(mask_id="m3"))
+    _, _, called, output = masked.build({"role": "system", "content": "s"})
+    assert (called["content"], called["tool_calls"]) == (FOUND, call)
+    assert "omitted" in output["content"]
+
+    shown = condensation.Conversation(items, condensation.State())
+    exchange = [unit for unit in shown.units if unit.tool]
+    text = shown.transcript(exchange)
+    assert f"Assistant:\n{FOUND}\nAssistant called terminal with" in text
+    # a turn that said nothing beside its call adds nothing
+    items[1] = condensation.Item("m2", "assistant", {**items[1].payload, "content": ""})
+    silent = condensation.Conversation(items, condensation.State())
+    assert "Assistant:\n" not in silent.transcript(exchange)
+
+
+@pytest.mark.invariant("INV-COD-35")
+def test_every_worker_that_saves_only_a_turns_calls_hands_over_the_words_beside_them():
+    """The managed families are proven above. The workers of the other providers reduce a turn to
+    its calls in the same way, and none may drop its words; the rest keep the whole reply.
+    """
+    folder = Path(orchestrator_core.__file__).parents[1] / "workers" / "base_workers"
+    reduces, hands_over = set(), set()
+    for path in sorted(folder.glob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if (
+                isinstance(node, ast.Assign)
+                and ast.unparse(node.targets[0]) == "message_to_save"
+                and ast.unparse(node.value).startswith(
+                    ("json.dumps(", "to_native_assistant_envelope(")
+                )
+            ):
+                reduces.add(path.stem)
+            if (
+                isinstance(node, ast.Call)
+                and ast.unparse(node.func) == "self.finalize_conversation"
+                and ast.unparse(node.args[0]) == "message_to_save"
+                and any(
+                    keyword.arg is None and "turn_note(" in ast.unparse(keyword.value)
+                    for keyword in node.keywords
+                )
+            ):
+                hands_over.add(path.stem)
+    assert len(reduces) >= 8
+    assert reduces == hands_over
+
+
+# --- INV-COD-36: a call that failed for a passing reason -----------------------------------------
+
+
+@pytest.mark.invariant("INV-COD-36")
+@pytest.mark.parametrize("fault", sorted(BROKEN))
+def test_a_coding_run_asks_its_model_again_when_an_answer_breaks_off(
+    db, make, managed, monkeypatch, fault
+):
+    """GAP-81: one answer that broke off ended the Run, with the work of all the calls before."""
+    seen = _play(
+        db,
+        make,
+        monkeypatch,
+        managed,
+        [whole(LOOK, LS), BROKEN[fault], whole(FOUND, CAT)],
+    )
+
+    said = seen.go()
+
+    assert _run(db, seen).status == "completed", said
+    assert _run(db, seen).error is None
+    # the model was asked again with the same context, and nothing of the broken answer is kept
+    first, broken, again, last = seen.calls
+    assert broken["messages"][1:] == again["messages"][1:]
+    assert [m["content"] for m in last["messages"] if m.get("tool_calls")] == [
+        LOOK,
+        FOUND,
+    ]
+    assert _ran(seen) == ["ls", "cat cart.py"]
+    assert "never" not in "".join(m.content for m in _thread(db, seen))
+    # the client is told of no failure, and nothing that the provider said reaches it
+    assert '"type": "error"' not in said and "h-31" not in said
+    assert len(seen.waited) == orchestrator_core.CALL_FAULT_WAITS[0]
+    # each try is a call of its own: its own admission, and only a whole answer is settled
+    attempts = condensing._attempts(db, seen.bundle.run)
+    assert len(attempts) == len({a.attempt_id for a in attempts}) == 4
+    assert managed.billing.count("admit") == 4
+    assert 3 <= managed.billing.count("settle") <= 4
+
+
+@pytest.mark.invariant("INV-COD-36")
+def test_a_coding_run_ends_when_asking_again_does_not_help(
+    db, make, managed, monkeypatch
+):
+    waits = orchestrator_core.CALL_FAULT_WAITS
+    away = BROKEN["the provider is away"]
+    # a whole answer in between gives the next fault all its tries again
+    script = [away] * len(waits) + [whole(LOOK, LS)] + [away] * (len(waits) + 1)
+    seen = _play(db, make, monkeypatch, managed, script)
+
+    said = seen.go()
+
+    run = _run(db, seen)
+    assert (run.status, run.error) == ("failed", safe_errors.RUN_FAILED)
+    assert len(seen.calls) == len(script)
+    assert len(seen.waited) == 2 * sum(waits)
+    assert list(waits) == sorted(waits) and waits[0] >= 1
+    assert _ran(seen) == ["ls"]
+    assert safe_errors.STREAM_FAILED in said and "h-31" not in said
+
+
+def _no_credit(managed, monkeypatch):
+    async def refuse(action, body):
+        managed.billing.calls.append((action, body))
+        raise safe_errors.InsufficientManagedCredit()
+
+    monkeypatch.setattr(managed.billing, "post", refuse)
+
+
+def _refused(code, message, param="messages"):
+    error = {
+        "type": "invalid_request_error",
+        "code": code,
+        "message": message,
+        "param": param,
+    }
+    return lambda body: httpx.Response(400, json={"error": error})
+
+
+#: What another call would meet again, or must not be made after: (the answer, the Run's text).
+FINAL = {
+    "the owner has no credit": (None, safe_errors.InsufficientManagedCredit().args[0]),
+    "the provider refuses the request": (
+        _refused("invalid_value", "bad value"),
+        safe_errors.RUN_FAILED,
+    ),
+    "the context does not fit": (
+        _refused("validation_error", "maximum context length is 9", None),
+        safe_errors.RUN_FAILED,
+    ),
+    "the provider refuses the key": (
+        lambda body: httpx.Response(403, text="no"),
+        safe_errors.RUN_FAILED,
+    ),
+    "a whole answer without its usage": (
+        lambda body: _answer([*_turn("Done."), _delta({}, "stop")]),
+        safe_errors.RUN_FAILED,
+    ),
+}
+
+
+@pytest.mark.invariant("INV-COD-36")
+@pytest.mark.parametrize("reason", sorted(FINAL))
+def test_a_refusal_is_not_asked_again(db, make, managed, monkeypatch, reason):
+    refusal, text = FINAL[reason]
+    seen = _play(db, make, monkeypatch, managed, [refusal, whole("Done.")])
+    if refusal is None:
+        _no_credit(managed, monkeypatch)
+
+    seen.go()
+
+    run = _run(db, seen)
+    assert (run.status, run.error) == ("failed", text)
+    assert len(seen.calls) == (0 if refusal is None else 1) and seen.waited == []
+    assert managed.billing.count("admit") == 1
+
+
+@pytest.mark.invariant("INV-COD-36")
+def test_only_a_coding_run_asks_again_and_never_after_a_fault_of_our_own(
+    db, make, managed, monkeypatch
+):
+    from src.api.entities_api.services.message_service import MessageService
+
+    away = BROKEN["the provider is away"]
+    other = _play(db, make, monkeypatch, managed, [away], declared=False)
+    other.go()
+    assert _run(db, other).status == "failed"
+    assert len(other.calls) == 1 and other.waited == []
+
+    ours = _play(db, make, monkeypatch, managed, [])
+
+    def fault(self, *args, **kwargs):
+        raise ValueError("a bug of ours")
+
+    monkeypatch.setattr(MessageService, "get_identified_messages_internal", fault)
+    ours.go()
+    assert _run(db, ours).status == "failed"
+    assert ours.calls == [] and ours.waited == []
+
+
+@pytest.mark.invariant("INV-COD-36")
+def test_the_owners_cancel_ends_the_wait_and_nothing_is_asked_after_it(
+    db, make, managed, monkeypatch
+):
+    away = BROKEN["the provider is away"]
+    seen = _play(db, make, monkeypatch, managed, [away, away])
+
+    def cancel():
+        if len(seen.waited) == orchestrator_core.CALL_FAULT_WAITS[0] + 2:
+            db.expire_all()
+            db.get(Run, seen.bundle.run.id).status = "cancelled"
+            db.commit()
+
+    seen.on_wait = cancel
+    try:
+        seen.go()
+    except asyncio.CancelledError:
+        pass
+
+    assert _run(db, seen).status == "cancelled"
+    # the second wait was cut short, and the model was not asked a third time
+    assert len(seen.calls) == 2
+    assert len(seen.waited) == orchestrator_core.CALL_FAULT_WAITS[0] + 2
+    assert len(seen.waited) < sum(orchestrator_core.CALL_FAULT_WAITS[:2])
+
+
+@pytest.mark.invariant("INV-COD-36")
+@pytest.mark.parametrize("action", ["admit", "settle"])
+def test_a_billing_service_that_is_away_for_a_moment_ends_no_coding_run(
+    db, make, managed, monkeypatch, action
+):
+    """Its deployment restarts it: the call that met the restart is made again, as a new one."""
+    seen = _play(db, make, monkeypatch, managed, [whole(LOOK, LS)])
+    post, failed = managed.billing.post, []
+
+    async def away_once(what, body):
+        if what == action and not failed:
+            failed.append(body["attempt_id"])
+            raise call_faults.ProviderFault("Managed billing unavailable.")
+        return await post(what, body)
+
+    monkeypatch.setattr(managed.billing, "post", away_once)
+    if action == "settle":
+        # the answer was whole but is not released before its settlement: it is asked for again
+        script = [whole("Lost.", CAT), whole(LOOK, LS)]
+        monkeypatch.setattr(
+            managed.provider,
+            "handler",
+            lambda request, turns=iter(script): (
+                seen.calls.append(json.loads(request.content))
+                or next(turns, whole("Done."))(seen.calls[-1])
+            ),
+        )
+
+    said = seen.go()
+
+    assert _run(db, seen).status == "completed", said
+    assert _ran(seen) == ["ls"]
+    assert failed[0] not in {
+        body["attempt_id"] for what, body in managed.billing.calls if what == "settle"
+    }
+
+
+@pytest.mark.invariant("INV-COD-36")
+def test_the_billing_client_says_which_failures_pass(monkeypatch, tmp_path):
+    from src.api.entities_api.clients.managed_billing_bridge import (
+        ManagedBillingBridge,
+    )
+
+    def post(action, answer):
+        class Client(httpx.AsyncClient):
+            def __init__(self, **kwargs):
+                super().__init__(transport=httpx.MockTransport(answer))
+
+        with monkeypatch.context() as patched:
+            patched.setattr(httpx, "AsyncClient", Client)
+            bridge = ManagedBillingBridge("https://billing.example.invalid", "a" * 64)
+            with pytest.raises(RuntimeError) as failed:
+                asyncio.run(bridge._post(action, {}))
+        return failed.value
+
+    def says(status, text="x"):
+        return lambda request: httpx.Response(status, text=text)
+
+    for passes, action, answer in (
+        (True, "admit", says(502)),
+        (True, "admit", says(429)),
+        (True, "admit", says(200, "<html>")),
+        (True, "admit", _raises(httpx.ConnectError("refused"))),
+        (True, "settle", _raises(httpx.ReadTimeout("late"))),
+        # a conflict at the settlement is about its own attempt, one at the admission a refusal
+        (True, "settle", says(409)),
+        (False, "admit", says(409)),
+        (False, "admit", says(402)),
+        (False, "admit", says(403)),
+        (False, "settle", says(422)),
+    ):
+        error = post(action, answer)
+        assert call_faults.is_passing(error) is passes, (action, error)
+        if not isinstance(error, safe_errors.InsufficientManagedCredit):
+            assert str(error) == "Managed billing unavailable."
+
+
+@pytest.mark.invariant("INV-COD-36")
+def test_every_answer_that_the_stream_reader_refuses_may_be_asked_for_again():
+    """The proofs above break a stream in the ways that a provider does; the reader refuses more
+    (a frame that is no object, a call that changes its id), and each is the same to a Run.
+    """
+    from src.api.entities_api.clients import delta_normalizer
+
+    tree = ast.parse(Path(delta_normalizer.__file__).read_text(encoding="utf-8"))
+    reader = next(
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.AsyncFunctionDef) and node.name == "async_iter_deltas"
+    )
+    raised = [
+        ast.unparse(node.exc.func)
+        for node in ast.walk(reader)
+        if isinstance(node, ast.Raise) and node.exc is not None
+    ]
+    assert len(raised) >= 17
+    assert set(raised) == {"BrokenAnswer", "ProviderFault"}
+
+
+@pytest.mark.invariant("INV-COD-36")
+def test_a_failure_passes_only_when_it_says_nothing_about_the_request():
+    def answered(status):
+        request = httpx.Request("POST", "https://provider.example.invalid")
+        return httpx.HTTPStatusError(
+            "x", request=request, response=httpx.Response(status, request=request)
+        )
+
+    passing = [answered(status) for status in (408, 409, 425, 429, 500, 502, 503, 529)]
+    passing += [
+        httpx.ReadTimeout("x"),
+        httpx.RemoteProtocolError("x"),
+        call_faults.ProviderFault("x"),
+        call_faults.BrokenAnswer("x"),
+    ]
+    final = [answered(status) for status in (400, 401, 402, 403, 404, 413, 422)]
+    final += [
+        ValueError("x"),
+        RuntimeError("x"),
+        TimeoutError(),
+        safe_errors.SafeError("x"),
+        safe_errors.InsufficientManagedCredit(),
+        asyncio.CancelledError(),
+    ]
+    assert [call_faults.is_passing(e) for e in passing] == [True] * len(passing)
+    assert [call_faults.is_passing(e) for e in final] == [False] * len(final)

@@ -912,6 +912,19 @@ Phase 2 (coding tools):
   text reaches the model on every worker (research E42, D74 and E52).
 - **FR-021** (completion budget): A coding Run whose Assistant leaves its maximum on Auto MUST ask for
   the model's completion cap. No invariant: a test of the request options (tasks.md).
+- **FR-064** (what the model writes beside a call; tasks T108, built on 2026-12-23): The words that a
+  coding Run's model writes in a turn that calls a tool MUST be stored with that turn's calls and
+  MUST go back to the model with them in every later context, a masked one too, and into a summary.
+  The stored content of the message MUST stay the calls alone, and only words that the engine stored
+  for a Run may count as the model's. Contract: contracts/context-condensation.md, section 2.
+  Invariant: INV-COD-35.
+- **FR-065** (a call to the model that fails; tasks T109, built on 2026-12-23): A coding Run whose
+  model call failed for a reason that may be gone at the next call (the provider or the billing
+  service was away or busy, the answer broke off or is no whole turn) MUST ask again with the same
+  context, at most three times in a row and after a growing wait, each try a turn of the budget and
+  an accounted attempt of its own; nothing of the broken answer may be stored or executed, and the
+  owner's cancel MUST end the wait. A refusal MUST end the Run at once. Contract:
+  contracts/coding-tools.md, section 6. Invariant: INV-COD-36.
 - **FR-022** (results): The owner MUST be able to export the workspace as a diff against its
   baseline or as an archive, stored as a file of the owner through the Files service. Covered by
   INV-COD-03 and INV-COD-04. As built in phase 2a, a diff is stored as

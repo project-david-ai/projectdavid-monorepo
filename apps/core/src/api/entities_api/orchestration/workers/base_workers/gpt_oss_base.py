@@ -32,6 +32,7 @@ from src.api.entities_api.orchestration.mixins.provider_mixins import _ProviderM
 from src.api.entities_api.platform_tools.delegated_model_map.delegation_model_map import (
     get_delegated_model,
 )
+from src.api.entities_api.services.coding_condensation import turn_note
 
 load_dotenv()
 LOG = LoggingUtility()
@@ -667,7 +668,15 @@ class GptOssBaseWorker(
 
             if message_to_save and not defer_research_final:
                 await self.finalize_conversation(
-                    message_to_save, thread_id, self.assistant_id, run_id
+                    message_to_save,
+                    thread_id,
+                    self.assistant_id,
+                    run_id,
+                    **turn_note(
+                        getattr(self, "_coding", None),
+                        assistant_reply,
+                        tool_calls_batch,
+                    ),
                 )
 
             if not defer_research_final:

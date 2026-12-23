@@ -32,6 +32,7 @@ from src.api.entities_api.orchestration.engine.orchestrator_core import Orchestr
 
 # --- MIXINS ---
 from src.api.entities_api.orchestration.mixins.provider_mixins import _ProviderMixins
+from src.api.entities_api.services.coding_condensation import turn_note
 
 load_dotenv()
 LOG = LoggingUtility()
@@ -631,7 +632,15 @@ class QwenBaseWorker(
             )
             if message_to_save and not defer_research_final and not empty_turn:
                 await self.finalize_conversation(
-                    message_to_save, thread_id, self.assistant_id, run_id
+                    message_to_save,
+                    thread_id,
+                    self.assistant_id,
+                    run_id,
+                    **turn_note(
+                        getattr(self, "_coding", None),
+                        assistant_reply,
+                        tool_calls_batch,
+                    ),
                 )
 
             if not defer_research_final and not empty_turn:

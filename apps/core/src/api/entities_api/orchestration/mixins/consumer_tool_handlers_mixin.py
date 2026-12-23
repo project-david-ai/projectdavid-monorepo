@@ -677,6 +677,8 @@ class ConsumerToolHandlersMixin:
         assistant_id: str,
         run_id: str,
         final_status: Optional[str] = None,
+        *,
+        note: Optional[str] = None,
     ) -> None:
         """Persist assistant output without implicitly completing the Run.
 
@@ -685,6 +687,9 @@ class ConsumerToolHandlersMixin:
         status transition. ``final_status`` remains as an explicit
         compatibility escape hatch for callers that intentionally want
         this operation to perform a transition.
+
+        ``note``: what a coding Run's model wrote beside the calls that ``assistant_reply``
+        holds; it is stored with them (``coding_condensation.turn_note``, INV-COD-35).
         """
         if not assistant_reply:
             return
@@ -715,6 +720,7 @@ class ConsumerToolHandlersMixin:
             is_error=False,
             **({"bind_generated_artifacts": True} if bind_artifacts else {}),
             **({"web_media_run_id": run_id} if select_media else {}),
+            **({"note": note} if note else {}),
         )
         if select_media and message is not None:
             # Queue only data returned by durable assistant-message persistence.
@@ -770,6 +776,7 @@ class ConsumerToolHandlersMixin:
         forced_status: Optional[str] = None,
         web_media_run_id: Optional[str] = None,
         bind_generated_artifacts: bool = False,
+        note: Optional[str] = None,
     ) -> Any:
         harness = getattr(self._native_exec, "harness", None)
         message = self._native_exec.message_svc.save_assistant_message_chunk(
@@ -783,6 +790,7 @@ class ConsumerToolHandlersMixin:
             **({"harness_epoch_id": harness.epoch_id} if harness is not None else {}),
             **({"bind_generated_artifacts": True} if bind_generated_artifacts else {}),
             **({"web_media_run_id": web_media_run_id} if web_media_run_id else {}),
+            **({"note": note} if note else {}),
         )
 
         # Push to Redis cache so the next turn's context build sees this message.

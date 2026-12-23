@@ -38,6 +38,7 @@ from src.api.entities_api.orchestration.mixins.provider_mixins import _ProviderM
 from src.api.entities_api.platform_tools.delegated_model_map.delegation_model_map import (
     get_delegated_model,
 )
+from src.api.entities_api.services.coding_condensation import turn_note
 from src.api.entities_api.utilities.safe_errors import STREAM_FAILED
 
 load_dotenv()
@@ -489,7 +490,20 @@ class DefaultBaseWorker(
             )
             if message_to_save and not empty_turn:
                 await self.finalize_conversation(
-                    message_to_save, thread_id, self.assistant_id, run_id
+                    message_to_save,
+                    thread_id,
+                    self.assistant_id,
+                    run_id,
+                    # The text protocol's message holds the whole reply already.
+                    **(
+                        turn_note(
+                            getattr(self, "_coding", None),
+                            state.assistant_reply,
+                            tool_calls_batch,
+                        )
+                        if g97_native_mode
+                        else {}
+                    ),
                 )
 
             if g97_native_mode and stop_event.is_set():

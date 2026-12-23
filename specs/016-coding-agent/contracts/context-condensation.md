@@ -2,10 +2,10 @@
 
 Built in phase 3 (tasks T039 to T041). It replaces the legacy truncation (research E17) for Runs
 whose snapshot declares the coding tool; every other Run keeps the legacy truncation, whose faults
-are the open gap GAP-53 of `runs` (the proposed PG-01). Rules: INV-COD-12, INV-COD-13 and PI-19
-([invariants.md](invariants.md)). Evidence: masking old observations matches LLM summarisation at
-half the cost of keeping everything, and a hybrid saves more (research O5); OpenHands keeps a head
-and a tail and summarises the middle (research O1).
+are the open gap GAP-53 of `runs` (the proposed PG-01). Rules: INV-COD-12, INV-COD-13, INV-COD-35
+and PI-19 ([invariants.md](invariants.md)). Evidence: masking old observations matches LLM
+summarisation at half the cost of keeping everything, and a hybrid saves more (research O5); OpenHands
+keeps a head and a tail and summarises the middle (research O1).
 
 The rules and the reads are in `services/coding_condensation.py`; the engine's side (measure, steps,
 the summary call, the records) is `orchestration/mixins/condensation_mixin.py`. The context builder
@@ -55,6 +55,11 @@ start (else both defaults); `CODING_KEEP_RECENT_EXCHANGES` is a whole number fro
   (GAP-71). The context moves an answer behind its call, counts the first one, gives a call that has
   none the words that recovery stores for an unknown outcome (INV-HRN-09) and leaves out a tool
   message that answers no call. It is measured, masked and written into a summary in that form.
+- What the model wrote beside its calls, with them (INV-COD-35, tasks T108, GAP-80). The message
+  that holds a turn's calls has the words in its metadata, `{"coding_note": {"text": <the words>}}`,
+  and the context gives them as that message's text. They count in the estimate, masking leaves them,
+  and a summary is given them. Only a message that the engine wrote for a Run has them: the key on a
+  client's message says nothing to the model.
 - The newest exchange: the newest tool exchange and every message after it, as stored (never
   masked, summarised or left out).
 - Every stored message, unchanged: condensation changes what a call sees, never the thread.
