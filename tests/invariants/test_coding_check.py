@@ -1467,6 +1467,14 @@ def checked(coding, monkeypatch):
     """The coding service whose guest checks a copy: a thread's workspace with ``PROJECT`` in it,
     as an import would have left it, and the Runs of that thread."""
     monkeypatch.setattr(coding_session, "CHECK_SOURCE", GUEST)
+    fixed = coding_session.guest_environment
+
+    def with_these_programs(environment, **more):
+        """The sandbox's image has pytest; the Python of the machine that runs this may have none."""
+        env = fixed(environment, **more)
+        return {**env, "PATH": f"{os.path.dirname(sys.executable)}:{env['PATH']}"}
+
+    monkeypatch.setattr(coding_session, "guest_environment", with_these_programs)
     service = coding.default
 
     def admission(run="run_a", **more):
