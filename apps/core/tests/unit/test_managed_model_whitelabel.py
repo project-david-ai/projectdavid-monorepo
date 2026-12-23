@@ -134,6 +134,10 @@ def test_run_read_model_canonicalizes_historical_managed_id_without_mutation():
     )
     read_model = RunService()._to_read_model(run_obj)
     assert read_model.model == "projectdavid/kimi-k3"
+    assert (
+        RunService()._to_read_model(run_obj, public=False).model
+        == "bedrock/global.moonshotai.kimi-k3"
+    )
     assert run_obj.model == "bedrock/global.moonshotai.kimi-k3"
 
     run_obj.model = "together-ai/meta-llama/Llama-3.3-70B-Instruct"
@@ -171,6 +175,10 @@ def test_assistant_read_model_canonicalizes_historical_managed_id():
     svc = AssistantService.__new__(AssistantService)
     read_model = svc.map_to_read_model(db_asst)
     assert read_model.model == "projectdavid/kimi-k3.1"
+    assert (
+        svc.map_to_read_model(db_asst, public=False).model
+        == "bedrock/global.moonshotai.kimi-k3.1"
+    )
 
 
 def test_openai_catalogue_exposes_only_canonical_ids_and_resolves_legacy_aliases(

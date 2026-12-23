@@ -608,7 +608,7 @@ class AssistantService:
                     detail="Assistant not found",
                 )
 
-            return self.map_to_read_model(db_asst)
+            return self.map_to_read_model(db_asst, public=False)
 
     def update_assistant(
         self,
@@ -887,10 +887,12 @@ class AssistantService:
     def map_to_read_model(
         self,
         db_asst: Assistant,
+        *,
+        public: bool = True,
     ) -> validator.AssistantRead:
         data = db_asst.__dict__.copy()
         data.pop("_sa_instance_state", None)
         data["tools"] = db_asst.tool_configs or []
-        if "model" in data:
+        if public and "model" in data:
             data["model"] = to_public_model_id(data.get("model"))
         return validator.AssistantRead.model_validate(data)

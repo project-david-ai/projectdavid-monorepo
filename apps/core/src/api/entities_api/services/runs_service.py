@@ -102,8 +102,15 @@ class RunService:
             raise HTTPException(status_code=404, detail="Run not found")
         return run
 
-    def _to_read_model(self, r: Run) -> validator.Run:
-        """Standardized mapping to prevent 'missing field' errors in Pydantic."""
+    def _to_read_model(self, r: Run, *, public: bool = True) -> validator.Run:
+        """Standardized mapping to prevent 'missing field' errors in Pydantic.
+
+        ``public=True`` (default) projects managed routes to canonical
+        ``projectdavid/<slug>`` identifiers for customer-facing responses.
+        Internal orchestration callers (``retrieve_run`` without ``user_id``)
+        pass ``public=False`` so routing, delegation, and lineage checks see
+        the exact internal route.
+        """
         # Coerce stale/malformed truncation_strategy values from old dev runs.
         # '{}', '', or any non-enum string → None (schema accepts Optional).
         raw_truncation = r.truncation_strategy
@@ -125,7 +132,7 @@ class RunService:
             max_completion_tokens=r.max_completion_tokens,
             max_prompt_tokens=r.max_prompt_tokens,
             meta_data=self._ensure_dict(r.meta_data),
-            model=to_public_model_id(r.model or ""),
+            model=to_public_model_id(r.model or "") if public else (r.model or ""),
             object=r.object or "thread.run",
             parallel_tool_calls=bool(r.parallel_tool_calls),
             required_action=r.required_action,
@@ -372,7 +379,7 @@ class RunService:
             if user_id is not None:
                 self._assert_owner(run, user_id)
 
-            base_data = self._to_read_model(run).dict()
+            base_data = self._to_read_model(run, public=user_id is not None).dict()
             if (
                 user_id is not None
                 and os.getenv("INFERENCE_USAGE_PERSISTENCE", "0") == "1"
