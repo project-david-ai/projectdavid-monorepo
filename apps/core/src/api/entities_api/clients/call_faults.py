@@ -4,7 +4,8 @@ A coding Run makes one model call after another, so an answer that breaks off on
 throw away the work of all the calls before it. The clients raise these classes for a fault that
 passes: the provider or the billing service was away or busy, the connection broke, or the
 answer that came is not a whole turn. The engine then asks the Run's model again
-(``OrchestratorCore._wait_before_asking_again``).
+(``OrchestratorCore._wait_before_asking_again``): up to three more times while nothing of an answer
+has come, and once more after one that began, because that one is paid for (``AnswerFrames``).
 
 Everything else keeps ending the Run at once, because a second call would meet it again or must
 not be made: a refusal (no credit, a request that the provider confirmed invalid, a context that
@@ -16,7 +17,7 @@ Each class keeps the type and the text that its place always raised, so a caller
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import Any, AsyncIterable, Optional
 
 import httpx
 
@@ -45,7 +46,33 @@ class ProviderFault(PassingFault, RuntimeError):
 
 
 class BrokenAnswer(PassingFault, ValueError):
-    """The provider answered, and what came is not a whole turn that can be used."""
+    """The provider answered, and what came is not a whole turn that can be used. Whoever pays for
+    the Run's calls pays for this one as well."""
+
+
+class AnswerFrames:
+    """The frames of one answer as they come. Once a part of the answer is there, a fault that passes
+    is one of an answer that broke off (``BrokenAnswer``), whatever ended it: the connection, the
+    provider, or the billing service that did not take the settlement of a whole one.
+    """
+
+    def __init__(self, frames: AsyncIterable[Any]) -> None:
+        self._frames = aiter(frames)
+        self.began = False
+
+    def __aiter__(self) -> AnswerFrames:
+        return self
+
+    async def __anext__(self) -> Any:
+        try:
+            frame = await anext(self._frames)
+        except Exception as fault:
+            if self.began and is_passing(fault):
+                raise BrokenAnswer("The provider's answer broke off.") from fault
+            raise
+        # A frame that reports a failure is no part of an answer.
+        self.began = self.began or not (isinstance(frame, dict) and frame.get("error"))
+        return frame
 
 
 def broke_off(finish_reason: Optional[str]) -> bool:

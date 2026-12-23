@@ -392,7 +392,8 @@ outcome only (INV-COD-10). A command that was not run is `refused` since tasks T
   frame of the stream normaliser that a worker passes on (research E52). A stream that requires
   native tool calls hands a coding Run's cut-off reply to the engine, with each call's arguments
   only when they are a complete JSON object, and still refuses the cut-off reply of every other
-  Run (research E42 and D74, tasks T055).
+  Run (research E42 and D74, tasks T055). The reply is one of no use (next rule but one): when it is the
+  second in a row its calls get the same text, and the Run fails with the words that the next rule names.
 - **A reply that was cut off before it called a tool (INV-COD-39, tasks T116, research D104).** A reply
   without a tool call ends the task, so one that the completion budget cut off, in its words or in its
   reasoning, must not be taken for it. Nothing of it is stored, the client is sent no `complete` frame,
@@ -403,22 +404,33 @@ outcome only (INV-COD-10). A command that was not run is `refused` since tasks T
   for. The thread never holds it: the engine keeps the step and the reason (`cut_off`) beside the calls of
   the next reply that has some, and makes the message again from them, so it stands there in the Run's
   later calls. A later Run of the thread is not told of it. Every such reply is a turn of the budget and
-  takes one of the three further tries in a row that a failed call has; a reply that ends as replies end
-  gives all of them back. With none left the Run fails with `The model reached its limit of output tokens
-  again and again before it finished a reply or a tool call. Allow it more output tokens, ask for less at
-  once, or choose another model.` and the reason code `reply_cut_off`. Between a cut-off reply and the
+  one of no use (next rule). When it is the second in a row the Run fails with `The model reached its limit
+  of output tokens before it finished a reply or a tool call, and asking it again did not help. Allow it
+  more output tokens, ask for less at once, or choose another model.` and the reason code `reply_cut_off`. Between a cut-off reply and the
   next one with calls the reason is in the worker's memory alone: a Run that another worker takes over
   just then is asked again without the message. A reply whose stream ended without a finish reason and
   left nothing open is a whole one, because some servers name none. Every other Run ends with a cut-off
   reply, as before.
-- **A call to the model that fails (INV-COD-36, tasks T109 and T116, research D98).** A coding Run asks
+- **One more reply in a row (INV-COD-36, tasks T149, research D125).** Whoever pays for a Run's calls pays
+  for a reply that is of no use as for any other. That is a reply that broke off or is no whole turn, one
+  that was cut off (with a call in it or without) and one that says nothing and calls nothing (PI-13). After
+  one of them the Run asks for one more, and when that one is of no use either, whatever is wrong with each,
+  it fails with the words and the reason code of the last one: `reply_broken`, `reply_cut_off` or
+  `empty_reply`. A call that failed in between, before anything of an answer had come, changes nothing in
+  this count. A reply that is of use begins it anew, one that the check before the end sends back
+  (INV-COD-41) as well.
+- **A call to the model that fails (INV-COD-36, tasks T109, T116 and T149, research D98).** A coding Run asks
   its model again when the reason may be gone at the next call: a connection that failed or broke off,
   HTTP 408, 409, 425, 429 or 5xx, an error in the stream, a billing service that is away, or an answer
   that is no whole turn: no end; no finish reason in the middle of something; a finish reason that denies
   its calls, or that says that a part was withheld (`content_filter`) or that the provider gave up
   (`error`, `abort`, `insufficient_system_resource`); a frame that cannot be read; arguments that are no
-  JSON. It waits 1, 5 and 20 seconds before the first, second and third further try in a row; then the Run
-  fails as before. Nothing of the answer that broke off is stored or executed, a whole call in it neither;
+  JSON. While nothing of an answer has come it waits 1, 5 and 20 seconds before the first, second and third
+  further try in a row; then the Run fails as before. An answer has begun with its first frame that is not
+  itself the report of an error. After one that had begun, whatever ended it (the settlement of a whole one
+  that failed as well), the Run waits one second and asks for one more reply in a row, as the rule above
+  says; then it fails with `The model's reply did not arrive whole or could not be read, and asking it again
+  did not help. Try the task again, or choose another model.` and the reason code `reply_broken`. Nothing of the answer that broke off is stored or executed, a whole call in it neither;
   each try is a turn of the Run's budget and, on a managed model, an attempt with its own admission; the
   owner's cancel ends the wait. The client sees what the answer had streamed, a blank line behind it where
   that had words, and then the next answer's text, and no error. A refusal (no credit, a refused

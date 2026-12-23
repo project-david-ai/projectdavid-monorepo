@@ -25,6 +25,7 @@ import asyncio
 import importlib
 import json
 import logging
+import re
 import sys
 import types
 import uuid
@@ -144,6 +145,7 @@ def _frames(path, answer, calls_are_data=False):
         thought += "</think>" if answer.thinks and answer.text else ""
         text = thought + (answer.text or "")
         lines = [{"choices": [{"index": 0, "text": text, "finish_reason": None}]}]
+        lines = lines if text else []
         end = [{"choices": [{"index": 0, "text": "", "finish_reason": answer.finish}]}]
     rendered = [json.dumps(line) for line in lines]
     rendered += ["{" + answer.garbage] if answer.garbage else []
@@ -305,6 +307,16 @@ BROKEN = {
     "the server is away": said(status=503),
     "the server is slow": said(raises=httpx.ReadTimeout("h-31 is slow")),
     "there is no server": said(raises=httpx.ConnectError("no route to h-31")),
+    "an error in the place of a reply": said(
+        finish=None, done=False, error={"message": "h-31", "code": 503}
+    ),
+}
+#: Those in which nothing of a reply came, so that there is none to pay for.
+UNSERVED = {
+    "the server is away",
+    "the server is slow",
+    "there is no server",
+    "an error in the place of a reply",
 }
 #: Whole replies in which nothing is said.
 EMPTY = {"only thoughts": said(thinks=TALK), "nothing at all": said()}
@@ -327,10 +339,11 @@ def _what_followed(seen, n):
 
 @pytest.mark.invariant("INV-COD-39", "INV-COD-36", "INV-COD-11", "PI-13")
 @pytest.mark.parametrize("kind", sorted(MODELS))
-def test_only_a_whole_reply_ends_a_coding_run(db, make, monkeypatch, kind):
+def test_only_a_whole_reply_ends_a_coding_run(db, make, monkeypatch, caplog, kind):
     """GAP-92: a reply that was cut off, or that broke off, without a call ended the Run as done on
     each of these workers, and a call that was all there of an answer without its end was run. One
     Run meets every ending, each behind a call that is answered."""
+    caplog.set_level(logging.WARNING)
     script, at = [], {}
     for name, answer in {**CUT_OFF, **CUT_OFF_BEHIND_A_CALL, **BROKEN, **EMPTY}.items():
         script.append(said(shell(f"echo before {name}")))
@@ -360,6 +373,64 @@ def test_only_a_whole_reply_ends_a_coding_run(db, make, monkeypatch, kind):
     # and the client hears of no failure, nor of what the server said of it, and of one end
     assert '"type": "error"' not in seen.said and "h-31" not in seen.said
     assert seen.said.count('"status": "complete"') == 1
+    # whether a reply had come is what decides how often the Run may ask again
+    counted = re.findall(r"failed in a row: (\d) calls, (\d) replies", caplog.text)
+    assert dict(zip(BROKEN, counted, strict=True)) == {
+        name: ("1", "0") if name in UNSERVED else ("0", "1") for name in BROKEN
+    }
+
+
+#: Replies that came and are of no use, one of each sort, and how a Run ends whose last one it was.
+LOST = {
+    "cut off": (CUT_OFF["cut off in its words"], "REPLY_CUT_OFF"),
+    "cut off in its calls": (
+        CUT_OFF_BEHIND_A_CALL["cut off behind a call"],
+        "REPLY_CUT_OFF",
+    ),
+    "broken off": (BROKEN["a call and no end"], "REPLY_BROKEN"),
+    "empty": (EMPTY["only thoughts"], "EMPTY_REPLY"),
+}
+
+
+def _ended_after_its_last_reply(db, seen, script, reason):
+    """The Run failed at the end of ``script``, with the words and the code of ``reason``."""
+    text = getattr(safe_errors, reason)
+    assert (seen.run.status, seen.run.error) == ("failed", text), seen.said
+    assert len(seen.calls) == len(script)
+    assert f'"type": "error", "content": "{text}"' in seen.said
+    (ended,) = condensing._events(db, seen.bundle.thread.id, (v.RUN_ENDED["failed"],))
+    assert ended.details["reason_code"] == reason.lower()
+
+
+@pytest.mark.invariant("INV-COD-36", "INV-COD-39", "INV-COD-11", "PI-13")
+@pytest.mark.parametrize("last", sorted(LOST))
+@pytest.mark.parametrize("first", sorted(LOST))
+def test_a_coding_run_asks_for_one_reply_more_in_a_row(db, make, monkeypatch, first, last):
+    """Whoever pays for the Run pays for each of them, so there is no third, whatever was wrong
+    with the two and whether the server was away in between. Only a reply of use begins the count
+    anew."""
+    (lost, _), (again, reason) = LOST[first], LOST[last]
+    away = BROKEN["the server is away"]
+    script = [lost, said(shell("ls")), lost, away, again]
+
+    seen = play(db, make, monkeypatch, "default", script)
+
+    _ended_after_its_last_reply(db, seen, script, reason)
+    # nothing of the two is run, and a call that is kept has its answer, also at the end of the Run
+    assert seen.ran == ["ls"]
+    refused = [first, first, last].count("cut off in its calls")
+    assert [m.role for m in seen.thread] == ["user"] + ["assistant", "tool"] * (refused + 1)
+
+
+@pytest.mark.invariant("INV-COD-36", "INV-COD-39")
+@pytest.mark.parametrize("last", ["cut off", "broken off"])
+@pytest.mark.parametrize("kind", sorted(MODELS))
+def test_every_worker_leaves_it_to_the_engine_how_often_it_asks(db, make, monkeypatch, kind, last):
+    first = {"cut off": "broken off", "broken off": "cut off"}[last]
+    script = [LOST[first][0], LOST[last][0]]
+    seen = play(db, make, monkeypatch, kind, script)
+    _ended_after_its_last_reply(db, seen, script, LOST[last][1])
+    assert seen.ran == [] and [m.role for m in seen.thread] == ["user"]
 
 
 @pytest.mark.invariant("INV-COD-39", "INV-COD-36")
@@ -369,7 +440,9 @@ def test_a_client_reads_the_replies_in_a_row_as_paragraphs(db, make, monkeypatch
     next words followed it without a space. A turn that showed nothing leaves nothing to part."""
     script = [
         CUT_OFF["cut off in its words"],
+        said(shell("ls")),
         CUT_OFF["cut off before a word"],
+        said(shell("ls")),
         said("Half of", finish=None, done=False),
         said(shell("ls")),
     ]
@@ -525,21 +598,20 @@ def _notices(message):
 def test_the_model_is_told_that_its_reply_was_cut_off_and_goes_on_to_see_it(
     db, make, managed, monkeypatch, family
 ):
-    """A model that thinks until its limit was asked again with the same request, and did the same
-    again: eight times in one task of a public benchmark. What it is told stays where it was said,
-    behind all that the call before was sent, so that a prompt cache can serve every later call.
+    """A model that thought until its limit was asked again with the same request and told nothing:
+    eight times in one task of a public benchmark. What it is told stays where it was said, behind
+    all that the call before was sent, so that a prompt cache can serve every later call.
     """
     script = [
         model_calls.whole(model_calls.LOOK, model_calls.LS),
         cut_off(family=family),
         model_calls.whole(model_calls.FOUND, model_calls.CAT),
         cut_off(words=TALK, family=family),
-        cut_off(family=family),
         model_calls.whole(None, model_calls.LS),
         cut_off(family=family),
     ]
     seen = model_calls._play(
-        db, make, monkeypatch, managed, script, family=family, steps=9
+        db, make, monkeypatch, managed, script, family=family, steps=8
     )
 
     client = seen.go()
@@ -547,36 +619,21 @@ def test_the_model_is_told_that_its_reply_was_cut_off_and_goes_on_to_see_it(
     assert model_calls._run(db, seen).status == "completed", client
     assert model_calls._ran(seen) == ["ls", "cat cart.py", "ls"]
     asked = [call["messages"] for call in seen.calls]
-    assert [sum(map(_notices, messages)) for messages in asked] == [
-        0,
-        0,
-        1,
-        1,
-        2,
-        3,
-        3,
-        4,
-    ]
-    # each call begins with the whole of the one before. After two cut-off replies in a row what is
-    # said of both is one message (but for Kimi): two messages of a user do not follow each other
+    assert [sum(map(_notices, messages)) for messages in asked] == [0, 0, 1, 1, 2, 2, 3]
+    # each call begins with the whole of the one before
     for n, (earlier, later) in enumerate(zip(asked, asked[1:]), start=1):
-        *head, last = earlier
-        assert later[: len(head)] == head and later != earlier, n
-        again = later[len(head)]
-        assert again == last or (
-            n == 5 and again["content"].startswith(last["content"])
-        ), n
+        assert later[: len(earlier)] == earlier and later != earlier, n
     # it is a message of its own behind the newest result, and says how many steps are left by
     # the rule of the results, whose own line stays what it was at the first of these replies
     told = [m for m in asked[-1] if _notices(m)]
     assert {m["role"] for m in told} == {"user"}
     left = [line for m in told for line in model_calls._of_steps(m["content"])]
-    assert left == [model_calls._left(4, 9), model_calls._close(2, 9)]
-    assert told[-1]["content"] == f"{NOTICE}\n{model_calls._close(2, 9)}"
+    assert left == [model_calls._left(4, 8), model_calls._close(2, 8)]
+    assert told[-1]["content"] == f"{NOTICE}\n{model_calls._close(2, 8)}"
     assert asked[-1][-1] == told[-1]
     results = [m["content"] for m in asked[-1] if m["role"] == "tool"]
     of_steps = [model_calls._of_steps(text) for text in results]
-    assert of_steps == [[], [], [model_calls._left(3, 9)]]
+    assert of_steps == [[], [], [model_calls._left(3, 8)]]
 
     # it is said to the model alone. The thread holds nothing of the replies that were cut off,
     # and beside the next calls the engine keeps which steps they were and why the Run went on
@@ -592,12 +649,12 @@ def test_the_model_is_told_that_its_reply_was_cut_off_and_goes_on_to_see_it(
     assert beside == [
         {"text": model_calls.LOOK, "step": 1},
         {"text": model_calls.FOUND, "step": 3, "went_on": [[2, "cut_off"]]},
-        {"step": 6, "went_on": [[4, "cut_off"], [5, "cut_off"]]},
+        {"step": 5, "went_on": [[4, "cut_off"]]},
         None,
     ]
     assert '"type": "error"' not in client and seen.waited == []
     # every reply was made and is paid for, those that were cut off as well
-    assert managed.billing.count("settle") == len(seen.calls) == 8
+    assert managed.billing.count("settle") == len(seen.calls) == 7
 
 
 @pytest.mark.invariant("INV-COD-36")
@@ -636,14 +693,15 @@ def test_a_later_run_is_not_told_of_an_earlier_ones_cut_off_replies(
 
 
 @pytest.mark.invariant("INV-COD-39", "INV-COD-36")
-def test_a_coding_run_ends_when_its_model_is_cut_off_again_and_again(
+def test_the_owner_pays_for_one_more_cut_off_reply_in_a_row(
     db, make, managed, monkeypatch
 ):
-    """Cut-off replies and calls that failed share the tries that a Run has in a row."""
+    """The Run ends in words that name the limit. What was away in between made nothing to pay for
+    and has tries of its own."""
     waits = orchestrator_core.CALL_FAULT_WAITS
     away = model_calls.BROKEN["the provider is away"]
     script = [cut_off(), away, model_calls.whole(None, model_calls.LS)]
-    script += [cut_off(words=TALK), cut_off(), away, cut_off(words=TALK)]
+    script += [cut_off(words=TALK), away, away, away, cut_off()]
     seen = model_calls._play(db, make, monkeypatch, managed, script)
 
     client = seen.go()
@@ -652,16 +710,16 @@ def test_a_coding_run_ends_when_its_model_is_cut_off_again_and_again(
     assert (run.status, run.error) == ("failed", safe_errors.REPLY_CUT_OFF), client
     assert len(seen.calls) == len(script)
     # only a call that failed is waited for, as long as its place among the tries says
-    assert len(seen.waited) == waits[1] + waits[2]
+    assert len(seen.waited) == waits[0] + sum(waits)
     assert f'"type": "error", "content": "{safe_errors.REPLY_CUT_OFF}"' in client
-    # what the model said last is not in the thread, and the record names the reason
+    # the four replies that came are paid for, the call of the third step and the four beside it
+    assert managed.billing.count("settle") == len(script) - 4
+    # what the model said last is not in the thread
     assert [m.role for m in model_calls._thread(db, seen)] == [
         "user",
         "assistant",
         "tool",
     ]
-    (ended,) = condensing._events(db, seen.bundle.thread.id, (v.RUN_ENDED["failed"],))
-    assert ended.details["reason_code"] == "reply_cut_off"
     assert "output tokens" in safe_errors.REPLY_CUT_OFF
 
 
@@ -670,13 +728,16 @@ def test_the_budget_ends_a_run_whose_replies_are_cut_off(
     db, make, managed, monkeypatch
 ):
     """Each of them is a turn: it is told as one, and the last turn is the last."""
-    script = [model_calls.whole(None, model_calls.LS), cut_off(), cut_off()]
-    seen = model_calls._play(db, make, monkeypatch, managed, script, steps=3)
+    script = [model_calls.whole(None, model_calls.LS), cut_off()]
+    script += [model_calls.whole(None, model_calls.LS), cut_off()]
+    seen = model_calls._play(db, make, monkeypatch, managed, script, steps=4)
     seen.go()
     run = model_calls._run(db, seen)
     assert (run.status, run.error) == ("failed", "Maximum conversation turns exceeded")
-    assert len(seen.calls) == 3
-    assert seen.calls[2]["messages"][-1]["content"] == f"{NOTICE}\n{model_calls.LAST}"
+    assert len(seen.calls) == 4
+    told = seen.calls[2]["messages"][-1]["content"]
+    assert told == f"{NOTICE}\n{model_calls._left(2, 4)}"
+    assert seen.calls[3]["messages"][-1]["content"].endswith(model_calls.LAST)
 
 
 @pytest.mark.invariant("INV-COD-39")
@@ -909,7 +970,7 @@ def _normalised(stream):
 READERS = ("_http_stream", "_http_stream_chat")
 
 
-@pytest.mark.invariant("INV-COD-39", "INV-RUN-10")
+@pytest.mark.invariant("INV-COD-39", "INV-COD-36", "INV-RUN-10")
 @pytest.mark.parametrize("reader", READERS)
 def test_the_vllm_client_hands_over_how_a_reply_ended(monkeypatch, reader):
     """GAP-92: it gave the end of the stream a finish reason of its own ("stop"), and wrote what
@@ -942,6 +1003,13 @@ def test_the_vllm_client_hands_over_how_a_reply_ended(monkeypatch, reader):
             monkeypatch, vllm_raw_stream, lambda request: httpx.Response(200, text=body)
         )
         with pytest.raises(call_faults.ProviderFault):
+            _normalised(read(f"http://vllm.invalid{path}", {}))
+        # behind the first words of a reply it is that reply which broke off
+        begun = f"{_frames(path, said('Hel', finish=None, done=False))}{body}"
+        _client_of(
+            monkeypatch, vllm_raw_stream, lambda request: httpx.Response(200, text=begun)
+        )
+        with pytest.raises(call_faults.BrokenAnswer):
             _normalised(read(f"http://vllm.invalid{path}", {}))
     for status, passes in ((503, True), (429, True), (400, False), (404, False)):
         with pytest.raises(RuntimeError) as failed:

@@ -160,6 +160,8 @@ BROKEN = {
     ),
     "no reason for the end": lambda body: _answer([*_turn(LOOK, NEVER), _usage(body)]),
 }
+#: Those in which nothing of an answer came, so that there is none to pay for.
+UNSERVED = {"the connection fails", "the provider is busy", "the provider is away"}
 
 
 def _play(
@@ -487,10 +489,13 @@ def test_a_coding_run_asks_its_model_again_when_an_answer_breaks_off(
 def test_a_coding_run_ends_when_asking_again_does_not_help(
     db, make, managed, monkeypatch
 ):
+    """A provider that is away has made nothing to pay for: three tries more in a row, each after a
+    longer wait. An answer that broke off in between is counted apart and gives none of them back."""
     waits = orchestrator_core.CALL_FAULT_WAITS
-    away = BROKEN["the provider is away"]
+    away, broken = BROKEN["the provider is away"], BROKEN["the connection breaks off"]
     # a whole answer in between gives the next fault all its tries again
-    script = [away] * len(waits) + [whole(LOOK, LS)] + [away] * (len(waits) + 1)
+    script = [broken, away, away, away, whole(LOOK, LS)]
+    script += [away, away, broken, away, away]
     seen = _play(db, make, monkeypatch, managed, script)
 
     said = seen.go()
@@ -498,10 +503,34 @@ def test_a_coding_run_ends_when_asking_again_does_not_help(
     run = _run(db, seen)
     assert (run.status, run.error) == ("failed", safe_errors.RUN_FAILED)
     assert len(seen.calls) == len(script)
-    assert len(seen.waited) == 2 * sum(waits)
-    assert list(waits) == sorted(waits) and waits[0] >= 1
+    assert len(seen.waited) == 2 * (waits[0] + sum(waits))
+    assert list(waits) == sorted(waits) and waits[0] >= 1 and len(waits) == 3
     assert _ran(seen) == ["ls"]
     assert safe_errors.STREAM_FAILED in said and "h-31" not in said
+
+
+@pytest.mark.invariant("INV-COD-36")
+@pytest.mark.parametrize("fault", sorted(BROKEN.keys() - UNSERVED))
+def test_the_owner_pays_for_one_more_answer_that_breaks_off_in_a_row(
+    db, make, managed, monkeypatch, fault
+):
+    """What the provider sent of each is paid for, however little of it is of use."""
+    waits, away = orchestrator_core.CALL_FAULT_WAITS, BROKEN["the provider is away"]
+    script = [whole(LOOK, LS), BROKEN[fault], away, away, BROKEN[fault]]
+    seen = _play(db, make, monkeypatch, managed, script)
+
+    said = seen.go()
+
+    run = _run(db, seen)
+    assert (run.status, run.error) == ("failed", safe_errors.REPLY_BROKEN), said
+    assert len(seen.calls) == len(script) and _ran(seen) == ["ls"]
+    # one second after the answer that broke off, then what a provider that is away is given
+    assert len(seen.waited) == waits[0] + waits[0] + waits[1]
+    assert f'"type": "error", "content": "{safe_errors.REPLY_BROKEN}"' in said
+    assert "h-31" not in said
+    ended = (vocabulary.RUN_ENDED["failed"],)
+    (event,) = condensing._events(db, seen.bundle.thread.id, ended)
+    assert event.details["reason_code"] == "reply_broken"
 
 
 def _no_credit(managed, monkeypatch):
@@ -647,6 +676,33 @@ def test_a_billing_service_that_is_away_for_a_moment_ends_no_coding_run(
 
 
 @pytest.mark.invariant("INV-COD-36")
+@pytest.mark.parametrize(
+    "action, tries, asked, text",
+    [("admit", 4, 0, "RUN_FAILED"), ("settle", 2, 2, "REPLY_BROKEN")],
+)
+def test_a_billing_service_that_stays_away_ends_a_coding_run(
+    db, make, managed, monkeypatch, action, tries, asked, text
+):
+    """Without its admission nothing is asked of the provider. An answer whose settlement failed was
+    given and may still be charged, so there is one more of those and no third."""
+    seen = _play(db, make, monkeypatch, managed, [whole(LOOK, LS)] * 5)
+    post, failed = managed.billing.post, []
+
+    async def away(what, body):
+        if what == action:
+            failed.append(body["attempt_id"])
+            raise call_faults.ProviderFault("Managed billing unavailable.")
+        return await post(what, body)
+
+    monkeypatch.setattr(managed.billing, "post", away)
+    said = seen.go()
+
+    run = _run(db, seen)
+    assert (run.status, run.error) == ("failed", getattr(safe_errors, text)), said
+    assert (len(set(failed)), len(seen.calls), _ran(seen)) == (tries, asked, [])
+
+
+@pytest.mark.invariant("INV-COD-36")
 def test_the_billing_client_says_which_failures_pass(monkeypatch, tmp_path):
     from src.api.entities_api.clients.managed_billing_bridge import (
         ManagedBillingBridge,
@@ -725,7 +781,38 @@ def test_every_answer_that_the_stream_reader_refuses_may_be_asked_for_again():
         if isinstance(node, ast.Raise) and node.exc is not None
     ]
     assert len(raised) >= 17
-    assert set(raised) == {"BrokenAnswer", "ProviderFault"}
+    # an error that the stream reports is an answer that broke off once a part of one had come
+    either = "BrokenAnswer if answer.began else ProviderFault"
+    assert set(raised) == {"BrokenAnswer", either}
+
+
+@pytest.mark.invariant("INV-COD-36")
+def test_a_fault_is_one_of_an_answer_once_a_part_of_it_has_come():
+    """This decides who pays for asking again: nobody has to pay for an answer that never began."""
+    part, reports = _delta({"content": "a"}), {"error": {"message": "h-31"}}
+    passes, ours = httpx.ReadError("reset by h-31"), ValueError("a bug of ours")
+
+    def read(*frames, fault):
+        async def stream():
+            for frame in frames:
+                yield frame
+            raise fault
+
+        async def go():
+            return [frame async for frame in call_faults.AnswerFrames(stream())]
+
+        with pytest.raises(Exception) as failed:
+            asyncio.run(go())
+        return failed.value
+
+    for before in ([], [reports]):
+        assert read(*before, fault=passes) is passes
+    for before in ([part], [part, reports], [reports, part]):
+        broken = read(*before, fault=passes)
+        assert type(broken) is call_faults.BrokenAnswer and broken.__cause__ is passes
+        assert "h-31" not in str(broken)
+        # a refusal and a fault of our own stay what they are, and end the Run
+        assert read(*before, fault=ours) is ours
 
 
 @pytest.mark.invariant("INV-COD-36")

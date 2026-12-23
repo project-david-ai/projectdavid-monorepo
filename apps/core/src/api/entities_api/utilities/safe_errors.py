@@ -48,10 +48,17 @@ EMPTY_REPLY = (
     "Try again, or choose another model."
 )
 # Stored in Run.last_error and sent as the error frame when a coding Run's model reached its limit
-# of output tokens before it called a tool, and did so again at every further try (INV-COD-39).
+# of output tokens before it called a tool, and the one further reply that a Run asks for was of no
+# use either (INV-COD-39).
 REPLY_CUT_OFF = (
-    "The model reached its limit of output tokens again and again before it finished a reply "
-    "or a tool call. Allow it more output tokens, ask for less at once, or choose another model."
+    "The model reached its limit of output tokens before it finished a reply or a tool call, and "
+    "asking it again did not help. Allow it more output tokens, ask for less at once, or choose "
+    "another model."
+)
+# The same when the last of them broke off or was no whole turn (INV-COD-36).
+REPLY_BROKEN = (
+    "The model's reply did not arrive whole or could not be read, and asking it again did not "
+    "help. Try the task again, or choose another model."
 )
 # How a coding Run ends that changed its workspace and could not show with the project's own tests
 # that the change holds (INV-COD-42): as failed, and with one of these texts, never as completed.

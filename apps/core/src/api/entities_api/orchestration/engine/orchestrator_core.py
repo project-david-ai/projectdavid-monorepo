@@ -27,8 +27,9 @@ Coding tool (specs/016-coding-agent, phase 2a):
   every worker: the turn's finish reason comes from ``_provider_deltas`` or from the frame that
   a worker passes on (``_note_provider_finish``). One that called no tool does not end the Run:
   the model is asked again, and told why (INV-COD-39).
-- A coding Run whose model call failed for a passing reason (its answer broke off, the provider
-  was away) asks its model again, a few times in a row (INV-COD-36).
+- A coding Run whose model call failed for a passing reason asks its model again: up to three times
+  in a row while nothing of an answer has come (the provider was away), and once in a row after a
+  reply that came and is of no use, because that one is paid for (INV-COD-36).
 - Every worker asks ``_judge_turn`` what to do with a turn whose stream has ended, before it saves
   anything, and raises what fails: how a Run ends is decided here (INV-RUN-10).
 """
@@ -103,6 +104,7 @@ from src.api.entities_api.services.request_activity import run_tracked_sync
 from src.api.entities_api.utilities.assistant_manager import AssistantManager
 from src.api.entities_api.utilities.safe_errors import (
     EMPTY_REPLY,
+    REPLY_BROKEN,
     REPLY_CUT_OFF,
     RUN_ALREADY_EXECUTING,
     RUN_FAILED,
@@ -116,12 +118,14 @@ from src.api.entities_api.utilities.safe_errors import (
 
 LOG = LoggingUtility()
 
-# A model turn that ends with no reply and no tool call is asked once more, then fails.
-EMPTY_TURN_RETRIES = 1
+# A reply that is of no use is paid for all the same, so a Run asks for only one more in a row and
+# then fails. For every Run that is a reply that says nothing and calls nothing (PI-13), and for a
+# coding Run also one that broke off (INV-COD-36) or was cut off (INV-COD-11, INV-COD-39).
+LOST_REPLY_RETRIES = 1
 
-# A coding Run whose model call failed for a passing reason asks again: how many seconds it waits
-# before each further try in a row, after which the failure ends the Run (INV-COD-36). A reply that
-# was cut off before it called a tool takes one of the same tries, without a wait (INV-COD-39).
+# A coding Run whose model call failed for a passing reason before a reply began asks again: how many
+# seconds it waits before each further try in a row, after which the failure ends the Run
+# (INV-COD-36). After a reply that broke off it waits as before the first of them.
 CALL_FAULT_WAITS = (1, 5, 20)
 
 
@@ -744,11 +748,17 @@ class OrchestratorCore(
             return TurnEnd(kept=False, ends=False)
         return TurnEnd(kept=True, ends=True)
 
-    def _another_try(self) -> bool:
-        """Take one of the tries that a coding Run's model call has in a row; False with none left."""
-        if self._call_faults >= len(CALL_FAULT_WAITS):
+    def _ask_for_another_reply(self) -> bool:
+        """
+        Whether the Run may ask for one more reply after one that is of no use.
+
+        Whoever pays for the Run's calls pays for such a reply too, and so for at most one further
+        one in a row, whatever was wrong with each and whatever failed in between: only a reply
+        that is of use begins the count anew.
+        """
+        if self._lost_replies >= LOST_REPLY_RETRIES:
             return False
-        self._call_faults += 1
+        self._lost_replies += 1
         return True
 
     def _wait_before_asking_again(self, fault: Exception) -> Optional[int]:
@@ -760,8 +770,13 @@ class OrchestratorCore(
         meet is asked again (``clients/call_faults.py``), and only so many times in a row: a
         refusal, a cancel, a wrong setting and a fault of our own end the Run as they always did.
         """
-        if not self._coding or not is_passing(fault) or not self._another_try():
+        if not self._coding or not is_passing(fault):
             return None
+        if isinstance(fault, BrokenAnswer):
+            return CALL_FAULT_WAITS[0] if self._ask_for_another_reply() else None
+        if self._call_faults >= len(CALL_FAULT_WAITS):
+            return None
+        self._call_faults += 1
         return CALL_FAULT_WAITS[self._call_faults - 1]
 
     async def _pause(self, run_id: str, seconds: int) -> None:
@@ -911,9 +926,8 @@ class OrchestratorCore(
         self._research_synthesis_retry_pending = False
         self._research_synthesis_retry_reason = ""
         self._empty_turn = False
-        self._empty_turn_retries = 0
         self._goes_on = None
-        self._call_faults = 0
+        self._call_faults = self._lost_replies = 0
         # The time that the model is told, one for all the calls that follow (INV-RUN-08).
         self._run_clock = None
         # The coding tool's declaration from the Run's own snapshot (spec 016); set below,
@@ -1198,18 +1212,21 @@ class OrchestratorCore(
                         # a call of its own, with its own admission, and a turn of the budget.
                         LOG.warning(
                             "ORCHESTRATOR ▸ [Run: %s] Turn %s: the model call failed (%s); "
-                            "asking again in %d s (%d of %d)",
+                            "asking again in %d s (failed in a row: %d calls, %d replies)",
                             run_id,
                             turn_count,
                             type(stream_exc).__name__,
                             wait,
                             self._call_faults,
-                            len(CALL_FAULT_WAITS),
+                            self._lost_replies,
                         )
                         if shown:
                             yield _blank_line(run_id)
                         await self._pause(run_id, wait)
                         continue
+
+                    if self._coding and isinstance(stream_exc, BrokenAnswer):
+                        raise SafeError(REPLY_BROKEN) from stream_exc
 
                     authored = public_text(stream_exc, "")
                     await fail_run(self._native_exec, run_id, authored or RUN_FAILED)
@@ -1239,13 +1256,15 @@ class OrchestratorCore(
 
                     break
 
-                if self._goes_on != coding_tool.CUT_OFF:
-                    # The call ended as calls end: the next one that fails has all its tries.
-                    self._call_faults = 0
-                elif not self._another_try():
-                    raise SafeError(REPLY_CUT_OFF)
+                reason = self._provider_finish_reason
+                cut_off = bool(self._coding) and reason == "length"
+                if not (cut_off or self._goes_on or self._empty_turn):
+                    # A reply of use: the next call that fails has all its tries.
+                    self._call_faults = self._lost_replies = 0
 
                 if self._goes_on is not None:
+                    if not self._ask_for_another_reply():
+                        raise SafeError(REPLY_CUT_OFF)
                     # A coding Run's reply that called no tool and does not end the Run: the model
                     # is asked again, a turn of the budget, and its context says why (INV-COD-39).
                     LOG.warning(
@@ -1397,7 +1416,7 @@ class OrchestratorCore(
                     # Ask once more: the thread is unchanged, so the model sees
                     # the same context. An empty turn again fails the Run, in
                     # words of our own.
-                    if self._empty_turn_retries >= EMPTY_TURN_RETRIES:
+                    if not self._ask_for_another_reply():
                         LOG.warning(
                             "ORCHESTRATOR ▸ [Run: %s] Turn %s ended with no reply "
                             "and no tool call again; failing the Run",
@@ -1406,19 +1425,13 @@ class OrchestratorCore(
                         )
                         raise SafeError(EMPTY_REPLY)
 
-                    self._empty_turn_retries += 1
                     LOG.warning(
                         "ORCHESTRATOR ▸ [Run: %s] Turn %s ended with no reply "
-                        "and no tool call; asking again (%d of %d)",
+                        "and no tool call; asking once more",
                         run_id,
                         turn_count,
-                        self._empty_turn_retries,
-                        EMPTY_TURN_RETRIES,
                     )
                     continue
-
-                # A turn that gave something earns the next empty one its own try.
-                self._empty_turn_retries = 0
 
                 if self._reply_to_check is not None and not batch:
                     # A coding Run that may have changed its workspace ends here once the
@@ -1475,10 +1488,7 @@ class OrchestratorCore(
                 # A coding Run's reply that its completion budget cut off
                 # ------------------------------------------------------
 
-                if (
-                    self._coding
-                    and getattr(self, "_provider_finish_reason", None) == "length"
-                ):
+                if cut_off:
                     # Its tool calls may be incomplete: none of them is executed, and the
                     # model is told to work in smaller steps (INV-COD-11). The turn counts.
                     await self._refuse_cut_off_calls(
@@ -1488,6 +1498,8 @@ class OrchestratorCore(
                         batch=batch,
                         harness=harness,
                     )
+                    if not self._ask_for_another_reply():
+                        raise SafeError(REPLY_CUT_OFF)
                     current_message_id = None
                     continue
 

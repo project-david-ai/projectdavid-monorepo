@@ -407,6 +407,15 @@ mode without a question now asks. No setting, table, column, route, ledger event
 a compose file changes. The marks do not stop a text that convinces the model: what remains is written down in
 section 13 of the contract.
 
+## Phase 23: who pays for asking again (built on 2026-12-23)
+
+- [X] T149 MEDIUM [US4] [US6] Let nobody pay for more than one further reply in a row (the maintainer's decision; research D125; FR-020, FR-065 and FR-069; INV-COD-11, INV-COD-36 and INV-COD-39 restated, with PI-13 of 005; contracts/coding-tools.md, section 6): a reply that broke off, was cut off or is empty is paid for like a good one, and a Run asked for up to three more of them in a row, and for as many as its budget allowed where the cut was in a call. Now it asks for one more, in one count for all of them, and then fails with the words and the reason code of the last one, of which `reply_broken` is new. While nothing of an answer has come (a provider that is away or busy, a connection that fails) nothing is paid for, and the Run still asks three times more, in a count of its own [done 2026-12-23: `orchestration/engine/orchestrator_core.py`, `clients/call_faults.py` (`AnswerFrames` knows whether an answer had begun), `clients/delta_normalizer.py`, `utilities/safe_errors.py`, `harness/recorder.py`; 5 new test functions of 57 cases in `test_coding_reply_ends.py` and `test_coding_model_calls.py`, and 8 restated ones; M-COD36-35 to M-COD36-44, M-COD11-12 to M-COD11-14] (005: T063; 014: T034; 001: T170)
+
+**Checkpoint (2026-12-23, one more reply in a row)**: no setting, table, column, route or event type changes; a
+Run has one reason code more, `reply_broken`. An owner sees one difference: a task whose model gives two replies
+in a row that are of no use ends there and says why, where it had further tries. How many tasks a real model
+loses or saves by it is not measured; on the calls on record it would have ended none (research D125).
+
 ## Dependencies
 
 - Phase 1 depends on nothing and can start at once. Phase 2a needs spec 014 (merged) and uses spec

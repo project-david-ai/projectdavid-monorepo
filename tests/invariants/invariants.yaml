@@ -660,7 +660,8 @@ invariants:
       A model turn that ends with no reply and no tool call completes no run and leaves nothing
       in the thread or its history, whichever of the engine's workers read it. The engine asks the
       model once more; a second empty turn in a row fails the run in fixed words, never as completed,
-      and a turn that gave something earns the next empty one its own second try. A reply is text that
+      and a turn that gave something earns the next empty one its own second try. In a coding Run an
+      empty turn shares that second try with a reply that broke off or was cut off (INV-COD-36). A reply is text that
       a reader can read: reasoning, a plan and white space are not one. The output of a research role
       is judged by the research branch of the engine. DeepSeek Flash, a model for chats alone, has a
       path of its own beside the engine and does not ask yet.
@@ -1824,7 +1825,8 @@ invariants:
       No Agent Mode Run ends silently. Whichever way the engine stops (an answer, an empty reply,
       a provider failure, a tool that died, the turn budget, a lost worker) the Run is in a
       status of the existing lifecycle: terminal with a fixed text and a machine-readable reason
-      code (empty_reply, reply_cut_off, internal_error, max_turns, worker_lost, run_failed), or
+      code (empty_reply, reply_cut_off, reply_broken, unverified, internal_error, max_turns, worker_lost,
+      run_failed), or
       waiting for its client. A Run that ends without completing leaves no Action open, and nothing that the provider
       or a tool said reaches the client, the Run or the ledger. The turn budget belongs to the Run,
       not to the call: the turns of every call of the Run count against it. A Run whose worker was
@@ -2564,7 +2566,9 @@ invariants:
       fixed text that asks for smaller steps, nothing reaches the sandbox, and the turn ends
       with its checkpoint. A stream that requires native tool calls hands a coding Run's
       cut-off reply to the engine, each call with its arguments only when they are complete, and
-      still refuses the cut-off reply of every other Run (spec 016, E42, T055). What a reply that was
+      still refuses the cut-off reply of every other Run (spec 016, E42, T055). Such a reply is one of
+      no use, so the Run asks for one more in a row (INV-COD-36) and fails as INV-COD-39 says when that
+      one is cut off too, its calls answered like the first one's. What a reply that was
       cut off before it called a tool means is INV-COD-39's.
     status: enforced
     code:
@@ -3401,10 +3405,15 @@ invariants:
       connection that failed or broke off, HTTP 408, 409, 425, 429 or 5xx, an error in the stream), or
       the answer is no whole turn (its stream stops before its end, or ends in the middle of something
       without a finish reason; its finish reason denies its calls, or says that a part was withheld or
-      that the provider gave up; one of its frames cannot be read; a call's arguments are no JSON). It
-      asks at most three more times in a row, after 1, 5 and 20
-      seconds, and a call that ends as calls end gives the next fault all its tries; then the Run
-      fails in the fixed words, as it did at the first fault. Each try has the same context (but for
+      that the provider gave up; one of its frames cannot be read; a call's arguments are no JSON).
+      While nothing of an answer has come there is nothing to pay for: it asks at most three more times
+      in a row, after 1, 5 and 20 seconds, and then the Run fails in the fixed words. An answer of which
+      a part had come is paid for, of use or not, whatever ended it, the settlement of a whole one that
+      failed included. So the Run asks, after a second, for one more reply and for no third in a row.
+      This count is one for every reply of no use, also one that was cut off (INV-COD-11, INV-COD-39) and
+      one that is empty (PI-13), and what failed in between does not change it; when the reply asked
+      for after a broken one is broken too, the Run fails in words that say so, with the reason code
+      `reply_broken`. A reply that is of use gives the Run all its tries again. Each try has the same context (but for
       the number of steps that are left, INV-COD-38), is a turn of the Run's budget and, on a managed
       model, an attempt of its own with its own admission. Nothing of an answer that broke off is
       stored or executed, a whole call in it neither, the client is told of
@@ -3419,13 +3428,17 @@ invariants:
       - apps/core/src/api/entities_api/clients/call_faults.py::is_passing
       - apps/core/src/api/entities_api/clients/call_faults.py::is_passing_status
       - apps/core/src/api/entities_api/clients/call_faults.py::broke_off
+      - apps/core/src/api/entities_api/clients/call_faults.py::AnswerFrames
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_judge_turn
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_ask_for_another_reply
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_wait_before_asking_again
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_pause
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
       - apps/core/src/api/entities_api/clients/unified_async_client.py::AsyncUnifiedInferenceClient
       - apps/core/src/api/entities_api/clients/managed_billing_bridge.py::_post
       - apps/core/src/api/entities_api/clients/delta_normalizer.py::async_iter_deltas
+      - apps/core/src/api/entities_api/utilities/safe_errors.py::REPLY_BROKEN
+      - apps/core/src/api/entities_api/harness/recorder.py::failure_code
   - id: INV-COD-37
     kind: aggregate
     context: coding
@@ -3504,15 +3517,15 @@ invariants:
       left (INV-COD-38). The thread never holds that message. The engine stores the step and the
       reason of each such reply beside the calls of the reply that follows, never the text, and the
       message stands there in the Run's later calls too (INV-COD-37). It counts in the size of the
-      context; a masked exchange, a summary and a later Run are told none of it. A cut-off reply takes
-      one of the three further tries in a row that a failed call has (INV-COD-36); with none left the
-      Run fails in fixed words that name the limit, with the reason code `reply_cut_off`. A reply whose
+      context; a masked exchange, a summary and a later Run are told none of it. A cut-off reply is one
+      of those after which the Run asks for no more than one other in a row (INV-COD-36); when it is that
+      one the Run fails in fixed words that name the limit, with the reason code `reply_cut_off`. A reply whose
       stream came to its end without a finish reason, with nothing in it left open, is a whole one.
       Every other Run ends with a reply that was cut off, as before.
     status: enforced
     code:
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_judge_turn
-      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_another_try
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_ask_for_another_reply
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
       - apps/core/src/api/entities_api/services/coding_tool.py::goes_on_text
       - apps/core/src/api/entities_api/services/coding_condensation.py::turn_note
@@ -4761,7 +4774,7 @@ gaps:
       (reasoning only, a stream with nothing in it, white space, a plan with no answer or call)
       saves nothing, so nothing reaches the thread or its history, writes no status and sends no
       `complete` frame; the `EMPTY_TURN` line of the log names the run, the model and why the
-      provider stopped. The engine asks the model once more (`EMPTY_TURN_RETRIES`; a turn of the
+      provider stopped. The engine asks the model once more (`LOST_REPLY_RETRIES`; a turn of the
       same run, in the same context, because nothing was saved) and, when that turn ends the same
       way, raises `SafeError(EMPTY_REPLY)`: the guard around the conversation (GAP-18) stores the
       fixed words in `last_error`, moves the run to `failed` and streams them in the error frame.
@@ -6618,7 +6631,8 @@ gaps:
     encoded_by: []
     resolution: >-
       Closed 2026-12-23 (spec 016 T109): a coding Run asks again at most three times in a row,
-      after 1, 5 and 20 seconds. A refusal still ends the Run at once. Until T116 this held only on
+      after 1, 5 and 20 seconds, and since T149 only once in a row after an answer that had begun,
+      because that one is paid for. A refusal still ends the Run at once. Until T116 this held only on
       the workers that raise their failures to the engine, as those of the managed models do. This
       record first said that a Run on the others ended at its first fault. That was wrong: such a Run
       was completed (GAP-93).
@@ -6920,7 +6934,7 @@ gaps:
     regression_tests:
       - test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run
       - test_coding_reply_ends.py::test_the_model_is_told_that_its_reply_was_cut_off_and_goes_on_to_see_it
-      - test_coding_reply_ends.py::test_a_coding_run_ends_when_its_model_is_cut_off_again_and_again
+      - test_coding_reply_ends.py::test_the_owner_pays_for_one_more_cut_off_reply_in_a_row
       - test_coding_reply_ends.py::test_the_vllm_client_hands_over_how_a_reply_ended
       - test_coding_reply_ends.py::test_the_ollama_client_hands_over_how_a_reply_ended
       - test_coding_reply_ends.py::test_the_platforms_own_model_server_says_why_its_engine_ended_a_reply

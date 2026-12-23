@@ -526,8 +526,8 @@ mutants:
     invariant: INV-COD-11
     file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
     edits:
-      - find: "                    and getattr(self, \"_provider_finish_reason\", None) == \"length\"\n"
-        replace: "                    and getattr(self, \"_provider_finish_reason\", None) == \"never\"\n"
+      - find: "                cut_off = bool(self._coding) and reason == \"length\"\n"
+        replace: "                cut_off = bool(self._coding) and reason == \"never\"\n"
     tests: [test_coding_agent.py::test_a_cut_off_reply_executes_none_of_its_calls]
     rationale: A tool call cut off by the completion budget is executed with its truncated arguments.
 

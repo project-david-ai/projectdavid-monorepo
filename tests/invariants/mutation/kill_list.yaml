@@ -1336,19 +1336,21 @@ mutants:
     invariant: PI-13
     file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
     edits:
-      - find: "EMPTY_TURN_RETRIES = 1\n"
-        replace: "EMPTY_TURN_RETRIES = 0\n"
-    tests: [test_run_completion.py::test_the_engine_asks_once_more_and_then_fails_the_run_in_fixed_words, test_run_completion.py::test_a_second_try_that_answers_completes_the_run]
+      - find: "LOST_REPLY_RETRIES = 1\n"
+        replace: "LOST_REPLY_RETRIES = 0\n"
+    tests:
+      - test_run_completion.py::test_the_engine_asks_once_more_and_then_fails_the_run_in_fixed_words
+      - test_run_completion.py::test_a_second_try_that_answers_completes_the_run
     rationale: "An empty turn is never asked again: a model that stops once fails its run."
 
   - id: M-PI13-06
     invariant: PI-13
     file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
     edits:
-      - find: "EMPTY_TURN_RETRIES = 1\n"
-        replace: "EMPTY_TURN_RETRIES = 2\n"
+      - find: "LOST_REPLY_RETRIES = 1\n"
+        replace: "LOST_REPLY_RETRIES = 2\n"
     tests: [test_run_completion.py::test_the_engine_asks_once_more_and_then_fails_the_run_in_fixed_words]
-    rationale: An empty turn is asked twice more, so a model that always stops costs three provider calls.
+    rationale: "An empty turn is asked twice more, so a model that always stops costs three provider calls."
 
   - id: M-PI13-07
     invariant: PI-13
@@ -1363,8 +1365,8 @@ mutants:
     invariant: PI-13
     file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
     edits:
-      - find: "                # A turn that gave something earns the next empty one its own try.\n                self._empty_turn_retries = 0\n"
-        replace: "                # A turn that gave something earns the next empty one its own try.\n"
+      - find: "                    # A reply of use: the next call that fails has all its tries.\n                    self._call_faults = self._lost_replies = 0\n"
+        replace: "                    self._call_faults = 0\n"
     tests: [test_run_completion.py::test_each_turn_has_its_own_second_try]
     rationale: "The second try is spent once per run: an empty turn after a tool round fails the run at once."
 

@@ -281,3 +281,7 @@ required mutants, and one open gap (GAP-53).
 
 **Checkpoint (2026-12-23, what the log holds)**: this context has 16 invariants, 67 test functions and 191
 required mutants, and one open gap (GAP-53).
+
+## Phase 23: An empty turn is one of the replies that are of no use
+
+- [X] T063 LOW [US5] Let an empty turn of a coding run share its second try with a reply that broke off or was cut off, so that whoever pays for the run pays for one further reply in a row and no more (PI-13 restated; FR-065 of [016](../016-coding-agent/tasks.md)). The engine's constant is `LOST_REPLY_RETRIES` now. Every other run keeps what it had [done 2026-12-23: `orchestration/engine/orchestrator_core.py`; the tests are the coding agent's; M-PI13-05, M-PI13-06 and M-PI13-08 follow the new lines] (016: T149; 001: T170)

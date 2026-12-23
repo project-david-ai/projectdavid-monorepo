@@ -87,7 +87,7 @@ closed, no amendment) |
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 2734 of 2734 required mutants of those guards are killed by the suite. The
+enforced in code, and 2747 of 2747 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -1156,7 +1156,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
   their stream has ended, with the text that a reader can read (the `content` of the turn, not
   its reasoning or its plan) and the tool calls they parsed. A turn with neither saves nothing,
   writes no status and sends no `complete` frame, so nothing reaches the thread or its
-  history. The engine asks the model once more (`EMPTY_TURN_RETRIES = 1`: a turn of the same
+  history. The engine asks the model once more (`LOST_REPLY_RETRIES = 1`: a turn of the same
   run, in the same context, and it counts against the turn limit) and, when that turn is empty
   too, raises `SafeError(EMPTY_REPLY)`: the guard around the conversation (GAP-18) stores the
   words in `last_error`, moves the run to `failed` and streams them in the error frame. A turn
@@ -2677,7 +2677,8 @@ task's setup, and the trials say nothing about which of the two is better.
   a new Run.
 - **Resolution**: the clients mark a fault that says nothing about the request
   (`clients/call_faults.py`), and the engine asks again: at most three times in a row, after 1, 5 and 20
-  seconds. INV-COD-36 is new. A refusal, a whole answer that cannot be billed and a fault of Core's own
+  seconds (since T149 of 016 only once in a row after an answer that had begun, because it is paid for).
+  INV-COD-36 is new. A refusal, a whole answer that cannot be billed and a fault of Core's own
   end the Run at once, as before.
 - **Regression tests**: `test_coding_model_calls.py::test_a_coding_run_asks_its_model_again_when_an_answer_breaks_off`,
   `test_a_coding_run_ends_when_asking_again_does_not_help` and `test_a_refusal_is_not_asked_again`.
@@ -2921,7 +2922,8 @@ has was then driven through every end that a reply can have, with a scripted ser
 - **Resolution**: one method, `_judge_turn`, asks for the finish reason of every reply before anything of it is
   stored. A reply that was cut off before it called a tool is not kept; the model is asked again and told what
   happened, in a message behind everything that it was sent before, which stays there in the Run's later
-  calls. After three further tries in a row the Run fails in words that name the limit. An answer that is only
+  calls. When the next reply is cut off too the Run fails in words that name the limit (since T149 of 016;
+  first after three further tries). An answer that is only
   a part of one is a call that failed (GAP-81). Every client hands over the server's own reason. INV-COD-39 is
   new; INV-COD-11, INV-COD-13, INV-COD-28 and INV-COD-36 to INV-COD-38 are restated.
 - **Regression tests**: 18 functions of 104 cases in `test_coding_reply_ends.py`, with those of GAP-93 and
@@ -3593,8 +3595,8 @@ Found when the log of the whole stack was read after one task on every kind of m
 
 ## What was verified and what was not
 
-- **Verified offline**: 2549 invariant test cases against the real production code (208 invariants,
-  17 contexts), 2734 required mutants (all killed), registry checks for catalogue, markers, kill
+- **Verified offline**: 2606 invariant test cases against the real production code (208 invariants,
+  17 contexts), 2747 required mutants (all killed), registry checks for catalogue, markers, kill
   list, closed gaps and rendered contracts. 156 of the cases and 14 of the mutants need a MySQL server
   on the same machine: about 13 minutes and 2 minutes. The other tests take about 2 to 13 minutes on 4 cores
   (688 seconds as an unprivileged user for the 2335 after the writers of one Run on a MySQL server

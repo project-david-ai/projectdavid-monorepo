@@ -2478,7 +2478,8 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   mark a fault that says nothing about the request (`clients/call_faults.py`), and the engine, which
   alone knows the Run, its budget and its cancel, asks again: at most three times in a row, after 1, 5
   and 20 seconds, which is enough for a stream that broke and for a short absence, and still tells an
-  owner within half a minute that a provider stays away. The turn stored nothing, so the next call has the
+  owner within half a minute that a provider stays away (since T149 only once in a row after an answer that
+  had begun, D125). The turn stored nothing, so the next call has the
   same context; it is a turn of the budget, and a managed model's has its own attempt and admission,
   because the ledger's attempt is one call and an answer that broke off stays in it as what it was (a
   billing service may keep the amount it held for that attempt until it is reconciled, once for each
@@ -2581,7 +2582,8 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
     same reason as with the steps left.
   - *Three further tries, in one count with the calls that failed.* A model that is cut off four times in a
     row will not finish, and each reply costs up to its whole limit. The Run then says what its owner can
-    change. There is no wait, because nothing has to pass.
+    change. There is no wait, because nothing has to pass. (Since T149 it is one further try, in one count
+    with every other reply of no use: D125.)
   - *How a reply ended comes from who made it.* The clients hand over the server's own word, and the
     platform's model server its engine's. A stream that ended in order without a word is whole, because some
     servers send none and their Runs would never end.
@@ -2890,6 +2892,29 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   its origin, which says which server did not answer, and not by the address, in which its owner can have put a
   key. A research worker's notes and its report name the pages that they are from, so their lines say how long
   they are. Rule: INV-TOL-06.
+- **D125 One more reply in a row, whatever was wrong with the last one (T149, 2026-12-23).** The maintainer's
+  decision. A call that fails before anything of an answer has come costs nothing, and an outage can outlast
+  one try, so such a call is still made up to three times more. A reply that came is paid for by whoever pays
+  for the Run, whether it is of use or not, and four of them for one step were more than anybody should pay
+  for a fault that is not their own. So the Run asks for one more and then ends with the reason of the last.
+  - *What counts as a reply.* An answer whose first frame has come, unless that frame is itself the report of
+    an error. A whole one whose settlement failed, because it was given and may be charged. A cut-off one with
+    a call in it, because it costs up to its whole limit like one without; until then nothing but the budget
+    bounded how often a model could be told to work in smaller steps. And an empty one, which had this limit
+    already (PI-13).
+  - *One count for all of them.* With one count for each sort, two sorts in turn would be paid for twice as
+    often.
+  - *A count of its own for the calls that nothing came of.* A provider that is away between two broken
+    answers must neither use up the one try nor give it back. In a row there are at most four further calls,
+    and one of them is paid for.
+  - *What it costs.* A model that is cut off twice in a row ends its task, where it had two tries more. In the
+    230 calls of O44 eight replies were cut off, all in the model's reasoning and no two in a row, and the
+    next one was of use each time, although the model had not yet been told why (T116). How often a second
+    message helps a model that did not follow the first is not measured.
+
+  Alternatives: three tries, as before; none (GAP-81: about one answer in 120 broke off, and a task makes
+  fifty calls or more); one try for each sort. Every other Run keeps what it had: one more after an empty
+  reply and none after a failure. Rules: INV-COD-36, INV-COD-39, INV-COD-11 and PI-13, restated.
 
 ## 5. Relation to each bounded context
 

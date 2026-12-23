@@ -706,12 +706,18 @@ server.
   it for every other Run (research E42 and D74, tasks T055).
 - The model's reply is cut by its completion budget before it calls a tool, in the middle of its words
   or while it still reasons: such a reply says nothing of the end of the task, so nothing of it is kept,
-  the model is asked again and is told that it was cut off and to work in smaller steps. A model that is
-  cut off four times in a row ends the Run as failed, in words that name the limit (INV-COD-39, tasks
+  the model is asked again and is told that it was cut off and to work in smaller steps (INV-COD-39, tasks
   T116).
+- The model's next reply is of no use either, whatever is wrong with each of the two: cut off, with a call
+  in it or without one, broken off or empty. Both are paid for, so the Run asks for no third one. It ends as
+  failed, in words that say what was wrong with the last one, and when it was cut off what its owner can
+  change (INV-COD-36, INV-COD-39, tasks T149).
 - The model's answer is only a part of one: the provider withheld the rest, gave up or broke the stream
   off. The answer is a call that failed, whichever worker read it: a whole call in it is not executed,
-  and the model is asked again (INV-COD-36, tasks T116).
+  and the model is asked once more (INV-COD-36, tasks T116 and T149).
+- The provider is away or busy, or can't be reached: nothing of an answer has come and nothing is paid for.
+  The Run asks up to three times more, after 1, 5 and 20 seconds, because an outage can outlast one try
+  (INV-COD-36, tasks T109).
 - A command waits for input or never ends: the call returns at its timeout with the output so far
   and says that the command is still running; the model may send input, send `C-c`, read more, or run
   another command, with which this one goes on in the background (tasks T126).
@@ -1040,8 +1046,8 @@ Phase 2 (coding tools):
 - **FR-020** (cut-off calls): A tool call in a reply that ended because of its completion budget
   MUST NOT be executed; the model MUST get a fixed text. Proposed invariant: INV-COD-11. Phase 2a
   failed the Run instead on a stream with strict native tool calls; since tasks T055 the fixed
-  text reaches the model on every worker (research E42, D74 and E52). A reply that was cut off before it
-  called a tool is FR-069's.
+  text reaches the model on every worker (research E42, D74 and E52). A second reply in a row that is of no
+  use ends the Run (FR-065). A reply that was cut off before it called a tool is FR-069's.
 - **FR-021** (completion budget): A coding Run whose Assistant leaves its maximum on Auto MUST ask for
   the model's completion cap. No invariant: a test of the request options (tasks.md).
 - **FR-064** (what the model writes beside a call; tasks T108, built on 2026-12-23): The words that a
@@ -1050,14 +1056,19 @@ Phase 2 (coding tools):
   The stored content of the message MUST stay the calls alone, and only words that the engine stored
   for a Run may count as the model's. Contract: contracts/context-condensation.md, section 2.
   Invariant: INV-COD-35.
-- **FR-065** (a call to the model that fails; tasks T109, built on 2026-12-23, and on every worker since
-  T116): A coding Run whose
+- **FR-065** (a call to the model that fails; tasks T109, built on 2026-12-23, on every worker since
+  T116, and with the limits below since T149): A coding Run whose
   model call failed for a reason that may be gone at the next call (the provider or the billing
   service was away or busy, the answer broke off or is no whole turn) MUST ask again with the same
-  context, at most three times in a row and after a growing wait, each try a turn of the budget and,
+  context, each try a turn of the budget and,
   on a managed model, an accounted attempt of its own; nothing of the broken answer may be stored or
   executed, and the
-  owner's cancel MUST end the wait. A refusal MUST end the Run at once. This holds whoever serves the
+  owner's cancel MUST end the wait. While nothing of an answer has come it MUST ask at most three times
+  more in a row, after a growing wait. Whoever pays for the Run MUST NOT pay for more than one further
+  reply in a row: after an answer that had begun the Run MUST ask for one more, MUST count it together with
+  the replies that are of no use for another reason (cut off, FR-020 and FR-069; empty, PI-13), whatever
+  failed in between, and MUST fail in words that say so when that one is of no use either. A refusal MUST
+  end the Run at once. This holds whoever serves the
   model. Contract:
   contracts/coding-tools.md, section 6. Invariant: INV-COD-36.
 - **FR-066** (the platform's own share of a step; tasks T111, built on 2026-12-23): Between a tool's
@@ -1087,8 +1098,8 @@ Phase 2 (coding tools):
   INV-INF-18 ([007](../007-inference-accounting/spec.md)), beside INV-COD-37 and INV-COD-38.
 - **FR-069** (a reply that was cut off; tasks T116, built on 2026-12-23): A reply without a tool call that
   ended because of its completion budget MUST NOT end a coding Run, on any worker, nor may anything of it
-  be stored. The model MUST be asked again, as a turn of the budget and, with the calls that failed, at
-  most three times in a row, and MUST be told that its reply was cut off and to work in smaller steps.
+  be stored. The model MUST be asked again, as a turn of the budget and at most once in a row (FR-065, since
+  T149; before, three times), and MUST be told that its reply was cut off and to work in smaller steps.
   What it is told MUST stand behind everything that the cut-off call was sent and stay there in the Run's
   later calls, MUST NOT be stored as text and MUST be told to no later Run of the thread. With no try left
   the Run MUST fail in words that name the limit. The platform's own model servers and their clients MUST

@@ -9,7 +9,11 @@ from typing import Any, AsyncGenerator
 from dotenv import load_dotenv
 from projectdavid_common.utilities.logging_service import LoggingUtility
 
-from src.api.entities_api.clients.call_faults import BrokenAnswer, ProviderFault
+from src.api.entities_api.clients.call_faults import (
+    AnswerFrames,
+    BrokenAnswer,
+    ProviderFault,
+)
 
 load_dotenv()
 LOG = LoggingUtility()
@@ -386,7 +390,8 @@ class DeltaNormalizer:
             lambda: {"index": 0, "function": {"name": "", "arguments": ""}}
         )
 
-        async for token in raw_stream:
+        answer = AnswerFrames(raw_stream)
+        async for token in answer:
             is_dict = isinstance(token, dict)
             delta = {}
             finish_reason = None
@@ -429,7 +434,7 @@ class DeltaNormalizer:
                         safe_detail(error.get("type")),
                         safe_detail(error.get("message")),
                     )
-                    raise ProviderFault(
+                    raise (BrokenAnswer if answer.began else ProviderFault)(
                         "Provider returned an error in the inference stream"
                     )
                 if native_only:

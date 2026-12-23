@@ -77,27 +77,27 @@ mutants:
     invariant: INV-COD-39
     file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
     edits:
-      - find: "                elif not self._another_try():\n                    raise SafeError(REPLY_CUT_OFF)\n"
-        replace: ""
-    tests: [test_coding_reply_ends.py::test_a_coding_run_ends_when_its_model_is_cut_off_again_and_again]
+      - find: "                if self._goes_on is not None:\n                    if not self._ask_for_another_reply():\n                        raise SafeError(REPLY_CUT_OFF)\n"
+        replace: "                if self._goes_on is not None:\n"
+    tests: [test_coding_reply_ends.py::test_the_owner_pays_for_one_more_cut_off_reply_in_a_row]
     rationale: "A model that is cut off every time is asked until the Run has no turn left, and every reply is paid for."
 
   - id: M-COD39-08
     invariant: INV-COD-39
     file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
     edits:
-      - find: "                if self._goes_on != coding_tool.CUT_OFF:\n                    # The call ended as calls end: the next one that fails has all its tries.\n                    self._call_faults = 0\n                elif not self._another_try():\n"
-        replace: "                self._call_faults = 0\n                if self._goes_on == coding_tool.CUT_OFF and not self._another_try():\n"
-    tests: [test_coding_reply_ends.py::test_a_coding_run_ends_when_its_model_is_cut_off_again_and_again]
-    rationale: "Every cut-off reply gives the Run all its tries again, so they never run out."
+      - find: "                if not (cut_off or self._goes_on or self._empty_turn):\n"
+        replace: "                if not self._empty_turn:\n"
+    tests: [test_coding_reply_ends.py::test_the_owner_pays_for_one_more_cut_off_reply_in_a_row]
+    rationale: "Every cut-off reply gives the Run its try again, so it never runs out."
 
   - id: M-COD39-09
     invariant: INV-COD-39
     file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
     edits:
-      - find: "                    raise SafeError(REPLY_CUT_OFF)\n"
-        replace: "                    raise RuntimeError(REPLY_CUT_OFF)\n"
-    tests: [test_coding_reply_ends.py::test_a_coding_run_ends_when_its_model_is_cut_off_again_and_again]
+      - find: "                if self._goes_on is not None:\n                    if not self._ask_for_another_reply():\n                        raise SafeError(REPLY_CUT_OFF)\n"
+        replace: "                if self._goes_on is not None:\n                    if not self._ask_for_another_reply():\n                        raise RuntimeError(REPLY_CUT_OFF)\n"
+    tests: [test_coding_reply_ends.py::test_the_owner_pays_for_one_more_cut_off_reply_in_a_row]
     rationale: "The owner reads that something failed inside, and not that the model's replies were cut off."
 
   - id: M-COD39-10
@@ -108,6 +108,36 @@ mutants:
         replace: "                self._empty_turn = False\n                self._reply_to_check = None\n"
     tests: [test_coding_reply_ends.py::test_the_model_is_told_that_its_reply_was_cut_off_and_goes_on_to_see_it]
     rationale: "The reason of one turn stays for every turn after it: a reply with calls is asked for again too."
+
+  - id: M-COD11-12
+    invariant: INV-COD-11
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                if not (cut_off or self._goes_on or self._empty_turn):\n"
+        replace: "                if not (self._goes_on or self._empty_turn):\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_coding_run_asks_for_one_reply_more_in_a_row[cut off in its calls-cut off in its calls]"
+    rationale: "A model whose calls are cut off every time is asked until the Run has no turn left, and every reply is paid for."
+
+  - id: M-COD11-13
+    invariant: INV-COD-11
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                    if not self._ask_for_another_reply():\n                        raise SafeError(REPLY_CUT_OFF)\n                    current_message_id = None\n"
+        replace: "                    current_message_id = None\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_coding_run_asks_for_one_reply_more_in_a_row[cut off in its calls-cut off in its calls]"
+    rationale: "A reply that is cut off in a call is not counted with the others that are of no use."
+
+  - id: M-COD11-14
+    invariant: INV-COD-11
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                    await self._refuse_cut_off_calls(\n"
+        replace: "                    if self._lost_replies:\n                        raise SafeError(REPLY_CUT_OFF)\n                    await self._refuse_cut_off_calls(\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_coding_run_asks_for_one_reply_more_in_a_row[broken off-cut off in its calls]"
+    rationale: "The Run ends with a call in its thread that has no answer, and the next Run of the thread has to guess what came of it."
 
   - id: M-COD39-11
     invariant: INV-COD-39
@@ -231,7 +261,8 @@ mutants:
     edits:
       - find: "    if text == safe_errors.REPLY_CUT_OFF:\n        return v.REASON_REPLY_CUT_OFF\n"
         replace: ""
-    tests: [test_coding_reply_ends.py::test_a_coding_run_ends_when_its_model_is_cut_off_again_and_again]
+    tests:
+      - "test_coding_reply_ends.py::test_a_coding_run_asks_for_one_reply_more_in_a_row[broken off-cut off]"
     rationale: "The Run's record says that it failed, and not of what."
 
   - id: M-COD39-24

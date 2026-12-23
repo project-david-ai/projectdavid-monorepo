@@ -389,7 +389,8 @@ phase 2c, `git`, `git_requests`, `git_refused`, `git_pushes`, `git_bytes_in`, `g
 New reason codes: for `coding_session_closed`, `run_ended`, `attempt_superseded`, `cancelled`,
 `idle`, `lifetime`, `limit`, `sandbox_error`, `erasure`, since phase 2b `network_changed`, and in phase 2c `git_changed`; for the Run, `context_exhausted` and, since tasks
 T116, `reply_cut_off` (each an `agent_run_failed` of spec 014 with that code), and since tasks T119
-`unverified`, for a Run whose work the project's own tests do not bear out (INV-COD-42). `operation` is one
+`unverified`, for a Run whose work the project's own tests do not bear out (INV-COD-42), and since tasks T149
+`reply_broken`, for a Run whose last reply did not arrive whole (INV-COD-36). `operation` is one
 of `command`, `input`, `reset`,
 `view`, `create`, `str_replace`, `insert`, `undo_edit`, and since T119, for the platform's own two calls
 before a Run may end, `plan` (the Action `coding.check`: what there is to check) and `check` (a `terminal`

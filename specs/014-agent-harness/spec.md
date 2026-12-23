@@ -143,8 +143,8 @@ keeps_an_action"`.
 
 1. **Given** an empty reply, a provider failure or the turn limit, **When** the engine stops,
    **Then** the Run is `failed` with its fixed text and the ledger carries the reason code
-   `empty_reply`, `internal_error` or `max_turns`, or `reply_cut_off` for a coding Run whose model
-   reached its limit of output tokens again and again (INV-HRN-05).
+   `empty_reply`, `internal_error` or `max_turns`, or `reply_cut_off` or `reply_broken` for a coding Run
+   whose model was cut off or broke off in the second reply in a row that was of no use (INV-HRN-05).
 2. **Given** a tool that died after it started, **When** the Run fails, **Then** its Action is
    closed as failed with the reason `outcome_unknown` in the same transaction, before the outcome
    event (INV-HRN-05, PI-15).

@@ -450,7 +450,9 @@ conversation, and long after its owner has deleted it.
   and no tool call MUST complete no run and leave nothing in the thread or its history, whichever of the
   engine's workers read it. The engine MUST
   ask the model once more, a second empty turn in a row MUST fail the run in fixed words, and a
-  turn that gave something MUST earn the next empty one its own second try. A reply is text that
+  turn that gave something MUST earn the next empty one its own second try. In a coding run an empty
+  turn shares that try with every other reply that is of no use (FR-065 of
+  [016](../016-coding-agent/spec.md)). A reply is text that
   a reader can read: reasoning, a plan and white space are not one. The output of a research
   role is judged by the research branch of the engine. Invariant: PI-13.
 - **FR-011** (every tool exchange reaches the model): A prompt that Core writes as text itself
@@ -562,7 +564,7 @@ Full model: [data-model.md](data-model.md).
 - An empty turn that comes from a cap is still an empty turn (PI-13): a model that spends the
   assistant's `max_tokens` on hidden reasoning ends with the finish reason `length` and nothing to
   say, the engine asks once more with the same request, and the run then fails in fixed words. (A coding
-  run tells its model that it was cut off and asks up to three times, INV-COD-39 of
+  run tells its model that it was cut off before it asks once more, INV-COD-39 of
   [016](../016-coding-agent/spec.md).) The
   playground assistant now starts on Auto, so it has no cap of its own to spend
   ([004](../004-agent-configuration/spec.md), INV-AGT-05, GAP-26); an owner who sets a cap that is

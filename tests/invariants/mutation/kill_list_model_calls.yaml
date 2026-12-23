@@ -247,8 +247,8 @@ mutants:
     invariant: INV-COD-36
     file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
     edits:
-      - find: "        if not self._coding or not is_passing(fault) or not self._another_try():\n            return None\n"
-        replace: "        return None\n        if not self._another_try():\n            return None\n"
+      - find: "        if not self._coding or not is_passing(fault):\n            return None\n"
+        replace: "        return None\n"
     tests: [test_coding_model_calls.py::test_a_coding_run_asks_its_model_again_when_an_answer_breaks_off]
     rationale: "One answer that broke off ends the Run and throws away the work of every call before it."
 
@@ -256,8 +256,8 @@ mutants:
     invariant: INV-COD-36
     file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
     edits:
-      - find: "        if not self._coding or not is_passing(fault) or not self._another_try():\n"
-        replace: "        if not is_passing(fault) or not self._another_try():\n"
+      - find: "        if not self._coding or not is_passing(fault):\n"
+        replace: "        if not is_passing(fault):\n"
     tests: [test_coding_model_calls.py::test_only_a_coding_run_asks_again_and_never_after_a_fault_of_our_own]
     rationale: "An ordinary Agent Mode Run asks again, although nobody decided that for it."
 
@@ -265,8 +265,8 @@ mutants:
     invariant: INV-COD-36
     file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
     edits:
-      - find: "        if not self._coding or not is_passing(fault) or not self._another_try():\n"
-        replace: "        if not self._coding or not self._another_try():\n"
+      - find: "        if not self._coding or not is_passing(fault):\n"
+        replace: "        if not self._coding:\n"
     tests: [test_coding_model_calls.py::test_a_refusal_is_not_asked_again]
     rationale: "A refusal is asked again, so an owner without credit waits half a minute to hear it."
 
@@ -274,7 +274,7 @@ mutants:
     invariant: INV-COD-36
     file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
     edits:
-      - find: "        if self._call_faults >= len(CALL_FAULT_WAITS):\n            return False\n        self._call_faults += 1\n"
+      - find: "        if self._call_faults >= len(CALL_FAULT_WAITS):\n            return None\n        self._call_faults += 1\n"
         replace: "        self._call_faults = min(self._call_faults + 1, len(CALL_FAULT_WAITS))\n"
     tests: [test_coding_model_calls.py::test_a_coding_run_ends_when_asking_again_does_not_help]
     rationale: "A provider that stays away is asked until the Run has no turn left."
@@ -283,10 +283,10 @@ mutants:
     invariant: INV-COD-36
     file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
     edits:
-      - find: "                    # The call ended as calls end: the next one that fails has all its tries.\n                    self._call_faults = 0\n"
-        replace: "                    pass\n"
+      - find: "                    # A reply of use: the next call that fails has all its tries.\n                    self._call_faults = self._lost_replies = 0\n"
+        replace: "                    self._lost_replies = 0\n"
     tests: [test_coding_model_calls.py::test_a_coding_run_ends_when_asking_again_does_not_help]
-    rationale: "The tries are counted over the whole Run, so a long task ends at its fourth broken answer."
+    rationale: "The tries are counted over the whole Run, so a long task ends at the fourth call that a busy provider turns away."
 
   - id: M-COD36-06
     invariant: INV-COD-36
@@ -298,6 +298,107 @@ mutants:
       - test_coding_model_calls.py::test_a_coding_run_ends_when_asking_again_does_not_help
       - test_coding_model_calls.py::test_a_coding_run_asks_its_model_again_when_an_answer_breaks_off
     rationale: "The model is asked again at once, while the provider is still away."
+
+  - id: M-COD36-35
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "        if isinstance(fault, BrokenAnswer):\n            return CALL_FAULT_WAITS[0] if self._ask_for_another_reply() else None\n"
+        replace: ""
+    tests:
+      - test_coding_model_calls.py::test_the_owner_pays_for_one_more_answer_that_breaks_off_in_a_row
+      - "test_coding_reply_ends.py::test_a_coding_run_asks_for_one_reply_more_in_a_row[broken off-broken off]"
+    rationale: "An answer that broke off is asked for three more times, and the owner pays for each."
+
+  - id: M-COD36-36
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "            return CALL_FAULT_WAITS[0] if self._ask_for_another_reply() else None\n"
+        replace: "            return 0 if self._ask_for_another_reply() else None\n"
+    tests: [test_coding_model_calls.py::test_the_owner_pays_for_one_more_answer_that_breaks_off_in_a_row]
+    rationale: "The provider that just broke an answer off is asked again in the same second."
+
+  - id: M-COD36-37
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "        self._call_faults += 1\n        return CALL_FAULT_WAITS"
+        replace: "        self._call_faults += 1\n        self._lost_replies = 0\n        return CALL_FAULT_WAITS"
+    tests:
+      - test_coding_model_calls.py::test_the_owner_pays_for_one_more_answer_that_breaks_off_in_a_row
+      - test_coding_reply_ends.py::test_the_owner_pays_for_one_more_cut_off_reply_in_a_row
+    rationale: "A provider that is away in between gives the try back, and the owner pays for a third reply in a row."
+
+  - id: M-COD36-38
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "        self._lost_replies += 1\n"
+        replace: "        self._lost_replies += 1\n        self._call_faults = 0\n"
+    tests: [test_coding_model_calls.py::test_a_coding_run_ends_when_asking_again_does_not_help]
+    rationale: "An answer that broke off gives back all the tries of a provider that stays away."
+
+  - id: M-COD36-39
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                    if self._coding and isinstance(stream_exc, BrokenAnswer):\n                        raise SafeError(REPLY_BROKEN) from stream_exc\n\n"
+        replace: ""
+    tests: [test_coding_model_calls.py::test_the_owner_pays_for_one_more_answer_that_breaks_off_in_a_row]
+    rationale: "The owner reads that something failed inside, and not that the model's reply did not arrive whole."
+
+  - id: M-COD36-40
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/harness/recorder.py
+    edits:
+      - find: "    if text == safe_errors.REPLY_BROKEN:\n        return v.REASON_REPLY_BROKEN\n"
+        replace: ""
+    tests: [test_coding_model_calls.py::test_the_owner_pays_for_one_more_answer_that_breaks_off_in_a_row]
+    rationale: "The Run's record says that it failed, and not of what."
+
+  - id: M-COD36-41
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/clients/call_faults.py
+    edits:
+      - find: "            if self.began and is_passing(fault):\n"
+        replace: "            if is_passing(fault):\n"
+    tests:
+      - test_coding_model_calls.py::test_a_fault_is_one_of_an_answer_once_a_part_of_it_has_come
+      - test_coding_model_calls.py::test_a_coding_run_ends_when_asking_again_does_not_help
+    rationale: "A provider that is away for five seconds ends the Run, as if it had given two answers."
+
+  - id: M-COD36-42
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/clients/call_faults.py
+    edits:
+      - find: "        self.began = self.began or not (isinstance(frame, dict) and frame.get(\"error\"))\n"
+        replace: "        self.began = True\n"
+    tests:
+      - test_coding_model_calls.py::test_a_fault_is_one_of_an_answer_once_a_part_of_it_has_come
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[default]"
+    rationale: "A server that only reports that it is busy counts as one that has answered."
+
+  - id: M-COD36-43
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "        async for token in answer:\n"
+        replace: "        async for token in raw_stream:\n"
+    tests:
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[default]"
+    rationale: "An answer that broke off behind its first words counts as a call that was never answered, and is paid for four times."
+
+  - id: M-COD36-44
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "                    raise (BrokenAnswer if answer.began else ProviderFault)(\n"
+        replace: "                    raise ProviderFault(\n"
+    tests:
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[default]"
+      - test_coding_reply_ends.py::test_the_vllm_client_hands_over_how_a_reply_ended
+    rationale: "An answer that ends with the report of an error counts as a call that was never answered."
 
   - id: M-COD36-07
     invariant: INV-COD-36

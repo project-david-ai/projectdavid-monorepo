@@ -167,6 +167,8 @@ def failure_code(last_error: Optional[str]) -> str:
         return v.REASON_EMPTY_REPLY
     if text == safe_errors.REPLY_CUT_OFF:
         return v.REASON_REPLY_CUT_OFF
+    if text == safe_errors.REPLY_BROKEN:
+        return v.REASON_REPLY_BROKEN
     if text == safe_errors.RUN_FAILED:
         return v.REASON_INTERNAL_ERROR
     if text == safe_errors.RUN_STALLED:

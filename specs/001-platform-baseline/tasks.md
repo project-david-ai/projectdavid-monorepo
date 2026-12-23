@@ -877,3 +877,12 @@ mutants and 116 gaps (1 open, 115 closed).
 and closed; none but GAP-53 is encoded as an expected failure; 2734 of 2734 mutants are killed (14 of them new).
 The counts are 208 invariants in 17 contexts, 2549 invariant test cases, 3522 without the mutants (156 of them on
 MySQL), 6256 collected, 2734 mutants and 117 gaps (1 open, 116 closed).
+
+## Phase 62: who pays for asking a model again (no amendment)
+
+- [X] T170 MEDIUM [US4] Let nobody pay for more than one further reply of a coding Run in a row: INV-COD-11, INV-COD-36, INV-COD-39 and PI-13 restated by the maintainer's decision, no gap (016: T149; 005: T063); INV-HRN-05 names `reply_broken` and `unverified` among its reason codes (014: T034). 5 test functions of 57 cases in `test_coding_reply_ends.py` and `test_coding_model_calls.py`; 13 required mutants (M-COD36-35 to -44, M-COD11-12 to -14), and 13 older ones follow the engine's new lines [done 2026-12-23]
+
+**Checkpoint (2026-12-23, one more reply in a row)**: four invariants are restated and none is added; no gap is
+registered; none but GAP-53 is encoded as an expected failure; 2747 of 2747 mutants are killed (13 of them new).
+The counts are 208 invariants in 17 contexts, 2606 invariant test cases, 3581 without the mutants (156 of them on
+MySQL), 6328 collected, 2747 mutants and 117 gaps (1 open, 116 closed).
