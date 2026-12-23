@@ -635,6 +635,36 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   `git show 52b531c:$C/clients/vllm_raw_stream.py | grep -n 'done_reason\|vLLM error'`;
   `git show 52b531c:apps/core/src/api/training/inference_worker.py | grep -n '"stop"'`;
   `git show 52b531c:$C/services/coding_condensation.py | grep -n 'stray.add'`.
+- **E76** (2026-12-23, in the stored records of the seven coding Runs of E70) What an answer left out was
+  gone. An answer of the terminal keeps 15,000 characters of a command's beginning and 15,000 of its end;
+  the helper threw the rest away. Three of the 430 outputs were longer. One was a test suite's: 298,000 of
+  its 328,000 characters were left out, and none of the tests that had failed was named in what was kept. The
+  model ran the suite of 100 seconds again. Reading 30,000 characters more often is no way out: a context is
+  sent again with every later call, and 23% of what the seven Runs were shown they had been shown before.
+  `git show aab4262:apps/core/src/api/sandbox/services/coding/helper.py | grep -n 'self.omitted'`.
+- **E77** (2026-12-23, read in the code at aab4262) A command that works on keeps the terminal. Since T117
+  one that has ended blocks nobody, but while one runs every other command is refused. So the model could
+  not start a server and then ask it something, and a build or a suite that takes longer than a call may
+  wait (600 s) kept it from reading or editing with the shell for as long. What `&` starts is nobody's: its
+  output comes in the middle of another command's, and nobody tells how it ended. In the seven Runs of
+  E70 no command would have needed the background once T117 was in; it is for larger projects and for
+  programs that are tested against a running server.
+  `git show aab4262:apps/core/src/api/sandbox/services/coding/helper.py | grep -n 'TEXT_NOT_RUN'`.
+- **E78** (2026-12-23, in the same records) Nobody could tell what a call was for. In 251 of 271 steps the
+  model wrote nothing beside its calls, and none of its 280 stored answers holds a text of its reasoning, so
+  neither its later calls nor the owner had more than the commands. Another harness offers a `summary` with
+  every call, as an optional field (O50). The same model on the same five tasks filled it in in each of the
+  228 terminal calls of four of them and in none of the 109 of the fifth.
+- **E79** (2026-12-23) No coding Run was told the file that a repository keeps for agents.
+  `git grep -nE 'AGENTS\.md|CLAUDE\.md' aab4262 -- apps/core/src` finds nothing. This repository's own
+  `AGENTS.md` names the tests to run before a change and forbids a push to `main`: a session on it learned
+  neither, unless its model happened to open the file.
+- **E80** (2026-12-23, found while the command line client learned the new fields, and shown with the
+  released one) `projectdavid-code --approve` could ask for a yes without showing what it was for. A call of
+  the terminal can start a new shell and give it a command at once (`reset` with a `command`). The client
+  wrote `[terminal reset]` for every such call and then asked `Run it?`: the command, which ran after a yes,
+  was not shown. The frame held it, and the editor mode shows it. Releases 1.127.0 to 1.127.2 of the SDK.
+  `git show sdk-v1.127.2:packages/sdk/src/projectdavid/cli/code.py | grep -n -A1 'operation == "reset"'`.
 - **E81** (2026-12-23, run while the egress proxy's requests were held against INV-COD-16 again) What a
   download sends. pip, uv, npm, pnpm, yarn, Go, gem, bundler, cargo, Maven, curl, Wget and git each
   fetched from the default hosts over the internet through the real proxy, 324 requests in all.
@@ -1185,6 +1215,29 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   the description of `timeout`: "If you don't set a value, the command will instead pause and ask for
   confirmation when it produces no new output for 30 seconds"), and looks at the end of the running command
   before it answers a new one (`terminal/terminal_session.py`).
+
+- **O50** (read 2026-12-23) What two other coding agents do about E76 to E79.
+  - *Long output.* Claude Code shows up to about 30,000 characters and past that the path of a file in the
+    session's directory, cut at 64 MiB, with a preview of at most 2,000 characters: "Claude reads or
+    searches the file when it needs the rest"
+    ([tools reference](https://code.claude.com/docs/en/tools-reference), "Timeout and output limits"). The
+    OpenHands SDK 1.73.1 keeps the head and the tail and names a file with the whole text in the line between
+    them (`openhands/sdk/utils/truncate.py`, `maybe_truncate`).
+  - *Background.* Claude Code starts a command there with `run_in_background`, moves one there that reaches
+    its timeout, and names a file for its output; in a session that nobody watches it may run for 30 minutes
+    unless the call says otherwise, and for two hours at most (same page, "Background commands"). The
+    OpenHands SDK keeps one shell and refuses a command while another one runs (O46).
+  - *What a call is for.* Claude Code's Bash has a `description`; the OpenHands SDK adds an optional `summary`
+    of about ten words to every tool and puts it before the tool's own fields, "so output-token truncation
+    does not cut required fields" (`openhands/sdk/tool/tool.py`, `_prioritize_schema_fields`).
+  - *The repository's file.* Both read `AGENTS.md` and `CLAUDE.md`. By the format's own page, as others quote
+    it, the file nearest to what is edited counts, and the user's words come before all of them (agents.md was
+    not reachable; read at
+    https://lossless-group.github.io/context-vigilance-kit/corpus/agents-md/).
+  - *What such a file can carry.* In March 2025 Pillar Security showed two assistants that followed
+    instructions which a rules file held in characters that no reader sees, among them zero-width joiners and
+    marks that turn the direction of a text
+    (https://www.scworld.com/news/how-ai-coding-assistants-could-be-compromised-via-rules-file).
 
 ## 4. Decisions
 
@@ -2462,6 +2515,77 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   to say never ends); `reset` for the model at every doubt (it throws away the state and the result).
   Moving a slow command to the background while the next one runs is a feature of its own and not built
   here. What this gains in solved tasks or in time is not measured. Rule: INV-COD-40.
+- **D112 A long output stays in the session, whole (T125, 2026-12-23).** The helper writes what an answer
+  leaves out into a file of the session's own `/tmp`, from the output's first character, and the line
+  between the head and the tail names it. The answer itself stays as it was, because the end of a build or
+  a test run says most. A command that outlives its call and one in the background have such a file from
+  the start, since nobody knows yet how much they will write. The bounds are shares of `/tmp`, an eighth in
+  all and an eighth of that for one, so an operator who gives a session less gets smaller files and no new
+  setting; the oldest file of a command that has ended makes room, and when there is none, the answer is
+  what it was before. The mask of an old output goes on to name the file: a look into it costs a line, where
+  running a suite again costs minutes.
+
+  Alternatives: a higher cap (each character is sent again with every later call); a file in the workspace
+  (it could reach a commit, and it changes the diff); a file that the platform keeps outside the session (a
+  copy of the owner's data with a retention and an erasure of its own, for a text that is of use while the
+  Run works); a tool that pages through an output (`grep` and `file_editor` do it already, and a model knows
+  them); only a short preview, as Claude Code gives (every long output would cost a second call). Rule:
+  INV-COD-45.
+- **D113 A second command takes the first one's place, not its turn (T126, 2026-12-23).** Three choices.
+  *The shell goes with the command.* A command that still runs when the next one comes keeps the shell that
+  runs it, and the terminal gets a new one that begins as the old one was before that command. For that the
+  shell writes down its folder, variables, functions, aliases and options after each command, which takes it
+  about a millisecond. Nothing is taken from a running process, and what a command changes in the
+  background stays there, so two commands never write one state. *The model has numbers, and one tool.* A
+  second tool for the background would double what every call is sent of definitions and leave the model to
+  choose; so `background` starts, `background_id` names, and waiting, typing and stopping are what they are for
+  the terminal's own command. *The end is told, not asked for.* It stands in the next answer of either tool,
+  once, with its own exit code; so a test run that failed in the background is not forgotten, and
+  the client can close the card of the call that started it.
+
+  The bounds are the session's: its memory, processes, CPU time and life are shared by all, and four commands
+  are the most, fixed, because one owner's session has to fit beside others. Moving happens when the next
+  command comes, and not when the call's time is up: until then the model can go on to wait for it, as
+  before, and pays for no new shell.
+
+  Alternatives: leaving it to `&`, `nohup` and `jobs` (E77: the end and the output are nobody's, and a model has
+  to know which descriptors to close); a terminal multiplexer in the environment (a program more in every
+  image, whose screen the model would have to read); refusing until the command ends (what T117 left);
+  commands that outlive their session (a session is one attempt's, principle X, and nobody would be there to
+  stop them). Rule: INV-COD-46.
+- **D114 The model says what a call is for, and nobody has to believe it (T127, 2026-12-23).** `note` is the
+  first field of both tools and required by their definitions, because a field that is only offered is
+  filled in one task and left out in the next (E78), and because most models write a call's fields in the
+  order of the definition, so the words come before the command that they are about. A call without it runs:
+  a check of ours must not cost the model a step. The note stays in the call, so the model reads it again in
+  its later calls, also when the call's output has been masked. It is shown beside what the call does and
+  never in its place, above all where the owner decides: a harmless word must not stand for a harmful
+  command. Whether it helps the model find its way is not measured. Rule: INV-COD-47.
+- **D115 The repository's file is data that the model may follow (T128, 2026-12-23).** *Where it is read:* by
+  the helper, in the guest, because the host opens no path of the tree (INV-COD-03), and when a session opens,
+  because the file may have changed since the thread's last Run. *Where it is kept:* with the result of the call
+  that opened the session, in the message's metadata. As a message of its own it would be the user's to the
+  model and to whoever reads the thread, and it would become the Run's request (INV-COD-12). *How it is
+  sent:* as a user's message behind that result, between tags, with a line that says whose words these are
+  and what they cannot change. In the system message it would stand above the owner's own instructions, and
+  a text that changes would begin every context anew (INV-COD-37). *What is left out:* what a person who
+  reads the page does not see (O50), so that whoever reviews the file has read what the model is told.
+
+  What it can do is bounded outside the model: no mode, network, credential, branch or approval is read from a
+  context. The words that tell the model so are a help and no wall (R5).
+
+  Alternatives: a line in the instructions that says to read the file (one more step in every task, and a
+  model that forgets); only files that the owner marked as trusted (most repositories would go without, for a
+  text that the model reads anyway when it opens the file); every such file of the tree (their folders may
+  never matter to the task; the text says to look for them). Rule: INV-COD-48.
+- **D116 What waits for a yes is shown whole (T129, 2026-12-23).** The command line client and the editor mode
+  show a call by what it does: its command, whether it starts in the background, which command there it is
+  about, and the command that comes with a new shell (E80). The client's question says what a yes does (`Run
+  it?`, `Type it?`, `Stop it?`, `Reset it?`, `Wait for it?`), and the note stands above the call as the
+  model's word. A client of someone else's reads the same in the frame, and the contract says what it owes the
+  owner ([clients-and-self-hosting.md](contracts/clients-and-self-hosting.md), section 3). Alternative: a
+  text for each call from Core (every client would show the same words, and none could show them in its own
+  way or language; the fields say all of it).
 - **D117 A request goes on for what it is, not for what it is not (T131, 2026-12-23).** INV-COD-16 says
   that a session's requests are downloads. The first build asked what must not pass, and a list of
   what must not pass is as whole as the knowledge of whoever writes it: every host names its headers
@@ -2764,7 +2888,13 @@ Decided by the maintainer on 2026-12-23:
   commits on the session's own branch of the bound repository, created or fast-forwarded only,
   which the owner reviews before merging. With network on, such text cannot add a host (the list is
   the Run's snapshot), upload, push through the egress proxy or send a credential
-  (contracts/egress-and-abuse.md, section 6; contracts/git-push.md, section 7).
+  (contracts/egress-and-abuse.md, section 6; contracts/git-push.md, section 7). Since T128 one such text,
+  the repository's `AGENTS.md` or `CLAUDE.md`, reaches the model in every coding Run on it, where before
+  the model had to open it. It is told as the repository's words, without what a reader of the page cannot
+  see, and nothing that decides reads it. What is left: a model may still follow bad advice within what
+  it may do, such as a wrong test command, a worse change or a commit message, and with git it pushes to
+  its own branch. An owner who works on a repository whose authors they do not trust uses plan or approve
+  mode, keeps the network off and reads the diff.
 - **R6 Cost of long Runs.** A coding Run can make hundreds of calls. The turn budget (since T112 the
   one that the Assistant's owner set, if they set one), the condensation, the completion cap and
   admission before every call bound it; the evaluation reports cost per resolved task.

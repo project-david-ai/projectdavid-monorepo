@@ -32,7 +32,7 @@ from src.api.entities_api.clients.bedrock_models import managed_model
 from src.api.entities_api.clients.call_faults import BrokenAnswer, broke_off
 from src.api.entities_api.harness import vocabulary as v
 from src.api.entities_api.services import coding_condensation as condensation
-from src.api.entities_api.services import coding_tool
+from src.api.entities_api.services import coding_guide, coding_tool
 from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.request_activity import run_tracked_sync
 from src.api.entities_api.utilities.conversation_truncator import ConversationTruncator
@@ -106,8 +106,9 @@ class CondensationMixin:
             expected_owner_id=expected_owner,
         )
         system = self._normalize_roles([dict(system_msg)])[0]
-        items = []
-        for message_id, _role, payload, steering, _turn in rows:
+        items: List[condensation.Item] = []
+        guide_chars = coding_guide.most_chars(budget * condensation.CHARS_PER_TOKEN)
+        for message_id, _role, payload, steering, _turn, guide in rows:
             normalized = self._normalize_roles([payload])[0]
             if payload.get("tool_calls") and payload.get("content"):
                 # What the model wrote beside its calls goes back with them (INV-COD-35).
@@ -117,6 +118,11 @@ class CondensationMixin:
                     message_id, normalized["role"], normalized, steering=steering
                 )
             )
+            if guide is not None and guide_chars:
+                # What the repository tells agents (INV-COD-48): behind the result that brought
+                # it, where every later call finds it again (INV-COD-37). The answers of one turn
+                # still stand together (``Conversation``).
+                items.append(self._guide_item(message_id, guide, guide_chars))
         # What the platform says to the model alone: the number of steps that are left, at the end
         # of the newest result (INV-COD-38), and why a reply did not end the Run (INV-COD-39).
         # Each still stands where an earlier reply of the Run was told it, so that the context
@@ -125,7 +131,7 @@ class CondensationMixin:
         steps = getattr(self, "_research_turn_ceiling", None)
         items = condensation.with_platform_lines(
             items,
-            {message_id: turn for message_id, *_, turn in rows if turn},
+            {message_id: turn for message_id, *_, turn, _guide in rows if turn},
             self._coding_turn(),
             lambda step: coding_tool.steps_line(step, steps),
             lambda reason, step: coding_tool.goes_on_text(reason, step, steps),
@@ -188,6 +194,21 @@ class CondensationMixin:
                 size,
             )
         return context
+
+    def _guide_item(
+        self, message_id: str, guide: Mapping[str, Any], limit: int
+    ) -> condensation.Item:
+        """What the repository tells agents, as a call is sent it. The Run remembers which text
+        its thread holds, so that a session that opens later does not bring it once more.
+        """
+        if getattr(self, "_coding", None):
+            self._coding["guide"] = guide["sha256"]
+        return condensation.Item(
+            f"{coding_guide.METADATA_KEY}:{message_id}",
+            "user",
+            {"role": "user", "content": coding_guide.message(guide, limit)},
+            guide=True,
+        )
 
     # -- the steps -------------------------------------------------------------------------------
 

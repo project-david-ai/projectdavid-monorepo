@@ -60,6 +60,7 @@ def _refusal(text: str) -> dict[str, Any]:
         "still_running": False,
         "edit": None,
         "rest": "",
+        "background": [],
         "session_opened": False,
     }
 

@@ -898,3 +898,53 @@ def test_an_explore_call_is_one_tool_call_that_lists_what_its_explorers_did(
     ]
     refused = editor.start("act_f")
     assert (refused.title, refused.status) == ("Explore", "failed")
+
+
+def test_a_call_for_the_background_names_its_command_and_a_note_is_its_own_field(
+    repo, deployment, agent
+):
+    def call(action_id, operation="command", **fields):
+        about = {"tool": "terminal", "operation": operation, "mode": "plan"}
+        return {"type": "coding_call", "action_id": action_id, **about, **fields}
+
+    def result(action_id, state, **fields):
+        command = {"action_id": "act_a", "number": 1, "state": state, **fields}
+        ended = {"type": "coding_result", "action_id": action_id, "outcome": "ok"}
+        return {**ended, "background": [command]}
+
+    deployment.frames = [
+        call("act_a", command="npm start", background=True, note="Start the server"),
+        result("act_a", "running"),
+        call("act_b", command="", background_id=1),
+        result("act_b", "running"),
+        call("act_c", "input", command="q", background_id=1),
+        result("act_c", "ended", exit_code=3),
+        call("act_d", "reset", command="", background_id=1),
+        result("act_d", "running"),
+        call("act_e", "reset", command="npm ci"),
+        result("act_e", "running"),
+    ]
+    editor = Editor()
+
+    async def scenario():
+        async with agent.connected(editor, "--plan") as conn:
+            started = await conn.new_session(cwd=str(repo), mcp_servers=[])
+            await conn.prompt(
+                session_id=started.session_id, prompt=[TextContentBlock(text="go")]
+            )
+
+    run(scenario)
+
+    calls = [editor.start(f"act_{name}") for name in "abcde"]
+    assert [call.title for call in calls] == [
+        "`npm start` in the background",
+        "Read `npm start` in the background",
+        "Type `q` into `npm start` in the background",
+        "Stop `npm start` in the background",
+        "Reset the terminal, then run `npm ci`",
+    ]
+    # the title of a call that waits for a yes is what it does, never what it says it is for
+    assert calls[0].raw_input["note"] == "Start the server"
+    assert "note" not in calls[1].raw_input
+    said = editor.progress("act_c")[-1].content[0].content.text
+    assert said == "[background 1 ended: npm start, exit 3]"

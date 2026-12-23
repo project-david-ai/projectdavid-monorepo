@@ -6,9 +6,10 @@ session's configuration, as the first message on the sandbox's standard input (s
 ``BOOTSTRAP``), so that an environment needs nothing but a Python interpreter (3.8 or later)
 and the helper never has to be mounted into the guest.
 
-It keeps one bash process on a terminal for the ``terminal`` tool, and does every path
-operation of the ``file_editor`` tool itself, inside the guest, so that the host never opens,
-lists or follows a path that the guest controls (INV-COD-03). It speaks JSON lines: one
+It keeps one bash process on a terminal for the ``terminal`` tool, one more for each command
+that runs in the background, and does every path operation of the ``file_editor`` tool itself,
+inside the guest, so that the host never opens, lists or follows a path that the guest controls
+(INV-COD-03). It speaks JSON lines: one
 request per line on standard input, and for each request zero or more ``output`` messages
 and then one ``result`` on standard output. Everything it returns is data for the host to
 bound and check; nothing it says is trusted.
@@ -18,9 +19,11 @@ Only the standard library, and nothing newer than Python 3.8.
 
 import base64
 import codecs
+import copy
 import difflib
 import errno
 import fcntl
+import itertools
 import json
 import os
 import pty
@@ -54,11 +57,30 @@ TEXT_SILENT = "[still running after {} s without new output]"
 TEXT_TIMEOUT = "[still running after the call's timeout of {} s]"
 TEXT_LONGEST = "[still running after {} s, the longest timeout of a call]"
 TEXT_NOT_RUN = (
-    "[this command was not run: the one before it is still running, for {} s now]"
+    "[this command was not run: {} commands run in the background, which is the most; wait for "
+    "one with its background_id and an empty command, or stop it with reset]"
 )
 TEXT_MEANWHILE = (
-    "[no other command runs until it ends: an empty command waits for it and reads more "
-    "output, C-c with is_input interrupts it, reset starts a new shell]"
+    "[an empty command waits for it and reads more output, C-c with is_input interrupts it; "
+    "another command moves it to the background]"
+)
+TEXT_MEANWHILE_BESIDE = "[it goes on as background command {}]"
+TEXT_STARTED = (
+    "[background command {0} runs: background_id {0} with an empty command waits for it and "
+    "reads its new output{1}]"
+)
+TEXT_MOVED = (
+    "[the command before this one still runs after {2} s and goes on as background command {0}: "
+    "background_id {0} with an empty command waits for it and reads its new output{1}] [this "
+    "is a new shell, with the directory and the variables from before that command]"
+)
+TEXT_BESIDE_ENDED = "[background command {} has ended with exit code {} after {} s{}]"
+TEXT_BESIDE_STOPPED = "[background command {} was stopped after {} s{}]"
+TEXT_BESIDE_RUNNING = "[running in the background: {}]"
+TEXT_BESIDE_UNKNOWN = "[there is no background command {}]"
+TEXT_BESIDE_COMMAND = (
+    "[this command was not run: with background_id the command is empty, also with reset, or "
+    "input with is_input]"
 )
 TEXT_EARLIER = (
     "[the command before this one has ended with exit code {} after {} s; its last "
@@ -74,10 +96,17 @@ TEXT_NOTHING_TO_READ = "[no command is running]"
 TEXT_NEW_SHELL = "[the shell exited; a new shell was started]"
 
 CONTROL_KEYS = {"C-c": b"\x03", "C-d": b"\x04", "C-z": b"\x1a"}
+# How long the call that starts a background command stays with it: one that fails at once, or
+# says at once where it listens, is told in the same answer.
+FIRST_SECONDS = 2.0
+# How many background commands that have ended can still be asked for.
+KEPT_ENDS = 16
 # Where the shell reports the end of a command. Scripts take the low descriptors for
 # themselves (``exec 3>&1``), and bash those from 10 on, in order.
 MARKER_FD = 198
 EDIT_COMMANDS = ("create", "str_replace", "insert", "undo_edit")
+# What a repository tells agents (INV-COD-48): the first of these that has a text.
+GUIDE_FILES = ("AGENTS.md", "CLAUDE.md")
 DIRECTORY_ENTRIES = 1000
 CONTEXT_LINES = 4
 
@@ -95,8 +124,93 @@ _ESCAPE = re.compile(
 )
 
 
-def omission_line(count):
-    return "\n[... {:,} characters omitted ...]\n".format(count)
+def omission_line(count, record=None):
+    where = record.where() if record else ""
+    return "\n[... {:,} characters omitted{} ...]\n".format(count, where)
+
+
+class Record:
+    """The whole output of one command, in a file that the agent can search (INV-COD-45)."""
+
+    def __init__(self, path, limit):
+        self.path, self.limit = path, limit
+        self.size = 0
+        self.cut = False
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+        self.descriptor = os.open(path, flags, 0o600)
+
+    @property
+    def closed(self):
+        return self.descriptor is None
+
+    def write(self, text):
+        if self.closed or self.cut or not text:
+            return
+        data = text.encode("utf-8", "replace")
+        if len(data) > self.limit - self.size:
+            self.cut = True
+            # Whole characters only: the editor shows no file that ends within one.
+            data = data[: self.limit - self.size].decode("utf-8", "ignore").encode()
+        try:
+            while data:
+                written = os.write(self.descriptor, data)
+                self.size += written
+                data = data[written:]
+        except OSError:  # no room is left in /tmp
+            self.cut = True
+
+    def close(self):
+        if not self.closed:
+            os.close(self.descriptor)
+            self.descriptor = None
+
+    def remove(self):
+        try:
+            os.unlink(self.path)
+        except OSError:
+            pass
+        self.path = None
+
+    def where(self):
+        """What a line about the output adds: where all of it is, or as much as was kept."""
+        if self.path is None:  # it made room for another
+            return ""
+        what = "the beginning of the output" if self.cut else "the whole output"
+        return "; {} is in {}".format(what, self.path)
+
+
+class Records:
+    """The outputs that an answer cannot hold whole, in files of the session's own ``/tmp``:
+    never in the workspace, whose files can reach a commit, and gone with the session. A file
+    has its limit and so have all together, for which the oldest makes room."""
+
+    def __init__(self, config):
+        self.directory = os.path.join(config["tmp"], "pd-output")
+        self.file_bytes = config["output_file_bytes"]
+        self.all_bytes = config["output_files_bytes"]
+        self.numbers = itertools.count(1)
+        self.kept = []  # the oldest first
+
+    def begin(self, text=""):
+        """A new file that begins with ``text``; None when there is no room for one."""
+        # A file that is still written to counts with all that it may become.
+        while self.all_bytes - self.file_bytes < sum(
+            record.size if record.closed else self.file_bytes for record in self.kept
+        ):
+            oldest = next((record for record in self.kept if record.closed), None)
+            if oldest is None:
+                return None
+            self.kept.remove(oldest)
+            oldest.remove()
+        path = os.path.join(self.directory, "{}.txt".format(next(self.numbers)))
+        try:
+            os.makedirs(self.directory, mode=0o700, exist_ok=True)
+            record = Record(path, self.file_bytes)
+        except OSError:
+            return None
+        self.kept.append(record)
+        record.write(text)
+        return record
 
 
 class Collector:
@@ -106,10 +220,12 @@ class Collector:
     arrives; whatever comes after the head is kept in a bounded tail.
     """
 
-    def __init__(self, limit, first="", cut=False):
-        """``first`` is what the view begins with; it takes its part of the limit. ``cut`` says
-        that something was left out of it already."""
-        room = max(limit - len(first), 0)
+    def __init__(self, limit, first="", cut=False, save=None):
+        """``first`` is what the view begins with; it takes its part of the limit, and leaves at
+        least half. ``cut`` says that something was left out of it already. ``save`` gets the
+        whole output so far before the first character of it is left out, and returns the
+        record that has it."""
+        room = max(limit - len(first), limit // 2)
         self.head_limit = room // 2
         self.tail_limit = room - self.head_limit
         self.head = [first]
@@ -118,6 +234,8 @@ class Collector:
         self.total = len(first)
         self.omitted = 0
         self.cut = cut
+        self.save = save
+        self.record = None
 
     def take(self, text):
         if not text:
@@ -133,28 +251,38 @@ class Collector:
         if text:
             self.tail += text
             if len(self.tail) > self.tail_limit:
+                if not self.omitted:
+                    self.keep()
                 cut = len(self.tail) - self.tail_limit
                 self.omitted += cut
                 self.tail = self.tail[cut:]
         return streamed
 
+    def keep(self):
+        """Save the output, all of which is still here."""
+        if self.save is not None and self.record is None:
+            self.record = self.save("".join(self.head[1:]) + self.tail)
+
     def view(self):
         head = "".join(self.head)
         if self.omitted:
-            return head + omission_line(self.omitted) + self.tail
+            return head + omission_line(self.omitted, self.record) + self.tail
         return head + self.tail
 
     def shorter(self, limit):
         """The view with a smaller limit."""
         if self.total <= limit:
             return self.view()
+        if not self.omitted:
+            self.keep()
         kept, half = "".join(self.head) + self.tail, limit // 2
-        return kept[:half] + omission_line(self.total - 2 * half) + kept[-half:]
+        omitted = omission_line(self.total - 2 * half, self.record)
+        return kept[:half] + omitted + kept[-half:]
 
     def rest(self):
         """What the stream has not had yet: the omission line and the tail."""
         if self.omitted:
-            return omission_line(self.omitted) + self.tail
+            return omission_line(self.omitted, self.record) + self.tail
         return self.tail
 
 
@@ -217,30 +345,130 @@ def default_signals():
     signal.pthread_sigmask(signal.SIG_SETMASK, ())
 
 
+def processes():
+    """Every living process by its number: its parent and its session."""
+    found = {}
+    for name in os.listdir("/proc"):
+        if not name.isdigit():
+            continue
+        try:
+            with open("/proc/{}/stat".format(name), "rb") as handle:
+                fields = handle.read().rsplit(b")", 1)[1].split()
+            if fields[0] != b"Z":
+                found[int(name)] = int(fields[1]), int(fields[3])
+        except (OSError, IndexError, ValueError):
+            continue
+    return found
+
+
+def family(table, leader):
+    """The processes of a shell: those of its session, and what descends from them."""
+    own = {pid for pid, (_, session) in table.items() if leader and session == leader}
+    while True:
+        more = {pid for pid, (parent, _) in table.items() if parent in own} - own
+        if not more:
+            return own
+        own |= more
+
+
+class Background:
+    """A command in the background (INV-COD-46): its number and the shell that runs it, and
+    nothing else."""
+
+    def __init__(self, number, shell):
+        self.number, self.shell = number, shell
+        self.news = None  # the text that the next answer begins to tell of it with
+        self.stopped = False
+        self.told = False  # its end
+
+    def seconds(self):
+        if self.shell.running:
+            return time.monotonic() - self.shell.typed_at
+        return self.shell.finish[1]
+
+    def _file(self):
+        return self.shell.record.where() if self.shell.record else ""
+
+    def start(self):
+        text, self.news = self.news, None
+        return text.format(self.number, self._file(), int(self.seconds()))
+
+    def end(self):
+        seconds = format_seconds(round(self.seconds(), 1))
+        if self.stopped:
+            return TEXT_BESIDE_STOPPED.format(self.number, seconds, self._file())
+        exit_code = self.shell.finish[0]
+        return TEXT_BESIDE_ENDED.format(self.number, exit_code, seconds, self._file())
+
+    def facts(self):
+        """What the service is told of it; ``call`` is the call that started the command."""
+        running = self.shell.running
+        return {
+            "id": self.number,
+            "call": self.shell.call,
+            "state": ("running" if running else "stopped" if self.stopped else "ended"),
+            "exit_code": None if running or self.stopped else self.shell.finish[0],
+            "duration_ms": int(self.seconds() * 1000),
+        }
+
+    def stop(self):
+        """End it, with every process of it."""
+        if self.shell.running:
+            self.stopped = True
+            self.shell.finish = None, self.seconds()
+        self.shell.kill_everything()
+
+
 class Shell:
-    """One bash process on a terminal; it reports the end of each command on its own pipe."""
+    """One bash process on a terminal; it reports the end of each command on its own pipe.
+
+    The ``terminal`` tool has one such shell. A command that the next one must not wait for goes
+    on in the background, with the shell that runs it (``aside``), and the tool has a new shell,
+    which starts as that command found the old one (INV-COD-46)."""
 
     def __init__(self, config):
         self.config = config
-        self.script = os.path.join(config["tmp"], ".pd-command")
+        self.records = Records(config)
+        self.serials = itertools.count()
+        self.statuses = {}  # how each shell that has exited ended, by its process
+        self.beside = {}  # the background commands by their number
+        self.newest = 0  # of these numbers
+        self.aside = False
+        self.script = self.state = None
         self.pid = None
         self.fd = None
         self.marker = None
         self.marker_buffer = b""
         self.number = 0  # of the command that was typed last
         self.typed_at = 0.0
+        self.call = None  # that typed it
+        self.record = None  # the file of its whole output, once there is one
+        self.finish = None  # its exit code and its seconds, once it has ended
         self.running = False
         self.started = False
-        self.exit_status = None
         self.on_start = None
+        self.spared = frozenset  # the processes that a shell leaves alone when it ends
         self.forget()
 
     def forget(self):
         """Nothing is left to tell: no output and no end that an answer has not named."""
-        self.heard = Collector(self.config["max_output_chars"])
+        self.heard = Collector(self.config["max_output_chars"], save=self._save)
         self.cleaner = Cleaner()
         self.ended = None  # exit code, directory, seconds, notes
         self.last_output = time.monotonic()
+
+    def _save(self, text):
+        """The record of the command's output, begun with ``text`` when there is none yet."""
+        if self.record is None:
+            self.record = self.records.begin(text)
+        return self.record
+
+    def _hear(self, data, final=False):
+        """Take in what the terminal said. What a client is streamed of it."""
+        text = self.cleaner.feed(data, final)
+        if self.record is not None:
+            self.record.write(text)
+        return self.heard.take(text)
 
     # The end of a command: its number, its status and its directory, on a descriptor of its
     # own, never on the terminal, so that no output can be mistaken for it by accident. The
@@ -249,15 +477,23 @@ class Shell:
     # without a number reports nothing (INV-COD-40). Neither a prompt that a command set
     # (conda's, a virtual environment's) nor the trace of these lines under ``set -x`` is
     # output of a command.
+    # Before it reports the end, the shell writes down how it is now: what the shell that takes
+    # its place starts with when the next command goes on in the background.
     PROMPT = (
         '{{ __pd_status=$?; PS1=; if [ -n "$__pd_number" ]; then '
         "while read -t 0; do IFS= read -r -t 1 __pd_unread || :; done; "
+        "{{ printf 'cd -- %q\\n' \"$PWD\"; umask -p; declare -p; declare -f; declare -Fx; "
+        'alias -p; shopt -p; set +o; }} >|"$__pd_state"; '
         'printf \'%s %s %s\\n\' "$__pd_number" "$__pd_status" '
         "\"$(printf '%s' \"$PWD\" | base64 | tr -d '\\n')\" >&{}; "
         "__pd_number=; fi; }} 2>/dev/null"
     ).format(MARKER_FD)
 
-    def start(self):
+    def start(self, state=None):
+        """Start the shell, as the one that wrote ``state`` was then."""
+        serial = next(self.serials)
+        self.script = os.path.join(self.config["tmp"], ".pd-command-{}".format(serial))
+        self.state = os.path.join(self.config["tmp"], ".pd-state-{}".format(serial))
         read_end, write_end = os.pipe()
         pid, fd = pty.fork()
         if pid == 0:  # the shell
@@ -285,7 +521,7 @@ class Shell:
         self.pid, self.fd, self.marker = pid, fd, read_end
         self.marker_buffer = b""
         self.number = 0
-        self.exit_status = None
+        self.statuses[pid] = None
         attributes = termios.tcgetattr(fd)
         attributes[3] &= ~(termios.ECHO | termios.ECHONL)
         termios.tcsetattr(fd, termios.TCSANOW, attributes)
@@ -294,8 +530,10 @@ class Shell:
             flags = fcntl.fcntl(descriptor, fcntl.F_GETFL)
             fcntl.fcntl(descriptor, fcntl.F_SETFL, flags | os.O_NONBLOCK)
         setup = (
-            "PS1=''; PS2=''; PS0=''; set +o history; unset HISTFILE; "
+            (". {} 2>/dev/null; ".format(shell_quote(state)) if state else "")
+            + "PS1=''; PS2=''; PS0=''; set +o history; unset HISTFILE; "
             "__pd_script=" + shell_quote(self.script) + "; __pd_number=0; "
+            "__pd_state=" + shell_quote(self.state) + "; "
             "PROMPT_COMMAND=" + shell_quote(self.PROMPT) + "\n"
         )
         self.running = True  # the setup is the command with the number 0
@@ -325,14 +563,14 @@ class Shell:
                 return
             if pid == 0:
                 return
-            if pid == self.pid:
-                self.exit_status = status
+            if pid in self.statuses:
+                self.statuses[pid] = status
 
     def alive(self):
         if self.pid is None:
             return False
         self.reap()
-        return self.exit_status is None
+        return self.statuses[self.pid] is None
 
     def _type(self, data):
         view = memoryview(data)
@@ -362,10 +600,14 @@ class Shell:
                 break
         return b"".join(chunks)
 
-    def _type_command(self, command):
+    def _type_command(self, command, call=None):
         """Type a command and give it the next number. The number is set inside the word that
         names the script: as a line of its own it would change the ``$?`` that the command
         starts with."""
+        if self.record is not None:
+            self.record.close()
+        self.record = self.finish = None
+        self.call = call
         self.number += 1
         write_private(self.script, command.encode("utf-8") + b"\n")
         line = '. "${{__pd_script:$((__pd_number={},0))}}"\n'.format(self.number)
@@ -406,16 +648,19 @@ class Shell:
         if finished is not None:
             data += self._drain(0.05)
         elif gone and self.running:
-            finished = decode_status(self.exit_status), None
+            finished = decode_status(self.statuses[self.pid]), None
         if data:
             self.last_output = time.monotonic()
-            text = self.heard.take(self.cleaner.feed(data))
+            text = self._hear(data)
             if emit is not None:
                 emit(text)
         if finished is not None:
             self.ended = [*finished, time.monotonic() - self.typed_at, []]
+            self.finish = self.ended[0], self.ended[2]
             self.running = False
-        if gone:
+        if gone and self.aside:
+            self.kill_everything()
+        elif gone:
             if self.ended is None:  # there is no command to tell of
                 self.ended = [None, None, None, []]
             self.ended[1] = self.config["workspace"]  # where the new shell starts
@@ -424,14 +669,24 @@ class Shell:
             self.start()
         return bool(data or finished or gone)
 
-    def _attend(self, wait, emit=None, until=None):
-        """Take what comes on the terminal within ``wait`` seconds. True when ``until`` can be
+    def _attend(self, wait, emit=None, until=None, target=None):
+        """Take what comes on the terminals, the background commands' too, within ``wait``
+        seconds; ``emit`` hears ``target``, by default this shell. True when ``until`` can be
         read, before anything is taken."""
-        watched = [self.fd, self.marker] + ([] if until is None else [until])
-        ready, _, _ = select.select(watched, [], [], wait)
+        shells = [self] + [
+            command.shell
+            for command in self.beside.values()
+            if command.shell.pid is not None
+        ]
+        watched = [shell.fd for shell in shells] + [shell.marker for shell in shells]
+        ready, _, _ = select.select(
+            watched + ([] if until is None else [until]), [], [], wait
+        )
         if until in ready:
             return True
-        if not self._take(emit) and ready:
+        target = target or self
+        taken = [shell._take(emit if shell is target else None) for shell in shells]
+        if ready and not any(taken):
             time.sleep(0.1)  # a terminal that was closed can be read without end
         return False
 
@@ -440,8 +695,13 @@ class Shell:
         A program whose terminal nobody reads stops at its next line, and a command would never
         end; and its end is seen when it comes, not when the model asks again."""
         # A shell can end without a word, while a process that it left holds the terminal.
-        while not self._attend(1.0 if self.running else None, until=until):
+        while not self._attend(1.0 if self.any_running() else None, until=until):
             pass
+
+    def any_running(self):
+        return self.running or any(
+            command.shell.running for command in self.beside.values()
+        )
 
     def _wait_marker(self, timeout):
         ready, _, _ = select.select([self.marker], [], [], max(0.0, timeout))
@@ -465,30 +725,28 @@ class Shell:
             data += more
         return data
 
-    def victims(self):
-        """In the guest, where this helper is the first process: every other process, so
-        that nothing the shell started survives a reset, not even a process that left its
-        session. Anywhere else (a test on a host): only the processes of the shell's session.
+    def victims(self, reset=False):
+        """The processes that end with this shell. In the guest, where this helper is the first
+        process: every other one, so that nothing that the shell started outlives it, not even
+        a process that left its session; but what belongs to a background command, or carries
+        its connections, ends only with a ``reset`` of the terminal. For a background command's
+        own shell, and anywhere else than in the guest (a test on a host): the shell's own.
         """
-        found = []
-        for name in os.listdir("/proc"):
-            if not name.isdigit() or int(name) in (1, os.getpid()):
-                continue
-            if os.getpid() != 1:
-                try:
-                    with open("/proc/{}/stat".format(name), "rb") as handle:
-                        fields = handle.read().rsplit(b")", 1)[1].split()
-                    if self.pid is None or int(fields[3]) != self.pid:
-                        continue
-                except (OSError, IndexError, ValueError):
-                    continue
-            found.append(int(name))
+        table = processes()
+        found = family(table, self.pid)
+        beside = set()
+        for command in self.beside.values():
+            beside |= family(table, command.shell.pid)
+        if os.getpid() == 1 and not self.aside:
+            found = set(table) - {1} - (set() if reset else beside | set(self.spared()))
+        elif reset:
+            found |= beside
         return found
 
-    def kill_everything(self):
-        """Every process of the shell, and in the guest every process but this one."""
+    def kill_everything(self, reset=False):
+        """Every process of the shell; with ``reset`` the background commands' too."""
         for _attempt in range(5):
-            victims = self.victims()
+            victims = self.victims(reset)
             if not victims:
                 break
             for pid in victims:
@@ -504,84 +762,211 @@ class Shell:
                     os.close(descriptor)
                 except OSError:
                     pass
+        self.statuses.pop(self.pid, None)
         self.pid = self.fd = self.marker = None
         self.running = False
         self.started = False
+        for path in (self.script, self.state):
+            try:
+                os.unlink(path)
+            except (OSError, TypeError):  # it has none yet
+                pass
+        if self.record is not None:
+            self.record.close()
+        if reset:
+            for command in self.beside.values():
+                command.stop()
 
     def run(self, request, emit):
         """One ``terminal`` call. ``emit`` streams the head of the output as it arrives.
 
-        What the running command said and how it ended is looked at before anything is typed or
+        What the commands said and how they ended is looked at before anything is typed or
         refused, so that a command that ended while no call was waiting for it neither blocks
         the terminal nor lends its end to another (INV-COD-40)."""
-        config = self.config
         began = time.monotonic()
-        command = request.get("command")
+        command, number = request.get("command"), request.get("background_id")
+        is_input, reset = bool(request.get("is_input")), bool(request.get("reset"))
+        operation = "reset" if reset else "input" if is_input else "command"
         if not isinstance(command, str):
-            return refusal(TEXT_PARAMETER, "command", began)
-        is_input = bool(request.get("is_input"))
-        operation = "input" if is_input else "command"
+            return refusal(TEXT_PARAMETER, operation, began)
         notes = []
-        if request.get("reset"):
-            operation = "reset"
-            self.kill_everything()
+        if reset and number is None:
+            self.kill_everything(reset=True)
             self.forget()
             self.start()
             notes.append("[the shell was reset; the workspace is unchanged]")
             if not command.strip():
-                return self._answer(operation, began, notes)
+                return self.tell(self._answer(operation, began, notes))
         elif self.started:
-            self._take()
+            self._attend(0)
+            self.tidy()
         else:
             self.start()
 
-        if is_input or not command.strip():  # it is for the command that runs already
-            emit("".join(self.heard.head))
+        shell, beside = self, None
+        if number is not None:
+            beside = self.beside.get(number)
+            if beside is None:
+                unknown = TEXT_BESIDE_UNKNOWN.format(number)
+                return self.tell(refusal(unknown, operation, began))
+            if command.strip() and not is_input:
+                return self.tell(refusal(TEXT_BESIDE_COMMAND, operation, began))
+            shell = beside.shell
+        elif not command.strip() and not is_input and self.quiet():
+            # There is nothing to wait for but a command in the background.
+            beside = next((c for c in self.newest_first() if c.shell.running), None)
+            shell = beside.shell if beside else self
+
+        if beside or is_input or not command.strip():  # for a command that runs already
+            emit("".join(shell.heard.head))
             typed = command.encode("utf-8") + b"\n" if is_input and command else b""
-            if self.running:
-                self._type(CONTROL_KEYS.get(command, typed) if typed else typed)
-            elif self.ended is None or self.ended[0] is None:
-                notes.append(TEXT_NOTHING_RUNNING if is_input else TEXT_NOTHING_TO_READ)
-            elif typed:
+            if reset:
+                beside.stop()
+            if shell.running:
+                shell._type(CONTROL_KEYS.get(command, typed) if typed else typed)
+            elif shell.ended is None or shell.ended[0] is None:
+                nothing = TEXT_NOTHING_RUNNING if is_input else TEXT_NOTHING_TO_READ
+                notes.append(beside.end() if beside else nothing)
+            elif typed and not reset:
                 notes.append(TEXT_INPUT_LATE)
-        elif self.running:
-            ran = format_seconds(int(began - self.typed_at))
-            text = "{} {}".format(TEXT_NOT_RUN.format(ran), TEXT_MEANWHILE)
-            return refusal(text, operation, began)
         else:
+            background = bool(request.get("background"))
+            if (background or self.running) and self.full():
+                most = TEXT_NOT_RUN.format(self.config["background_commands"])
+                return self.tell(refusal(most, operation, began))
+            if background:
+                return self._start_beside(request, operation, began, emit)
+            if self.running:
+                self._set_aside()
             first, cut = self._earlier()
             self.forget()
-            self.heard = Collector(config["max_output_chars"], first, cut)
+            limit = self.config["max_output_chars"]
+            self.heard = Collector(limit, first, cut, save=self._save)
             emit(first)
-            self._type_command(command)
+            self._type_command(command, request.get("call"))
 
         asked = request.get("timeout")
-        timeout = clamp_timeout(asked, config)
+        timeout = clamp_timeout(asked, self.config)
         # A call that gives a time is given it: its command may be silent for so long.
-        patience = config["no_output_seconds"] if asked is None else float("inf")
-        self.last_output = time.monotonic()
-        while self.running:
+        patience = self.config["no_output_seconds"] if asked is None else float("inf")
+        shell.last_output = time.monotonic()
+        meanwhile = TEXT_MEANWHILE
+        if beside:
+            meanwhile = TEXT_MEANWHILE_BESIDE.format(beside.number)
+        while shell.running:
             now = time.monotonic()
             if now - began >= timeout:
                 fact = TEXT_LONGEST if (asked or 0) > timeout else TEXT_TIMEOUT
-                notes += [fact.format(format_seconds(timeout)), TEXT_MEANWHILE]
+                notes += [fact.format(format_seconds(timeout)), meanwhile]
                 break
-            if now - self.last_output >= patience:
-                notes += [TEXT_SILENT.format(format_seconds(patience)), TEXT_MEANWHILE]
+            if now - shell.last_output >= patience:
+                notes += [TEXT_SILENT.format(format_seconds(patience)), meanwhile]
                 break
             wait = min(
-                timeout - (now - began), patience - (now - self.last_output), 1.0
+                timeout - (now - began), patience - (now - shell.last_output), 1.0
             )
-            self._attend(max(0.0, wait), emit)
-        emit(self.heard.take(self.cleaner.feed(b"", final=True)))
-        return self._answer(operation, began, notes)
+            self._attend(max(0.0, wait), emit, target=shell)
+        emit(shell._hear(b"", final=True))
+        return self.tell(shell._answer(operation, began, notes), about=beside)
+
+    # -- the background (INV-COD-46)
+
+    def quiet(self):
+        """Whether this shell has neither a command that runs nor anything to tell."""
+        return not self.running and self.ended is None and not self.heard.total
+
+    def newest_first(self):
+        return [self.beside[number] for number in sorted(self.beside, reverse=True)]
+
+    def full(self):
+        running = [c for c in self.beside.values() if c.shell.running]
+        return len(running) >= self.config["background_commands"]
+
+    def _aside(self):
+        """A copy of this shell for a command in the background: its account is its own."""
+        shell = copy.copy(self)
+        shell.aside, shell.beside, shell.on_start = True, {}, None
+        return shell
+
+    def _add(self, shell, text):
+        """``shell`` runs a command in the background, which ``text`` tells."""
+        self.newest += 1
+        command = self.beside[self.newest] = Background(self.newest, shell)
+        command.news = text
+        return command
+
+    def _set_aside(self):
+        """The running command goes on in the background, with the shell that runs it. This one
+        starts as that command found it: in its directory, with its variables."""
+        shell = self._aside()
+        shell.heard.save = shell._save
+        self.record = None
+        self.forget()
+        self.start(shell.state)
+        self._add(shell, TEXT_MOVED)
+
+    def _start_beside(self, request, operation, began, emit):
+        """Start a command in the background, in a shell like this one."""
+        shell = self._aside()
+        shell.record = None
+        shell.forget()
+        shell.start(self.state)
+        shell._type_command(request["command"], request.get("call"))
+        shell.record = self.records.begin()
+        command = self._add(shell, TEXT_STARTED)
+        while shell.running and time.monotonic() - shell.typed_at < FIRST_SECONDS:
+            self._attend(0.1, emit, target=shell)
+        emit(shell._hear(b"", final=True))
+        about = None if shell.running else command
+        return self.tell(shell._answer(operation, began, []), about=about)
+
+    def tidy(self):
+        """The shell of a background command ends with it, unless it left something running;
+        the ends that were told long ago are forgotten."""
+        ended = [c for c in self.beside.values() if not c.shell.running]
+        table = processes() if any(c.shell.pid for c in ended) else {}
+        for command in ended:
+            shell = command.shell
+            if shell.pid and family(table, shell.pid) <= {shell.pid}:
+                shell.kill_everything()
+        for command in [c for c in ended if c.told and not c.shell.pid][:-KEPT_ENDS]:
+            del self.beside[command.number]
+
+    def tell(self, answer, about=None, running=True):
+        """The answer with what there is to tell of the background commands: one that is new, an
+        end once, with its exit code, and, with ``running``, the ones that run. ``about`` is the
+        command that the answer is about, whose own facts it has already."""
+        lines, going, facts = [], [], []
+        for command in self.beside.values():
+            if command.told:
+                continue
+            facts.append(command.facts())
+            if command.shell.running:
+                if command.news:
+                    lines.append(command.start())
+                elif command is not about:
+                    going.append(
+                        "{}, for {} s".format(command.number, int(command.seconds()))
+                    )
+            else:
+                command.told = True
+                if command is not about:
+                    lines.append(command.end())
+        if going and running:
+            lines.append(TEXT_BESIDE_RUNNING.format("; ".join(going)))
+        text = answer["text"]
+        if lines:
+            text += ("\n" if text and not text.endswith("\n") else "") + "\n".join(
+                lines
+            )
+        return dict(answer, text=text, background=facts)
 
     def _earlier(self):
         """What the answer to a new command begins with, at most half of it: the end of the
         command before, when no answer has told it yet, and what was written since the last.
         """
         limit = self.config["max_output_chars"] // 2
-        self.heard.take(self.cleaner.feed(b"", final=True))
+        self._hear(b"", final=True)
         output, cut = self.heard.shorter(limit), self.heard.total > limit
         if self.ended is None:  # a process in the background may have written it
             return output, cut
@@ -597,11 +982,13 @@ class Shell:
         """The answer to a call: the output, then one line of facts."""
         heard, still_running = self.heard, self.running
         exit_code, directory, seconds, more = self.ended or (None, None, None, [])
+        if still_running and not heard.omitted:
+            heard.keep()  # its file holds what it wrote from the beginning
         self.forget()
         facts = []
         if exit_code is not None:
             facts.append("[exit code: {}]".format(exit_code))
-            if directory:
+            if directory and not self.aside:
                 facts.append("[working directory: {}]".format(directory))
         facts += notes + more
         if exit_code is not None:
@@ -781,13 +1168,17 @@ class Editor:
     def __init__(self, config):
         self.config = config
         self.root = os.path.realpath(config["workspace"])
+        self.tmp = os.path.realpath(config["tmp"])
 
-    def resolve(self, path, must_exist=True):
-        """The real path inside the workspace, resolved here in the guest, or a refusal."""
+    def resolve(self, path, must_exist=True, view=False):
+        """The real path inside the workspace, resolved here in the guest, or a refusal. A
+        ``view`` may also look into the session's own ``/tmp``, where long outputs are kept.
+        """
         if not isinstance(path, str) or not path.startswith("/") or "\x00" in path:
             raise EditRefused(TEXT_PATH)
         real = os.path.realpath(path)
-        if real != self.root and not real.startswith(self.root + os.sep):
+        roots = (self.root, self.tmp) if view else (self.root,)
+        if not any(real == root or real.startswith(root + os.sep) for root in roots):
             raise EditRefused(TEXT_PATH)
         if must_exist and not os.path.lexists(real):
             raise EditRefused(TEXT_MISSING)
@@ -887,7 +1278,7 @@ class Editor:
 
     def do_view(self, request):
         path = request.get("path")
-        real = self.resolve(path)
+        real = self.resolve(path, view=True)
         if os.path.isdir(real):
             return self.shown(self.listing(real, path))
         if not os.path.isfile(real):
@@ -1117,6 +1508,34 @@ class Editor:
         return self.edited(path, before, after, text)
 
 
+def read_guide(config):
+    """What the repository tells whoever works in it: the first of ``GUIDE_FILES`` with a text,
+    at the top of the workspace, or of the one folder that an archive was packed as. No more than
+    ``guide_bytes`` of it are read, and only from a regular file inside the workspace.
+    """
+    root = os.path.realpath(config["workspace"])
+    limit = config.get("guide_bytes") or 0
+    try:
+        names = [name for name in os.listdir(root) if not name.startswith(".")]
+    except OSError:
+        return None
+    folders = [root] + ([os.path.join(root, names[0])] if len(names) == 1 else [])
+    for path in (os.path.join(f, name) for f in folders for name in GUIDE_FILES):
+        real = os.path.realpath(path)
+        if not real.startswith(root + os.sep) or not os.path.isfile(real):
+            continue
+        try:
+            with open(real, "rb") as handle:
+                data = handle.read(limit + 1)
+        except OSError:
+            continue
+        text = data[:limit].decode("utf-8", "ignore")
+        if text.strip():
+            name = os.path.basename(path)
+            return {"file": name, "text": text, "cut": len(data) > limit}
+    return None
+
+
 def encode(text):
     return base64.b64encode(text.encode("utf-8")).decode("ascii")
 
@@ -1172,8 +1591,9 @@ def main(config):
     if relays:
         # A reset kills every process but this one: the relays come back with the new shell.
         shell.on_start = ensure_relays
+        shell.spared = lambda: [relay.pid for relay in relays if relay.pid]
     shell.start()
-    send({"type": "ready"})
+    send({"type": "ready", "guide": read_guide(config)})
     buffer = b""
     while True:
         shell.listen(0)
@@ -1196,7 +1616,7 @@ def main(config):
                 ensure_relays()
                 result = shell.run(request, emit)
             elif op == "file_editor":
-                result = editor.run(request)
+                result = shell.tell(editor.run(request), running=False)
             else:
                 result = refusal(TEXT_PARAMETER, "command", time.monotonic())
             result["id"] = ident

@@ -29,7 +29,9 @@ from scripted_deployment import (
 
 from projectdavid import (
     CodingApprovalEvent,
+    CodingCallEvent,
     CodingExploreEvent,
+    CodingResultEvent,
     CodingSteeringEvent,
     CodingStreamEvent,
 )
@@ -615,6 +617,96 @@ def test_without_a_terminal_nothing_is_read_while_the_run_works(repo, deployment
 def test_a_waiting_calls_change_is_shown_line_by_line(frame, lines):
     event = CodingApprovalEvent(run_id="run_1", action_id="act_1", **frame)
     assert code.approval_lines(event) == lines
+
+
+def _shown(*events):
+    """What the terminal prints of a Run's events."""
+    out = io.StringIO()
+    terminal = code.Terminal(out, io.StringIO(), io.StringIO(), interactive=False)
+    for event in events:
+        terminal.show(event)
+    return out.getvalue().splitlines()
+
+
+def test_the_transcript_says_what_a_call_is_for_and_what_runs_in_the_background():
+    def call(action_id, operation="command", **fields):
+        about = {"tool": "terminal", "operation": operation, **fields}
+        return CodingCallEvent(run_id="run_1", action_id=action_id, **about)
+
+    def result(*background, **fields):
+        return CodingResultEvent(
+            run_id="run_1", outcome="ok", background=list(background), **fields
+        )
+
+    server = {"action_id": "act_1", "number": 1, "exit_code": None, "duration_ms": 5}
+    assert _shown(
+        call("act_1", command="npm  start\n", note="Start the server", background=True),
+        result(
+            {**server, "state": "running"},
+            new_session=True,
+            guide={"file": "AGENTS.md"},
+        ),
+        call("act_2", command="", background_id=1),
+        call("act_3", "input", command="q", background_id=1),
+        call("act_4", "reset", command="", background_id=1),
+        result({**server, "state": "stopped"}),
+        call("act_5", command="ls"),
+        result({**server, "state": "ended", "exit_code": 2}),
+        call("act_6", "reset", command=""),
+        # one that no result has named, and a command that this terminal never saw
+        call("act_7", "reset", command="", background_id=4),
+        result({**server, "action_id": "act_0", "number": 4, "state": "ended"}),
+    ) == [
+        "# Start the server",
+        "[in the background] $ npm  start",
+        "[new session: nothing of the last one runs any more] [the model was given AGENTS.md]",
+        "[background 1: npm start] $",
+        "[background 1: npm start] > q",
+        "[background 1: npm start] [stop]",
+        "[background 1 stopped: npm start]",
+        "$ ls",
+        "[background 1 ended: npm start, exit 2]",
+        "[terminal reset]",
+        "[background 4: a command] [stop]",
+        "[background 4 ended: a command]",
+    ]
+
+
+@pytest.mark.parametrize(
+    "fields, line, question",
+    [
+        ({"command": "pytest"}, "$ pytest", "Run it?"),
+        (
+            {"command": "npm start", "background": True},
+            "[in the background] $ npm start",
+            "Run it?",
+        ),
+        (
+            {"operation": "reset", "command": "rm -rf build"},
+            "[terminal reset] $ rm -rf build",
+            "Run it?",
+        ),
+        ({"operation": "reset", "command": ""}, "[terminal reset]", "Reset it?"),
+        (
+            {"operation": "reset", "command": "", "background_id": 2},
+            "[background 2: a command] [stop]",
+            "Stop it?",
+        ),
+        ({"operation": "input", "command": "y"}, "> y", "Type it?"),
+        (
+            {"command": "", "background_id": 2},
+            "[background 2: a command] $",
+            "Wait for it?",
+        ),
+    ],
+)
+def test_all_that_a_waiting_call_would_run_stands_above_the_question(
+    fields, line, question
+):
+    about = {"tool": "terminal", "operation": "command", **fields}
+    waiting = CodingApprovalEvent(run_id="run_1", seconds=5, **about)
+    assert _shown(CodingCallEvent(run_id="run_1", **about), waiting) == [line]
+    assert code.approval_question(waiting) == f"{question} (5 s to answer)"
 
 
 def test_a_long_proposed_change_is_cut_to_its_first_lines():
@@ -1448,8 +1540,9 @@ def test_explore_declares_explorers_and_shows_what_each_explorer_does(
                 "explorer": 2,
                 "tool": "terminal",
                 "operation": "reset",
+                "command": "ls",
             },
-            "[explorer 2] [terminal reset]",
+            "[explorer 2] [terminal reset] $ ls",
         ),
         (
             {

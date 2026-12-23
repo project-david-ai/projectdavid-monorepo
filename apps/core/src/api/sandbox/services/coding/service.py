@@ -24,7 +24,7 @@ import re
 import tempfile
 import time
 from dataclasses import dataclass, replace
-from typing import Any, Awaitable, Callable, Mapping
+from typing import Any, Awaitable, Callable, Collection, Mapping
 
 from sandbox.services.isolation import (
     HARDENED_LIMITS,
@@ -73,6 +73,10 @@ TRANSFER_SECONDS = 600
 EDITOR_COMMANDS = ("view", "create", "str_replace", "insert", "undo_edit")
 #: How often the watchdog of a live session measures its memory and its workspace.
 WATCH_SECONDS = 5.0
+#: What a background command can be, as the guest says it, and the most that one answer tells
+#: of: an end is told once, so an honest guest never comes near it (INV-COD-46).
+BACKGROUND_STATES = ("running", "ended", "stopped")
+MOST_TOLD = 32
 
 EventSink = Callable[[str, "CodingSession", dict[str, Any]], Awaitable[None]]
 
@@ -158,6 +162,7 @@ def refused(text: str, operation: str, outcome: str = "refused") -> dict[str, An
         "still_running": False,
         "edit": None,
         "rest": "",
+        "background": [],
     }
 
 
@@ -412,16 +417,18 @@ class CodingService:
             git_policy=session_git.policy(admission),
             parent_run_id=admission.parent_run_id,
         )
+        config = helper_config(
+            environment,
+            settings,
+            admission.mode,
+            network=egress_id is not None,
+            git=git_env,
+        )
+        if not admission.parent_run_id:
+            # An explorer answers one question of the Run that sent it, which knows the guide.
+            config["guide_bytes"] = settings.guide_bytes
         try:
-            await session.channel.start(
-                helper_config(
-                    environment,
-                    settings,
-                    admission.mode,
-                    network=egress_id is not None,
-                    git=git_env,
-                )
-            )
+            session.guide = await session.channel.start(config)
         except SessionFailed:
             session.closed_reason = "sandbox_error"
             await session.kill()
@@ -715,6 +722,8 @@ class CodingService:
                 opened = True
         result = await self._run(session, tool, request, operation, on_output)
         result["session_opened"] = opened
+        if opened and session.guide is not None:
+            result["guide"] = session.guide
         return result
 
     def _request(
@@ -725,12 +734,27 @@ class CodingService:
             command = arguments.get("command")
             if not isinstance(command, str):
                 return refused(TEXT_PARAMETER, operation)
-            request: dict[str, Any] = {"op": "terminal", "command": command}
-            for name in ("is_input", "reset"):
+            request: dict[str, Any] = {
+                "op": "terminal",
+                "command": command,
+                "call": admission.action_id,
+            }
+            for name in ("is_input", "reset", "background"):
                 value = arguments.get(name, False)
                 if not isinstance(value, bool):
                     return refused(TEXT_PARAMETER, operation)
                 request[name] = value
+            number = arguments.get("background_id")
+            if (
+                number is not None and number != 0
+            ):  # 0 names none, as leaving it out does
+                if (
+                    isinstance(number, bool)
+                    or not isinstance(number, int)
+                    or number < 1
+                ):
+                    return refused(TEXT_PARAMETER, operation)
+                request["background_id"] = number
             timeout = arguments.get("timeout")
             if timeout is not None:
                 if (
@@ -799,6 +823,8 @@ class CodingService:
                 )
             )
             session.last_call_at = time.monotonic()
+            if request.get("call"):
+                session.actions.add(request["call"])
             try:
                 result = await session.channel.call(
                     request,
@@ -816,7 +842,7 @@ class CodingService:
                 session.last_call_at = time.monotonic()
             session.calls += 1
             network = await self._network_fact(session, request)
-        normal = self._normalise(result, operation)
+        normal = self._normalise(result, operation, session.actions)
         if network is not None:
             fact, hosts = network
             if fact:
@@ -860,8 +886,12 @@ class CodingService:
             return TEXT_NOT_AVAILABLE, []
         return network_fact(await self.egress.take(session.egress_id))
 
-    def _normalise(self, result: Mapping[str, Any], operation: str) -> dict[str, Any]:
-        """The guest's answer, checked and bounded: it is data, never trusted."""
+    def _normalise(
+        self, result: Mapping[str, Any], operation: str, actions: Collection[str] = ()
+    ) -> dict[str, Any]:
+        """The guest's answer, checked and bounded: it is data, never trusted. A background
+        command that it tells of belongs to one of ``actions``, the calls of its session.
+        """
         assert self.settings is not None
         limit = 2 * self.settings.max_output_chars + 4096
 
@@ -882,6 +912,28 @@ class CodingService:
             }
         else:
             edit = None
+        background = []
+        told = result.get("background")
+        for command in (told if isinstance(told, list) else [])[:MOST_TOLD]:
+            if (
+                isinstance(command, dict)
+                and isinstance(command.get("call"), str)
+                and command["call"] in actions
+                and command.get("state") in BACKGROUND_STATES
+                and (number(command.get("id")) or 0) > 0
+            ):
+                ended = command["state"] == "ended"
+                background.append(
+                    {
+                        "action_id": command["call"],
+                        "number": command["id"],
+                        "state": command["state"],
+                        "exit_code": (
+                            number(command.get("exit_code")) if ended else None
+                        ),
+                        "duration_ms": max(number(command.get("duration_ms")) or 0, 0),
+                    }
+                )
         return {
             "outcome": outcome if outcome in ("ok", "refused") else "failed",
             "operation": operation,
@@ -893,6 +945,7 @@ class CodingService:
             "duration_ms": max(number(result.get("duration_ms")) or 0, 0),
             "still_running": result.get("still_running") is True,
             "edit": edit,
+            "background": background,
         }
 
     # -- workspace transfers ----------------------------------------------------------------

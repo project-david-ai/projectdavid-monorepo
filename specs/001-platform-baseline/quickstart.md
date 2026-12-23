@@ -61,7 +61,8 @@ invisible, mutate both layers in one mutant.
    `@gap("GAP-..", "...")` from `invariant_support`.
 3. Add a mutant to `mutation/kill_list.yaml` (or, for the coding agent's context,
    `mutation/kill_list_coding.yaml`, for what its session may send while it downloads,
-   `mutation/kill_list_downloads.yaml`, for the outbound gateway's,
+   `mutation/kill_list_downloads.yaml`, for the tools of a long task,
+   `mutation/kill_list_tools.yaml`, for the outbound gateway's,
    `mutation/kill_list_gateway.yaml`, for what a prompt cache can serve,
    `mutation/kill_list_prompt_cache.yaml`, for how a model's reply ended,
    `mutation/kill_list_reply_ends.yaml`, for what an independent reading of released code found,

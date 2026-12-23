@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 2235 mutants. The 1095 of the context `coding` stand in [its own contract](../../../specs/016-coding-agent/contracts/invariants.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 2334 mutants. The 1194 of the context `coding` stand in [its own contract](../../../specs/016-coding-agent/contracts/invariants.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|

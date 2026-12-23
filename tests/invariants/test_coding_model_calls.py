@@ -1033,7 +1033,7 @@ def test_the_step_of_a_turn_is_the_engines_word_and_of_one_run(db, make, managed
     rows = MessageService().get_identified_messages_internal
 
     def turns(run_id):
-        return [turn for *_, turn in rows(thread, run_id=run_id)]
+        return [turn for *_, turn, _ in rows(thread, run_id=run_id)]
 
     first, second = condensation.Turn(1), condensation.Turn(2)
     assert turns(run) == [None, first, None, second, None, None]

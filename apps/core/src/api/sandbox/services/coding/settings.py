@@ -43,6 +43,20 @@ class CodingSettings:
     max_output_chars: int = 30_000
     max_edit_bytes: int = 1 * MIB
     undo_depth: int = 10
+    #: The most commands that one session runs in the background at once (INV-COD-46).
+    background_commands: int = 4
+    #: How much a session reads of what its repository tells agents (INV-COD-48).
+    guide_bytes: int = 64 * KIB
+
+    @property
+    def output_files_bytes(self) -> int:
+        """What the long outputs of one session may take of its ``/tmp`` (INV-COD-45)."""
+        return self.tmp_bytes // 8
+
+    @property
+    def output_file_bytes(self) -> int:
+        """What the output of one command may take of it."""
+        return self.output_files_bytes // 8
 
 
 DEFAULTS = CodingSettings()

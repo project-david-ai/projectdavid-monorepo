@@ -177,12 +177,17 @@ from projectdavid import CodingApprovalEvent
 
 for event in stream.stream_events(model=model):
     if isinstance(event, CodingApprovalEvent):  # after the call's CodingCallEvent
-        print(event.command or event.path, event.new_str or event.file_text or "")
+        # what it does ("command", "input", "reset", "create", ...), and all that it would run or write
+        print(event.operation, event.command or event.path or "", event.new_str or event.file_text or "")
         client.actions.decide_coding_call(event.action_id, approve=input("Run it? ") == "y")
 ```
 
 A declined call, or one that nobody decided in time, never reaches the sandbox, and the model is
-told so ([contracts/coding-tools.md](contracts/coding-tools.md), section 7).
+told so ([contracts/coding-tools.md](contracts/coding-tools.md), section 7). A call can also start its
+command in the background (`event.background`), or wait for, type into or stop one that runs there
+(`event.background_id`, tasks T126), and `event.note` is what the model says that the call is for (tasks
+T127): show it beside what the call does, never in its place
+([contracts/clients-and-self-hosting.md](contracts/clients-and-self-hosting.md), section 3).
 
 To tell the agent something while it works, in any mode (tasks T079), send the Run a message; the
 agent reads it after its current step, and the stream says when:
@@ -426,6 +431,15 @@ CODING_KEEP_RECENT_EXCHANGES=10     # the newest exchanges that are never masked
 CODING_SUMMARY_MAX_TOKENS=4096      # the budget of a summary, without a managed model's reasoning
 CODING_DEFAULT_CONTEXT_WINDOW=32768 # a model with no window in the registry, its deployment or MODEL_LIMITS
 ```
+
+The model is also told the `AGENTS.md` at the top of the workspace, else the `CLAUDE.md`
+(contracts/coding-tools.md, section 12), and keeps it through every condensation:
+
+```bash
+CODING_GUIDE_CHARS=16000            # how much of it the model is told, 0 to 64000; 0 reads none
+```
+
+The proofs of it: `python -m pytest test_coding_guide.py`.
 
 An Ollama server must hold at least the model's window itself (`OLLAMA_CONTEXT_LENGTH`, or the
 model's `num_ctx`), because Core sends it none (research E51).

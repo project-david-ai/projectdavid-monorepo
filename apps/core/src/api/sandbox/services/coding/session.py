@@ -111,6 +111,9 @@ def helper_config(
         "shell": environment.shell,
         "env": guest_environment(environment, network=network, git=git),
         "max_output_chars": settings.max_output_chars,
+        "output_file_bytes": settings.output_file_bytes,
+        "output_files_bytes": settings.output_files_bytes,
+        "background_commands": settings.background_commands,
         "no_output_seconds": settings.no_output_seconds,
         "call_timeout_seconds": settings.call_timeout_seconds,
         "max_call_timeout_seconds": settings.max_call_timeout_seconds,
@@ -121,6 +124,19 @@ def helper_config(
     if git:
         config["git_relay"] = session_git.relay_config()
     return config
+
+
+def checked_guide(found: Any, limit: int) -> dict[str, Any] | None:
+    """What the guest says that the repository tells agents: one of two files, bounded text."""
+    if (
+        not isinstance(found, dict)
+        or found.get("file") not in helper.GUIDE_FILES
+        or not isinstance(found.get("text"), str)
+    ):
+        return None
+    text = found["text"]
+    cut = found.get("cut") is True or len(text) > limit
+    return {"file": found["file"], "text": text[:limit], "cut": cut}
 
 
 def cpu_seconds(pid: int, proc_root: str = "/proc") -> float:
@@ -176,12 +192,14 @@ class HelperChannel:
             raise SessionFailed("message")
         return message
 
-    async def start(self, config: dict[str, Any]) -> None:
+    async def start(self, config: dict[str, Any]) -> dict[str, Any] | None:
+        """Start the helper. What it found that the repository tells agents, if anything."""
         await self._write(helper.bootstrap_message(HELPER_SOURCE, config))
         deadline = time.monotonic() + START_SECONDS
         message = await self._read(deadline)
         if message.get("type") != "ready":
             raise SessionFailed("start")
+        return checked_guide(message.get("guide"), config.get("guide_bytes") or 0)
 
     async def call(
         self,
@@ -242,6 +260,10 @@ class CodingSession:
     git_socket: str | None = None
     git_policy: tuple = ("none",)
     calls: int = 0
+    #: The Actions of its calls: the only ones that a background command can belong to.
+    actions: set[str] = field(default_factory=set)
+    #: What the repository tells agents, as the session read it when it opened (INV-COD-48).
+    guide: dict[str, Any] | None = None
     cpu_seconds: float = 0.0
     closed_reason: str | None = None
     watchdog: Any = None

@@ -222,3 +222,15 @@ Full model: [data-model.md](data-model.md).
   `--credential HOST` names a host whose stored credential the session's requests carry, each
   implying the network level; the value of a credential is never on a command line. No status is
   added, and PI-11 is unchanged.
+- What a long coding task needs of its tools (016 T129, 2026-12-23): `CodingCallEvent`,
+  `CodingApprovalEvent` and `CodingExploreEvent` carry `note` (what the model says that the call is
+  for, or `None`), `background` (whether its command starts in the background) and `background_id`
+  (the number of the command there that the call is about); `CodingResultEvent` carries `background`
+  (the ends that the answer told and the commands that still run, each by the call that started it),
+  `new_session` (whether this session took another one's place, so that nothing of the last one
+  runs) and `guide` (the repository's file for agents that the model was given with the answer, by
+  its name and its size); a field of the wrong type is left out, and one that Core did not send is
+  `None`. The CLI and the ACP mode say all of it in words. They also show all that a waiting call
+  would run: the CLI's `--approve` showed a call that starts the shell again and brings a command
+  with it without that command, and its question now says what a yes does. No method and no status is
+  added, and PI-11 is unchanged; an older SDK leaves the new fields out.

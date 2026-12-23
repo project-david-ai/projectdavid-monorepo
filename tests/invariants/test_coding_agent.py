@@ -2101,7 +2101,7 @@ def test_a_message_taken_in_is_never_the_task_or_the_runs_request(db, make):
     steered = stored("user", "use pytest", run_id=run.id, meta=marker)
 
     rows = MessageService().get_identified_messages_internal(thread.id)
-    flags = {message_id: steering for message_id, _, _, steering, _ in rows}
+    flags = {message_id: steering for message_id, _, _, steering, *_ in rows}
     assert [flags[message_id] for message_id in (task, request, steered)] == [
         False,
         False,
@@ -2109,7 +2109,7 @@ def test_a_message_taken_in_is_never_the_task_or_the_runs_request(db, make):
     ]
     items = [
         condensation.Item(message_id, role, payload, steering=steering)
-        for message_id, role, payload, steering, _ in rows
+        for message_id, role, payload, steering, *_ in rows
     ]
     conversation = condensation.Conversation(items, condensation.State())
     ids = [item.id for item in items]
@@ -4623,7 +4623,12 @@ def test_plan_mode_mounts_the_workspace_read_only_and_refuses_every_change(codin
         refused = service._request("file_editor", arguments, plan)
         assert (refused["outcome"], refused["text"]) == ("refused", helper.TEXT_PLAN)
         editor = helper.Editor(
-            {"workspace": str(target.parent), "mode": "plan", "max_output_chars": 400}
+            {
+                "workspace": str(target.parent),
+                "tmp": "/tmp",
+                "mode": "plan",
+                "max_output_chars": 400,
+            }
         )
         assert editor.run(dict(arguments))["text"] == helper.TEXT_PLAN
     assert list(_tree(service, plan).iterdir()) == []
@@ -4641,6 +4646,7 @@ def _editor(tmp_path, mode="build", **config):
     workspace.mkdir(exist_ok=True)
     values = {
         "workspace": str(workspace),
+        "tmp": str(tmp_path / "tmp"),
         "mode": mode,
         "max_output_chars": 4000,
         "max_edit_bytes": 1 << 20,
@@ -5070,7 +5076,8 @@ def test_a_shell_call_returns_at_its_timeout_and_its_output_is_capped(coding):
     # follows it
     body, _, facts = view.rpartition("\n[exit code: ")
     assert facts.startswith("0] ")
-    assert len(body) <= 200 + len(helper.omission_line(99_999))
+    head, _, tail = re.split(r"\n(\[\.\.\. [\d,]+ characters omitted.* \.\.\.\])\n", body)
+    assert len(head) + len(tail) <= 200
 
 
 @pytest.mark.invariant("INV-COD-06")
@@ -5171,6 +5178,9 @@ def terminal(tmp_path):
             shell="/bin/bash",
             env={"PATH": os.environ["PATH"], "HOME": str(tmp_path), "TERM": "dumb"},
             max_output_chars=400,
+            output_file_bytes=1 << 20,
+            output_files_bytes=1 << 23,
+            background_commands=4,
             no_output_seconds=0.3,
             call_timeout_seconds=20,
             max_call_timeout_seconds=30,
@@ -5208,7 +5218,7 @@ def terminal(tmp_path):
     call.pause = pause
     call.own = lambda: [call(f"echo {n}; (exit {n})")["exit_code"] for n in (0, 5, 0)]
     yield call
-    shell.kill_everything()
+    shell.kill_everything(reset=True)
 
 
 def _left_running(terminal, command, listening=True):
@@ -5217,7 +5227,7 @@ def _left_running(terminal, command, listening=True):
     slow = terminal(command)
     assert slow["still_running"] is True and slow["exit_code"] is None
     assert slow["text"].startswith(
-        "[still running after 0.3 s without new output] [no other command runs until it ends"
+        "[still running after 0.3 s without new output] [an empty command waits for it"
     )
     if listening:
         terminal.pause()
@@ -5256,7 +5266,9 @@ def test_a_command_that_ended_unnoticed_is_told_and_the_next_one_runs(
     assert "\n1\n2\n" in earlier and "characters omitted" in earlier
     assert earlier.endswith("\n2000\n7 failed")
     assert own.startswith("5001\n") and "\n9000\n[exit code: 0] " in own
-    assert result["truncated"] is True and len(result["text"]) < 800
+    assert result["truncated"] is True
+    said = re.sub(r"\[[^]]+\]", "", result["text"])  # without the lines of facts
+    assert len(said) < 420
     # and a cut of that output alone is said as well
     _left_running(terminal, "sleep 0.6; seq 1 2000", listening)
     assert terminal("true")["truncated"] is True
@@ -5380,21 +5392,23 @@ def test_a_call_that_gives_a_timeout_is_given_it_however_silent_its_command_is(
     assert time.monotonic() - began >= 1
     assert waited["still_running"] is True
     assert waited["text"].startswith(
-        "[still running after the call's timeout of 1 s] [no other command runs until it "
+        "[still running after the call's timeout of 1 s] [an empty command waits for it"
     )
     assert terminal("C-c", is_input=True)["exit_code"] == 130
 
 
 @pytest.mark.invariant("INV-COD-40")
 def test_a_command_that_was_not_run_is_told_so(terminal, tmp_path):
+    for number in range(4):
+        terminal(f"sleep 30; echo {number}", background=True, timeout=1)
     terminal("sleep 1; echo slow; (exit 3)")
-    refused = terminal("touch wrong")
-    assert (refused["outcome"], refused["still_running"]) == ("refused", False)
-    assert re.match(
-        r"\[this command was not run: the one before it is still running, for \d+ s now\] "
-        r"\[no other command runs until it ends: an empty command waits for it",
-        refused["text"],
-    )
+    for more in ({}, {"background": True}):
+        refused = terminal("touch wrong", **more)
+        assert (refused["outcome"], refused["still_running"]) == ("refused", False)
+        assert refused["text"].startswith(
+            "[this command was not run: 4 commands run in the background, which is the most; "
+            "wait for one with its background_id and an empty command, or stop it with reset]\n"
+        )
     ended = terminal(timeout=10)  # and the running one is as it was
     assert ended["text"].startswith("slow\n[exit code: 3] ")
     assert not (tmp_path / "wrong").exists()
@@ -5502,7 +5516,9 @@ def test_what_a_background_process_writes_between_two_calls_is_kept(terminal, tm
 
 
 @pytest.mark.invariant("INV-COD-40")
-def test_the_model_is_told_when_a_call_returns_and_what_a_running_command_holds_up():
+@pytest.mark.invariant("INV-COD-45")
+@pytest.mark.invariant("INV-COD-46")
+def test_the_model_is_told_when_a_call_returns_and_what_becomes_of_its_command():
     (tool, *_others) = coding_tool.tool_definitions("build")
     description = tool["function"]["description"]
     defaults = CodingSettings()
@@ -5513,7 +5529,14 @@ def test_the_model_is_told_when_a_call_returns_and_what_a_running_command_holds_
         f"{defaults.no_output_seconds} seconds without new output, so give one to a command "
         "that may be silent for longer, such as a long test run."
     ) in description
-    assert "no other command runs until it ends" in description
+    # a command that goes on, one in the background, a long output
+    for said in (
+        "an empty command waits for it and reads more output",
+        "another command moves it to the background",
+        f"at most {['none', 'one', 'two', 'three', 'four'][defaults.background_commands]} run",
+        "names the file that has all of it",
+    ):
+        assert said in description, said
 
 
 # --- INV-COD-33: the service's own bounds, the sessions it holds and the workspaces an owner has ---

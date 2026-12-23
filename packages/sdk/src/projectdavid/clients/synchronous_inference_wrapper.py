@@ -73,6 +73,38 @@ def _coding_pushes(value: Any) -> List[Dict[str, Optional[str]]]:
     return found
 
 
+def _coding_background(value: Any) -> List[Dict[str, Any]]:
+    """The commands in the background, each by the call that started it and its number."""
+    found = []
+    for entry in value if isinstance(value, list) else []:
+        if (
+            not isinstance(entry, dict)
+            or not isinstance(entry.get("action_id"), str)
+            or not isinstance(entry.get("state"), str)
+        ):
+            continue
+        command = {"action_id": entry["action_id"], "state": entry["state"]}
+        for key in ("number", "exit_code", "duration_ms"):
+            number = entry.get(key)
+            known = isinstance(number, int) and not isinstance(number, bool)
+            command[key] = number if known else None
+        found.append(command)
+    return found
+
+
+def _coding_guide(value: Any) -> Optional[Dict[str, Any]]:
+    """The repository's file for agents that the model was given: its name and its size."""
+    if not isinstance(value, dict) or not isinstance(value.get("file"), str):
+        return None
+    chars = value.get("chars")
+    known = isinstance(chars, int) and not isinstance(chars, bool)
+    return {
+        "file": value["file"],
+        "chars": chars if known else None,
+        "truncated": value.get("truncated") is True,
+    }
+
+
 class SynchronousInferenceStream:
     """
     A per-request inference stream.
@@ -724,6 +756,9 @@ class SynchronousInferenceStream:
                 mode=text("mode") or "",
                 command=text("command"),
                 path=text("path"),
+                note=text("note"),
+                background=chunk.get("background") is True,
+                background_id=number("background_id"),
             )
         if c_type == "coding_output":
             return CodingOutputEvent(
@@ -750,6 +785,9 @@ class SynchronousInferenceStream:
                 old_str=text("old_str"),
                 new_str=text("new_str"),
                 insert_line=number("insert_line"),
+                note=text("note"),
+                background=chunk.get("background") is True,
+                background_id=number("background_id"),
             )
         if c_type == "coding_stream":
             return CodingStreamEvent(
@@ -772,6 +810,9 @@ class SynchronousInferenceStream:
                 path=text("path"),
                 outcome=text("outcome"),
                 report_chars=number("report_chars"),
+                note=text("note"),
+                background=chunk.get("background") is True,
+                background_id=number("background_id"),
             )
         if c_type == "coding_steering":
             ids = chunk.get("ids")
@@ -798,6 +839,9 @@ class SynchronousInferenceStream:
                 if isinstance(host, str)
             ][:5],
             pushes=_coding_pushes(chunk.get("pushes")),
+            background=_coding_background(chunk.get("background")),
+            new_session=chunk.get("new_session") is True,
+            guide=_coding_guide(chunk.get("guide")),
         )
 
     def _map_web_media(self, chunk: dict) -> Optional[WebMediaEvent]:

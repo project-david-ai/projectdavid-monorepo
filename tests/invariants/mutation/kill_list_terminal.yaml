@@ -18,12 +18,12 @@ mutants:
     invariant: INV-COD-40
     file: apps/core/src/api/sandbox/services/coding/helper.py
     edits:
-      - find: "        elif self.started:\n            self._take()\n        else:\n            self.start()\n"
-        replace: "        elif not self.started:\n            self.start()\n"
+      - find: "            self._attend(0)\n            self.tidy()\n"
+        replace: "            self.tidy()\n"
     tests:
       - "test_coding_agent.py::test_a_command_that_ended_unnoticed_is_told_and_the_next_one_runs[False]"
       - "test_coding_agent.py::test_input_that_comes_after_the_end_is_not_sent_and_later_answers_keep_their_ends[False-echo hi]"
-    rationale: "Nobody looks whether the running command has ended before the next one is refused or its input is typed (GAP-94, GAP-95)."
+    rationale: "Nobody looks whether the running command has ended before the next one takes its place or its input is typed (GAP-94, GAP-95)."
 
   - id: M-COD40-03
     invariant: INV-COD-40
@@ -56,8 +56,8 @@ mutants:
     invariant: INV-COD-40
     file: apps/core/src/api/sandbox/services/coding/helper.py
     edits:
-      - find: "            elif typed:\n                notes.append(TEXT_INPUT_LATE)\n"
-        replace: "            elif typed:\n                self._type(typed)\n"
+      - find: "            elif typed and not reset:\n                notes.append(TEXT_INPUT_LATE)\n"
+        replace: "            elif typed and not reset:\n                shell._type(typed)\n"
     tests: [test_coding_agent.py::test_input_that_comes_after_the_end_is_not_sent_and_later_answers_keep_their_ends]
     rationale: "Input that comes after its command's end is run by the shell as a command (GAP-95)."
 
@@ -119,7 +119,7 @@ mutants:
     invariant: INV-COD-40
     file: apps/core/src/api/sandbox/services/coding/helper.py
     edits:
-      - find: "            emit(\"\".join(self.heard.head))\n"
+      - find: "            emit(\"\".join(shell.heard.head))\n"
         replace: ""
     tests: [test_coding_agent.py::test_input_that_comes_after_the_end_is_not_sent_and_later_answers_keep_their_ends]
     rationale: "The owner's client is not shown what was written between two calls."
@@ -149,8 +149,8 @@ mutants:
     invariant: INV-COD-40
     file: apps/core/src/api/sandbox/services/coding/helper.py
     edits:
-      - find: "        patience = config[\"no_output_seconds\"] if asked is None else float(\"inf\")\n"
-        replace: "        patience = config[\"no_output_seconds\"]\n"
+      - find: "        patience = self.config[\"no_output_seconds\"] if asked is None else float(\"inf\")\n"
+        replace: "        patience = self.config[\"no_output_seconds\"]\n"
     tests: [test_coding_agent.py::test_a_call_that_gives_a_timeout_is_given_it_however_silent_its_command_is]
     rationale: "A test run that was given ten minutes is given up after 30 silent seconds (GAP-94)."
 
@@ -158,8 +158,8 @@ mutants:
     invariant: INV-COD-40
     file: apps/core/src/api/sandbox/services/coding/helper.py
     edits:
-      - find: "        patience = config[\"no_output_seconds\"] if asked is None else float(\"inf\")\n        self.last_output = time.monotonic()\n"
-        replace: "        patience = config[\"no_output_seconds\"] if asked is None else float(\"inf\")\n"
+      - find: "        shell.last_output = time.monotonic()\n"
+        replace: ""
     tests: [test_coding_agent.py::test_a_call_that_gives_a_timeout_is_given_it_however_silent_its_command_is]
     rationale: "An empty command that is sent to wait for a silent program returns at once."
 
@@ -167,18 +167,18 @@ mutants:
     invariant: INV-COD-40
     file: apps/core/src/api/sandbox/services/coding/helper.py
     edits:
-      - find: "                notes += [TEXT_SILENT.format(format_seconds(patience)), TEXT_MEANWHILE]\n"
+      - find: "                notes += [TEXT_SILENT.format(format_seconds(patience)), meanwhile]\n"
         replace: "                notes += [TEXT_SILENT.format(format_seconds(patience))]\n"
     tests:
       - test_coding_agent.py::test_a_command_that_ended_unnoticed_is_told_and_the_next_one_runs
       - test_coding_agent.py::test_input_that_comes_after_the_end_is_not_sent_and_later_answers_keep_their_ends
-    rationale: "The model is not told that a command which it left running keeps every other one from running."
+    rationale: "The model is not told what it can do with a command that it left running."
 
   - id: M-COD40-19
     invariant: INV-COD-40
     file: apps/core/src/api/sandbox/services/coding/helper.py
     edits:
-      - find: "                notes += [fact.format(format_seconds(timeout)), TEXT_MEANWHILE]\n"
+      - find: "                notes += [fact.format(format_seconds(timeout)), meanwhile]\n"
         replace: "                notes += [fact.format(format_seconds(timeout))]\n"
     tests: [test_coding_agent.py::test_a_call_that_gives_a_timeout_is_given_it_however_silent_its_command_is]
     rationale: "The same when the call's own time is up."
@@ -187,8 +187,8 @@ mutants:
     invariant: INV-COD-40
     file: apps/core/src/api/sandbox/services/coding/helper.py
     edits:
-      - find: "            return refusal(text, operation, began)\n        else:\n            first, cut = self._earlier()\n"
-        replace: "            return self._answer(operation, began, [text])\n        else:\n            first, cut = self._earlier()\n"
+      - find: "                return self.tell(refusal(most, operation, began))\n"
+        replace: "                return self.tell(self._answer(operation, began, [most]))\n"
     tests: [test_coding_agent.py::test_a_command_that_was_not_run_is_told_so]
     rationale: "A command that never ran is recorded as one that did."
 
@@ -207,17 +207,17 @@ mutants:
     edits:
       - find: "(120 unless you give one, at most 600); without one of yours it also "
         replace: "(120 unless you give one, at most 600); it also "
-    tests: [test_coding_agent.py::test_the_model_is_told_when_a_call_returns_and_what_a_running_command_holds_up]
+    tests: [test_coding_agent.py::test_the_model_is_told_when_a_call_returns_and_what_becomes_of_its_command]
     rationale: "The model is told that silence ends every call, so it has no reason to give a slow test run its time."
 
   - id: M-COD40-23
     invariant: INV-COD-40
     file: apps/core/src/api/entities_api/services/coding_tool.py
     edits:
-      - find: "finished keeps running, and no other command runs until it ends: an empty "
-        replace: "finished keeps running: an empty "
-    tests: [test_coding_agent.py::test_the_model_is_told_when_a_call_returns_and_what_a_running_command_holds_up]
-    rationale: "The model learns only from a refusal that one command at a time runs."
+      - find: "                \"another command moves it to the background. With background, a command \"\n"
+        replace: "                \"or another command. With background, a command \"\n"
+    tests: [test_coding_agent.py::test_the_model_is_told_when_a_call_returns_and_what_becomes_of_its_command]
+    rationale: "The model is not told what becomes of a command that has not finished when it sends the next one."
 
   - id: M-COD06-08
     invariant: INV-COD-06
@@ -269,7 +269,7 @@ mutants:
     invariant: INV-COD-40
     file: apps/core/src/api/sandbox/services/coding/helper.py
     edits:
-      - find: "        while not self._attend(1.0 if self.running else None, until=until):\n"
+      - find: "        while not self._attend(1.0 if self.any_running() else None, until=until):\n"
         replace: "        while not self._attend(None, until=until):\n"
     tests: [test_coding_agent.py::test_the_end_of_a_shell_is_heard_although_a_process_it_left_holds_its_terminal]
     rationale: "The end of a shell is not noticed between two calls while a process that it left behind holds its terminal."

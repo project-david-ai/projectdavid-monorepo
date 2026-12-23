@@ -431,6 +431,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-92 | medium | closed 2026-12-23 | X | INV-COD-39, INV-COD-36, INV-COD-13 | A reply that was cut off or broke off could end a coding Run as completed |
 | GAP-93 | medium | closed 2026-12-23 | III | INV-RUN-10 | A Run whose model call had failed was completed |
 | GAP-94 | medium | closed 2026-12-23 | X | INV-COD-40 | A command that was silent for 30 seconds held up the terminal, also when it had ended |
+| GAP-102 | medium | closed 2026-12-23 | V | INV-COD-27 | The command-line client asked for a yes without showing the command that it would run |
 | GAP-109 | medium | closed 2026-12-23 | III, X | INV-INF-09, INV-COD-39, INV-COD-36 | A GPT-OSS reply that ended inside of its reasoning was charged and answered with an error |
 | GAP-110 | medium | closed 2026-12-23 | X | INV-COD-13 | On Ergo no summary could be made of a long coding task |
 | GAP-111 | medium | closed 2026-12-23 | III, X | INV-COD-13, INV-COD-37 | A summary that could not be made was asked for, and paid, at every later step |
@@ -2979,6 +2980,26 @@ again on the code before the change, and gave the same answers.
 - **Guard**: M-COD40-01 to M-COD40-30.
 - **What it does not do**: the answers that earlier Runs stored stay as they are, so an exit code in the
   record of a Run from before the change may be another command's.
+
+## What the command-line client's question shows (closed on 2026-12-23)
+
+Found while the client was given the words for commands in the background.
+
+### GAP-102: the command-line client asked for a yes without showing the command that it would run (closed)
+
+- **Where it was**: `projectdavid-code` wrote `[terminal reset]` for every call that starts the shell anew. Such
+  a call can bring the new shell's first command, and the line left that out.
+- **Impact**: with `--approve`, a user who said yes to `[terminal reset]` had also said yes to a command that
+  they had not seen, and it ran in the session's sandbox. The transcript of a Run without questions and the
+  line of an explorer's call left it out as well. The editor mode showed it, as does any client that shows the
+  frame's `command`. The user's own files still changed only after the yes to the diff at the end of the Run.
+- **Resolution**: one function writes the line of a call for all three, with the command, and the question says
+  what a yes does ("Run it?", "Reset it?", "Type it?", "Stop it?"). INV-COD-27 is restated.
+- **Regression tests**: `test_coding_terminal.py::test_the_command_line_client_shows_all_that_a_yes_would_do` on
+  the frames of the real engine, and the package's own `test_all_that_a_waiting_call_would_run_stands_above_the_question`.
+- **Guard**: M-COD27-32 and M-COD27-33.
+- **For a user**: until a version with it is installed, answer n to a question beneath `[terminal reset]`; the
+  model is told so and can call again.
 
 ## What the egress proxy asks of a request (closed on 2026-12-23)
 

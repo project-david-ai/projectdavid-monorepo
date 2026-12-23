@@ -551,7 +551,16 @@ class MessageService:
         strict_images: bool = False,
         expected_owner_id: Optional[str] = None,
         run_id: Optional[str] = None,
-    ) -> List[Tuple[str, str, Dict[str, Any], bool, "Optional[Turn]"]]:
+    ) -> List[
+        Tuple[
+            str,
+            str,
+            Dict[str, Any],
+            bool,
+            "Optional[Turn]",
+            Optional[Dict[str, Any]],
+        ]
+    ]:
         """``get_formatted_messages_internal`` with each message's id and role beside it.
 
         FOR THE CONDENSATION OF CODING RUNS ONLY (spec 016 phase 3): a boundary and a summary
@@ -561,8 +570,10 @@ class MessageService:
         The fourth value says whether the message is one of the owner's messages that a Run
         took in while it worked (steering, spec 016 T079), which is never the Run's request. The
         fifth is the turn of the Run ``run_id`` that made the message's calls (INV-COD-38,
-        INV-COD-39), None for every other message.
+        INV-COD-39), None for every other message. The sixth is what the repository tells agents,
+        which the engine kept with the result that brought it (INV-COD-48).
         """
+        from src.api.entities_api.services import coding_guide
         from src.api.entities_api.services.coding_condensation import note_of, turn_of
         from src.api.entities_api.services.coding_steering import is_steering
         from src.api.entities_api.services.generated_artifact_history import (
@@ -613,6 +624,9 @@ class MessageService:
                         turn_of(message.role, message.run_id, message.meta_data)
                         if message.run_id == run_id
                         else None
+                    ),
+                    coding_guide.stored(
+                        message.role, message.sender_id, message.meta_data
                     ),
                 )
                 for message, payload in zip(messages, formatted)
@@ -697,6 +711,12 @@ class MessageService:
         if "condensation" in (message.meta_data or {}):
             raise HTTPException(
                 status_code=422, detail="Reserved condensation metadata"
+            )
+        # What a repository tells agents (spec 016, INV-COD-48): the engine alone keeps it, with
+        # the result of the call that brought it.
+        if "coding_guide" in (message.meta_data or {}):
+            raise HTTPException(
+                status_code=422, detail="Reserved coding_guide metadata"
             )
 
     def create_message(

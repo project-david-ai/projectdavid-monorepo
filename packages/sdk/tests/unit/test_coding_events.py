@@ -133,6 +133,66 @@ def test_an_unknown_frame_type_is_still_skipped(stream):
     )
 
 
+def test_a_call_says_what_it_is_for_and_what_it_does_in_the_background(stream):
+    frames = [
+        {"type": "coding_call", "command": "npm start", "note": "Start the server"},
+        {"type": "coding_approval", "command": "npm start", "note": "Start the server"},
+        {"type": "coding_call", "command": "", "background_id": 2},
+        {"type": "coding_call", "note": 7, "background": "yes", "background_id": True},
+        {"type": "coding_explore", "event": "explorer_call", "note": "Read the tests"},
+        {"type": "coding_explore", "event": "explorer_call", "background_id": 2},
+    ]
+    frames[0]["background"] = frames[1]["background"] = True
+    call, approval, later, odd, explorer, waits = map(
+        stream._map_chunk_to_event, frames
+    )
+    for event in (call, approval):
+        assert event.note == "Start the server"
+        assert event.background is True and event.background_id is None
+    assert (later.note, later.background, later.background_id) == (None, False, 2)
+    assert (odd.note, odd.background, odd.background_id) == (None, False, None)
+    assert (explorer.note, explorer.background_id) == ("Read the tests", None)
+    assert (waits.note, waits.background, waits.background_id) == (None, False, 2)
+
+
+def test_a_result_tells_of_the_background_of_the_session_and_of_the_repositorys_file(
+    stream,
+):
+    ended = {"action_id": "act_1", "number": 1, "state": "ended"}
+    event = stream._map_chunk_to_event(
+        {
+            "type": "coding_result",
+            "background": [
+                {**ended, "exit_code": 3, "duration_ms": 900},
+                {**ended, "number": "1", "exit_code": True},
+                {"action_id": 7, "state": "ended"},
+                {"action_id": "act_1"},
+                "ended",
+            ],
+            "new_session": True,
+            "guide": {
+                "file": "AGENTS.md",
+                "chars": 812,
+                "truncated": True,
+                "text": "x",
+            },
+        }
+    )
+    assert event.background == [
+        {**ended, "exit_code": 3, "duration_ms": 900},
+        {**ended, "number": None, "exit_code": None, "duration_ms": None},
+    ]
+    assert event.new_session is True
+    assert event.guide == {"file": "AGENTS.md", "chars": 812, "truncated": True}
+
+    odd = {"background": {}, "new_session": "yes", "guide": "AGENTS.md"}
+    event = stream._map_chunk_to_event({"type": "coding_result", **odd})
+    assert (event.background, event.new_session, event.guide) == ([], False, None)
+    unnamed = {"guide": {"file": 7}}
+    event = stream._map_chunk_to_event({"type": "coding_result", **unnamed})
+    assert event.guide is None
+
+
 def test_a_result_carries_the_calls_pushes_and_skips_entries_of_another_shape(stream):
     pushed = {
         "branch": "projectdavid/thread-1",

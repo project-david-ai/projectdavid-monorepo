@@ -88,6 +88,7 @@ from projectdavid.cli.code import (
     WORKSPACE,
     CodeError,
     CodingAgent,
+    Commands,
     Declaration,
     FileChange,
     _http_failure,
@@ -270,6 +271,7 @@ class _Session:
     stream: Optional[asyncio.Task[None]] = None
     cancelled: bool = False
     calls: Dict[str, _Call] = field(default_factory=dict)
+    commands: Commands = field(default_factory=Commands)
     last_call: Optional[str] = None
     counter: int = 0
 
@@ -556,17 +558,25 @@ class CodingAcpAgent:
         session.counter += 1
         call_id = event.action_id or f"call-{session.counter}"
         session.calls[call_id] = _Call(call_id, event.tool)
+        session.commands.add(event)
         session.last_call = call_id
         locations = None
         kind: ToolKind
         if event.tool == "terminal":
             kind = "execute"
+            where = "the terminal"
+            if event.background_id:
+                where = f"{_code(session.commands.numbered(event.background_id))} in the background"
             if event.operation == "reset":
-                title = "Reset the terminal"
+                title = f"Stop {where}" if event.background_id else "Reset the terminal"
+                title += f", then run {_code(event.command)}" if event.command else ""
             elif event.operation == "input":
-                title = f"Type {_code(event.command or '')} into the terminal"
+                title = f"Type {_code(event.command or '')} into {where}"
+            elif event.background_id:
+                title = f"Read {where}"
             else:
                 title = _code(event.command or "")
+                title += " in the background" if event.background else ""
         else:
             local = _local_path(session.root, event.path)
             shown = event.path or ""
@@ -586,6 +596,7 @@ class CodingAcpAgent:
                 ("operation", event.operation),
                 ("command", event.command),
                 ("path", event.path),
+                ("note", event.note),
             )
             if value
         }
@@ -605,7 +616,8 @@ class CodingAcpAgent:
         call = self._call_of(session, event.action_id)
         if call is None:
             return
-        facts = result_facts(event)
+        session.commands.number(event)
+        facts = result_facts(event, session.commands)
         failed = event.outcome in ("refused", "failed") + NOT_RUN or (
             event.outcome == "ok" and event.exit_code not in (None, 0)
         )

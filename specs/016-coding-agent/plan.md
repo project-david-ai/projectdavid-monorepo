@@ -227,6 +227,18 @@ the one accounting service (III, IV); the mark is a digest and tells the provide
 destination and the credential of a managed call are unchanged (VI, XI); no status, event, table or
 setting is added (VII, X).*
 
+*Re-checked on 2026-12-23 for the four steps of the tools (tasks T125 to T129) against v6.2.0: they pass
+as the constitution stands, so there is no amendment. The kept outputs and the commands in the background
+are the guest's own files and processes, inside the session's sandbox and its bounds, and end with it
+(IX, X); the host opens none of them, and nothing of them leaves the session but in an answer (VI, IX); the
+repository's file is read in the guest, reaches the owner's own model as data and decides nothing: what a
+Run may do is read from its snapshot and Core's admission, never from a context (I, XI); it is appended
+behind the result that brought it, so a context still grows at its end (X); it is deleted with its
+message (II); no event, log line or Action holds a note, a command or the file's text (IV); the statuses
+and events of a Run stay as they are, and the stream's new fields are ones that an older client leaves
+out (VII); and INV-COD-45 to INV-COD-48 are catalogued under the aggregates WorkspaceSession and
+ContextCondensation, with their tests and required mutants (VIII).*
+
 | Principle | Status of the design | Evidence |
 |---|---|---|
 | I Tenant isolation | Passes | the route bills and admits the key's owner only and keeps no state; with the `local` source it serves a fine-tuned model only to its owner, an owner check that the Run path gains too (PG-02, INV-TRN-03); a workspace belongs to its thread's owner and its routes answer a foreign thread like a missing one; a session mounts one workspace and, with network on, one socket of its own; coding frames go only to the stream of the request that drives the Run; in 2c, a link and a binding answer another owner like missing ones, and a binding needs the owner's own linked account to read the repository (INV-IAM-10, INV-INF-08, INV-INF-13, INV-TRN-03, INV-COD-03, INV-COD-04, INV-COD-14, INV-COD-18, INV-COD-22) |
@@ -467,6 +479,7 @@ apps/core/src/api/entities_api/
 ├── services/coding_explore.py               # T081: explorer sub-runs: the declaration, the tasks, the Assistant, each explorer's Run through Core's route, the reports, the frames, the end
 ├── services/request_activity.py             # T080: create_account_task, work that outlives its request, counted as its account's activity
 ├── services/coding_condensation.py          # phase 3: the window, the budget, the settings, the conversation's units, masking, the trusted summary
+├── services/coding_guide.py                 # T128: what the repository tells agents: the setting, what is left out of the text, what the thread keeps, what the model is sent
 ├── orchestration/mixins/condensation_mixin.py # phase 3: measure, mask, summarise, leave out, the summary call and its records, context_exhausted
 ├── orchestration/mixins/context_mixin.py    # phase 3: hands a coding Run's context to the condensation
 ├── clients/inference_accounting_context.py  # phase 3: the harness's actor bound to an Agent Mode Run's accounting (GAP-54)
@@ -479,7 +492,7 @@ apps/core/src/api/sandbox/
 ├── services/coding/workspaces.py            # 2a: tree, baseline, undo, retention, erasure
 ├── services/coding/environments.py          # 2a: CODING_ENVIRONMENTS and the start-up check of each root
 ├── services/coding/settings.py              # 2a: the CODING_* settings and their bounded defaults
-├── services/coding/helper.py                # 2a: runs in the guest: PTY shell, file editor; 2b: loopback relay, proxy and CA variables
+├── services/coding/helper.py                # 2a: runs in the guest: PTY shell, file editor; 2b: loopback relay, proxy and CA variables; T125: the files of long outputs; T126: the shells of commands in the background; T128: reads AGENTS.md or CLAUDE.md
 ├── services/coding/transfer_guest.py        # 2a: runs in a one-off sandbox: import of an archive, export of a diff or an archive
 ├── services/coding/installed.py             # 2a: the service that the app built at start-up
 └── routers/coding.py                        # 2a: POST /ws/coding/call and Core's internal workspace and close routes
@@ -524,13 +537,15 @@ packages/sdk/src/projectdavid/
 ├── clients/actions_client.py                # T045: decide_coding_call
 ├── clients/runs.py                          # T079: steer
 ├── clients/network_credentials_client.py    # T047: put_credential, retrieve_credential, list_credentials, delete_credential
-└── cli/                                     # the reference CLI (code.py, projectdavid-code) and its ACP mode (acp_agent.py); T081: `--explore`; T047: `--allow-host`, `--credential`
+└── cli/                                     # the reference CLI (code.py, projectdavid-code) and its ACP mode (acp_agent.py); T081: `--explore`; T047: `--allow-host`, `--credential`; T129: a call's note, the background, all that a waiting call would run
 packages/common/src/projectdavid_common/constants/tools.py  # phase 2a: `coding` joins PLATFORM_TOOLS
 packages/platform/
 ├── docker-compose.yml                       # 2b: the egress proxy's service, its network and volumes (and the packaged copy; also the generated and the development compose files)
 └── projectdavid_platform/.env.example       # 2a: the coding settings, network off (the API and the sandbox read .env); 2b: the network's settings, off
 tests/invariants/test_openai_compat.py       # phase 1; T048: INV-INF-15, the Responses API; T076: INV-INF-16, the Anthropic Messages API
 tests/invariants/test_coding_agent.py        # 2a (INV-COD-01 to 11, INV-COD-18, PI-16); T045: INV-COD-27; T079: PI-20; T080: PI-21; T081: INV-COD-28
+tests/invariants/test_coding_terminal.py     # T125 to T127 (INV-COD-45 to INV-COD-47), with a real helper and a real bash
+tests/invariants/test_coding_guide.py        # T128 (INV-COD-48)
 tests/invariants/test_coding_condensation.py # phase 3 (INV-COD-12, INV-COD-13, PI-19 with GAP-53, INV-INF-02 with GAP-54)
 tests/invariants/test_coding_egress.py       # phase 2b
 tests/invariants/test_coding_credentials.py  # T047 (INV-COD-29, INV-COD-30 and the restated rules)

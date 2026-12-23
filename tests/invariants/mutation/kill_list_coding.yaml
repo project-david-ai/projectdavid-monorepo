@@ -136,8 +136,8 @@ mutants:
     invariant: INV-COD-03
     file: apps/core/src/api/sandbox/services/coding/helper.py
     edits:
-      - find: "        real = os.path.realpath(path)\n        if real != self.root and not real.startswith(self.root + os.sep):\n"
-        replace: "        real = os.path.abspath(path)\n        if real != self.root and not real.startswith(self.root + os.sep):\n"
+      - find: "        real = os.path.realpath(path)\n        roots = "
+        replace: "        real = os.path.abspath(path)\n        roots = "
     tests: [test_coding_agent.py::test_the_editor_resolves_every_path_inside_the_guest_and_refuses_one_that_leads_out]
     rationale: The editor checks the path without following its links, so a link in the workspace leads it outside.
 
@@ -373,7 +373,7 @@ mutants:
     invariant: INV-COD-06
     file: apps/core/src/api/sandbox/services/coding/helper.py
     edits:
-      - find: "            return head + omission_line(self.omitted) + self.tail\n"
+      - find: "            return head + omission_line(self.omitted, self.record) + self.tail\n"
         replace: "            return head + self.tail\n"
     tests: [test_coding_agent.py::test_output_keeps_its_head_and_tail_and_marks_what_was_left_out]
     rationale: Output is cut without saying so, and the model takes the head and the tail for the whole output.
@@ -3022,8 +3022,8 @@ mutants:
     invariant: INV-COD-12
     file: apps/core/src/api/entities_api/services/coding_condensation.py
     edits:
-      - find: "        return sorted({p for p in (self.first, self.request) if p is not None})\n"
-        replace: "        return sorted({p for p in (self.request,) if p is not None})\n"
+      - find: "        head = (self.first, self.request, self.guide)\n"
+        replace: "        head = (self.request, self.guide)\n"
     tests: [test_coding_condensation.py::test_every_context_of_two_coding_runs_keeps_the_task_the_request_and_whole_exchanges]
     rationale: Once a summary or a truncation covers it, the task is left out of the context, as the legacy truncation leaves it out.
 
@@ -3971,8 +3971,8 @@ mutants:
     invariant: PI-20
     file: apps/core/src/api/entities_api/services/coding_condensation.py
     edits:
-      - find: "            if item.role == \"user\" and index not in self.hidden and not item.steering\n"
-        replace: "            if item.role == \"user\" and index not in self.hidden\n"
+      - find: "            and not (item.steering or item.guide)\n"
+        replace: "            and not item.guide\n"
     tests: [test_coding_agent.py::test_a_message_taken_in_is_never_the_task_or_the_runs_request]
     rationale: "The newest message that a Run took in becomes its request to the condensation, and the Run's own request may be summarised away."
 

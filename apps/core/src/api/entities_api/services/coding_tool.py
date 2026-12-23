@@ -103,6 +103,12 @@ TEXTS_GOES_ON = {
 }
 TEXT_UNAVAILABLE = "The coding session is not available."
 TEXT_ENDED = "The coding session ended."
+#: Said with the first result of a session when the thread had one before: that one was idle for
+#: too long or ended with its Run, and what the model knows of it holds no more (INV-COD-46).
+TEXT_NEW_SESSION = (
+    "[this is a new session: the shell started again in the workspace, /tmp is empty and "
+    "nothing runs in the background any more]"
+)
 TEXT_PLAN = "This Run is in plan mode: the workspace is read-only."
 TEXT_PARAMETER = "A parameter that this command needs is missing or not valid."
 TEXT_NAME_TAKEN = (
@@ -455,6 +461,24 @@ def explorer_count(coding: Optional[Mapping[str, Any]]) -> int:
     return coding_explore.explorers() if coding_explore.declared(coding) else 0
 
 
+#: The first field of every call: what it is for, in the model's words, for whoever follows the
+#: work (INV-COD-47). The definitions ask for it; a call that comes without one runs all the same.
+NOTE = {
+    "type": "string",
+    "description": "What this call is for, in a few words, for the user who follows the work.",
+}
+NOTE_CHARS = 200
+
+
+def note(arguments: Mapping[str, Any]) -> Optional[str]:
+    """The note of a call as whoever follows the work is shown it: one line of at most
+    ``NOTE_CHARS`` printable characters. None when the call has none."""
+    value = arguments.get("note")
+    words = value.split() if isinstance(value, str) else []
+    text = "".join(c for c in " ".join(words) if c.isprintable())
+    return text[:NOTE_CHARS].strip() or None
+
+
 def tool_definitions(
     mode: str, *, network: bool = False, explorers: int = 0
 ) -> list[dict[str, Any]]:
@@ -471,19 +495,28 @@ def tool_definitions(
                 "(120 unless you give one, at most 600); without one of yours it also "
                 "returns after 30 seconds without new output, so give one to a command that "
                 "may be silent for longer, such as a long test run. A command that has not "
-                "finished keeps running, and no other command runs until it ends: an empty "
-                "command waits for it and reads more output; with is_input, the text is "
-                "typed into it (C-c interrupts it). Long output keeps its head and tail."
+                "finished keeps running: an empty command waits for it and reads more "
+                "output; with is_input, the text is typed into it (C-c interrupts it); "
+                "another command moves it to the background. With background, a command "
+                "starts there, so that you can go on beside a server, a build or a long "
+                "test run: at most four run at once, and every result says which run and "
+                "how one ended. background_id names one of them: an empty command waits for "
+                "it and reads its output, is_input types into it, reset stops it. All of "
+                "them end with the task. Long output keeps its head and tail, and names the "
+                "file that has all of it."
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
+                    "note": dict(NOTE),
                     "command": {"type": "string"},
                     "is_input": {"type": "boolean", "default": False},
                     "timeout": {"type": "number", "minimum": 1, "maximum": 600},
                     "reset": {"type": "boolean", "default": False},
+                    "background": {"type": "boolean", "default": False},
+                    "background_id": {"type": "integer", "minimum": 1},
                 },
-                "required": ["command"],
+                "required": ["note", "command"],
             },
         },
     }
@@ -499,6 +532,7 @@ def tool_definitions(
             "parameters": {
                 "type": "object",
                 "properties": {
+                    "note": dict(NOTE),
                     "command": {"type": "string", "enum": list(commands)},
                     "path": {"type": "string"},
                     "file_text": {"type": "string"},
@@ -512,7 +546,7 @@ def tool_definitions(
                         "maxItems": 2,
                     },
                 },
-                "required": ["command", "path"],
+                "required": ["note", "command", "path"],
             },
         },
     }
@@ -705,6 +739,63 @@ def operation(tool: str, arguments: Mapping[str, Any]) -> str:
         return "input" if arguments.get("is_input") is True else "command"
     command = arguments.get("command")
     return command if command in EDITOR_COMMANDS["build"] else "view"
+
+
+def background_of(tool: str, arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """What a call has to do with the background, for whoever sees or approves it: that its
+    command starts there, or the number of the one that it reads, types into or stops.
+    """
+    number = arguments.get("background_id")
+    if tool != TERMINAL:
+        return {}
+    if isinstance(number, int) and not isinstance(number, bool) and number > 0:
+        return {"background_id": number}
+    return {"background": True} if arguments.get("background") is True else {}
+
+
+#: What a result can say of a command in the background, and of how many it can.
+BACKGROUND_STATES = ("running", "ended", "stopped")
+MOST_IN_BACKGROUND = 32
+
+
+def background_facts(told: Any) -> list[dict[str, Any]]:
+    """What a result says of the commands in the background, checked: the Action that started
+    each, its number, whether it runs, ended or was stopped, for how long it ran and its exit
+    code. Never a command (INV-COD-10)."""
+    facts = []
+    for command in (told if isinstance(told, list) else [])[:MOST_IN_BACKGROUND]:
+        if not isinstance(command, Mapping):
+            continue
+        action_id, state = command.get("action_id"), command.get("state")
+        if not isinstance(action_id, str) or state not in BACKGROUND_STATES:
+            continue
+        fact: dict[str, Any] = {"action_id": action_id[:64], "state": state}
+        for key in ("number", "exit_code", "duration_ms"):
+            value = command.get(key)
+            if isinstance(value, int) and not isinstance(value, bool):
+                fact[key] = value
+        facts.append(fact)
+    return facts
+
+
+def called_before(thread_id: str, action_id: Optional[str]) -> bool:
+    """Whether the thread has another call of the tool, so that a session that has just opened
+    for ``action_id`` is not the first that its model works in."""
+    from src.api.entities_api.db.database import SessionLocal
+    from src.api.entities_api.models.models import Action, Run
+
+    with SessionLocal() as db:
+        other = (
+            db.query(Action.id)
+            .join(Run, Action.run_id == Run.id)
+            .filter(
+                Run.thread_id == thread_id,
+                Action.tool_name.in_((TERMINAL, FILE_EDITOR)),
+                Action.id != action_id,
+            )
+            .first()
+        )
+        return other is not None
 
 
 def stored_arguments(tool: str, arguments: Mapping[str, Any]) -> dict[str, str]:

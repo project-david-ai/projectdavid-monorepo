@@ -153,6 +153,16 @@ class Coding:
             )
         )
 
+    def view(self, admission, path: str, **arguments) -> dict:
+        return self.run(
+            self.service.call(
+                admission,
+                "file_editor",
+                {"command": "view", "path": path, **arguments},
+                None,
+            )
+        )
+
     def close(self) -> None:
         self.run(self.service.close_all())
         self.loop.close()
@@ -600,12 +610,120 @@ def test_every_answer_of_the_terminal_belongs_to_its_own_command_gvisor(coding):
     assert ends == [0, 5, 0] and not (tree / "typed").exists()
 
 
+def _running(coding, admission, words: str) -> int:
+    """How many processes of the session have ``words`` in their command line, without this one.
+    The bracket keeps the command from finding itself."""
+    counted = coding.terminal(
+        admission,
+        f"grep -l -a -e '[{words[0]}]{words[1:]}' /proc/[0-9]*/cmdline 2>/dev/null | wc -l",
+    )
+    return int(
+        [line for line in _lines(counted) if not line.startswith("[running")][-1]
+    )
+
+
+def test_a_slow_command_runs_beside_the_terminal_and_is_told_and_stopped_gvisor(coding):
+    """A server started in the background answers the terminal, a command that has not finished when
+    the next one comes goes on there, the end of each is told once with its own exit code, and a
+    stop ends its processes (INV-COD-46): on the runtime's own terminals and processes.
+    """
+    admission = _admission("thread_beside")
+    server = coding.terminal(
+        admission,
+        "mkdir -p site && echo hello > site/page && cd site"
+        " && python3 -m http.server 8123 --bind 127.0.0.1",
+        background=True,
+    )
+    assert server["still_running"] is True, server
+    assert "[background command 1 runs: " in server["text"], server
+    read = coding.terminal(
+        admission,
+        "pwd; for try in $(seq 100); do "
+        "(exec 3<>/dev/tcp/127.0.0.1/8123) 2>/dev/null && break; sleep 0.1; done; "
+        "python3 -c 'import urllib.request as u; "
+        'print(u.urlopen("http://127.0.0.1:8123/page").read().decode())\'',
+    )
+    assert _lines(read)[:2] == ["/workspace", "hello"], read
+    assert "[running in the background: 1, for " in read["text"], read
+
+    coding.terminal(admission, "mkdir -p here; cd here; export KEPT=yes")
+    slow = coding.terminal(admission, "cd /; KEPT=no; sleep 4; (exit 3)", timeout=1)
+    assert slow["still_running"] is True, slow
+    moved = coding.terminal(admission, 'echo "$PWD $KEPT"')
+    assert _lines(moved)[0] == "/workspace/here yes", moved
+    assert " and goes on as background command 2: " in moved["text"], moved
+    ended = coding.terminal(admission, "", background_id=2, timeout=30)
+    assert ended["exit_code"] == 3 and ended["still_running"] is False, ended
+    assert "background command 2" not in coding.terminal(admission, "true")["text"]
+
+    assert _running(coding, admission, "http.server") == 1
+    stopped = coding.terminal(admission, "", background_id=1, reset=True)
+    assert "[background command 1 was stopped after " in stopped["text"], stopped
+    states = {entry["number"]: entry["state"] for entry in stopped["background"]}
+    assert states == {1: "stopped"}, stopped
+    assert _running(coding, admission, "http.server") == 0
+    after = coding.terminal(admission, 'echo "$PWD $KEPT"')
+    assert _lines(after) == ["/workspace/here yes"], after
+
+
+def test_a_long_output_stays_whole_in_the_sessions_own_tmp_gvisor(coding):
+    """What an answer leaves out can be searched and viewed, is not in the workspace and is gone
+    with the session (INV-COD-45): on the runtime's own memory file system."""
+    admission = _admission("thread_long")
+    tree = Path(coding.service.store.paths(OWNER, "thread_long").tree)
+    long = coding.terminal(
+        admission, "python3 -c \"for n in range(20000): print('line', n * 7)\""
+    )
+    assert long["truncated"] is True and long["exit_code"] == 0, long
+    path = long["text"].split("the whole output is in ")[1].split(" ")[0]
+    assert path.startswith("/tmp/pd-output/"), path
+    found = coding.terminal(admission, f"grep -n '^line 70007$' {path}; wc -l < {path}")
+    assert _lines(found) == ["10002:line 70007", "20000"], found
+    seen = coding.view(admission, path, view_range=[10002, 10003])
+    assert "line 70007" in seen["text"] and "line 70014" in seen["text"], seen
+    assert list(tree.iterdir()) == []
+    coding.run(coding.service.close_run(admission.run_id, "run_ended"))
+    after = coding.terminal(
+        _admission("thread_long", run="2"), f"cat {path} 2>/dev/null || echo gone"
+    )
+    assert _last_line(after) == "gone", after
+
+
+@pytest.mark.parametrize("kind", ["file", "leads-outside", "pipe"])
+def test_what_the_repository_tells_agents_is_read_from_a_file_inside_gvisor(
+    coding, kind
+):
+    """The repository's file for agents comes with the session's first answer, a link that leads
+    outside brings nothing of what is there, and a pipe does not hold the session up
+    (INV-COD-48): on the runtime's own file system."""
+    admission = _admission("thread_guide")
+    coding.service.store.create_empty(OWNER, "thread_guide")
+    tree = Path(coding.service.store.tree(OWNER, "thread_guide"))
+    if kind == "file":
+        (tree / "AGENTS.md").write_text("Run the tests with make check.\n")
+    elif kind == "leads-outside":
+        (tree / "AGENTS.md").symlink_to("/etc/hostname")
+    else:
+        os.mkfifo(tree / "AGENTS.md")
+    began = time.monotonic()
+    first = coding.terminal(admission, "echo ready")
+    assert first["exit_code"] == 0 and time.monotonic() - began < 30, first
+    if kind == "file":
+        assert first["guide"]["file"] == "AGENTS.md", first
+        assert first["guide"]["text"] == "Run the tests with make check.\n", first
+        assert "guide" not in coding.terminal(admission, "echo again")
+    else:
+        assert "guide" not in first, first
+
+
 def test_closing_a_session_kills_every_process_it_started_gvisor(coding):
     admission = _admission("thread_kill")
+    beside = coding.terminal(admission, "sleep 302", background=True)
+    assert beside["still_running"] is True, beside
     started = coding.terminal(
         admission, "(sleep 300 &) ; (sh -c 'sleep 301' &) ; echo started"
     )
-    assert _last_line(started) == "started", started["text"]
+    assert _lines(started)[0] == "started", started["text"]
     pids = coding.service.session_pids()
     assert pids, "a live session has host processes"
     closed = coding.run(coding.service.close_run(admission.run_id, "run_ended"))

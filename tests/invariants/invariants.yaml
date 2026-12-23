@@ -2317,16 +2317,17 @@ invariants:
     context: coding
     aggregate: CodingWorkspace
     rule: >-
-      File operations act only under the workspace's mount path, resolved inside the guest: the
-      editor refuses, in fixed words, a path that leads outside it, through a link or not. The
-      host never reads or writes a file of the workspace: an import and an export run in a sandbox
-      of their own, the editor runs in the session's guest, and the host only moves, measures
-      (without following a link) and removes whole trees. An import answers every archive with
-      one line: one that cannot be unpacked (members that clash, a file where another member
+      File operations act only under the workspace's mount path, resolved inside the guest: the editor
+      refuses, in fixed words, a path that leads outside it, through a link or not; its `view`, which
+      changes nothing, may also look into the session's own /tmp, where long outputs are kept
+      (INV-COD-45). The host never reads or writes a file of the workspace: an import and an export
+      run in a sandbox of their own, the editor runs in the session's guest, and the host only moves,
+      measures (without following a link) and removes whole trees. An import answers every archive
+      with one line: one that cannot be unpacked (members that clash, a file where another member
       needs a directory, a name that the system cannot hold) is refused whole in a fixed code,
-      `too_large` when the tree is full, and never ends the guest with an error. The baseline of
-      an import is never mounted into a session, and the undo history is kept on the host, out of
-      the guest's reach.
+      `too_large` when the tree is full, and never ends the guest with an error. The baseline of an
+      import is never mounted into a session, and the undo history is kept on the host, out of the
+      guest's reach.
     status: enforced
     code:
       - apps/core/src/api/sandbox/services/coding/helper.py::Editor
@@ -2478,11 +2479,13 @@ invariants:
     context: coding
     aggregate: WorkspaceSession
     rule: >-
-      Every coding call is an Action of its Run, and the harness records its end with the tool,
-      the operation, the outcome, the exit code, sizes and durations (an explore call with its
-      outcome and its explorers' numbers, INV-COD-28). Neither the Action nor the ledger nor a log
-      line holds a command, a path, file content, output, an error text, an explorer's task or its
-      report.
+      Every coding call is an Action of its Run, and the harness records its end with the tool, the
+      operation, the outcome, the exit code, sizes and durations (an explore call with its outcome and
+      its explorers' numbers, INV-COD-28). The Action also says what became of the commands in the
+      background (INV-COD-46), whether the session had taken another one's place, and which file for
+      agents the repository has, by its name and its size (INV-COD-48). Neither the Action nor the
+      ledger nor a log line holds a command, a note, a path, file content, the text of that file,
+      output, an error text, an explorer's task or its report.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/coding_tool.py::stored_arguments
@@ -2514,24 +2517,25 @@ invariants:
     context: coding
     aggregate: ContextCondensation
     rule: >-
-      A coding Run's context is built for its model's window: the input budget is the window
-      (from the managed registry, the deployment's record, the operator's model limits, else a
-      default, in that order) less the call's completion budget and a margin, the larger of 1,024
-      tokens and 2% of the window; a managed vision model, which Core itself sends no more than
-      131,072 bytes at once, has no larger budget than that, and its contexts are measured as that
-      limit counts them. Every context that the Run sends keeps the system message,
-      the task and the Run's own request in full, holds only whole tool exchanges and keeps the
-      newest exchange and what follows it as stored; its estimated size is within the budget. An
-      exchange that the thread does not hold whole is completed in what a call sees, never in the
-      thread: each call has one answer, directly behind it and in the order of the calls, the first
-      that came, wherever the thread holds it; a call that has none (its Run was cancelled, or its
-      worker was lost) has the fixed words that its outcome is not known; and a tool message that
-      answers no call is left out. A worker that reads its model's calls from the text may keep them in
-      the thread as text, without ids: the results directly behind such a message are its answers, the
-      model is sent them as text too, and the exchange is kept whole, completed, masked and summarised
-      as any other. Past a share of the budget, the condensation first masks old tool
-      outputs and long file contents (never in the newest exchanges that the operator keeps, ten by
-      default), then summarises the middle, then leaves out the oldest whole exchanges; no worker
+      A coding Run's context is built for its model's window: the input budget is the window (from
+      the managed registry, the deployment's record, the operator's model limits, else a default, in
+      that order) less the call's completion budget and a margin, the larger of 1,024 tokens and 2%
+      of the window; a managed vision model, which Core itself sends no more than 131,072 bytes at
+      once, has no larger budget than that, and its contexts are measured as that limit counts them.
+      Every context that the Run sends keeps the system message, the task, the Run's own request and
+      the newest text that the repository has for agents (INV-COD-48) in full, holds only whole tool
+      exchanges and keeps the newest exchange and what follows it as stored; its estimated size is
+      within the budget. An exchange that the thread does not hold whole is completed in what a call
+      sees, never in the thread: each call has one answer, directly behind it and in the order of
+      the calls, the first that came, wherever the thread holds it; a call that has none (its Run
+      was cancelled, or its worker was lost) has the fixed words that its outcome is not known; and
+      a tool message that answers no call is left out. A worker that reads its model's calls from
+      the text may keep them in the thread as text, without ids: the results directly behind such a
+      message are its answers, the model is sent them as text too, and the exchange is kept whole,
+      completed, masked and summarised as any other. Past a share of the budget, the condensation
+      first masks old tool outputs and long file contents (never in the newest exchanges that the
+      operator keeps, ten by default), then summarises the middle, then leaves out the oldest whole
+      exchanges; no worker
       cuts the context it built. Settings that could break a context are refused and keep their
       defaults.
     status: enforced
@@ -2991,20 +2995,21 @@ invariants:
     context: coding
     aggregate: WorkspaceSession
     rule: >-
-      A Run whose snapshot declares the coding tool in approve mode is offered build mode's tools
-      and works in a build session, and each of its calls but a view runs only after its owner said
-      yes: until then the call's Action is marked as waiting, the Run waits for its client, the
-      owner's stream is told what the call would do and for how long it waits, and Core's
-      admission refuses the call whatever the engine does. Only the owner of the call's Run
-      decides, once, while the call waits and the Run has not ended, and an owner under erasure
-      decides nothing; another tenant is told what a missing call tells; the decision is kept on
-      the call's Action and recorded in the Run's ledger with the call's tool and operation and
-      nothing of its content. The wait is bounded by the operator's setting, and a wait that runs
-      out and a decision cannot both win; a Run cancelled while its call waits stops waiting at
-      once. A call that is declined, or that nobody decided in time, never reaches the sandbox: its
-      Action ends cancelled or expired with that outcome, the model is told so in a fixed text, and
-      the Run works on. A coding call is never handed to a client's tool runner, and no owner
-      writes or deletes one through the Action routes.
+      A Run whose snapshot declares the coding tool in approve mode is offered build mode's tools and
+      works in a build session, and each of its calls but a view runs only after its owner said yes:
+      until then the call's Action is marked as waiting, the Run waits for its client, the owner's
+      stream is told what the call would do, whether it is about a command in the background and which
+      (INV-COD-46), what the model says that it is for (INV-COD-47) and for how long it waits, and
+      Core's admission refuses the call whatever the engine does. A client of this repository that
+      asks its user shows all that a yes would do. Only the owner of the call's Run decides, once,
+      while the call waits and the Run has not ended, and an owner under erasure decides nothing; another tenant is told what a missing call tells; the decision is kept on the
+      call's Action and recorded in the Run's ledger with the call's tool and operation and nothing of
+      its content. The wait is bounded by the operator's setting, and a wait that runs out and a
+      decision cannot both win; a Run cancelled while its call waits stops waiting at once. A call
+      that is declined, or that nobody decided in time, never reaches the sandbox: its Action ends
+      cancelled or expired with that outcome, the model is told so in a fixed text, and the Run works
+      on. A coding call is never handed to a client's tool runner, and no owner writes or deletes one
+      through the Action routes.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/coding_approval.py::needs_approval
@@ -3019,6 +3024,8 @@ invariants:
       - apps/core/src/api/entities_api/routers/actions_router.py::decide_coding_call
       - apps/core/src/api/entities_api/routers/sandbox_auth_router.py::_admit_coding_call
       - apps/core/src/api/entities_api/services/actions_service.py::ActionService
+      - packages/sdk/src/projectdavid/cli/code.py::call_line
+      - packages/sdk/src/projectdavid/cli/code.py::approval_question
   - id: INV-COD-28
     kind: aggregate
     context: coding
@@ -3457,18 +3464,19 @@ invariants:
       An answer of the terminal tells the end of its own command. The shell reports the end of each
       command under the command's number, the helper takes no other end for it, and what a command
       left unread on the terminal is dropped at its end, never run as a command. The exit code, the
-      folder and the time in an answer are those of the command that the answer names. A command
-      that outlives its call holds up nothing once it has ended: the helper goes on reading the
-      terminal between the calls, so the command runs to its end whatever it writes; the next
-      command then runs, and its answer begins with how the one before it ended and the last of what
-      it said; an empty command gives the same as that command's own answer; input is not sent, and
-      the answer says so. While a command runs, a new one is refused in words that say that it was
-      not run, how long the other one has run and what can be done. A call that gives a timeout is
-      given it, however silent its command is; only a call that gives none also returns after the
-      silent time. A shell that ended is told, with its command's exit code, when a new one takes
-      its place. The shell reports on a descriptor that scripts do not take for themselves, and
-      neither a prompt that a command set nor the trace of that report is output of a command. The
-      owner's client is streamed what the model is told.
+      folder and the time in an answer are those of the command that the answer names. A command that
+      outlives its call holds up nothing once it has ended: the helper goes on reading the terminal
+      between the calls, so the command runs to its end whatever it writes; the next command then
+      runs, and its answer begins with how the one before it ended and the last of what it said; an
+      empty command gives the same as that command's own answer; input is not sent, and the answer
+      says so. A command that still runs when the next one comes goes on in the background, and its
+      end is told as such a command's is (INV-COD-46); a command that was not run is refused in words
+      that say so and what can be done. A call that gives a timeout is given it, however silent its
+      command is; only a call that gives none also returns after the silent time. A shell that ended
+      is told, with its command's exit code, when a new one takes its place. The shell reports on a
+      descriptor that scripts do not take for themselves, and neither a prompt that a command set nor
+      the trace of that report is output of a command. The owner's client is streamed what the model
+      is told.
     status: enforced
     code:
       - apps/core/src/api/sandbox/services/coding/helper.py::Shell
@@ -3480,6 +3488,125 @@ invariants:
       - apps/core/src/api/sandbox/services/coding/helper.py::_earlier
       - apps/core/src/api/sandbox/services/coding/helper.py::main
       - apps/core/src/api/entities_api/services/coding_tool.py::tool_definitions
+  - id: INV-COD-45
+    kind: aggregate
+    context: coding
+    aggregate: WorkspaceSession
+    rule: >-
+      An output that an answer of the terminal cannot hold whole is kept in a file, which the answer
+      names where it left something out; so is what a command writes that outlives its call or runs in
+      the background. The file holds the output from its first character on, as the model would have
+      read it. It is in the session's own /tmp, where the agent searches it with the terminal and
+      views it with the editor, which changes nothing there; never in the workspace, whose files can
+      reach a commit; and it goes with the session. One file takes at most an eighth of what all of
+      them may take, and they at most an eighth of the session's /tmp (8 MiB, 64 MiB and 512 MiB by
+      default). A file that is full ends with a whole character and is said to hold the beginning. The
+      oldest one makes room for a new one, never one that is still written to, and where there is no
+      room the answer names no file. When the context of a later call leaves an old output out
+      (INV-COD-12), the name of its file stays, taken only from the line that the platform wrote. A
+      result of the terminal and its frame hold what they held before.
+    status: enforced
+    code:
+      - apps/core/src/api/sandbox/services/coding/helper.py::Record
+      - apps/core/src/api/sandbox/services/coding/helper.py::Records
+      - apps/core/src/api/sandbox/services/coding/helper.py::Collector
+      - apps/core/src/api/sandbox/services/coding/helper.py::_save
+      - apps/core/src/api/sandbox/services/coding/helper.py::resolve
+      - apps/core/src/api/sandbox/services/coding/settings.py::output_files_bytes
+      - apps/core/src/api/entities_api/services/coding_condensation.py::masked_unit
+      - apps/core/src/api/entities_api/services/coding_tool.py::tool_definitions
+  - id: INV-COD-46
+    kind: aggregate
+    context: coding
+    aggregate: WorkspaceSession
+    rule: >-
+      A slow command holds up neither the model nor another command. A call can start its command in
+      the background, and a command that has not finished when the next one comes goes on there; the
+      next one runs at once, in a shell that starts in the folder, with the variables, functions,
+      aliases and options from before the slow one. A command in the background has a number, by
+      which a call waits for it and reads what it wrote since, types into it or stops it with every
+      process that still belongs to its shell. A number that no command has, and a new command
+      beside a number, are refused in words, and nothing is dropped in silence. A session runs at
+      most four at once, and a command past them is not run and told so. The end of each is told
+      once, with the next answer of the terminal or of the file editor, with its exit code and its
+      time, or as stopped, which has no exit code; each answer of the terminal names those that
+      still run. Its shell ends with it, unless it left a process there. None outlives its session:
+      a reset of the terminal, the end of the Run or of its attempt and each bound of the session
+      end them all (INV-COD-05, INV-COD-06, PI-16), and when the thread's next session opens, the
+      model and the owner are told that nothing of the last one runs. What shows a call to its
+      owner, an explorer's too, says that its command is for the background, or which one there the
+      call is about. The record of a call and the frame of its end say of each its state, its exit
+      code and its time, by the Action that started it and never by its command (INV-COD-10). What
+      the guest says of them is checked and bounded, and a command that it does not ascribe to a
+      call of its own session is left out.
+    status: enforced
+    code:
+      - apps/core/src/api/sandbox/services/coding/helper.py::Background
+      - apps/core/src/api/sandbox/services/coding/helper.py::_set_aside
+      - apps/core/src/api/sandbox/services/coding/helper.py::_start_beside
+      - apps/core/src/api/sandbox/services/coding/helper.py::tidy
+      - apps/core/src/api/sandbox/services/coding/helper.py::tell
+      - apps/core/src/api/sandbox/services/coding/helper.py::victims
+      - apps/core/src/api/sandbox/services/coding/service.py::_normalise
+      - apps/core/src/api/sandbox/services/coding/service.py::_request
+      - apps/core/src/api/entities_api/services/coding_tool.py::background_of
+      - apps/core/src/api/entities_api/services/coding_tool.py::background_facts
+      - apps/core/src/api/entities_api/services/coding_tool.py::called_before
+      - apps/core/src/api/entities_api/services/coding_explore.py::_call_event
+      - apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::CodingMixin
+  - id: INV-COD-47
+    kind: aggregate
+    context: coding
+    aggregate: WorkspaceSession
+    rule: >-
+      Every call of the terminal and of the file editor is asked what it is for: `note` is the first
+      field of both definitions and required there, and a call that comes without one runs all the
+      same. Whoever follows the Run is shown the note with its call, an explorer's too (INV-COD-28),
+      and whoever decides about a call is shown it beside what the call would do (INV-COD-27): one
+      line of at most 200 printable characters. It is the model's own word. It changes nothing of what
+      runs, of what is allowed or of what waits for the owner, and the record of the call does not
+      hold it (INV-COD-10).
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/coding_tool.py::note
+      - apps/core/src/api/entities_api/services/coding_tool.py::tool_definitions
+      - apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::CodingMixin
+      - apps/core/src/api/entities_api/services/coding_explore.py::_call_event
+  - id: INV-COD-48
+    kind: aggregate
+    context: coding
+    aggregate: WorkspaceSession
+    rule: >-
+      A coding Run's model is told what the repository tells whoever works in it. When a session
+      opens, the guest reads AGENTS.md, or CLAUDE.md where there is none with a text, at the top of
+      the workspace or of the one folder that an archive was packed as: a regular file inside the
+      workspace, and at most 64 KiB of it. The model is sent the text behind the first result of that
+      session, and every later call finds it there (INV-COD-37). A thread is sent the same text once,
+      a text that has changed comes with the session that finds it, the newest stays in every context
+      (INV-COD-12), and an explorer brings none. Of the text the model is sent what a person who reads
+      the page sees: no comment and no character without a shape; at most `CODING_GUIDE_CHARS`
+      (default 16,000, at most 64,000, 0 for none) and an eighth of the call's input budget; between
+      tags that the text cannot write, with what it is. The text is the repository's and nobody's word
+      that decides: it is no message of the thread, it is neither the task nor the Run's request, and
+      it widens nothing, because the mode, the network, git, the approvals and what ends a Run are
+      read from the Run's own record and decided by its owner, where no text of the context reaches.
+      Only the engine writes it; a client that sends one is refused with 422, and a row that a client
+      wrote brings none. The record of the call and its frame name the file and its size; no frame, no
+      ledger event and no log line holds its text.
+    status: enforced
+    code:
+      - apps/core/src/api/sandbox/services/coding/helper.py::read_guide
+      - apps/core/src/api/sandbox/services/coding/session.py::checked_guide
+      - apps/core/src/api/sandbox/services/coding/service.py::CodingService
+      - apps/core/src/api/entities_api/services/coding_guide.py::accept
+      - apps/core/src/api/entities_api/services/coding_guide.py::clean
+      - apps/core/src/api/entities_api/services/coding_guide.py::stored
+      - apps/core/src/api/entities_api/services/coding_guide.py::message
+      - apps/core/src/api/entities_api/services/coding_guide.py::most_chars
+      - apps/core/src/api/entities_api/services/coding_condensation.py::Conversation
+      - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_guide_item
+      - apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::CodingMixin
+      - apps/core/src/api/entities_api/services/message_service.py::MessageService
   - id: PI-16
     kind: process
     context: coding
@@ -6618,6 +6745,32 @@ gaps:
     regression_tests:
       - test_coding_reply_ends.py::test_every_model_is_sent_what_it_did_and_what_came_of_it
       - test_coding_reply_ends.py::test_calls_that_are_kept_as_text_and_their_results_are_one_exchange
+  - id: GAP-102
+    severity: medium
+    status: closed
+    title: The command-line client asked for a yes without showing the command that it would run
+    invariants: [INV-COD-27]
+    observed:
+      - packages/sdk/src/projectdavid/cli/code.py::show
+    impact: >-
+      One call of the terminal can start the shell anew and bring the new shell's first command. In
+      approve mode Core's stream held both, and `projectdavid-code --approve` wrote only that the
+      terminal is reset above its question. After a yes the command ran in the session's sandbox, and
+      its user had not seen it. The transcript of a Run without questions, and the line of an
+      explorer's call, left it out as well. The editor mode showed it, as does any client that shows
+      the frame's `command`. The user's own files still changed only after the yes to the diff at the
+      end of the Run.
+    remediation: >-
+      Write the line of a call in one place for every place that shows one, and let the question say
+      what a yes does.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-23 (spec 012 T020, spec 016 T129): the line holds the command that comes with a
+      new start of the shell, and the question names it. The change reaches users with the next
+      release of the SDK. Until then, answer n to a question beneath "[terminal reset]": the model is
+      told so and can call again.
+    regression_tests:
+      - test_coding_terminal.py::test_the_command_line_client_shows_all_that_a_yes_would_do
   - id: GAP-107
     severity: high
     status: closed

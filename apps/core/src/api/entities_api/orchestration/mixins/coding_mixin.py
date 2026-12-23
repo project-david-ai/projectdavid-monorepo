@@ -13,7 +13,10 @@ The dispatcher reaches these handlers only for a Run whose own snapshot declares
    another tool;
 4. sends the client of the request that drives the Run four kinds of frames, capped like the
    model's view and never stored or logged (INV-COD-18), and gives the model the text of the
-   result (a capped output with its fact line, a numbered excerpt or a fixed refusal).
+   result (a capped output with its fact line, a numbered excerpt or a fixed refusal);
+5. keeps what the result says of the commands in the background with its Action (INV-COD-46), and
+   what the repository tells agents, which a session reads when it opens, with the result
+   (``coding_guide``, INV-COD-48).
 
 A call that the sandbox cannot answer gets a fixed text and is not tried again (INV-COD-07).
 
@@ -47,6 +50,7 @@ from src.api.entities_api.services import (
     coding_approval,
     coding_explore,
     coding_git,
+    coding_guide,
     coding_steering,
     coding_tool,
 )
@@ -63,6 +67,7 @@ _FACTS = (
     "output_chars",
     "truncated",
     "duration_ms",
+    "background",
 )
 
 #: What the model is told of an approve-mode call that did not run, by the decision.
@@ -268,10 +273,18 @@ class CodingMixin:
         action_id = getattr(action, "id", None)
         limit = coding_tool.max_output_chars()
 
+        # What the call is for, in the model's own words (INV-COD-47), and what it has to do
+        # with the background: whoever follows or approves the work sees both.
+        note = coding_tool.note(arguments)
+        about = {
+            **({"note": note} if note else {}),
+            **coding_tool.background_of(tool, arguments),
+        }
         call_fields: Dict[str, Any] = {
             "tool": tool,
             "operation": operation,
             "mode": coding.get("mode"),
+            **about,
         }
         if tool == coding_tool.TERMINAL:
             command = arguments.get("command")
@@ -298,6 +311,7 @@ class CodingMixin:
                     tool=tool,
                     operation=operation,
                     seconds=coding_approval.approval_seconds(),
+                    **about,
                     **self._proposed(tool, arguments, limit),
                 )
                 approval = await self._coding_decision(run_id, action_id)
@@ -357,6 +371,7 @@ class CodingMixin:
                 "duration_ms": 0,
                 "still_running": False,
                 "edit": None,
+                "background": [],
             }
 
         rest = result.get("rest")
@@ -382,6 +397,22 @@ class CodingMixin:
         if waits:
             facts["approval"] = coding_approval.APPROVED
         frame_fields: Dict[str, Any] = {}
+        if facts.get("background"):
+            frame_fields["background"] = facts["background"]
+        # What the repository tells agents, unless the thread was told this very text before.
+        guide = coding_guide.accept(
+            result.get("guide"), coding.get("guide"), coding_guide.max_chars()
+        )
+        if guide is not None:
+            coding["guide"] = guide["sha256"]
+            frame_fields["guide"] = facts["guide"] = coding_guide.facts(guide)
+        new_session = (
+            result.get("session_opened") is True
+            and facts["outcome"] != "failed"
+            and await run_tracked_sync(coding_tool.called_before, thread_id, action_id)
+        )
+        if new_session:
+            frame_fields["new_session"] = facts["new_session"] = True
         if coding.get("git") in (coding_git.FETCH, coding_git.PUSH):
             # The pushes that the session made during the call (phase 2c), read from the git
             # proxy once the call has ended: their facts join the Action, and the ledger
@@ -419,6 +450,8 @@ class CodingMixin:
         text = result.get("text")
         if not isinstance(text, str) or not text:
             text = coding_tool.TEXT_UNAVAILABLE
+        if new_session:
+            text = f"{coding_tool.TEXT_NEW_SESSION}\n{text}"
         failed = facts["outcome"] == "failed"
         await self._native_exec.submit_tool_output(
             thread_id=thread_id,
@@ -427,6 +460,7 @@ class CodingMixin:
             content=text,
             action_id=action_id,
             is_error=facts["outcome"] in ("failed", "refused"),
+            coding_guide=guide,
         )
         if action_id:
             await self._native_exec.update_action_status(
@@ -929,4 +963,7 @@ class CodingMixin:
         exit_code = result.get("exit_code")
         if isinstance(exit_code, int) and not isinstance(exit_code, bool):
             facts["exit_code"] = exit_code
+        background = coding_tool.background_facts(result.get("background"))
+        if background:
+            facts["background"] = background
         return {key: facts[key] for key in _FACTS if key in facts}

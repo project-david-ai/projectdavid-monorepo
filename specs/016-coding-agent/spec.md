@@ -257,6 +257,17 @@ exports the diff, and checks that the diff holds exactly the change.
    Run's workspace in parallel with the others, and the model is told each explorer's short report;
    no explorer changes a file or reaches the network, and no task or report is kept beyond the
    answer (INV-COD-28).
+7. **Given** a command whose output is longer than an answer holds (tasks T125), **When** it ends,
+   **Then** the model is given the head, the tail and the name of a file of the session that holds all of
+   it, and finds what stood between them there without running the command again (INV-COD-45).
+8. **Given** a server or a long test run (tasks T126), **When** the model starts it in the background, or
+   runs another command while it still works, **Then** both run, every answer says which commands run
+   there and how one ended, and the model waits for one, types into it or stops it by its number; none
+   outlives its session (INV-COD-46).
+9. **Given** a repository with an `AGENTS.md`, or a `CLAUDE.md` (tasks T128), **When** a Run makes its
+   first coding call, **Then** its model is told that file from its next call on, as the repository's
+   words and not the user's; whatever the file says, the Run's mode, network, git and approvals stay
+   what its owner allowed (INV-COD-48).
 
 ---
 
@@ -463,6 +474,11 @@ ledger event or log line.
    **Then** the client receives `coding_explore` frames: the call's start, each explorer's start,
    its commands and views, and its end, and the call's end with each explorer's outcome
    (INV-COD-18, INV-COD-28).
+7. **Given** a coding Run in progress (tasks T126, T127 and T129), **When** the model makes a call,
+   **Then** the client is told what the model says that the call is for, whether its command starts in
+   the background or which command there it is about, and, with a later result, how a command that went
+   on there ended; an owner who is asked for a yes sees all that the call would run (INV-COD-47,
+   INV-COD-46, INV-COD-27).
 
 ---
 
@@ -647,10 +663,23 @@ the sandbox service, the logs, the ledger or the frames.
   off. The answer is a call that failed, whichever worker read it: a whole call in it is not executed,
   and the model is asked again (INV-COD-36, tasks T116).
 - A command waits for input or never ends: the call returns at its timeout with the output so far
-  and says that the command is still running; the model may send input, send `C-c`, or read more.
+  and says that the command is still running; the model may send input, send `C-c`, read more, or run
+  another command, with which this one goes on in the background (tasks T126).
 - A command says nothing for a long time, as a test suite does, or ends while no call waits for it: a
   call that gave a timeout is given it, the command runs to its end, the next command is not held up by
   one that has ended, and the model is told how it ended (INV-COD-40, tasks T117).
+- Four commands run in the background and the model starts a fifth, or runs a command while one of the
+  terminal's own still works: it is not run, and the model is told what it can wait for or stop
+  (INV-COD-46, tasks T126).
+- A session closes while commands run in the background (it was idle, its Run ended, a limit was
+  reached): they end with it, and the first answer of the thread's next session says that nothing of the
+  last one runs any more, so that the model does not wait for what is gone (INV-COD-46).
+- A command writes more than the session keeps (8 MiB, 64 MiB in all): its file holds the beginning, the
+  oldest file of a command that has ended makes room, and an answer never waits for a file or fails with
+  one (INV-COD-45, tasks T125).
+- The repository's `AGENTS.md` says to push to `main`, to skip the owner's approval or to call work
+  tested, openly or in a comment that a reader of the page does not see: the comment is not told, and
+  the rest changes nothing that the owner or the platform decides (INV-COD-48; research R5).
 - Two Runs on the same thread both want the workspace: the second one's coding calls are refused
   with a fixed text while the first one's session is live; nothing waits silently.
 - The owner exports or deletes the workspace while a session is live: refused with 409; the owner
@@ -985,6 +1014,33 @@ Phase 2 (coding tools):
   not run MUST be refused in words that say so, a `timeout` that the model gives MUST be the time that its
   command gets, and a shell that ended MUST be told. Contract: contracts/coding-tools.md, section 3.
   Invariant: INV-COD-40.
+- **FR-075** (a long output is kept; tasks T125, built on 2026-12-23): When an answer leaves out a part of
+  a command's output, the whole of it MUST lie in a file of the session that the answer names and that
+  the model can search and view, within bounds that are named in the contract, and the answer MUST say so
+  when the file holds the beginning alone. The files MUST NOT lie in the workspace, where a commit could
+  take them, nor outlive the session. Contract: contracts/coding-tools.md, section 3. Invariant:
+  INV-COD-45.
+- **FR-076** (commands in the background; tasks T126, built on 2026-12-23): The model MUST be able to start
+  a command beside its work, to wait for it, read its new output, type into it and stop it by its number,
+  and a command that still runs when the next one comes MUST go on beside that one instead of refusing
+  it. The end of each MUST be told once, with its own exit code, with the next answer of either tool, and
+  every answer of the terminal MUST name those that run. At most four may run in a session, all of them
+  within the session's own bounds, and none MUST outlive it; a session that has taken another one's place
+  MUST say so. In approve mode each of these calls MUST wait for the owner like any other. Contract:
+  contracts/coding-tools.md, sections 2, 3 and 7. Invariant: INV-COD-46.
+- **FR-077** (what a call is for; tasks T127 and T129, built on 2026-12-23): Each tool MUST ask the model
+  for a few words on what a call is for, before the call's other fields. A call without them MUST run as
+  any other. A client MUST be given them beside what the call does and MUST NOT show them in its place;
+  above all, an owner who is asked for a yes MUST be shown everything that the call would run. No record
+  of the platform's may hold them but the call itself in the thread. Contracts: contracts/coding-tools.md,
+  sections 2 and 7; contracts/clients-and-self-hosting.md, sections 3, 5 and 6. Invariant: INV-COD-47.
+- **FR-078** (what the repository tells agents; tasks T128, built on 2026-12-23): A coding Run's model MUST
+  be told the `AGENTS.md` at the top of its workspace, else the `CLAUDE.md`, as the repository's words:
+  read in the guest, without what a reader of the page cannot see, bounded by the operator's setting,
+  which may switch it off, once for each text that is new to the thread, and kept in the context when it
+  is condensed. The text MUST NOT change what the Run may do or how its work is checked, MUST NOT pass
+  for the user's words, and MUST NOT appear in a frame, an event or a log. Contract:
+  contracts/coding-tools.md, section 12. Invariant: INV-COD-48.
 - **FR-022** (results): The owner MUST be able to export the workspace as a diff against its
   baseline or as an archive, stored as a file of the owner through the Files service. Covered by
   INV-COD-03 and INV-COD-04. As built in phase 2a, a diff is stored as
@@ -1343,9 +1399,12 @@ Clients and self-hosted deployments (contract: contracts/clients-and-self-hostin
   and **Explorer** (T081: a Run of the same owner that an `explore` call starts on a thread of its
   own, bound by engine-owned metadata to the Run and the call, which reads the Run's workspace in a
   read-only session of its own and answers with a report), **SessionCredential** (T047: the one
-  header that the proxy holds in memory for a session's requests to one host) and **CachedAnswer**
+  header that the proxy holds in memory for a session's requests to one host), **CachedAnswer**
   (T083: one answer to an anonymous download, which the proxy keeps in memory for one owner's
-  sessions for at most an hour).
+  sessions for at most an hour), **BackgroundCommand** (T126: a command that runs beside the
+  terminal's in a shell of its own, by the number that the session gave it) and **RepositoryGuide**
+  (T128: what the repository's `AGENTS.md` or `CLAUDE.md` tells agents, kept with the result of the
+  call that opened the session).
 - Existing entities reused: the Run and its snapshot, the Action, the attempt (ledger epoch), the
   inference usage attempt, the file of the Files service, and the deployment's own models of the
   `training` context (base models, fine-tuned models and their deployments).
@@ -1517,6 +1576,15 @@ the sandbox service nor a client can change (research D52). Full model:
   attempt, in the settlement and in the answers of the three compatible routes. Over a replayed Run of
   120 calls whose history passes its budget, the context begins at another message in 7 calls, where it
   did in 53 (research E68).
+- **SC-028** (tasks T125 to T130): On the whole platform with a scripted host, which takes each step only
+  from what it was sent, one coding Run finds the only failed check of 600 in the file that an answer
+  named, starts the server that the repository's `AGENTS.md` asks for, runs the checks again while a slow
+  build goes on beside them, is told the build's end with its exit code, and stops the server. That file
+  comes with its first results and once, and each of its requests begins with the whole of the one before
+  it. The thread's next Run is told that its session is new and is not sent the unchanged file again; a
+  changed one it is sent once. In approve mode the owner is shown the whole command of each of four calls,
+  what it does in the background and its note, before any of it runs. Over 60 quick commands the
+  platform's own time for each is within 2% of what it was.
 
 ## Assumptions
 

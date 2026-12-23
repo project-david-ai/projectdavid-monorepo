@@ -138,11 +138,20 @@ A session is opened by the first coding call of an attempt, after that call is a
   workspace has no repository, the owner no link, the access check fails, a token cannot be minted
   or the deployment has no git proxy, the session opens without git and the fact line of each
   `terminal` result says `[git: not available]`. The opening event says which (`git`: `none`,
-  `fetch`, `push` or `unavailable`).
+  `fetch`, `push` or `unavailable`);
+- before the session's first call (and not in an explorer's session) the guest's helper reads the
+  repository's `AGENTS.md`, else its `CLAUDE.md`, at most 64 KiB of it, and the service returns it with
+  that call (tasks T128; coding-tools.md, section 12). A tree without one, or one that cannot be read,
+  opens as before;
+- when the thread has worked before, the first answer says that this is a new session, whose `/tmp` is
+  empty and in which nothing of the last one runs (tasks T126; coding-tools.md, section 3).
 
 ### Living
 
-The session keeps one bash process (section 3 of coding-tools.md) and nothing else of its own. It
+The session keeps one bash process for the terminal and, since T126, one more for each command that runs
+in the background, at most four (section 3 of coding-tools.md), and nothing else of its own. All of
+them share the session's memory, processes, CPU time and `/tmp`, and a command that runs on keeps no
+session open: idle time counts from the last call. It
 lives through a hand-over of the Run to its client, because the attempt stays open then (spec 014:
 a released attempt is continued, not ended), subject to the idle limit.
 
@@ -248,6 +257,9 @@ An environment is a prepared, read-only root filesystem that the operator lists 
 | processes | 256 | `CODING_SESSION_PROCESSES` |
 | open files | 1,024 | from the hardened limits |
 | private `/tmp` | 512 MiB | `CODING_SESSION_TMP_BYTES` |
+| the kept long outputs (tasks T125) | an eighth of `/tmp` in all (64 MiB), and one of them an eighth of that (8 MiB) | fixed shares of `/tmp` |
+| commands in the background (tasks T126) | 4 | fixed |
+| the repository's file for agents, as the guest reads it (tasks T128) | 64 KiB | fixed; how much of it the model is given is `CODING_GUIDE_CHARS` |
 | workspace | 1 GiB | `CODING_WORKSPACE_BYTES` |
 | live sessions per owner | 2 | `CODING_SESSIONS_PER_OWNER` |
 | live sessions in all (the sessions being opened, and explorers', included) | 8 | `CODING_SESSIONS_TOTAL` |

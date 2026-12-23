@@ -577,8 +577,8 @@ def _call_event(index: int, frame: Mapping[str, Any]) -> dict[str, Any]:
         "tool": frame.get("tool"),
         "operation": frame.get("operation"),
     }
-    for name in ("command", "path"):
-        if isinstance(frame.get(name), str):
+    for name in ("note", "command", "path", "background", "background_id"):
+        if frame.get(name) is not None:
             event[name] = frame[name]
     return event
 

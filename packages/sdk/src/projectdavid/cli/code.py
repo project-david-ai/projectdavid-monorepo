@@ -1027,11 +1027,61 @@ def _short(commit: Optional[str]) -> str:
     return commit[:12] if isinstance(commit, str) and commit else "-"
 
 
-def result_facts(event: CodingResultEvent) -> List[str]:
+class Commands:
+    """The terminal calls of a Run by the ids of their calls, and which of them runs in the
+    background under which number: a later call and its result name nothing else."""
+
+    def __init__(self) -> None:
+        self._of: Dict[Optional[str], str] = {}
+        self._numbered: Dict[Optional[int], str] = {}
+
+    def add(self, event: CodingCallEvent) -> None:
+        self._of[event.action_id] = _cut(" ".join((event.command or "").split()), 60)
+
+    def number(self, event: CodingResultEvent) -> None:
+        for command in event.background:
+            self._numbered[command["number"]] = self.named(command["action_id"])
+
+    def named(self, action_id: Optional[str]) -> str:
+        return self._of.get(action_id) or "a command"
+
+    def numbered(self, number: Optional[int]) -> str:
+        return self._numbered.get(number, "a command")
+
+
+def call_line(
+    event: Union[CodingCallEvent, CodingExploreEvent], commands: Commands
+) -> str:
+    """The line that shows a call: its command or what it types, in the background or not, or
+    the operation and its file."""
+    if event.tool != "terminal":
+        return f"[{event.operation or event.tool or '?'}] {event.path or ''}".rstrip()
+    where, end = ("[in the background] " if event.background else ""), "terminal reset"
+    if event.background_id:
+        beside = f"background {event.background_id}: "
+        where = f"[{beside}{commands.numbered(event.background_id)}] "
+        end = "stop"
+    if event.operation == "reset":
+        where += f"[{end}]"
+        if not event.command:
+            return where
+        # A new shell can be given its first command by the same call, and the user has to see it.
+        where += " "
+    mark = ">" if event.operation == "input" else "$"
+    return f"{where}{mark} {event.command or ''}".rstrip()
+
+
+def result_facts(event: CodingResultEvent, commands: Commands) -> List[str]:
     """What is worth showing of a coding call's end: an exit code other than 0, a refusal or a
-    failure, output that was cut, the hosts that the egress proxy refused, the session's pushes.
+    failure, output that was cut, the hosts that the egress proxy refused, the session's pushes,
+    a session that is new, the repository's file that the model was given, and the commands in
+    the background that ended since the last call.
     """
     facts: List[str] = []
+    if event.new_session:
+        facts.append("new session: nothing of the last one runs any more")
+    if event.guide:
+        facts.append(f"the model was given {event.guide['file']}")
     if event.outcome == "ok":
         if event.exit_code not in (None, 0):
             facts.append(f"exit {event.exit_code}")
@@ -1041,6 +1091,14 @@ def result_facts(event: CodingResultEvent) -> List[str]:
         facts.append(event.outcome)
     if event.truncated:
         facts.append("output cut")
+    for command in event.background:
+        if command["state"] != "running":
+            code = command["exit_code"]
+            facts.append(
+                f"background {command['number']} {command['state']}: "
+                + commands.named(command["action_id"])
+                + (f", exit {code}" if code is not None else "")
+            )
     if event.refused_hosts:
         facts.append("network refused: " + ", ".join(event.refused_hosts))
     for push in event.pushes:
@@ -1083,11 +1141,7 @@ def explore_line(event: CodingExploreEvent) -> Optional[str]:
     if event.event == "refused":
         return "[explore refused: its tasks were not valid]"
     if event.event == "explorer_call":
-        if event.tool == "terminal":
-            if event.operation == "reset":
-                return f"[{who}] [terminal reset]"
-            return f"[{who}] $ {event.command or ''}".rstrip()
-        return f"[{who}] [{event.operation or event.tool or '?'}] {event.path or ''}".rstrip()
+        return f"[{who}] {call_line(event, Commands())}"
     if event.event == "explorer_finished":
         outcome = (event.outcome or "?").replace("_", " ")
         if event.outcome == "completed" and event.report_chars:
@@ -1128,10 +1182,18 @@ def approval_lines(event: CodingApprovalEvent, limit: int = SHOWN_LINES) -> List
 
 
 def approval_question(event: CodingApprovalEvent) -> str:
+    """What the user is asked about a call that waits, in the word for what it would do."""
     seconds = f" ({event.seconds} s to answer)" if event.seconds else ""
-    if event.tool == "terminal":
-        return f"Run it?{seconds}"
-    return f"Make this change?{seconds}"
+    if event.tool != "terminal":
+        return f"Make this change?{seconds}"
+    does = "Run"
+    if event.operation == "input":
+        does = "Type"
+    elif not event.command:
+        does = "Wait for"
+        if event.operation == "reset":
+            does = "Stop" if event.background_id else "Reset"
+    return f"{does} it?{seconds}"
 
 
 class Terminal:
@@ -1148,6 +1210,7 @@ class Terminal:
         self.pushes: List[Dict[str, Optional[str]]] = []
         self._fresh = True
         self._tools: Dict[str, str] = {}
+        self._commands = Commands()
         #: The lines read by ``listen``'s thread, and whether the input has ended.
         self._lines: Optional["queue.Queue[str]"] = None
         self._ended = False
@@ -1229,17 +1292,10 @@ class Terminal:
         elif isinstance(event, CodingCallEvent):
             if event.action_id:
                 self._tools[event.action_id] = event.tool
-            if event.tool == "terminal":
-                if event.operation == "reset":
-                    self.line("[terminal reset]")
-                elif event.operation == "input":
-                    self.line(f"> {event.command or ''}".rstrip())
-                else:
-                    self.line(f"$ {event.command or ''}".rstrip())
-            else:
-                self.line(
-                    f"[{event.operation or event.tool}] {event.path or ''}".rstrip()
-                )
+            self._commands.add(event)
+            if event.note:
+                self.line(f"# {event.note}")
+            self.line(call_line(event, self._commands))
         elif isinstance(event, CodingOutputEvent):
             # A file's view is the model's to read; the terminal shows commands' output.
             if self._tools.get(event.action_id or "", "terminal") == "terminal":
@@ -1265,7 +1321,8 @@ class Terminal:
 
     def _result(self, event: CodingResultEvent) -> None:
         self.pushes.extend(event.pushes)
-        facts = result_facts(event)
+        self._commands.number(event)
+        facts = result_facts(event, self._commands)
         if facts:
             self.line("[" + "] [".join(facts) + "]")
 

@@ -27,8 +27,9 @@
 # `kill_list_reply_ends.yaml`: how a model's reply ended, on every worker, and what the Run does then;
 # `kill_list_review.yaml`: the eight minor points of an independent review;
 # `kill_list_second_reading.yaml`: what an independent reading of the released code found;
-# `kill_list_terminal.yaml`: whose end an answer of the coding agent's terminal tells). Ids are unique across the files; the
-# runner and the registry read them all.
+# `kill_list_terminal.yaml`: whose end an answer of the coding agent's terminal tells;
+# `kill_list_tools.yaml`: long outputs, commands in the background, a call's note and what the
+# repository tells agents). Ids are unique across the files; the runner and the registry read them all.
 version: 1
 mutants:
   # ---------------------------------------------------------------- identity and access

@@ -1148,7 +1148,8 @@ class NativeExecutionService:
         run_id: Optional[str] = None,
     ) -> list:
         """The LLM path's messages with what a coding Run ``run_id`` needs to know of each: its
-        id, its role, what the model is sent for it, whether it is steering, and its turn.
+        id, its role, what the model is sent for it, whether it is steering, its turn, and what
+        the repository tells agents, where a result brought it.
 
         FOR THE CONDENSATION OF CODING RUNS ONLY (spec 016 phase 3).
         """
@@ -1208,8 +1209,13 @@ class NativeExecutionService:
         is_error: bool = False,
         *,
         web_media: Optional[Dict[str, Any]] = None,
+        coding_guide: Optional[Dict[str, Any]] = None,
     ) -> Any:
         metadata = {"action_id": action_id, "is_error": is_error}
+        if coding_guide is not None:
+            # What the repository tells agents, kept with the result that brought it: the
+            # context builder reads it from here (spec 016, INV-COD-48).
+            metadata["coding_guide"] = coding_guide
         if web_media is not None:
             if is_error or not action_id or not tool_call_id:
                 raise ValueError("Media requires a successful correlated tool action")

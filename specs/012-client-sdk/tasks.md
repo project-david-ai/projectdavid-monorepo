@@ -66,3 +66,7 @@ SDK package, M-PI11-01 to M-PI11-10 killed, GAP-09 closed.
 
 **Checkpoint**: INV-SDK-01 enforced, GAP-108 closed. The change reaches users with the next release of
 the `projectdavid` package.
+
+## Phase 6: what a long coding task needs of its tools (2026-12-23)
+
+- [X] T020 Record what a long coding task needs of its tools, and close GAP-102 (016 T129): `note`, `background` and `background_id` on `CodingCallEvent`, `CodingApprovalEvent` and `CodingExploreEvent`, and `background`, `new_session` and `guide` on `CodingResultEvent`; the CLI's and the ACP mode's words for them; the CLI's `--approve` shows the command that comes with a new start of the shell, which its question had left out, and asks what a yes does; no method or status added, so PI-11 is unchanged; their tests are the package's own (`tests/unit/test_coding_events.py`, `tests/unit/test_code_cli.py` and `tests/unit/test_code_acp.py`) [done 2026-12-23]

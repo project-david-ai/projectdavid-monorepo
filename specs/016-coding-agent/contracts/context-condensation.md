@@ -3,7 +3,7 @@
 Built in phase 3 (tasks T039 to T041). It replaces the legacy truncation (research E17) for Runs
 whose snapshot declares the coding tool; every other Run keeps the legacy truncation, whose faults
 are the open gap GAP-53 of `runs` (the proposed PG-01). Rules: INV-COD-12, INV-COD-13, INV-COD-35,
-INV-COD-37 (that a prompt cache can serve each call; what such a cache serves is in
+INV-COD-48 (what the repository tells agents), INV-COD-37 (that a prompt cache can serve each call; what such a cache serves is in
 [prompt-caching.md](../../007-inference-accounting/contracts/prompt-caching.md) of 007), INV-COD-38
 (the steps that are left), INV-COD-39 (why a reply did not end the Run) and PI-19
 ([invariants.md](invariants.md)). Evidence: masking old observations matches LLM
@@ -80,6 +80,12 @@ start (else both defaults); `CODING_KEEP_RECENT_EXCHANGES` is a whole number fro
   that message's text. They count in the estimate, masking leaves them,
   and a summary is given them. Only a message that the engine wrote for a Run has them: the key on a
   client's message says nothing to the model.
+- What the repository tells agents (INV-COD-48, tasks T128; [coding-tools.md](coding-tools.md), section
+  12): the newest text that a session of the thread brought stays whole, at most an eighth of `B`, as a
+  user's message right behind the result that brought it; once a boundary covers that result it stands
+  with the head items, before the summary. An older one is treated like any other message and is no part
+  of a summary. It is stored in the result's metadata and is no message of its own, so it is never the
+  task or the request, and no boundary names it.
 - The newest exchange: the newest tool exchange and every message after it, as stored (never
   masked, summarised or left out).
 - The lines that name the steps that are left (INV-COD-38; [coding-tools.md](coding-tools.md), section
@@ -122,8 +128,10 @@ message, and is kept or summarised with it.
 - Up to the boundary, each tool result's content is shown as
   `[output of <tool name> omitted: <n> characters]`, and each `file_editor` argument value
   (`file_text`, `old_str`, `new_str`) longer than 500 characters is shown as
-  `[omitted: <n> characters]` inside valid JSON. The calls themselves stay, so every exchange stays
-  whole.
+  `[omitted: <n> characters]` inside valid JSON. A result that named the file of its whole output goes on
+  to name it (tasks T125): `[output of terminal omitted: <n> characters; the output was kept in
+  /tmp/pd-output/3.txt]`, so the model can look something up instead of running the command again, as long
+  as the session lives. The calls themselves stay, with their notes, so every exchange stays whole.
 - The boundary is recorded (`context_masked`) only when it makes the context smaller, and stays
   where it is until condensation starts again, so every worker (also after a takeover) builds the
   same context and the provider's prompt cache keeps its prefix. The call at which the boundary moves is

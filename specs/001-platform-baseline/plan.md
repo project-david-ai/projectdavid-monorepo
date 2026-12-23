@@ -512,7 +512,8 @@ tests/invariants/                # the domain invariant suite (new; imports prod
     ├── kill_list_prompt_cache.yaml # what a provider's prompt cache can serve, whom, and how it is counted (016 phase 13), read after them
     ├── kill_list_reply_ends.yaml # how a model's reply ended, and what a coding Run does then (016 phase 15), read after them
     ├── kill_list_review.yaml    # the eight minor points of the independent review of the pull request (016 phase 6) and what a second reading of the merged code (016 phase 7) and a MySQL server (006 phase 4) showed, read after them
-    ├── kill_list_terminal.yaml  # whose end an answer of the coding agent's terminal tells (016 phase 16), read last
+    ├── kill_list_terminal.yaml  # whose end an answer of the coding agent's terminal tells (016 phase 16), read after them
+    ├── kill_list_tools.yaml     # long outputs, commands in the background, a call's note and what the repository tells agents (016 phase 20), read last
     └── run_kill_list.py         # applies one mutant to a temporary copy and runs its tests
 apps/core/, packages/*           # production code: unchanged by the baseline; convergence edits apps/core, packages/services, packages/sdk and packages/platform
 ```

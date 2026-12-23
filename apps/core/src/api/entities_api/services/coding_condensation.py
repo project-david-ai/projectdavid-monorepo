@@ -16,7 +16,8 @@ instead, and only once its measured size passes a share of its input budget:
    head are left out (``context_truncated``).
 
 What always stays (INV-COD-12): the system message, the thread's first user message, the Run's
-own request, every tool exchange whole and the newest exchange. Nothing stored is edited or
+own request, what the repository tells agents (INV-COD-48), every tool exchange whole and the
+newest exchange. Nothing stored is edited or
 deleted: condensation changes what a call sees, never the thread. An exchange that the thread
 does not hold whole (its Run was cancelled, or its worker was lost) is completed in what a call
 sees: see ``_answers_at_calls``. When the system message, the
@@ -97,6 +98,11 @@ NOTE_KEY = "coding_note"
 TEXT_RESULT = "Tool output:\n{content}"
 
 MASK_OUTPUT = "[output of {tool} omitted: {chars} characters]"
+#: The same for an output that named the file of the session that holds all of it (INV-COD-45).
+MASK_KEPT = (
+    "[output of {tool} omitted: {chars} characters; the output was kept in {path}]"
+)
+_KEPT_IN = re.compile(r" is in (/tmp/pd-output/\d{1,9}\.txt)(?: \.\.\.)?\]")
 MASK_ARGUMENT = "[omitted: {chars} characters]"
 #: The ``file_editor`` arguments that masking shortens when they are long.
 MASKED_ARGUMENTS = ("file_text", "old_str", "new_str")
@@ -419,6 +425,8 @@ class Item:
     steps that were left, INV-COD-38) and in messages of its own right before a turn's calls (why
     the replies before them did not end the Run, INV-COD-39). They are sent with the message and
     counted with it, but they are no part of it: a masked exchange and a summary go without them.
+    ``guide``: what the repository tells agents (INV-COD-48). The thread keeps it with the result
+    before it, so it is no message of its own and no boundary names it.
     """
 
     id: str
@@ -427,6 +435,7 @@ class Item:
     steering: bool = False
     line: Optional[str] = None
     before: Tuple[str, ...] = ()
+    guide: bool = False
 
     def sent(self) -> Dict[str, Any]:
         """The message as a call is sent it."""
@@ -513,17 +522,19 @@ def _answers_at_calls(items: Sequence[Item]) -> Tuple[List[Item], Set[int]]:
     that makes its call; one that names no call of the thread (a client may leave the id out)
     belongs to the message right before it, whose first open call it answers. The first answer
     to a call counts. A call that was written as text has no id in the thread, so the answers that
-    follow its message directly are its answers.
+    follow its message directly are its answers. What the repository tells agents is no message of
+    the thread, so it stands between none of them: it comes behind them all.
     """
     # Each message with the answers to its calls, and the ids of its calls that are still open.
     exchanges: List[Tuple[List[Item], List[Optional[str]]]] = []
     made: Dict[Optional[str], int] = {}
+    before = -1  # the message right before an answer
     stray: Set[str] = set()
     for item in items:
         if item.role == "tool":
             call_id = item.payload.get("tool_call_id")
             exchange, waiting = (
-                exchanges[made.get(call_id, -1)] if exchanges else ([], [])
+                exchanges[made.get(call_id, before)] if exchanges else ([], [])
             )
             if waiting and call_id not in made:
                 call_id = waiting[0]
@@ -543,6 +554,8 @@ def _answers_at_calls(items: Sequence[Item]) -> Tuple[List[Item], Set[int]]:
             stray.add(item.id)
         calls = _call_ids(item.payload)
         made.update((call_id, len(exchanges)) for call_id in calls if call_id)
+        if not item.guide:
+            before = len(exchanges)
         exchanges.append(([item], calls))
     ordered = [item for exchange, _waiting in exchanges for item in exchange]
     return ordered, {i for i, item in enumerate(ordered) if item.id in stray}
@@ -750,8 +763,10 @@ def masked_unit(items: Sequence[Item], unit: Unit) -> List[Dict[str, Any]]:
         )
     for payload in payloads[1:]:
         tool = names.get(payload.get("tool_call_id"), "the tool")
-        payload["content"] = MASK_OUTPUT.format(
-            tool=tool, chars=_content_chars(payload.get("content"))
+        content = payload.get("content")
+        kept = _KEPT_IN.findall(content)[-1:] if isinstance(content, str) else []
+        payload["content"] = (MASK_KEPT if kept else MASK_OUTPUT).format(
+            tool=tool, chars=_content_chars(content), path="".join(kept)
         )
     return _whole(payloads)
 
@@ -781,12 +796,19 @@ class Conversation:
         users = [
             index
             for index, item in enumerate(self.items)
-            if item.role == "user" and index not in self.hidden and not item.steering
+            if item.role == "user"
+            and index not in self.hidden
+            and not (item.steering or item.guide)
         ]
         #: The thread's first user message (the task) and the Run's own request; the owner's
-        #: messages that a Run took in while it worked are neither (PI-20).
+        #: messages that a Run took in while it worked are neither (PI-20), nor is the guide.
         self.first = users[0] if users else None
         self.request = users[-1] if users else None
+        #: The newest text that the repository has for agents; an older one is as good as any
+        #: other message.
+        self.guide = max(
+            (index for index, item in enumerate(self.items) if item.guide), default=None
+        )
         self.units = _units(self.items, self.hidden)
         self._sizes: Dict[Tuple[int, bool], int] = {}
 
@@ -809,8 +831,10 @@ class Conversation:
 
     @property
     def head(self) -> List[int]:
-        """The positions of the head items: the task, and the request when it is another."""
-        return sorted({p for p in (self.first, self.request) if p is not None})
+        """The positions of the head items: the task, the request when it is another, and what
+        the repository tells agents."""
+        head = (self.first, self.request, self.guide)
+        return sorted({p for p in head if p is not None})
 
     def visible(self, covered: Optional[int] = None) -> List[Unit]:
         covered = self.covered if covered is None else covered
@@ -882,7 +906,7 @@ class Conversation:
         return self.units[-1:]
 
     def minimal_size(self, system: Mapping[str, Any]) -> int:
-        """The system message, the task, the request and the newest exchange, whole."""
+        """The system message, the head items and the newest exchange, whole."""
         size = self.measure.of
         total = size(system) + sum(size(self.items[p].payload) for p in self.head)
         for unit in self.newest:
@@ -900,7 +924,7 @@ class Conversation:
             return None
         start = exchanges[-keep_recent].start
         index = start - 1
-        while index >= 0 and index in self.hidden:
+        while index >= 0 and (index in self.hidden or self.items[index].guide):
             index -= 1
         if index < 0 or index <= self._at(self.state.mask_id):
             return None
@@ -934,6 +958,8 @@ class Conversation:
             for unit in visible[: len(visible) - len(tail)]
             if not self._head_item(unit)
         ]
+        while middle and self.items[middle[-1].start].guide:
+            middle.pop()
         if not middle:
             return None
         return middle, tail, self.items[middle[-1].end - 1].id
@@ -949,6 +975,8 @@ class Conversation:
         if self.state.summary is not None:
             lines.append("Earlier summary:\n" + self.state.summary.content)
         for unit in middle:
+            if self.items[unit.start].guide:
+                continue  # the repository has another text by now, and the call has that one
             payloads = (
                 masked_unit(self.items, unit)
                 if self._masked(unit, mask_at)
@@ -973,7 +1001,9 @@ class Conversation:
         candidates = [
             unit
             for unit in self.visible()
-            if unit.start < kept_from and not self._head_item(unit)
+            if unit.start < kept_from
+            and not self._head_item(unit)
+            and not self.items[unit.start].guide
         ]
         cut = None
         for unit in candidates:
