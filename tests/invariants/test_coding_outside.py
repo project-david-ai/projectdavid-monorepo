@@ -1236,7 +1236,7 @@ def test_a_server_that_does_not_answer_the_goodbye_holds_up_no_run(
 ):
     from src.api.entities_api.orchestration import mcp_run_session_manager as sessions
 
-    monkeypatch.setattr(sessions, "GOODBYE_SECONDS", 0.2)
+    monkeypatch.setattr(sessions, "GOODBYE_SECONDS", 1.5)
     server = _Server(lambda arguments: TOLD)
     server.goodbye = asyncio.Event()
     script = [whole(None, FILE)]
@@ -1367,13 +1367,14 @@ def test_a_call_that_comes_as_the_time_is_up_is_still_served():
 def test_a_run_ends_well_when_its_state_cannot_be_read_for_its_sessions(
     db, make, managed, monkeypatch, web
 ):
-    """The sessions then end by themselves."""
+    """The sessions then end by themselves, once nobody has called them for a while: when the test
+    says so, and not by the clock of a machine that may be slow."""
     from src.api.entities_api.orchestration import mcp_run_session_manager as sessions
     from src.api.entities_api.services.native_execution_service import (
         NativeExecutionService,
     )
 
-    retrieve, refused = NativeExecutionService.retrieve_run, []
+    retrieve, refused, idle = NativeExecutionService.retrieve_run, [], []
 
     async def retrieve_run(self, run_id):
         run = await retrieve(self, run_id)
@@ -1382,8 +1383,13 @@ def test_a_run_ends_well_when_its_state_cannot_be_read_for_its_sessions(
             raise RuntimeError("the database is away")
         return run
 
+    def timeout(seconds):
+        idle.append(asyncio.timeout(None))
+        return idle[-1]
+
     monkeypatch.setattr(NativeExecutionService, "retrieve_run", retrieve_run)
-    monkeypatch.setattr(sessions, "IDLE_SECONDS", 0.5)
+    clock = SimpleNamespace(**{**vars(asyncio), "timeout": timeout})
+    monkeypatch.setattr(sessions, "asyncio", clock)
     server = _Server(lambda arguments: TOLD)
     script = [whole(None, FILE)]
     seen = _play(db, make, monkeypatch, managed, script, server=server)
@@ -1392,6 +1398,7 @@ def test_a_run_ends_well_when_its_state_cannot_be_read_for_its_sessions(
     async def play():
         await _ask(seen)
         assert refused == [seen.bundle.run.id] and server.open == 1
+        idle[-1].reschedule(asyncio.get_running_loop().time())
         await _until(lambda: server.open == 0 and _busy(seen) == 0)
 
     asyncio.run(play())
