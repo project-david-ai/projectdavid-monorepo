@@ -14,7 +14,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from src.api.entities_api.clients.call_faults import BrokenAnswer
+from src.api.entities_api.clients.call_faults import UnreadCall
 from src.api.entities_api.clients.delta_normalizer import DeltaNormalizer
 from src.api.entities_api.services.coding_condensation import turn_note
 
@@ -126,7 +126,7 @@ def worker_factory(monkeypatch):
             **HISTORY,
             "os": os,
             "LOG": log,
-            "BrokenAnswer": BrokenAnswer,
+            "UnreadCall": UnreadCall,
             "DeltaNormalizer": DeltaNormalizer,
             "StreamState": lambda: SimpleNamespace(
                 current_block=None,
