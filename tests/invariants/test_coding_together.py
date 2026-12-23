@@ -617,9 +617,9 @@ def test_a_command_that_its_call_would_leave_running_is_stopped_and_the_others_e
         {"command": stubborn, "timeout": 1},
         {"command": "sleep 1.8; echo patient", "timeout": 20},
     )
-    # told to end, and killed when it goes on
+    # told to end, and killed when it goes on; bash 5.3 says of which command it tells the end
     work = shell.config["workspace"]
-    assert silent["text"].startswith(
+    assert re.sub(r"(?m)^Terminated .*", "Terminated", silent["text"]).startswith(
         f"begun\nTerminated\n[exit code: 143] [working directory: {work}] "
         f"[stopped after 1.5 s without new output: {STOPPED} ["
     )
