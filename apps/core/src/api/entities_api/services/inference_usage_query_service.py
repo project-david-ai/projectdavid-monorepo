@@ -16,6 +16,13 @@ from projectdavid_orm import InferenceUsageAttempt, Run
 from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session
 
+from src.api.entities_api.clients.bedrock_models import (
+    MANAGED_PROVIDER_INTERNAL,
+    MANAGED_PROVIDER_PUBLIC,
+    resolve_managed_model_id,
+    to_public_model_id,
+    to_public_provider,
+)
 from src.api.entities_api.services.inference_usage_service import (
     UsageNotFound,
     UsageValidationError,
@@ -235,7 +242,18 @@ def _tenant_conditions(owner_user_id, filters):
     ):
         value = getattr(filters, name)
         if value is not None:
-            conditions.append(column == value)
+            if name == "provider" and value == MANAGED_PROVIDER_PUBLIC:
+                conditions.append(
+                    column.in_((MANAGED_PROVIDER_INTERNAL, MANAGED_PROVIDER_PUBLIC))
+                )
+            elif name == "model":
+                resolved = resolve_managed_model_id(value)
+                if resolved is not None:
+                    conditions.append(column.in_((value, resolved)))
+                else:
+                    conditions.append(column == value)
+            else:
+                conditions.append(column == value)
     if filters.run_id is not None:
         conditions.append(
             or_(attempt.run_id == filters.run_id, attempt.root_run_id == filters.run_id)
@@ -285,6 +303,10 @@ def summarize_usage(
         _add_group(overall, row)
         if group is not None:
             key = row["group_key"]
+            if group_by == "provider":
+                key = to_public_provider(key)
+            elif group_by == "model" and isinstance(key, str):
+                key = to_public_model_id(key)
             if key not in groups:
                 if len(groups) >= _MAX_GROUPS:
                     raise UsageValidationError("Too many usage groups; narrow filters")
@@ -341,6 +363,13 @@ def _attempt_columns():
 
 def _project_attempt(row):
     result = dict(row)
+    is_managed = result.get("provider") == MANAGED_PROVIDER_INTERNAL or (
+        result.get("provider") == MANAGED_PROVIDER_PUBLIC
+    )
+    if is_managed:
+        result["provider"] = to_public_provider(result.get("provider"))
+        result["requested_model"] = to_public_model_id(result.get("requested_model"))
+        result["upstream_model"] = None
     if result["conflicting_response_ids"]:
         result.update(dict.fromkeys(_ATTEMPT_TOKEN_FIELDS))
         result.update(authority="unavailable", usage_is_final=None, estimator=None)

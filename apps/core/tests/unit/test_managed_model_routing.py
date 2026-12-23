@@ -38,7 +38,14 @@ def resolve(**overrides):
 
 @pytest.mark.parametrize(
     "model",
-    [MODEL, "bedrock/qwen.qwen3-next-80b-a3b", "bedrock/qwen.qwen3-coder-next"],
+    [
+        "projectdavid/ergo-1.0",
+        "projectdavid/qwen3-next-80b-a3b",
+        "projectdavid/qwen3-coder-next",
+        MODEL,
+        "bedrock/qwen.qwen3-next-80b-a3b",
+        "bedrock/qwen.qwen3-coder-next",
+    ],
 )
 def test_approved_stateful_model_uses_operator_configuration(config, model):
     assert resolve(model=model) is None
@@ -64,7 +71,10 @@ def test_router_requires_exact_opt_in(config, monkeypatch, flag):
         "bedrock/us.amazon.ergo-1.0",
         "bedrock/unpriced",
         "BEDROCK/global.amazon.ergo-1.0",
+        "PROJECTDAVID/ergo-1.0",
         "projectdavid/global.amazon.ergo-1.0",
+        "projectdavid/us.amazon.ergo-1.0",
+        "projectdavid/unpriced",
     ],
 )
 def test_unpriced_models_remain_blocked(config, model):

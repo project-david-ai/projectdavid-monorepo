@@ -16,6 +16,10 @@ from pydantic import BaseModel, Field
 from sqlalchemy import and_, func, not_, null, or_, select, union_all
 from sqlalchemy.exc import IntegrityError
 
+from src.api.entities_api.clients.bedrock_models import (
+    resolve_managed_model_id,
+    to_public_model_id,
+)
 from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.models.models import Assistant, User, VectorStore
 from src.api.entities_api.services import coding_tool
@@ -202,7 +206,11 @@ def summary_query(
         conditions.append(a.c.name.like(literal + "%", escape="/"))
 
     if filters.model is not None:
-        conditions.append(a.c.model == filters.model)
+        resolved_filter = resolve_managed_model_id(filters.model)
+        if resolved_filter is not None:
+            conditions.append(a.c.model.in_((filters.model, resolved_filter)))
+        else:
+            conditions.append(a.c.model == filters.model)
 
     if filters.mode is not None:
         conditions.append(a.c.agent_mode == (filters.mode == "autonomous"))
@@ -345,7 +353,12 @@ class AssistantService:
 
         has_more = len(rows) > filters.limit
 
-        items = [AssistantSummary.model_validate(row) for row in rows[: filters.limit]]
+        items = [
+            AssistantSummary.model_validate(
+                {**row, "model": to_public_model_id(row.get("model"))}
+            )
+            for row in rows[: filters.limit]
+        ]
 
         next_cursor = (
             encode_cursor(items[-1].created_at, items[-1].id) if has_more else None
@@ -390,7 +403,7 @@ class AssistantService:
                 created_at=int(time.time()),
                 name=assistant.name,
                 description=assistant.description,
-                model=assistant.model,
+                model=resolve_managed_model_id(assistant.model) or assistant.model,
                 instructions=assistant.instructions,
                 tool_configs=assistant.tools,
                 tool_resources=assistant.tool_resources,
@@ -477,7 +490,7 @@ class AssistantService:
                 created_at=int(time.time()),
                 name="Playground",
                 description="Internal Playground assistant",
-                model=model.strip(),
+                model=resolve_managed_model_id(model.strip()) or model.strip(),
                 instructions="",
                 tool_configs=[],
                 tool_resources=None,
@@ -595,7 +608,7 @@ class AssistantService:
                     detail="Assistant not found",
                 )
 
-            return self.map_to_read_model(db_asst)
+            return self.map_to_read_model(db_asst, public=False)
 
     def update_assistant(
         self,
@@ -633,6 +646,8 @@ class AssistantService:
 
             for key, val in data.items():
                 if key not in self.RELATIONSHIP_FIELDS and key != "tools":
+                    if key == "model" and isinstance(val, str):
+                        val = resolve_managed_model_id(val) or val
                     setattr(db_asst, key, val)
 
             if "tools" in data:
@@ -872,8 +887,12 @@ class AssistantService:
     def map_to_read_model(
         self,
         db_asst: Assistant,
+        *,
+        public: bool = True,
     ) -> validator.AssistantRead:
         data = db_asst.__dict__.copy()
         data.pop("_sa_instance_state", None)
         data["tools"] = db_asst.tool_configs or []
+        if public and "model" in data:
+            data["model"] = to_public_model_id(data.get("model"))
         return validator.AssistantRead.model_validate(data)

@@ -456,14 +456,22 @@ def test_a_read_only_key_lists_models_and_is_refused_completions(world):
 def test_the_default_source_lists_only_public_and_commissioned_managed_models(
     world, monkeypatch
 ):
-    from src.api.entities_api.clients.bedrock_models import PUBLIC_MODELS
+    from src.api.entities_api.clients.bedrock_models import (
+        PUBLIC_MODEL_IDS,
+        to_public_model_id,
+    )
 
     with _client() as client:
         listed = client.get("/v1/models", headers=_auth(world.key)).json()
-        assert {model["id"] for model in listed["data"]} == set(PUBLIC_MODELS)
+        assert {model["id"] for model in listed["data"]} == set(PUBLIC_MODEL_IDS)
         assert PRIVATE not in {model["id"] for model in listed["data"]}
-        entry = client.get(f"/v1/models/{MANAGED}", headers=_auth(world.key)).json()
-        assert entry["id"] == MANAGED and entry["max_completion_tokens"] == 16384
+        assert not any("bedrock" in model["id"] for model in listed["data"])
+        public_managed = to_public_model_id(MANAGED)
+        entry = client.get(f"/v1/models/{public_managed}", headers=_auth(world.key)).json()
+        assert entry["id"] == public_managed and entry["max_completion_tokens"] == 16384
+        # Legacy alias remains accepted and returns the canonical public ID.
+        legacy = client.get(f"/v1/models/{MANAGED}", headers=_auth(world.key)).json()
+        assert legacy["id"] == public_managed and legacy["max_completion_tokens"] == 16384
         assert entry["created"] == listed["data"][0]["created"]
         # What Core sends a model at most stands beside a window that holds far more.
         assert {
@@ -474,7 +482,7 @@ def test_the_default_source_lists_only_public_and_commissioned_managed_models(
         # Qwen3 VL is publicly listed for every authenticated caller once activated.
         stranger = world.make.user()
         stranger_key = ApiKeyService(world.db).create_key(stranger.id)[0]
-        vision = "bedrock/qwen.qwen3-vl-235b-a22b"
+        vision = "projectdavid/qwen3-vl-235b-a22b"
         mine = client.get("/v1/models", headers=_auth(world.key)).json()["data"]
         theirs = client.get("/v1/models", headers=_auth(stranger_key)).json()["data"]
     assert vision in {model["id"] for model in mine}
@@ -525,7 +533,10 @@ def test_a_completion_is_one_accounted_attempt_and_its_body_follows_settlement(w
     response = _complete(world)
     assert response.status_code == 200
     body = response.json()
-    assert body["object"] == "chat.completion" and body["model"] == MANAGED
+    assert (
+        body["object"] == "chat.completion"
+        and body["model"] == "projectdavid/qwen3-coder-next"
+    )
     assert body["choices"][0]["message"] == {"role": "assistant", "content": "Hello!"}
     assert body["choices"][0]["finish_reason"] == "stop"
     assert body["usage"]["total_tokens"] == 10
@@ -1906,7 +1917,7 @@ def test_a_response_is_one_accounted_attempt_whose_end_follows_settlement(world)
     assert (body["object"], body["status"], body["model"]) == (
         "response",
         "completed",
-        MANAGED,
+        "projectdavid/qwen3-coder-next",
     )
     assert body["id"].startswith("resp_") and body["store"] is False
     (message,) = body["output"]
@@ -2645,7 +2656,7 @@ def test_a_message_is_one_accounted_attempt_whose_end_follows_settlement(claude)
         "id": body["id"],
         "type": "message",
         "role": "assistant",
-        "model": MANAGED,
+        "model": "projectdavid/qwen3-coder-next",
         "content": [{"type": "text", "text": "Hello!"}],
         "stop_reason": "end_turn",
         "stop_sequence": None,
@@ -2680,7 +2691,11 @@ def test_a_message_is_one_accounted_attempt_whose_end_follows_settlement(claude)
         "message_stop",
     ]
     start = events[0]["message"]
-    assert (start["content"], start["stop_reason"], start["model"]) == ([], None, MANAGED)
+    assert (start["content"], start["stop_reason"], start["model"]) == (
+        [],
+        None,
+        "projectdavid/qwen3-coder-next",
+    )
     text = "".join(
         event["delta"]["text"]
         for event in events

@@ -134,7 +134,10 @@ def completion_cap(model: Any) -> Optional[int]:
     """
     if not isinstance(model, str) or not model.strip():
         return None
-    from src.api.entities_api.clients.bedrock_models import MODELS
+    from src.api.entities_api.clients.bedrock_models import (
+        MODELS,
+        resolve_managed_model_id,
+    )
     from src.api.entities_api.services.model_limits import (
         LOCAL_DEFAULT_COMPLETION_CAP,
         LOCAL_PROVIDERS,
@@ -142,7 +145,8 @@ def completion_cap(model: Any) -> Optional[int]:
     )
 
     name = model.strip()
-    spec = MODELS.get(name.removeprefix("bedrock/"))
+    internal_name = resolve_managed_model_id(name) or name
+    spec = MODELS.get(internal_name.removeprefix("bedrock/"))
     if spec is not None:
         return spec.completion_cap
     if name.split("/", 1)[0] in LOCAL_PROVIDERS:
