@@ -409,6 +409,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-110 | medium | closed 2026-12-23 | X | INV-COD-13 | On Ergo no summary could be made of a long coding task |
 | GAP-111 | medium | closed 2026-12-23 | III, X | INV-COD-13, INV-COD-37 | A summary that could not be made was asked for, and paid, at every later step |
 | GAP-112 | medium | closed 2026-12-23 | III | INV-INF-09 | Credit stayed held for calls that the provider had turned away or never received |
+| GAP-113 | medium | closed 2026-12-23 | X | INV-COD-28 | A Run that its owner cancelled while it explored went on until its explorers had ended |
 | GAP-12 | low | closed 2026-12-12 | III | INV-CNV-01 | The detailed thread read never reports the owner |
 | GAP-34 | low | closed 2026-12-16 | I | INV-AUT-06 | Updating an Assistant read back another tenant's vector store |
 | GAP-35 | low | closed 2026-12-16 | V | INV-AUT-07 | The sandbox ticket signer had a default secret |
@@ -3055,6 +3056,17 @@ they doubted, and named the sentence of the contract that each finding breaks.
 - **Regression tests**: `test_openai_compat.py::test_a_call_that_was_not_served_gives_its_hold_back_at_once` and
   `test_coding_model_calls.py::test_a_run_holds_no_credit_for_the_tries_that_were_not_served`.
 - **Guard**: M-INF09-13 to M-INF09-18.
+
+### GAP-113: a Run that its owner cancelled while it explored went on until its explorers had ended (closed)
+
+- **Where it was**: `orchestration/mixins/coding_mixin.py::_explore`, which waited for its explorers alone.
+- **Impact**: each explorer went on to call its model until it was done or its time was up (ten minutes by
+  default). The owner, who had stopped the Run, paid for those calls, and the workspace stayed in use.
+- **Resolution**: the call asks every second whether the Run still works. A cancelled one ends there and its
+  explorers with it, as when its stream closes. INV-COD-28 is restated.
+- **Regression tests**: `test_coding_agent.py::test_the_owners_cancel_stops_a_run_while_it_explores` and
+  `::test_explorers_go_on_when_their_runs_state_cannot_be_read`.
+- **Guard**: M-COD28-98 to M-COD28-101.
 
 ## Other observations (not invariant violations)
 

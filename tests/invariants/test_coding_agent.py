@@ -1356,12 +1356,13 @@ def test_a_run_cancelled_while_its_call_waits_stops_waiting_and_runs_nothing(
 
     double = sandbox()
     bundle = _bundle(db, make, mode="approve")
+    cancelled: list = []
 
     def cancel(frame):
         _set(db, Run, bundle.run.id, status=StatusEnum.cancelled)
+        cancelled.append(time.monotonic())
         return None
 
-    started = time.monotonic()
     with pytest.raises(asyncio.CancelledError):
         _approve_play(
             db,
@@ -1372,7 +1373,7 @@ def test_a_run_cancelled_while_its_call_waits_stops_waiting_and_runs_nothing(
             seconds=5,
         )
     # the engine stopped at once, not when the wait ran out, and nothing ran
-    assert time.monotonic() - started < 4
+    assert time.monotonic() - cancelled[0] < 4
     assert double.calls == []
     db.expire_all()
     (action,) = db.execute(
@@ -5940,6 +5941,7 @@ class _Explorers:
         self.script = script
         self.started: list = []
         self.admitted: dict = {}
+        self.waiting = False
 
     @property
     def requests(self) -> list:
@@ -5969,6 +5971,12 @@ class _Explorers:
         )
         return _admit(_claims(run_id, opened.session.epoch_id, action.id)), action.id
 
+    @staticmethod
+    async def _pass(seconds):
+        """Let this time pass; ``asyncio.sleep`` is none in these proofs (``no_pause``)."""
+        with contextlib.suppress(asyncio.TimeoutError):
+            await asyncio.wait_for(asyncio.Event().wait(), seconds)
+
     async def stream(self, parent, payload, seconds):
         from projectdavid_orm.enums import StatusEnum
 
@@ -5988,7 +5996,7 @@ class _Explorers:
             elif kind == "call":
                 admitted, action_id = await self._admit_call(run.id)
                 self.admitted[index] = admitted
-                yield {
+                call_frame = {
                     "type": "coding_call",
                     "run_id": run.id,
                     "action_id": action_id,
@@ -5996,12 +6004,21 @@ class _Explorers:
                     "operation": "command",
                     "command": step[1],
                 }
+                yield call_frame
             elif kind == "refused":
                 raise coding_explore.Refused("The route refused the explorer's Run.")
             elif kind == "broken":
                 raise ValueError("The explorer's stream ended early.")
             elif kind == "hang":
                 await asyncio.Event().wait()
+            elif kind == "event":
+                # one more call of the same Action, a hundred in a second
+                await self._pass(0.01)
+                yield {**call_frame, "command": step[1]}
+            elif kind == "wait":
+                self.waiting = True
+                await self._pass(step[1])
+                self.waiting = False
             elif kind == "run_failed":
                 # the stream ended, but the Run itself failed
                 _set(self.db, Run, run.id, status=StatusEnum.failed)
@@ -6542,6 +6559,93 @@ def test_closing_the_runs_stream_stops_its_explorers_and_removes_their_threads(
         assert _status(db.get(Run, request.payload["run_id"])) == "cancelled"
         assert db.get(Thread, request.payload["thread_id"]) is None
     assert _explorer_assistants(db, bundle.owner.id) == []
+
+
+@pytest.mark.invariant("INV-COD-28")
+@pytest.mark.parametrize("busy", [False, True])
+def test_the_owners_cancel_stops_a_run_while_it_explores(
+    db, make, sandbox, no_pause, monkeypatch, busy
+):
+    """A cancelled Run waited for its explorers, for as long as they may run (ten minutes), and
+    they went on to call their model for nobody. ``busy``: an explorer that makes one call after
+    another never leaves the engine without an event to pass on."""
+    from projectdavid_orm import Thread
+    from projectdavid_orm.enums import StatusEnum
+
+    monkeypatch.delenv("CODING_EXPLORERS", raising=False)
+    bundle = _explore_bundle(db, make)
+    goes_on = [("event", "ls")] * 2_000 if busy else []
+    explorers = _Explorers(
+        db,
+        {
+            1: [("call", "rg -n add"), *goes_on, ("hang",)],
+            2: [("call", "ls"), ("hang",)],
+        },
+    )
+    calling: set = set()
+    cancelled: list = []
+
+    def cancel(frame):
+        if frame.get("event") == "explorer_call" and not cancelled:
+            calling.add(frame["explorer"])
+            if calling == {1, 2}:
+                _set(db, Run, bundle.run.id, status=StatusEnum.cancelled)
+                cancelled.append(time.monotonic())
+        return False
+
+    with pytest.raises(asyncio.CancelledError):
+        _explore_play(
+            db,
+            bundle,
+            [("call", "explore", {"tasks": ["a", "b"]}), ("answer",)],
+            explorers,
+            monkeypatch,
+            seconds=12,
+            close_after=cancel,
+        )
+    assert time.monotonic() - cancelled[0] < 4
+    db.expire_all()
+    assert _status(db.get(Run, bundle.run.id)) == "cancelled"
+    assert len(explorers.requests) == 2
+    for request in explorers.requests:
+        assert _status(db.get(Run, request.payload["run_id"])) == "cancelled"
+        assert db.get(Thread, request.payload["thread_id"]) is None
+    assert _explorer_assistants(db, bundle.owner.id) == []
+
+
+@pytest.mark.invariant("INV-COD-28")
+def test_explorers_go_on_when_their_runs_state_cannot_be_read(
+    db, make, sandbox, no_pause, monkeypatch
+):
+    """Whether the Run was cancelled is asked while its explorers work. A database that is away for
+    a moment is no cancel, and must not cost them what they have found."""
+    from src.api.entities_api.services.native_execution_service import (
+        NativeExecutionService,
+    )
+
+    monkeypatch.delenv("CODING_EXPLORERS", raising=False)
+    monkeypatch.setattr(coding_explore, "ACTIVE_POLL_SECONDS", 0.05)
+    bundle = _explore_bundle(db, make)
+    explorers = _Explorers(db, {1: [("wait", 0.4), ("say", "It is in calc.py.")]})
+    active = NativeExecutionService.assert_execution_active
+    asked: list = []
+
+    async def away(self, run_id):
+        if explorers.waiting and run_id == bundle.run.id:
+            asked.append(run_id)
+            raise RuntimeError("The database is away.")
+        return await active(self, run_id)
+
+    monkeypatch.setattr(NativeExecutionService, "assert_execution_active", away)
+    frames, run, _engine = _explore_play(
+        db,
+        bundle,
+        [("call", "explore", {"tasks": ["a"]}), ("answer",)],
+        explorers,
+        monkeypatch,
+    )
+    assert _status(run) == "completed" and len(asked) >= 2
+    assert _explore_frames(frames)[-1]["outcome"] == "ok"
 
 
 def _explorer_runs(db, parent_run_id):

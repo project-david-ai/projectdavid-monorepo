@@ -680,6 +680,8 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
     (https://docs.aws.amazon.com/bedrock/latest/userguide/troubleshooting-api-error-codes.html) or since the
     model is not ready (https://docs.aws.amazon.com/bedrock/latest/userguide/scaling-throughput-best-practices.html,
     both read on 2026-12-23). Neither page says of a 503 that nothing was served.
+  - A Run that is cancelled while two explorers work: the call goes on to the explorers' time limit, and each
+    of them may call its model until then (T136).
 
 ## 3. Outside facts (read 2026-12-17)
 
@@ -2505,6 +2507,9 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   - *Credit is held for what may have to be paid (T135).* The hold of a call that was denied, or that never
     left, stands for nothing. Every other failure keeps it: to give it back where the provider did serve the
     call would be paid by the operator, and to settle it needs a usage that nobody has.
+  - *A cancel ends what the Run started (T136).* Its explorers are Runs of their own, which a cancel of the
+    Run does not name. The call that waits for them asks after the Run each second, like the wait for an
+    approval, instead of teaching the cancel route what a coding call may have started.
 
 ## 5. Relation to each bounded context
 

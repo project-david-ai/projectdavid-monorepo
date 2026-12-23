@@ -62,6 +62,8 @@ MAX_TASK_CHARS = 4000
 #: explorer's thread and Assistant in place rather than delete them under a working Run.
 SETTLE_SECONDS = 10.0
 SETTLE_POLL_SECONDS = 0.5
+#: How often a call whose explorers work asks whether its Run has been cancelled.
+ACTIVE_POLL_SECONDS = 1.0
 
 #: The outcomes of one explorer (the ledger's vocabulary, ``CODING_EXPLORER_OUTCOMES``).
 COMPLETED = "completed"

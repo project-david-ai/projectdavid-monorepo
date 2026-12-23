@@ -2904,8 +2904,8 @@ mutants:
     invariant: INV-COD-27
     file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
     edits:
-      - find: "            await self._native_exec.assert_execution_active(run_id)\n"
-        replace: ""
+      - find: "            await self._native_exec.assert_execution_active(run_id)\n            await asyncio.sleep(coding_approval.POLL_SECONDS)\n"
+        replace: "            await asyncio.sleep(coding_approval.POLL_SECONDS)\n"
     tests: [test_coding_agent.py::test_a_run_cancelled_while_its_call_waits_stops_waiting_and_runs_nothing]
     rationale: "A Run cancelled while its call waits holds its session until the wait runs out."
 

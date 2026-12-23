@@ -286,3 +286,39 @@ mutants:
         replace: "    _TURNED_AWAY: ManagedRequestRejected,\n"
     tests: ["test_openai_compat.py::test_a_call_that_was_not_served_gives_its_hold_back_at_once"]
     rationale: "A caller whom a busy provider turned away is told that the request is invalid."
+
+  - id: M-COD28-98
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "                if time.monotonic() >= ask_at:\n"
+        replace: "                if False:\n"
+    tests: ["test_coding_agent.py::test_the_owners_cancel_stops_a_run_while_it_explores"]
+    rationale: "A cancelled Run waits for its explorers, which go on calling their model for nobody."
+
+  - id: M-COD28-99
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "                if getter in done:\n                    event = getter.result()\n"
+        replace: "                if getter in done:\n                    ask_at = time.monotonic() + coding_explore.ACTIVE_POLL_SECONDS\n                    event = getter.result()\n"
+    tests: ["test_coding_agent.py::test_the_owners_cancel_stops_a_run_while_it_explores[True]"]
+    rationale: "An explorer that makes one call after another keeps a cancelled Run going."
+
+  - id: M-COD28-100
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "                    timeout=max(0.0, ask_at - time.monotonic()),\n"
+        replace: ""
+    tests: ["test_coding_agent.py::test_the_owners_cancel_stops_a_run_while_it_explores[False]"]
+    rationale: "Explorers that wait for their model for long keep a cancelled Run going."
+
+  - id: M-COD28-101
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "        try:\n            await self._native_exec.assert_execution_active(run_id)\n        except Exception as exc:\n"
+        replace: "        try:\n            await self._native_exec.assert_execution_active(run_id)\n        except ValueError as exc:\n"
+    tests: ["test_coding_agent.py::test_explorers_go_on_when_their_runs_state_cannot_be_read"]
+    rationale: "A database that is away for a moment ends the call and what its explorers have found."

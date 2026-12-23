@@ -649,6 +649,7 @@ class CodingMixin:
             )
             for explorer in explorers
         ]
+        ask_at = time.monotonic() + coding_explore.ACTIVE_POLL_SECONDS
         try:
             while True:
                 while not events.empty():
@@ -657,17 +658,21 @@ class CodingMixin:
                 waiting = [worker for worker in workers if not worker.done()]
                 if not waiting:
                     break
+                if time.monotonic() >= ask_at:
+                    await self._still_exploring(run_id)
+                    ask_at = time.monotonic() + coding_explore.ACTIVE_POLL_SECONDS
                 getter = asyncio.ensure_future(events.get())
                 done, _ = await asyncio.wait(
-                    [getter, *waiting], return_when=asyncio.FIRST_COMPLETED
+                    [getter, *waiting],
+                    timeout=max(0.0, ask_at - time.monotonic()),
+                    return_when=asyncio.FIRST_COMPLETED,
                 )
                 if getter in done:
                     event = getter.result()
                     yield frame(event.pop("event"), **event)
                 else:
+                    # Not waited for: a cancel that came in that moment would be lost.
                     getter.cancel()
-                    with contextlib.suppress(asyncio.CancelledError):
-                        await getter
         finally:
             for worker in workers:
                 if not worker.done():
@@ -679,6 +684,20 @@ class CodingMixin:
                 await coding_explore.delete_assistant(
                     self._native_exec, owner_id, assistant.id
                 )
+
+    async def _still_exploring(self, run_id: str) -> None:
+        """Stop here when the Run has been cancelled, as every other wait of a Run does.
+
+        A failure to ask is no answer: the explorers go on, and the next beat asks again.
+        """
+        try:
+            await self._native_exec.assert_execution_active(run_id)
+        except Exception as exc:
+            LOG.warning(
+                "CODING ▸ [Run: %s] the Run's state could not be read: %s",
+                run_id,
+                type(exc).__name__,
+            )
 
     @staticmethod
     def _proposed(

@@ -635,7 +635,8 @@ is a Run of its own that searches and reads the Run's workspace and answers with
    The call is `ok` when an explorer completed with a report, and `failed` otherwise (the model is
    told the texts all the same). In approve mode the call needs no approval: its explorers change
    nothing.
-8. When the call ends, the explorers that still work are cancelled; when the Run's stream closes,
+8. When the call ends, the explorers that still work are cancelled; when the Run's stream closes or
+   its owner cancels the Run, which the call asks after every second (tasks T136, GAP-113),
    all are, even one that is being created then. An explorer's thread is deleted once its Run has
    ended (the engine waits up to 10 seconds for that), never before, and the call's Assistant once
    all have; an explorer whose Run does not end in time keeps both in place.

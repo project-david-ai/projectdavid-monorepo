@@ -3025,8 +3025,9 @@ invariants:
       The call's answer is each explorer's last report, with nothing of a reply that its model was
       asked for again (INV-COD-39), without its reasoning (taken out in one pass,
       whatever its model opened and never closed), cut to its share of a call's output, or a fixed
-      text of how it ended; a call whose tasks are not valid starts none. When the call ends or the
-      Run's stream closes, the explorers that still work are cancelled, even one that is being
+      text of how it ended; a call whose tasks are not valid starts none. When the call ends, the
+      Run's stream closes or its owner cancels it, which the call asks after every second, the
+      explorers that still work are cancelled, even one that is being
       created then; an explorer's thread is deleted once its Run has ended and never before, and
       their Assistant once all have. The call is one Action whose arguments hold the number of tasks
       and whose result holds the explorers' Runs and outcomes, the ledger records its outcome and
@@ -3046,6 +3047,7 @@ invariants:
       - apps/core/src/api/entities_api/services/coding_explore.py::is_explore_call
       - apps/core/src/api/entities_api/services/coding_tool.py::extend_system_message
       - apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::handle_explore
+      - apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_still_exploring
       - apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py::process_tool_calls
       - apps/core/src/api/entities_api/routers/sandbox_auth_router.py::_admit_coding_call
       - apps/core/src/api/entities_api/harness/hooks.py::coding_explore_facts
@@ -6749,3 +6751,25 @@ gaps:
     regression_tests:
       - test_openai_compat.py::test_a_call_that_was_not_served_gives_its_hold_back_at_once
       - test_coding_model_calls.py::test_a_run_holds_no_credit_for_the_tries_that_were_not_served
+  - id: GAP-113
+    severity: medium
+    status: closed
+    title: A Run that its owner cancelled while it explored went on until its explorers had ended
+    invariants: [INV-COD-28]
+    observed:
+      - apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_explore
+    impact: >-
+      The call waited for its explorers and for nothing else. An owner who cancelled the Run stopped
+      neither: each explorer went on to call its model until it was done or its time was up, ten minutes
+      by default, and the owner paid for calls whose answers nobody was to read. The workspace stayed
+      in use meanwhile.
+    remediation: >-
+      Ask while the explorers work whether the Run still does, as every other wait of a Run asks.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-23 (spec 016 T136). The call asks every second, however busy its explorers are, and
+      a cancelled Run ends there: its explorers' Runs are cancelled and their threads and Assistant
+      deleted, as when its stream closes. A state that cannot be read is no cancel.
+    regression_tests:
+      - test_coding_agent.py::test_the_owners_cancel_stops_a_run_while_it_explores
+      - test_coding_agent.py::test_explorers_go_on_when_their_runs_state_cannot_be_read

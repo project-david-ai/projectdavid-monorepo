@@ -339,6 +339,8 @@ always said; an editor that starts `python -m projectdavid.cli.code` starts `pro
 
 - [X] T135 MEDIUM [US2] Give the credit back that is held for a call which was not served (GAP-112; research E83, D119; INV-INF-09 of 007 restated, INV-COD-36; contracts/chat-completions.md, section 4): each try that a busy provider turned away, and each that found no connection, kept its hold until a review by hand, up to four in one step of a coding Run [done 2026-12-23: `clients/unified_async_client.py`; 1 new test function (12 cases) in `test_openai_compat.py`, 1 (2 cases) in `test_coding_model_calls.py`; M-INF09-13 to -18 in `kill_list_second_reading.yaml`] (007: T022; 001: T164)
 
+- [X] T136 MEDIUM [US9] End a Run that is cancelled while it explores (GAP-113; research E83, D119; FR-055, FR-056; INV-COD-28 restated; contracts/coding-tools.md, section 10): the call waited for its explorers and for nothing else, so they went on to call their model for an owner who had stopped the Run [done 2026-12-23: `orchestration/mixins/coding_mixin.py::_still_exploring`, `services/coding_explore.py`; 2 new test functions (3 cases) in `test_coding_agent.py`; M-COD28-98 to -101 in `kill_list_second_reading.yaml`] (001: T164)
+
 
 ## Dependencies
 
