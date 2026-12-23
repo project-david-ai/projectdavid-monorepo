@@ -2528,7 +2528,7 @@ def test_a_message_is_one_accounted_attempt_whose_end_follows_settlement(claude)
         "id": body["id"],
         "type": "message",
         "role": "assistant",
-        "model": MANAGED,
+        "model": "projectdavid/qwen3-coder-next",
         "content": [{"type": "text", "text": "Hello!"}],
         "stop_reason": "end_turn",
         "stop_sequence": None,
