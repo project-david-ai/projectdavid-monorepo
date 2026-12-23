@@ -1476,6 +1476,214 @@ mutants:
     tests: [test_run_completion.py::test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run]
     rationale: The default worker takes the wrapper it keeps in place of the reasoning for a reply, so a turn of reasoning only is saved and completed.
 
+  - id: M-PI13-22
+    invariant: PI-13
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/ergo_base.py
+    edits:
+      - find: "            if message_to_save and not defer_research_final and not empty_turn:\n"
+        replace: "            if message_to_save and not defer_research_final:\n"
+    tests: ["test_run_completion.py::test_a_managed_model_that_only_thinks_is_asked_once_more[ergo]"]
+    rationale: "The Ergo worker saves a reply of white space as the agent's message."
+
+  - id: M-PI13-23
+    invariant: PI-13
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/ergo_base.py
+    edits:
+      - find: "            if not defer_research_final and not empty_turn:\n                await self._native_exec.update_run_status(run_id, final_status)\n"
+        replace: "            if not defer_research_final:\n                await self._native_exec.update_run_status(run_id, final_status)\n"
+    tests: ["test_run_completion.py::test_a_managed_model_that_only_thinks_is_asked_once_more[ergo]"]
+    rationale: "The Ergo worker completes the run itself at the end of an empty turn."
+
+  - id: M-PI13-24
+    invariant: PI-13
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/ergo_base.py
+    edits:
+      - find: "            if not tool_calls_batch and not defer_research_final and not empty_turn:\n"
+        replace: "            if not tool_calls_batch and not defer_research_final:\n"
+    tests: ["test_run_completion.py::test_a_managed_model_that_only_thinks_is_asked_once_more[ergo]"]
+    rationale: "The Ergo worker tells the stream that an empty turn is complete."
+
+  - id: M-PI13-25
+    invariant: PI-13
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/ergo_base.py
+    edits:
+      - find: "                run_id, assistant_reply, tool_calls_batch\n            )\n            if message_to_save"
+        replace: "                run_id, accumulated, tool_calls_batch\n            )\n            if message_to_save"
+    tests: ["test_run_completion.py::test_a_managed_model_that_only_thinks_is_asked_once_more[ergo]"]
+    rationale: "The Ergo worker takes the wrapper it keeps in place of the reasoning for a reply, so a turn of reasoning only completes the run."
+
+  # ---------------------------------------------------------------- INV-RUN-09: how a model is asked for its calls
+  - id: M-RUN09-01
+    invariant: INV-RUN-09
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/ergo_base.py
+    edits:
+      - find: "                structured_tool_call=self.USE_NATIVE_TOOLS,\n"
+        replace: "                structured_tool_call=False,\n"
+    tests: [test_run_completion.py::test_the_managed_families_are_told_the_same_of_a_task]
+    rationale: "Ergo is told other things of a task than the other managed models, so a comparison of them says nothing."
+
+  - id: M-RUN09-02
+    invariant: INV-RUN-09
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/ergo_base.py
+    edits:
+      - find: "                native_research_tool_protocol=self.USE_NATIVE_TOOLS,\n"
+        replace: "                native_research_tool_protocol=False,\n"
+    tests: ["test_run_completion.py::test_no_managed_model_is_told_to_write_its_calls_as_text[ergo]"]
+    rationale: "A research role on Ergo that made no progress is told to write its next call as text, and nobody reads it."
+
+  - id: M-RUN09-03
+    invariant: INV-RUN-09
+    file: apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py
+    edits:
+      - find: "        if getattr(self, \"NATIVE_STREAM_ONLY\", False) is True:\n            keys = "
+        replace: "        if False:\n            keys = "
+    tests: ["test_run_completion.py::test_a_worker_asks_for_calls_as_text_exactly_when_it_reads_them_there[chat]", "test_run_completion.py::test_no_managed_model_is_told_to_write_its_calls_as_text[qwen]"]
+    rationale: "A worker that never reads its model's text for calls tells it to write them there; a model that obeys has given its last answer."
+
+  - id: M-RUN09-04
+    invariant: INV-RUN-09
+    file: apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py
+    edits:
+      - find: "        if getattr(self, \"NATIVE_STREAM_ONLY\", False) is True:\n            keys = "
+        replace: "        if True:\n            keys = "
+    tests: ["test_run_completion.py::test_a_worker_asks_for_calls_as_text_exactly_when_it_reads_them_there[chat]", test_run_completion.py::test_every_instruction_with_a_tag_of_the_text_protocol_is_known_as_one]
+    rationale: "A worker that reads calls from the text no longer says how to write one, so its model never calls a tool."
+
+  - id: M-RUN09-05
+    invariant: INV-RUN-09
+    file: apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py
+    edits:
+      - find: "        return assemble_instructions(include_keys=keys or NO_CORE_INSTRUCTIONS)\n"
+        replace: "        return assemble_instructions(include_keys=keys)\n"
+    tests: [test_run_completion.py::test_every_instruction_with_a_tag_of_the_text_protocol_is_known_as_one]
+    rationale: "With nothing left to say the model is told every instruction that the platform has, the text protocol among them."
+
+  - id: M-RUN09-06
+    invariant: INV-RUN-09
+    file: apps/core/src/api/entities_api/orchestration/instructions/include_lists.py
+    edits:
+      - find: "        \"TOOL_USAGE_PROTOCOL\",\n"
+        replace: ""
+    tests: [test_run_completion.py::test_every_instruction_with_a_tag_of_the_text_protocol_is_known_as_one]
+    rationale: "A model whose calls are read as data alone is told the exact shape of a call as text."
+
+  - id: M-RUN09-07
+    invariant: INV-RUN-09
+    file: apps/core/src/api/entities_api/orchestration/instructions/include_lists.py
+    edits:
+      - find: "        \"TOOL_DECISION_PROTOCOL\",\n"
+        replace: ""
+    tests: [test_run_completion.py::test_every_instruction_with_a_tag_of_the_text_protocol_is_known_as_one]
+    rationale: "A model whose calls are read as data alone is told to write a decision record in tags and the call after it."
+
+  - id: M-RUN09-08
+    invariant: INV-RUN-09
+    file: apps/core/src/api/entities_api/orchestration/instructions/include_lists.py
+    edits:
+      - find: "        \"FUNCTION_CALL_FORMATTING\",\n"
+        replace: ""
+    tests: [test_run_completion.py::test_every_instruction_with_a_tag_of_the_text_protocol_is_known_as_one]
+    rationale: "A model whose calls are read as data alone is told that a call fails unless it stands in the plain text."
+
+  - id: M-RUN09-09
+    invariant: INV-RUN-09
+    file: apps/core/src/api/entities_api/orchestration/instructions/include_lists.py
+    edits:
+      - find: "        \"FUNCTION_CALL_WRAPPING\",\n"
+        replace: ""
+    tests: [test_run_completion.py::test_every_instruction_with_a_tag_of_the_text_protocol_is_known_as_one]
+    rationale: "A model whose calls are read as data alone is told to wrap every call in tags."
+
+  - id: M-RUN09-10
+    invariant: INV-RUN-09
+    file: apps/core/src/api/entities_api/orchestration/instructions/include_lists.py
+    edits:
+      - find: "        \"L3_IDENTITY\",\n"
+        replace: ""
+    tests: [test_run_completion.py::test_every_instruction_with_a_tag_of_the_text_protocol_is_known_as_one]
+    rationale: "A model whose calls are read as data alone is told to write a plan in tags before it acts."
+
+  - id: M-RUN09-11
+    invariant: INV-RUN-09
+    file: apps/core/src/api/entities_api/orchestration/instructions/include_lists.py
+    edits:
+      - find: "        \"L3_PLANNING_PROTOCOL\",\n"
+        replace: ""
+    tests: [test_run_completion.py::test_every_instruction_with_a_tag_of_the_text_protocol_is_known_as_one]
+    rationale: "A model whose calls are read as data alone is told that it cannot call a tool without a plan in tags."
+
+  - id: M-RUN09-12
+    invariant: INV-RUN-09
+    file: apps/core/src/api/entities_api/orchestration/instructions/include_lists.py
+    edits:
+      - find: "        \"L3_PARALLEL_EXECUTION\",\n"
+        replace: ""
+    tests: [test_run_completion.py::test_every_instruction_with_a_tag_of_the_text_protocol_is_known_as_one]
+    rationale: "A model whose calls are read as data alone is told to write several calls in tags at once."
+
+  - id: M-RUN09-13
+    invariant: INV-RUN-09
+    file: apps/core/src/api/entities_api/orchestration/instructions/include_lists.py
+    edits:
+      - find: "        \"L3_SYNTAX_ENFORCEMENT\",\n"
+        replace: ""
+    tests: [test_run_completion.py::test_every_instruction_with_a_tag_of_the_text_protocol_is_known_as_one]
+    rationale: "A model whose calls are read as data alone is told by example to write a plan and its calls in tags."
+
+  - id: M-RUN09-14
+    invariant: INV-RUN-09
+    file: apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py
+    edits:
+      - find: "                    *(L3_INSTRUCTIONS if agent_mode else L2_INSTRUCTIONS),\n                    *tool_specific_keys,\n                ]\n            )\n        )\n\n        platform_instructions = self._operational_protocols(instruction_keys)\n"
+        replace: "                    *(L3_INSTRUCTIONS if agent_mode else L2_INSTRUCTIONS),\n                    *tool_specific_keys,\n                ]\n            )\n        )\n\n        platform_instructions = assemble_instructions(include_keys=instruction_keys)\n"
+    tests: ["test_run_completion.py::test_a_worker_asks_for_calls_as_text_exactly_when_it_reads_them_there[chat]"]
+    rationale: "The message of an ordinary Run is built without a look at how its worker takes a call."
+
+  - id: M-RUN09-15
+    invariant: INV-RUN-09
+    file: apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py
+    edits:
+      - find: "                    *L4_SENIOR_ENGINEER_INSTRUCTIONS,\n                    *tool_specific_keys,\n                ]\n            )\n        )\n\n        platform_instructions = self._operational_protocols(instruction_keys)\n"
+        replace: "                    *L4_SENIOR_ENGINEER_INSTRUCTIONS,\n                    *tool_specific_keys,\n                ]\n            )\n        )\n\n        platform_instructions = assemble_instructions(include_keys=instruction_keys)\n"
+    tests: ["test_run_completion.py::test_a_worker_asks_for_calls_as_text_exactly_when_it_reads_them_there[senior engineer]"]
+    rationale: "The message of a senior engineer is built without a look at how its worker takes a call."
+
+  - id: M-RUN09-16
+    invariant: INV-RUN-09
+    file: apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py
+    edits:
+      - find: "                    *L4_JUNIOR_ENGINEER_INSTRUCTIONS,\n                    *tool_specific_keys,\n                ]\n            )\n        )\n\n        platform_instructions = self._operational_protocols(instruction_keys)\n"
+        replace: "                    *L4_JUNIOR_ENGINEER_INSTRUCTIONS,\n                    *tool_specific_keys,\n                ]\n            )\n        )\n\n        platform_instructions = assemble_instructions(include_keys=instruction_keys)\n"
+    tests: ["test_run_completion.py::test_a_worker_asks_for_calls_as_text_exactly_when_it_reads_them_there[junior engineer]"]
+    rationale: "The message of a junior engineer is built without a look at how its worker takes a call."
+
+  - id: M-RUN09-17
+    invariant: INV-RUN-09
+    file: apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py
+    edits:
+      - find: "                    *(L3_INSTRUCTIONS if agent_mode else NO_CORE_INSTRUCTIONS),\n                    *tool_specific_keys,\n                ]\n            )\n        )\n\n        platform_instructions = self._operational_protocols(instruction_keys)\n"
+        replace: "                    *(L3_INSTRUCTIONS if agent_mode else NO_CORE_INSTRUCTIONS),\n                    *tool_specific_keys,\n                ]\n            )\n        )\n\n        platform_instructions = assemble_instructions(include_keys=instruction_keys)\n"
+    tests: ["test_run_completion.py::test_no_managed_model_is_told_to_write_its_calls_as_text[qwen]"]
+    rationale: "The message of a Run that asked for the native message is built without a look at how its worker takes a call."
+
+  - id: M-RUN09-18
+    invariant: INV-RUN-09
+    file: apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py
+    edits:
+      - find: "                    *LEVEL_4_SUPERVISOR_INSTRUCTIONS,\n                    *tool_specific_keys,\n                ]\n            )\n        )\n\n        if native_tool_protocol:\n            instruction_keys = [\n                key\n                for key in instruction_keys\n                if key\n                not in {\n                    \"TOOL_USAGE_PROTOCOL\",\n                    \"FUNCTION_CALL_FORMATTING\",\n                    \"FUNCTION_CALL_WRAPPING\",\n                }\n            ]\n        platform_instructions = self._operational_protocols(instruction_keys)\n"
+        replace: "                    *LEVEL_4_SUPERVISOR_INSTRUCTIONS,\n                    *tool_specific_keys,\n                ]\n            )\n        )\n\n        if native_tool_protocol:\n            instruction_keys = [\n                key\n                for key in instruction_keys\n                if key\n                not in {\n                    \"TOOL_USAGE_PROTOCOL\",\n                    \"FUNCTION_CALL_FORMATTING\",\n                    \"FUNCTION_CALL_WRAPPING\",\n                }\n            ]\n        platform_instructions = assemble_instructions(include_keys=instruction_keys)\n"
+    tests: ["test_run_completion.py::test_a_worker_asks_for_calls_as_text_exactly_when_it_reads_them_there[supervisor]"]
+    rationale: "The message of a research supervisor is built without a look at how its worker takes a call."
+
+  - id: M-RUN09-19
+    invariant: INV-RUN-09
+    file: apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py
+    edits:
+      - find: "                    *L4_RESEARCH_INSTRUCTIONS,\n                    *tool_specific_keys,\n                ]\n            )\n        )\n\n        if native_tool_protocol:\n            instruction_keys = [\n                key\n                for key in instruction_keys\n                if key\n                not in {\n                    \"TOOL_USAGE_PROTOCOL\",\n                    \"FUNCTION_CALL_FORMATTING\",\n                    \"FUNCTION_CALL_WRAPPING\",\n                }\n            ]\n        platform_instructions = self._operational_protocols(instruction_keys)\n"
+        replace: "                    *L4_RESEARCH_INSTRUCTIONS,\n                    *tool_specific_keys,\n                ]\n            )\n        )\n\n        if native_tool_protocol:\n            instruction_keys = [\n                key\n                for key in instruction_keys\n                if key\n                not in {\n                    \"TOOL_USAGE_PROTOCOL\",\n                    \"FUNCTION_CALL_FORMATTING\",\n                    \"FUNCTION_CALL_WRAPPING\",\n                }\n            ]\n        platform_instructions = assemble_instructions(include_keys=instruction_keys)\n"
+    tests: ["test_run_completion.py::test_a_worker_asks_for_calls_as_text_exactly_when_it_reads_them_there[research worker]"]
+    rationale: "The message of a research worker is built without a look at how its worker takes a call."
+
   - id: M-PI17-01
     invariant: PI-17
     file: apps/core/src/api/entities_api/clients/vllm_raw_stream.py

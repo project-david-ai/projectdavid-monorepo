@@ -47,6 +47,7 @@ it) and training (INV-TRN-03, the owner check in the row of training); its route
 added INV-INF-15 to accounting on 2026-12-19 (016: T048), and its Anthropic Messages API added
 INV-INF-16 on 2026-12-20 (016: T076). Prompt caching added a rule to each of three contexts on
 2026-12-23 (016: T114): INV-RUN-08 to runs, INV-CNV-10 to conversation and INV-INF-18 to accounting.
+The form in which a model is asked for its calls added INV-RUN-09 to runs the same day (005: T058).
 
 The outbound gateway's context (`gateway`, [017](../017-outbound-gateway/spec.md)) entered the
 catalogue and this map on 2026-12-20 (017: T016): INV-GWY-01 to INV-GWY-06, with INV-ARC-04 of
@@ -96,17 +97,18 @@ several contexts at once.
 - **Run** (root): owner, thread, assistant, effective model, status
   (`queued`, `in_progress`, `action_required` (enum member `pending_action`), `cancelling`,
   `completed`, `failed`, `cancelled`, `expired`), terminal timestamps, usage (read model),
-  **Action** entities (tool calls awaiting results). Invariants: INV-RUN-01 to 08.
+  **Action** entities (tool calls awaiting results). Invariants: INV-RUN-01 to 09.
 - Lifecycle (state machine): `queued -> in_progress -> {action_required <-> in_progress} ->
   {completed | failed | cancelled | expired}`; a terminal run may re-enter an active epoch only
   through the ledger's explicit new attempt, and a cancelled run never transitions again
   (INV-RUN-05). Status writes go through `_apply_status_transition`, which moves timestamps with
   the status, and its engine writes no field of a cancelled run (INV-RUN-04). A model turn of the
-  DeepSeek, Qwen or default worker that ends with no reply and no tool call completes no run: the
+  DeepSeek, Qwen, Ergo or default worker that ends with no reply and no tool call completes no run: the
   engine asks once more and then fails the run (PI-13). A prompt that Core writes as text itself
   carries every tool call and result of the run, and two calls written back to back stay two calls
   (PI-17). What a run sends its model grows at its end, so a host that keeps prompts can serve each call
-  from the one before it (INV-RUN-08).
+  from the one before it (INV-RUN-08). A model is asked for its calls in the form that its worker reads:
+  the managed ones, whose calls come as data, are told nothing of a call written as text (INV-RUN-09).
 
 ### Execution ledger
 
@@ -326,7 +328,7 @@ several contexts at once.
 | PI-10 | Signed download links: owner-minted, unalterable, bounded, fail closed | identity, knowledge | enforced (GAP-07 and GAP-14 closed) |
 | PI-11 | The SDK monitor recognises every published status | runs, sdk | enforced (GAP-09 closed) |
 | PI-12 | Purge never deletes evidence-bearing runs | runs, ledger | enforced |
-| PI-13 | A model turn with no reply and no tool call completes no run and saves nothing (DeepSeek, Qwen and default workers) | runs, conversation | enforced (GAP-19 closed) |
+| PI-13 | A model turn with no reply and no tool call completes no run and saves nothing (DeepSeek, Qwen, Ergo and default workers) | runs, conversation | enforced (GAP-19 and GAP-91 closed) |
 | PI-14 | One code execution is one disposable sandbox: however it ends, its process group is killed and reaped, the runtime's state is cleaned up once, the one-off workspace is removed, only regular files are uploaded and as the owner, and the client is told in fixed words | runs, sandbox | enforced (GAP-20 to GAP-25 closed) |
 | PI-15 | Whichever process ends an Agent Mode Run (the engine, the owner's cancel, the recovery program) its status, its open Actions, its outcome event, its actor and its attempt change in one transaction; a Run is never terminal while its attempt is running or an Action of it is open, and an attempt is never ended while its Run is not | runs, ledger | enforced (GAP-29 closed) |
 | PI-16 | A coding command runs only while its Run's attempt is current, in the sandbox made for that attempt, and has no effect after the attempt ends: whichever way the attempt ends, Core asks the sandbox, once the ending has committed, to close the attempt's session, whose processes are killed; a later call is refused at admission and closes what is left | coding, harness, sandbox | enforced |

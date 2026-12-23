@@ -60,7 +60,7 @@ What the code enforces:
   reports the refusal as a failure, which a cancelled run does not have (INV-RUN-04, GAP-76). The
   owner's own patch is taken as before.
 - A model turn finishes a run only when it gave something. The workers that save what a model
-  said (DeepSeek, Qwen and the default worker) ask `_flag_empty_turn` when their stream ends: a
+  said (DeepSeek, Qwen, Ergo and the default worker) ask `_flag_empty_turn` when their stream ends: a
   turn with no tool call and no text that a reader can read (reasoning, a plan and white space
   are not text) saves nothing to the thread or its history, writes no status and sends no
   `complete` frame. The engine then asks the model once more (`EMPTY_TURN_RETRIES`, a turn of the
@@ -89,6 +89,10 @@ What the code enforces:
   serve a prompt again (`prompt_reuse` in Core's catalogue) the clock names the hour alone and the legacy
   truncation leaves out whole quarters of its budget at a time; elsewhere it names the second and cuts to
   fit.
+- A model is asked for its calls in the form that its worker reads (INV-RUN-09; GAP-91 closed 2026-12-23).
+  A worker says that it takes them as data alone (`NATIVE_STREAM_ONLY`, every managed model's), and none of
+  its models is told the text protocol (`TEXT_PROTOCOL_INSTRUCTIONS`: `<fc>`, `<plan>` and `<decision>`
+  tags), whatever the role of the run. The workers that read calls from the text go on telling it.
 - One non-terminal run per thread (INV-RUN-01), at admission and when a finished run resumes;
   the terminal statuses are `completed`, `failed`,
   `cancelled` and `expired`. `cancelling` exists in the vocabulary without special handling in

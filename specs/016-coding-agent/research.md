@@ -1061,6 +1061,18 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   https://aws.amazon.com/blogs/machine-learning/use-prompt-caching-with-open-weight-models-on-amazon-bedrock/
   and
   https://aws.amazon.com/blogs/machine-learning/optimizing-cost-and-latency-with-amazon-bedrock-prompt-caching/.
+- **O44** (measured 2026-12-23) What that cache serves of real coding Runs. Five tasks of a public
+  benchmark ran on Ergo 1.0 (global) through the platform's own engine and sandbox with the code of T114,
+  once each, with at most 100 steps and 16,384 output tokens a call: 230 calls with 17.1 million input
+  tokens. The longest Run made 100 calls and reached a context of 171,537 tokens.
+  - 98% of the input was read from the cache: 90, 98, 89 and 98% of four tasks, and nothing of the one
+    that ended after its first call (GAP-91).
+  - Of the 225 calls that followed another one, 221 began with the whole of it, and each of them read all
+    but its last four tokens, as in O43. The other four were further tries after an answer that its cap had
+    broken off, which are told anew how many steps are left: each read what the broken call had read.
+  - At the prices of O43 the calls cost about a sixth of what they would have cost without a cache, their
+    output included; the input alone cost 5%.
+  - The Runs say little about the model's work: one attempt each, with GAP-91 still in the code.
 
 ## 4. Decisions
 
@@ -2276,8 +2288,8 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   Not built: explicit cache points. On Ergo they are taken in the system message and the tools alone, and a
   request has one mode, so a Run's growing history would lose its cache to win that of its instructions.
   What is left to win is the first call of a new chat. How Kimi treats them has to be measured first.
-  What it saves is arithmetic so far, from O43's prices (contract, section 1); runs with a real model on
-  these hosts will show it. Rules: INV-RUN-08, INV-CNV-10, INV-INF-18, INV-COD-37, INV-COD-38 restated.
+  What it saves was arithmetic from O43's prices when this was decided (contract, section 1); five real Runs
+  on Ergo showed it the same day (O44). Rules: INV-RUN-08, INV-CNV-10, INV-INF-18, INV-COD-37, INV-COD-38 restated.
   Contract: [prompt-caching.md](../007-inference-accounting/contracts/prompt-caching.md) of 007.
 
 ## 5. Relation to each bounded context

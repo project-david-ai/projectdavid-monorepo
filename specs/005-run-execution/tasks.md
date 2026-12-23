@@ -252,3 +252,10 @@ on purpose. This context has 12 invariants, 39 test functions and 84 required mu
 
 **Checkpoint (2026-12-23, prompt caching)**: this context has 13 invariants, 49 test functions and 104
 required mutants, and one open gap (GAP-53).
+
+## Phase 19: A model is asked for its calls in the form that is read
+
+- [X] T058 MEDIUM [US9] [US5] GAP-91: a run on Ergo could be completed with nothing done. Five tasks of a public benchmark were run on it, and one was over after the first call: Ergo's worker takes calls as data alone, but its model was told to write them as text in `<fc>` tags, with a plan and a decision record before them, did so, and the run took that text for the answer. Ergo's worker asks for the message of the other managed models, `ContextMixin._operational_protocols` keeps the text protocol from every worker that takes calls as data alone, in whatever role (it also reached the other managed models where an Assistant records decisions or has an engineer's role), and Ergo's worker flags an empty turn as Qwen's does: a turn that held the model's reasoning alone had completed the run, and the list of PI-13 did not name it among the workers that do not flag one. Catalogue INV-RUN-09, restate PI-13, prove both in `tests/invariants/test_run_completion.py` (6 test functions of 19 cases, of which 14 fail on the code before the change) against the real engine, workers and transport, and require M-RUN09-01 to M-RUN09-19 and M-PI13-22 to M-PI13-25, per FR-010 and FR-014 [done 2026-12-23: `orchestration/mixins/context_mixin.py`, `orchestration/instructions/include_lists.py`, `orchestration/workers/base_workers/ergo_base.py`; no status, route, field or setting is added or changed, and the workers that read calls from the text say what they said] (001: T153)
+
+**Checkpoint (2026-12-23, calls in the form that is read)**: this context has 14 invariants, 55 test
+functions and 127 required mutants, and one open gap (GAP-53).

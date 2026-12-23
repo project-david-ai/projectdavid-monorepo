@@ -290,6 +290,10 @@ GPT-OSS cost what they did: their host names no price for a cache. What a real R
 far (contract, section 1), and explicit cache points are not built (section 8). No setting was added and
 nothing has to be switched on.
 
+## Phase 14: what real Runs on Ergo showed (2026-12-23)
+
+- [X] T115 MEDIUM [US4] [US6] Measure what a prompt cache serves of real coding Runs, which T114 left as arithmetic. Five tasks of a public benchmark ran on Ergo 1.0, once each (research O44): 98% of their input was read from the cache, and every call that began with the whole of the one before it read all but its last four tokens. One of them was completed after its first call with nothing done, because Ergo's model was told to write its calls as text, which its worker never reads: GAP-91, closed in the context that owns the rule (INV-RUN-09, 005: T058). This context gains no invariant, test function or mutant [done 2026-12-23] (005: T058; 001: T153)
+
 ## Dependencies
 
 - Phase 1 depends on nothing and can start at once. Phase 2a needs spec 014 (merged) and uses spec

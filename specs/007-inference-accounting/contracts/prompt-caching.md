@@ -1,6 +1,6 @@
 # Contract: prompt caching
 
-Built on 2026-12-23 (016: T114, research E68, O43 and D103). Rules: INV-RUN-08 (what a Run sends grows
+Built on 2026-12-23 (016: T114, research E68, O43, O44 and D103). Rules: INV-RUN-08 (what a Run sends grows
 at its end), INV-CNV-10 (the history that Redis holds), INV-INF-18 (one cache for all owners, and what
 it serves and stores is counted), INV-COD-37 and INV-COD-38 (coding Runs)
 ([invariants.md](invariants.md), [005](../../005-run-execution/contracts/invariants.md),
@@ -59,6 +59,10 @@ with an entire earlier request",
 open models it shows a shared system message being read as well
 ([open-weight models](https://aws.amazon.com/blogs/machine-learning/use-prompt-caching-with-open-weight-models-on-amazon-bedrock/)).
 Core builds for the strict rule, which serves both: **a context may only grow at its end.**
+
+Real coding Runs are served by the same rule. Five tasks of a public benchmark on Ergo 1.0 made 230 calls
+with 17.1 million input tokens, of which 98% were read from the cache: every call that began with the whole
+of the one before it read all but its last four tokens (research O44).
 
 A cache is best effort: a hit is never promised. A prompt shorter than the least length that the host
 names is not stored (1,024 tokens for Ergo, 256 for Kimi), and an entry is kept for 30 minutes or more

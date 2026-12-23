@@ -559,6 +559,25 @@ invariants:
       - apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_set_up_context_window
       - apps/core/src/api/entities_api/utilities/conversation_truncator.py::_cut_in_steps
       - apps/core/src/api/entities_api/cache/message_cache.py::_kept
+  - id: INV-RUN-09
+    kind: aggregate
+    context: runs
+    aggregate: Run
+    rule: >-
+      A model is asked for its tool calls in the one form that its worker reads. The worker of every
+      managed model takes a call only as data from its provider and never reads one from the text of
+      a reply. It tells its model nothing of the text protocol, in which calls, a plan and decision
+      records stand in tags of their own, whatever the role of the Run and the settings of its
+      Assistant, and it asks a research role that made no progress for the next call as data too: a
+      model that did as it was told would have given its last answer, and its Run would be completed
+      with nothing done. The managed families are told the same of a coding task. A worker that reads
+      calls from the text goes on saying how to write one.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_operational_protocols
+      - apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_set_up_context_window
+      - apps/core/src/api/entities_api/orchestration/instructions/include_lists.py
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/ergo_base.py::ErgoBaseWorker
   - id: PI-01
     kind: process
     context: runs
@@ -585,8 +604,8 @@ invariants:
     spans: [runs, conversation]
     rule: >-
       A model turn that ends with no reply and no tool call completes no run and leaves nothing
-      in the thread or its history, in the workers that save what a model said (DeepSeek, Qwen
-      and the default worker). The engine asks the model once more; a second empty turn in a row
+      in the thread or its history, in the workers that save what a model said (DeepSeek, Qwen,
+      Ergo and the default worker). The engine asks the model once more; a second empty turn in a row
       fails the run in fixed words, never as completed, and a turn that gave something earns the
       next empty one its own second try. A reply is text that a reader can read: reasoning, a
       plan and white space are not one. The output of a research role is judged by the research
@@ -598,6 +617,7 @@ invariants:
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/deepseek_base.py::DeepSeekBaseWorker
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py::QwenBaseWorker
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/ergo_base.py::ErgoBaseWorker
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py::DefaultBaseWorker
       - apps/core/src/api/entities_api/utilities/safe_errors.py::EMPTY_REPLY
   - id: PI-17
@@ -6224,3 +6244,34 @@ gaps:
       Closed 2026-12-23 (spec 016 T114).
     regression_tests:
       - test_prompt_cache.py::test_what_a_host_served_and_stored_is_settled_and_shown_apart
+  - id: GAP-91
+    severity: medium
+    status: closed
+    title: A Run on Ergo could be completed with nothing done
+    invariants: [INV-RUN-09, PI-13]
+    observed:
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/ergo_base.py::ErgoBaseWorker
+      - apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::ContextMixin
+    impact: >-
+      Ergo's worker gives its model the tools as data and takes calls back only so, but it did not ask
+      for the message that fits this, as the workers of the other managed models do. Its model was told
+      to write a plan and a decision record in tags and to wrap every call in `<fc>` tags, in plain text
+      "or they will fail". In one of five tasks of a public benchmark it did so: its first reply was a
+      plan, a record and a command as text, the Run took them for the answer, and the task was completed
+      after one call with nothing done. A chat showed such a call to its reader and ran nothing. The
+      other managed models were told the same only where an Assistant records decisions or has an
+      engineer's role. Ergo's worker also let a turn that held the model's reasoning alone complete the
+      Run, against PI-13, whose list of the workers that do not flag such a turn did not name it.
+    remediation: >-
+      Give Ergo the message of the other managed models, keep the text protocol from every worker that
+      takes calls as data alone, in the one place where the instructions are put together, and let
+      Ergo's worker flag an empty turn as Qwen's does.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-23 (spec 005 T058), found when five tasks of a public benchmark were run on Ergo.
+      The workers that read calls from the text are told what they were told before.
+    regression_tests:
+      - test_run_completion.py::test_a_coding_model_that_calls_as_it_is_told_gets_its_call_done
+      - test_run_completion.py::test_no_managed_model_is_told_to_write_its_calls_as_text
+      - test_run_completion.py::test_the_managed_families_are_told_the_same_of_a_task
+      - test_run_completion.py::test_a_managed_model_that_only_thinks_is_asked_once_more

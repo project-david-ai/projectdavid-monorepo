@@ -772,3 +772,12 @@ enforced; GAP-87 to GAP-90 are registered and closed; none but GAP-53 is encoded
 1967 of 1967 mutants are killed (52 of them new). The counts are 189 invariants in 17 contexts, 1833
 invariant test cases, 2657 without the mutants (156 of them on MySQL), 4624 collected, 1967 mutants and
 90 gaps (1 open, 89 closed).
+
+## Phase 52: a model is asked for its calls in the form that is read (no amendment)
+
+- [X] T153 MEDIUM [US4] Close what five tasks of a public benchmark on Ergo showed: GAP-91 (medium, INV-RUN-09, a new invariant, and PI-13 restated: Ergo's model was told to write its calls as text, which its worker never reads, and a turn of its reasoning alone completed a Run, so a Run could be completed with nothing done; 005: T058). Tests: 6 functions of 19 cases in `test_run_completion.py`, over the real engine, workers and transport of the four managed families, of which 14 cases fail on the code before the change; 23 required mutants (M-RUN09-01 to -19, M-PI13-22 to -25). No table, column, route or setting changes. The counts in `spec.md`, `plan.md`, `data-model.md`, `quickstart.md`, `gap-report.md` and `tests/invariants/README.md`, the documents of 005, and the rendered contracts, follow [done 2026-12-23]
+
+**Checkpoint (2026-12-23, calls in the form that is read)**: INV-RUN-09 is added and enforced; GAP-91 is
+registered and closed; none but GAP-53 is encoded as an expected failure; 1990 of 1990 mutants are killed
+(23 of them new). The counts are 190 invariants in 17 contexts, 1852 invariant test cases, 2680 without
+the mutants (156 of them on MySQL), 4670 collected, 1990 mutants and 91 gaps (1 open, 90 closed).

@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 163 | 0 | 0 | 163 |
+| aggregate | 164 | 0 | 0 | 164 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 4 | 0 | 0 | 4 |
-| **all** | 188 | 1 | 0 | 189 |
+| **all** | 189 | 1 | 0 | 190 |
 
-864 test functions prove them, 90 gaps are registered (1 open, 89 closed) and 1967 mutants are required to be killed.
+870 test functions prove them, 91 gaps are registered (1 open, 90 closed) and 1990 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -355,6 +355,15 @@ What a Run sends its model grows at its end, so that a prompt cache can serve th
 - Closed gaps: GAP-87 (medium)
 - Mutants: M-RUN08-01, M-RUN08-02, M-RUN08-03, M-RUN08-04, M-RUN08-05, M-RUN08-06, M-RUN08-07, M-RUN08-08, M-RUN08-09, M-RUN08-10, M-RUN08-11, M-RUN08-12, M-RUN08-13, M-RUN08-14, M-RUN08-15, M-RUN08-16, M-RUN08-17, M-RUN08-18, M-RUN08-19, M-RUN08-20
 
+### INV-RUN-09: aggregate Run, enforced
+
+A model is asked for its tool calls in the one form that its worker reads. The worker of every managed model takes a call only as data from its provider and never reads one from the text of a reply. It tells its model nothing of the text protocol, in which calls, a plan and decision records stand in tags of their own, whatever the role of the Run and the settings of its Assistant, and it asks a research role that made no progress for the next call as data too: a model that did as it was told would have given its last answer, and its Run would be completed with nothing done. The managed families are told the same of a coding task. A worker that reads calls from the text goes on saying how to write one.
+
+- Code: `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_operational_protocols`, `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_set_up_context_window`, `apps/core/src/api/entities_api/orchestration/instructions/include_lists.py`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/ergo_base.py::ErgoBaseWorker`
+- Tests: `test_run_completion.py::test_a_coding_model_that_calls_as_it_is_told_gets_its_call_done`, `test_run_completion.py::test_a_worker_asks_for_calls_as_text_exactly_when_it_reads_them_there`, `test_run_completion.py::test_every_instruction_with_a_tag_of_the_text_protocol_is_known_as_one`, `test_run_completion.py::test_no_managed_model_is_told_to_write_its_calls_as_text`, `test_run_completion.py::test_the_managed_families_are_told_the_same_of_a_task`
+- Closed gaps: GAP-91 (medium)
+- Mutants: M-RUN09-01, M-RUN09-02, M-RUN09-03, M-RUN09-04, M-RUN09-05, M-RUN09-06, M-RUN09-07, M-RUN09-08, M-RUN09-09, M-RUN09-10, M-RUN09-11, M-RUN09-12, M-RUN09-13, M-RUN09-14, M-RUN09-15, M-RUN09-16, M-RUN09-17, M-RUN09-18, M-RUN09-19
+
 ### PI-01: process across identity, runs, enforced
 
 Run admission takes the account quarantine fence before any other check (lock order user, receipt, thread), so an account under erasure cannot start work.
@@ -373,12 +382,12 @@ Retention purge never deletes a run that owns or roots an execution epoch, is th
 
 ### PI-13: process across runs, conversation, enforced
 
-A model turn that ends with no reply and no tool call completes no run and leaves nothing in the thread or its history, in the workers that save what a model said (DeepSeek, Qwen and the default worker). The engine asks the model once more; a second empty turn in a row fails the run in fixed words, never as completed, and a turn that gave something earns the next empty one its own second try. A reply is text that a reader can read: reasoning, a plan and white space are not one. The output of a research role is judged by the research branch of the engine. The other workers (Llama, Hermes, GPT-OSS, Ollama, vLLM and the legacy NVIDIA and ServiceNow ones) do not flag an empty turn yet.
+A model turn that ends with no reply and no tool call completes no run and leaves nothing in the thread or its history, in the workers that save what a model said (DeepSeek, Qwen, Ergo and the default worker). The engine asks the model once more; a second empty turn in a row fails the run in fixed words, never as completed, and a turn that gave something earns the next empty one its own second try. A reply is text that a reader can read: reasoning, a plan and white space are not one. The output of a research role is judged by the research branch of the engine. The other workers (Llama, Hermes, GPT-OSS, Ollama, vLLM and the legacy NVIDIA and ServiceNow ones) do not flag an empty turn yet.
 
-- Code: `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_flag_empty_turn`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/deepseek_base.py::DeepSeekBaseWorker`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py::QwenBaseWorker`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py::DefaultBaseWorker`, `apps/core/src/api/entities_api/utilities/safe_errors.py::EMPTY_REPLY`
-- Tests: `test_run_completion.py::test_a_research_role_keeps_judging_its_own_turns`, `test_run_completion.py::test_a_second_try_that_answers_completes_the_run`, `test_run_completion.py::test_a_turn_with_a_reply_ends_the_way_it_always_did`, `test_run_completion.py::test_a_turn_with_a_tool_call_and_no_text_is_handed_to_the_tool`, `test_run_completion.py::test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run`, `test_run_completion.py::test_an_empty_turn_that_is_the_second_in_a_row_fails_even_after_a_tool_ran`, `test_run_completion.py::test_each_turn_has_its_own_second_try`, `test_run_completion.py::test_the_engine_asks_once_more_and_then_fails_the_run_in_fixed_words`
-- Closed gaps: GAP-19 (medium)
-- Mutants: M-PI13-01, M-PI13-02, M-PI13-03, M-PI13-04, M-PI13-05, M-PI13-06, M-PI13-07, M-PI13-08, M-PI13-09, M-PI13-10, M-PI13-11, M-PI13-12, M-PI13-13, M-PI13-14, M-PI13-15, M-PI13-16, M-PI13-17, M-PI13-18, M-PI13-19, M-PI13-20, M-PI13-21
+- Code: `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_flag_empty_turn`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/deepseek_base.py::DeepSeekBaseWorker`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py::QwenBaseWorker`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/ergo_base.py::ErgoBaseWorker`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py::DefaultBaseWorker`, `apps/core/src/api/entities_api/utilities/safe_errors.py::EMPTY_REPLY`
+- Tests: `test_run_completion.py::test_a_managed_model_that_only_thinks_is_asked_once_more`, `test_run_completion.py::test_a_research_role_keeps_judging_its_own_turns`, `test_run_completion.py::test_a_second_try_that_answers_completes_the_run`, `test_run_completion.py::test_a_turn_with_a_reply_ends_the_way_it_always_did`, `test_run_completion.py::test_a_turn_with_a_tool_call_and_no_text_is_handed_to_the_tool`, `test_run_completion.py::test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run`, `test_run_completion.py::test_an_empty_turn_that_is_the_second_in_a_row_fails_even_after_a_tool_ran`, `test_run_completion.py::test_each_turn_has_its_own_second_try`, `test_run_completion.py::test_the_engine_asks_once_more_and_then_fails_the_run_in_fixed_words`
+- Closed gaps: GAP-19 (medium), GAP-91 (medium)
+- Mutants: M-PI13-01, M-PI13-02, M-PI13-03, M-PI13-04, M-PI13-05, M-PI13-06, M-PI13-07, M-PI13-08, M-PI13-09, M-PI13-10, M-PI13-11, M-PI13-12, M-PI13-13, M-PI13-14, M-PI13-15, M-PI13-16, M-PI13-17, M-PI13-18, M-PI13-19, M-PI13-20, M-PI13-21, M-PI13-22, M-PI13-23, M-PI13-24, M-PI13-25
 
 ### PI-17: process across runs, conversation, accounting, enforced
 
@@ -1821,3 +1830,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-88 | medium | INV-INF-18 | One owner's request could be served from another owner's in a managed model's prompt cache | Closed 2026-12-23 (spec 016 T114): the one transport of the managed models adds the mark, so no route, worker or summary call can leave it out. | `test_prompt_cache.py::test_no_two_owners_requests_begin_alike_where_a_prompt_is_served_again`, `test_prompt_cache.py::test_the_call_that_writes_a_summary_has_its_owners_mark_too`, `test_prompt_cache.py::test_a_callers_request_begins_with_the_mark_of_its_keys_owner` |
 | GAP-89 | medium | INV-CNV-10 | The first answer after a pause was given without the conversation before it | Closed 2026-12-23 (spec 016 T114), found when the long threads of GAP-87 were read: both writers use RPUSHX. A thread's first message is read from the database once. | `test_prompt_cache.py::test_a_conversation_is_whole_again_after_a_pause`, `test_prompt_cache.py::test_no_message_begins_a_history_and_every_one_goes_on_with_it` |
 | GAP-90 | low | INV-INF-18 | A caller was not told what the model's host had stored in its prompt cache | Closed 2026-12-23 (spec 016 T114). | `test_prompt_cache.py::test_what_a_host_served_and_stored_is_settled_and_shown_apart` |
+| GAP-91 | medium | INV-RUN-09, PI-13 | A Run on Ergo could be completed with nothing done | Closed 2026-12-23 (spec 005 T058), found when five tasks of a public benchmark were run on Ergo. The workers that read calls from the text are told what they were told before. | `test_run_completion.py::test_a_coding_model_that_calls_as_it_is_told_gets_its_call_done`, `test_run_completion.py::test_no_managed_model_is_told_to_write_its_calls_as_text`, `test_run_completion.py::test_the_managed_families_are_told_the_same_of_a_task`, `test_run_completion.py::test_a_managed_model_that_only_thinks_is_asked_once_more` |

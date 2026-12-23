@@ -19,6 +19,7 @@ from src.api.entities_api.orchestration.instructions.include_lists import (
     L4_SENIOR_ENGINEER_INSTRUCTIONS,
     LEVEL_4_SUPERVISOR_INSTRUCTIONS,
     NO_CORE_INSTRUCTIONS,
+    TEXT_PROTOCOL_INSTRUCTIONS,
 )
 from src.api.entities_api.platform_tools.definitions.record_tool_decision import (
     record_tool_decision,
@@ -311,6 +312,20 @@ class ContextMixin:
     # SYSTEM MESSAGE BUILDERS
     # -----------------------------------------------------
 
+    def _operational_protocols(self, keys: List[str]) -> str:
+        """The instruction blocks ``keys`` as text, as far as they are true for this worker.
+
+        Some hold the text protocol: the model writes its calls, its plan and its decisions as
+        text, in tags. A worker with ``NATIVE_STREAM_ONLY`` takes a call only as data from its
+        provider and leaves the text as it is: a model that did as it was told would have given
+        its last answer, and its Run would be completed with nothing done. Its model is told none
+        of them (INV-RUN-09).
+        """
+        if getattr(self, "NATIVE_STREAM_ONLY", False) is True:
+            keys = [key for key in keys if key not in TEXT_PROTOCOL_INSTRUCTIONS]
+        # An empty list would mean every block there is.
+        return assemble_instructions(include_keys=keys or NO_CORE_INSTRUCTIONS)
+
     async def _build_system_message(
         self,
         assistant_id: str,
@@ -350,7 +365,7 @@ class ContextMixin:
             )
         )
 
-        platform_instructions = assemble_instructions(include_keys=instruction_keys)
+        platform_instructions = self._operational_protocols(instruction_keys)
 
         final_tools = self._resolve_and_prioritize_platform_tools(
             tools=raw_tools_list,
@@ -423,7 +438,7 @@ class ContextMixin:
                     "FUNCTION_CALL_WRAPPING",
                 }
             ]
-        platform_instructions = assemble_instructions(include_keys=instruction_keys)
+        platform_instructions = self._operational_protocols(instruction_keys)
         if native_tool_protocol:
             platform_instructions += (
                 "\n\n### NATIVE TOOL PROTOCOL\n"
@@ -504,7 +519,7 @@ class ContextMixin:
                     "FUNCTION_CALL_WRAPPING",
                 }
             ]
-        platform_instructions = assemble_instructions(include_keys=instruction_keys)
+        platform_instructions = self._operational_protocols(instruction_keys)
         if native_tool_protocol:
             platform_instructions += (
                 "\n\n### NATIVE TOOL PROTOCOL\n"
@@ -579,7 +594,7 @@ class ContextMixin:
             )
         )
 
-        platform_instructions = assemble_instructions(include_keys=instruction_keys)
+        platform_instructions = self._operational_protocols(instruction_keys)
 
         final_tools = self._resolve_and_prioritize_platform_tools(
             tools=raw_tools_list,
@@ -634,7 +649,7 @@ class ContextMixin:
             )
         )
 
-        platform_instructions = assemble_instructions(include_keys=instruction_keys)
+        platform_instructions = self._operational_protocols(instruction_keys)
 
         final_tools = self._resolve_and_prioritize_platform_tools(
             tools=raw_tools_list,
@@ -699,7 +714,7 @@ class ContextMixin:
             )
         )
 
-        platform_instructions = assemble_instructions(include_keys=instruction_keys)
+        platform_instructions = self._operational_protocols(instruction_keys)
 
         final_tools = self._resolve_and_prioritize_platform_tools(
             tools=raw_tools_list,

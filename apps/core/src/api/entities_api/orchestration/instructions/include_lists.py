@@ -101,3 +101,23 @@ L4_JUNIOR_ENGINEER_INSTRUCTIONS = [
 
 
 NO_CORE_INSTRUCTIONS = ["NONE"]
+
+
+# ---------------------------------------------------------------------------
+# The blocks of the text protocol: they ask the model to write its calls, its
+# plan or its decision record as text, in tags that only a worker which reads
+# the text for them takes out again. ContextMixin._operational_protocols
+# leaves them out for a worker that does not.
+# ---------------------------------------------------------------------------
+TEXT_PROTOCOL_INSTRUCTIONS = frozenset(
+    {
+        "TOOL_USAGE_PROTOCOL",
+        "TOOL_DECISION_PROTOCOL",
+        "FUNCTION_CALL_FORMATTING",
+        "FUNCTION_CALL_WRAPPING",
+        "L3_IDENTITY",
+        "L3_PLANNING_PROTOCOL",
+        "L3_PARALLEL_EXECUTION",
+        "L3_SYNTAX_ENFORCEMENT",
+    }
+)

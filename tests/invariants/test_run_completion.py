@@ -1,16 +1,21 @@
-"""Run execution context, PI-13: a model turn with no reply and no tool call completes no run.
+"""Run execution context: no run is completed with nothing done (PI-13, INV-RUN-09).
 
-A model that thinks and then stops, or whose stream has nothing in it, leaves nothing for the user
+PI-13: a model turn with no reply and no tool call completes no run. A model that thinks and then stops, or whose stream has nothing in it, leaves nothing for the user
 to read and nothing to run. Core used to save the empty ``<think></think>`` wrapper that it keeps in
 place of the reasoning as the agent's message, put it into the thread's history and complete the
 run (GAP-19). The rule has two halves, and each half has its own proofs:
 
-* the workers that save what a model said (DeepSeek, Qwen and the default worker) save nothing
-  and complete nothing when a turn ends empty, and change nothing for a turn that ends with a
-  reply or a tool call;
+* the workers that save what a model said (DeepSeek, Qwen, Ergo and the default worker) save
+  nothing and complete nothing when a turn ends empty, and change nothing for a turn that ends
+  with a reply or a tool call;
 * the engine asks the model once more, for each turn, and then fails the run in fixed words.
 
-The workers are the real classes over offline provider transcripts. Only their edges are
+INV-RUN-09: a model is asked for its tool calls in the one form that its worker reads. A worker
+that takes a call only as data from its provider leaves ``<fc>`` in a reply as text; Ergo's told
+its model to write calls so, and a model that obeyed had given its last answer (GAP-91). The
+managed families take the whole way of a deployment here, as in ``test_prompt_cache.py``.
+
+Elsewhere the workers are the real classes over offline provider transcripts. Only their edges are
 replaced: the provider client, the assistant's configuration, the context window, the execution
 service (it records what a worker writes to the run), the write that saves a message (which is
 also the write that adds it to the thread's history) and the tool-call parser, a Rust extension
@@ -20,16 +25,37 @@ that this suite does not build. The engine runs over the same database as the ot
 from __future__ import annotations
 
 import asyncio
+import importlib
 import json
 import re
 import threading
+import time
 from types import SimpleNamespace
 
 import pytest
 from projectdavid_common.validation import StatusEnum
-from projectdavid_orm import Run
+from projectdavid_orm import Message, Run
+from sqlalchemy import select
 
+from src.api.entities_api.orchestration.instructions.assembler import (
+    assemble_instructions,
+)
+from src.api.entities_api.orchestration.instructions.definitions import (
+    CORE_INSTRUCTIONS,
+)
+from src.api.entities_api.orchestration.instructions.include_lists import (
+    TEXT_PROTOCOL_INSTRUCTIONS,
+)
+from src.api.entities_api.orchestration.mixins.context_mixin import ContextMixin
+from src.api.entities_api.services.native_execution_service import (
+    NativeExecutionService,
+)
 from src.api.entities_api.utilities.safe_errors import EMPTY_REPLY
+
+chats = importlib.import_module("test_prompt_cache")
+model_calls = importlib.import_module("test_coding_model_calls")
+managed = chats.managed  # the managed path switched on, over a double provider
+whole = model_calls.whole
 
 TERMINAL = {"completed", "failed", "cancelled", "expired"}
 FC = '<fc>{"name": "perform_web_search", "arguments": {"query": "a"}}</fc>'
@@ -390,3 +416,197 @@ def test_an_empty_turn_that_is_the_second_in_a_row_fails_even_after_a_tool_ran(
     assert asked == ["tool", "empty", "empty"] and rounds == 1
     assert str(run.status).endswith("failed") and run.last_error == EMPTY_REPLY
     assert _errors(frames) == [EMPTY_REPLY]
+
+
+# --- the managed families, the whole way of a deployment ------------------------------------------
+
+
+def _only_thinks(body):
+    """An answer that holds the model's reasoning and a blank line."""
+    frames = [{"role": "assistant", "reasoning_content": "Hm."}, {"content": "\n\n"}]
+    return model_calls._answer(
+        [
+            *map(model_calls._delta, frames),
+            model_calls._delta({}, "stop"),
+            model_calls._usage(body),
+        ]
+    )
+
+
+@pytest.mark.invariant("PI-13")
+@pytest.mark.parametrize("family", ["ergo", "kimi", "qwen"])
+def test_a_managed_model_that_only_thinks_is_asked_once_more(
+    db, make, managed, monkeypatch, family
+):
+    """GAP-91: Ergo's worker did not flag such a turn, and it completed the run."""
+    chat = chats._Chat(db, make, monkeypatch, managed, family)
+
+    def answers():
+        said = Message.thread_id == chat.bundle.thread.id, Message.role == "assistant"
+        return [m.content for m in db.execute(select(Message).where(*said)).scalars()]
+
+    chat.post("Is it generative recursion?")
+    asked = chat.run([_only_thinks, whole("Structural.")])
+    # the same question again: nothing of the empty turn is in the thread or its history
+    assert asked[0] == asked[1]
+    assert (chat.status(), answers()) == ("completed", ["Structural."])
+    assert chat.said.count('"status": "complete"') == 1
+
+    chat.post("Are you sure?")
+    chat.run([_only_thinks, _only_thinks])
+    assert (chat.status(), answers()) == ("failed", ["Structural."])
+    assert db.get(Run, chat.last_run.id).last_error == EMPTY_REPLY
+    assert '"status": "complete"' not in chat.said
+
+
+# --- INV-RUN-09: a model is asked for its calls in the one form that its worker reads -------------
+
+#: How an Assistant gives its runs a role. Each is told to record its decisions as well.
+ROLES = {
+    "chat": {},
+    "agent mode": {"agent_mode": True},
+    "supervisor": {"deep_research": True},
+    "research worker": {"meta_data": {"is_research_worker": "true"}},
+    "senior engineer": {"engineer": True},
+    "junior engineer": {"meta_data": {"junior_engineer": "true"}},
+}
+TAGS = "<fc>", "<plan>", "<decision>"
+
+
+def _text_protocol(call):
+    """What a request says of calls, plans and decisions as text: the blocks and the tags."""
+    system = call["messages"][0]["content"]
+    blocks = {k for k in TEXT_PROTOCOL_INSTRUCTIONS if CORE_INSTRUCTIONS[k] in system}
+    return blocks | {tag for tag in TAGS if tag in json.dumps(call)}
+
+
+async def _budget_left(self, run_id, **asked):
+    end = time.time() + 300
+    limits = {"closed": False, "reason": None, "deadline": end, "hard_deadline": end}
+    return {"cancelled": False, "evidence": [], **limits}
+
+
+@pytest.mark.invariant("INV-RUN-09")
+@pytest.mark.parametrize("family", sorted(chats.FAMILIES))
+def test_no_managed_model_is_told_to_write_its_calls_as_text(
+    db, make, managed, monkeypatch, family
+):
+    # a supervisor on the managed GPT-OSS asks for a provider key of the caller's
+    roles = set(ROLES) - ({"supervisor"} if family == "gpt_oss" else set())
+    told = {role: set() for role in roles}
+    for role in sorted(roles):
+        settings = ROLES[role]
+        chat = chats._Chat(db, make, monkeypatch, managed, family)
+        for name, value in {"decision_telemetry": True, **settings}.items():
+            setattr(chat.bundle.assistant, name, value)
+        db.commit()
+        chat.post("What is new?")
+        # one that finds nothing out is told how to go on, and in the end it fails
+        turns = {"supervisor": 3, "research worker": 2}.get(role, 1)
+        with monkeypatch.context() as patch:
+            if role == "research worker":
+                # a worker's budget stands in the ledger of the run that gave it its task
+                patch.setattr(NativeExecutionService, "research_control", _budget_left)
+            calls = chat.run([whole("I look into it.")] * turns)
+        # the tools are there as data, and nothing asks for a call in another form
+        assert all(call["tools"] for call in calls)
+        told[role].update(*map(_text_protocol, calls))
+
+    assert told == {role: set() for role in roles}
+
+
+@pytest.mark.invariant("INV-RUN-09")
+@pytest.mark.parametrize("family", sorted(chats.FAMILIES))
+def test_a_coding_model_that_calls_as_it_is_told_gets_its_call_done(
+    db, make, managed, monkeypatch, family
+):
+    """The fault as a benchmark task met it: the model planned, wrote its first command as it was
+    told to, and the task was completed with nothing done."""
+    name, arguments = model_calls.LS
+    written = json.dumps({"name": name, "arguments": arguments})
+
+    def as_told(body):
+        if "<fc>" in body["messages"][0]["content"]:
+            return whole(f"<plan>\n1. Look.\n</plan>\n\n<fc>\n{written}\n</fc>")(body)
+        return whole("I look.", model_calls.LS)(body)
+
+    seen = model_calls._play(db, make, monkeypatch, managed, [as_told], family=family)
+    said = seen.go()
+
+    assert model_calls._ran(seen) == ["ls"], said
+    assert model_calls._run(db, seen).status == "completed", said
+
+
+@pytest.mark.invariant("INV-RUN-09")
+def test_the_managed_families_are_told_the_same_of_a_task(
+    db, make, managed, monkeypatch
+):
+    """Ergo's instructions were five times as long as Qwen's, and asked for what nobody reads."""
+    told = {}
+    for family in chats.FAMILIES:
+        seen = model_calls._play(db, make, monkeypatch, managed, [], family=family)
+        seen.go()
+        lines = seen.calls[0]["messages"][0]["content"].splitlines()
+        # but for the owner's mark, and the clock that a prompt cache needs (INV-RUN-08)
+        own = [
+            line for line in lines if chats.MARK.match(line) or "date and time" in line
+        ]
+        assert len(own) == (2 if family in chats.REUSED else 1)
+        told[family] = [line for line in lines if line and line not in own]
+
+    assert len(told["qwen"]) > 5
+    assert {family: told["qwen"] for family in chats.FAMILIES} == told
+
+
+def _told(role, **worker):
+    """What a worker tells its model in ``role``, without the arguments that ask for less."""
+
+    async def retrieve(assistant_id):
+        return {"instructions": "Be helpful.", "tools": []}
+
+    mixin = type("Worker", (ContextMixin,), worker)()
+    mixin.get_assistant_cache = lambda: SimpleNamespace(retrieve=retrieve)
+    build = {
+        "chat": mixin._build_system_message,
+        "agent mode": mixin._build_system_message,
+        "supervisor": mixin._build_research_supervisor_message,
+        "research worker": mixin._build_research_worker_message,
+        "senior engineer": mixin._build_senior_engineer_message,
+        "junior engineer": mixin._build_junior_engineer_message,
+    }[role]
+    message = build("assistant", agent_mode=role == "agent mode")
+    return asyncio.run(message)["content"]
+
+
+@pytest.mark.invariant("INV-RUN-09")
+@pytest.mark.parametrize("role", sorted(ROLES))
+def test_a_worker_asks_for_calls_as_text_exactly_when_it_reads_them_there(role):
+    wrapped = CORE_INSTRUCTIONS["FUNCTION_CALL_WRAPPING"]
+    # every other worker reads its model's text for calls, whether it says so or not
+    assert wrapped in _told(role)
+    assert wrapped in _told(role, NATIVE_STREAM_ONLY=False)
+    # a worker that never does cannot ask for them there, whichever message it chooses
+    native = {"messages": [{"content": _told(role, NATIVE_STREAM_ONLY=True)}]}
+    assert _text_protocol(native) == set()
+
+
+@pytest.mark.invariant("INV-RUN-09")
+def test_every_instruction_with_a_tag_of_the_text_protocol_is_known_as_one():
+    tagged = {
+        key
+        for key, text in CORE_INSTRUCTIONS.items()
+        if any(tag in text for tag in TAGS)
+    }
+    # and two that say how a call is written without showing the tag
+    untagged = {"TOOL_USAGE_PROTOCOL", "FUNCTION_CALL_FORMATTING"}
+    assert len(tagged) == 6 and TEXT_PROTOCOL_INSTRUCTIONS == tagged | untagged
+
+    told = ContextMixin._operational_protocols
+    reads = SimpleNamespace(NATIVE_STREAM_ONLY=False)
+    takes = SimpleNamespace(NATIVE_STREAM_ONLY=True)
+    # these are left out and no other, and only for a worker that takes its calls as data
+    for key in CORE_INSTRUCTIONS:
+        alone = assemble_instructions(include_keys=[key])
+        known = key in TEXT_PROTOCOL_INSTRUCTIONS
+        assert told(reads, [key]) == alone
+        assert told(takes, [key]) == ("" if known else alone)

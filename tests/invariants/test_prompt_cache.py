@@ -211,8 +211,8 @@ class _Chat:
             )
             return "".join([text async for text in response.body_iterator])
 
-        said = asyncio.run(go())
-        assert len(calls) == len(script), said
+        self.said = asyncio.run(go())
+        assert len(calls) == len(script), self.said
         self.calls += calls
         self.last_run = run
         return calls

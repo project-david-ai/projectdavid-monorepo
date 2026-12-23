@@ -60,15 +60,16 @@ read again: INV-COD-37, INV-COD-38 and INV-IAM-12, GAP-83 to GAP-85 registered a
 INV-COD-36 restated, no amendment; the import of an archive after the Files service's new storage:
 GAP-86 registered and closed with INV-COD-04 restated, no amendment; prompt caching: INV-RUN-08,
 INV-CNV-10 and INV-INF-18, GAP-87 to GAP-90 registered and closed with INV-COD-35, INV-COD-37 and
-INV-COD-38 restated, constitution v6.2.0) |
+INV-COD-38 restated, constitution v6.2.0; five tasks of a public benchmark on Ergo: INV-RUN-09, GAP-91
+registered and closed with PI-13 restated, no amendment) |
 **Constitution**: v6.2.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (189 invariants, 90 gaps: 1 open, 89 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` (190 invariants, 91 gaps: 1 open, 90 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 1967 of 1967 required mutants of those guards are killed by the suite. The
+enforced in code, and 1990 of 1990 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -286,8 +287,11 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   chat that went on after an hour's pause was answered as if nothing had been said before (GAP-89,
   medium, conversation context); and the callers of the compatible routes were not told what the host had
   stored of their input, which costs more than the rest (GAP-90, low, accounting context).
+- **1 found when five tasks of a public benchmark were run on Ergo, closed** (2026-12-23): Ergo's model was
+  told to write its calls as text, where its worker reads none, and a turn of its reasoning alone completed
+  a Run, so a Run could be completed with nothing done (GAP-91, medium, run execution context).
 
-All 90 gaps are registered: 89 are closed, and GAP-53 is open by decision, encoded as a strict
+All 91 gaps are registered: 90 are closed, and GAP-53 is open by decision, encoded as a strict
 expected failure. GAP-21 to GAP-24, all of the sandbox context,
 were first left open on purpose (the story that asked for the work forbade replacing production
 before acceptance, and each of them changes what operators run today); on 2026-12-14 the
@@ -297,7 +301,7 @@ what a deployer must do about it is in
 [../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md). A gap
 that is registered and not yet fixed is encoded as a strict expected failure
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated. The 89 closed ones keep their entries
+catalogue is updated. The 90 closed ones keep their entries
 (`status: closed`, resolution, regression tests), and required mutants that reopen them are
 killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
 release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
@@ -380,6 +384,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-87 | medium | closed 2026-12-23 | X | INV-RUN-08, INV-COD-37, INV-COD-38 | A prompt cache could serve no Run but the first half of a coding Run |
 | GAP-88 | medium | closed 2026-12-23 | I | INV-INF-18 | One owner's request could be served from another owner's in a managed model's prompt cache |
 | GAP-89 | medium | closed 2026-12-23 | III, X | INV-CNV-10 | The first answer after a pause was given without the conversation before it |
+| GAP-91 | medium | closed 2026-12-23 | III | INV-RUN-09, PI-13 | A Run on Ergo could be completed with nothing done |
 | GAP-12 | low | closed 2026-12-12 | III | INV-CNV-01 | The detailed thread read never reports the owner |
 | GAP-34 | low | closed 2026-12-16 | I | INV-AUT-06 | Updating an Assistant read back another tenant's vector store |
 | GAP-35 | low | closed 2026-12-16 | V | INV-AUT-07 | The sandbox ticket signer had a default secret |
@@ -2756,6 +2761,41 @@ What such a host serves was read in its documentation and measured on one model
 - **Regression test**: `test_prompt_cache.py::test_what_a_host_served_and_stored_is_settled_and_shown_apart`.
 - **Guard**: among M-INF18-01 to M-INF18-20.
 
+## What five benchmark tasks on Ergo showed (closed on 2026-12-23)
+
+Five tasks of a public benchmark were run on Ergo with this code, to see what its prompt cache saves and
+how well it works. One of them was completed after a single call, with no command run and no file changed.
+
+### GAP-91: a Run on Ergo could be completed with nothing done (closed)
+
+- **Where it was**: `orchestration/workers/base_workers/ergo_base.py::ErgoBaseWorker`, which built its
+  context without saying that its calls are data, and let every turn without a call complete the Run; and
+  the message builders of `orchestration/mixins/context_mixin.py`, which left the text protocol out only
+  where a worker said so, and not where an Assistant records decisions or has an engineer's role.
+- **Impact**: Core knows two ways to give a model its tools. Ergo gets them as data, its calls come back as
+  data, and its worker never reads one from the text (`NATIVE_STREAM_ONLY`). Its model was nevertheless
+  told to write a plan and a decision record in tags and to wrap every call in `<fc>` tags as plain text,
+  "or they will fail". Mostly it called its tools as data all the same: of 230 answers one obeyed. That one
+  was a plan, a record and a command as text, which the Run took for the answer, so it ended as `completed`
+  after one step. Chats and research on Ergo were told the same, and there a reader saw the call as text
+  and nothing ran. The other managed models were told so only with decision records or an engineer's role.
+  And a turn that held Ergo's reasoning alone, which PI-13 forbids to complete a Run, completed it: its
+  worker did not flag such a turn, and PI-13, which lists the workers that do not, did not name it.
+- **Resolution**: Ergo's worker asks for the message of the other managed models. One method,
+  `ContextMixin._operational_protocols`, puts the instructions together for every role and leaves the
+  blocks of the text protocol (`TEXT_PROTOCOL_INSTRUCTIONS`) out for a worker that takes calls as data
+  alone. Ergo's worker flags an empty turn as Qwen's does. INV-RUN-09 is new and PI-13 is restated. The
+  workers that read calls from the text say what they said.
+- **Regression tests**: 6 functions of 19 cases in `test_run_completion.py`. The real engine and the real
+  worker of each managed family run in every role with a scripted host, which looks at each request; a
+  host's model that calls its tools in the way that it is told gets its first command carried out, which
+  repeats the benchmark's Run; and every instruction with a tag of the text protocol must be known as one,
+  so that a new one can't slip through. 14 of the cases fail on the code before the change.
+- **Guard**: M-RUN09-01 to M-RUN09-19 and M-PI13-22 to M-PI13-25.
+- **What it does not do**: a model may still write a call as text of its own accord. A managed model's Run
+  then ends with that text as its answer, as before, because text that a model writes is never executed
+  there.
+
 ## Other observations (not invariant violations)
 
 - `api_key_router` is included twice in `routers/__init__.py` (lines 45 and 47): duplicate
@@ -2911,8 +2951,8 @@ What such a host serves was read in its documentation and measured on one model
 
 ## What was verified and what was not
 
-- **Verified offline**: 1833 invariant test cases against the real production code (189 invariants,
-  17 contexts), 1967 required mutants (all killed), registry checks for catalogue, markers, kill
+- **Verified offline**: 1852 invariant test cases against the real production code (190 invariants,
+  17 contexts), 1990 required mutants (all killed), registry checks for catalogue, markers, kill
   list, closed gaps and rendered contracts. 156 of the cases and 14 of the mutants need a MySQL server
   on the same machine: about 13 minutes and 2 minutes. The other tests take about 2 to 13 minutes on 4 cores
   (688 seconds as an unprivileged user for the 2335 after the writers of one Run on a MySQL server

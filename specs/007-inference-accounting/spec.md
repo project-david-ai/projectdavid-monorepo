@@ -421,8 +421,8 @@ Full model: [data-model.md](data-model.md).
   monorepo, changes land here (the legacy `projectdavid-core` repository is archived).
 - Inference providers are infrastructure; the suite never calls one, and keys are generated at
   test time, never committed. What a host's prompt cache does is taken from its documentation and, for
-  Ergo 1.0, from 38 calls that were made for it (016 research O43); the suite proves what Core sends and
-  counts, never that a host serves it again.
+  Ergo 1.0, from 38 calls that were made for it and from five real coding Runs (016 research O43 and O44);
+  the suite proves what Core sends and counts, never that a host serves it again.
 - Core holds no price. What a token read from a cache or written to it costs is the billing service's to
   say, and Core tells it which tokens were which.
 - The encryption key (`PROJECT_DAVID_CREDENTIAL_KEY`, a Fernet key) and the fingerprint key
