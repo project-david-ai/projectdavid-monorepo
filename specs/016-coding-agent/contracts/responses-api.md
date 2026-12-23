@@ -147,7 +147,8 @@ retries a failure whose code it does not know (research O36), as the official cl
 
 Before the stream begins, every error is the error object of chat-completions.md, section 7, with
 the same statuses, types and codes; `param` names the field in this dialect's terms (section 2), and
-an input longer than the model's window is 400 `context_length_exceeded` with `param` `input`. No
+an input longer than the model's window, or than Core itself sends a managed vision model, is 400
+`context_length_exceeded` with `param` `input`. No
 provider text, exception text, host, key or other tenant's identifier is ever part of an error,
 streamed or not.
 

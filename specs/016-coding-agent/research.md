@@ -687,6 +687,10 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
     streams, which escape it, are not touched. Metadata nested 960 deep is read and cannot be written back.
   - A reply of Chat Completions with `reasoning_content`, sent back as it came: 400, `unknown_parameter` (T138).
     A reasoning item of the Responses API and a thinking block of the Messages API were taken.
+  - A coding Run on a Kimi model with 150 KB of history: Core's own check of what it sends a vision model refuses
+    the first request before anything is held, and the Run fails as an internal error, though the window
+    of a million tokens is nearly empty. A chat does the same, and the routes answer 502 (T139). The check came with
+    the vision models, before the coding agent: a token is at least a byte, so it bounds what a call can cost.
 
 ## 3. Outside facts (read 2026-12-17)
 
@@ -2521,6 +2525,9 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
     reply. What a model says is not refused: UTF-8 has no bytes for half of a pair, JSON has an escape for it.
   - *Reasoning that comes back is left out and named (T138).* It is what the other two dialects do, and what the
     model would have read is unchanged for every client that did not send it.
+  - *Core's own bound stays, and whoever meets it is told (T139).* How much Core sends a vision model decides what
+    one call can cost, so raising it is a decision of its own. A coding Run is measured in the unit of the bound,
+    in which the two cannot disagree. The list names it in a field beside the window: the window is the model's own.
 
 ## 5. Relation to each bounded context
 

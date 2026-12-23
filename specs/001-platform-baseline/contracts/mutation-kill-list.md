@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 2207 mutants. The 1083 of the context `coding` stand in [its own contract](../../../specs/016-coding-agent/contracts/invariants.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 2226 mutants. The 1091 of the context `coding` stand in [its own contract](../../../specs/016-coding-agent/contracts/invariants.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1143,3 +1143,14 @@ The list has 2207 mutants. The 1083 of the context `coding` stand in [its own co
 | M-INF11-22 | INV-INF-11 | `apps/core/src/api/entities_api/services/openai_compat_service.py` | Any value passes for a reasoning text. | `test_a_reply_can_be_sent_back_as_it_was_received` |
 | M-INF11-23 | INV-INF-11 | `apps/core/src/api/entities_api/services/openai_compat_service.py` | The reasoning that a caller sent back is left out without a word. | `test_a_reply_can_be_sent_back_as_it_was_received` |
 | M-INF11-24 | INV-INF-11 | `apps/core/src/api/entities_api/services/openai_compat_service.py` | A model is sent a field that its provider may refuse after the hold. | `test_a_reply_can_be_sent_back_as_it_was_received` |
+| M-INF12-05 | INV-INF-12 | `apps/core/src/api/entities_api/services/openai_compat_service.py` | A request over the bound is not told as one that is too long, so no client compacts it. | `test_what_core_itself_does_not_send_to_a_vision_model_is_refused_with_the_reason`, `test_an_image_counts_for_a_fixed_part_of_what_core_sends_a_vision_model` |
+| M-INF12-06 | INV-INF-12 | `apps/core/src/api/entities_api/services/openai_compat_service.py` | An image that Core does not send is answered as a failure of the provider. | `test_what_core_itself_does_not_send_to_a_vision_model_is_refused_with_the_reason` |
+| M-INF12-07 | INV-INF-12 | `apps/core/src/api/entities_api/services/openai_compat_service.py` | The bound that a request met is not named. | `test_what_core_itself_does_not_send_to_a_vision_model_is_refused_with_the_reason` |
+| M-INF12-08 | INV-INF-12 | `apps/core/src/api/entities_api/services/anthropic_messages_service.py` | The Messages API does not name the bound that a request met. | `test_what_core_itself_does_not_send_to_a_vision_model_is_refused_with_the_reason[messages]` |
+| M-INF12-09 | INV-INF-12 | `apps/core/src/api/entities_api/services/openai_compat_service.py` | The model list names a window and not that less is sent. | `test_the_default_source_lists_only_public_and_commissioned_managed_models` |
+| M-INF12-10 | INV-INF-12 | `apps/core/src/api/entities_api/services/openai_compat_service.py` | The model list names a bound for models that have none. | `test_the_default_source_lists_only_public_and_commissioned_managed_models` |
+| M-INF12-11 | INV-INF-12 | `apps/core/src/api/entities_api/services/openai_compat_service.py` | The refusal of an image does not name its message. | `test_what_core_itself_does_not_send_to_a_vision_model_is_refused_with_the_reason`, `test_an_image_counts_for_a_fixed_part_of_what_core_sends_a_vision_model` |
+| M-INF12-12 | INV-INF-12 | `apps/core/src/api/entities_api/clients/managed_vision.py` | A chat that is too long for the model ends as an internal error. | `test_a_chat_that_core_does_not_send_whole_to_a_vision_model_ends_with_the_reason[kimi]` |
+| M-INF12-13 | INV-INF-12 | `apps/core/src/api/entities_api/clients/managed_vision.py` | Images cost nothing of what a request may hold. | `test_an_image_counts_for_a_fixed_part_of_what_core_sends_a_vision_model` |
+| M-INF12-14 | INV-INF-12 | `apps/core/src/api/entities_api/clients/managed_vision.py` | An image counts as the text of its data. | `test_an_image_counts_for_a_fixed_part_of_what_core_sends_a_vision_model` |
+| M-INF12-15 | INV-INF-12 | `apps/core/src/api/entities_api/clients/managed_vision.py` | Core sends a vision model whatever it is given. | `test_what_core_itself_does_not_send_to_a_vision_model_is_refused_with_the_reason`, `test_an_image_counts_for_a_fixed_part_of_what_core_sends_a_vision_model` |

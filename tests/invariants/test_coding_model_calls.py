@@ -1162,6 +1162,8 @@ SUMMED = "Every total was one too high. cart.py was read, and nothing is changed
 SUMMARIES = {
     "ergo": (240, 4_096 + 16_384, "medium"),
     "gpt_oss": (30, 16_000, "medium"),
+    # its window holds a million tokens, but Core sends it no more than 131,072 bytes
+    "kimi": (12, 2_048, "low"),
     "qwen": (60, 4_096, None),
 }
 
@@ -1306,3 +1308,79 @@ def test_a_run_goes_on_when_its_newest_exchange_alone_is_over_the_target(
     (cut,) = condensing._events(db, seen.bundle.thread.id)
     budget = condensation.input_budget(128_000, 2_048)
     assert 0.5 * budget < cut.details["tokens_after"] <= budget
+
+
+def _sent_bytes(call):
+    """A request as Core's own limit on a vision model counts it: every character that is not
+    ASCII as its escape."""
+    told = {"messages": call["messages"], "tools": call.get("tools") or []}
+    return len(json.dumps(told, separators=(",", ":")))
+
+
+@pytest.mark.invariant("INV-COD-12", "INV-COD-13")
+def test_a_long_run_on_a_vision_model_stays_within_what_core_sends_it_at_once(
+    db, make, managed, monkeypatch
+):
+    """Core sends its vision models at most 131,072 bytes in a request, though their windows hold
+    far more tokens. A Run was measured by its window alone, so it went on until a request was over
+    that limit: nothing was sent, and the Run ended as an internal error."""
+    words = "Ж" * 3_000  # 18,000 bytes in a request, and 1,000 tokens where characters are counted
+
+    def answer(body):
+        if _is_summary(body):
+            return whole(SUMMED)(body)
+        turn = sum(1 for call in seen.calls if not _is_summary(call))
+        return (whole(words, LS) if turn <= 16 else whole("Done."))(body)
+
+    seen = _play(db, make, monkeypatch, managed, [answer] * 40, family="kimi")
+    for turn in range(12):  # already more than fits in a request, also for a summary
+        call_id = f"call_{turn:03d}"
+        envelope = condensing._call_envelope(call_id, *LS)
+        condensing._store(db, seen.bundle, "assistant", envelope)
+        condensing._store(db, seen.bundle, "tool", words, tool_call_id=call_id)
+    db.commit()
+
+    client = seen.go()
+
+    assert _run(db, seen).status == "completed", client
+    sizes = [_sent_bytes(call) for call in seen.calls]
+    assert max(sizes) <= 131_072, sizes
+    # the first call for a summary is given as much of the oldest part as a request can hold
+    summaries = [n for n, call in enumerate(seen.calls) if _is_summary(call)]
+    assert summaries == [0, 6, 12, 18]
+    assert "were left out]" in seen.calls[0]["messages"][1]["content"][:200]
+    assert sizes[0] > 100_000
+    # and nothing is left out without one, whose recorded size is that of the request that follows
+    events = condensing._events(db, seen.bundle.thread.id)
+    assert vocabulary.CONTEXT_TRUNCATED not in {event.event_type for event in events}
+    made = [e for e in events if e.event_type == vocabulary.CONTEXT_SUMMARISED]
+    for event, n in zip(made, summaries, strict=True):
+        assert abs(event.details["tokens_after"] * 3 - sizes[n + 1]) < 3_000
+
+
+@pytest.mark.invariant("INV-INF-12", "INV-ARC-03")
+@pytest.mark.parametrize("family", ["kimi", "qwen"])
+def test_a_chat_that_core_does_not_send_whole_to_a_vision_model_ends_with_the_reason(
+    db, make, managed, monkeypatch, family
+):
+    """A chat is never shortened behind its reader's back on these models. That it is longer than
+    Core sends them was "an internal error", which tells nobody what to do."""
+    seen = _play(db, make, monkeypatch, managed, [], family=family, declared=False)
+    condensing._store(db, seen.bundle, "assistant", "Which one?")
+    condensing._store(db, seen.bundle, "user", "x" * 131_072)
+    db.commit()
+
+    client = seen.go()
+
+    if family != "kimi":  # every other managed model is sent what its window holds
+        assert _run(db, seen).status == "completed", client
+        return
+    ended = _run(db, seen)
+    assert ended.status == "failed"
+    assert ended.error == (
+        "The conversation is longer than this model is sent here: at most 131,072 bytes of "
+        "messages and tools, each image counting as 16,384. Start a new conversation or choose "
+        "another model."
+    )
+    assert ended.error in client and "internal" not in client
+    assert seen.calls == [] and managed.billing.calls == []

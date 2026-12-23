@@ -10,11 +10,13 @@ Redis counter of completions in flight, and the deployment's own model servers.
 from __future__ import annotations
 
 import asyncio
+import base64
 import importlib
 import json
 import logging
 import time
 from datetime import datetime, timedelta
+from io import BytesIO
 from types import SimpleNamespace
 
 import httpx
@@ -450,7 +452,7 @@ def test_a_read_only_key_lists_models_and_is_refused_completions(world):
 
 
 # --------------------------------------------------------------------------- INV-INF-08
-@pytest.mark.invariant("INV-INF-08")
+@pytest.mark.invariant("INV-INF-08", "INV-INF-12")
 def test_the_default_source_lists_only_public_and_commissioned_managed_models(
     world, monkeypatch
 ):
@@ -463,6 +465,12 @@ def test_the_default_source_lists_only_public_and_commissioned_managed_models(
         entry = client.get(f"/v1/models/{MANAGED}", headers=_auth(world.key)).json()
         assert entry["id"] == MANAGED and entry["max_completion_tokens"] == 16384
         assert entry["created"] == listed["data"][0]["created"]
+        # What Core sends a model at most stands beside a window that holds far more.
+        assert {
+            model["id"]: model["max_input_bytes"]
+            for model in listed["data"]
+            if "max_input_bytes" in model
+        } == {model["id"]: 131_072 for model in listed["data"] if model["supports_vision"]}
         # Qwen3 VL is publicly listed for every authenticated caller once activated.
         stranger = world.make.user()
         stranger_key = ApiKeyService(world.db).create_key(stranger.id)[0]
@@ -3978,3 +3986,106 @@ def test_an_error_that_names_a_place_is_written_whatever_the_place_is_called(
     else:
         assert (error["code"], error["param"]) == ("unknown_parameter", half)
     assert _spent(world) == (0, 0, 0, 0, 0)
+
+
+VISION = "bedrock/global.moonshotai.kimi-k3.1"  # its window holds a million tokens
+TOO_MUCH = (
+    "This model is sent at most 131,072 bytes of messages and tools, each image counting as "
+    "16,384."
+)
+
+
+def _image_in(route, uri):
+    """A user's message with an image, as each dialect writes it."""
+    if route == "/v1/chat/completions":
+        parts = [{"type": "image_url", "image_url": {"url": uri}}]
+        return {"messages": [*OK_PROMPT, {"role": "user", "content": parts}]}
+    if route == "/v1/responses":
+        parts = [{"type": "input_image", "image_url": uri}]
+        return {"input": [*OK_PROMPT, {"role": "user", "content": parts}]}
+    head, _, data = uri.partition(",")
+    source = {"type": "url", "url": uri}
+    if data:
+        media_type = head.removeprefix("data:").removesuffix(";base64")
+        source = {"type": "base64", "media_type": media_type, "data": data}
+    parts = [{"type": "image", "source": source}]
+    return {"messages": [*OK_PROMPT, {"role": "user", "content": parts}]}
+
+
+@pytest.mark.invariant("INV-INF-11", "INV-INF-12")
+@pytest.mark.parametrize("route, fields", WHOLE_REPLIES)
+def test_what_core_itself_does_not_send_to_a_vision_model_is_refused_with_the_reason(
+    claude, route, fields
+):
+    """Core bounds what it sends to its vision models, whatever their windows hold, and reads their
+    images itself. A request over a bound was answered as a failure of the provider (502), which
+    OpenAI's client sends again twice."""
+    world = claude
+    text = "input" if route == "/v1/responses" else "messages"
+    long = "x" * 131_072
+    whole = long if text == "input" else [{"role": "user", "content": long}]
+    with _client() as client:
+
+        def ask(change):
+            body = {"model": VISION, **fields, **change}
+            return client.post(route, json=body, headers=_auth(world.key))
+
+        for stream in (False, True):
+            answer = ask({text: whole, "stream": stream})
+            assert answer.status_code == 400, answer.text
+            error = answer.json()["error"]
+            if route == MESSAGES:
+                assert error["message"] == (
+                    "prompt is too long: the messages and max_tokens exceed the model's context"
+                    f" window. {TOO_MUCH}"
+                )
+            else:
+                assert (error["code"], error["param"]) == ("context_length_exceeded", text)
+                assert error["message"].endswith(f" maximum context length. {TOO_MUCH}")
+
+        for uri, why in (
+            ("https://example.com/a.png", "Managed vision requires a PNG or JPEG data URI."),
+            ("data:image/webp;base64,AAAA", "Managed vision requires a PNG or JPEG data URI."),
+            ("data:image/png;base64,A", "Invalid image encoding."),
+        ):
+            answer = ask(_image_in(route, uri))
+            assert answer.status_code == 400, (uri, answer.text)
+            error = answer.json()["error"]
+            if route == MESSAGES:
+                assert error["message"] == f"messages.1.content: {why}"
+            else:
+                assert (error["code"], error["message"]) == ("invalid_value", why)
+                assert error["param"] == f"{text}[1].content"
+    assert _spent(world) == (0, 0, 0, 0, 0)
+
+
+@pytest.mark.invariant("INV-INF-12")
+def test_an_image_counts_for_a_fixed_part_of_what_core_sends_a_vision_model(world):
+    """An image's data is no text: each counts 16,384 of the 131,072 bytes, whatever its size."""
+    from PIL import Image
+
+    drawn = BytesIO()
+    Image.new("RGB", (120, 120), "red").save(drawn, format="PNG", compress_level=0)
+    uri = "data:image/png;base64," + base64.b64encode(drawn.getvalue()).decode()
+    assert len(uri) > 3 * 16_384
+
+    def ask(images, letters):
+        parts = [{"type": "image_url", "image_url": {"url": uri}}] * images
+        parts = [{"type": "text", "text": "x" * letters}, *parts]
+        messages = [{"role": "user", "content": parts}]
+        return _complete(world, model="bedrock/qwen.qwen3-vl-235b-a22b", messages=messages)
+
+    room = 131_072 - 4 * 16_384
+    answer = ask(4, room)
+    assert (answer.status_code, answer.json()["error"]["code"]) == (
+        400,
+        "context_length_exceeded",
+    )
+    answer = ask(5, 10)
+    assert answer.status_code == 400
+    assert answer.json()["error"]["message"] == "Too many images in context."
+    assert answer.json()["error"]["param"] == "messages[0].content"
+    assert _spent(world) == (0, 0, 0, 0, 0)
+
+    assert ask(4, room - 1_000).status_code == 200
+    assert _spent(world) == (1, 1, 1, 0, 1)

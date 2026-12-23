@@ -53,6 +53,10 @@ from typing import (
     Tuple,
 )
 
+from src.api.entities_api.clients.managed_vision import (
+    MAX_ESTIMATED_INPUT_TOKENS,
+    message_size,
+)
 from src.api.entities_api.harness import vocabulary as v
 from src.api.entities_api.utilities.safe_errors import (
     ACTION_OUTCOME_UNKNOWN,
@@ -245,11 +249,15 @@ def context_window(
     return config.default_window
 
 
-def input_budget(window: int, completion: Optional[int]) -> int:
-    """``B = W - C - m``, with the margin ``m`` the larger of 1,024 tokens and 2% of ``W``."""
+def input_budget(
+    window: int, completion: Optional[int], most: Optional[int] = None
+) -> int:
+    """``B = W - C - m``, with the margin ``m`` the larger of 1,024 tokens and 2% of ``W``; never
+    more than ``most``, what Core itself sends the model at once (``Measure.most``)."""
     completion = completion if isinstance(completion, int) and completion > 0 else None
     margin = max(MIN_MARGIN, math.ceil(window * MARGIN_SHARE))
-    return window - (completion or UNKNOWN_COMPLETION) - margin
+    budget = window - (completion or UNKNOWN_COMPLETION) - margin
+    return budget if most is None else min(budget, most)
 
 
 def _is_image(part: Any) -> bool:
@@ -275,6 +283,32 @@ def estimate(payload: Mapping[str, Any]) -> int:
         payload = {**payload, "content": kept}
     text = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), default=str)
     return math.ceil(len(text) / CHARS_PER_TOKEN) + images * IMAGE_TOKENS
+
+
+def vision_estimate(payload: Mapping[str, Any]) -> int:
+    """The size of one message as Core's own limit on a managed vision model counts it, in the
+    same unit: bytes, so a character that is not ASCII counts as the escape it is sent as.
+    """
+    return math.ceil(message_size(payload) / CHARS_PER_TOKEN)
+
+
+@dataclass(frozen=True)
+class Measure:
+    """How the size of a message is told, and the most that Core itself sends the model at once,
+    whatever its window (None: nothing but the window bounds it)."""
+
+    of: Callable[[Mapping[str, Any]], int] = estimate
+    most: Optional[int] = None
+
+
+#: Every model but the next ones: its window alone, and the provider's own count of the last call
+#: corrects the estimate.
+BY_WINDOW = Measure()
+#: The managed vision models: Core refuses a longer request before it is sent
+#: (``clients/managed_vision.py``). The margin is for what the transport adds to a context.
+VISION = Measure(
+    vision_estimate, MAX_ESTIMATED_INPUT_TOKENS // CHARS_PER_TOKEN - MIN_MARGIN
+)
 
 
 def digest(content: str) -> str:
@@ -731,7 +765,10 @@ class Conversation:
     where it is stored, and a summary that no event records is an ordinary message.
     """
 
-    def __init__(self, items: Sequence[Item], state: State) -> None:
+    def __init__(
+        self, items: Sequence[Item], state: State, measure: Measure = BY_WINDOW
+    ) -> None:
+        self.measure = measure
         self.items, stray = _answers_at_calls(items)
         self.position = {item.id: index for index, item in enumerate(self.items)}
         self.state = state
@@ -790,8 +827,13 @@ class Conversation:
     def unit_size(self, unit: Unit, masked: bool) -> int:
         key = (unit.start, masked)
         if key not in self._sizes:
-            self._sizes[key] = sum(estimate(p) for p in self._sent(unit, masked))
+            size = self.measure.of
+            self._sizes[key] = sum(size(p) for p in self._sent(unit, masked))
         return self._sizes[key]
+
+    def over(self, state: State) -> "Conversation":
+        """The same conversation, measured alike, with other boundaries."""
+        return Conversation(self.items, state, self.measure)
 
     # -- the context -----------------------------------------------------------------------------
 
@@ -800,7 +842,7 @@ class Conversation:
     ) -> List[Dict[str, Any]]:
         """The messages a call is sent, system message first."""
         if state is not None and state is not self.state:
-            return Conversation(self.items, state).build(system)
+            return self.over(state).build(system)
         covered, mask_at = self.covered, self._at(self.state.mask_id)
         context: List[Dict[str, Any]] = [dict(system)]
         context += [dict(self.items[p].payload) for p in self.pinned(covered)]
@@ -814,10 +856,11 @@ class Conversation:
         """The estimated size of ``build`` (with another covered boundary, if given)."""
         covered = self.covered if covered is None else covered
         mask_at = self._at(self.state.mask_id)
-        total = estimate(system)
-        total += sum(estimate(self.items[p].payload) for p in self.pinned(covered))
+        size = self.measure.of
+        total = size(system)
+        total += sum(size(self.items[p].payload) for p in self.pinned(covered))
         if self.state.summary is not None:
-            total += estimate(summary_payload(self.state.summary))
+            total += size(summary_payload(self.state.summary))
         for unit in self.visible(covered):
             total += self.unit_size(unit, self._masked(unit, mask_at))
         return total
@@ -836,8 +879,8 @@ class Conversation:
 
     def minimal_size(self, system: Mapping[str, Any]) -> int:
         """The system message, the task, the request and the newest exchange, whole."""
-        total = estimate(system)
-        total += sum(estimate(self.items[p].payload) for p in self.head)
+        size = self.measure.of
+        total = size(system) + sum(size(self.items[p].payload) for p in self.head)
         for unit in self.newest:
             if not self._head_item(unit):
                 total += self.unit_size(unit, False)
@@ -986,15 +1029,21 @@ def summary_content(text: str) -> str:
     return f"{SUMMARY_PREFIX}\n\n{text.strip()}"
 
 
-def clip_transcript(transcript: str, limit_tokens: int) -> str:
+def clip_transcript(
+    transcript: str, limit_tokens: int, measure: Measure = BY_WINDOW
+) -> str:
     """At most ``limit_tokens`` estimated tokens of a transcript, its newest part kept, with a
     line that says how much of its start was left out."""
-    limit_chars = max(0, limit_tokens * CHARS_PER_TOKEN)
-    if len(transcript) <= limit_chars:
+    kept = transcript[
+        max(0, len(transcript) - max(0, limit_tokens * CHARS_PER_TOKEN)) :
+    ]
+    while kept and measure.most and measure.of({"content": kept}) > limit_tokens:
+        # What counts there is what is sent, and a character may be sent as six bytes or twelve.
+        kept = kept[len(kept) // 8 + 1 :]
+    if len(kept) == len(transcript):
         return transcript
-    kept = transcript[len(transcript) - limit_chars :]
     return (
-        f"{TRANSCRIPT_HEADER}\n\n[the first {len(transcript) - limit_chars:,} characters "
+        f"{TRANSCRIPT_HEADER}\n\n[the first {len(transcript) - len(kept):,} characters "
         f"of the conversation were left out]\n\n{kept}"
     )
 

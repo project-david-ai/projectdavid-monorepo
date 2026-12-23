@@ -996,14 +996,18 @@ invariants:
     context: accounting
     aggregate: InferenceUsageAttempt
     rule: >-
-      The body size, the message and tool counts, the completion budget (at most the model's cap)
-      and the owner's completions in flight are checked before the attempt is claimed; a request
-      refused by any of them spends nothing, and a completion gives its slot back when it ends (a
-      slot left by a process that died expires).
+      The body size, the message and tool counts, the completion budget (at most the model's cap),
+      what Core itself sends a managed vision model at most (131,072 bytes of messages and tools, of
+      which each image counts 16,384, and the images that it reads) and the owner's completions in
+      flight are checked before the attempt is claimed; a request refused by any of them spends nothing
+      and is told what it met, and a completion gives its slot back when it ends (a slot left by a
+      process that died expires). A Run on such a model that meets the same limit fails with its words.
     status: enforced
     code:
       - apps/core/src/api/entities_api/routers/openai_compat_router.py::_read_body
       - apps/core/src/api/entities_api/services/openai_compat_service.py::check_for_model
+      - apps/core/src/api/entities_api/services/openai_compat_service.py::managed_events
+      - apps/core/src/api/entities_api/clients/managed_vision.py::prepare_managed_vision_request
       - apps/core/src/api/entities_api/services/inflight_limit.py::InFlightLimiter
   - id: INV-INF-13
     kind: aggregate
@@ -2508,7 +2512,9 @@ invariants:
       A coding Run's context is built for its model's window: the input budget is the window
       (from the managed registry, the deployment's record, the operator's model limits, else a
       default, in that order) less the call's completion budget and a margin, the larger of 1,024
-      tokens and 2% of the window. Every context that the Run sends keeps the system message,
+      tokens and 2% of the window; a managed vision model, which Core itself sends no more than
+      131,072 bytes at once, has no larger budget than that, and its contexts are measured as that
+      limit counts them. Every context that the Run sends keeps the system message,
       the task and the Run's own request in full, holds only whole tool exchanges and keeps the
       newest exchange and what follows it as stored; its estimated size is within the budget. An
       exchange that the thread does not hold whole is completed in what a call sees, never in the
@@ -2528,6 +2534,7 @@ invariants:
       - apps/core/src/api/entities_api/services/coding_condensation.py::settings
       - apps/core/src/api/entities_api/services/coding_condensation.py::context_window
       - apps/core/src/api/entities_api/services/coding_condensation.py::input_budget
+      - apps/core/src/api/entities_api/services/coding_condensation.py::Measure
       - apps/core/src/api/entities_api/services/coding_condensation.py::Conversation
       - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_condensed_coding_context
       - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_condense
@@ -6830,3 +6837,32 @@ gaps:
       API with a thinking block.
     regression_tests:
       - test_openai_compat.py::test_a_reply_can_be_sent_back_as_it_was_received
+  - id: GAP-116
+    severity: medium
+    status: closed
+    title: What Core itself does not send a vision model ended as an internal error or a failure of its provider
+    invariants: [INV-COD-12, INV-COD-13, INV-INF-12]
+    observed:
+      - apps/core/src/api/entities_api/clients/managed_vision.py::prepare_managed_vision_request
+      - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_condensed_coding_context
+      - apps/core/src/api/entities_api/services/openai_compat_service.py::managed_events
+    impact: >-
+      Core bounds what it sends its managed vision models (131,072 bytes in a request, at most four
+      images, PNG or JPEG data), whatever their windows hold, and nothing that measures a context knew
+      it. A coding Run was condensed for a window of up to a million tokens, so a long one went on until a
+      request was over the bound and then failed as an internal error, as did a long chat. The compatible
+      routes answered 502, as if the provider had failed, which OpenAI's client sends again twice; an image
+      in another format or at an address got the same answer. Nothing was sent or held.
+    remediation: >-
+      Condense a coding Run in time, tell whoever meets the bound what it is, and keep it as high as it was.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-23 (spec 016 T139, spec 007 T025). A coding Run on such a model is measured in the
+      unit of the bound and has no larger budget, for its summaries too. The refusals have words of their
+      own, which a Run fails with and which the routes answer with 400 (`context_length_exceeded`, or
+      `invalid_value` for an image). The model list names the bound in `max_input_bytes`.
+    regression_tests:
+      - test_coding_model_calls.py::test_a_long_run_on_a_vision_model_stays_within_what_core_sends_it_at_once
+      - test_coding_model_calls.py::test_a_chat_that_core_does_not_send_whole_to_a_vision_model_ends_with_the_reason
+      - test_openai_compat.py::test_what_core_itself_does_not_send_to_a_vision_model_is_refused_with_the_reason
+      - test_openai_compat.py::test_an_image_counts_for_a_fixed_part_of_what_core_sends_a_vision_model

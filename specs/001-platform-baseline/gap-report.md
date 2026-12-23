@@ -412,6 +412,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-113 | medium | closed 2026-12-23 | X | INV-COD-28 | A Run that its owner cancelled while it explored went on until its explorers had ended |
 | GAP-114 | medium | closed 2026-12-23 | III | INV-INF-09, INV-INF-11, INV-INF-16 | A completion of the compatible routes was paid for and then answered with a plain 500 |
 | GAP-115 | medium | closed 2026-12-23 | VII | INV-INF-11 | Chat Completions refused its own reply when a client sent it back with its reasoning |
+| GAP-116 | medium | closed 2026-12-23 | III, V | INV-COD-12, INV-COD-13, INV-INF-12 | What Core itself does not send a vision model ended as an internal error or a failure of its provider |
 | GAP-12 | low | closed 2026-12-12 | III | INV-CNV-01 | The detailed thread read never reports the owner |
 | GAP-34 | low | closed 2026-12-16 | I | INV-AUT-06 | Updating an Assistant read back another tenant's vector store |
 | GAP-35 | low | closed 2026-12-16 | V | INV-AUT-07 | The sandbox ticket signer had a default secret |
@@ -3097,6 +3098,24 @@ they doubted, and named the sentence of the contract that each finding breaks.
   `X-ProjectDavid-Ignored-Params`, as the two other dialects do with theirs. INV-INF-11 is restated.
 - **Regression test**: `test_openai_compat.py::test_a_reply_can_be_sent_back_as_it_was_received`.
 - **Guard**: M-INF11-20 to M-INF11-24.
+
+### GAP-116: What Core itself does not send a vision model ended as an internal error or a failure of its provider (closed)
+
+- **Where it was**: `clients/managed_vision.py::prepare_managed_vision_request`, whose refusals were plain errors;
+  `condensation_mixin.py::_condensed_coding_context`, which knew a model's window and not that bound; and
+  `services/openai_compat_service.py::managed_events`, which answered every error that it did not know as the provider's.
+- **Impact**: Core sends its managed vision models at most 131,072 bytes in a request and at most four images, PNG or
+  JPEG data, whatever their windows hold. A long coding Run on one of them went on until a request was over the
+  bound and then failed as an internal error, as did a long chat. The compatible routes answered 502, which OpenAI's
+  client sends again twice, also for an image in another format or at an address. Nothing was sent or held.
+- **Resolution**: a coding Run on such a model is measured in the unit of the bound and condensed in time. The refusals
+  have fixed words of their own: a Run fails with them, and the routes answer 400 with them. The model list names the
+  bound in `max_input_bytes`. It is as high as it was. INV-COD-12 and INV-INF-12 are restated.
+- **Regression tests**: `test_a_long_run_on_a_vision_model_stays_within_what_core_sends_it_at_once` and
+  `test_a_chat_that_core_does_not_send_whole_to_a_vision_model_ends_with_the_reason` in `test_coding_model_calls.py`;
+  `test_what_core_itself_does_not_send_to_a_vision_model_is_refused_with_the_reason` and
+  `test_an_image_counts_for_a_fixed_part_of_what_core_sends_a_vision_model` in `test_openai_compat.py`.
+- **Guard**: M-COD12-26 to M-COD12-31, M-COD13-25, M-COD13-26, M-INF12-05 to M-INF12-15.
 
 ## Other observations (not invariant violations)
 

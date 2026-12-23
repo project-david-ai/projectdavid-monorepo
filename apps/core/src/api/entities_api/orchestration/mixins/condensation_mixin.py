@@ -85,7 +85,10 @@ class CondensationMixin:
         window = condensation.context_window(
             requested, deployment_window=self._condensation_window, config=config
         )
-        budget = condensation.input_budget(window, self._completion_budget(requested))
+        measure = condensation.VISION if managed_vision else condensation.BY_WINDOW
+        budget = condensation.input_budget(
+            window, self._completion_budget(requested), measure.most
+        )
         run_id = getattr(self, "_active_run_id", None)
         owner = await self._condensation_owner(run_id)
 
@@ -134,8 +137,11 @@ class CondensationMixin:
             if owner
             else condensation.State()
         )
-        conversation = condensation.Conversation(items, state)
-        delta = await self._condensation_delta(owner, run_id)
+        conversation = condensation.Conversation(items, state, measure)
+        # What the provider counted corrects an estimate of tokens. Core's own limit counts bytes.
+        delta = (
+            await self._condensation_delta(owner, run_id) if measure.most is None else 0
+        )
 
         outcome = condensation.Outcome(budget=budget)
         size = conversation.size(system) + delta
@@ -202,8 +208,8 @@ class CondensationMixin:
         # 1. Masking: no model call.
         boundary = conversation.mask_boundary(config.keep_recent)
         if boundary is not None:
-            masked = condensation.Conversation(
-                conversation.items, condensation.with_mask(conversation.state, boundary)
+            masked = conversation.over(
+                condensation.with_mask(conversation.state, boundary)
             )
             after = masked.size(system) + delta
             if after < size and await self._record_boundary(
@@ -251,13 +257,12 @@ class CondensationMixin:
         event_id = await self._record_boundary(
             harness, v.CONTEXT_TRUNCATED, boundary, size, after
         )
-        conversation = condensation.Conversation(
-            conversation.items,
+        conversation = conversation.over(
             condensation.with_cut(
                 conversation.state,
                 boundary,
                 event_id if event_id is not None else _now_us(),
-            ),
+            )
         )
         outcome.steps.append("truncated")
         return conversation, after
@@ -279,10 +284,12 @@ class CondensationMixin:
         run_id = getattr(self, "_active_run_id", None)
         max_tokens = self._condensation_summary_tokens(config)
         instruction = condensation.summary_request("")[0]
+        measure = conversation.measure
         transcript = condensation.clip_transcript(
             conversation.transcript(middle),
-            condensation.input_budget(window, max_tokens)
-            - condensation.estimate(instruction),
+            condensation.input_budget(window, max_tokens, measure.most)
+            - measure.of(instruction),
+            measure,
         )
         started = _now_us()
         try:
@@ -316,8 +323,8 @@ class CondensationMixin:
         )
         message_id = UtilsInterface.IdentifierService.generate_message_id()
         summary = condensation.Summary(message_id, boundary, content, 0)
-        summarised = condensation.Conversation(
-            conversation.items, condensation.with_summary(conversation.state, summary)
+        summarised = conversation.over(
+            condensation.with_summary(conversation.state, summary)
         )
         after = summarised.size(system) + delta
         now = int(time.time())
@@ -352,10 +359,7 @@ class CondensationMixin:
             return None
         summary = replace(summary, event_id=event_id)
         return (
-            condensation.Conversation(
-                conversation.items,
-                condensation.with_summary(conversation.state, summary),
-            ),
+            conversation.over(condensation.with_summary(conversation.state, summary)),
             after,
         )
 

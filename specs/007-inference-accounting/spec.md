@@ -341,9 +341,9 @@ mark_stands or served_and_stored or every_managed_model"`.
   every message that it has answered with; MUST name the
   parameters it accepts without applying; and MUST answer every error with an OpenAI error object
   with a fixed text. Invariant: INV-INF-11.
-- **FR-015** (route limits): The body size, the message and tool counts, the completion budget and
-  the owner's completions in flight MUST be checked before the attempt is claimed.
-  Invariant: INV-INF-12.
+- **FR-015** (route limits): The body size, the message and tool counts, the completion budget, what Core
+  itself sends a managed vision model at most and the owner's completions in flight MUST be checked before
+  the attempt is claimed, and a refusal MUST say what was met. Invariant: INV-INF-12.
 - **FR-016** (route sources): The route MUST serve the deployment's own open models only when the
   operator turns `local` on, MUST send such a call only to the deployment's own inference and
   never to the managed billing service, and MUST never serve a provider's model.

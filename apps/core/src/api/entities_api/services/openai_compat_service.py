@@ -43,6 +43,12 @@ from src.api.entities_api.clients.inference_accounting_context import (
 )
 from src.api.entities_api.clients.inference_usage import InferenceUsage
 from src.api.entities_api.clients.managed_billing_bridge import ManagedBillingBridge
+from src.api.entities_api.clients.managed_vision import (
+    LIMIT,
+    MAX_ESTIMATED_INPUT_TOKENS,
+    ManagedVisionRefused,
+    ManagedVisionTooLong,
+)
 from src.api.entities_api.clients.ollama_client import OllamaHistoryError
 from src.api.entities_api.clients.unified_async_client import (
     ManagedContextLengthExceeded,
@@ -136,7 +142,9 @@ def slot_seconds() -> int:
 class CompatError(Exception):
     """An OpenAI error object with a fixed text; never a provider's or an exception's text."""
 
-    def __init__(self, status, error_type, code, message, param=None, headers=None):
+    def __init__(
+        self, status, error_type, code, message, param=None, headers=None, limit=None
+    ):
         super().__init__(code)
         self.status = status
         self.error_type = error_type
@@ -144,11 +152,13 @@ class CompatError(Exception):
         self.message = message
         self.param = param
         self.headers = dict(headers or {})
+        # A limit of Core's own that was met, in a sentence that each dialect adds to its text.
+        self.limit = limit
 
     def body(self) -> dict:
         return {
             "error": {
-                "message": self.message,
+                "message": " ".join(filter(None, (self.message, self.limit))),
                 "type": self.error_type,
                 "param": self.param,
                 "code": self.code,
@@ -202,14 +212,10 @@ def unknown(param: str) -> CompatError:
     )
 
 
-def invalid(param: Optional[str]) -> CompatError:
-    return CompatError(
-        400,
-        "invalid_request_error",
-        "invalid_value",
-        "Invalid value for this parameter.",
-        param=param,
-    )
+def invalid(
+    param: Optional[str], why: str = "Invalid value for this parameter."
+) -> CompatError:
+    return CompatError(400, "invalid_request_error", "invalid_value", why, param=param)
 
 
 def request_too_large() -> CompatError:
@@ -249,7 +255,9 @@ def provider_rejected() -> CompatError:
     )
 
 
-def context_length_exceeded(param: str = "messages") -> CompatError:
+def context_length_exceeded(
+    param: str = "messages", limit: Optional[str] = None
+) -> CompatError:
     return CompatError(
         400,
         "invalid_request_error",
@@ -257,6 +265,7 @@ def context_length_exceeded(param: str = "messages") -> CompatError:
         "The messages and the requested completion exceed the model's maximum"
         " context length.",
         param=param,
+        limit=limit,
     )
 
 
@@ -753,6 +762,8 @@ class CatalogueEntry:
     source: str  # "managed" or "local"
     cap: int
     context_window: Optional[int] = None
+    # What Core sends the model at most in one request, whatever its window holds.
+    max_input_bytes: Optional[int] = None
     created: int = LISTED_SINCE
     tools: bool = True
     vision: bool = False
@@ -768,6 +779,8 @@ class CatalogueEntry:
         }
         if self.context_window is not None:
             body["context_window"] = self.context_window
+        if self.max_input_bytes is not None:
+            body["max_input_bytes"] = self.max_input_bytes
         body["max_completion_tokens"] = self.cap
         if self.source == "managed":
             body["supports_tools"] = self.tools
@@ -792,6 +805,7 @@ def _managed_entries(owner_user_id: str) -> list:
                 source="managed",
                 cap=spec.completion_cap,
                 context_window=spec.context_window,
+                max_input_bytes=MAX_ESTIMATED_INPUT_TOKENS if spec.vision else None,
                 created=spec.created,
                 tools=spec.tools,
                 vision=spec.vision,
@@ -1235,6 +1249,15 @@ async def managed_events(entry, request, budget, owner_user_id, observation):
         raise insufficient_quota() from None
     except ManagedContextLengthExceeded:
         raise context_length_exceeded(request.input_param) from None
+    except ManagedVisionTooLong:
+        raise context_length_exceeded(
+            request.input_param, f"This model is sent {LIMIT}."
+        ) from None
+    except ManagedVisionRefused as exc:
+        # An image that Core itself keeps from the model, in Core's own words.
+        raise invalid(
+            request.image_param or request.input_param, f"{exc.public_message}."
+        ) from None
     except ManagedRequestRejected:
         raise provider_rejected() from None
     except CompatError:

@@ -595,6 +595,8 @@ def error_object(error: CompatError) -> dict:
     text = _WORDS.get(error.code, error.message)
     if error.param and error.code != "context_length_exceeded":
         text = f"{error.param}: {text}"
+    if error.limit:
+        text = f"{text}. {error.limit}"
     return {"type": _TYPES.get(error.status, "api_error"), "message": text}
 
 

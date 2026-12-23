@@ -61,7 +61,7 @@ field below is checked before the attempt is claimed, so a refused request spend
 | `model` | required; an id from `GET /v1/models` (for example `bedrock/qwen.qwen3-coder-next`); otherwise 404 `model_not_found` |
 | `messages` | required; 1 to `OPENAI_COMPAT_MAX_MESSAGES` (default 4,096) |
 | message roles | `system`, `developer` (sent as `system`), `user`, `assistant`, `tool`; `function` is refused |
-| message content | a string, or a list of parts. Text parts are concatenated in order (OpenHands sends lists, research O2); `cache_control` on a text part is ignored; an image part is accepted only for a model the registry marks as vision; any other part is refused |
+| message content | a string, or a list of parts. Text parts are concatenated in order (OpenHands sends lists, research O2); `cache_control` on a text part is ignored; an image part is accepted only for a model the registry marks as vision, and only as Core sends one to it: the data of a PNG or a JPEG in the URL itself, at most four in a request, each of at most 5 MiB and 16 million pixels (section 7); any other part is refused |
 | `assistant` messages | may carry `tool_calls` (type `function`, `id`, `function.name`, `function.arguments` as a string) with empty or null content; a message of the route's own (section 5) is accepted as it came |
 | `tool` messages | need a `tool_call_id` that answers a call of the closest preceding `assistant` message; otherwise 400 (a provider would refuse it after admission) |
 | `tools` | 0 to `OPENAI_COMPAT_MAX_TOOLS` (default 128) tools of type `function`; a name matches `^[A-Za-z0-9_-]{1,64}$`; `parameters` is a JSON Schema object; `strict` is accepted and not applied |
@@ -218,7 +218,8 @@ it.
 | Status | `type` | `code` | When |
 |---|---|---|---|
 | 400 | `invalid_request_error` | `unsupported_parameter`, `invalid_value`, `unknown_parameter` | section 3; `param` names the field, whatever JSON value it holds (a list or an object where a word belongs is `invalid_value`), and is null for a body that is not a JSON object, nests more than 200 lists and objects inside each other or holds a number that JSON cannot carry, such as `NaN` or `1e999` (tasks T101, GAP-70; T137, GAP-114) |
-| 400 | `invalid_request_error` | `context_length_exceeded` | the provider confirms that the messages and the requested completion exceed the model's window: its 400 `validation_error` with no parameter and a message that gives the maximum context length (research O22; decided on 2026-12-18, M8). Classified, never forwarded; `param` is `messages`; the hold is released. A refusal of any other shape is 502 `upstream_error` and its hold waits for reconciliation |
+| 400 | `invalid_request_error` | `context_length_exceeded` | the provider confirms that the messages and the requested completion exceed the model's window: its 400 `validation_error` with no parameter and a message that gives the maximum context length (research O22; decided on 2026-12-18, M8). Classified, never forwarded; `param` is `messages`; the hold is released. A refusal of any other shape is 502 `upstream_error` and its hold waits for reconciliation. Or, for a managed vision model, the request is longer than Core itself sends one at once, whatever its window holds: 131,072 bytes of messages and tools (their JSON in ASCII), of which each image counts 16,384. The text then names that limit, and nothing was claimed or held (tasks T139, GAP-116) |
+| 400 | `invalid_request_error` | `invalid_value` | an image that Core does not send a managed vision model (section 3): `param` names its message, and the text is the one of Core's own that says why, such as `Managed vision requires a PNG or JPEG data URI.` |
 | 400 | `invalid_request_error` | `provider_rejected` | the provider confirms the request invalid for another reason |
 | 401 | `invalid_request_error` | `invalid_api_key` | section 2 |
 | 402 | `insufficient_quota` | `insufficient_quota` | the billing service refuses the hold (research D8, M2) |
@@ -254,6 +255,8 @@ therefore not retried, and an agent out of credit stops.
   window none of these gives. The example's 262,144 is the limit that the endpoint reported for
   Qwen3 Coder Next, whose card rounds it to 256K; the limit counts the requested output tokens
   with the input.
+- `max_input_bytes`, only on the managed vision models, is what Core sends the model at most in one request
+  (section 7): 131,072, far less than `context_window`, which stays the model's own (tasks T139).
 - `GET /v1/models/{model}` returns one entry, or 404 `model_not_found` like an unknown model.
 
 ## 9. Logs and records

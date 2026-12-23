@@ -826,8 +826,8 @@ Phase 1 (the route):
   insufficient credit MUST be 402 `insufficient_quota`; no provider text, internal detail or key
   MUST reach the caller. Proposed invariant: INV-INF-11.
 - **FR-008** (limits): Body size, message count, tool count, completion budget (at most the model's
-  cap) and a per-owner number of completions in flight MUST be checked before the attempt is
-  claimed. Proposed invariant: INV-INF-12.
+  cap), what Core itself sends a managed vision model at most and a per-owner number of completions in
+  flight MUST be checked before the attempt is claimed. Proposed invariant: INV-INF-12.
 - **FR-009** (catalogue): The managed model registry MUST state each model's context window from the
   capability data that the maintainer provides or, until that data gives it, from the provider's
   published documentation, a rounded figure as its lower bound, or from a live check of the
@@ -1097,7 +1097,8 @@ Phase 2c (pushes from sessions; contract: contracts/git-push.md; proposed and bu
 Phase 3 (condensation):
 
 - **FR-028** (what stays): The context of every model call of a coding Run MUST keep the system
-  message, the thread's first user message, the Run's own request and every tool exchange whole;
+  message, the thread's first user message, the Run's own request and every tool exchange whole, and
+  MUST fit both the model's window and what Core itself sends the model at once (task T139);
   the thread MUST keep every stored message unchanged. Invariant: INV-COD-12 (catalogued with
   phase 3).
 - **FR-029** (trust and cost): A summary MUST be used only if an engine ledger event records its

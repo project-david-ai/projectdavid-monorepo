@@ -725,8 +725,8 @@ mutants:
     invariant: INV-COD-38
     file: apps/core/src/api/entities_api/services/coding_condensation.py
     edits:
-      - find: "            self._sizes[key] = sum(estimate(p) for p in self._sent(unit, masked))\n"
-        replace: "            plain = [replace(item, line=None) for item in self.items]\n            show = masked_unit if masked else unit_payloads\n            self._sizes[key] = sum(map(estimate, _as_sent(show(plain, unit))))\n"
+      - find: "            self._sizes[key] = sum(size(p) for p in self._sent(unit, masked))\n"
+        replace: "            plain = [replace(item, line=None) for item in self.items]\n            show = masked_unit if masked else unit_payloads\n            self._sizes[key] = sum(map(size, _as_sent(show(plain, unit))))\n"
     tests: [test_coding_model_calls.py::test_the_line_is_counted_and_stands_in_a_result_of_the_tool_alone]
     rationale: "The context is measured without the lines, so what is sent is longer than what was planned."
 

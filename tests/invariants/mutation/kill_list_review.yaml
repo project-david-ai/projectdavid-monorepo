@@ -609,8 +609,8 @@ mutants:
     invariant: INV-COD-12
     file: apps/core/src/api/entities_api/services/coding_condensation.py
     edits:
-      - find: "            self._sizes[key] = sum(estimate(p) for p in self._sent(unit, masked))\n"
-        replace: "            show = masked_unit if masked else unit_payloads\n            own = {id(self.items[i].payload) for i in range(unit.start, unit.end)}\n            answered = {self.items[i].payload.get(\"tool_call_id\") for i in range(unit.start, unit.end)}\n            self._sizes[key] = sum(\n                estimate(p)\n                for p in show(self.items, unit)\n                if p.get(\"role\") != \"tool\" or p.get(\"tool_call_id\") in answered\n            )\n"
+      - find: "            self._sizes[key] = sum(size(p) for p in self._sent(unit, masked))\n"
+        replace: "            show = masked_unit if masked else unit_payloads\n            own = {id(self.items[i].payload) for i in range(unit.start, unit.end)}\n            answered = {self.items[i].payload.get(\"tool_call_id\") for i in range(unit.start, unit.end)}\n            self._sizes[key] = sum(\n                size(p)\n                for p in show(self.items, unit)\n                if p.get(\"role\") != \"tool\" or p.get(\"tool_call_id\") in answered\n            )\n"
     tests: [test_coding_condensation.py::test_exchanges_without_an_answer_or_with_a_late_one_are_condensed_as_whole_ones]
     rationale: The fixed answers that a call is given are not counted, so a context is measured smaller than it is sent.
 

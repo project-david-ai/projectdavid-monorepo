@@ -41,7 +41,7 @@ attempt is claimed, so a refused request spends nothing.
 | `max_tokens` | required, as on Anthropic's own service; 1 to the model's completion cap |
 | `messages` | required; 1 to `OPENAI_COMPAT_MAX_MESSAGES` messages, sent to the model in their order |
 | `system` | a string or a list of text blocks, joined; sent to the model as the first system message |
-| a `user` message | a string, or a list of blocks: `tool_result` blocks first, then `text` and `image` blocks (an image as `base64` data of `image/jpeg`, `image/png`, `image/gif` or `image/webp`, or as a `url`, for a model the registry marks as vision, as on Chat Completions) |
+| a `user` message | a string, or a list of blocks: `tool_result` blocks first, then `text` and `image` blocks (an image as `base64` data of `image/jpeg`, `image/png`, `image/gif` or `image/webp`, or as a `url`, for a model the registry marks as vision; what Core sends such a model is less, PNG and JPEG data alone, as on Chat Completions, and the rest is refused with the reason) |
 | a `tool_result` block | its `tool_use_id` must answer a `tool_use` of the closest preceding assistant message, as a `tool` message must on Chat Completions; otherwise 400 naming `messages.<i>.content.<j>.tool_use_id` (a provider would refuse it after admission). Its `content` is a string, or a list of `text` blocks, joined; it reaches the model as a `tool` message |
 | an `assistant` message | a string, or a list of `text` and `tool_use` blocks (`id` of 1 to 256 characters, `name`, `input` an object), sent as one assistant turn whose calls keep the caller's ids |
 | a `system` message in `messages` | a string or text blocks, sent as a system message in its place (Claude Code sends them, research O37) |
@@ -170,7 +170,8 @@ nests more than 200 lists and objects inside each other or holds a number that J
 names no field (tasks T101, GAP-70; T137, GAP-114). An input longer than the model's window is 400
 `invalid_request_error` with the message `prompt is too long: the messages and max_tokens exceed
 the model's context window`, on which Claude Code compacts its conversation and goes on (research
-O37). No provider text, exception text, host, key or other tenant's identifier is ever part of an
+O37); one that is longer than Core itself sends a managed vision model gets the same message with that
+limit behind it (chat-completions.md, section 7; tasks T139). No provider text, exception text, host, key or other tenant's identifier is ever part of an
 error, streamed or not.
 
 ## 7. Logs and records

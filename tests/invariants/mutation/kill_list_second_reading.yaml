@@ -484,3 +484,174 @@ mutants:
         replace: "        if message.get(\"reasoning_content\"):\n            clean[\"reasoning_content\"] = message[\"reasoning_content\"]\n        out.append(clean)\n    return out, first_image, ignored\n"
     tests: ["test_openai_compat.py::test_a_reply_can_be_sent_back_as_it_was_received"]
     rationale: "A model is sent a field that its provider may refuse after the hold."
+
+  - id: M-COD12-26
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "        measure = condensation.VISION if managed_vision else condensation.BY_WINDOW\n"
+        replace: "        measure = condensation.BY_WINDOW\n"
+    tests: ["test_coding_model_calls.py::test_a_long_run_on_a_vision_model_stays_within_what_core_sends_it_at_once"]
+    rationale: "A coding Run on a vision model is measured by its window alone."
+
+  - id: M-COD12-27
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "            window, self._completion_budget(requested), measure.most\n"
+        replace: "            window, self._completion_budget(requested)\n"
+    tests: ["test_coding_model_calls.py::test_a_long_run_on_a_vision_model_stays_within_what_core_sends_it_at_once"]
+    rationale: "The contexts are measured in bytes, and the budget is still the window's."
+
+  - id: M-COD12-28
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "            await self._condensation_delta(owner, run_id) if measure.most is None else 0\n"
+        replace: "            await self._condensation_delta(owner, run_id)\n"
+    tests: ["test_coding_model_calls.py::test_a_long_run_on_a_vision_model_stays_within_what_core_sends_it_at_once"]
+    rationale: "The provider's count of tokens corrects a size in bytes."
+
+  - id: M-COD12-29
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "    vision_estimate, MAX_ESTIMATED_INPUT_TOKENS // CHARS_PER_TOKEN - MIN_MARGIN\n"
+        replace: "    estimate, MAX_ESTIMATED_INPUT_TOKENS // CHARS_PER_TOKEN - MIN_MARGIN\n"
+    tests: ["test_coding_model_calls.py::test_a_long_run_on_a_vision_model_stays_within_what_core_sends_it_at_once"]
+    rationale: "A letter that is sent as six bytes counts as one character."
+
+  - id: M-COD12-30
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "        return Conversation(self.items, state, self.measure)\n"
+        replace: "        return Conversation(self.items, state)\n"
+    tests: ["test_coding_model_calls.py::test_a_long_run_on_a_vision_model_stays_within_what_core_sends_it_at_once"]
+    rationale: "Once a step has made room, the context is measured by its window again."
+
+  - id: M-COD12-31
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "        measure = condensation.VISION if managed_vision else condensation.BY_WINDOW\n"
+        replace: "        measure = condensation.VISION\n"
+    tests: ["test_coding_condensation.py::test_every_context_of_two_coding_runs_keeps_the_task_the_request_and_whole_exchanges[managed]"]
+    rationale: "Every model is held to the bound of the vision models."
+
+  - id: M-COD13-25
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "    while kept and measure.most and measure.of({\"content\": kept}) > limit_tokens:\n"
+        replace: "    while False:\n"
+    tests: ["test_coding_model_calls.py::test_a_long_run_on_a_vision_model_stays_within_what_core_sends_it_at_once"]
+    rationale: "The call for a summary holds more than Core sends, so none is made and the oldest steps are left out."
+
+  - id: M-COD13-26
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "            condensation.input_budget(window, max_tokens, measure.most)\n"
+        replace: "            condensation.input_budget(window, max_tokens)\n"
+    tests: ["test_coding_model_calls.py::test_a_long_run_on_a_vision_model_stays_within_what_core_sends_it_at_once"]
+    rationale: "The call for a summary is given as much as the window holds."
+
+  - id: M-INF12-05
+    invariant: INV-INF-12
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "    except ManagedVisionTooLong:\n"
+        replace: "    except ZeroDivisionError:\n"
+    tests: ["test_openai_compat.py::test_what_core_itself_does_not_send_to_a_vision_model_is_refused_with_the_reason", "test_openai_compat.py::test_an_image_counts_for_a_fixed_part_of_what_core_sends_a_vision_model"]
+    rationale: "A request over the bound is not told as one that is too long, so no client compacts it."
+
+  - id: M-INF12-06
+    invariant: INV-INF-12
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "    except ManagedVisionRefused as exc:\n"
+        replace: "    except ZeroDivisionError as exc:\n"
+    tests: ["test_openai_compat.py::test_what_core_itself_does_not_send_to_a_vision_model_is_refused_with_the_reason"]
+    rationale: "An image that Core does not send is answered as a failure of the provider."
+
+  - id: M-INF12-07
+    invariant: INV-INF-12
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "            request.input_param, f\"This model is sent {LIMIT}.\"\n"
+        replace: "            request.input_param\n"
+    tests: ["test_openai_compat.py::test_what_core_itself_does_not_send_to_a_vision_model_is_refused_with_the_reason"]
+    rationale: "The bound that a request met is not named."
+
+  - id: M-INF12-08
+    invariant: INV-INF-12
+    file: apps/core/src/api/entities_api/services/anthropic_messages_service.py
+    edits:
+      - find: "    if error.limit:\n"
+        replace: "    if False:\n"
+    tests: ["test_openai_compat.py::test_what_core_itself_does_not_send_to_a_vision_model_is_refused_with_the_reason[messages]"]
+    rationale: "The Messages API does not name the bound that a request met."
+
+  - id: M-INF12-09
+    invariant: INV-INF-12
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "                max_input_bytes=MAX_ESTIMATED_INPUT_TOKENS if spec.vision else None,\n"
+        replace: ""
+    tests: ["test_openai_compat.py::test_the_default_source_lists_only_public_and_commissioned_managed_models"]
+    rationale: "The model list names a window and not that less is sent."
+
+  - id: M-INF12-10
+    invariant: INV-INF-12
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "                max_input_bytes=MAX_ESTIMATED_INPUT_TOKENS if spec.vision else None,\n"
+        replace: "                max_input_bytes=MAX_ESTIMATED_INPUT_TOKENS,\n"
+    tests: ["test_openai_compat.py::test_the_default_source_lists_only_public_and_commissioned_managed_models"]
+    rationale: "The model list names a bound for models that have none."
+
+  - id: M-INF12-11
+    invariant: INV-INF-12
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "            request.image_param or request.input_param, f\"{exc.public_message}.\"\n"
+        replace: "            request.input_param, f\"{exc.public_message}.\"\n"
+    tests: ["test_openai_compat.py::test_what_core_itself_does_not_send_to_a_vision_model_is_refused_with_the_reason", "test_openai_compat.py::test_an_image_counts_for_a_fixed_part_of_what_core_sends_a_vision_model"]
+    rationale: "The refusal of an image does not name its message."
+
+  - id: M-INF12-12
+    invariant: INV-INF-12
+    file: apps/core/src/api/entities_api/clients/managed_vision.py
+    edits:
+      - find: "class ManagedVisionRefused(SafeError, ValueError):\n"
+        replace: "class ManagedVisionRefused(ValueError):\n"
+    tests: ["test_coding_model_calls.py::test_a_chat_that_core_does_not_send_whole_to_a_vision_model_ends_with_the_reason[kimi]"]
+    rationale: "A chat that is too long for the model ends as an internal error."
+
+  - id: M-INF12-13
+    invariant: INV-INF-12
+    file: apps/core/src/api/entities_api/clients/managed_vision.py
+    edits:
+      - find: "    return _json_bytes(message) + images * ESTIMATED_TOKENS_PER_IMAGE\n"
+        replace: "    return _json_bytes(message)\n"
+    tests: ["test_openai_compat.py::test_an_image_counts_for_a_fixed_part_of_what_core_sends_a_vision_model"]
+    rationale: "Images cost nothing of what a request may hold."
+
+  - id: M-INF12-14
+    invariant: INV-INF-12
+    file: apps/core/src/api/entities_api/clients/managed_vision.py
+    edits:
+      - find: "                block = {\"type\": \"image_url\", \"image_url\": {\"url\": \"\"}}\n"
+        replace: ""
+    tests: ["test_openai_compat.py::test_an_image_counts_for_a_fixed_part_of_what_core_sends_a_vision_model"]
+    rationale: "An image counts as the text of its data."
+
+  - id: M-INF12-15
+    invariant: INV-INF-12
+    file: apps/core/src/api/entities_api/clients/managed_vision.py
+    edits:
+      - find: "    if estimate > MAX_ESTIMATED_INPUT_TOKENS:\n"
+        replace: "    if False:\n"
+    tests: ["test_openai_compat.py::test_what_core_itself_does_not_send_to_a_vision_model_is_refused_with_the_reason", "test_openai_compat.py::test_an_image_counts_for_a_fixed_part_of_what_core_sends_a_vision_model"]
+    rationale: "Core sends a vision model whatever it is given."
