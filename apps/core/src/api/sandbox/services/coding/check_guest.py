@@ -168,6 +168,9 @@ OUTPUT = 8 << 20
 #: Seconds of the stages beside the whole suite, and what is kept of them for its failures.
 NEAR_SECONDS = 150
 KEPT_SECONDS = 120
+#: How often a failure is looked at by itself on either side, since a test can fail by chance: again
+#: only where a look took no longer than this.
+LOOKS, LOOK_SECONDS = 2, 30
 #: A test that still runs when the time is up counts as one that hangs after so many seconds.
 HANGS_SECONDS = 60
 #: What is kept of the service's patience for the end of the check, after its last stage.
@@ -176,6 +179,9 @@ END_SECONDS = 60
 LONGEST = 100000
 #: How often a runner may break off before the rest of a stage's files are left to the whole suite.
 BREAKS = 20
+#: The part of the session's free memory that the tests may take. The service ends a session that goes
+#: past its limit, and what was installed in it is gone.
+MEMORY = 0.75
 
 NEW_USER, NEW_MOUNTS, NEW_PIDS = 0x10000000, 0x00020000, 0x20000000
 
@@ -569,13 +575,29 @@ class Suite:
     def script(self):
         return re.search(r"\S+\.py", self.command).group(0)
 
+    def beside(self):
+        """The directory of the runner, from which Django's runners name their tests."""
+        base = os.path.normpath(self.at + os.path.dirname(self.script()))
+        return "" if base == "." else base + "/"
+
     def label(self, name):
-        """How Django's runners name the tests of a file: from the directory of the runner."""
-        if not name.endswith(".py"):
-            return name
+        """How Django's runners name the tests of a file or a folder."""
         base = os.path.dirname(self.script())
         name = name[len(base) + 1 :] if base and name.startswith(base + "/") else name
-        return name[:-3].replace("/", ".")
+        return (name[:-3] if name.endswith(".py") else name).replace("/", ".")
+
+    def units(self, paths):
+        """What the runner is asked for when all its tests run in parts: files. One of Django's
+        takes the folders beside it: as a whole it leaves out those that it cannot run here.
+        """
+        files = self.tests(paths)
+        if self.kind == "labels":
+            base = self.beside()
+            size = base.count("/") + 1
+            folders = {"/".join(path.split("/")[:size]) for path in files}
+            if len(folders) > 1 and all(path.startswith(base) for path in files):
+                return sorted(folders)
+        return files
 
     def view(self):
         return {
@@ -881,6 +903,9 @@ class Ran:
         self.seconds, self.output = seconds, output
         self.failed, self.passed, self.skipped, self.counted = [], 0, 0, False
         self.failures = 0
+        #: It was stopped, because the session had no more memory for it; so it has no code.
+        self.full = False
+        self.parts = 1
         self.ended = False  # the runner came to its own end, and named what failed
         self.exact = (
             False  # it says of each test how it did, not only of those that fail
@@ -908,7 +933,7 @@ class Ran:
         code = (self.code or other.code) if self.complete and other.complete else None
         both = Ran(code, self.seconds + other.seconds, self.output + other.output)
         both.failed = sorted({*self.failed, *other.failed})
-        for name in ("passed", "skipped", "failures"):
+        for name in ("passed", "skipped", "failures", "parts"):
             setattr(both, name, getattr(self, name) + getattr(other, name))
         for name in ("good", "seen", "silent"):
             setattr(both, name, getattr(self, name) | getattr(other, name))
@@ -927,15 +952,30 @@ class Ran:
             "complete": self.ended,
             "code": self.code,
             "counted": self.counted,
+            "full": self.full,
+            "parts": self.parts,
         }
 
 
 ESCAPES = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b[@-Z\\-_]|[\x00-\x08\x0b-\x1f\x7f]")
 
 
+def held():
+    """The memory that all programs of the session hold, in bytes: its sandbox counts it, and with
+    it the host's files that they have mapped, which are none of the session's."""
+    facts = dict(re.findall(r"^(\w+): +(\d+) kB$", read("/proc", "meminfo"), re.M))
+    total, free, mapped = (
+        int(facts.get(name, 0)) for name in ("MemTotal", "MemFree", "Mapped")
+    )
+    return 1024 * (total - free - mapped)
+
+
 class Runner:
     def __init__(self, config):
         self.config = config
+        limit, now = config.get("memory_bytes") or 0, held()
+        #: With more than this in the session a stage is stopped, before the service ends it.
+        self.memory = now + MEMORY * (limit - now) if now < limit else None
         self.env = dict(config["env"])
         for name in ("PYTEST_ADDOPTS", "PYTEST_PLUGINS", "NODE_OPTIONS", "FORCE_COLOR"):
             self.env.pop(name, None)
@@ -943,6 +983,12 @@ class Runner:
             {"CI": "true", "NO_COLOR": "1", "COLUMNS": "100", "TERM": "dumb"}
         )
         self.env.setdefault("PYTHONDONTWRITEBYTECODE", "1")
+        if config.get("cpus"):
+            # a runner starts a worker for each processor that it sees, and each has its memory
+            processors = sorted(os.sched_getaffinity(0))[: config["cpus"]]
+            os.sched_setaffinity(0, processors)
+            for name in ("DJANGO_TEST_PROCESSES", "PYTEST_XDIST_AUTO_NUM_WORKERS"):
+                self.env.setdefault(name, str(len(processors)))
         self.python = shutil.which("python", path=self.env.get("PATH")) is not None
         self.count = 0
         plugins = os.path.join(config["scratch"], "plugin")
@@ -1028,11 +1074,14 @@ class Runner:
         say_so=None,
         tests=(),
         alone=(),
+        whole=False,
+        most=None,
     ):
         """The tests of ``files``, as ``run``. A runner can break off as a whole because of one of
         them, before it ran any: for a database that is not there, for a ``conftest.py`` that does
-        not load. Then they run in parts, and a file for which it breaks off alone counts as a
-        test that fails. ``alone`` are those of which that is known already."""
+        not load. Or all of them need more memory than the session has. Then they run in parts, and
+        a file for which it breaks off alone counts as a test that fails. ``alone`` are those of
+        which that is known already; more than ``most`` do not run together."""
         if say_so:
             self.announce(say_so, suite, suite.only(files))
         began, shown, last, breaks, works = time.monotonic(), None, None, 0, False
@@ -1040,20 +1089,34 @@ class Runner:
         parts = [[path] for path in files if path in alone] + ([rest] if rest else [])
         while parts and (last is None or time.monotonic() - began < seconds):
             part, room = parts.pop(0), max(5.0, began + seconds - time.monotonic())
+            if most and len(part) > most:
+                parts.insert(0, part[most:])
+                part = part[:most]
             last = self.run(
-                suite, suite.only(part), room, back, configuration, tests=tests
+                suite,
+                suite.only(part),
+                room,
+                back,
+                configuration,
+                "A part" if whole else None,
+                whole,
+                tests,
             )
             last.files = set(part)
-            if last.broke:
+            if last.broke or last.full:
                 breaks += 1
                 if breaks > BREAKS:
                     parts.append(part)
                     break
                 if len(part) > 1:
                     # until one is known to run, a single file is the quickest question
-                    cut = len(part) // 2 if works else 1
+                    cut = len(part) // 2 if works or last.full else 1
+                    most = cut if last.full else most
                     parts[:0] = [part[:cut], part[cut:]]
                     continue
+                # if it was this one's memory, the others may run together again
+                most = None if last.full else most
+                last.code, last.full = last.code or 1, False
                 last.ended, last.silent = True, set(part)
                 last.failed = sorted({*last.failed, *part})
             shown = shown.join(last) if shown else last
@@ -1064,6 +1127,9 @@ class Runner:
         shown.seconds = time.monotonic() - began
         if parts:
             shown.ended = False
+            shown.full = last.full and shown.seconds < seconds
+            if shown.full or shown.seconds >= seconds:
+                shown.code = None
         if say_so:
             emit(summary(shown))
             if shown.silent:
@@ -1095,13 +1161,19 @@ class Runner:
                 os._exit(1)
         os.close(writer)
         os.close(status_in)
-        output, told, beat = bytearray(), b"", began + 30
+        output, told, beat, full = bytearray(), b"", began + 30, False
+        look = began + 1  # what an earlier stage held is given back by then
         while True:
             now = time.monotonic()
             if now - began >= seconds:
                 break
+            if self.memory and now >= look:
+                full, look = held() > self.memory, now + 0.25
+                if full:
+                    output += b"\n[stopped: the session has no more memory for it]\n"
+                    break
             ready, _, _ = select.select(
-                [reader], [], [], min(1.0, seconds - (now - began))
+                [reader], [], [], min(0.25, seconds - (now - began))
             )
             if now > beat:
                 emit("... {} s".format(int(now - began)))
@@ -1138,7 +1210,9 @@ class Runner:
         text = ESCAPES.sub(
             "", bytes(output).decode("utf-8", "replace").replace("\r\n", "\n")
         )
-        return Ran(code, spent, text)
+        ran = Ran(code, spent, text)
+        ran.full = full and code is None  # else only what it left behind was stopped
+        return ran
 
     def read_results(self, suite, ran, results):
         """What ran and what failed: from the plugin for pytest, else from the runner's words."""
@@ -1155,7 +1229,7 @@ class Runner:
                     began.pop(name, None)
                 elif "did" in fact and did.get(name) != "failed":
                     did[name] = fact["did"]
-            if ran.code is None:
+            if ran.code is None and not ran.full:
                 # what still ran when the time was up, for a minute or more
                 for name, at in began.items():
                     if time.time() - at > HANGS_SECONDS:
@@ -1238,7 +1312,8 @@ def summary(ran):
         else "the output does not say how many tests ran"
     )
     if not ran.complete:
-        return "{} when the time was up after {} s".format(said, int(ran.seconds))
+        up = "the session had no more memory for it" if ran.full else "the time was up"
+        return "{} when {} after {} s".format(said, up, int(ran.seconds))
     return "{}, exit code {}, {} s".format(said, ran.code, int(round(ran.seconds)))
 
 
@@ -1292,6 +1367,8 @@ class Check:
         self.runner = Runner(config)
         self.explained = config.get("explained") or {}
         self.tested = bool(told["tests"])  # the work has a test of its own
+        #: Those that stand for their tests in a suite that runs in parts.
+        self.folders = set()
         self.excerpts = []
 
     def excerpt(self, title, text, size=6000):
@@ -1304,10 +1381,7 @@ class Check:
         """The test files of these tests, as far as the names say it."""
         files, base = set(), suite.at
         if suite.kind == "labels":
-            base = os.path.normpath(
-                os.path.join(suite.at, os.path.dirname(suite.script()))
-            )
-            base = "" if base == "." else base + "/"
+            base = suite.beside()
         for name in names:
             paths = [name]  # a file that failed as a whole
             if suite.kind == "labels":
@@ -1319,7 +1393,7 @@ class Check:
             else:
                 name = re.split(r"::| > ", name)[0]
                 paths += [name, os.path.normpath(base + name)]
-            known = (self.work.files, self.work.old)
+            known = (self.work.files, self.work.old, self.folders)
             files.update([p for p in paths if any(p in some for some in known)][:1])
         return sorted(files)
 
@@ -1352,7 +1426,7 @@ class Check:
     def wrote(self, suite, name):
         """Whether this Run wrote that test: its file is new, or names it now and did not before."""
         files = self.files_of(suite, [name])
-        if files and not self.work.old.intersection(files):
+        if files and not {*self.work.old, *self.folders}.intersection(files):
             return True
         if suite.kind in ("unittest", "labels"):
             title = name.split(".")[-1]
@@ -1394,18 +1468,21 @@ class Check:
         files = self.files_of(suite, names)
         single = suite.kind != "other" and bool(files)
         old, unseen, back = [], [], sorted(self.work.changed)
-        say_so = "The same tests on the starting state"
+        before, say_so = None, "The same tests on the starting state"
         # a new file for which the runner breaks off: does it so without the change too?
-        apart = ran.silent - self.work.old
-        there = [path for path in files if path in self.work.old or path in apart]
+        apart = ran.silent.difference(self.work.old, self.folders)
+        there = {*self.work.old, *self.folders, *apart}
+        there = [path for path in files if path in there]
+        choice = asked(ran, names)
         if single and there:
+            back = [path for path in back if path not in apart]
             before = runner.each(
                 suite,
                 there,
                 runner.left(KEPT_SECONDS),
-                [path for path in back if path not in apart],
+                back,
                 say_so=say_so,
-                tests=asked(ran, names),
+                tests=choice,
                 alone=ran.silent,
             )
             old, unseen = self.there_too(suite, names, before)
@@ -1445,41 +1522,110 @@ class Check:
         room = runner.left(KEPT_SECONDS)
         if failed and (single or ran.seconds < room):
             named = [name for name in failed if name]
-            say_so, again = "The new failures again", None
-            files = self.files_of(suite, named) or files
-            few = suite.kind in ("unittest", "labels") and 0 < len(named) <= 200
-            if few and single and not ran.silent.intersection(named):
-                again = runner.run(
-                    suite, suite.only(named), room, (), configuration, say_so
+            say_so, did = "The new failures again", {}
+            if single:
+                files = self.files_of(suite, named) or files
+                did, again = self.looks(
+                    suite, ran, named, files, say_so, (), configuration, "passed"
                 )
-                strange = {same(name) for name in again.failed} - set(map(same, named))
-                if again.broke or strange:
-                    again = None  # it does not find a test by the name that it gave it
-            if again is None and single:
-                again = runner.each(
-                    suite,
-                    files,
-                    runner.left(KEPT_SECONDS),
-                    (),
-                    configuration,
-                    say_so,
-                    asked(ran, named),
-                    ran.silent,
-                )
-            elif again is None:
+            else:
                 again = runner.run(
                     suite, suite.command, room, (), configuration, say_so
                 )
-            passed = self.shown(suite, again, named)
-            passed = {name for name, how in passed.items() if how == "passed"}
+                did = {
+                    name: {how} for name, how in self.shown(suite, again, named).items()
+                }
+            passed = {name for name in named if "passed" in did[name]}
             if again.code == 0 and not (nameless and single):
                 passed.add(None)
             report["flaky"] += [name for name in failed if name in passed]
             failed = [name for name in failed if name not in passed]
+            if failed and single and there:
+                excused = self.without_the_change(
+                    suite, ran, failed, back, (there, choice), configuration
+                )
+                for how, names in excused.items():
+                    report[how] += names
+                    failed = [name for name in failed if name not in names]
             ran = again
         if failed:
             report["new"] += failed
             self.excerpt("The output of the new failures", ran.output)
+
+    def looks(
+        self, suite, ran, names, files, say_so, back=(), configuration=(), until=None
+    ):
+        """These failures of ``ran`` by themselves, more than once or ``until`` each of them did
+        that: what it did, as often as it was seen, and the last look."""
+        did = {name: set() for name in names}
+        for _look in range(LOOKS):
+            last = self.by_themselves(
+                suite, ran, names, files, say_so, back, configuration
+            )
+            for name, how in self.shown(suite, last, names).items():
+                did[name].add(how)
+            if last.seconds > LOOK_SECONDS:
+                break
+            if until and all(until in how for how in did.values()):
+                break
+        return did, last
+
+    def by_themselves(self, suite, ran, names, files, say_so, back, configuration):
+        """These failures of ``ran`` once more, by their names if that will do, or with their
+        ``files``."""
+        runner, few = self.runner, 0 < len(names) <= 200
+        few = few and suite.kind in ("unittest", "labels")
+        if few and not ran.silent.intersection(names):
+            command, room = suite.only(names), runner.left(KEPT_SECONDS)
+            again = runner.run(suite, command, room, back, configuration, say_so)
+            strange = {same(name) for name in again.failed} - set(map(same, names))
+            if not (again.broke or again.full or strange):
+                return again
+            # it does not find a test by the name that it gave it
+        return runner.each(
+            suite,
+            files,
+            runner.left(KEPT_SECONDS),
+            back,
+            configuration,
+            say_so,
+            asked(ran, names),
+            ran.silent,
+        )
+
+    def without_the_change(self, suite, ran, failed, back, choice, configuration):
+        """Which of these failures are none of the change's. They passed on the starting state, but
+        once, and among the others of that ``choice``; and a test can fail by chance, or need one
+        that runs before it. The change is to blame when one and the same choice of tests fails with
+        it and passes without it.
+        """
+        names = [name for name in failed if name and not self.wrote(suite, name)]
+        there = self.files_of(suite, names)
+        excused = {"flaky": [], "old": [], "unseen": []}
+        if not there:
+            return excused
+        say_so = "The same choice on the starting state"
+        did, _last = self.looks(suite, ran, names, there, say_so, back)
+        fails = [name for name in names if did[name] & {"failed", "held"}]
+        excused["flaky"] = [name for name in fails if "passed" in did[name]]
+        alone = [name for name in fails if name not in excused["flaky"]]
+        if alone:
+            # by themselves they always fail there, so only the choice in which they passed can say it
+            files, tests = choice
+            now = self.runner.each(
+                suite,
+                files,
+                self.runner.left(KEPT_SECONDS),
+                (),
+                configuration,
+                "The choice that passed there, with the change",
+                tests,
+                ran.silent,
+            )
+            shown = self.shown(suite, now, alone)
+            excused["old"] = [name for name in alone if shown[name] == "passed"]
+            excused["unseen"] = [name for name in alone if shown[name] is None]
+        return excused
 
     def beside(self, suite):
         """What is cheap: the tests of this Run, first and by themselves, those near the change,
@@ -1517,6 +1663,8 @@ class Check:
                 self.sort_failures(suite, near, report)
             if added and not report["new"]:
                 report["added"] = self.on_the_start(suite, added, suite.own)
+            elif others and not report["new"] and not self.tested:
+                report["added"] = self.shown_by(suite, others, near)
         replaced = suite.tests(path for path in mine if path in work.old)
         if replaced and not report["new"]:
             report["replaced"] = self.old_versions(suite, replaced, report)
@@ -1536,6 +1684,26 @@ class Check:
             or (untested and not self.explained.get("no_new_test"))
             or (changed and not self.explained.get("changed_tests"))
         )
+
+    def shown_by(self, suite, others, now):
+        """The project's own tests that show the change of a Run that wrote none, as when the task
+        was to make them pass: they fail on the starting state, each time, and pass ``now``.
+        """
+        back = sorted(self.work.changed)
+        room = self.runner.left(KEPT_SECONDS)
+        if self.explained.get("no_new_test") or now.seconds > room:
+            return None
+        say_so = "The same tests on the starting state, where one may fail"
+        before = self.runner.each(suite, others, room, back, say_so=say_so)
+        shown = self.shown(suite, now, before.failed)
+        names = [name for name, how in shown.items() if how == "passed"]
+        files = self.files_of(suite, names)
+        if files:
+            did, _last = self.looks(suite, before, names, files, say_so, back)
+            names = [name for name in names if did[name] == {"failed"}]
+            files = self.files_of(suite, names)
+        self.tested = self.tested or bool(files)
+        return {"files": files, "fail_before": True} if files else None
 
     def on_the_start(self, suite, added, now):
         """The new and changed tests on the starting code: one that shows the change was seen to
@@ -1601,8 +1769,22 @@ class Check:
         ran = runner.run(
             suite, suite.command, room, (), configuration, "All tests", whole=True
         )
+        units = suite.units(self.work.files) if ran.full else []
+        if units:
+            self.folders.update(unit for unit in units if unit not in self.work.files)
+            emit(
+                "The session has not enough memory for all at once, so they run in parts."
+            )
+            most = max(1, len(units) // 2)
+            while most > 1 and suite.only(units[:most]) == suite.command:
+                most //= 2  # more names than one command can hold
+            room = max(5.0, runner.suite_room())
+            ran = runner.each(
+                suite, units, room, (), configuration, whole=True, most=most
+            )
+            emit("All tests: " + summary(ran))
         report["whole"] = ran.view()
-        if ran.broke or not ran.tests and ran.code:
+        if ran.broke or ran.full or not ran.tests and ran.code:
             self.excerpt("The end of the output", ran.output, 3000)
         if not ran.tests and ran.code:
             # it does not start, or it breaks off: also at the start?
@@ -1711,9 +1893,10 @@ def run_check(config):
                 break
     for report in reports:
         for name in ("new", "old", "flaky", "unseen"):
-            # a failure that its runner did not name counts too
-            report[name + "_count"] = len(report[name])
-            report[name] = [test for test in report[name] if test][:NAMES]
+            named = [test for test in report[name] if test]
+            # a failure that its runner did not name counts where there is no other
+            report[name + "_count"] = len(named or report[name])
+            report[name] = named[:NAMES]
     told["suites"] = reports
     told["packages"] = patched_packages(check.runner.env)[:NAMES]
     told["moved"] = Work(config).changed != work.changed

@@ -1128,16 +1128,18 @@ Phase 2 (coding tools):
   verified and why. A Run that changed nothing or only documents, a Run in plan mode and an explorer MUST end as
   before, and no other Agent Mode Run is held to this. Contract: contracts/work-check.md. Invariant: INV-COD-41.
 - **FR-072** (what the tests are held against; tasks T118, built on 2026-12-23): The check MUST run all tests of
-  the project's commands and MUST count a failure against the Run only when the same test was seen not to fail
-  on the state that the thread began with and does not pass when it is repeated. Tests that the Run changed or
+  the project's commands and MUST count a failure against the Run only when one and the same choice of tests was
+  seen to fail with the change and to pass on the state that the thread began with, and the test does not pass when
+  it is repeated. Tests that the Run changed or
   removed MUST also run in their earlier version. The tests MUST run in the session with no right more than the
-  model's commands have, and MUST NOT leave anything in the workspace or change the starting state. What did
+  model's commands have, and MUST NOT leave anything in the workspace or change the starting state. Tests that
+  together need more memory than the session has MUST run in parts, before the session ends for them. What did
   not run, which failures could not be held against that state in the time, and what else the owner should know
   about the tests, MUST be said in the result. Contract:
   contracts/work-check.md. Invariant: INV-COD-42.
 - **FR-073** (a test of the change; tasks T118, T119, built on 2026-12-23): Work that changed more than documents
-  MUST come with a test in the project's own suite that is seen to fail without the change and to pass with it, or with a
-  reason in the reply that the owner reads. The model MUST be told so before it starts. Contract:
+  MUST come with a test in the project's own suite that is seen to fail without the change and to pass with it, be it
+  new or one that the project had, or with a reason in the reply that the owner reads. The model MUST be told so before it starts. Contract:
   contracts/work-check.md, sections 3 and 5. Invariant: INV-COD-43.
 - **FR-074** (work from the code; tasks T121, built on 2026-12-23): The instructions of a Run that may change its
   workspace MUST ask for a small change early, a short list of what must be true with a test for each point, and

@@ -94,9 +94,9 @@ a workspace that cannot be removed holds the next tenant's data hostage until a 
 1. **Given** a limit, **When** an execution passes it (output, wall time, memory, workspace size),
    **Then** the sandbox is killed with everything it started and the client receives the fixed
    message of that limit; the wall limit holds while the code keeps printing (INV-SBX-06).
-2. **Given** the processes of one sandbox that map the same memory, **When** the watchdog charges
-   memory, **Then** each page is counted once, so a sandbox within its limit is not killed
-   (INV-SBX-06).
+2. **Given** programs of one sandbox that hold memory of their own or share it, **When** the watchdog
+   charges memory, **Then** each page is counted once, however many processes of the runtime show it
+   and also when none does: a sandbox within its limit is not killed, and one past it is (INV-SBX-06).
 3. **Given** a workspace with directories that have no permission bits, links into another tenant's
    workspace and a tree deeper than the interpreter's recursion limit, **When** the execution ends,
    the sweeper runs or the account is erased, **Then** the tree is removed completely, nothing it
@@ -291,8 +291,8 @@ tests/sandbox_isolation/container_boundary.py environment` and `... network` in 
   INV-SBX-04 (GAP-22, GAP-23 closed).
 - **FR-005** (limits): Nine limits (wall time, CPU time, memory, processes, file size, open files,
   scratch space, workspace size, output) MUST be explicit, hardened by default for every runtime,
-  strictly parsed, and a limit a runtime cannot enforce MUST be reported. Invariants: INV-SBX-05
-  (GAP-24 closed), INV-SBX-06.
+  strictly parsed, and a limit a runtime cannot enforce MUST be reported. Memory MUST be charged by what
+  the sandbox really holds. Invariants: INV-SBX-05 (GAP-24 closed), INV-SBX-06 (GAP-101 closed).
 - **FR-006** (disposal): A workspace MUST be disposed of completely whatever the code left in it,
   by the handler, the sweepers and the erasure drain alike. The sweepers wait while a process that
   may hold a workspace runs; the processes of live coding sessions, whose sandboxes mount only

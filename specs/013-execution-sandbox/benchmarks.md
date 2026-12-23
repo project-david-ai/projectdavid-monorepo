@@ -80,14 +80,29 @@ calls; that was not measurable here.
 | `firejail` | 3 | 26.7 MiB | 36.9 MiB | 17.3 MiB |
 | `gvisor` | 13 | 156.3 MiB | 233.6 MiB | 80.6 MiB |
 
-A gVisor sandbox is a dozen host processes that map the same memory file. Summing their resident
-sizes counts the guest's pages several times (the heaviest library set read 1 363 MiB that way
-while the guest held 490 MiB), which would make a memory limit kill sandboxes that are within it.
-The watchdog therefore charges the proportional share of the anonymous and shared pages (`Pss_Anon`
-plus `Pss_Shmem` of `smaps_rollup`); the invariant INV-SBX-06 and its mutants M-SBX06-06 and
-M-SBX06-07 hold that decision in place. The heavy-set figures come from a one-off probe whose raw
-output is not kept in this directory: the library set peaks at 235 MiB resident in a bare process
-and 491 MiB inside gVisor (the guest's own high-water mark).
+A gVisor sandbox is a dozen host processes that map one file in memory, in which the runtime keeps
+what all programs of the sandbox hold. Summing the resident sizes of the processes counts the guest's
+pages several times (the heaviest library set read 1 363 MiB that way), and their proportional shares,
+which the watchdog charged until 2026-12-23, are no measure of the file either: two processes run each
+address space of the guest and both show all of it, and what stands in no process at that moment is not
+shown at all (GAP-101). The watchdog therefore charges what the file itself holds, and beside it what
+each process holds for itself (`Pss_Anon` of `smaps_rollup`). Measured on 2026-12-23 in one coding
+session with programs that hold a known amount, as MB charged:
+
+| What the programs of the session hold | Charged |
+|---|---|
+| Nothing but a shell | 13 |
+| 200 MB of one program's own | 213 |
+| 300 MB that programs share | 313 |
+| A file of 400 MB in the workspace, read or mapped | 13 |
+| 200 MB in files in memory (`/tmp`) | 213 |
+| Nothing any more | 13 |
+
+One look takes 5 to 7 ms. A runtime without such a file runs the programs as host processes and is
+charged their proportional share of the anonymous and shared pages (`Pss_Anon` plus `Pss_Shmem`), which
+counts each page once. The invariant INV-SBX-06 and its mutants M-SBX06-06, M-SBX06-07 and M-SBX06-12 to
+M-SBX06-17 hold these decisions in place. The PSS and RSS of the table above stay what the host shows of
+the processes; for gVisor they are not what a limit charges.
 
 ## Density (N sandboxes at once, each importing `numpy` and holding for 4 s, 4 vCPUs, 0 failures in every cell)
 

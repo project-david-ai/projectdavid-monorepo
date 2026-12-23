@@ -174,16 +174,19 @@ class Verdict:
         )
 
 
-def verdict_of(result: Mapping[str, Any], given: Mapping[str, bool]) -> Verdict:
-    """What follows from the session's answer to the run of the tests."""
+def verdict_of(
+    result: Mapping[str, Any], given: Mapping[str, bool], ended: bool = False
+) -> Verdict:
+    """What follows from the session's answer to the run of the tests; ``ended`` when an earlier
+    one ended the session, so that this one left the whole suites out."""
     if result.get("outcome") == "refused":
         return BUSY
     if "check" not in result:
         return SESSION_ENDED
-    return judge(result["check"], given)
+    return judge(result["check"], given, ended)
 
 
-def judge(facts: Any, given: Mapping[str, bool]) -> Verdict:
+def judge(facts: Any, given: Mapping[str, bool], ended: bool = False) -> Verdict:
     """What follows from the facts of a check, with the reasons that the reply gives."""
     if not isinstance(facts, Mapping) or facts.get("unavailable") is not False:
         return CANNOT_RUN
@@ -201,7 +204,7 @@ def judge(facts: Any, given: Mapping[str, bool]) -> Verdict:
         problems = [NOTHING_RAN]
     return Verdict(
         problems=tuple(problems),
-        told=" ".join(_told(facts, suites, given)),
+        told=" ".join(_told(facts, suites, given, ended)),
         output=str(facts.get("output") or "").strip(),
         kept={"passed": not problems},
     )
@@ -222,6 +225,11 @@ def _tests(count: int) -> str:
 def _shown(suite: Mapping[str, Any]) -> str:
     folder = suite.get("directory")
     return f"`{suite.get('command')}`" + (f" in `{folder}`" if folder else "")
+
+
+def _last(suite: Mapping[str, Any]) -> Mapping[str, Any]:
+    """What the widest run of the command's tests showed."""
+    return suite.get("whole") or suite.get("near") or {}
 
 
 def _counted(ran: Any) -> bool:
@@ -265,8 +273,8 @@ def _new_failures(suite: Mapping[str, Any]) -> List[Problem]:
         verb = "fails, which it" if count == 1 else "fail, which they"
         fact = f"{_tests(count)} {verb} did not before this task: {_names(suite['new'], count)}."
     else:
-        ran = suite.get("whole") or suite.get("near") or {}
-        fact = f"{_shown(suite)} ends with exit code {ran.get('code')}, which it did not before this task."
+        code = _last(suite).get("code")
+        fact = f"{_shown(suite)} ends with exit code {code}, which it did not before this task."
     if suite.get("config") and not _counted(suite.get("whole")):
         fact += f" It ran with the earlier version of {_names(suite['config'])}."
     return [
@@ -301,7 +309,9 @@ def _silent(facts: Mapping[str, Any], suites: List[Mapping[str, Any]]) -> List[P
         Problem(
             safe_errors.UNVERIFIED_NOT_RUN,
             f"{_shown(suite)} showed no test that ran{_how_it_ended(suite)}.",
-            "Install or repair what it needs, so that the project's tests run.",
+            _last(suite).get("full")
+            and "Stop what else runs in the session, or let the tests need less memory."
+            or "Install or repair what it needs, so that the project's tests run.",
         )
         for suite in (needed or silent)[:1]
     ]
@@ -315,7 +325,9 @@ NOTHING_RAN = Problem(
 
 
 def _how_it_ended(suite: Mapping[str, Any]) -> str:
-    ran = suite.get("whole") or suite.get("near") or {}
+    ran = _last(suite)
+    if ran.get("full"):
+        return f" until {NO_MEMORY}"
     if ran.get("code") is None:
         return " until its time was up"
     ended = f": it ended with exit code {ran['code']}"
@@ -349,6 +361,8 @@ def _no_test_of_its_own(
         "Add a test that fails without the change and passes with it, for each requirement that a "
         "test can show. If none can, say why in your reply, in a line `No new test: <why>`."
     )
+    if any(tests.get("fail_before") for tests in added):
+        return []
     if not facts.get("tests"):
         stray = facts.get("stray")
         if stray and not facts.get("commands"):
@@ -381,24 +395,43 @@ def _counts(ran: Mapping[str, Any]) -> str:
     return ", ".join(numbers)
 
 
-def _suite_told(suite: Mapping[str, Any]) -> str:
+NO_MEMORY = "the session had no more memory for it"
+
+
+def _numbers(ran: Mapping[str, Any]) -> str:
+    """How many tests ran and how they did, and what kept the others from it."""
+    if ran.get("complete"):
+        return _counts(ran)
+    up = NO_MEMORY if ran.get("full") else "its time was up"
+    if ran.get("code") is not None:
+        up = f"it broke off with exit code {ran['code']}"
+    return f"{_counts(ran)} after {ran.get('seconds'):,} s, when {up}"
+
+
+def _suite_told(suite: Mapping[str, Any], ended: bool = False) -> str:
     name, whole, near = _shown(suite), suite.get("whole"), suite.get("near")
     if isinstance(whole, Mapping):
-        if _counted(whole) and whole.get("complete"):
-            return f"{name}: {_counts(whole)}."
-        if _counted(whole):
-            up = "its time was up"
-            if whole.get("code") is not None:
-                up = f"it broke off with exit code {whole['code']}"
-            return (
-                f"{name}: {_counts(whole)} after {whole.get('seconds'):,} s, when {up}; the rest did "
-                "not run."
-            )
-        if whole.get("code") == 0:
+        if whole.get("code") == 0 and not _counted(whole):
             return f"{name} ended well, without saying how many tests ran."
-        return f"{name} showed no test that ran{_how_it_ended(suite)}."
+        if not _counted(whole):
+            beside = (
+                f" The tests near the change: {_numbers(near)}."
+                if _counted(near)
+                else ""
+            )
+            return f"{name} showed no test that ran{_how_it_ended(suite)}.{beside}"
+        parts = whole.get("parts") or 1
+        said = f"{name}: {_numbers(whole)}"
+        said += "" if whole.get("complete") else "; the rest did not run"
+        if parts > 1:
+            said += f" (in {parts:,} parts: the session has too little memory for all at once)"
+        return said + "."
     if _counted(near):
-        return f"{name}, only the tests near the change: {_counts(near)}. The others did not run."
+        why = ", because the session ended when they did" if ended else ""
+        return (
+            f"{name}, only the tests near the change: {_numbers(near)}. The others did not run"
+            f"{why}."
+        )
     return f"{name} did not run: the time was up." if suite.get("left_out") else ""
 
 
@@ -406,7 +439,7 @@ def _unseen_told(suite: Mapping[str, Any], count: int) -> str:
     """Failures that are held against nobody, because nobody saw whether they are new."""
     unseen = "the check could not see whether"
     if not suite.get("unseen"):
-        code = (suite.get("whole") or suite.get("near") or {}).get("code")
+        code = _last(suite).get("code")
         return f"{_shown(suite)} ends with exit code {code}, and {unseen} it did before this task."
     fail, they = ("fails", "it") if count == 1 else ("fail", "they")
     names = _names(suite["unseen"], count)
@@ -417,10 +450,11 @@ def _told(
     facts: Mapping[str, Any],
     suites: List[Mapping[str, Any]],
     given: Mapping[str, bool],
+    ended: bool = False,
 ) -> Iterable[str]:
     """What ran and what the owner should know of it, in short sentences."""
     for suite in suites:
-        yield from filter(None, [_suite_told(suite)])
+        yield from filter(None, [_suite_told(suite, ended)])
         old, flaky = suite.get("old_count") or 0, suite.get("flaky_count") or 0
         if old and suite.get("old"):
             yield f"{_tests(old)} failed before this task too: {_names(suite['old'], old)}."
@@ -441,7 +475,12 @@ def _told(
             )
         added = suite.get("added") or {}
         if added.get("fail_before"):
-            yield f"The tests of this task fail without the change: {_names(added.get('files') or ())}."
+            files = _names(added.get("files") or ())
+            yield (
+                f"The tests of this task fail without the change: {files}."
+                if facts.get("tests")
+                else f"Tests of the project failed before this task and pass now: {files}."
+            )
         replaced = suite.get("replaced") or {}
         if replaced.get("gone"):
             yield f"This task removed tests: {_names(replaced['gone'])}."

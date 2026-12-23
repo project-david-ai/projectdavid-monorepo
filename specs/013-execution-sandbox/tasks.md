@@ -131,3 +131,7 @@ make the check part of the upgrade and of the doctor.
 ## The outbound gateway (spec 017)
 
 - [X] T041 Record that the coding proxies' shared code moved: the wall in a plane's own network namespace, the private origins and the host names now live in `outbound/`, the shared core of the outbound planes, which the coding egress proxy, the git proxy and the agent egress plane import, and no plane imports another (INV-ARC-04); the sandbox container, its mounts, its network and the proxies' sockets are unchanged, and the catalogue's code locations of INV-COD-14, INV-COD-15, INV-COD-19 and INV-COD-20 followed the move (017: T006, T007) [done 2026-12-20: no invariant of this context changes]
+
+## What a sandbox holds (found with the check of a coding Run's work, spec 016)
+
+- [X] T042 [US2] Charge a gVisor sandbox for the memory that it really holds: the watchdog asks the file in which the runtime keeps its programs' memory how much it holds, and adds what each process holds for itself (`services/isolation/watchdog.py::guest_bytes`, `::tree_charged_bytes`); a runtime without such a file is charged as before; GAP-101 registered and closed, INV-SBX-06 restated. One test function in `test_sandbox.py`, six required mutants (M-SBX06-12 to -17), and two probes for every runtime in `apps/core/tests/sandbox_isolation/test_limits.py`: shared memory past the limit is stopped, and a program that holds three quarters of it is left alone (001: T168) [done 2026-12-23]

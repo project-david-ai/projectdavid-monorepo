@@ -194,7 +194,7 @@ class CodingCheckMixin:
         def conclude(
             result: Dict[str, Any],
         ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
-            verdict = coding_check.verdict_of(result, given)
+            verdict = coding_check.verdict_of(result, given, past.ended)
             verdicts.append(verdict)
             return (
                 {

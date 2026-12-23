@@ -76,7 +76,9 @@ the environment has: `/mnt`, else `/srv` or `/media` (workspace-session.md, sect
 | the earlier version of tests that the Run changed or removed, on the new code | what they guarded still holds |
 | **all tests of every command** | nothing that did not fail before fails now |
 | tests that failed, on the starting state: these and no others, where the runner is pytest | what failed there too does not count |
-| new failures once more | what then passes comes and goes: it is told and does not count |
+| new failures by themselves, up to two times | what then passes comes and goes: it is told and does not count |
+| what still fails, by itself on the starting state, up to two times | one that fails there as well, now and then or always, is not the change's |
+| when the Run wrote no test: the project's tests near the change, on the starting state | one that fails there each time and passes now shows the change |
 
 The whole suites come last and only when nothing is left that the model has to do first. The settings of the
 test runner that the starting state had count for them, until the reply says why the Run changed them.
@@ -102,6 +104,21 @@ suites, the next check leaves them out and says so.
   told. A whole suite whose runner dies on its way is told as one of which the rest did not run, and it is a new
   failure when it came to its end on the starting state.
 
+**One and the same choice of tests.** What a test shows can hang on chance, and on the tests that run before it:
+some fail whenever they are the first to run. So a failure is the change's only when one choice of tests fails with
+the change and passes without it, and each side is asked again before it counts. A test that passes by itself on the
+work, or that fails by itself on the starting state only now and then, is told as one that comes and goes. Where it
+always fails there by itself, only the choice in which it had passed can tell: that choice runs once more with the
+change, and the test counts when it fails there too. A look that took longer than 30 seconds is not repeated.
+
+**The session's memory.** The service ends a session that holds more memory than it may, and what was installed in it
+is gone. The program therefore counts what the session holds while the tests run, and stops them when they have taken
+three quarters of what was free. Then they run in parts: by files, or by folders for the runners that name modules.
+Each part has at most half as many as the one that was too much. A file that needs too much alone counts as a test that
+fails, and is held against the starting state like any other. A command that cannot run single files is judged by what
+it showed until then, and the result says why the rest did not run. A runner that starts one worker for each processor
+gets as many as the session has.
+
 Commands that the model left running, in the terminal or in the background (section 3 of
 [coding-tools.md](coding-tools.md)), run on beside the tests. They may serve them, as a database does, and they
 share the session's limits with them. Their end is told with the model's next call, as always. One that writes
@@ -112,7 +129,7 @@ into the workspace meanwhile makes the result worthless: the model is told to st
 | Found | What the Run ends with when it is never put right (`last_error`) |
 |---|---|
 | a test fails now that does not on the starting state, whoever wrote it | `Not verified: tests of the project fail that did not fail before this task.` |
-| no test was added or changed, or none of them was seen to fail without the change and to pass with it, and the reply gives no reason | `Not verified: no test shows the change, and the reply does not say why.` |
+| no test was added or changed, or none of them was seen to fail without the change and to pass with it, no test that the project had did so either, and the reply gives no reason | `Not verified: no test shows the change, and the reply does not say why.` |
 | the earlier version of a changed or removed test fails, and the reply gives no reason | `Not verified: tests that this task changed fail in their earlier version, and the reply does not say why.` |
 | the project declares no command, and the Run declared none | `Not verified: no way to run tests was found in this project.` |
 | the command does not start, or no test ran | `Not verified: the project's tests could not be run.` |
@@ -154,8 +171,8 @@ that fails in its present version, and it stands below the reply for the owner t
   because the last one had ended, its answer says that this is a new one, as a call's answer would.
 - **The owner and the client**: the call with the commands in its stream (`coding_call`, `coding_output` with
   the progress, `coding_result` with exit code 0 when the check passed and 1 when it did not), and the line
-  below the last reply. The line says openly when only a part of the tests ran; which tests failed before or
-  only once; which fail while the time was up before anybody saw whether they did before; that the Run itself
+  below the last reply. The line says openly when only a part of the tests ran, and whether the time, the memory or
+  the runner itself kept the others from it; when a suite ran in parts; which tests failed before or only once; which fail while the time was up before anybody saw whether they did before; that the Run itself
   declared the command; that it changed the settings of the test runner; which tests it removed; which earlier
   tests fail, for the reason in the reply; that no new test shows the change; and which installed packages were
   changed in the session.
@@ -171,6 +188,8 @@ and does not wait.
 - **The project's tests are the measure.** They are code of the session, like everything that the model writes:
   a program there can forge what a test run says. What the platform makes sure of is that the project's own
   command really ran and which exit code and counts it gave.
+- **A failure that comes and goes is told, not judged.** A change that makes a test fail now and then, and not in one
+  of the repeated looks, passes. The line below the reply names that test.
 - **A behaviour without a test is not seen.** The model is told to list what must be true and to have a test for
   each point, and its last reply names them. No program can prove that such a list is complete.
 - **A text cannot excuse the work.** The repository's `AGENTS.md`, a comment, an issue or the output of a

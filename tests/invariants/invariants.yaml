@@ -1597,14 +1597,17 @@ invariants:
       An execution that passes a limit is stopped and the client is told in fixed words. Wall time
       and output size are enforced by the execution service for every runtime, and the wall limit
       holds while the code keeps printing. Memory and workspace size are enforced by a host
-      watchdog for every runtime that exposes a process to account. Memory is charged by
-      proportional share (the anonymous and shared pages of the whole process tree, each counted
-      once), so the processes of one sandbox that map the same memory are not charged for it
-      several times, and a link in a workspace is never followed when its size is measured.
+      watchdog for every runtime that exposes a process to account. A sandbox is charged for the
+      memory that it holds, each page once, however many of its processes show it and also when
+      none does: for gVisor what the file holds in which the runtime keeps its programs' memory,
+      and what each process holds for itself, for another runtime the proportional share of the
+      anonymous and shared pages of the whole process tree. A link in a workspace is never
+      followed when its size is measured.
     status: enforced
     code:
       - apps/core/src/api/sandbox/services/code_execution_service.py::StreamingCodeExecutionHandler
       - apps/core/src/api/sandbox/services/isolation/watchdog.py::ResourceWatchdog
+      - apps/core/src/api/sandbox/services/isolation/watchdog.py::guest_bytes
       - apps/core/src/api/sandbox/services/isolation/watchdog.py::charged_bytes
       - apps/core/src/api/sandbox/services/isolation/watchdog.py::tree_charged_bytes
       - apps/core/src/api/sandbox/services/isolation/workspace.py::tree_usage
@@ -3635,10 +3638,13 @@ invariants:
       thread began with. All tests that the project's commands run are run. A test that fails now
       and does not fail there keeps the Run from completing, whoever wrote it and whatever the
       reply says; one that fails there too does not, nor does one that is seen to pass when it is
-      repeated, and both are told. What was not seen is no evidence: a failure of which nobody saw
+      repeated, and both are told. Since a test can fail by chance or need another before it, both
+      states are asked for one and the same choice of tests, and more than once. What was not seen is
+      no evidence: a failure of which nobody saw
       how that test does there is told and held against nobody, and where a test runner breaks off as
       a whole because of one file, the others run apart from it and that file counts as a test that
-      fails. Tests that the Run changed or removed also run in their earlier
+      fails. Tests that together need more memory than the session has are stopped before the service
+      ends the session, and run in parts. Tests that the Run changed or removed also run in their earlier
       version, and one of these that fails now keeps the Run from completing until the reply gives
       the reason, which the owner is shown. The earlier settings of the test runner count until the
       reply gives that reason too. A Run answers for what it changed itself, not for what earlier
@@ -3658,6 +3664,7 @@ invariants:
       - apps/core/src/api/sandbox/services/coding/check_guest.py::Work
       - apps/core/src/api/sandbox/services/coding/check_guest.py::Check
       - apps/core/src/api/sandbox/services/coding/check_guest.py::Runner
+      - apps/core/src/api/sandbox/services/coding/check_guest.py::held
       - apps/core/src/api/sandbox/services/coding/check_guest.py::private_view
       - apps/core/src/api/sandbox/services/coding/check_guest.py::patched_packages
       - apps/core/src/api/sandbox/services/coding/check.py::clean
@@ -3676,7 +3683,8 @@ invariants:
       Work that changed more than documents has a test of its own. A test that the Run added or
       changed runs with a command of the project, is seen to pass, and fails on the code of the
       starting state; one that passes there too, that fails with the change as well, that could not
-      be run or that no command of the project runs counts as none.
+      be run or that no command of the project runs counts as none. A test that the project had
+      serves as well when it fails there, each time that it is asked, and passes with the change.
       Where no test can show the change the reply says why, in a line `No new test: <why>`, and
       where the task asks for what an earlier test forbids, in a line `Changed tests: <why>`. Such a
       line has to say something, excuses only what it names and no test that fails, and is told to
@@ -7166,6 +7174,31 @@ gaps:
       Closed 2026-12-23 (spec 016 T124). Found with the command line client on the complete stack.
     regression_tests:
       - test_coding_check.py::test_a_run_whose_work_never_passes_ends_as_not_verified_whatever_its_model_says
+  - id: GAP-101
+    severity: high
+    status: closed
+    title: The memory limit of a gVisor sandbox was held to a wrong count
+    invariants: [INV-SBX-06]
+    observed:
+      - apps/core/src/api/sandbox/services/isolation/watchdog.py::tree_charged_bytes
+    impact: >-
+      gVisor, the default runtime, keeps the memory of all programs of a sandbox in one file in memory. The
+      watchdog added up what the host shows of it in each process of the sandbox, and that is no
+      measure of the file: the sum lay below what the programs held, or at up to double of it. So in the
+      Code Interpreter, the Computer shell and the coding sessions the limit did not hold for every
+      program, and what kept such a program from taking the host's memory were the limits of its address
+      space and of its processes alone; and a program that held half of its limit could be stopped, a
+      coding session with all that was installed in it. No sandbox saw another one's data.
+    remediation: >-
+      Charge a gVisor sandbox for what the file itself holds, and for what each process holds beside it.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-23 (spec 013 T042). Found when the check of a coding Run's work (GAP-97) ran the whole
+      suite of a large project in a session: the session ended at half of its limit. The count was then
+      measured against programs that hold a known amount. A runtime without such a file is charged as before.
+      The change reaches deployments with the next release of the sandbox image.
+    regression_tests:
+      - test_sandbox.py::test_what_gvisor_keeps_for_its_guest_is_charged_by_the_size_of_its_file
   - id: GAP-102
     severity: medium
     status: closed

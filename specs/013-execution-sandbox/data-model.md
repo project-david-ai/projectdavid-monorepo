@@ -75,9 +75,10 @@ Every runtime starts from these defaults (GAP-24 closed; the former unlimited de
 legacy runtimes no longer exist), and an operator can still raise or remove a limit with its
 variable. A limit that a runtime cannot enforce itself is named in the startup log (INV-SBX-05):
 for `none` they are CPU time, processes, file size, open files and scratch space, for Firejail
-scratch space, for gVisor none. Memory is charged by proportional share of the anonymous and
-shared pages of the whole process tree (INV-SBX-06). The "soft" limits are polled every half
-second.
+scratch space, for gVisor none. A gVisor sandbox is charged for what the file in memory holds in which
+the runtime keeps everything that its programs hold, and for what each of its processes holds for
+itself; the process tree of another runtime by proportional share of its anonymous and shared pages
+(INV-SBX-06). The "soft" limits are polled every half second.
 
 The container that the compose files start the service in is part of the policy (INV-SBX-11,
 INV-SBX-09):

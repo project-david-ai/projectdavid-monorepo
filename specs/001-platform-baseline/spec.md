@@ -339,10 +339,10 @@ Full model: [data-model.md](data-model.md).
 
 - **SC-001**: 100% of catalogued invariants (208) are proved by at least one test; checked by
   `test_registry.py`.
-- **SC-002**: 100% of required mutants (2780, 14 of them on MySQL) are killed; checked by
+- **SC-002**: 100% of required mutants (2835, 14 of them on MySQL) are killed; checked by
   `test_kill_list.py` and `mutation/run_kill_list.py`.
-- **SC-003**: Every registered gap (118) is either open, and then encoded as a strict expected
-  failure (one today, GAP-53), or closed (117), and then guarded by its regression tests and at
+- **SC-003**: Every registered gap (119) is either open, and then encoded as a strict expected
+  failure (one today, GAP-53), or closed (118), and then guarded by its regression tests and at
   least one required mutant; fixing an open gap is detected automatically.
 - **SC-004**: After remediation of the baseline's gaps, zero critical and zero high gaps remained
   (at baseline: 2 critical, 4 high; GAP-01 and GAP-04 closed on 2026-12-11 and GAP-02, GAP-03,
@@ -416,7 +416,8 @@ Full model: [data-model.md](data-model.md).
   the same day (GAP-102, a yes ran a command that was not shown), and Core's log after the runs on the whole
   stack another (GAP-121, the last steps of a Run whose client went away were cut short). The check of a
   coding Run's work and the reads that run together registered and closed one medium gap (GAP-97, a Run was
-  completed on its model's word) and three low ones the same day (GAP-98 to GAP-100).
+  completed on its model's word) and three low ones the same day (GAP-98 to GAP-100), and running a large
+  project's tests in a session one high one (GAP-101, a sandbox's memory limit was held to a wrong count).
   What a coding Run asks outside its session registered and closed three medium gaps more the same day
   (GAP-118, the log held what Runs searched for and the whole address of MCP servers; GAP-119, such a
   call was neither shown nor asked about; GAP-120, a session with an MCP server outlived its Run). Core's

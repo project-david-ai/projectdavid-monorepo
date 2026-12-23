@@ -55,8 +55,12 @@ def with_limits(
     seconds: int,
     since: float,
     before: Mapping[str, str],
+    memory_bytes: int | None = None,
+    cpus: int | None = None,
 ) -> dict[str, Any]:
-    """The request as the guest gets it: with what only the service knows."""
+    """The request as the guest gets it: with what only the service knows. The memory and the
+    processors are those of the whole session, where it runs in a sandbox that counts its own.
+    """
     return dict(
         request,
         start=start,
@@ -65,6 +69,8 @@ def with_limits(
         suite_seconds=seconds,
         other_seconds=BESIDE_SECONDS,
         seconds=time_limit(request["action"], seconds),
+        memory_bytes=memory_bytes,
+        cpus=cpus,
     )
 
 
@@ -105,10 +111,10 @@ def _ran(value: Any) -> dict[str, Any] | None:
     if not isinstance(value, dict):
         return None
     code = value.get("code")
-    counts = ("passed", "failed", "skipped", "seconds")
+    counts = ("passed", "failed", "skipped", "seconds", "parts")
     return {
         **{name: _count(value.get(name)) for name in counts},
-        **{name: value.get(name) is True for name in ("complete", "counted")},
+        **{name: value.get(name) is True for name in ("complete", "counted", "full")},
         "code": code if isinstance(code, int) and not isinstance(code, bool) else None,
     }
 

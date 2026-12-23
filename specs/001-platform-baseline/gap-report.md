@@ -80,15 +80,16 @@ what a coding Run asks outside its session, what the log says of it, and session
 to INV-COD-51, INV-TOL-06 and INV-TOL-07, GAP-118 to GAP-120 registered and closed with INV-COD-10 and
 INV-COD-27 restated, no amendment; what Core's log holds of a Run: INV-RUN-11, GAP-122 registered and
 closed, no amendment; a call that nobody can read: GAP-123 registered and closed with INV-COD-39 restated,
-no amendment) |
+no amendment; what a sandbox is charged for: GAP-101 registered and closed with INV-SBX-06 restated, no
+amendment) |
 **Constitution**: v6.3.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (208 invariants, 118 gaps: 1 open, 117 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` (208 invariants, 119 gaps: 1 open, 118 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 2780 of 2780 required mutants of those guards are killed by the suite. The
+enforced in code, and 2835 of 2835 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -100,9 +101,9 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   outbound policy (GAP-33, execution authority context), and the computer shell ran the commands a
   model chose outside the sandbox, with the sandbox service's whole environment (GAP-48, sandbox
   context).
-- **24 high, all closed** (four on 2026-12-12, two on 2026-12-14, two on 2026-12-15, two on
+- **25 high, all closed** (four on 2026-12-12, two on 2026-12-14, two on 2026-12-15, two on
   2026-12-16, one on 2026-12-18, two on 2026-12-19, one on 2026-12-20, three on 2026-12-21, two on
-  2026-12-22, five on 2026-12-23): thread
+  2026-12-22, six on 2026-12-23): thread
   enumeration of any user (GAP-02), forgeable message senders that also corrupt erasure (GAP-03),
   soft-deleted files that stayed readable (GAP-06), an SDK run monitor that never saw tool calls
   or completion (GAP-09), the two runtimes that an operator could select besides gVisor, which did
@@ -129,7 +130,8 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   before, so that a test run that had failed was told as one that had passed (GAP-95), an egress
   proxy that asked less of a coding session's request than its rule says (GAP-107), four kinds of worker
   on which a coding Run's model never saw what its commands had answered (GAP-96), a command-line
-  client whose settings were not held to its user's (GAP-108), and the Llama models' worker, which lost
+  client whose settings were not held to its user's (GAP-108), a sandbox's memory limit that was held to a
+  wrong count (GAP-101), and the Llama models' worker, which lost
   the calls that came as data and completed the Run (GAP-117).
 - **67 medium** and **22 low**, all closed but one medium, GAP-53, open by decision since
   2026-12-19: the legacy truncation of every Run that is not a coding Run leaves out the task
@@ -357,6 +359,9 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
 - **1 found when the command-line client ran a task that ends as not verified on the complete stack, closed**
   (2026-12-23): the SDK's event for a failed Run said "None" where Core had said why (GAP-100, low, coding
   context).
+- **1 found when the check of a coding Run's work ran the whole suite of a large project in a session, closed**
+  (2026-12-23): the memory limit of a gVisor sandbox was held to a wrong count, so it did not hold for every
+  program and stopped some that were within it (GAP-101, high, sandbox context).
 - **3 found when web searches, pages and MCP servers joined what a coding Run shows and asks, all closed**
   (2026-12-23): such a call was neither shown nor asked about (GAP-119, medium, coding context); Core's
   log held what Runs searched for and opened, what research workers handed back, and the whole address of
@@ -369,7 +374,7 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
 - **1 found when it was asked what becomes of a call that Core cannot read, closed** (2026-12-23): it was lost
   without a word, and could end a coding Run as completed (GAP-123, medium, coding context).
 
-All 118 gaps are registered: 117 are closed, and GAP-53 is open by decision, encoded as a strict
+All 119 gaps are registered: 118 are closed, and GAP-53 is open by decision, encoded as a strict
 expected failure. GAP-21 to GAP-24, all of the sandbox context,
 were first left open on purpose (the story that asked for the work forbade replacing production
 before acceptance, and each of them changes what operators run today); on 2026-12-14 the
@@ -379,7 +384,7 @@ what a deployer must do about it is in
 [../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md). A gap
 that is registered and not yet fixed is encoded as a strict expected failure
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated. The 117 closed ones keep their entries
+catalogue is updated. The 118 closed ones keep their entries
 (`status: closed`, resolution, regression tests), and required mutants that reopen them are
 killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
 release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
@@ -417,6 +422,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-74 | high | closed 2026-12-22 | III, X | PI-22, INV-HRN-03, INV-HRN-06, INV-HRN-08, PI-15 | On MySQL a writer that had waited for a Run decided from what it had read before |
 | GAP-95 | high | closed 2026-12-23 | III, IV | INV-COD-40 | The terminal could answer with the exit code of the command before |
 | GAP-96 | high | closed 2026-12-23 | III, X | INV-COD-12 | On four kinds of worker a coding Run's model never saw what its commands had answered |
+| GAP-101 | high | closed 2026-12-23 | IX | INV-SBX-06 | The memory limit of a gVisor sandbox was held to a wrong count |
 | GAP-107 | high | closed 2026-12-23 | V, IX | INV-COD-16 | The egress proxy asked less of a request than its rule says |
 | GAP-108 | high | closed 2026-12-23 | V | INV-SDK-01 | The settings of the command-line client were not held to its user's |
 | GAP-05 | medium | closed 2026-12-12 | III | INV-IAM-09 | `PUT /v1/users/{id}` answers 200 and persists nothing |
@@ -3279,7 +3285,7 @@ on.
   `::test_a_run_whose_work_never_passes_ends_as_not_verified_whatever_its_model_says`,
   `::test_a_test_that_passed_before_and_fails_now_is_named_whoever_wrote_it` and
   `::test_a_new_test_that_passes_without_the_change_shows_nothing`.
-- **Guard**: M-COD41-01 to M-COD41-42, M-COD42-01 to M-COD42-80 and M-COD43-01 to M-COD43-21.
+- **Guard**: M-COD41-01 to M-COD41-42, M-COD42-01 to M-COD42-123 and M-COD43-01 to M-COD43-27.
 - **What it does not do**: the project's tests are the measure. They are code of the session, so a program there
   could forge what they say, and what no test looks at is not seen. What else the check cannot see stands in its
   contract (specs/016-coding-agent/contracts/work-check.md, section 7). Runs without the coding tool end as
@@ -3334,6 +3340,29 @@ on.
   which reads the engine's own last frame through the SDK, and the SDK's
   `test_web_status_event.py::test_a_failed_run_says_why_whoever_ended_its_stream`.
 - **Guard**: M-COD41-43.
+
+### GAP-101: the memory limit of a gVisor sandbox was held to a wrong count (closed)
+
+- **Where it was**: `sandbox/services/isolation/watchdog.py::tree_charged_bytes`, which added up the proportional
+  share of the anonymous and shared pages of every process of a sandbox. gVisor, the default runtime, keeps the
+  memory of all programs of a sandbox in one file in memory, and what the host shows of that file in the processes
+  is no measure of it: two processes run each address space of the guest and both show all of it, and a page that
+  stands in no process at that moment is not shown.
+- **Impact**: the limit did not hold for every program of the Code Interpreter, the Computer shell and the coding
+  sessions, and what kept such a program from taking the host's memory were the limits of its address space and of
+  its processes alone. In the other direction a program that held half of its limit could be stopped, and a coding
+  session with all that was installed in it. No sandbox saw another one's data.
+- **Resolution**: the watchdog asks the file itself how much it holds, and adds what each process holds for
+  itself. Measured against programs that hold a known amount, the charge is right to within 15 MB
+  ([../013-execution-sandbox/benchmarks.md](../013-execution-sandbox/benchmarks.md), Memory). A runtime without
+  such a file is charged as before. INV-SBX-06 is restated.
+- **Regression tests**:
+  `test_sandbox.py::test_what_gvisor_keeps_for_its_guest_is_charged_by_the_size_of_its_file`, and in the real
+  runtimes `apps/core/tests/sandbox_isolation/test_limits.py::test_memory_that_programs_share_is_held_to_the_limit_too`
+  and `::test_a_program_within_its_memory_is_left_alone`.
+- **Guard**: M-SBX06-12 to M-SBX06-17.
+- **What it does not do**: the limit is polled every half second, as before. An operator with a delegated cgroup
+  can add a hard one (`SANDBOX_GVISOR_CGROUPS=true`).
 
 ## What a coding Run asked outside its session, what the log said of it, and sessions that stayed open (closed on 2026-12-23)
 
@@ -3629,8 +3658,8 @@ Found when the rule for replies that are of no use was built, and it was asked w
 
 ## What was verified and what was not
 
-- **Verified offline**: 2670 invariant test cases against the real production code (208 invariants,
-  17 contexts), 2780 required mutants (all killed), registry checks for catalogue, markers, kill
+- **Verified offline**: 2698 invariant test cases against the real production code (208 invariants,
+  17 contexts), 2835 required mutants (all killed), registry checks for catalogue, markers, kill
   list, closed gaps and rendered contracts. 156 of the cases and 14 of the mutants need a MySQL server
   on the same machine: about 13 minutes and 2 minutes. The other tests take about 2 to 13 minutes on 4 cores
   (688 seconds as an unprivileged user for the 2335 after the writers of one Run on a MySQL server

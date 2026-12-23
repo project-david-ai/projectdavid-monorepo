@@ -7,14 +7,18 @@ a limit is passed. The checks are soft by construction: a spike shorter than
 sandbox bound such spikes, and an operator with a delegated cgroup can add a
 hard memory limit (``SANDBOX_GVISOR_CGROUPS=true``).
 
-What counts as "memory" matters. A gVisor sandbox is a dozen host processes
-that map the same memory file, so summing their resident sizes counts guest
-pages several times: on the measuring host the heaviest library set read
-1363 MiB that way while the guest held 490 MiB. The watchdog therefore charges
-the proportional share of anonymous and shared-memory pages (``Pss_Anon`` and
-``Pss_Shmem`` of ``smaps_rollup``), which adds up to the memory the sandbox
-holds alone. File-backed pages are the host page cache of read-only libraries
-and workspace files; they are shared, reclaimable and bounded by the workspace
+What counts as "memory" matters. gVisor keeps all memory of a sandbox's programs
+in one file in memory, which a dozen or more host processes map, so the watchdog
+charges the size of that file and what each process holds for itself
+(``Pss_Anon`` of ``smaps_rollup``). The processes' own figures cannot say what
+the file holds: two processes run each address space of the guest and both show
+all of it, and pages that a program shares may stand in no process at all.
+
+A runtime without such a file runs the programs as host processes. They are
+charged their proportional share of anonymous and shared-memory pages
+(``Pss_Anon`` and ``Pss_Shmem``), which counts a page once however many of them
+map it. File-backed pages are the host page cache of read-only libraries and
+workspace files; they are shared, reclaimable and bounded by the workspace
 limit, so they are not charged. Hosts without those fields fall back to the
 resident size.
 """
@@ -30,6 +34,9 @@ from .policy import LimitExceeded
 from .workspace import tree_usage
 
 PAGE_SIZE = os.sysconf("SC_PAGE_SIZE") if hasattr(os, "sysconf") else 4096
+
+#: What the link of an open file shows for the file in which gVisor keeps its guest's memory.
+GUEST_MEMORY = "/memfd:runsc-memory"
 
 
 def _children(pid: int, proc_root: Path) -> list[int]:
@@ -80,8 +87,32 @@ def tree_resident_bytes(
     )
 
 
-def charged_bytes(pid: int, proc_root: str | os.PathLike[str] = "/proc") -> int:
-    """Memory one process is charged for (see the module docstring)."""
+def guest_bytes(
+    pids: list[int], proc_root: str | os.PathLike[str] = "/proc"
+) -> int | None:
+    """What the file holds in which gVisor keeps the memory of a sandbox's programs, or ``None``
+    when no process has such a file open. The file is made when the sandbox starts, so it is among
+    the first that its process has open."""
+    for pid in pids:
+        opened = Path(proc_root) / str(pid) / "fd"
+        try:
+            names = os.listdir(opened)
+        except OSError:
+            continue
+        for name in names:
+            try:
+                if os.readlink(opened / name).startswith(GUEST_MEMORY):
+                    return os.stat(opened / name).st_blocks * 512
+            except OSError:
+                continue  # closed since the folder was read
+    return None
+
+
+def charged_bytes(
+    pid: int, proc_root: str | os.PathLike[str] = "/proc", *, shared: bool = True
+) -> int:
+    """Memory one process is charged for (see the module docstring); without ``shared`` only what
+    it holds for itself."""
     found: dict[str, int] = {}
     try:
         text = (Path(proc_root) / str(pid) / "smaps_rollup").read_text()
@@ -91,6 +122,8 @@ def charged_bytes(pid: int, proc_root: str | os.PathLike[str] = "/proc") -> int:
                 found[name] = int(rest.split()[0]) * 1024
     except (OSError, IndexError, ValueError):
         return resident_bytes(pid, proc_root)
+    if not shared and "Pss_Anon" in found:
+        return found["Pss_Anon"]
     if "Pss_Anon" in found or "Pss_Shmem" in found:
         return found.get("Pss_Anon", 0) + found.get("Pss_Shmem", 0)
     if "Pss" in found:
@@ -102,8 +135,10 @@ def tree_charged_bytes(
     root_pid: int, proc_root: str | os.PathLike[str] = "/proc"
 ) -> int:
     """Memory the sandbox process tree is charged for."""
-    return sum(
-        charged_bytes(pid, proc_root) for pid in process_tree(root_pid, proc_root)
+    pids = process_tree(root_pid, proc_root)
+    guest = guest_bytes(pids, proc_root)
+    return (guest or 0) + sum(
+        charged_bytes(pid, proc_root, shared=guest is None) for pid in pids
     )
 
 

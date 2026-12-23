@@ -493,7 +493,9 @@ with open(os.environ.get("STARTED", os.devnull), "a") as started:
 if any(name.startswith("geo_tests") for name in labels):
     sys.exit("Aborting: geo_tests need a database that is not here.")
 import settings
-labels = labels or ["calc_tests." + name[:-3] for name in sorted(os.listdir(here + "/calc_tests"))]
+labels = labels or ["calc_tests", *sorted(set(os.listdir(here)) & {"more_tests", "most_tests"})]
+for label in [name for name in labels if os.path.isdir(os.path.join(here, name))]:
+    labels += [label + "." + name[:-3] for name in sorted(os.listdir(os.path.join(here, label)))]
 tests = unittest.defaultTestLoader.loadTestsFromNames(name for name in labels if "test_" in name)
 sys.exit(not unittest.TextTestRunner(verbosity=2).run(tests).wasSuccessful())
 """
@@ -649,6 +651,215 @@ def test_only_a_test_that_is_seen_to_pass_when_repeated_is_excused(project):
     assert suite["new"] == ["calc_tests.test_others.made.<locals>.Sub.test_sub"]
 
 
+#: What a process says once, to whoever asks first, and the project's settings make an error of it.
+TABLE = (
+    "_told = []\n\n\ndef fresh():\n    if not _told:\n        _told.append(1)\n"
+    "        raise UserWarning('the table is out of date')\n"
+)
+ASKS = (
+    "import calc\nimport table\n\n\ndef {}():\n"
+    "    table.fresh()\n    assert calc.sub(3, 1) == 2\n"
+)
+FIRST, SECOND = "tests/test_a.py::test_first", "tests/test_b.py::test_second"
+IN_ORDER = {
+    **PROJECT,
+    "table.py": TABLE,
+    "tests/test_a.py": ASKS.format("test_first"),
+    "tests/test_b.py": ASKS.format("test_second"),
+}
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_a_failure_is_new_only_where_the_same_choice_of_tests_passed_before(project):
+    """A test that fails whenever it is the first to run comes first in the file of the new one."""
+    added = IN_ORDER["tests/test_b.py"] + NEW_TEST.replace("import calc\n", "")
+    change = {"calc.py": FIXED, "tests/test_b.py": added}
+    work = project(change, IN_ORDER)
+    facts = work.check()
+    suite = _only(facts)
+    assert suite["new"] == [] and {FIRST, SECOND} <= {*suite["old"]}, suite
+    assert suite["added"]["fail_before"] is True and _passes(facts).passed
+    # it was asked by itself on both states, and then with the one that had run before it
+    stages = [
+        line.split(":")[0] for line in work.shown.splitlines() if ": python" in line
+    ]
+    assert stages[2:9] == [
+        "The same tests on the starting state",
+        *["The new failures again"] * 2,
+        *["The same choice on the starting state"] * 2,
+        "The choice that passed there, with the change",
+        "The new tests on the starting state, where one must fail",
+    ]
+    # where the time is up before that is known, nobody can say it
+    slow = "    __import__('time').sleep(3 * (calc.add(3, 1) == 4))\n    table.fresh"
+    slow = IN_ORDER["tests/test_a.py"].replace("    table.fresh", slow)
+    slow = {**IN_ORDER, "tests/test_a.py": slow}
+    last = r'self\.runner\.left\(KEPT_SECONDS\)(?=,\s+\(\),\s+configuration,\s+"The choice that)'
+    source = GUEST.replace("max(5.0,", "max(1.0,")
+    source, found = re.subn(last, "1.0", source)
+    assert found == 1
+    facts = project(change, slow, "slow").check(source=source)
+    suite = _only(facts)
+    assert (suite["new"], suite["unseen"]) == ([], [SECOND]), suite
+    assert _passes(facts).passed
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_a_test_that_always_fails_alone_still_shows_what_the_change_broke(project):
+    """With the others it passed before the change and fails now; alone it fails in both states."""
+    work = {"calc.py": SPOILT, "tests/test_add.py": NEW_TEST}
+    facts = project(work, IN_ORDER).check()
+    suite = _only(facts)
+    assert SECOND in suite["new"] and FIRST in suite["old"], suite
+    assert not _passes(facts).passed
+
+
+def _by_chance(looks, fails):
+    """A test that fails each time for which ``fails`` has a one, and passes after its end."""
+    looks.write_text("")
+    return (
+        "from pathlib import Path\n\nimport calc\n\n\ndef test_by_chance():\n"
+        f"    looks = Path({str(looks)!r})\n    seen = looks.read_text()\n"
+        "    looks.write_text(seen + 'x')\n"
+        f"    assert calc.sub(3, 1) == 2 and {fails!r}[len(seen) :][:1] != '1'\n"
+    )
+
+
+@pytest.mark.invariant("INV-COD-42")
+@pytest.mark.parametrize("fails", ["1010", "101110", "101101"])
+def test_a_test_that_fails_by_chance_is_no_new_failure(project, tmp_path, fails):
+    """A test may draw what it tests. This one fails on the work, passes on the starting state and
+    fails again on the work: only a further look on either side shows it."""
+    looks = tmp_path / "looks"
+    start = {**PROJECT, "tests/test_now.py": _by_chance(looks, fails)}
+    start["tests/test_also.py"] = _by_chance(tmp_path / "also", "10")
+    facts = project(start=start).check()
+    suite = _only(facts)
+    assert (
+        len(looks.read_text()) == len(fails) + 1
+    )  # the last one is that of the whole suite
+    assert suite["new"] == [] and _passes(facts).passed, suite
+    both = {f"tests/test_{name}.py::test_by_chance" for name in ("also", "now")}
+    assert set(suite["flaky"]) == both and suite["flaky_count"] == 2
+
+
+@pytest.mark.invariant("INV-COD-43")
+def test_a_failing_test_that_the_task_made_pass_shows_the_change(project, tmp_path):
+    """ "Make this test pass" asks for no other test: the project has the one that shows it."""
+    asked = "tests/test_asked.py"
+    fine = "import calc\n\n\ndef test_fine():\n    assert calc.sub(3, 1) == 2\n"
+    start = {**PROJECT, asked: NEW_TEST, "tests/test_fine.py": fine}
+    facts = project({"calc.py": FIXED}, start).check()
+    suite = _only(facts)
+    assert facts["tests"] == [] and suite["whole"]["passed"] == 3
+    assert suite["added"] == {"files": [asked], "fail_before": True}
+    assert _passes(facts).passed
+    assert f"failed before this task and pass now: `{asked}`." in _passes(facts).line()
+    # what does not make it pass shows nothing, and neither does a test that passed before
+    wrong = CALC.replace("a - b", "a * b", 1)
+    wrong = project({"calc.py": wrong}, start, "wrong").check()
+    del start[asked]
+    other = project({"calc.py": FIXED}, start, "other").check()
+    # nor one that fails there by chance: it passes now, fails there, and passes when repeated
+    start["tests/test_now.py"] = _by_chance(tmp_path / "looks", "0101")
+    drawn = project({"calc.py": FIXED}, start, "drawn").check()
+    for facts in (wrong, other, drawn):
+        assert not (_only(facts).get("added") or _only(facts).get("whole"))
+        verdict = _passes(facts)
+        assert verdict.error == E.UNVERIFIED_NO_NEW_TEST
+        assert "No test was added or changed" in verdict.line()
+
+
+@pytest.mark.invariant("INV-COD-43")
+@pytest.mark.parametrize("how", ["could not even load", "a runner of modules"])
+def test_a_test_that_fails_before_the_change_is_known_to_any_runner(project, how):
+    if how == "could not even load":
+        path, work = (
+            "tests/test_twice.py",
+            CALC + "\n\ndef twice(a):\n    return 2 * a\n",
+        )
+        test = (
+            "from calc import twice\n\n\ndef test_twice():\n    assert twice(2) == 4\n"
+        )
+        start = {**PROJECT, path: test}
+    else:
+        path, work, start = ADD, FIXED, {**LABELS, ADD: ADD_CASE}
+    facts = project({"calc.py": work}, start).check()
+    assert _only(facts)["added"] == {"files": [path], "fail_before": True}
+    assert _passes(facts).passed
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_a_failure_that_the_change_made_is_its_own_after_two_looks_on_each_side(
+    project,
+):
+    never = "import calc\n\n\ndef test_never():\n    assert 0\n"
+    start = {**PROJECT, "tests/test_a.py": never}
+    work = project({"calc.py": SPOILT, "tests/test_add.py": NEW_TEST}, start)
+    looks, once = "LOOKS, LOOK_SECONDS = 2, 30\n", "LOOKS, LOOK_SECONDS = 2, 0\n"
+    assert GUEST.count(looks) == 1
+    # one that takes long is not repeated
+    for times, source in ((2, GUEST), (1, GUEST.replace(looks, once))):
+        assert _only(work.check(source=source))["new"] == [SUB]
+        assert work.shown.count("The new failures again: ") == times
+        assert work.shown.count("The same choice on the starting state: ") == times
+        assert "The choice that passed there, with the change: " not in work.shown
+    # a test of this task that fails has nothing to compare with
+    added = "\n\ndef test_mine():\n    assert calc.add(3, 1) == 5\n"
+    added = PROJECT["tests/test_calc.py"] + added
+    work = project({"calc.py": FIXED, "tests/test_calc.py": added}, start, "own")
+    assert _only(work.check())["new"] == ["tests/test_calc.py::test_mine"]
+    assert "The same choice on the starting state" not in work.shown
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_what_the_change_is_to_blame_for_is_decided_by_both_sides(guest):
+    """What each test did by itself on the starting state, and with the change among the others of
+    the choice in which it had passed there."""
+    seen = {
+        "broken": ({"passed"}, "failed"),
+        "by chance": ({"passed", "failed"}, "failed"),
+        "needs another": ({"failed"}, "passed"),
+        "does not load alone": ({"held"}, "passed"),
+        "needs another and is broken": ({"held", "failed"}, "failed"),
+        "the time was up": ({"failed"}, None),
+        "nobody saw it alone": ({None}, "passed"),
+        "mine": ({"failed"}, "passed"),
+    }
+    check, asked = object.__new__(guest["Check"]), []
+    check.wrote = lambda suite, name: name == "mine"
+    check.files_of = lambda suite, names: list(names)
+    check.looks = lambda suite, ran, names, *_: ({n: seen[n][0] for n in names}, None)
+    check.shown = lambda suite, now, names: {name: seen[name][1] for name in names}
+    check.runner = SimpleNamespace(
+        left=lambda kept: 60, each=lambda suite, files, *_: asked.append(files)
+    )
+    ran, choice = SimpleNamespace(silent=set()), (["one", "other"], [])
+    excused = check.without_the_change(None, ran, [*seen, None], [], choice, ())
+    assert excused == {
+        "flaky": ["by chance"],
+        "old": ["needs another", "does not load alone"],
+        "unseen": ["the time was up"],
+    }
+    assert asked == [["one", "other"]]
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_a_runner_of_modules_is_asked_for_the_same_choice_too(project):
+    """It is asked for whole files on the starting state and for single tests afterwards."""
+    asks = SUB_CASE.replace("import calc", "import calc\nimport table").replace(
+        "        self.assertEqual(calc.sub",
+        "        table.fresh()\n        self.assertEqual(calc.sub",
+    )
+    first = "    def test_a(self):\n        with self.assertRaises(UserWarning):\n            table.fresh()\n\n"
+    asks = asks.replace("    def test_sub(", first + "    def test_sub(")
+    start = {**LABELS, "tests/table.py": TABLE, "tests/calc_tests/test_calc.py": asks}
+    del start[GEO], start["tests/calc_tests/test_others.py"]
+    name = "calc_tests.test_calc.Sub.test_sub"
+    facts = project({"calc.py": SPOILT, ADD: ADD_CASE}, start).check()
+    assert _only(facts)["new"] == [name], _only(facts)
+
+
 @pytest.mark.invariant("INV-COD-42")
 @pytest.mark.parametrize("how", ["its class", "made in a function", "not taken"])
 def test_a_failure_that_the_runner_cannot_repeat_by_name_is_repeated_with_its_file(
@@ -700,6 +911,8 @@ def test_a_runner_that_dies_on_its_way_has_not_shown_the_rest(project):
     facts = project({**GOOD, "price": "2"}, start, "both").check()
     verdict = _passes(facts)
     assert verdict.passed and _only(facts)["new_count"] == 0
+    # that has no name, and the failure that has one is not counted twice for it
+    assert _only(facts)["old_count"] == 1
     assert "when it broke off with exit code 3; the rest did not run" in verdict.line()
 
 
@@ -717,6 +930,278 @@ def test_of_a_module_that_did_not_load_before_only_the_runs_own_test_answers(pro
     }
     facts = project(wrong, start, "wrong").check()
     assert _only(facts)["new"] == ["tests/test_late.py::test_mine"]
+
+
+#: A file of tests that holds some of a session's memory for as long as its runner has it loaded.
+HOLDS = """
+import fcntl, os, time
+
+import calc
+
+held = [open(os.path.join({folder!r}, f"{{__name__}}-{{n}}"), "w") for n in range({many})]
+for one in held:
+    fcntl.flock(one, fcntl.LOCK_EX)
+"""
+#: How the guest counts it in these tests: a hundred megabytes for each file that a program holds.
+COUNTS = """def held():
+    import fcntl
+
+    count = 0
+    for name in os.listdir({folder!r}):
+        with open(os.path.join({folder!r}, name)) as handle:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except OSError:
+                count += 1
+    return count * 100 << 20
+
+
+def held_by_the_session():
+"""
+
+
+@pytest.fixture
+def memory(tmp_path):
+    """A session of 400 MB, of which the tests may take 300, and files that hold some of them."""
+    folder = tmp_path / "memory"
+    folder.mkdir()
+    assert GUEST.count("def held():\n") == 1
+    source = GUEST.replace("def held():\n", COUNTS.format(folder=str(folder)))
+
+    def holds(many="1", test="def test_{}():\n    time.sleep(1.5)\n", name="fine"):
+        text = HOLDS.format(folder=str(folder), many=many)
+        return text + "\n\n" + test.format(name)
+
+    return SimpleNamespace(
+        holds=holds, check=dict(source=source, memory_bytes=400 << 20)
+    )
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_tests_that_need_more_memory_than_the_session_has_run_in_parts(project, memory):
+    far = {f"tests/test_far_{n}.py": memory.holds() for n in range(6)}
+    start = {**PROJECT, **{k: v.replace("import calc\n", "") for k, v in far.items()}}
+    work = project(start=start)
+    facts = work.check(**memory.check)
+    suite = _only(facts)
+    assert (suite["new"], suite["old"]) == ([], [KNOWN])
+    # three of the eight files at most together: 1 + 1 + 6 of a hundred megabytes in 4, 2 and 2
+    whole = suite["whole"]
+    assert (whole["passed"], whole["failed"], whole["parts"]) == (8, 1, 3)
+    assert whole["complete"] is True and whole["full"] is False
+    assert "The session has not enough memory for all at once" in work.shown
+    line = _passes(facts).line()
+    assert "8 passed, 1 failed (in 3 parts: the session has too little memory" in line
+    # with more names than a command can hold the parts are smaller, and none is the whole again
+    short = memory.check["source"].replace("LONGEST = 100000", "LONGEST = 70")
+    work = project(start=start, name="names")
+    whole = _only(work.check(**{**memory.check, "source": short}))["whole"]
+    assert (whole["passed"], whole["parts"], whole["complete"]) == (8, 4, True)
+    assert "A part: python -m pytest\n" not in work.shown
+    # the same where the tests near the change are too many at once
+    facts = project(start={**PROJECT, **far}, name="near").check(**memory.check)
+    suite = _only(facts)
+    assert suite["near"]["passed"] == 8 and suite["near"]["complete"] is True
+    assert (suite["new"], suite["old"]) == ([], [KNOWN]) and _passes(facts).passed
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_a_file_that_alone_needs_too_much_memory_fails_and_leaves_the_others_together(
+    project, memory
+):
+    start = {f"tests/test_far_{n}.py": memory.holds() for n in range(6)}
+    start = {k: v.replace("import calc\n", "") for k, v in start.items()}
+    # with the change of calc.sub one more file needs four hundred megabytes, and one had before
+    start["tests/test_far_1.py"] = memory.holds("5").replace("import calc\n", "")
+    start = {**PROJECT, **start, "tests/test_far_7.py": memory.holds("calc.sub(0, -1)")}
+    spoilt = {"calc.py": FIXED.replace("a - b", "4 * (a - b)")}
+    spoilt["tests/test_add.py"] = NEW_TEST
+    work = project(spoilt, {**start, "tests/test_calc.py": "def test_x():\n    pass\n"})
+    facts = work.check(**memory.check)
+    suite = _only(facts)
+    assert suite["new"] == ["tests/test_far_7.py"]
+    assert "[stopped: the session has no more memory for it]" in facts["output"]
+    facts = project(start=start, name="good").check(**memory.check)
+    suite = _only(facts)
+    assert (suite["new"], suite["old"]) == ([], [KNOWN, "tests/test_far_1.py"])
+    assert suite["whole"]["passed"] == 8 and suite["whole"]["complete"] is True
+    # alone for one file, and from then on again as many at once as the memory holds
+    assert suite["whole"]["parts"] <= 6
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_a_suite_that_cannot_run_in_parts_says_that_the_memory_was_not_enough(
+    project, memory
+):
+    """What it showed until then counts, and what kept it from its end is no failure."""
+    ends = "holds = open('value').read() in {!r}\ntime.sleep(60 if holds else 1.5)\n"
+    hold = "5 if open('value').read() in {!r} else 1"
+    value, given = {"value": "2\n"}, {"no_new_test": True}
+
+    def look(name, before, now, holds=("1\n", "2\n"), behind="", ends_well=False):
+        start = {"value": "1\n", "shown": before + "\n"}
+        start["run.sh"] = f"cat shown\npython hold.py {behind}\n"
+        program = memory.holds(hold.format(holds), ends.format(holds))
+        start["hold.py"] = program.replace("import calc", "")
+        work = project({**value, "shown": now + "\n"}, start, name)
+        facts = work.check(command="sh run.sh", explained=given, **memory.check)
+        suite = _only(facts)
+        whole = suite["whole"]
+        did = whole["full"], whole["complete"], whole["code"]
+        assert did == ((False, True, 0) if ends_well else (True, False, None))
+        counts = [suite[how + "_count"] for how in ("new", "old", "unseen")]
+        return counts, suite["old"], _passes(facts, **given)
+
+    fine, failed = "Tests: 3 passed", "Tests: 1 failed, 2 passed"
+    began = time.monotonic()
+    counts, _names, verdict = look("both", fine, fine)
+    assert counts == [0, 0, 0] and verdict.passed
+    assert "`sh run.sh`: 3 passed after" in verdict.line()
+    assert "when the session had no more memory for it; the rest did" in verdict.line()
+    assert time.monotonic() - began < 30
+    # one that came to its end leaves a program behind, and only that is stopped
+    counts, _names, verdict = look("behind", fine, fine, behind="&", ends_well=True)
+    assert counts == [0, 0, 0] and "`sh run.sh`: 3 passed." in verdict.line()
+    # nobody saw what comes behind it without the change either
+    counts, _names, verdict = look("unseen", fine, failed)
+    assert counts == [0, 0, 1] and verdict.passed
+    assert "could not see whether it did before this task" in verdict.line()
+    # it is new where the suite came to its end before without one, and old where it had one
+    late = ("2\n",)
+    counts, _names, verdict = look("new", fine, failed, late)
+    assert counts == [1, 0, 0] and not verdict.passed
+    counts, _names, verdict = look("old", failed, failed, late)
+    assert counts == [0, 1, 0] and verdict.passed
+    failed = "--- FAIL: TestA (0.00s)\n" + failed
+    counts, names, verdict = look("named", failed, failed, late)
+    assert (counts, names) == ([0, 1, 0], ["TestA"]) and verdict.passed
+
+
+@pytest.fixture
+def guest():
+    """What the guest's program defines, to ask one part of it."""
+    names = {"__name__": "a_look_at_it"}
+    exec(compile(GUEST, "check_guest.py", "exec"), names)
+    return names
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_the_guest_counts_what_its_programs_hold_and_not_the_hosts_files(guest):
+    """As gVisor shows it: a file of the workspace that a program maps is no memory of its own."""
+    shown = "MemTotal:       16777216 kB\nMemFree:        16416768 kB\nMapped:           215040 kB\n"
+    guest["read"] = lambda root, path: shown if path == "meminfo" else ""
+    assert guest["held"]() == (16777216 - 16416768 - 215040) * 1024
+
+
+def _parts(guest, heavy, most, seconds=60):
+    """How a suite of 12 files is cut of which three fit into the session at a time, and the
+    ``heavy`` ones never."""
+    runner, asked = object.__new__(guest["Runner"]), []
+
+    def run(suite, files, room, back, configuration, say_so, whole, tests):
+        asked.append(len(files))
+        ran = guest["Ran"](0, 0.1, "")
+        ran.counted = ran.ended = True
+        if len(files) > 3 or heavy.intersection(files):
+            ran.full, ran.ended, ran.code = True, False, None
+        else:
+            ran.passed = len(files)
+        return ran
+
+    runner.run = run
+    files = [f"tests/test_{n:02}.py" for n in range(12)]
+    suite = SimpleNamespace(only=list)
+    return asked, runner.each(suite, files, seconds, whole=True, most=most)
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_a_suite_that_is_too_large_is_cut_until_its_parts_fit(guest):
+    heavy = "tests/test_05.py"
+    asked, shown = _parts(guest, {heavy}, most=6)
+    # as many as fit from then on; and after the one that fits never the others together again
+    assert asked == [6, 3, 3, 1, 1, 1, 6, 3, 3]
+    assert (shown.passed, shown.parts, shown.code) == (11, 6, 1)
+    assert (shown.failed, shown.silent) == ([heavy], {heavy})
+    assert shown.ended and not shown.full
+    # where the time is up first, the memory is not why the rest did not run
+    for most, passed in ((3, 3), (6, 0)):
+        asked, shown = _parts(guest, set(), most=most, seconds=0)
+        assert (asked, shown.passed) == ([most], passed)
+        assert (shown.code, shown.full, shown.ended) == (None, False, False)
+    # and after too many of them, it is
+    guest["BREAKS"] = 2
+    asked, shown = _parts(guest, {heavy}, most=6)
+    assert (len(asked), shown.passed) == (6, 5)
+    assert (shown.code, shown.full, shown.ended) == (None, True, False)
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_a_test_that_ran_when_the_memory_was_used_up_does_not_hang(guest, tmp_path):
+    results, long_ago = tmp_path / "results", time.time() - 900
+    runner, suite = object.__new__(guest["Runner"]), SimpleNamespace(
+        at="", kind="pytest"
+    )
+    for full, failed in ((False, ["test_x.py::test_long"]), (True, [])):
+        results.write_text(
+            json.dumps({"id": "test_x.py::test_long", "began": long_ago})
+        )
+        ran = guest["Ran"](None, 900, "")
+        ran.full = full
+        runner.read_results(suite, ran, str(results))
+        assert ran.failed == failed
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_a_folder_that_stands_for_its_tests_is_no_test_of_the_runs_own(guest):
+    known = {"tests/geo_tests/test_a.py"}
+    check = object.__new__(guest["Check"])
+    check.folders = {"tests/geo_tests"}
+    check.work = SimpleNamespace(
+        files=known | {"tests/geo_tests/test_b.py"},
+        old=known,
+        mine=[],
+        root="",
+        start="",
+    )
+    suite = SimpleNamespace(kind="labels", at="", beside=lambda: "tests/")
+    assert not check.wrote(suite, "tests/geo_tests")
+    assert check.wrote(suite, "tests/geo_tests/test_b.py")
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_a_runner_of_modules_runs_in_parts_by_its_folders(project, memory):
+    """It leaves a folder out that it cannot run here, but not when its files are named."""
+    case = "class Fine(unittest.TestCase):\n    def test_{}(self):\n        time.sleep(1.5)\n"
+    case = "import unittest\n" + memory.holds("2", case)
+    case = case.replace("import calc\n", "")
+    start = {
+        **LABELS,
+        **{f"tests/{name}_tests/test_a.py": case for name in ("more", "most")},
+    }
+    start.update({f"tests/geo_tests/test_{n}.py": SUB_CASE for n in range(30)})
+    del start[GEO]
+    work = project({"calc.py": FIXED, ADD: ADD_CASE}, start)
+    facts = work.check(**memory.check)
+    suite = _only(facts)
+    assert suite["whole"]["passed"] == 5 and suite["whole"]["complete"] is True
+    assert suite["new"] == [] and "tests/geo_tests" in suite["old"]
+    assert "A part: python tests/runtests.py -v 2 calc_tests geo_tests\n" in work.shown
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_the_tests_take_as_many_workers_as_the_session_has_processors(project):
+    seen = (
+        "import os\n\n\ndef test_workers():\n"
+        "    names = 'DJANGO_TEST_PROCESSES', 'PYTEST_XDIST_AUTO_NUM_WORKERS'\n"
+        "    seen = len(os.sched_getaffinity(0)), *map(os.environ.get, names)\n"
+        "    assert seen == (1, {}, '1')\n"
+    )
+    work = project({"calc.py": FIXED, "tests/test_add.py": seen.format("'1'")})
+    assert _only(work.check(cpus=1))["near"]["passed"] == 2
+    # what the shell says for itself stays
+    _write(work.tree, {"tests/test_add.py": seen.format("'3'")})
+    env = {"DJANGO_TEST_PROCESSES": "3"}
+    assert _only(work.check(cpus=1, env=env))["near"]["passed"] == 2
 
 
 @pytest.mark.invariant("INV-COD-42")
@@ -992,7 +1477,7 @@ def checked(coding, monkeypatch):
     service.environments["standard"] = replace(
         service.environments["standard"], start_path=paths.baseline
     )
-    return SimpleNamespace(ask=ask, end=end, tree=Path(paths.tree))
+    return SimpleNamespace(ask=ask, end=end, tree=Path(paths.tree), service=service)
 
 
 def _shell(command, **more):
@@ -1089,6 +1574,23 @@ def test_the_service_keeps_the_state_that_each_run_found(checked):
     checked.end("run_b")
     found = ask("run_b", plan).check
     assert found["touched"] and found["documents"] and found["changed"] == 1
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_the_tests_are_told_the_limits_of_a_session_whose_memory_is_watched(
+    checked, monkeypatch
+):
+    """Without a sandbox that counts its own memory the guest would see the whole machine's."""
+    service = checked.service
+    assert checked.ask("run_a", _shell("true"), "terminal").exit_code == 0
+    (session,) = service.live_sessions()
+    limits = service.settings.memory_bytes, service.settings.cpus
+    assert all(limits)
+    for watchdog, told in ((object(), limits), (None, (None, None))):
+        with monkeypatch.context() as patch:
+            patch.setattr(session, "watchdog", watchdog)
+            sent = service._with_limits(session, {"op": "check", "action": "run"})
+        assert (sent["memory_bytes"], sent["cpus"]) == told
 
 
 @pytest.mark.invariant("INV-COD-41")
@@ -1624,13 +2126,17 @@ def test_in_approve_mode_the_plan_is_admitted_like_a_view_and_the_tests_like_a_c
 def test_a_check_that_was_cut_short_is_no_result_and_the_next_one_asks_for_less(
     db, make, sandbox, no_pause
 ):
-    double = sandbox(check=_checks(RUNNING, ENDED, GOOD_WORK))
+    beside = _found(_suite(whole=None))
+    double = sandbox(check=_checks(RUNNING, ENDED, beside))
     bundle = agent._bundle(db, make)
     _, run, engine = agent._play(db, bundle, [EDIT, DONE, DONE, DONE])
     assert agent._status(run) == "completed"
     busy, ended, passed = _told(db, bundle)
     assert "A command still runs" in busy and "The session ended" in ended
     assert passed.startswith("The check of the platform passed.")
+    why = "The others did not run, because the session ended when they did."
+    assert why in passed
+    assert why not in coding_check.judge(beside, NOT_SAID).line()
     runs = [c.arguments for c in double.checks if c.arguments["action"] == "run"]
     # the whole suite is left out once it has ended a session, and not before
     assert [run["whole"] for run in runs] == [True, True, False]
@@ -1851,7 +2357,52 @@ JUDGED = {
         None,
         "`make test` showed no test that ran",
     ),
+    "a second suite that shows nothing as a whole, beside tests that ran": (
+        _found(
+            _suite(whole=_ran(0, code=2, counted=False), concerned=False),
+            _suite(**OTHER),
+        ),
+        {},
+        None,
+        "and not only because of the change. The tests near the change: 1 passed.",
+    ),
+    "a suite in parts": (
+        _found(_suite(whole=_ran(40, parts=3))),
+        {},
+        None,
+        "`python -m pytest`: 40 passed (in 3 parts: the session has too little memory for all at",
+    ),
+    "a suite that the memory stopped": (
+        _found(_suite(whole=_ran(9, code=None, full=True, complete=False))),
+        {},
+        None,
+        "9 passed after 2 s, when the session had no more memory for it; the rest did not run.",
+    ),
+    "tests near the change that had no time for all": (
+        _found(_suite(whole=None, near=_ran(9, code=None, complete=False))),
+        {},
+        None,
+        "only the tests near the change: 9 passed after 2 s, when its time was up. The others did "
+        "not run.",
+    ),
+    "a test of the project that the task made pass": (
+        _found(_suite(added={"files": ["t.py"], "fail_before": True}), tests=[]),
+        {},
+        None,
+        "Tests of the project failed before this task and pass now: `t.py`.",
+    ),
     # what does not
+    "tests that the memory stopped before one had run": (
+        _found(
+            _suite(
+                near=None,
+                whole=_ran(0, code=None, counted=False, full=True, complete=False),
+            )
+        ),
+        {},
+        E.UNVERIFIED_NOT_RUN,
+        "showed no test that ran until the session had no more memory for it.",
+    ),
     "a new failure": (
         BROKEN_WORK,
         {},
@@ -1871,7 +2422,7 @@ JUDGED = {
         "`make test` ends with exit code 2",
     ),
     "no test": (
-        _found(_suite(), tests=[]),
+        _found(_suite(added=None), tests=[]),
         {},
         E.UNVERIFIED_NO_NEW_TEST,
         "No test was added",
@@ -1968,6 +2519,8 @@ def test_what_follows_from_what_the_sandbox_found(case):
     assert said in verdict.line(), verdict.line()
     assert said in verdict.answer(1), verdict.answer(1)
     assert verdict.line().startswith("Checked" if verdict.passed else "Not verified")
+    needs_less = "let the tests need less memory" in verdict.answer(1)
+    assert needs_less is ("before one had run" in case)
 
 
 @pytest.mark.invariant("INV-COD-43")

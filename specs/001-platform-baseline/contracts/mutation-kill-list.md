@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 2780 mutants. The 1593 of the context `coding` stand in [a list of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 2835 mutants. The 1642 of the context `coding` stand in [a list of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -451,6 +451,12 @@ The list has 2780 mutants. The 1593 of the context `coding` stand in [a list of 
 | M-SBX06-09 | INV-SBX-06 | `apps/core/src/api/sandbox/services/code_execution_service.py` | The client is sent the message that the exception carries, whatever it says, and not the sandbox's own words for the limit. | `test_the_client_reads_the_words_of_the_limit_and_never_the_text_of_the_exception` |
 | M-SBX06-10 | INV-SBX-06 | `apps/core/src/api/sandbox/services/isolation/policy.py` | A limit name that the sandbox does not know is echoed to the client. | `test_the_words_of_a_limit_come_from_a_fixed_table` |
 | M-SBX06-11 | INV-SBX-06 | `apps/core/src/api/sandbox/services/isolation/policy.py` | A value that is not a number is formatted into the words that the client reads. | `test_the_words_of_a_limit_come_from_a_fixed_table` |
+| M-SBX06-12 | INV-SBX-06 | `apps/core/src/api/sandbox/services/isolation/watchdog.py` | A sandbox is charged for all the memory that its programs may address, and ends at once. | `test_what_gvisor_keeps_for_its_guest_is_charged_by_the_size_of_its_file` |
+| M-SBX06-13 | INV-SBX-06 | `apps/core/src/api/sandbox/services/isolation/watchdog.py` | What the processes show of the guest's memory is added to it, twice for each program. | `test_what_gvisor_keeps_for_its_guest_is_charged_by_the_size_of_its_file` |
+| M-SBX06-14 | INV-SBX-06 | `apps/core/src/api/sandbox/services/isolation/watchdog.py` | The file is not recognised, and what programs share is hardly charged. | `test_what_gvisor_keeps_for_its_guest_is_charged_by_the_size_of_its_file` |
+| M-SBX06-15 | INV-SBX-06 | `apps/core/src/api/sandbox/services/isolation/watchdog.py` | What the sandbox's own processes hold beside that file is not charged. | `test_what_gvisor_keeps_for_its_guest_is_charged_by_the_size_of_its_file` |
+| M-SBX06-16 | INV-SBX-06 | `apps/core/src/api/sandbox/services/isolation/watchdog.py` | One file that is closed in that moment hides the one that counts. | `test_what_gvisor_keeps_for_its_guest_is_charged_by_the_size_of_its_file` |
+| M-SBX06-17 | INV-SBX-06 | `apps/core/src/api/sandbox/services/isolation/watchdog.py` | One process that ends in that moment hides the file of the others. | `test_what_gvisor_keeps_for_its_guest_is_charged_by_the_size_of_its_file` |
 | M-SBX07-01 | INV-SBX-07 | `apps/core/src/api/sandbox/services/isolation/workspace.py` | A removal that failed is reported as done, so the leftover is never logged or swept. | `test_a_workspace_that_cannot_be_removed_is_reported_and_not_raised` |
 | M-SBX07-02 | INV-SBX-07 | `apps/core/src/api/sandbox/services/isolation/workspace.py` | A directory that code stripped of its permission bits cannot be entered, so its tree stays on disk. | `test_a_hostile_tree_is_removed_completely_and_nothing_it_links_to_is_touched` |
 | M-SBX07-03 | INV-SBX-07 | `apps/core/src/api/sandbox/services/isolation/workspace.py` | A link to a directory is treated as a directory, so removal follows it into the tree of another tenant or fails. | `test_a_hostile_tree_is_removed_completely_and_nothing_it_links_to_is_touched` |

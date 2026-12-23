@@ -115,6 +115,52 @@ def test_memory_growth_is_stopped(harness, available, runtime):
     assert not allocated or max(allocated) < 1800
 
 
+@pytest.mark.parametrize("runtime", RUNTIMES)
+def test_memory_that_programs_share_is_held_to_the_limit_too(
+    harness, available, runtime
+):
+    available(runtime)
+    harness.limits(memory_mb=256, wall_seconds=60)
+    outcome = harness.run(
+        runtime,
+        probe(
+            """
+            import mmap, time
+            shared = mmap.mmap(-1, 400 * 1024 * 1024)
+            for at in range(0, len(shared), 4096):
+                shared[at] = 1
+            print("holds 400 MiB", flush=True)
+            time.sleep(20)
+            print("was left alone", flush=True)
+            """
+        ),
+    )
+    assert any("more than 256 MiB of memory" in error for error in outcome.errors)
+    assert "was left alone" not in outcome.stdout
+    assert outcome.seconds < 15
+
+
+@pytest.mark.parametrize("runtime", RUNTIMES)
+def test_a_program_within_its_memory_is_left_alone(harness, available, runtime):
+    """Each page counts once, however many processes of the runtime show it."""
+    available(runtime)
+    harness.limits(memory_mb=256, wall_seconds=60)
+    outcome = harness.run(
+        runtime,
+        probe(
+            """
+            import json, time
+            held = bytearray(190 * 1024 * 1024)
+            for at in range(0, len(held), 4096):
+                held[at] = 1
+            time.sleep(2)
+            print(json.dumps({"held": len(held) // (1024 * 1024)}))
+            """
+        ),
+    )
+    assert outcome.errors == [] and outcome.result() == {"held": 190}
+
+
 @pytest.mark.parametrize("runtime", ["firejail", "gvisor"])
 def test_process_limit_makes_fork_fail(harness, available, runtime):
     available(runtime)

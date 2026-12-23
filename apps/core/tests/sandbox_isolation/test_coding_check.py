@@ -11,6 +11,7 @@ the tests of a Python and of a JavaScript project without a network.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from pathlib import Path
 
@@ -226,3 +227,26 @@ def test_the_check_is_the_engines_own_call_in_a_session_that_can_change_gvisor(
     coding.run(coding.service.close_run(admission.run_id, "run_ended"))
     plan = _admission("thread_busy", mode="plan", run="plan")
     assert _check(coding, plan)["outcome"] == "refused"
+
+
+def test_a_suite_that_needs_more_memory_than_the_session_has_runs_in_parts_gvisor(
+    coding,  # noqa: F811
+):
+    """Its ten files hold 600 MiB together. The session would end with all of them at once; so the
+    program that runs the tests counts what the guest holds, as the runtime tells it."""
+    holds = "import time\n\nheld = bytearray(b'1') * (60 << 20)\ntime.sleep(0.4)\n"
+    holds += "\n\ndef test_fine():\n    assert held\n"
+    files = {f"tests/test_large_{n}.py": holds for n in range(10)}
+    coding.service.settings = dataclasses.replace(
+        coding.service.settings, memory_bytes=512 << 20
+    )
+    admission = _project(coding, "thread_memory", {**PYTHON, **files})
+    coding.terminal(admission, f"{FIX} && {NEW_TEST}")
+    facts = _check(coding, admission)["check"]
+    (suite,) = facts["suites"]
+    assert suite["new"] == [], facts
+    whole = suite["whole"]
+    assert (whole["passed"], whole["failed"], whole["complete"]) == (12, 1, True)
+    assert whole["parts"] > 1 and whole["full"] is False
+    (session,) = coding.service.live_sessions()
+    assert session.closed_reason is None

@@ -106,12 +106,15 @@ a product that was not run here is marked "documentation".
   purpose, anything malformed is a configuration error. Every runtime starts from the same hardened
   defaults; the first version kept the legacy runtimes unlimited for parity, which was GAP-24, and
   a limit that a runtime cannot enforce is reported at start-up. Memory and workspace size are
-  polled by a host-side watchdog; memory is charged by proportional share. (INV-SBX-05,
-  INV-SBX-06)
+  polled by a host-side watchdog. A gVisor sandbox is charged for what the file holds in which the
+  runtime keeps its programs' memory, and for what its processes hold beside it; the processes of
+  another runtime are charged by proportional share. (INV-SBX-05, INV-SBX-06)
 - **Rationale**: a typo must not turn into an unlimited sandbox. gVisor has no aggregate memory cap
   inside the sentry and no disk quota for a bind mount, so those two are enforced from outside.
-  Summing resident sizes charges a dozen processes several times for the same pages (1 363 MiB read
-  for a guest that held 490 MiB), which would kill sandboxes that are within their limit.
+  Summing resident sizes charges a dozen processes several times for the same pages, which would kill
+  sandboxes that are within their limit. Their proportional shares were charged first, and that was
+  wrong as well: a page of the guest can stand in two of the processes or in none, so the sum lay below
+  what the programs held or up to double of it (GAP-101). The file has each page once.
 - **Alternatives**: a cgroup memory limit (needs a delegated cgroup, available as
   `SANDBOX_GVISOR_CGROUPS=true` but not assumed); `RLIMIT_AS` alone (counts reserved address space,
   which BLAS thread arenas inflate, so it is a multiple of the limit plus an allowance per CPU).

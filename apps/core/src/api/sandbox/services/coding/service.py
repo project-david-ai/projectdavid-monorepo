@@ -998,12 +998,15 @@ class CodingService:
     ) -> dict[str, Any]:
         assert self.settings is not None and self.store is not None
         key = session.owner_id, session.thread_id
+        watched = session.watchdog is not None
         return work_check.with_limits(
             request,
             start=session.start_path,
             seconds=self.settings.check_seconds,
             since=self.store.started(*key),
             before=self.store.found_state(*key, session.run_id) or {},
+            memory_bytes=self.settings.memory_bytes if watched else None,
+            cpus=self.settings.cpus if watched else None,
         )
 
     def _timeout(self, request: Mapping[str, Any]) -> float:

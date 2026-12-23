@@ -1640,8 +1640,8 @@ def pages(mib):
 
 @pytest.mark.invariant("INV-SBX-06")
 def test_memory_shared_between_the_processes_of_one_sandbox_is_charged_once(tmp_path):
-    # A sandbox is several host processes that map the same 600 MiB memory file: each one
-    # reports it as resident, and each one's proportional share is a quarter of it.
+    # A program may be several host processes that map the same 600 MiB: each one reports them
+    # as resident, and each one's proportional share is a quarter of them.
     proc = tmp_path / "proc"
     tree = {100: (101, 102), 101: (103,), 102: (), 103: ()}
     for pid, children in tree.items():
@@ -1678,6 +1678,36 @@ def test_memory_shared_between_the_processes_of_one_sandbox_is_charged_once(tmp_
 
     assert watch(4 * 160 * MIB) is None, "a sandbox within its limit is left alone"
     assert watch(4 * 160 * MIB - 1).limit == "memory_bytes"
+
+
+@pytest.mark.invariant("INV-SBX-06")
+def test_what_gvisor_keeps_for_its_guest_is_charged_by_the_size_of_its_file(tmp_path):
+    """Two processes run each address space of the guest and both show all of it, and what a
+    program shares may stand in none of them. The file has each page once."""
+    proc = tmp_path / "proc"
+    write_proc(proc, 100, children=(101, 102), smaps=rollup(20, 9, 4, 5))
+    write_proc(proc, 101, children=(), smaps=rollup(20, 9, 4, 5))
+    write_proc(proc, 102, children=(103,), smaps=rollup(210, 203, 3, 200))
+    write_proc(proc, 103, children=(), smaps=rollup(210, 203, 3, 200))
+    (proc / "100" / "fd").mkdir()
+    (proc / "100" / "fd" / "0").write_text("no link: a file that was closed meanwhile")
+    assert watchdog.tree_charged_bytes(100, proc) == (4 + 5 + 4 + 5 + 2 * 203) * MIB
+    # a real file in memory of this process, as the one of gVisor's; 102 has ended meanwhile
+    (proc / "103" / "fd").symlink_to(f"/proc/{os.getpid()}/fd")
+    ordinary, guest = os.memfd_create("ordinary"), os.memfd_create("runsc-memory")
+    try:
+        os.write(ordinary, b"x" * MIB)
+        os.write(guest, b"x" * (6 * MIB))
+        os.ftruncate(
+            guest, 900 * MIB
+        )  # what the guest may address is not what it holds
+        held = os.fstat(guest).st_blocks * 512
+        assert 6 * MIB <= held < 9 * MIB
+        charged = watchdog.tree_charged_bytes(100, proc)
+        assert charged == held + (4 + 4 + 3 + 3) * MIB
+    finally:
+        os.close(ordinary)
+        os.close(guest)
 
 
 @pytest.mark.invariant("INV-SBX-06")

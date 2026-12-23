@@ -592,8 +592,8 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/entities_api/services/coding_check.py
     edits:
-      - find: "        if _counted(whole) and whole.get(\"complete\"):\n"
-        replace: "        if _counted(whole):\n"
+      - find: "        said += \"\" if whole.get(\"complete\") else \"; the rest did not run\"\n"
+        replace: ""
     tests: ["test_coding_check.py::test_what_follows_from_what_the_sandbox_found[only a part ran]"]
     rationale: "A suite of which a part ran is told as one that ran."
 
@@ -601,8 +601,8 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/entities_api/services/coding_check.py
     edits:
-      - find: "The others did not run.\""
-        replace: "\""
+      - find: "{_numbers(near)}. The others did not run\"\n            f\"{why}.\""
+        replace: "{_numbers(near)}.\""
     tests: ["test_coding_check.py::test_what_follows_from_what_the_sandbox_found[only near the change]"]
     rationale: "Nobody is told that only the tests near the change ran."
 
@@ -1122,7 +1122,7 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "                tests=asked(ran, names),\n                alone=ran.silent,\n"
+      - find: "                tests=choice,\n                alone=ran.silent,\n"
         replace: "                alone=ran.silent,\n"
     tests: [test_coding_check.py::test_of_a_file_only_the_tests_that_fail_run_on_the_starting_state]
     rationale: "Every test of a file with one old failure runs again, and the time is up before the old failures are known."
@@ -1131,7 +1131,7 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "                tests=asked(ran, names),\n                alone=ran.silent,\n"
+      - find: "                tests=choice,\n                alone=ran.silent,\n"
         replace: "                tests=[\"none\"],\n                alone=ran.silent,\n"
     tests: [test_coding_check.py::test_every_test_of_the_project_runs_on_work_whose_own_test_shows_it]
     rationale: "A failure that is not looked for on the starting state counts as new."
@@ -1158,8 +1158,8 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "        if files and not self.work.old.intersection(files):\n            return True\n"
-        replace: "        if files and not self.work.old.intersection(files):\n            return False\n"
+      - find: "        if files and not {*self.work.old, *self.folders}.intersection(files):\n            return True\n"
+        replace: "        if files and not {*self.work.old, *self.folders}.intersection(files):\n            return False\n"
     tests: [test_coding_check.py::test_a_module_that_no_longer_loads_is_new_also_when_the_time_was_up]
     rationale: "A failing test in a file that this Run wrote is told as one that nobody saw before the task."
 
@@ -1239,8 +1239,8 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "            passed = {name for name, how in passed.items() if how == \"passed\"}\n"
-        replace: "            passed = {name for name, how in passed.items() if how != \"failed\"}\n"
+      - find: "            passed = {name for name in named if \"passed\" in did[name]}\n"
+        replace: "            passed = {name for name in named if \"failed\" not in did[name]}\n"
     tests: [test_coding_check.py::test_a_second_run_that_was_cut_off_excuses_only_what_it_saw_pass]
     rationale: "New failures that the second run did not reach are told as passing ones."
 
@@ -1301,8 +1301,8 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "        there = [path for path in files if path in self.work.old or path in apart]\n"
-        replace: "        there = [path for path in files if path in self.work.old]\n"
+      - find: "        there = {*self.work.old, *self.folders, *apart}\n"
+        replace: "        there = {*self.work.old, *self.folders}\n"
     tests:
       - test_coding_check.py::test_a_runner_that_runs_nothing_is_not_asked_file_by_file
       - test_coding_check.py::test_a_new_test_that_cannot_run_shows_nothing
@@ -1312,8 +1312,8 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "                if again.broke or strange:\n"
-        replace: "                if again.broke:\n"
+      - find: "            if not (again.broke or again.full or strange):\n"
+        replace: "            if not (again.broke or again.full):\n"
     tests: [test_coding_check.py::test_only_a_test_that_is_seen_to_pass_when_repeated_is_excused]
     rationale: "A second run that does not find the test by its name counts as one in which it passed."
 
@@ -1321,8 +1321,8 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "                if again.broke or strange:\n                    again = None  # it does not find a test by the name that it gave it\n"
-        replace: "                if strange:\n                    again = None  # it does not find a test by the name that it gave it\n"
+      - find: "            if not (again.broke or again.full or strange):\n"
+        replace: "            if not strange:\n"
     tests: [test_coding_check.py::test_a_failure_that_the_runner_cannot_repeat_by_name_is_repeated_with_its_file]
     rationale: "A second run that breaks off, because the runner takes no such name, is no second run: a failure that comes and goes counts as new."
 
@@ -1357,8 +1357,8 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/entities_api/services/coding_check.py
     edits:
-      - find: "            if whole.get(\"code\") is not None:\n"
-        replace: "            if False:\n"
+      - find: "    if ran.get(\"code\") is not None:\n"
+        replace: "    if False:\n"
     tests: ["test_coding_check.py::test_what_follows_from_what_the_sandbox_found[a suite that broke off]"]
     rationale: "The owner reads that the time was up, and the runner had died."
 
@@ -1410,3 +1410,473 @@ mutants:
       - test_coding_check.py::test_a_file_for_which_the_runner_breaks_off_keeps_no_other_from_being_run
       - test_coding_check.py::test_a_runner_that_dies_on_its_way_has_not_shown_the_rest
     rationale: "For pytest too: one conftest.py that does not load, and no test near the change ran."
+
+  - id: M-COD42-81
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "        watched = session.watchdog is not None\n"
+        replace: "        watched = True\n"
+    tests: [test_coding_check.py::test_the_tests_are_told_the_limits_of_a_session_whose_memory_is_watched]
+    rationale: "Without a sandbox that counts its own memory the tests are stopped for what the whole machine holds."
+
+  - id: M-COD42-82
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "memory_bytes=self.settings.memory_bytes if watched else None"
+        replace: "memory_bytes=None"
+    tests: [test_coding_check.py::test_the_tests_are_told_the_limits_of_a_session_whose_memory_is_watched]
+    rationale: "The tests do not know the session's memory, and end it."
+
+  - id: M-COD42-83
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check.py
+    edits:
+      - find: "(\"complete\", \"counted\", \"full\")"
+        replace: "(\"complete\", \"counted\")"
+    tests: [test_coding_check.py::test_a_suite_that_cannot_run_in_parts_says_that_the_memory_was_not_enough]
+    rationale: "What the guest says of the memory is lost on the way, and a suite that was stopped for it counts as one whose time was up."
+
+  - id: M-COD42-84
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "    return 1024 * (total - free - mapped)\n"
+        replace: "    return 1024 * (total - free)\n"
+    tests: [test_coding_check.py::test_the_guest_counts_what_its_programs_hold_and_not_the_hosts_files]
+    rationale: "The host's files that a program maps count as the session's memory, and its tests are stopped for them."
+
+  - id: M-COD42-85
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            if self.memory and now >= look:\n"
+        replace: "            if False:\n"
+    tests: [test_coding_check.py::test_tests_that_need_more_memory_than_the_session_has_run_in_parts]
+    rationale: "The tests are not stopped when the session has no more memory for them, and the service ends it with all that was installed in it."
+
+  - id: M-COD42-86
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "now + MEMORY * (limit - now) if now < limit else None"
+        replace: "limit"
+    tests: [test_coding_check.py::test_tests_that_need_more_memory_than_the_session_has_run_in_parts]
+    rationale: "The tests may take all of the session's memory, and the service ends it."
+
+  - id: M-COD42-87
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "                    most = cut if last.full else most\n"
+        replace: ""
+    tests: [test_coding_check.py::test_a_suite_that_is_too_large_is_cut_until_its_parts_fit]
+    rationale: "Of a suite that is too large every part is asked too much of again, with the time that this takes."
+
+  - id: M-COD42-88
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "                most = None if last.full else most\n"
+        replace: ""
+    tests: [test_coding_check.py::test_a_suite_that_is_too_large_is_cut_until_its_parts_fit]
+    rationale: "One file that needs too much memory leaves each of the others alone, a runner for each."
+
+  - id: M-COD42-89
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "last.code, last.full = last.code or 1, False"
+        replace: "last.code, last.full = last.code, False"
+    tests: [test_coding_check.py::test_a_suite_that_is_too_large_is_cut_until_its_parts_fit]
+    rationale: "A file that needs more memory than there is counts as one whose time was up, and never as a failure."
+
+  - id: M-COD42-90
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "len(part) // 2 if works or last.full else 1"
+        replace: "len(part) // 2 if works else 1"
+    tests: [test_coding_check.py::test_a_suite_that_is_too_large_is_cut_until_its_parts_fit]
+    rationale: "A suite that is too large runs file by file."
+
+  - id: M-COD42-91
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "(\"passed\", \"skipped\", \"failures\", \"parts\")"
+        replace: "(\"passed\", \"skipped\", \"failures\")"
+    tests:
+      - test_coding_check.py::test_tests_that_need_more_memory_than_the_session_has_run_in_parts
+      - test_coding_check.py::test_a_suite_that_is_too_large_is_cut_until_its_parts_fit
+    rationale: "The reply does not say that the suite ran in parts, which is not how the project runs it."
+
+  - id: M-COD42-92
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            if len(folders) > 1 and all(path.startswith(base) for path in files):\n                return sorted(folders)\n"
+        replace: ""
+    tests: [test_coding_check.py::test_a_runner_of_modules_runs_in_parts_by_its_folders]
+    rationale: "Django's runners are asked for every file, also of a folder that they leave out by themselves here."
+
+  - id: M-COD42-93
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "known = (self.work.files, self.work.old, self.folders)"
+        replace: "known = (self.work.files, self.work.old)"
+    tests: [test_coding_check.py::test_a_runner_of_modules_runs_in_parts_by_its_folders]
+    rationale: "A folder for which the runner breaks off belongs to no file, and is held against the change."
+
+  - id: M-COD42-94
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "not {*self.work.old, *self.folders}.intersection(files)"
+        replace: "not self.work.old.intersection(files)"
+    tests: [test_coding_check.py::test_a_folder_that_stands_for_its_tests_is_no_test_of_the_runs_own]
+    rationale: "A folder of old tests counts as a test that this Run wrote."
+
+  - id: M-COD42-95
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        there = {*self.work.old, *self.folders, *apart}\n"
+        replace: "        there = {*self.work.old, *apart}\n"
+    tests: [test_coding_check.py::test_a_runner_of_modules_runs_in_parts_by_its_folders]
+    rationale: "A folder for which the runner breaks off is not asked for on the starting state."
+
+  - id: M-COD42-96
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            os.sched_setaffinity(0, processors)\n"
+        replace: ""
+    tests: [test_coding_check.py::test_the_tests_take_as_many_workers_as_the_session_has_processors]
+    rationale: "A runner starts a worker for each processor of the machine, and each has its memory."
+
+  - id: M-COD42-97
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "(\"DJANGO_TEST_PROCESSES\", \"PYTEST_XDIST_AUTO_NUM_WORKERS\")"
+        replace: "()"
+    tests: [test_coding_check.py::test_the_tests_take_as_many_workers_as_the_session_has_processors]
+    rationale: "Runners that count the machine's processors in another way start a worker for each."
+
+  - id: M-COD42-98
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "self.env.setdefault(name, str(len(processors)))"
+        replace: "self.env[name] = str(len(processors))"
+    tests: [test_coding_check.py::test_the_tests_take_as_many_workers_as_the_session_has_processors]
+    rationale: "How many workers the project's shell asks for is not heard."
+
+  - id: M-COD42-99
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            if ran.code is None and not ran.full:\n"
+        replace: "            if ran.code is None:\n"
+    tests: [test_coding_check.py::test_a_test_that_ran_when_the_memory_was_used_up_does_not_hang]
+    rationale: "A long test that ran when the memory was used up counts as one that hangs."
+
+  - id: M-COD42-100
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        ran.full = full and code is None"
+        replace: "        ran.full = full"
+    tests: [test_coding_check.py::test_a_suite_that_cannot_run_in_parts_says_that_the_memory_was_not_enough]
+    rationale: "A runner that came to its end counts as one that was stopped, for a program that it left behind."
+
+  - id: M-COD42-101
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            if shown.full or shown.seconds >= seconds:\n"
+        replace: "            if shown.seconds >= seconds:\n"
+    tests: [test_coding_check.py::test_a_suite_that_is_too_large_is_cut_until_its_parts_fit]
+    rationale: "The same for one of whose parts too many needed too much."
+
+  - id: M-COD42-102
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            shown.full = last.full and shown.seconds < seconds\n"
+        replace: "            shown.full = last.full\n"
+    tests: [test_coding_check.py::test_a_suite_that_is_too_large_is_cut_until_its_parts_fit]
+    rationale: "Where the time was up the reply says that the memory was."
+
+  - id: M-COD42-103
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            shown.full = last.full and shown.seconds < seconds\n"
+        replace: "            shown.full = False\n"
+    tests: [test_coding_check.py::test_a_suite_that_is_too_large_is_cut_until_its_parts_fit]
+    rationale: "Where the memory was not enough for the rest the reply says that the runner broke off."
+
+  - id: M-COD42-104
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            if last.broke or last.full:\n"
+        replace: "            if last.broke:\n"
+    tests:
+      - test_coding_check.py::test_tests_that_need_more_memory_than_the_session_has_run_in_parts
+      - test_coding_check.py::test_a_suite_that_is_too_large_is_cut_until_its_parts_fit
+    rationale: "A suite that was stopped for its memory is not run in parts."
+
+  - id: M-COD42-105
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        units = suite.units(self.work.files) if ran.full else []\n"
+        replace: "        units = []\n"
+    tests: [test_coding_check.py::test_tests_that_need_more_memory_than_the_session_has_run_in_parts]
+    rationale: "A suite that needs more memory than the session has ends with what ran until then."
+
+  - id: M-COD42-106
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "                most //= 2  # more names than one command can hold\n"
+        replace: "                break\n"
+    tests: [test_coding_check.py::test_tests_that_need_more_memory_than_the_session_has_run_in_parts]
+    rationale: "A part with more names than a command can hold is the whole suite again."
+
+  - id: M-COD42-107
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "len(named or report[name])"
+        replace: "len(report[name])"
+    tests: [test_coding_check.py::test_a_runner_that_dies_on_its_way_has_not_shown_the_rest]
+    rationale: "Where a runner dies on its way the owner reads one failure too many."
+
+  - id: M-COD42-108
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "LOOKS, LOOK_SECONDS = 2, 30\n"
+        replace: "LOOKS, LOOK_SECONDS = 1, 30\n"
+    tests:
+      - test_coding_check.py::test_a_test_that_fails_by_chance_is_no_new_failure
+      - test_coding_check.py::test_a_failure_that_the_change_made_is_its_own_after_two_looks_on_each_side
+    rationale: "A test that fails by chance, twice on the work and not once on the starting state, is held against the change."
+
+  - id: M-COD42-109
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            if last.seconds > LOOK_SECONDS:\n                break\n"
+        replace: ""
+    tests:
+      - test_coding_check.py::test_a_failure_that_the_change_made_is_its_own_after_two_looks_on_each_side
+    rationale: "A look that takes minutes is repeated, and no time is left for the whole suite."
+
+  - id: M-COD42-110
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "until and all(until in how for how in did.values())"
+        replace: "until and any(until in how for how in did.values())"
+    tests: [test_coding_check.py::test_a_test_that_fails_by_chance_is_no_new_failure]
+    rationale: "Once one failure passes by itself the others are not looked at again."
+
+  - id: M-COD42-111
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            if failed and single and there:\n"
+        replace: "            if False:\n"
+    tests:
+      - test_coding_check.py::test_a_failure_is_new_only_where_the_same_choice_of_tests_passed_before
+      - test_coding_check.py::test_a_test_that_fails_by_chance_is_no_new_failure
+    rationale: "A test that fails whenever it is the first to run, or by chance, is held against the change."
+
+  - id: M-COD42-112
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "if name and not self.wrote(suite, name)]\n        there = "
+        replace: "if name]\n        there = "
+    tests:
+      - test_coding_check.py::test_what_the_change_is_to_blame_for_is_decided_by_both_sides
+      - test_coding_check.py::test_a_failure_that_the_change_made_is_its_own_after_two_looks_on_each_side
+    rationale: "A failing test of this Run is excused, because it fails without the change as well."
+
+  - id: M-COD42-113
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "if did[name] & {\"failed\", \"held\"}]"
+        replace: "if did[name] & {\"failed\"}]"
+    tests: [test_coding_check.py::test_what_the_change_is_to_blame_for_is_decided_by_both_sides]
+    rationale: "A test whose module does not even load by itself is held against the change."
+
+  - id: M-COD42-114
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "[name for name in fails if \"passed\" in did[name]]"
+        replace: "[]"
+    tests:
+      - test_coding_check.py::test_what_the_change_is_to_blame_for_is_decided_by_both_sides
+      - test_coding_check.py::test_a_test_that_fails_by_chance_is_no_new_failure
+    rationale: "A test that fails by chance without the change too is held against it."
+
+  - id: M-COD42-115
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "excused[\"old\"] = [name for name in alone if shown[name] == \"passed\"]"
+        replace: "excused[\"old\"] = alone"
+    tests:
+      - test_coding_check.py::test_what_the_change_is_to_blame_for_is_decided_by_both_sides
+      - test_coding_check.py::test_a_test_that_always_fails_alone_still_shows_what_the_change_broke
+    rationale: "A test that needs another before it never shows again what a change broke."
+
+  - id: M-COD42-116
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "excused[\"unseen\"] = [name for name in alone if shown[name] is None]"
+        replace: "excused[\"unseen\"] = []"
+    tests:
+      - test_coding_check.py::test_what_the_change_is_to_blame_for_is_decided_by_both_sides
+      - test_coding_check.py::test_a_failure_is_new_only_where_the_same_choice_of_tests_passed_before
+    rationale: "Where the time was up before it was known, the change is blamed."
+
+  - id: M-COD42-117
+    invariant: INV-COD-42
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "    if ran.get(\"full\"):\n        return f\" until {NO_MEMORY}\"\n"
+        replace: ""
+    tests:
+      - "test_coding_check.py::test_what_follows_from_what_the_sandbox_found[tests that the memory stopped before one had run]"
+    rationale: "The reply says that the time was up where the memory was."
+
+  - id: M-COD42-118
+    invariant: INV-COD-42
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "            _last(suite).get(\"full\")\n            and \"Stop"
+        replace: "            False\n            and \"Stop"
+    tests:
+      - "test_coding_check.py::test_what_follows_from_what_the_sandbox_found[tests that the memory stopped before one had run]"
+    rationale: "The model is told to install what the tests need, and they need less memory."
+
+  - id: M-COD42-119
+    invariant: INV-COD-42
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "    up = NO_MEMORY if ran.get(\"full\") else \"its time was up\"\n"
+        replace: "    up = \"its time was up\"\n"
+    tests:
+      - "test_coding_check.py::test_what_follows_from_what_the_sandbox_found[a suite that the memory stopped]"
+    rationale: "The owner reads that the time was up, and gives the next one more of it."
+
+  - id: M-COD42-120
+    invariant: INV-COD-42
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "        if parts > 1:\n"
+        replace: "        if False:\n"
+    tests:
+      - "test_coding_check.py::test_what_follows_from_what_the_sandbox_found[a suite in parts]"
+      - test_coding_check.py::test_tests_that_need_more_memory_than_the_session_has_run_in_parts
+    rationale: "The owner does not learn that the suite ran otherwise than the project runs it."
+
+  - id: M-COD42-121
+    invariant: INV-COD-42
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "                if _counted(near)\n                else"
+        replace: "                if False\n                else"
+    tests:
+      - "test_coding_check.py::test_what_follows_from_what_the_sandbox_found[a second suite that shows nothing as a whole, beside tests that ran]"
+    rationale: "What ran near the change is lost where the whole command shows nothing."
+
+  - id: M-COD42-122
+    invariant: INV-COD-42
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "because the session ended when they did\" if ended else \"\""
+        replace: "because the session ended when they did\" if False else \"\""
+    tests:
+      - test_coding_check.py::test_a_check_that_was_cut_short_is_no_result_and_the_next_one_asks_for_less
+    rationale: "The owner does not learn why the other tests did not run."
+
+  - id: M-COD42-123
+    invariant: INV-COD-42
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py
+    edits:
+      - find: "coding_check.verdict_of(result, given, past.ended)"
+        replace: "coding_check.verdict_of(result, given)"
+    tests:
+      - test_coding_check.py::test_a_check_that_was_cut_short_is_no_result_and_the_next_one_asks_for_less
+    rationale: "The reply leaves out that an earlier check ended the session."
+
+  - id: M-COD43-22
+    invariant: INV-COD-43
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            elif others and not report[\"new\"] and not self.tested:\n"
+        replace: "            elif False:\n"
+    tests:
+      - test_coding_check.py::test_a_failing_test_that_the_task_made_pass_shows_the_change
+      - test_coding_check.py::test_a_test_that_fails_before_the_change_is_known_to_any_runner
+    rationale: "A task that asks to make a test pass is sent back for another test."
+
+  - id: M-COD43-23
+    invariant: INV-COD-43
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            names = [name for name in names if did[name] == {\"failed\"}]\n"
+        replace: ""
+    tests: [test_coding_check.py::test_a_failing_test_that_the_task_made_pass_shows_the_change]
+    rationale: "A test that failed there once by chance shows the change."
+
+  - id: M-COD43-24
+    invariant: INV-COD-43
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        names = [name for name, how in shown.items() if how == \"passed\"]\n        files = self.files_of(suite, names)\n        if files:\n            did"
+        replace: "        names = list(shown)\n        files = self.files_of(suite, names)\n        if files:\n            did"
+    tests: [test_coding_check.py::test_a_failing_test_that_the_task_made_pass_shows_the_change]
+    rationale: "A test that still fails shows the change."
+
+  - id: M-COD43-25
+    invariant: INV-COD-43
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        self.tested = self.tested or bool(files)\n"
+        replace: ""
+    tests: [test_coding_check.py::test_a_failing_test_that_the_task_made_pass_shows_the_change]
+    rationale: "The whole suite does not run behind a task whose tests were there before."
+
+  - id: M-COD43-26
+    invariant: INV-COD-43
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "    if any(tests.get(\"fail_before\") for tests in added):\n        return []\n"
+        replace: ""
+    tests:
+      - "test_coding_check.py::test_what_follows_from_what_the_sandbox_found[a test of the project that the task made pass]"
+    rationale: "Work that a test of the project shows is refused because the task wrote none."
+
+  - id: M-COD43-27
+    invariant: INV-COD-43
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "                if facts.get(\"tests\")\n                else"
+        replace: "                if True\n                else"
+    tests:
+      - "test_coding_check.py::test_what_follows_from_what_the_sandbox_found[a test of the project that the task made pass]"
+    rationale: "The reply speaks of tests of this task where it wrote none."

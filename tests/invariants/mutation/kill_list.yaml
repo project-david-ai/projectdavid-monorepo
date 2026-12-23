@@ -4000,6 +4000,60 @@ mutants:
     tests: [test_sandbox.py::test_the_words_of_a_limit_come_from_a_fixed_table]
     rationale: A value that is not a number is formatted into the words that the client reads.
 
+  - id: M-SBX06-12
+    invariant: INV-SBX-06
+    file: apps/core/src/api/sandbox/services/isolation/watchdog.py
+    edits:
+      - find: "os.stat(opened / name).st_blocks * 512"
+        replace: "os.stat(opened / name).st_size"
+    tests: [test_sandbox.py::test_what_gvisor_keeps_for_its_guest_is_charged_by_the_size_of_its_file]
+    rationale: "A sandbox is charged for all the memory that its programs may address, and ends at once."
+
+  - id: M-SBX06-13
+    invariant: INV-SBX-06
+    file: apps/core/src/api/sandbox/services/isolation/watchdog.py
+    edits:
+      - find: "shared=guest is None"
+        replace: "shared=True"
+    tests: [test_sandbox.py::test_what_gvisor_keeps_for_its_guest_is_charged_by_the_size_of_its_file]
+    rationale: "What the processes show of the guest's memory is added to it, twice for each program."
+
+  - id: M-SBX06-14
+    invariant: INV-SBX-06
+    file: apps/core/src/api/sandbox/services/isolation/watchdog.py
+    edits:
+      - find: "GUEST_MEMORY = \"/memfd:runsc-memory\""
+        replace: "GUEST_MEMORY = \"/memfd:memory\""
+    tests: [test_sandbox.py::test_what_gvisor_keeps_for_its_guest_is_charged_by_the_size_of_its_file]
+    rationale: "The file is not recognised, and what programs share is hardly charged."
+
+  - id: M-SBX06-15
+    invariant: INV-SBX-06
+    file: apps/core/src/api/sandbox/services/isolation/watchdog.py
+    edits:
+      - find: "    return (guest or 0) + sum(\n"
+        replace: "    return guest or sum(\n"
+    tests: [test_sandbox.py::test_what_gvisor_keeps_for_its_guest_is_charged_by_the_size_of_its_file]
+    rationale: "What the sandbox's own processes hold beside that file is not charged."
+
+  - id: M-SBX06-16
+    invariant: INV-SBX-06
+    file: apps/core/src/api/sandbox/services/isolation/watchdog.py
+    edits:
+      - find: "                continue  # closed since the folder was read\n"
+        replace: "                return None\n"
+    tests: [test_sandbox.py::test_what_gvisor_keeps_for_its_guest_is_charged_by_the_size_of_its_file]
+    rationale: "One file that is closed in that moment hides the one that counts."
+
+  - id: M-SBX06-17
+    invariant: INV-SBX-06
+    file: apps/core/src/api/sandbox/services/isolation/watchdog.py
+    edits:
+      - find: "        except OSError:\n            continue\n        for name in names:\n"
+        replace: "        except OSError:\n            return None\n        for name in names:\n"
+    tests: [test_sandbox.py::test_what_gvisor_keeps_for_its_guest_is_charged_by_the_size_of_its_file]
+    rationale: "One process that ends in that moment hides the file of the others."
+
   - id: M-SBX07-01
     invariant: INV-SBX-07
     file: apps/core/src/api/sandbox/services/isolation/workspace.py
