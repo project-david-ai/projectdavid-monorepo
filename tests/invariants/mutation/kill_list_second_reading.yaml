@@ -232,3 +232,57 @@ mutants:
         replace: "conversation.truncation(system, aim - delta, aim - delta)"
     tests: ["test_coding_model_calls.py::test_a_run_goes_on_when_its_newest_exchange_alone_is_over_the_target"]
     rationale: "A Run whose newest exchange is large ends as exhausted, although its context fits."
+
+  - id: M-INF09-13
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "    if response.status_code == 429:\n"
+        replace: "    if False:\n"
+    tests: ["test_coding_model_calls.py::test_a_run_holds_no_credit_for_the_tries_that_were_not_served[the provider is busy]"]
+    rationale: "Each try that a busy provider turned away keeps what the longest reply may cost."
+
+  - id: M-INF09-14
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "    if response.status_code == 429:\n"
+        replace: "    if is_passing_status(response.status_code):\n"
+    tests: ["test_openai_compat.py::test_a_call_that_was_not_served_gives_its_hold_back_at_once"]
+    rationale: "A call that the provider may have served and charged gives its hold back."
+
+  - id: M-INF09-15
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "isinstance(e, _NEVER_SENT)"
+        replace: "False"
+    tests: ["test_coding_model_calls.py::test_a_run_holds_no_credit_for_the_tries_that_were_not_served[the connection fails]"]
+    rationale: "A call that was never sent keeps its hold."
+
+  - id: M-INF09-16
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "_NEVER_SENT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)"
+        replace: "_NEVER_SENT = (httpx.TransportError,)"
+    tests: ["test_openai_compat.py::test_a_call_that_was_not_served_gives_its_hold_back_at_once"]
+    rationale: "A call whose answer was lost on the way gives its hold back, although the provider may charge it."
+
+  - id: M-INF09-17
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "_NEVER_SENT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)"
+        replace: "_NEVER_SENT = (httpx.ConnectError,)"
+    tests: ["test_openai_compat.py::test_a_call_that_was_not_served_gives_its_hold_back_at_once"]
+    rationale: "A call that waited for a connection in vain keeps its hold."
+
+  - id: M-INF09-18
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "    _TURNED_AWAY: ProviderFault,\n"
+        replace: "    _TURNED_AWAY: ManagedRequestRejected,\n"
+    tests: ["test_openai_compat.py::test_a_call_that_was_not_served_gives_its_hold_back_at_once"]
+    rationale: "A caller whom a busy provider turned away is told that the request is invalid."

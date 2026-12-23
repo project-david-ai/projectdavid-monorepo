@@ -936,8 +936,10 @@ invariants:
       service's admission, and the non-streamed body or the stream's `[DONE]` is sent only after
       the provider's final usage and an acknowledged settlement, never when either is missing. A
       request that the provider confirms invalid (a value it refuses, or an input longer than the
-      model's context window) releases its hold; a refusal of any other shape keeps it for
-      reconciliation. A reply that its budget cut off, or of which the provider withheld the rest, is
+      model's context window), one that it turned away for its load or a quota (HTTP 429) and one that
+      found no connection to be sent on were not served and release their hold at once, on a Run's
+      call as on the route's; every other failure keeps it for reconciliation. A reply that its
+      budget cut off, or of which the provider withheld the rest, is
       handed over as far as it came with its finish reason, also when it ended inside of the reasoning
       that a model writes into its text. A caller who leaves never cuts the call short: it runs to its
       end like any other (INV-INF-14) and keeps the owner's in-flight slot until then.
@@ -947,7 +949,7 @@ invariants:
       - apps/core/src/api/entities_api/services/openai_compat_service.py::CompletionProducer
       - apps/core/src/api/entities_api/routers/openai_compat_router.py::chat_completions
       - apps/core/src/api/entities_api/clients/unified_async_client.py::_stream_chat_completion
-      - apps/core/src/api/entities_api/clients/unified_async_client.py::_confirmed_validation_rejection
+      - apps/core/src/api/entities_api/clients/unified_async_client.py::_confirmed_rejection
       - apps/core/src/api/entities_api/clients/bedrock_gpt_oss_stream.py::ReasoningPrefix
   - id: INV-INF-10
     kind: aggregate
@@ -6723,3 +6725,27 @@ gaps:
       - test_coding_model_calls.py::test_a_summary_that_cannot_be_made_is_not_asked_for_at_every_step
       - test_coding_model_calls.py::test_a_summary_that_failed_once_is_asked_for_again_before_anything_is_left_out
       - test_coding_model_calls.py::test_a_run_goes_on_when_its_newest_exchange_alone_is_over_the_target
+  - id: GAP-112
+    severity: medium
+    status: closed
+    title: Credit stayed held for calls that the provider had turned away or never received
+    invariants: [INV-INF-09]
+    observed:
+      - apps/core/src/api/entities_api/clients/unified_async_client.py::_stream_chat_completion
+    impact: >-
+      Before each call to a managed model the billing service holds what the longest reply may cost. The
+      hold was released only when the provider had called the request invalid. A provider that was busy
+      (HTTP 429), or that could not be reached at all, left it in place, and nothing but a review by
+      hand gives such credit back. A coding Run asks again up to three times, so one busy minute held
+      several times the price of a call, until the owner's next calls could be refused for want of
+      credit that nobody had used.
+    remediation: >-
+      Release the hold wherever it is certain that nothing was served.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-23 (spec 007 T022, spec 016 T135). A 429 and a call that found no connection release
+      their hold after the attempt is recorded, like a confirmed invalid request. Whatever else goes
+      wrong may have been served, and still waits for reconciliation.
+    regression_tests:
+      - test_openai_compat.py::test_a_call_that_was_not_served_gives_its_hold_back_at_once
+      - test_coding_model_calls.py::test_a_run_holds_no_credit_for_the_tries_that_were_not_served

@@ -615,6 +615,52 @@ def test_an_input_longer_than_the_window_is_named_and_releases_its_hold(world):
     assert _spent(world) == (3, 3, 0, 2, 3)
 
 
+#: What can be told of a call whose answer never began: it was turned away or never sent, so that
+#: nothing was served, or nobody knows.
+NOT_SERVED = {
+    "turned away": lambda request: httpx.Response(
+        429, json={"message": f"Too many tokens, please wait. {CANARY}"}
+    ),
+    "turned away without a word": lambda request: httpx.Response(429),
+    "no connection": httpx.ConnectError(f"no route to {CANARY}"),
+    "no connection in time": httpx.ConnectTimeout("late"),
+    "no connection was free": httpx.PoolTimeout("late"),
+}
+NOBODY_KNOWS = {
+    "away": lambda request: httpx.Response(503, json={"message": CANARY}),
+    "failed": lambda request: httpx.Response(500, text=CANARY),
+    "gave up": lambda request: httpx.Response(408),
+    "refused in other words": lambda request: httpx.Response(400, text=CANARY),
+    "no answer in time": httpx.ReadTimeout("late"),
+    "the connection broke": httpx.RemoteProtocolError("closed"),
+    "the request was cut short": httpx.WriteError("closed"),
+}
+
+
+@pytest.mark.invariant("INV-INF-09")
+@pytest.mark.parametrize("fault", [*NOT_SERVED, *NOBODY_KNOWS])
+def test_a_call_that_was_not_served_gives_its_hold_back_at_once(world, fault):
+    """Credit that is held for a call which never took place is the owner's. A hold that nobody
+    settles is looked at by hand, after a day, and an account in a busy hour had several."""
+    answer = {**NOT_SERVED, **NOBODY_KNOWS}[fault]
+
+    def handler(request):
+        world.provider.calls.append(json.loads(request.content))
+        if isinstance(answer, Exception):
+            raise answer
+        return answer(request)
+
+    world.provider.handler = handler
+    for stream in (False, True):
+        response = _complete(world, stream=stream)
+        assert response.status_code == 502
+        assert response.json()["error"]["code"] == "upstream_error"
+        assert CANARY not in response.text
+    released = 2 if fault in NOT_SERVED else 0
+    assert _spent(world) == (2, 2, 0, released, 2)
+    assert {a.transport_status for a in _attempts(world)} == {"failed"}
+
+
 @pytest.mark.invariant("INV-INF-09", "INV-INF-11")
 def test_a_failed_or_unfinished_reply_is_held_and_never_done(world):
     world.provider.status = 500

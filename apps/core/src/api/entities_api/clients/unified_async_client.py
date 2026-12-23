@@ -47,13 +47,18 @@ class ManagedContextLengthExceeded(ManagedRequestRejected):
     model's context window (spec 016, research O22): released like any rejection."""
 
 
-# The verified refusals, by the fixed classification that the rejection log carries.
+# The verified refusals, by the fixed classification that the rejection log carries. One that is
+# about the provider's load, not about the request, may pass (``call_faults``).
 _INVALID_VALUE = "bedrock_http_400_invalid_value"
 _CONTEXT_LENGTH = "bedrock_http_400_context_length"
+_TURNED_AWAY = "bedrock_http_429"
 _REJECTIONS = {
     _INVALID_VALUE: ManagedRequestRejected,
     _CONTEXT_LENGTH: ManagedContextLengthExceeded,
+    _TURNED_AWAY: ProviderFault,
 }
+# The failures of a call that had no connection yet, so that nothing of it was sent.
+_NEVER_SENT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
 
 
 _END = object()
@@ -141,14 +146,18 @@ async def unfinished_managed_calls() -> None:
         await asyncio.gather(*tuple(_UNFINISHED), return_exceptions=True)
 
 
-async def _confirmed_validation_rejection(response):
-    """Recognize only the verified Bedrock HTTP validation error contracts.
+async def _confirmed_rejection(response):
+    """Recognize only the verified Bedrock HTTP contracts of a call that was not served.
 
     Return the refusal's fixed classification, or None. Never log the body or
     propagate provider-controlled strings: the message is only searched for the
     context-length phrase. Unrecognized, malformed, oversized and interrupted
     responses remain ambiguous.
     """
+    if response.status_code == 429:
+        # Denied for the account's quota or a model that is not ready, before any inference
+        # (spec 016, research E83).
+        return _TURNED_AWAY
     if response.status_code != 400:
         return None
     raw = bytearray()
@@ -432,7 +441,7 @@ class AsyncUnifiedInferenceClient:
             async with self.client.stream("POST", url, json=payload) as response:
                 if response.status_code != 200:
                     if managed:
-                        rejection = await _confirmed_validation_rejection(response)
+                        rejection = await _confirmed_rejection(response)
                         if rejection is not None:
                             rejected = True
                             _REJECTION_LOG.info(
@@ -513,6 +522,13 @@ class AsyncUnifiedInferenceClient:
             raise
         except Exception as e:
             status = "failed"
+            if receipt is not None and isinstance(e, _NEVER_SENT):
+                rejected = True
+                _REJECTION_LOG.info(
+                    "MANAGED_PROVIDER_UNREACHED attempt_id=%s classification=%s",
+                    usage_meter.attempt_id,
+                    type(e).__name__,
+                )
             if self.enable_chunk_logging:
                 self.file_logger.error("STREAM EXCEPTION: %s", type(e).__name__)
             raise

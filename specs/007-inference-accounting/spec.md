@@ -326,8 +326,9 @@ mark_stands or served_and_stored or every_managed_model"`.
   one accounted attempt of the key's owner through the managed transport; nothing MUST be
   dispatched without admission, and the body or `[DONE]` MUST be sent only after the provider's
   final usage and an acknowledged settlement; a request that the provider confirms invalid (a value
-  it refuses, or an input longer than the model's window) MUST release its hold, and any other
-  refusal MUST keep it for reconciliation; a reply that was cut off or withheld in part MUST be handed
+  it refuses, or an input longer than the model's window), one that it turned away (HTTP 429) and one that
+  found no connection MUST release their hold at once, and any other failure MUST keep it for
+  reconciliation; a reply that was cut off or withheld in part MUST be handed
   over as far as it came, with its finish reason, wherever it ended; a caller who leaves MUST NOT cut the
   call short, and
   the call MUST keep the owner's in-flight slot until it ends. Invariant: INV-INF-09.

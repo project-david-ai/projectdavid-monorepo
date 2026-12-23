@@ -675,6 +675,26 @@ def test_the_billing_client_says_which_failures_pass(monkeypatch, tmp_path):
             assert str(error) == "Managed billing unavailable."
 
 
+@pytest.mark.invariant("INV-COD-36", "INV-INF-09")
+@pytest.mark.parametrize("fault", ["the provider is busy", "the connection fails"])
+def test_a_run_holds_no_credit_for_the_tries_that_were_not_served(
+    db, make, managed, monkeypatch, fault
+):
+    """Each try reserves what the longest reply may cost. Three that a busy provider turned away
+    left three such holds beside the one that was settled."""
+    seen = _play(
+        db, make, monkeypatch, managed, [*[BROKEN[fault]] * 3, whole("Done.")]
+    )
+
+    client = seen.go()
+
+    assert _run(db, seen).status == "completed", client
+    held = [body["attempt_id"] for done, body in managed.billing.calls if done == "admit"]
+    freed = [body["attempt_id"] for done, body in managed.billing.calls if done == "reject"]
+    paid = [body["attempt_id"] for done, body in managed.billing.calls if done == "settle"]
+    assert len(held) == 4 and freed == held[:3] and paid == held[3:]
+
+
 @pytest.mark.invariant("INV-COD-36")
 def test_every_answer_that_the_stream_reader_refuses_may_be_asked_for_again():
     """The proofs above break a stream in the ways that a provider does; the reader refuses more

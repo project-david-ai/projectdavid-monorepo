@@ -675,6 +675,11 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   - A coding Run on GPT-OSS whose calls for a summary fail: one more at every step, and each of its other
     calls begins with another message than the one before (T134). In the coding tasks that were played on
     Ergo one call in four reasoned for more than the 4,096 tokens that a summary had.
+  - Three answers with HTTP 429 in one Run: three holds admitted, none settled, none released (T135). AWS says
+    of a 429 that the request was denied, for a quota of the account
+    (https://docs.aws.amazon.com/bedrock/latest/userguide/troubleshooting-api-error-codes.html) or since the
+    model is not ready (https://docs.aws.amazon.com/bedrock/latest/userguide/scaling-throughput-best-practices.html,
+    both read on 2026-12-23). Neither page says of a 503 that nothing was served.
 
 ## 3. Outside facts (read 2026-12-17)
 
@@ -2497,6 +2502,9 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
     registry, which the transport checks it against; a method that each worker has to bring was forgotten
     once. A failed call for a summary is asked for again once, for a fault that passes; the second failure
     costs the task its oldest exchanges, which it would lose in any case, but once and not at each step.
+  - *Credit is held for what may have to be paid (T135).* The hold of a call that was denied, or that never
+    left, stands for nothing. Every other failure keeps it: to give it back where the provider did serve the
+    call would be paid by the operator, and to settle it needs a usage that nobody has.
 
 ## 5. Relation to each bounded context
 

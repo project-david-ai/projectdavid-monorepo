@@ -337,6 +337,8 @@ always said; an editor that starts `python -m projectdavid.cli.code` starts `pro
 
 - [X] T134 MEDIUM [US6] Make a summary on every managed model, and ask twice, not at every step, for one that cannot be made (GAP-110, GAP-111; research E83, D119; FR-029; INV-COD-13 restated, INV-COD-37; contracts/context-condensation.md, sections 4, 6 and 9): Ergo's calls for a summary were refused by Core's own transport, GPT-OSS's summaries held the model's reasoning, and a context that a failed summary had left large asked for one at each step. A managed model is asked with what the registry says of it and has 16,384 output tokens for its reasoning beside the summary's budget; after two failures in a row the context is cut to the target of condensation [done 2026-12-23: `orchestration/mixins/condensation_mixin.py`, `services/coding_condensation.py`, `clients/bedrock_models.py::managed_model`; 4 new test functions (6 cases) in `test_coding_model_calls.py`, 2 older ones restated in `test_coding_condensation.py`; M-COD13-14 to -24 in `kill_list_second_reading.yaml`, M-COD13-07 restated] (001: T164)
 
+- [X] T135 MEDIUM [US2] Give the credit back that is held for a call which was not served (GAP-112; research E83, D119; INV-INF-09 of 007 restated, INV-COD-36; contracts/chat-completions.md, section 4): each try that a busy provider turned away, and each that found no connection, kept its hold until a review by hand, up to four in one step of a coding Run [done 2026-12-23: `clients/unified_async_client.py`; 1 new test function (12 cases) in `test_openai_compat.py`, 1 (2 cases) in `test_coding_model_calls.py`; M-INF09-13 to -18 in `kill_list_second_reading.yaml`] (007: T022; 001: T164)
+
 
 ## Dependencies
 

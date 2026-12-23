@@ -107,11 +107,16 @@ provider credential of any name, and any field not listed in this section.
    prompt's tokens: 51 characters, and as many again when the request has tools.
 6. Stream or collect the reply (sections 5 and 6).
 7. Finalise the attempt with the provider's final usage; a request the provider confirms as invalid
-   (a value it refuses, or an input longer than the model's window, section 7) is rejected (the
-   hold is released); otherwise the attempt is settled.
+   (a value it refuses, or an input longer than the model's window, section 7), one that it turned away
+   and one that was never sent are rejected (the hold is released); otherwise the attempt is settled.
 8. Only after settlement: send `[DONE]`, or the non-streamed body.
 9. Release the slot when the call ends (also when anything above fails; the slot expires on its
    own if the process dies).
+
+A hold is given back at once only where it is certain that nothing was served. Bedrock answers 429 to a
+request that it denies for a quota of the account or a model that is not ready (research E83), and a request
+without a connection never left. A 5xx, a 408, a refusal that Core does not know and a connection that broke
+after the request had gone out are no such proof: the provider may have served and charged the call.
 
 A client that leaves does not cut a managed call short (decided on 2026-12-18, research D38): the
 call runs to its end in a task of its own, steps 7 and 8 happen as if the client had stayed (with
@@ -138,7 +143,8 @@ Messages dialects, whose non-streamed ends are the same wait.
 | refused at steps 1 to 3 | 0 | 0 | 0 | 0 | no |
 | insufficient credit | 1 | refused | 0 | 0 | no |
 | provider confirms the request invalid | 1 | 1 | 0 | 1 | yes |
-| provider fails (other than a confirmed invalid request) | 1 | 1 | 0 | 0 (held for reconciliation, as on the Run path) | yes |
+| provider turns the request away (HTTP 429), or no connection to it is made | 1 | 1 | 0 | 1 (tasks T135, GAP-112; as on the Run path) | yes, or tried |
+| provider fails in any other way | 1 | 1 | 0 | 0 (held for reconciliation, as on the Run path) | yes |
 | no final usage at the end of the stream | 1 | 1 | 0 | 0 (held for reconciliation) | yes |
 | client disconnects (managed model) | 1 | 1 | as if the client had stayed: the call runs to its end (INV-INF-14) | as if the client had stayed | yes |
 

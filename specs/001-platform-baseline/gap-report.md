@@ -408,6 +408,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-109 | medium | closed 2026-12-23 | III, X | INV-INF-09, INV-COD-39, INV-COD-36 | A GPT-OSS reply that ended inside of its reasoning was charged and answered with an error |
 | GAP-110 | medium | closed 2026-12-23 | X | INV-COD-13 | On Ergo no summary could be made of a long coding task |
 | GAP-111 | medium | closed 2026-12-23 | III, X | INV-COD-13, INV-COD-37 | A summary that could not be made was asked for, and paid, at every later step |
+| GAP-112 | medium | closed 2026-12-23 | III | INV-INF-09 | Credit stayed held for calls that the provider had turned away or never received |
 | GAP-12 | low | closed 2026-12-12 | III | INV-CNV-01 | The detailed thread read never reports the owner |
 | GAP-34 | low | closed 2026-12-16 | I | INV-AUT-06 | Updating an Assistant read back another tenant's vector store |
 | GAP-35 | low | closed 2026-12-16 | V | INV-AUT-07 | The sandbox ticket signer had a default secret |
@@ -3040,6 +3041,20 @@ they doubted, and named the sentence of the contract that each finding breaks.
   `::test_a_summary_that_failed_once_is_asked_for_again_before_anything_is_left_out` and
   `::test_a_run_goes_on_when_its_newest_exchange_alone_is_over_the_target`.
 - **Guard**: M-COD13-19 to M-COD13-24.
+
+### GAP-112: credit stayed held for calls that the provider had turned away or never received (closed)
+
+- **Where it was**: `clients/unified_async_client.py::_stream_chat_completion`, which released a hold for a
+  request that the provider had called invalid, and for no other.
+- **Impact**: the billing service holds what the longest reply may cost before each call to a managed model. A
+  provider that was busy (HTTP 429) or could not be reached left that hold in place, and only a review by hand
+  gives it back. A coding Run asks again up to three times, so its owner could run out of credit that nobody
+  had used.
+- **Resolution**: both release the hold as soon as the attempt is recorded. Any other failure may have been
+  served, and keeps it. INV-INF-09 is restated, and holds for a Run's calls as for the route's.
+- **Regression tests**: `test_openai_compat.py::test_a_call_that_was_not_served_gives_its_hold_back_at_once` and
+  `test_coding_model_calls.py::test_a_run_holds_no_credit_for_the_tries_that_were_not_served`.
+- **Guard**: M-INF09-13 to M-INF09-18.
 
 ## Other observations (not invariant violations)
 
