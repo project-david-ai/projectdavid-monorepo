@@ -30,6 +30,19 @@
 * **accounting:** integrate durable persistence into inference transport ([b7b473a](https://github.com/project-david-ai/projectdavid-core/commit/b7b473a734ba602ec29a2686e53f4bbf67fa3a09))
 * **db:** introduce durable inference usage ledger migration ([133a04f](https://github.com/project-david-ai/projectdavid-core/commit/133a04fd1c34f751908abeea4e534a6241858ae6))
 
+## [1.84.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.83.0...core-v1.84.0) (2026-12-23)
+
+
+### Features
+
+* **models:** white-label managed model IDs on public surfaces ([afca2ce](https://github.com/project-david-ai/projectdavid-monorepo/commit/afca2ce433dcce36a26a7ded631ff9ca919238cf))
+* **models:** white-label managed model IDs on public surfaces ([b9188ba](https://github.com/project-david-ai/projectdavid-monorepo/commit/b9188ba65dffea5af4916abf12440f136bbeebbc))
+
+
+### Bug Fixes
+
+* **models:** keep internal route IDs on non-public run/assistant reads ([8837458](https://github.com/project-david-ai/projectdavid-monorepo/commit/8837458f652a5507c12e6c9004114eb68efb0f7e))
+
 ## [1.83.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.82.0...core-v1.83.0) (2026-12-22)
 
 
