@@ -866,6 +866,13 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   its model reads, so the request no longer begins like the one before it: nothing came from the cache, where all
   but a few tokens had. And the reply was one sentence, again and again, until its limit. So the step that was to
   bring a Run to its reply cost more than any before it and brought none.
+- **E108** (2026-12-23, played on the sandbox's own service and helper) A group of reads and a slow command
+  could cost the session. While a command of an earlier call still ran in the terminal, the calls of a group ran
+  one after another, but the service gives a group the time of its longest call and thirty seconds more, because
+  its calls share their time. Three calls with a `timeout` of a minute each that use it up, beside a build that
+  still runs, outlast that: the service takes the guest for lost and closes the session, with the shell, its
+  folder and variables, `/tmp` and the build itself, and answers the calls behind the first as failed. No
+  released version runs calls in groups.
 - **E109** (2026-12-23, an independent reading of the whole change, played on the engine at 5251584 with the four
   families of managed models) What E89 and T150 speak of was left as it was where calls come as data alone. The
   reader of the stream looks for calls in the words of every reply but a managed model's. One that wrote its call
@@ -2795,6 +2802,13 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   order); a session for each call (more sandboxes, and without the shell's state). What the proof takes for
   granted is written in the contract. The gain is small where a model's own time dominates (E74), and larger
   where commands wait. Rule: INV-COD-44.
+
+  *Beside a command that still runs (T159, E108)* a group does what a single call does: the command goes on in
+  the background with its shell, and the group runs at once in the new one. That it went there stands with the
+  group's first call, whichever ends first; and since the command can end before that answer, what tells its end
+  names it by its text and not by its number alone. Not chosen: to wait for such a group as long as for all of
+  its calls together (up to eighty minutes, in which nobody would notice a guest that is lost), and to run the
+  calls in turn for as long as the time lasts (the last ones would be refused for a reason that is not theirs).
 - **D111 Node.js and pytest join the standard environment (T120, 2026-12-23).** The maintainer chose it: without
   a runtime no JavaScript project could end as anything but not verified. Both come from their publishers: Node.js
   from its official image, which the build copies, pytest from the package index with a fixed version. A project's

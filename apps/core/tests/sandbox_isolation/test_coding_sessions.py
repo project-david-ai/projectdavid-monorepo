@@ -674,7 +674,8 @@ def test_a_slow_command_runs_beside_the_terminal_and_is_told_and_stopped_gvisor(
 
     assert _running(coding, admission, "http.server") == 1
     stopped = coding.terminal(admission, "", background_id=1, reset=True)
-    assert "[background command 1 was stopped after " in stopped["text"], stopped
+    assert "[background command 1 (mkdir -p site && " in stopped["text"], stopped
+    assert ") was stopped after " in stopped["text"], stopped
     states = {entry["number"]: entry["state"] for entry in stopped["background"]}
     assert states == {1: "stopped"}, stopped
     assert _running(coding, admission, "http.server") == 0

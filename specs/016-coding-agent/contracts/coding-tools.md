@@ -263,8 +263,8 @@ model's own word: an owner who decides about a call decides about what the call 
   A session runs at most four at once (`background_commands`; fixed); the platform's own check alone may set
   one more aside, the one that it finds in the terminal. The answer that gives a command its
   number says how to wait for its end in one call and how to stop it. The end of each is told once, with
-  the next answer of either tool, and each answer of the terminal names those that still run, by their
-  numbers and by their commands (tasks T153): on one line, without characters that have no shape, and past
+  the next answer of either tool, and each answer of the terminal names those that still run, both by their
+  numbers and by their commands (tasks T153, T159): on one line, without characters that have no shape, and past
   72 characters by the first 33 and the last 33. What one wrote is told when the model asks for it, and all
   of it is in its file. The shell of a command ends with it unless it left a process there, such as a server
   that it started with `&`.
@@ -274,8 +274,8 @@ model's own word: an owner who decides about a call decides about what the call 
   | it started there | `[background command 1 runs; to wait for its end and read its new output: background_id 1 with an empty command and a timeout; to stop it: background_id 1 with reset; the whole output is in /tmp/pd-output/1.txt]` |
   | the next command came | `[the command before this one still runs after 34 s and goes on as background command 1; to wait for its end and read its new output: background_id 1 with an empty command and a timeout; to stop it: background_id 1 with reset; the whole output is in /tmp/pd-output/1.txt] [this is a new shell, with the directory and the variables from before that command]` |
   | it still runs | `[running in the background: 1 (npm start), for 63 s; 2 (cd tests && python run.py), for 5 s]` |
-  | it ended | `[background command 1 has ended with exit code 1 after 88.2 s; the whole output is in /tmp/pd-output/1.txt]` |
-  | it was stopped | `[background command 1 was stopped after 63.1 s; the whole output is in /tmp/pd-output/1.txt]` |
+  | it ended | `[background command 1 (npm test) has ended with exit code 1 after 88.2 s; the whole output is in /tmp/pd-output/1.txt]` |
+  | it was stopped | `[background command 1 (npm start) was stopped after 63.1 s; the whole output is in /tmp/pd-output/1.txt]` |
   | four run already | `[this command was not run: 4 commands run in the background, which is the most; wait for one with its background_id and an empty command, or stop it with reset]` |
   | no command has the number | `[there is no background command 7]` |
   | a new command beside a number | `[this command was not run: with background_id the command is empty, also with reset, or input with is_input]` |
@@ -879,8 +879,10 @@ D110):
    without output when it gave none) is told to end and killed a second later when it goes on, and its answer
    says `[stopped after 30 s without new output: it ran beside other calls; send it alone to let it go on]`. A
    single command among views keeps the rules of section 3. When a command of an earlier call still runs in
-   the terminal, it goes on in the background as it would for any next command, and this once the calls of
-   the group run one after another.
+   the terminal, it goes on in the background as it would for any next command, which the group's first call
+   tells, and the group runs beside it (T159): Core's request gives a group the time of its longest call, so its
+   calls cannot take turns. When four run in the background already, no call of the group is run, and each is
+   answered as a single one would be.
 5. **An older sandbox service** has no such route. It gets the calls one after another.
 
 What the proof takes for granted: a name means the program of that name. A function, an alias or a program of

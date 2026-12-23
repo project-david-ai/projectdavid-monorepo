@@ -874,7 +874,7 @@ mutants:
     edits:
       - find: "        if self.running or len(calls) < 2:\n"
         replace: "        if len(calls) < 2:\n"
-    tests: [test_coding_together.py::test_a_group_tells_of_the_commands_in_the_background_as_single_calls_do]
+    tests: [test_coding_together.py::test_a_group_is_not_run_when_the_command_before_it_finds_no_place]
     rationale: "A group is typed into a program that still runs in the terminal."
 
   - id: M-COD44-97
@@ -1099,7 +1099,7 @@ mutants:
     invariant: INV-COD-44
     file: apps/core/src/api/sandbox/services/coding/helper.py
     edits:
-      - find: "                    done(place, self.tell(member.answer(began)))\n"
+      - find: "                    done(place, self.tell(member.answer(began), news=first_one))\n"
         replace: "                    done(place, member.answer(began))\n"
     tests: [test_coding_together.py::test_a_group_tells_of_the_commands_in_the_background_as_single_calls_do]
     rationale: "A group's answers say nothing of the commands in the background, so an end is told late."
@@ -1157,6 +1157,34 @@ mutants:
         replace: ""
     tests: [test_coding_together.py::test_a_run_of_core_gets_its_group_from_the_sandbox_itself]
     rationale: "What Core admits for each call never reaches the service, which then runs no group at all."
+
+  # ---------------------------------------------------------------- beside a command that runs
+  - id: M-COD44-128
+    invariant: INV-COD-44
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "        if self.running and not self.full():\n"
+        replace: "        if False:\n"
+    tests: [test_coding_together.py::test_a_slow_group_beside_a_command_that_runs_does_not_end_the_session]
+    rationale: "Beside a command that runs the calls run one after another, for longer than the host waits, which then ends the session."
+
+  - id: M-COD44-129
+    invariant: INV-COD-44
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "        if self.running and not self.full():\n"
+        replace: "        if self.running:\n"
+    tests: [test_coding_together.py::test_a_group_is_not_run_when_the_command_before_it_finds_no_place]
+    rationale: "A group carries a command past the most that a session runs in the background."
+
+  - id: M-COD44-130
+    invariant: INV-COD-44
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "self.tell(member.answer(began), news=first_one)"
+        replace: "self.tell(member.answer(began))"
+    tests: [test_coding_together.py::test_a_group_runs_at_the_same_time_also_beside_a_command_that_goes_on]
+    rationale: "A later call of the group says that the command before it goes on in the background, which is another one."
 
   # ---------------------------------------------------------------- INV-COD-07 (a look at nothing)
   - id: M-COD07-05

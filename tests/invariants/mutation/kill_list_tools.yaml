@@ -627,6 +627,24 @@ mutants:
     tests: [test_coding_terminal.py::test_a_model_is_told_what_runs_in_the_background_and_how_to_wait_and_to_stop]
     rationale: "The line of facts is broken by a command of several lines, and holds characters that nobody sees."
 
+  - id: M-COD46-48
+    invariant: INV-COD-46
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "TEXT_BESIDE_ENDED.format(self.number, self.name(), exit_code, *took)"
+        replace: "TEXT_BESIDE_ENDED.format(self.number, \"\", exit_code, *took)"
+    tests: [test_coding_terminal.py::test_a_background_command_leaves_the_terminal_free_and_its_end_is_told_once]
+    rationale: "A command that ended before any answer had given its number is told by that number alone."
+
+  - id: M-COD46-49
+    invariant: INV-COD-46
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "TEXT_BESIDE_STOPPED.format(self.number, self.name(), *took)"
+        replace: "TEXT_BESIDE_STOPPED.format(self.number, \"\", *took)"
+    tests: [test_coding_terminal.py::test_a_background_command_is_waited_for_answered_and_stopped_by_its_number]
+    rationale: "What was stopped is told by its number alone."
+
   # ---------------------------------------------------------------- INV-COD-47: what a call is for
   - id: M-COD47-01
     invariant: INV-COD-47

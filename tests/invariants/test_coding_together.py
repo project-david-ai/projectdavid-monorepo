@@ -718,13 +718,56 @@ def test_a_group_tells_of_the_commands_in_the_background_as_single_calls_do(shel
     )
     assert [r["text"][:2] for r in (slow, quick, last)] == ["c\n", "d\n", "e\n"]
     assert running in quick["text"]
-    assert "\n[background command 1 has ended with exit code 0 after " in slow["text"]
+    ended = "\n[background command 1 (sleep 2.6; echo done) has ended with exit code 0 after "
+    assert ended in slow["text"]
     assert "background" not in last["text"]
     facts = [r["background"] for r in (first, second, quick, slow, last)]
     assert [[f["state"] for f in told] for told in facts] == [
         ["running"], ["running"], ["running"], ["ended"], []
     ]  # fmt: skip
     assert {f["call"] for told in facts for f in told} == {"act_slow"}
+
+
+@pytest.mark.invariant("INV-COD-44", "INV-COD-46")
+def test_a_group_runs_at_the_same_time_also_beside_a_command_that_goes_on(shells):
+    """The host gives a group the time of its longest call: one after another they would need
+    the time of all."""
+    shell = shells(no_output_seconds=0.3)
+    (before,) = _alone(shell, "sleep 20")
+    assert before["still_running"] is True
+    began = time.monotonic()
+    slow, middle, quick = _together(
+        shell,
+        {"command": "sleep 1.6; echo a", "timeout": 20},
+        {"command": "sleep 1.3; echo b", "timeout": 20},
+        "echo c",
+    )
+    assert time.monotonic() - began < 2.6
+    assert _together.order == [2, 1, 0]
+    assert [r["text"][:2] for r in (slow, middle, quick)] == ["a\n", "b\n", "c\n"]
+    # that the command goes on beside them stands with the first call, as for calls alone; the
+    # others say what runs
+    moved = "[the command before this one still runs after "
+    assert [moved in r["text"] for r in (slow, middle, quick)] == [True, False, False]
+    for behind in (middle, quick):
+        assert "\n[running in the background: 1 (sleep 20), for " in behind["text"]
+    # and the shell is where the calls leave it
+    assert _alone(shell, "echo $?")[0]["text"].startswith("0\n[exit code: 0]")
+
+
+@pytest.mark.invariant("INV-COD-44", "INV-COD-46")
+def test_a_group_is_not_run_when_the_command_before_it_finds_no_place(shells):
+    """As single calls: one that runs is neither typed into nor stopped."""
+    shell = shells(no_output_seconds=0.3, background_commands=1)
+    _alone(shell, {"command": "sleep 20", "background": True}, "read said; echo $said")
+    answers = _together(shell, "echo a", "echo b")
+    assert [r["outcome"] for r in answers] == ["refused"] * 2
+    for answer in answers:
+        assert answer["text"].startswith(
+            "[this command was not run: 1 commands run in the background, which is the most; "
+        )
+    (typed,) = _alone(shell, {"command": "hello", "is_input": True})
+    assert typed["text"].startswith("hello\n[exit code: 0]")
 
 
 @pytest.mark.invariant("INV-COD-44", "INV-COD-45")
@@ -1304,9 +1347,31 @@ def test_views_side_by_side_tell_once_that_a_command_in_the_background_has_ended
     time.sleep(1.2)
     view = _look(agent._tree(service, admission))
     _, results, _ = _ask(coding, service, admission, view, view)
-    end = "[background command 1 has ended with exit code 3 after "
+    end = "[background command 1 (sleep 2.3; (exit 3)) has ended with exit code 3"
     assert [end in result["text"] for result in results] == [True, False]
     assert [told["exit_code"] for told in results[0]["background"]] == [3]
+
+
+@pytest.mark.invariant("INV-COD-44", "INV-COD-06")
+def test_a_slow_group_beside_a_command_that_runs_does_not_end_the_session(
+    coding, monkeypatch
+):
+    """Three calls that each use up their time, beside a command of the call before: the host
+    waits as long as for one of them, and nothing of the session is lost."""
+    monkeypatch.setattr(coding_session, "CALL_GRACE_SECONDS", 2)
+    service, admission = coding.default, agent._admission()
+    slow = {"command": "echo here; sleep 30", "timeout": 1}
+    before = coding.run(service.call(admission, "terminal", slow))
+    assert before["still_running"] is True
+    uses_it_up = _run("sleep 9", timeout=2)
+    _, results, _ = _ask(coding, service, admission, *[uses_it_up] * 3)
+    assert [result["outcome"] for result in results] == ["ok"] * 3
+    stopped = "[stopped at the call's timeout of 2 s: it ran beside other calls; "
+    assert [stopped in result["text"] for result in results] == [True] * 3
+    after = coding.run(service.call(admission, "terminal", {"command": "echo on"}))
+    assert after["text"].startswith("on\n")
+    assert after["session_opened"] is False
+    assert [e[0] for e in service.events_seen] == ["coding_session_opened"]
 
 
 @pytest.mark.invariant("INV-COD-44", "INV-COD-42")

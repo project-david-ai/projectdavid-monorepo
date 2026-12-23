@@ -84,8 +84,10 @@ TEXT_MOVED = (
     + TEXT_HOW
     + " [this is a new shell, with the directory and the variables from before that command]"
 )
-TEXT_BESIDE_ENDED = "[background command {} has ended with exit code {} after {} s{}]"
-TEXT_BESIDE_STOPPED = "[background command {} was stopped after {} s{}]"
+TEXT_BESIDE_ENDED = (
+    "[background command {} ({}) has ended with exit code {} after {} s{}]"
+)
+TEXT_BESIDE_STOPPED = "[background command {} ({}) was stopped after {} s{}]"
 TEXT_BESIDE_RUNNING = "[running in the background: {}]"
 TEXT_BESIDE_UNKNOWN = "[there is no background command {}]"
 TEXT_BESIDE_COMMAND = (
@@ -429,11 +431,11 @@ class Background:
         return text.format(self.number, self._file(), int(self.seconds()))
 
     def end(self):
-        seconds = format_seconds(round(self.seconds(), 1))
+        took = format_seconds(round(self.seconds(), 1)), self._file()
         if self.stopped:
-            return TEXT_BESIDE_STOPPED.format(self.number, seconds, self._file())
+            return TEXT_BESIDE_STOPPED.format(self.number, self.name(), *took)
         exit_code = self.shell.finish[0]
-        return TEXT_BESIDE_ENDED.format(self.number, exit_code, seconds, self._file())
+        return TEXT_BESIDE_ENDED.format(self.number, self.name(), exit_code, *took)
 
     def facts(self):
         """What the service is told of it; ``call`` is the call that started the command."""
@@ -964,17 +966,18 @@ class Shell:
         for command in [c for c in ended if c.told and not c.shell.pid][:-KEPT_ENDS]:
             del self.beside[command.number]
 
-    def tell(self, answer, about=None, running=True):
+    def tell(self, answer, about=None, running=True, news=True):
         """The answer with what there is to tell of the background commands: one that is new, an
         end once, with its exit code, and, with ``running``, the ones that run. ``about`` is the
-        command that the answer is about, whose own facts it has already."""
+        command that the answer is about, whose own facts it has already. ``news`` is off for
+        a call behind others of its group: the first of them tells what is new."""
         lines, going, facts = [], [], []
         for command in self.beside.values():
             if command.told:
                 continue
             facts.append(command.facts())
             if command.shell.running:
-                if command.news:
+                if command.news and news:
                     lines.append(command.start())
                 elif command is not about:
                     name, seconds = command.name(), int(command.seconds())
@@ -1003,6 +1006,10 @@ class Shell:
             self.tidy()
         else:
             self.start()
+        if self.running and not self.full():
+            # As for one call: what still runs goes on in the background. The host gives a group
+            # the time of its longest call, so they cannot run one after another.
+            self._set_aside()
         if self.running or len(calls) < 2:
             for place, request in calls:
                 done(place, self.run(request, functools.partial(emit, place)))
@@ -1027,7 +1034,8 @@ class Shell:
                 elif member.running:
                     member.lost(self.ended)
                 elif member.is_over():
-                    done(place, self.tell(member.answer(began)))
+                    first_one = place == calls[0][0]
+                    done(place, self.tell(member.answer(began), news=first_one))
                     del members[place]
         shutil.rmtree(folder, ignore_errors=True)
         # The end of the group itself is nobody's, but a shell that was lost is told once more.

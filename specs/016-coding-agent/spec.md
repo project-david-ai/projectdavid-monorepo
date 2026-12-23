@@ -1167,8 +1167,8 @@ Phase 2 (coding tools):
   a command beside its work, to wait for it, read its new output, type into it and stop it by its number,
   and a command that still runs when the next one comes MUST go on beside that one instead of refusing
   it. The end of each MUST be told once, with its own exit code, with the next answer of either tool, and
-  every answer of the terminal MUST name those that run, by number and by command, with how to wait for one
-  and how to stop it in the answer that gives it its number (T153). At most four may run in a session, and one
+  every answer of the terminal MUST name those that run, both by number and by command (T153, T159), with how to
+  wait for one and how to stop it in the answer that gives it its number. At most four may run in a session, and one
   more that the platform's own check has found in the terminal, all of them
   within the session's own bounds, and none MUST outlive it; a session that has taken another one's place
   MUST say so. In approve mode each of these calls MUST wait for the owner like any other. Contract:
@@ -1215,8 +1215,9 @@ Phase 2 (coding tools):
 - **FR-079** (reads of one reply; tasks T122, built on 2026-12-23): Neighbouring calls of one reply that Core
   proves to only read MUST run at the same time, within a bound that the operator sets; every other call MUST run
   alone and in its place. Results, frames, records and the state of the shell MUST be those of the same calls one
-  after another, and the model MUST be told that it may send such calls together. Contract:
-  contracts/coding-tools.md, section 11. Invariant: INV-COD-44.
+  after another, and the model MUST be told that it may send such calls together. A command that still runs MUST
+  neither hold them up nor cost the session (T159). Contract: contracts/coding-tools.md, section 11. Invariant:
+  INV-COD-44.
 - **FR-080** (runtimes for the tests; tasks T120, built on 2026-12-23): The `standard` environment MUST run the
   tests of a Python and of a JavaScript project without a download. In a session of every environment whose root
   has a hosts file, a program MUST reach under the name `localhost` what another program of the session serves

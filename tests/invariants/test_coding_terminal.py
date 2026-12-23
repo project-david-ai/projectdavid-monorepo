@@ -271,8 +271,8 @@ def test_a_background_command_leaves_the_terminal_free_and_its_end_is_told_once(
     told = terminal("echo next")
     assert told["exit_code"] == 0 and told["text"].startswith("next\n[exit code: 0] ")
     assert re.search(
-        r"\n\[background command 1 has ended with exit code 3 after [\d.]+ s; the whole output "
-        r"is in /\S+/pd-output/1\.txt\]$",
+        r"\n\[background command 1 \(until .*\(exit 3\)\) has ended with exit code 3 after "
+        r"[\d.]+ s; the whole output is in /\S+/pd-output/1\.txt\]$",
         told["text"],
     )
     (fact,) = told["background"]
@@ -286,7 +286,8 @@ def test_a_background_command_leaves_the_terminal_free_and_its_end_is_told_once(
     assert read["text"].startswith("2 failed\n[exit code: 3] [duration: ")
     assert read["exit_code"] == 3
     again = terminal(background_id=1)
-    assert again["text"].startswith("[background command 1 has ended with exit code 3 ")
+    assert again["text"].startswith("[background command 1 (until ")
+    assert "(exit 3)) has ended with exit code 3 after " in again["text"]
 
 
 @pytest.mark.invariant("INV-COD-46")
@@ -382,7 +383,8 @@ def test_a_model_is_told_what_runs_in_the_background_and_how_to_wait_and_to_stop
     waited = terminal(background_id=2, timeout=1)
     assert "[still running after the call's timeout of 1 s]" in waited["text"]
     stopped = terminal(background_id=2, reset=True)
-    assert stopped["text"].startswith("[background command 2 was stopped after ")
+    named = two.removeprefix("; ").removesuffix(", for ")
+    assert stopped["text"].startswith(f"[background command {named} was stopped after ")
 
 
 @pytest.mark.invariant("INV-COD-46")
@@ -422,7 +424,8 @@ def test_a_background_command_is_waited_for_answered_and_stopped_by_its_number(
     kept = terminal.shell.pid
     stopped = terminal(background_id=2, reset=True)
     assert re.match(
-        r"\[background command 2 was stopped after [\d.]+ s", stopped["text"]
+        r"\[background command 2 \(sleep 30 & sleep 31\) was stopped after [\d.]+ s",
+        stopped["text"],
     )
     (fact,) = stopped["background"]
     assert (fact["id"], fact["state"], fact["exit_code"]) == (2, "stopped", None)
@@ -464,7 +467,7 @@ def test_the_end_of_the_shell_spares_the_background_and_a_reset_ends_all_of_it(
 
     reset = terminal(reset=True)
     assert "[the shell was reset; the workspace is unchanged]" in reset["text"]
-    assert "\n[background command 1 was stopped after " in reset["text"]
+    assert "\n[background command 1 (sleep 30) was stopped after " in reset["text"]
     assert [fact["state"] for fact in reset["background"]] == ["stopped"]
     assert not _alive(beside)
 
@@ -523,7 +526,9 @@ def test_a_background_command_never_waits_for_a_reader_and_every_answer_tells_it
     shown = coding.run(service.call(admission, "file_editor", view))
     assert shown["outcome"] == "ok"
     assert re.search(
-        r"/ended\n\[background command 1 has ended with exit code 0 after ", shown["text"]
+        r"/ended\n\[background command 1 \(sleep 2.2; seq 1 50000; touch ended\) has ended "
+        r"with exit code 0 after ",
+        shown["text"],
     )
     (fact,) = shown["background"]
     assert (fact["action_id"], fact["state"], fact["exit_code"]) == ("act_9", "ended", 0)

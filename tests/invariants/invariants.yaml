@@ -3754,9 +3754,10 @@ invariants:
       whichever ended first, and each answer is what the call would have got alone (INV-COD-40).
       The shell is afterwards where the calls would have left it one after another. No command
       of a group goes on after it: one that would is told to end, killed when it does not, and its
-      answer says so. While a command of an earlier call still runs in the terminal nothing runs beside
-      it there: it goes to the background (INV-COD-46), and the group's calls run one after another. A
-      sandbox service that knows no groups gets the calls one after another.
+      answer says so. A command of an earlier call that still runs in the terminal goes to the
+      background (INV-COD-46), and the group runs beside it, because the service waits for a group only
+      as long as for its longest call; when no place is free there, no call of the group is run and each
+      is told so. A sandbox service that knows no groups gets the calls one after another.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/coding_together.py::groups
@@ -3820,7 +3821,7 @@ invariants:
       check may set one more aside, the one that it finds in the terminal. The end of each is told
       once, with the next answer of the terminal or of the file editor, with its exit code and its
       time, or as stopped, which has no exit code; each answer of the terminal names those that
-      still run, by their numbers and in short by their commands, and the answer that gives one its
+      still run. Both name it by its number and in short by its command, and the answer that gives one its
       number says how to wait for its end in one call and how to stop it. Its shell ends with it,
       unless it left a process there. None outlives its session:
       a reset of the terminal, the end of the Run or of its attempt and each bound of the session
