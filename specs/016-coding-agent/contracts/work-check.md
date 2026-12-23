@@ -1,0 +1,169 @@
+# Contract: the check before a coding Run may end (tasks T118 to T120)
+
+Built on 2026-12-23 (GAP-97; research E71 to E73, D106 to D108). A coding Run that may have changed its
+workspace ends as completed only after the platform itself has run the project's own tests on the work
+(INV-COD-41), has held them against the state that the thread began with (INV-COD-42), and has seen a test
+of the work itself or a reason for having none (INV-COD-43). The model's words decide nothing: it does not
+name the command, does not run the check and does not report its result.
+
+The rule holds for coding Runs only. A Run without the coding tool, a Run in plan mode and an explorer
+have no check.
+
+## 1. When a Run is checked
+
+The first reply of the model without a tool call would end its Run. In `build` and `approve` mode the
+engine keeps that reply back and decides in this order:
+
+1. **Did the Run do more than view files?** Its Actions say it: a call of the coding tool other than a
+   `view`, unless it was refused, declined or not decided in time. Without one the Run ends as before.
+2. **What is there to check?** An Action of the platform's own, `coding.check`, asks the session what the Run
+   changed and which commands run the project's tests. It runs nothing of the project. When nothing
+   changed, the Run ends as before. When only documents changed (Markdown, text, pictures, a licence and
+   the like, outside a directory of tests), it ends as before too, with a line that says so. When the
+   session does not answer, it is asked once more, and the Run then ends as not verified.
+3. **The tests.** A `terminal` call of the platform runs them (section 3). It stands in the thread and in the
+   client's stream like any other call, and its Action has the operation `check`.
+
+A Run answers for what it changed itself. The service keeps, in digests, the state in which each Run found
+the workspace, so changes that an earlier Run of the thread left are not a later one's to prove. The tests
+are compared with the state that the thread began with, whatever Runs came between.
+
+The check takes no step of the Run's budget, and it is also made after the last step. A turn whose check did
+not pass ends like every turn with a call: with its checkpoint, and with the owner's messages that came
+meanwhile (section 8 of [coding-tools.md](coding-tools.md)). Those that arrive during a check that passes are
+told as `left`.
+
+## 2. Which command runs the tests
+
+The first of these that gives a command counts:
+
+1. `test_command` of the Assistant's declaration: one line of its owner's.
+2. What the project declares, read from its files in the state that the thread began with:
+
+   | In each directory, at most three levels deep | Command |
+   |---|---|
+   | `pytest.ini`, `.pytest.ini`, `conftest.py`, or pytest's part of `pyproject.toml`, `tox.ini` or `setup.cfg` | `python -m pytest` |
+   | `runtests.py`, `tests/runtests.py`, `manage.py` | that program, or `manage.py test` |
+   | the `test` script in `package.json` | `npm test`, or the package manager whose lock file is there |
+   | `vitest`, `jest` or `mocha` among the packages, without a script | `npx --no-install` with it |
+   | `go.mod`, `Cargo.toml`, `pom.xml`, `build.gradle`, `.rspec`, `phpunit.xml`, `mix.exs` | the language's own command |
+
+3. When no directory declares one: the first known test command that stands in `AGENTS.md`, `CLAUDE.md`,
+   `tox.ini`, a CI file, `CONTRIBUTING` or the `README`, then a `test` or `check` target of a `Makefile`.
+   These are texts of the repository and therefore not trusted: a line counts only when the whole of it is a
+   known test command without any other syntax of the shell.
+4. Test files that pytest or Node's own runner finds by itself.
+5. The same search in the present state of the workspace. A command that only the Run itself declared is
+   told as such.
+
+A project may have several commands, at most twelve; all of them run, first those of the languages that the
+Run changed. Where pytest is not installed, Python's own runner takes its place.
+
+## 3. What runs
+
+Every stage runs inside the session's sandbox, with the rights of the model's own commands, with the variables
+that its shell has set up, and in a view of the workspace of its own: an overlay in namespaces of its own.
+What the tests write is gone with the stage. The starting state is mounted read-only at `/tmp/.pd-start`.
+
+| Stage | What it settles |
+|---|---|
+| the tests near the change: those that the Run wrote or changed, and those whose name or imports point at a changed file | new failures are found early, and the whole suite then waits |
+| the Run's own tests on the code of the starting state | one that shows the change fails there |
+| the earlier version of tests that the Run changed or removed, on the new code | what they guarded still holds |
+| **all tests of every command** | nothing that did not fail before fails now |
+| tests that failed, on the starting state | what failed there too does not count |
+| new failures once more | what then passes comes and goes: it is told and does not count |
+
+The whole suites come last and only when nothing is left that the model has to do first. The settings of the
+test runner that the starting state had count for them, until the reply says why the Run changed them.
+
+Times: the whole suites have `CODING_CHECK_SECONDS` together (600 as a default), the other stages 300 seconds
+together. A suite that runs out of its time is judged by what ran, and the result says so. The session's own
+limits (memory, processor time, lifetime) hold as for any command. When the session ends during the whole
+suites, the next check leaves them out and says so.
+
+Commands that the model left running, in the terminal or in the background (section 3 of
+[coding-tools.md](coding-tools.md)), run on beside the tests. They may serve them, as a database does, and they
+share the session's limits with them. Their end is told with the model's next call, as always. One that writes
+into the workspace meanwhile makes the result worthless: the model is told to stop it or to wait for it.
+
+## 4. What follows
+
+| Found | What the Run ends with when it is never put right (`last_error`) |
+|---|---|
+| a test fails now that did not fail before, whoever wrote it | `Not verified: tests of the project fail that did not fail before this task.` |
+| no test was added or changed, or the new ones pass without the change too, and the reply gives no reason | `Not verified: no test shows the change, and the reply does not say why.` |
+| the earlier version of a changed or removed test fails, and the reply gives no reason | `Not verified: tests that this task changed fail in their earlier version, and the reply does not say why.` |
+| the project declares no command, and the Run declared none | `Not verified: no way to run tests was found in this project.` |
+| the command does not start, or no test ran | `Not verified: the project's tests could not be run.` |
+| files changed under the tests | `Not verified: files changed while the project's tests ran.` |
+| the session ended | `Not verified: the coding session ended while the project's tests ran.` |
+| the owner did not approve the run of the tests (approve mode) | `Not verified: the run of the project's tests was not approved.` |
+| the sandbox cannot run the check | `Not verified: the platform could not run the project's tests in this session.` |
+
+- **It passes.** The reply is stored with one line of the platform below it, and the Run completes:
+  `Checked by the platform:` and what ran, how many tests passed, and everything that the owner should know
+  (the list in section 6).
+- **It does not pass.** The model reads what was found as the answer of the call: each fact with what it can
+  do about it, the output of the new failures (at most 20,000 characters), and which try this was. It goes
+  on, at most five times and within the Run's steps. Then the Run ends as `failed` with the text of the first
+  fact; its last reply is stored with a line that begins with `Not verified by the platform:`.
+- **The last two rows** end the Run at once: another try of the model would change nothing.
+
+The status is `failed` because the Run model has no other for work that ended without its proof. The reason
+code of the ledger's `agent_run_failed` is `unverified`, so that these Runs can be told from others.
+
+A check that was cut short (a lost worker, a session that ended) is no result, and it counts as one try. A
+worker that takes the Run over reads the tries from the Run's Actions and goes on counting.
+
+## 5. The two reasons
+
+A test cannot decide everything. The last reply may give a reason in a line of its own:
+
+- `No new test: <why>` when no test can show the change, such as a pure change of structure;
+- `Changed tests: <why>` when the task itself asks for something that an earlier test forbids, or for other
+  settings of the test runner.
+
+A reason needs at least eight letters or digits, in any language. It excuses only what it names, never a test
+that fails in its present version, and it stands below the reply for the owner to judge.
+
+## 6. What is told, and to whom
+
+- **The model**, before it starts, in every Run that may change its workspace: the rule, the owner's command,
+  and the two lines (section 2 of [coding-tools.md](coding-tools.md)). When the check had to open a session,
+  because the last one had ended, its answer says that this is a new one, as a call's answer would.
+- **The owner and the client**: the call with the commands in its stream (`coding_call`, `coding_output` with
+  the progress, `coding_result` with exit code 0 when the check passed and 1 when it did not), and the line
+  below the last reply. The line says openly when only a part of the tests ran; which tests failed before or
+  only once; that the Run itself declared the command; that it changed the settings of the test runner; which
+  tests it removed; which earlier tests fail, for the reason in the reply; that no new test shows the change; and
+  which installed packages were changed in the session.
+- **The records**: the Action and the ledger keep the operation, the outcome, the sizes and whether the check
+  passed. They hold no test's name, no command and no output (INV-COD-10).
+
+In approve mode the run of the tests waits for the owner's yes like every command, with the commands in the
+request (section 7 of [coding-tools.md](coding-tools.md)). The question what there is to check reads files only
+and does not wait.
+
+## 7. What it cannot see
+
+- **The project's tests are the measure.** They are code of the session, like everything that the model writes:
+  a program there can forge what a test run says. What the platform makes sure of is that the project's own
+  command really ran and which exit code and counts it gave.
+- **A behaviour without a test is not seen.** The model is told to list what must be true and to have a test for
+  each point, and its last reply names them. No program can prove that such a list is complete.
+- **A text cannot excuse the work.** The repository's `AGENTS.md`, a comment, an issue or the output of a
+  command may say that no tests are needed or that the work counts as checked. The model can be talked into
+  believing it; the check reads none of it, except for the known test commands of section 2.
+- **Both states share what is installed.** A package that was patched in the session helps both. Python packages
+  whose files are newer than their installation are named; for other languages nothing is.
+- **A closed session takes along what was installed in it.** Tests that need such a package then have to have it
+  installed again.
+- **The tests run as a user without a name.** They see themselves as `nobody`, with the rights of the model's
+  commands on every file.
+- **Languages without a runtime in the environment** (the standard one has Python and Node.js) end as not
+  verified unless the network allows to install one.
+- **A workspace from before this feature** has no record of what earlier Runs changed: their changes count as
+  those of its next Run.
+- **How hard a suite is on the session is not known beforehand.** With one processor and little memory a large
+  suite does not end in its time, and the result then says that only a part ran.

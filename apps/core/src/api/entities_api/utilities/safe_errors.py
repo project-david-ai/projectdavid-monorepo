@@ -53,6 +53,32 @@ REPLY_CUT_OFF = (
     "The model reached its limit of output tokens again and again before it finished a reply "
     "or a tool call. Allow it more output tokens, ask for less at once, or choose another model."
 )
+# How a coding Run ends that changed its workspace and could not show with the project's own tests
+# that the change holds (INV-COD-42): as failed, and with one of these texts, never as completed.
+UNVERIFIED = "Not verified: "
+UNVERIFIED_FAILURES = (
+    UNVERIFIED + "tests of the project fail that did not fail before this task."
+)
+UNVERIFIED_NO_NEW_TEST = (
+    UNVERIFIED + "no test shows the change, and the reply does not say why."
+)
+UNVERIFIED_CHANGED_TESTS = (
+    UNVERIFIED
+    + "tests that this task changed fail in their earlier version, and the reply does "
+    "not say why."
+)
+UNVERIFIED_NO_TESTS = UNVERIFIED + "no way to run tests was found in this project."
+UNVERIFIED_NOT_RUN = UNVERIFIED + "the project's tests could not be run."
+UNVERIFIED_MOVED = UNVERIFIED + "files changed while the project's tests ran."
+UNVERIFIED_ENDED = (
+    UNVERIFIED + "the coding session ended while the project's tests ran."
+)
+UNVERIFIED_NOT_APPROVED = (
+    UNVERIFIED + "the run of the project's tests was not approved."
+)
+UNVERIFIED_UNAVAILABLE = (
+    UNVERIFIED + "the platform could not run the project's tests in this session."
+)
 # Stored in Run.last_error when the harness closes an Agent Mode Run whose worker was lost
 # (INV-HRN-05): the Run stopped being executed and nobody released it.
 RUN_STALLED = (

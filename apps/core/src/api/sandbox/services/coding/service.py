@@ -24,7 +24,7 @@ import re
 import tempfile
 import time
 from dataclasses import dataclass, replace
-from typing import Any, Awaitable, Callable, Collection, Mapping
+from typing import Any, Awaitable, Callable, Collection, Mapping, Sequence
 
 from sandbox.services.isolation import (
     HARDENED_LIMITS,
@@ -35,6 +35,7 @@ from sandbox.services.isolation import (
     terminate_process,
 )
 
+from . import check as work_check
 from . import git as session_git
 from . import helper, transfer_guest
 from .egress import (
@@ -83,7 +84,9 @@ EventSink = Callable[[str, "CodingSession", dict[str, Any]], Awaitable[None]]
 
 @dataclass(frozen=True)
 class CallAdmission:
-    """What Core's admission answered for one call: none of it comes from the caller.
+    """What Core's admission answered for one call, or once for calls that run at the same time
+    (``action_ids`` has the Action of each then, and ``action_id`` the first one's): none of it
+    comes from the caller.
 
     ``network``, ``hosts`` and ``egress_socket`` are the session's EgressPolicy (phase 2b):
     ``allowlist`` with the host list after the operator's switch, owner gates and deny list and
@@ -113,6 +116,7 @@ class CallAdmission:
     git_author_email: str = ""
     #: An explorer's (tasks T081): the Run whose workspace it reads, in plan mode only.
     parent_run_id: str = ""
+    action_ids: tuple[str, ...] = ()
 
     @property
     def key(self) -> tuple[str, ...]:
@@ -166,7 +170,18 @@ def refused(text: str, operation: str, outcome: str = "refused") -> dict[str, An
     }
 
 
+def _with_opening(result: dict[str, Any], session: CodingSession) -> dict[str, Any]:
+    """The answer to a call; a session's first one says that the session is new, and has what the
+    repository tells agents (INV-COD-48)."""
+    result["session_opened"], session.fresh = session.fresh, False
+    if result["session_opened"] and session.guide is not None:
+        result["guide"] = session.guide
+    return result
+
+
 def operation_of(tool: str, arguments: Mapping[str, Any]) -> str:
+    if tool == "check":
+        return "check"
     if tool == "terminal":
         if arguments.get("reset"):
             return "reset"
@@ -362,6 +377,12 @@ class CodingService:
         settings = self.settings
         self.store.ensure(admission.owner_id, admission.thread_id)
         tree = self.store.tree(admission.owner_id, admission.thread_id)
+        changes = admission.mode == "build"
+        start = (
+            self.store.baseline(admission.owner_id, admission.thread_id)
+            if changes
+            else None
+        )
         limits = replace(
             HARDENED_LIMITS,
             wall_seconds=None,
@@ -380,11 +401,12 @@ class CodingService:
             root=environment.root,
             workspace=tree,
             workspace_path=environment.workspace_path,
-            read_only=admission.mode != "build",
+            read_only=not changes,
             command=(environment.python, "-u", "-c", helper.BOOTSTRAP),
             env=guest_environment(
                 environment, network=egress_id is not None, git=git_env
             ),
+            start_dir=start,
             limits=limits,
             cpus=settings.cpus,
             egress_dir=(
@@ -634,22 +656,106 @@ class CodingService:
     ) -> dict[str, Any]:
         """One coding call of an admitted attempt. Every outcome is a result, never a raise."""
         operation = operation_of(tool, arguments)
-        if not self.ready:
-            return refused(TEXT_UNAVAILABLE, operation, "failed")
-        assert self.settings is not None and self.store is not None
-        environment = self.environments.get(admission.environment)
-        if environment is None or admission.mode not in ("plan", "build"):
-            return refused(TEXT_UNAVAILABLE, operation, "failed")
-        if admission.parent_run_id and (
-            admission.mode != "plan"
-            or admission.network != "none"
-            or admission.git != "none"
-        ):
-            # An explorer reads its parent's workspace and nothing more (INV-COD-28).
+        if not self._serves(admission):
             return refused(TEXT_UNAVAILABLE, operation, "failed")
         request = self._request(tool, arguments, admission)
         if "text" in request:  # refused before the guest is involved
             return request
+        session = await self._session(admission, operation)
+        if isinstance(session, dict):
+            return session
+        result = await self._run(session, tool, request, operation, on_output)
+        return _with_opening(result, session)
+
+    async def call_together(
+        self,
+        admission: CallAdmission,
+        calls: Sequence[Mapping[str, Any]],
+        on_output: Callable[[int, str], Awaitable[None]],
+        on_result: Callable[[int, dict[str, Any]], Awaitable[None]],
+    ) -> None:
+        """Calls of one reply that only read, at the same time (INV-COD-44), for one admission
+        and in one request to the guest. Both callbacks hear the place of the call first, and
+        every call gets one result, which says nothing of the network or of git's remote: such
+        a call uses neither.
+        """
+        waiting = {
+            place: operation_of(call["tool"], call["arguments"])
+            for place, call in enumerate(calls)
+        }
+
+        async def refuse(refusal: dict[str, Any]) -> None:
+            for place, operation in waiting.items():
+                await on_result(place, dict(refusal, operation=operation))
+
+        if not self._serves(admission):
+            return await refuse(refused(TEXT_UNAVAILABLE, "command", "failed"))
+        requests = [
+            self._request(
+                call["tool"], call["arguments"], replace(admission, action_id=action_id)
+            )
+            for call, action_id in zip(calls, admission.action_ids, strict=True)
+        ]
+        if not {"view", "command"}.issuperset(waiting.values()) or any(
+            "text" in request or request.get("background") or "background_id" in request
+            for request in requests
+        ):
+            return await refuse(refused(TEXT_PARAMETER, "command"))
+        for request, call in zip(requests, calls):
+            request["directory"] = call.get("directory")
+        session = await self._session(admission, "command")
+        if isinstance(session, dict):
+            return await refuse(session)
+        assert self.settings is not None
+        async with session.lock:
+            if session.closed_reason is not None:
+                return await refuse(refused(TEXT_ENDED, "command", "failed"))
+            session.last_call_at = time.monotonic()
+            session.actions.update(admission.action_ids)
+            try:
+                await self._note_state(session)
+                async for place, message in session.channel.exchange(
+                    {"op": "together", "calls": requests},
+                    calls=tuple(waiting),
+                    timeout=max(self._timeout(request) for request in requests),
+                    limit=self.settings.max_output_chars,
+                ):
+                    if message["type"] == "output":
+                        await on_output(place, message["data"])
+                        continue
+                    session.calls += 1
+                    result = self._normalise(
+                        message, waiting.pop(place), session.actions
+                    )
+                    if place == 0:  # what a single call would say of a new session
+                        result = _with_opening(result, session)
+                    await on_result(place, result)
+            except SessionFailed:
+                await refuse(await self._failed(session, "command"))
+            finally:
+                session.last_call_at = time.monotonic()
+
+    def _serves(self, admission: CallAdmission) -> bool:
+        """Whether the service can take the call at all."""
+        if (
+            not self.ready
+            or admission.environment not in self.environments
+            or admission.mode not in ("plan", "build")
+        ):
+            return False
+        # An explorer reads its parent's workspace and nothing more (INV-COD-28).
+        return not admission.parent_run_id or (
+            admission.mode == "plan"
+            and admission.network == "none"
+            and admission.git == "none"
+        )
+
+    async def _session(
+        self, admission: CallAdmission, operation: str
+    ) -> CodingSession | dict[str, Any]:
+        """The admitted attempt's session, opened when it has none yet, or the refusal."""
+        assert self.settings is not None and self.store is not None
+        environment = self.environments[admission.environment]
         key = admission.key
         if (admission.owner_id, admission.thread_id) in self.busy:
             return refused(TEXT_IN_USE, operation)
@@ -675,7 +781,6 @@ class CodingService:
                 # level, binding or socket opens a new session.
                 await self.close(session, "git_changed")
                 session = None
-            opened = False
             if session is None:
                 # The owner's limit counts Runs: a Run's explorers count under it, and a Run
                 # holds at most EXPLORERS_PER_RUN of them (T081); the sessions that are being
@@ -719,12 +824,7 @@ class CodingService:
                 finally:
                     self._opening.discard(opening)
                 self.sessions[key] = session
-                opened = True
-        result = await self._run(session, tool, request, operation, on_output)
-        result["session_opened"] = opened
-        if opened and session.guide is not None:
-            result["guide"] = session.guide
-        return result
+            return session
 
     def _request(
         self, tool: str, arguments: Mapping[str, Any], admission: CallAdmission
@@ -765,6 +865,11 @@ class CodingService:
                     return refused(TEXT_PARAMETER, operation)
                 request["timeout"] = timeout
             return request
+        if tool == "check":
+            check = work_check.request_of(arguments)
+            if check is None or admission.mode != "build" or admission.parent_run_id:
+                return refused(TEXT_PARAMETER, operation)
+            return check
         if tool != "file_editor":
             return refused(TEXT_PARAMETER, operation)
         command = arguments.get("command")
@@ -813,19 +918,15 @@ class CodingService:
                     "path": undo_path,
                     "previous": previous,
                 }
-            timeout = float(
-                min(
-                    max(
-                        float(request.get("timeout") or settings.call_timeout_seconds),
-                        1,
-                    ),
-                    settings.max_call_timeout_seconds,
-                )
-            )
+            timeout = self._timeout(request)
             session.last_call_at = time.monotonic()
             if request.get("call"):
                 session.actions.add(request["call"])
             try:
+                await self._note_state(session)
+                if tool == "check":
+                    request = self._with_limits(session, request)
+                    timeout = request["seconds"]
                 result = await session.channel.call(
                     request,
                     timeout=timeout,
@@ -833,16 +934,17 @@ class CodingService:
                     on_output=on_output,
                 )
             except SessionFailed:
-                ended = session.closed_reason is not None
-                await self.close(session, session.closed_reason or "sandbox_error")
-                return refused(
-                    TEXT_ENDED if ended else TEXT_UNAVAILABLE, operation, "failed"
-                )
+                return await self._failed(session, operation)
             finally:
                 session.last_call_at = time.monotonic()
             session.calls += 1
             network = await self._network_fact(session, request)
         normal = self._normalise(result, operation, session.actions)
+        if normal.get("check", {}).get("unavailable"):
+            log.warning(
+                "the check of a Run's work could not run: %s",
+                work_check.reason_of(result.get("check")),
+            )
         if network is not None:
             fact, hosts = network
             if fact:
@@ -869,6 +971,49 @@ class CodingService:
                     session.owner_id, session.thread_id, request["path"], previous
                 )
         return normal
+
+    async def _note_state(self, session: CodingSession) -> None:
+        """Before the first call of a Run that can change the workspace: in which state the Run
+        found it, so that the check at its end knows what the Run itself changed."""
+        if session.mode != "build" or session.noted:
+            return
+        assert self.store is not None
+        key = session.owner_id, session.thread_id, session.run_id
+        state = self.store.found_state(*key)
+        if state is None:
+            request = self._with_limits(
+                session, dict(op="check", action="state", command=None)
+            )
+            answer = await session.channel.call(
+                request, timeout=request["seconds"], limit=0
+            )
+            state = work_check.state_of(answer.get("check"))
+        self.store.keep_state(*key, state)
+        session.noted = True
+
+    def _with_limits(
+        self, session: CodingSession, request: dict[str, Any]
+    ) -> dict[str, Any]:
+        assert self.settings is not None and self.store is not None
+        key = session.owner_id, session.thread_id
+        return work_check.with_limits(
+            request,
+            seconds=self.settings.check_seconds,
+            since=self.store.started(*key),
+            before=self.store.found_state(*key, session.run_id) or {},
+        )
+
+    def _timeout(self, request: Mapping[str, Any]) -> float:
+        """How long the guest may take for a call, within the operator's limits."""
+        assert self.settings is not None
+        asked = float(request.get("timeout") or self.settings.call_timeout_seconds)
+        return float(min(max(asked, 1), self.settings.max_call_timeout_seconds))
+
+    async def _failed(self, session: CodingSession, operation: str) -> dict[str, Any]:
+        """The guest did not answer: its session is over, and so is the call."""
+        ended = session.closed_reason is not None
+        await self.close(session, session.closed_reason or "sandbox_error")
+        return refused(TEXT_ENDED if ended else TEXT_UNAVAILABLE, operation, "failed")
 
     async def _network_fact(
         self, session: CodingSession, request: Mapping[str, Any]
@@ -946,6 +1091,11 @@ class CodingService:
             "still_running": result.get("still_running") is True,
             "edit": edit,
             "background": background,
+            **(
+                {"check": work_check.clean(result.get("check"))}
+                if operation == "check" and outcome != "refused"
+                else {}
+            ),
         }
 
     # -- workspace transfers ----------------------------------------------------------------

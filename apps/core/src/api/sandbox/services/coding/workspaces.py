@@ -4,9 +4,11 @@ Host layout, outside every guest except as stated (data-model.md, CodingWorkspac
 
     <CODING_WORKSPACE_ROOT>/<sha256(owner)>/thread-<sha256(thread)>/
         tree/        the only directory a session mounts
-        baseline/    the tree as imported; mounted read-only by an export only
+        baseline/    the tree as imported; mounted read-only by an export, and by a session that
+                     can change the tree, whose tests are run on it too
         undo/        what the editor replaced, for undo_edit; never mounted
         meta.json    sizes and times, never a path or content
+        run.json     which state the last Run found the workspace in: digests, for its check
 
 The account directory is named like the sandbox's other per-account directories, so that the
 account drain removes it with them. The host never opens, lists or follows a path inside the
@@ -89,6 +91,10 @@ class WorkspacePaths:
     def meta(self) -> str:
         return os.path.join(self.directory, "meta.json")
 
+    @property
+    def run(self) -> str:
+        return os.path.join(self.directory, "run.json")
+
 
 def _repository_id(meta: dict[str, Any]) -> int | None:
     value = meta.get("repository_id")
@@ -127,8 +133,11 @@ class WorkspaceStore:
         )
 
     def _read_meta(self, paths: WorkspacePaths) -> dict[str, Any] | None:
+        return self._read_record(paths.meta)
+
+    def _read_record(self, path: str) -> dict[str, Any] | None:
         try:
-            descriptor = os.open(paths.meta, os.O_RDONLY | os.O_NOFOLLOW)
+            descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
         except OSError:
             return None
         try:
@@ -139,13 +148,16 @@ class WorkspaceStore:
         return meta if isinstance(meta, dict) else None
 
     def _write_meta(self, paths: WorkspacePaths, meta: dict[str, Any]) -> None:
-        temporary = paths.meta + "." + secrets.token_hex(4)
+        self._write_record(paths.meta, meta)
+
+    def _write_record(self, path: str, meta: dict[str, Any]) -> None:
+        temporary = path + "." + secrets.token_hex(4)
         descriptor = os.open(
             temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600
         )
         with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
             json.dump(meta, handle)
-        os.replace(temporary, paths.meta)
+        os.replace(temporary, path)
 
     def meta(self, owner_id: str, thread_id: str) -> dict[str, Any] | None:
         paths = self.paths(owner_id, thread_id)
@@ -216,6 +228,41 @@ class WorkspaceStore:
         if not _real_directory(paths.tree):
             raise WorkspaceError("state")
         return paths.tree
+
+    # -- the state that a Run found, for the check of its work (INV-COD-42) ------------------
+
+    def baseline(self, owner_id: str, thread_id: str) -> str:
+        """The state that the thread began with, checked like the tree."""
+        paths = self.paths(owner_id, thread_id)
+        if not _real_directory(paths.baseline):
+            raise WorkspaceError("state")
+        return paths.baseline
+
+    def started(self, owner_id: str, thread_id: str) -> float:
+        """When the workspace was made: a file that changed later is a change."""
+        made = (self.meta(owner_id, thread_id) or {}).get("created_at")
+        return float(made) if isinstance(made, (int, float)) else 0.0
+
+    def found_state(
+        self, owner_id: str, thread_id: str, run_id: str
+    ) -> dict[str, str] | None:
+        """The state in which this Run found the workspace: what differed from the baseline, by
+        digests. Empty for the first Run of a workspace, and None when it is not recorded yet.
+        """
+        kept = self._read_record(self.paths(owner_id, thread_id).run)
+        if kept is None:
+            return {}
+        state = kept.get("state")
+        if kept.get("run") != digest(run_id) or not isinstance(state, dict):
+            return None
+        return state
+
+    def keep_state(
+        self, owner_id: str, thread_id: str, run_id: str, state: dict[str, str]
+    ) -> None:
+        paths = self.paths(owner_id, thread_id)
+        if _real_directory(paths.directory):
+            self._write_record(paths.run, {"run": digest(run_id), "state": state})
 
     # -- lifecycle ------------------------------------------------------------------------
 

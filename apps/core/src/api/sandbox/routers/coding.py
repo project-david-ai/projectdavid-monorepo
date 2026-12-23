@@ -5,6 +5,9 @@
   is the Run's current one, and answers the owner, the workspace, the mode and the
   environment from the Run's snapshot (INV-COD-05, PI-16); nothing comes from the caller.
   The answer is a stream of JSON lines: the output as it comes, then the result.
+- ``POST /ws/coding/calls``: two or more calls of one reply that only read, which run at the
+  same time (INV-COD-44). One token names the Action of each, the admission takes all or none
+  of them, and every line of the answer names its call by its place.
 - ``/ws/internal/coding/...``: Core's own calls, with the service key: the workspace routes
   (after Core has checked that the caller owns the thread) and the closing of a Run's
   sessions when its attempt ends.
@@ -17,7 +20,7 @@ import hmac
 import json
 import os
 import tempfile
-from typing import Any, AsyncIterator, Literal
+from typing import Any, AsyncIterator, Awaitable, Callable, Literal, TypeVar
 
 from fastapi import APIRouter, Header, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
@@ -35,6 +38,7 @@ logging_utility = LoggingUtility()
 coding_router = APIRouter()
 
 MAX_CALL_BODY = 4 * 1024 * 1024
+Asked = TypeVar("Asked", bound=BaseModel)
 
 
 def _admin(x_api_key: str) -> None:
@@ -67,27 +71,42 @@ def _refusal(text: str) -> dict[str, Any]:
 
 class CodingCall(BaseModel):
     token: str = Field(min_length=1, max_length=8192)
-    tool: Literal["terminal", "file_editor"]
+    #: ``check`` is Core's own: the check of a Run's work, which no model can ask for.
+    tool: Literal["terminal", "file_editor", "check"]
     arguments: dict[str, Any]
 
 
-@coding_router.post("/coding/call", include_in_schema=False)
-async def coding_call(request: Request) -> StreamingResponse:
+class CallTogether(BaseModel):
+    """One of the calls that run at the same time. ``directory`` is where the command's leading
+    ``cd`` leads: the session's shell is there once they have run."""
+
+    tool: Literal["terminal", "file_editor"]
+    arguments: dict[str, Any]
+    directory: str | None = Field(default=None, max_length=4096)
+
+
+class CodingCalls(BaseModel):
+    token: str = Field(min_length=1, max_length=8192)
+    calls: list[CallTogether] = Field(min_length=2, max_length=8)
+
+
+#: Passes on one line of a call's answer.
+Send = Callable[[dict[str, Any]], Awaitable[None]]
+
+
+async def _parsed(request: Request, model: type[Asked]) -> Asked:
     body = await request.body()
     if len(body) > MAX_CALL_BODY:
         raise HTTPException(status_code=413, detail="The call is too large.")
     try:
-        call = CodingCall.model_validate_json(body)
+        return model.model_validate_json(body)
     except ValueError:
         raise HTTPException(status_code=422, detail="The call is not valid.") from None
-    coding = service()
-    if coding is None or not coding.ready:
-        return StreamingResponse(
-            iter([_line(_refusal(TEXT_UNAVAILABLE))]),
-            media_type="application/x-ndjson",
-        )
+
+
+async def _admitted(coding: CodingService, token: str, **calls: int) -> CallAdmission:
     try:
-        answer = await admit_coding_call(call.token)
+        answer = await admit_coding_call(token, **calls)
     except Exception:
         logging_utility.warning("Coding admission unavailable")
         raise HTTPException(status_code=503, detail="Admission unavailable.") from None
@@ -99,26 +118,23 @@ async def coding_call(request: Request) -> StreamingResponse:
                 answer.run_id, answer.reason, attempt_id=answer.attempt_id
             )
         raise HTTPException(status_code=403, detail="Coding call refused.")
-    admission = CallAdmission(**answer)
+    return CallAdmission(**answer)
+
+
+def _answer(run: Callable[[Send], Awaitable[None]]) -> StreamingResponse:
+    """What ``run`` sends, as it sends it. The work goes on when the caller has gone."""
 
     async def stream() -> AsyncIterator[bytes]:
         queue: asyncio.Queue[bytes | None] = asyncio.Queue()
 
-        async def on_output(text: str) -> None:
-            await queue.put(_line({"type": "output", "data": text}))
+        async def send(message: dict[str, Any]) -> None:
+            await queue.put(_line(message))
 
-        async def run() -> None:
-            try:
-                result = await coding.call(
-                    admission, call.tool, call.arguments, on_output=on_output
-                )
-            except Exception:
-                logging_utility.error("Coding call failed")
-                result = _refusal(TEXT_UNAVAILABLE)
-            await queue.put(_line(dict(result, type="result")))
+        async def work() -> None:
+            await run(send)
             await queue.put(None)
 
-        task = activity.create_task(run())
+        task = activity.create_task(work())
         try:
             while True:
                 item = await queue.get()
@@ -130,6 +146,68 @@ async def coding_call(request: Request) -> StreamingResponse:
                 await asyncio.shield(task)
 
     return StreamingResponse(stream(), media_type="application/x-ndjson")
+
+
+@coding_router.post("/coding/call", include_in_schema=False)
+async def coding_call(request: Request) -> StreamingResponse:
+    call = await _parsed(request, CodingCall)
+    coding = service()
+    if coding is None or not coding.ready:
+        return StreamingResponse(
+            iter([_line(_refusal(TEXT_UNAVAILABLE))]),
+            media_type="application/x-ndjson",
+        )
+    admission = await _admitted(coding, call.token)
+
+    async def run(send: Send) -> None:
+        async def on_output(text: str) -> None:
+            await send({"type": "output", "data": text})
+
+        try:
+            result = await coding.call(
+                admission, call.tool, call.arguments, on_output=on_output
+            )
+        except Exception:
+            logging_utility.error("Coding call failed")
+            result = _refusal(TEXT_UNAVAILABLE)
+        await send(dict(result, type="result"))
+
+    return _answer(run)
+
+
+@coding_router.post("/coding/calls", include_in_schema=False)
+async def coding_calls(request: Request) -> StreamingResponse:
+    asked = await _parsed(request, CodingCalls)
+    waiting = set(range(len(asked.calls)))
+    coding = service()
+    if coding is None or not coding.ready:
+        return StreamingResponse(
+            iter([_line(dict(_refusal(TEXT_UNAVAILABLE), call=n)) for n in waiting]),
+            media_type="application/x-ndjson",
+        )
+    admission = await _admitted(coding, asked.token, calls=len(asked.calls))
+
+    async def run(send: Send) -> None:
+        async def on_output(call: int, text: str) -> None:
+            await send({"type": "output", "call": call, "data": text})
+
+        async def on_result(call: int, result: dict[str, Any]) -> None:
+            waiting.discard(call)
+            await send(dict(result, type="result", call=call))
+
+        try:
+            await coding.call_together(
+                admission,
+                [call.model_dump() for call in asked.calls],
+                on_output,
+                on_result,
+            )
+        except Exception:
+            logging_utility.error("Coding calls failed")
+        for call in sorted(waiting):
+            await on_result(call, _refusal(TEXT_UNAVAILABLE))
+
+    return _answer(run)
 
 
 # -- Core's own calls -----------------------------------------------------------------------

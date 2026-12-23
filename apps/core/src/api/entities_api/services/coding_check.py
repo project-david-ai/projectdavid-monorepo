@@ -1,0 +1,492 @@
+"""What the check of a coding Run's work means for the Run (spec 016, contracts/work-check.md).
+
+A Run that may change its workspace ends as completed only after the project's own tests ran on
+what it made of it (INV-COD-41). The program that runs them is the sandbox's: it finds the test
+command in the project's files, runs the tests on the work and, where one fails, on the state that
+the Run began with, and says what happened (``check_guest.py``). Here is decided what follows: the
+Run ends, the model is sent back to its work and told why, or, after ``RETURNS`` times, the Run ends
+as failed with a fixed text that begins with "Not verified" (INV-COD-42).
+
+Nothing here takes the model's word for a result. Its reply is read for two lines only, in which it
+gives a reason where a test cannot decide; they excuse what they name and nothing else, and the
+owner is shown them (INV-COD-43). Nothing that the tests said is stored with the Run's Actions or
+its ledger (INV-COD-10): the thread has it, as it has every tool's answer.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, replace
+from typing import Any, Dict, Iterable, List, Mapping, Optional
+
+from src.api.entities_api.services import coding_tool
+from src.api.entities_api.utilities import safe_errors
+
+#: The operations of the check's two calls, as their Actions keep them.
+PLAN = coding_tool.PLAN_CHECK
+RUN = coding_tool.CHECK
+#: How often a Run is sent back to its work by the check before it ends as not verified.
+RETURNS = 5
+#: The outcomes of a call that was not carried out. A call whose outcome nobody knows counts as one
+#: that may have changed the workspace.
+NEVER_RAN = ("refused", "declined", "expired")
+#: What a client is shown when the project has no test command.
+NO_COMMAND = "# no test command was found"
+COMMENT = "  # the platform checks the work"
+SHOWN = 5
+
+#: The two lines in which a reply gives a reason, however they are marked up.
+_LINE = r"^[\s>*_`#-]*{}[*_`]*[ \t]*:[*_` \t]*(\S.*)$"
+_REASONS = {
+    "no_new_test": re.compile(_LINE.format("no new tests?"), re.I | re.M),
+    "changed_tests": re.compile(_LINE.format("changed tests?"), re.I | re.M),
+}
+#: A reason has to say something, in any language: a "none" or "n/a" is none.
+_SAYS = 8
+
+
+def reasons(reply: str) -> Dict[str, bool]:
+    """Which of the two reasons the reply gives."""
+    given = {}
+    for name, line in _REASONS.items():
+        given[name] = any(
+            sum(map(str.isalnum, said)) >= _SAYS for said in line.findall(reply)
+        )
+    return given
+
+
+@dataclass(frozen=True)
+class Past:
+    """What the Run's stored Actions say of the checks before this one."""
+
+    #: A call that can change the workspace was made: without one there is nothing to check.
+    worked: bool = False
+    #: How often the check has sent the Run back to its work.
+    returned: int = 0
+    #: The session ended while the whole suite ran: the next check leaves it out.
+    ended: bool = False
+
+
+def past(run_id: str) -> Past:
+    """The checks of a Run so far: from its Actions, so that a new worker goes on counting."""
+    from src.api.entities_api.db.database import SessionLocal
+    from src.api.entities_api.models.models import Action
+
+    with SessionLocal() as db:
+        rows = (
+            db.query(Action.function_args, Action.result)
+            .filter(
+                Action.run_id == run_id,
+                Action.tool_name.in_(coding_tool.CODING_TOOL_NAMES),
+            )
+            .order_by(Action.triggered_at)
+            .all()
+        )
+    found = Past()
+    for arguments, result in rows:
+        operation = arguments.get("operation") if isinstance(arguments, dict) else None
+        facts = result if isinstance(result, dict) else {}
+        if operation == RUN:
+            found = _after(found, facts)
+        elif operation != "view" and facts.get("outcome") not in NEVER_RAN:
+            found = replace(found, worked=True)
+    return found
+
+
+def _after(found: Past, result: Mapping[str, Any]) -> Past:
+    kept = result.get("check")
+    kept = kept if isinstance(kept, dict) else {}
+    return replace(
+        found,
+        returned=found.returned + (kept.get("passed") is not True),
+        ended=found.ended or kept.get("ended") is True,
+    )
+
+
+def command_of(facts: Mapping[str, Any]) -> str:
+    """The command that a client is shown, and that the model finds in its thread."""
+    commands = [str(command) for command in facts.get("commands") or ()]
+    return " && ".join(commands) + COMMENT if commands else NO_COMMAND
+
+
+# -- what the check found ------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Problem:
+    """One thing that keeps the work from being done."""
+
+    #: The fixed text with which the Run ends when it is never put right.
+    error: str
+    #: What is so, for the owner and the model.
+    fact: str
+    #: What the model can do about it.
+    advice: str
+
+
+@dataclass(frozen=True)
+class Verdict:
+    """What follows from a check."""
+
+    problems: tuple[Problem, ...] = ()
+    #: What ran and what it showed, in sentences that stand below the final reply.
+    told: str = ""
+    #: The output of the new failures, for the model.
+    output: str = ""
+    #: What the check's Action keeps for the next one.
+    kept: Optional[Dict[str, Any]] = None
+    #: A new attempt of the model changes nothing: the owner said no, or the check cannot run.
+    final: bool = False
+
+    @property
+    def passed(self) -> bool:
+        return not self.problems
+
+    @property
+    def error(self) -> str:
+        return self.problems[0].error if self.problems else ""
+
+    def answer(self, tries: int) -> str:
+        """What the model reads as the answer of the check, which it has had ``tries`` times."""
+        if self.passed:
+            return f"The check of the platform passed. {self.told}"
+        lines = ["The task is not done yet. The platform checked the work and found:"]
+        lines += [f"- {problem.fact} {problem.advice}" for problem in self.problems]
+        if self.told:
+            lines += ["", self.told]
+        if self.output:
+            lines += ["", self.output]
+        lines += [
+            "",
+            "Go on with the task, and reply without a tool call when it is done: the check runs "
+            f"again then. This was try {tries} of {RETURNS + 1}; without a passing one the task ends "
+            "as not verified.",
+        ]
+        return "\n".join(lines)
+
+    def line(self) -> str:
+        """What stands below the reply that ends the Run, for the owner."""
+        if self.passed:
+            return f"Checked by the platform: {self.told}"
+        facts = " ".join(problem.fact for problem in self.problems)
+        return " ".join(
+            filter(None, [f"Not verified by the platform: {facts}", self.told])
+        )
+
+
+def verdict_of(result: Mapping[str, Any], given: Mapping[str, bool]) -> Verdict:
+    """What follows from the session's answer to the run of the tests."""
+    if result.get("outcome") == "refused":
+        return BUSY
+    if "check" not in result:
+        return SESSION_ENDED
+    return judge(result["check"], given)
+
+
+def judge(facts: Any, given: Mapping[str, bool]) -> Verdict:
+    """What follows from the facts of a check, with the reasons that the reply gives."""
+    if not isinstance(facts, Mapping) or facts.get("unavailable") is not False:
+        return CANNOT_RUN
+    suites = [
+        suite for suite in facts.get("suites") or () if isinstance(suite, Mapping)
+    ]
+    problems = [
+        *_moved(facts),
+        *(problem for suite in suites for problem in _new_failures(suite)),
+        *_silent(facts, suites),
+        *(() if given.get("changed_tests") else _earlier_tests(suites)),
+        *(() if given.get("no_new_test") else _no_test_of_its_own(facts, suites)),
+    ]
+    if not problems and not any(_showed(suite) for suite in suites):
+        problems = [NOTHING_RAN]
+    return Verdict(
+        problems=tuple(problems),
+        told=" ".join(_told(facts, suites, given)),
+        output=str(facts.get("output") or "").strip(),
+        kept={"passed": not problems},
+    )
+
+
+def _names(names: Iterable[Any], count: int = 0) -> str:
+    """A few names, and how many more there are; as they are marked in a text."""
+    known = [str(name).replace("`", "'") for name in names]
+    more = max(count, len(known)) - len(known[:SHOWN])
+    said = ", ".join(f"`{name}`" for name in known[:SHOWN])
+    return said + (f" and {more:,} more" if more and said else "")
+
+
+def _tests(count: int) -> str:
+    return "1 test" if count == 1 else f"{count:,} tests"
+
+
+def _shown(suite: Mapping[str, Any]) -> str:
+    folder = suite.get("directory")
+    return f"`{suite.get('command')}`" + (f" in `{folder}`" if folder else "")
+
+
+def _counted(ran: Any) -> bool:
+    return (
+        isinstance(ran, Mapping)
+        and ran.get("counted") is True
+        and ran.get("passed", 0) + ran.get("failed", 0) > 0
+    )
+
+
+def _showed(suite: Mapping[str, Any]) -> bool:
+    """Whether the command showed tests that ran. One that says nothing of them and ends well is
+    believed when the project had it before the Run, or its owner named it."""
+    whole = suite.get("whole")
+    silent = (
+        isinstance(whole, Mapping)
+        and whole.get("counted") is not True
+        and whole.get("code") == 0
+        and suite.get("declared") != "run"
+    )
+    return silent or _counted(whole) or _counted(suite.get("near"))
+
+
+def _moved(facts: Mapping[str, Any]) -> List[Problem]:
+    if not facts.get("moved"):
+        return []
+    return [
+        Problem(
+            safe_errors.UNVERIFIED_MOVED,
+            "Files of the workspace changed while the tests ran, so the result does not count.",
+            "Stop what still writes to the workspace, or wait for it, also in the background.",
+        )
+    ]
+
+
+def _new_failures(suite: Mapping[str, Any]) -> List[Problem]:
+    count = suite.get("new_count") or 0
+    if not count:
+        return []
+    if suite.get("new"):
+        verb = "fails, which it" if count == 1 else "fail, which they"
+        fact = f"{_tests(count)} {verb} did not before this task: {_names(suite['new'], count)}."
+    else:
+        ran = suite.get("whole") or suite.get("near") or {}
+        fact = f"{_shown(suite)} ends with exit code {ran.get('code')}, which it did not before this task."
+    if suite.get("config") and not _counted(suite.get("whole")):
+        fact += f" It ran with the earlier version of {_names(suite['config'])}."
+    return [
+        Problem(
+            safe_errors.UNVERIFIED_FAILURES,
+            fact,
+            "Repair the work. Only where the task itself asks for another behaviour, change the "
+            "test and say why in your reply, in a line `Changed tests: <why>`.",
+        )
+    ]
+
+
+def _silent(facts: Mapping[str, Any], suites: List[Mapping[str, Any]]) -> List[Problem]:
+    """The tests that this work needs and that could not be run."""
+    if not facts.get("commands"):
+        return [
+            Problem(
+                safe_errors.UNVERIFIED_NO_TESTS,
+                "No way to run tests was found in this project.",
+                "Add tests for the work, and declare how they run where the project's tools look "
+                "for it: a test file that pytest finds, or the test script in package.json.",
+            )
+        ]
+    asked = [suite for suite in suites if suite.get("whole") or suite.get("near")]
+    silent = [
+        suite for suite in asked if not _showed(suite) and not suite.get("new_count")
+    ]
+    needed = [suite for suite in silent if suite.get("concerned")]
+    if not needed and len(silent) < len(asked):
+        return []
+    return [
+        Problem(
+            safe_errors.UNVERIFIED_NOT_RUN,
+            f"{_shown(suite)} showed no test that ran{_how_it_ended(suite)}.",
+            "Install or repair what it needs, so that the project's tests run.",
+        )
+        for suite in (needed or silent)[:1]
+    ]
+
+
+NOTHING_RAN = Problem(
+    safe_errors.UNVERIFIED_NOT_RUN,
+    "None of the project's tests ran.",
+    "Add tests near the change that run by themselves.",
+)
+
+
+def _how_it_ended(suite: Mapping[str, Any]) -> str:
+    ran = suite.get("whole") or suite.get("near") or {}
+    if ran.get("code") is None:
+        return " until its time was up"
+    return (
+        f": it ended with exit code {ran['code']}, and not only because of the change"
+    )
+
+
+def _earlier_tests(suites: List[Mapping[str, Any]]) -> List[Problem]:
+    problems = []
+    for suite in suites:
+        failed = (suite.get("replaced") or {}).get("failed") or []
+        if failed:
+            problems.append(
+                Problem(
+                    safe_errors.UNVERIFIED_CHANGED_TESTS,
+                    f"The earlier version of tests that this task changed or removed fails now: "
+                    f"{_names(failed)}.",
+                    "If the task asks for the new behaviour, say why in your reply, in a line "
+                    "`Changed tests: <why>`. If it does not, make the earlier tests pass.",
+                )
+            )
+    return problems
+
+
+def _no_test_of_its_own(
+    facts: Mapping[str, Any], suites: List[Mapping[str, Any]]
+) -> List[Problem]:
+    added = [suite["added"] for suite in suites if suite.get("added")]
+    advice = (
+        "Add a test that fails without the change and passes with it, for each requirement that a "
+        "test can show. If none can, say why in your reply, in a line `No new test: <why>`."
+    )
+    if not facts.get("tests"):
+        stray = facts.get("stray")
+        if stray and not facts.get("commands"):
+            # there are tests, and what is missing is told already: how they run
+            return []
+        fact = (
+            f"No test command of the project runs the tests of this task: {_names(stray)}."
+            if stray
+            else "No test was added or changed, so none shows that the change works."
+        )
+    elif added and not any(tests.get("fail_before") is not False for tests in added):
+        files = [name for tests in added for name in tests.get("files") or ()]
+        fact = f"The new tests pass without the change too, so they do not show it: {_names(files)}."
+    else:
+        return []
+    return [Problem(safe_errors.UNVERIFIED_NO_NEW_TEST, fact, advice)]
+
+
+# -- what is told of the runs --------------------------------------------------------------------
+
+
+def _counts(ran: Mapping[str, Any]) -> str:
+    numbers = [f"{ran.get('passed') or 0:,} passed"]
+    numbers += [
+        f"{ran[name]:,} {name}" for name in ("failed", "skipped") if ran.get(name)
+    ]
+    return ", ".join(numbers)
+
+
+def _suite_told(suite: Mapping[str, Any]) -> str:
+    name, whole, near = _shown(suite), suite.get("whole"), suite.get("near")
+    if isinstance(whole, Mapping):
+        if _counted(whole) and whole.get("complete"):
+            return f"{name}: {_counts(whole)}."
+        if _counted(whole):
+            return (
+                f"{name}: {_counts(whole)} after {whole.get('seconds'):,} s, when its time was up; "
+                "the rest did not run."
+            )
+        if whole.get("code") == 0:
+            return f"{name} ended well, without saying how many tests ran."
+        return f"{name} showed no test that ran{_how_it_ended(suite)}."
+    if _counted(near):
+        return f"{name}, only the tests near the change: {_counts(near)}. The others did not run."
+    return f"{name} did not run: the time was up." if suite.get("left_out") else ""
+
+
+def _told(
+    facts: Mapping[str, Any],
+    suites: List[Mapping[str, Any]],
+    given: Mapping[str, bool],
+) -> Iterable[str]:
+    """What ran and what the owner should know of it, in short sentences."""
+    for suite in suites:
+        yield from filter(None, [_suite_told(suite)])
+        old, flaky = suite.get("old_count") or 0, suite.get("flaky_count") or 0
+        if old and suite.get("old"):
+            yield f"{_tests(old)} failed before this task too: {_names(suite['old'], old)}."
+        if flaky and suite.get("flaky"):
+            yield (
+                f"{_tests(flaky)} failed and then passed when repeated: "
+                f"{_names(suite['flaky'], flaky)}."
+            )
+        if suite.get("declared") == "run":
+            yield "This task itself declared that command."
+        if suite.get("config"):
+            which = "new" if given.get("changed_tests") else "earlier"
+            yield (
+                f"This task changed how the tests run ({_names(suite['config'])}); they ran with "
+                f"the {which} settings."
+            )
+        added = suite.get("added") or {}
+        if added.get("fail_before"):
+            yield f"The tests of this task fail without the change: {_names(added.get('files') or ())}."
+        replaced = suite.get("replaced") or {}
+        if replaced.get("gone"):
+            yield f"This task removed tests: {_names(replaced['gone'])}."
+        if replaced.get("failed") and given.get("changed_tests"):
+            yield (
+                "Tests that this task changed fail in their earlier version, for the reason in the "
+                f"reply: {_names(replaced['failed'])}."
+            )
+    shown = [(suite.get("added") or {}).get("fail_before") for suite in suites]
+    if given.get("no_new_test") and not any(shown):
+        yield "No new test shows the change, for the reason in the reply."
+    elif facts.get("tests") and not any(shown) and False not in shown:
+        yield (
+            "It could not be seen whether the tests of this task fail without the change: "
+            f"{_names(facts['tests'])}."
+        )
+    if facts.get("packages"):
+        yield (
+            "Installed packages were changed in the session, which no other machine has: "
+            f"{_names(facts['packages'])}."
+        )
+
+
+#: Only files changed that say something and run nothing.
+DOCUMENTS = Verdict(told="only documentation changed, so no tests were run.")
+CANNOT_RUN = Verdict(
+    problems=(
+        Problem(
+            safe_errors.UNVERIFIED_UNAVAILABLE,
+            "The project's tests could not be started in this session.",
+            "",
+        ),
+    ),
+    kept={"passed": False},
+    final=True,
+)
+SESSION_ENDED = Verdict(
+    problems=(
+        Problem(
+            safe_errors.UNVERIFIED_ENDED,
+            "The session ended while the project's tests ran, most likely at its memory limit.",
+            "What was installed in it is gone: install again what the tests need. Next time only "
+            "the tests near the change run.",
+        ),
+    ),
+    kept={"passed": False, "ended": True},
+)
+BUSY = Verdict(
+    problems=(
+        Problem(
+            safe_errors.UNVERIFIED_NOT_RUN,
+            "A command still runs in the terminal, so the project's tests were not run.",
+            "Wait for it, interrupt it or reset the shell.",
+        ),
+    ),
+    kept={"passed": False},
+)
+NOT_APPROVED = Verdict(
+    problems=(
+        Problem(
+            safe_errors.UNVERIFIED_NOT_APPROVED,
+            "The test run was not approved.",
+            "",
+        ),
+    ),
+    kept={"passed": False},
+    final=True,
+)

@@ -239,6 +239,18 @@ and events of a Run stay as they are, and the stream's new fields are ones that 
 out (VII); and INV-COD-45 to INV-COD-48 are catalogued under the aggregates WorkspaceSession and
 ContextCondensation, with their tests and required mutants (VIII).*
 
+*Re-checked on 2026-12-23 for the check of a Run's work and for reads that run together (tasks T118 to
+T122) against v6.3.0, which the same pull request carries: principle X gains that a coding Run is not
+completed on its model's word, met here (INV-COD-41 to INV-COD-43). The project's tests are untrusted code and
+run where the model's commands run, with no right, network or credential more, in views of the workspace
+that are gone with them, and the host opens nothing of theirs (IX, INV-COD-02, INV-COD-03). What they say comes
+back as typed facts with bounds, and the records keep whether the check passed, never a test's name, a
+command or output (IV, V, INV-COD-10). No Run status is added: unproven work ends as `failed` with a reason code
+of its own (VII, X). The command is the owner's or the project's, never the model's word, and which calls only
+read is Core's proof and nobody's claim (XI). Calls of a group keep the admission, the lock order and the
+fence of a single call (II, III, X). INV-COD-41 to INV-COD-44 are catalogued with their tests and required
+mutants (VIII).*
+
 | Principle | Status of the design | Evidence |
 |---|---|---|
 | I Tenant isolation | Passes | the route bills and admits the key's owner only and keeps no state; with the `local` source it serves a fine-tuned model only to its owner, an owner check that the Run path gains too (PG-02, INV-TRN-03); a workspace belongs to its thread's owner and its routes answer a foreign thread like a missing one; a session mounts one workspace and, with network on, one socket of its own; coding frames go only to the stream of the request that drives the Run; in 2c, a link and a binding answer another owner like missing ones, and a binding needs the owner's own linked account to read the repository (INV-IAM-10, INV-INF-08, INV-INF-13, INV-TRN-03, INV-COD-03, INV-COD-04, INV-COD-14, INV-COD-18, INV-COD-22) |
@@ -421,6 +433,7 @@ green, never merged by its author.
 | Later | `feat(core)`, `feat(sdk)`: network credentials that the egress proxy adds (built on 2026-12-20, in the same pull request; tasks T047) | the owner's secret for one exact host, as a bearer token, basic credentials or one header: owner-only routes under the owner's own key that never return the value, a row of the credentials table of kind `network`, the operator's `CODING_EGRESS_CREDENTIALS` (off by default), the declaration's `credentials`, Core's admission handing the owner's credentials for the Run's hosts to the egress proxy alone in its open request, the proxy adding exactly one header to a request for the tunnel's own host after every check and forgetting a credential when it is replaced, deleted or erased, and the instruction block naming the hosts; the SDK's `network_credentials` client, the CLI's and the ACP mode's `--allow-host` and `--credential`. The cache of anonymous downloads (T083) follows | INV-COD-29 and INV-COD-30; INV-COD-01, INV-COD-14 and INV-COD-16 restated; constitution 6.0.0 | phase 2b |
 | Later | `feat(core)`, `feat(platform)`: the cache of anonymous downloads in the egress proxy (built on 2026-12-20, in the same pull request; tasks T083) | the proxy keeping, in memory and for one owner's sessions, the answers of anonymous downloads that their hosts made fit to keep, and giving them again while they are fresh, after the same checks and within the same bounds: the operator's `CODING_EGRESS_CACHE_MB` (off by default, read by the proxy alone, passed on by every compose file), a key that begins with the owner, the rules for what may be asked and what may be kept, an hour at most, the size, the owner's share and the answers still arriving bounded, the outcome `cached` in the log, and the erasure's `forget` dropping the owner's answers | INV-COD-31; INV-COD-16, INV-COD-17 and INV-COD-30 restated; no constitution change | T047 and phase 2b |
 | Later | `feat(core)`, `feat(sdk)`, `feat(platform)`: what a client needs before a workbench (built on 2026-12-21, in the same pull request; tasks T084 to T088) | the SDK's frame ids (`with_ids`); `GET /v1/coding/capabilities` and `client.coding_capabilities`; an erasure's quarantine cancelling the account's coding Runs; `CODING_SESSIONS_TOTAL` (8) and `CODING_WORKSPACES_PER_OWNER` (10) with 429 on every workspace route; the guard that the policy shipped to the billing service says Core's caps | INV-COD-32, INV-COD-33, INV-COD-34 (coding) and INV-INF-17 (accounting); no amendment | the pull request itself (a client that builds a workbench needs them) |
+| Later | `feat(core)`: proven work, reads that run together (built on 2026-12-23, in the pull request of the platform's own time and prompt caching; tasks T118 to T122) | the platform's run of the project's tests before a coding Run may end, held against the state that the thread began with, with the owner's `test_command`, the reasons that a reply may give and the end as not verified; Node.js and pytest in the `standard` environment; how to work and the word after many steps without a change; neighbouring reads of one reply at the same time, with one admission; two settings with defaults, no table and no status | INV-COD-41, INV-COD-42, INV-COD-43 and INV-COD-44, INV-COD-38 restated, GAP-97 and GAP-98 closed; principle X gains a requirement (v6.3.0) | phase 2a, T112, T117 |
 
 ## Project Structure
 
@@ -465,6 +478,9 @@ apps/core/src/api/entities_api/
 ├── services/inference_resolver.py           # phase 1: the owner check on fine-tuned models (PG-02, INV-TRN-03)
 ├── services/coding_tool.py                  # 2a: the declaration, the two definitions, the instruction block, the token of a call, the completion cap
 ├── orchestration/mixins/coding_mixin.py     # 2a: routes coding calls to the session, cut-off rule, completion budget, the coding frames of the stream
+├── orchestration/mixins/coding_check_mixin.py # T119: the end of a coding Run: the question what there is to check, the run of the tests as a call of the platform, back to work or the end
+├── services/coding_check.py                 # T119: what the sandbox's facts mean: the verdict, the two reasons, the words for the model and for the owner, the tries
+├── services/coding_together.py              # T122: the proof that a call only reads, the groups, the answers in their order
 ├── routers/workspaces_router.py             # 2a: PUT, GET, DELETE /v1/threads/{thread_id}/workspace, POST .../export
 ├── services/coding_workspaces.py            # 2a: Core's client of the sandbox's workspace routes, fixed texts
 ├── routers/sandbox_auth_router.py           # 2a: admission by attempt for coding tokens; session events from the sandbox; T081: an explorer's admission
@@ -493,9 +509,11 @@ apps/core/src/api/sandbox/
 ├── services/coding/environments.py          # 2a: CODING_ENVIRONMENTS and the start-up check of each root
 ├── services/coding/settings.py              # 2a: the CODING_* settings and their bounded defaults
 ├── services/coding/helper.py                # 2a: runs in the guest: PTY shell, file editor; 2b: loopback relay, proxy and CA variables; T125: the files of long outputs; T126: the shells of commands in the background; T128: reads AGENTS.md or CLAUDE.md
+├── services/coding/check_guest.py           # T118: runs in the session: finds the project's test commands, runs the tests in views of their own, on the work and on the starting state
+├── services/coding/check.py                 # T118: the check's request and limits, and what of the guest's facts leaves the sandbox
 ├── services/coding/transfer_guest.py        # 2a: runs in a one-off sandbox: import of an archive, export of a diff or an archive
 ├── services/coding/installed.py             # 2a: the service that the app built at start-up
-└── routers/coding.py                        # 2a: POST /ws/coding/call and Core's internal workspace and close routes
+└── routers/coding.py                        # 2a: POST /ws/coding/call and Core's internal workspace and close routes; T122: POST /ws/coding/calls
 apps/core/src/api/entities_api/egress/      # phase 2b, as built (no image of its own, research D44)
 ├── (hosts.py, wall.py, private.py)          # moved to `outbound/`, the outbound planes' shared core (spec 017)
 ├── credentials.py                           # T047: what an owner's credential may hold, the header it becomes, and the proxy's check of each entry that Core hands it
@@ -544,6 +562,8 @@ packages/platform/
 └── projectdavid_platform/.env.example       # 2a: the coding settings, network off (the API and the sandbox read .env); 2b: the network's settings, off
 tests/invariants/test_openai_compat.py       # phase 1; T048: INV-INF-15, the Responses API; T076: INV-INF-16, the Anthropic Messages API
 tests/invariants/test_coding_agent.py        # 2a (INV-COD-01 to 11, INV-COD-18, PI-16); T045: INV-COD-27; T079: PI-20; T080: PI-21; T081: INV-COD-28
+tests/invariants/test_coding_check.py        # T118, T119 (INV-COD-41 to INV-COD-43)
+tests/invariants/test_coding_together.py     # T122 (INV-COD-44)
 tests/invariants/test_coding_terminal.py     # T125 to T127 (INV-COD-45 to INV-COD-47), with a real helper and a real bash
 tests/invariants/test_coding_guide.py        # T128 (INV-COD-48)
 tests/invariants/test_coding_condensation.py # phase 3 (INV-COD-12, INV-COD-13, PI-19 with GAP-53, INV-INF-02 with GAP-54)
@@ -551,6 +571,7 @@ tests/invariants/test_coding_egress.py       # phase 2b
 tests/invariants/test_coding_credentials.py  # T047 (INV-COD-29, INV-COD-30 and the restated rules)
 tests/invariants/test_coding_egress_cache.py # T083 (INV-COD-31 and the restated rules)
 apps/core/tests/sandbox_isolation/test_coding_sessions.py  # 2a: hostile probes inside a real coding session; 2b: network probes; 2c: git probes over a stand-in host
+apps/core/tests/sandbox_isolation/test_coding_check.py, test_coding_together.py  # T118, T120, T122: the check and the groups inside a real coding session
 apps/core/tests/sandbox_isolation/coding_network.py       # 2b: the CI job `image`'s check with the real internet, and the measurement
 apps/core/tests/unit/test_coding_tool.py, test_sandbox_coding_route.py  # 2a: unit tests of Core's coding tool and the sandbox's route
 tools/eval/swebench/                         # phase 4: instance lists, both arms, environment roots, outcomes, report

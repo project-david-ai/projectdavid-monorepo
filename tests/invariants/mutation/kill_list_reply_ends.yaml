@@ -103,8 +103,8 @@ mutants:
     invariant: INV-COD-39
     file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
     edits:
-      - find: "                self._empty_turn = False\n                self._goes_on = None\n                # Each turn"
-        replace: "                self._empty_turn = False\n                # Each turn"
+      - find: "                self._empty_turn = False\n                self._goes_on = None\n                self._reply_to_check = None\n"
+        replace: "                self._empty_turn = False\n                self._reply_to_check = None\n"
     tests: [test_coding_reply_ends.py::test_the_model_is_told_that_its_reply_was_cut_off_and_goes_on_to_see_it]
     rationale: "The reason of one turn stays for every turn after it: a reply with calls is asked for again too."
 
@@ -170,8 +170,8 @@ mutants:
     invariant: INV-COD-39
     file: apps/core/src/api/entities_api/services/coding_condensation.py
     edits:
-      - find: "            told[newest] = steps_left(first)\n"
-        replace: "            told[newest] = steps_left(turn.step)\n"
+      - find: "            lines = filter(None, [no_change(idle), steps_left(first)])\n            told[newest] = \"\\n\".join(lines) or None\n"
+        replace: "            lines = filter(None, [no_change(idle), steps_left(turn.step)])\n            told[newest] = \"\\n\".join(lines) or None\n"
     tests:
       - test_coding_reply_ends.py::test_the_model_is_told_that_its_reply_was_cut_off_and_goes_on_to_see_it
       - test_coding_reply_ends.py::test_a_masked_or_summarised_exchange_goes_without_what_the_platform_said_there

@@ -59,6 +59,7 @@ from src.api.entities_api.clients.managed_vision import (
     message_size,
 )
 from src.api.entities_api.harness import vocabulary as v
+from src.api.entities_api.services import coding_tool
 from src.api.entities_api.utilities.safe_errors import (
     ACTION_OUTCOME_UNKNOWN,
     CONTEXT_EXHAUSTED,
@@ -628,19 +629,46 @@ def _as_sent(payloads: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     ]
 
 
+def calls_of(payload: Mapping[str, Any]) -> List[Tuple[Any, Any]]:
+    """The calls of an assistant message, structured or written as text: tool and arguments."""
+    text = payload.get("content")
+    made = _tool_calls(payload) or (
+        _TEXT_CALL.findall(text)
+        if payload.get("role") == "assistant" and isinstance(text, str)
+        else []
+    )
+    calls = []
+    for call in made:
+        call = _as_object(call)
+        function = _as_object(call.get("function")) or call
+        calls.append((function.get("name"), _as_object(function.get("arguments"))))
+    return calls
+
+
+def _as_object(value: Any) -> Mapping[str, Any]:
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return {}
+    return value if isinstance(value, Mapping) else {}
+
+
 def with_platform_lines(
     items: Sequence[Item],
     turns: Mapping[str, Turn],
     now: Optional[Turn],
     steps_left: Callable[[int], Optional[str]],
     goes_on: Callable[[str, int], str],
+    no_change: Callable[[int], Optional[str]] = lambda idle: None,
 ) -> List[Item]:
     """The items with what the platform says among them, for the model alone.
 
     ``turns`` is the turn of each message of calls of this Run, by the message's id, and ``now``
     the one that the next reply takes. Before a step, ``steps_left`` says how many are left at the
-    end of the newest result (INV-COD-38); after a reply that called no tool and did not end the
-    Run, ``goes_on`` says why in a message of its own (INV-COD-39).
+    end of the newest result (INV-COD-38), where ``no_change`` says too how many turns in a row
+    changed no file; after a reply that called no tool and did not end the Run, ``goes_on`` says
+    why in a message of its own (INV-COD-39).
 
     Each of them stays where it was first sent: were one taken away again, the next call would not
     begin with all that this one was sent, and no prompt cache could serve what follows it
@@ -650,11 +678,13 @@ def with_platform_lines(
     told: Dict[int, Optional[str]] = {}
     before: Dict[int, Tuple[str, ...]] = {}
     newest: Optional[int] = None
+    idle = 0
 
     def said(turn: Turn) -> Tuple[str, ...]:
         (_none, first), *later = turn.asked
         if newest is not None:
-            told[newest] = steps_left(first)
+            lines = filter(None, [no_change(idle), steps_left(first)])
+            told[newest] = "\n".join(lines) or None
         texts = (goes_on(reason, step) for reason, step in later if reason)
         return tuple(text for text in texts if text)
 
@@ -663,6 +693,10 @@ def with_platform_lines(
             newest = at
         elif item.id in turns:
             before[at] = said(turns[item.id])
+            changed = any(
+                coding_tool.changes_a_file(*c) for c in calls_of(item.payload)
+            )
+            idle = 0 if changed else idle + 1
     # The newest reply is not there yet, so what stands before it is the end of the context. It is
     # no message of the thread: no boundary can name it, and it is never the Run's request.
     end = said(now) if now is not None else ()

@@ -114,6 +114,20 @@ def test_terminal_error_mapping_unchanged(stream):
     assert event.favicon is None
 
 
+@pytest.mark.parametrize(
+    "said, message",
+    [
+        ({"error": "The model is not there."}, "The model is not there."),
+        ({"content": "Not verified: no tests."}, "Not verified: no tests."),
+        ({}, "The Run failed."),
+    ],
+)
+def test_a_failed_run_says_why_whoever_ended_its_stream(stream, said, message):
+    event = stream._map_chunk_to_event({"type": "error", "run_id": "run_1", **said})
+
+    assert (event.status, event.message) == ("failed", message)
+
+
 @pytest.mark.parametrize("status", ["running", "success", "warning", "error"])
 @pytest.mark.parametrize("envelope", ["bare", "content", "delegation"])
 def test_file_search_status_round_trip(stream, status, envelope):

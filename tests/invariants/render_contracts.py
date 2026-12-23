@@ -5,7 +5,8 @@ Writes, from ``invariants.yaml``, ``mutation/kill_list*.yaml`` and the suite's m
 
 * ``specs/001-platform-baseline/contracts/invariants.md``: the whole catalogue;
 * ``specs/001-platform-baseline/contracts/mutation-kill-list.md``: the kill list, but for the
-  mutants that only their context's own contract lists (``LISTED_AT_HOME``);
+  mutants of the contexts that have a list of their own (``LISTED_AT_HOME``), each in its
+  ``<spec>/contracts/mutation-kill-list.md``;
 * ``<spec>/contracts/invariants.md`` for every other bounded context (the ``spec`` directory of
   its catalogue entry): its invariants, the process invariants it takes part in, its gaps, its
   required mutants and the commands that verify it.
@@ -35,9 +36,9 @@ HEADER = (
     "     Do not edit by hand: tests/invariants/test_registry.py fails when this file is stale. -->\n"
 )
 BASELINE = PurePosixPath(CONTRACTS_DIR.parent.relative_to(REPO_ROOT).as_posix())
-#: The contexts whose required mutants are listed in their own contract alone. The coding agent has
-#: nearly as many as all the others together: with them the whole list is larger than the 500 KB
-#: that the repository's pre-commit check allows a file.
+#: The contexts whose required mutants have a list of their own. The coding agent has more than all
+#: the others together: with them neither the whole list nor the context's own contract stays below
+#: the 500 KB that the repository's pre-commit check allows a file.
 LISTED_AT_HOME = ("coding",)
 STATUSES = ("enforced", "partial", "violated")
 KINDS = ("aggregate", "process", "architecture")
@@ -342,13 +343,15 @@ def render_context(key: str, catalogue: dict, mutants: list[dict], index: Index)
         out.append("")
 
     out.append("## Required mutants\n")
-    if own_mutants:
-        rest = (
-            "the other contexts' mutants" if key in LISTED_AT_HOME else "the whole list"
-        )
+    if own_mutants and key in LISTED_AT_HOME:
         out.append(
-            f"Method and {rest}: "
-            f"[mutation-kill-list.md]"
+            f"The {len(own_mutants)} of this context have a list of their own: "
+            "[mutation-kill-list.md](mutation-kill-list.md).\n"
+        )
+    elif own_mutants:
+        out.append(
+            "Method and the whole list: "
+            "[mutation-kill-list.md]"
             f"({_link(source, str(baseline / 'contracts' / 'mutation-kill-list.md'))}).\n"
         )
         out.extend(_mutant_table(own_mutants))
@@ -391,10 +394,11 @@ def render_kill_list(catalogue: dict, mutants: list[dict]) -> str:
     )
     for key in LISTED_AT_HOME:
         spec = PurePosixPath(catalogue["contexts"][key]["spec"])
+        target = str(spec / "contracts" / "mutation-kill-list.md")
         count = sum(home[mutant["invariant"]] == key for mutant in mutants)
         out.append(
             f"The list has {len(mutants)} mutants. The {count} of the context `{key}` stand in "
-            f"[its own contract]({_link(source, str(spec / 'contracts' / 'invariants.md'))}), so "
+            f"[a list of its own]({_link(source, target)}), so "
             "that this file stays below the size that the repository allows; the others follow.\n"
         )
     out.extend(
@@ -403,6 +407,24 @@ def render_kill_list(catalogue: dict, mutants: list[dict]) -> str:
         )
     )
     return "\n".join(out).rstrip() + "\n"
+
+
+def render_home_list(key: str, catalogue: dict, mutants: list[dict]) -> str:
+    """The required mutants of a context that has a list of its own."""
+    context = catalogue["contexts"][key]
+    source = PurePosixPath(context["spec"]) / "contracts" / "mutation-kill-list.md"
+    whole = _link(source, str(BASELINE / "contracts" / "mutation-kill-list.md"))
+    home = {inv["id"] for inv in catalogue["invariants"] if inv["context"] == key}
+    return "\n".join(
+        [
+            HEADER.format(source="mutation/kill_list.yaml and kill_list_*.yaml"),
+            f"# Required mutants: {context['name']}\n",
+            f"Method and the other contexts' mutants: [mutation-kill-list.md]({whole}). The rules "
+            "that these faults break: [invariants.md](invariants.md).\n",
+            *_mutant_table([m for m in mutants if m["invariant"] in home]),
+            "",
+        ]
+    )
 
 
 def render() -> dict[str, str]:
@@ -422,6 +444,9 @@ def render() -> dict[str, str]:
             contracts[str(spec / "contracts" / "invariants.md")] = render_context(
                 key, catalogue, mutants, index
             )
+        if key in LISTED_AT_HOME:
+            own_list = str(spec / "contracts" / "mutation-kill-list.md")
+            contracts[own_list] = render_home_list(key, catalogue, mutants)
     return contracts
 
 

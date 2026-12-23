@@ -236,6 +236,10 @@ def coding_call_facts(action: Action) -> dict:
                 details[key] = value
     if isinstance(facts.get("truncated"), bool):
         details["truncated"] = facts["truncated"]
+    together = facts.get("together")
+    if isinstance(together, int) and 2 <= together <= v.CODING_TOGETHER_MAX:
+        # How many calls of the reply ran at the same time, this one included (INV-COD-44).
+        details["together"] = together
     return details
 
 

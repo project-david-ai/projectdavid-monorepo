@@ -10,6 +10,13 @@
 # doctor command reports the result. /run/egress is the empty mount point of a session's egress
 # socket and CA certificate (phase 2b), and /run/git of its git socket (phase 2c): the root is
 # read-only, so the points must exist in it.
+#
+# A coding Run ends as completed only after its project's own tests ran (INV-COD-43), so the root
+# also holds what most projects' tests need to start: Node.js with npm, in the release line that
+# this repository's own CI uses, and pytest. A project's own version comes first where it has one
+# (a virtual environment, node_modules, or what `pip install` puts under the session's HOME).
+FROM node:24-slim AS coding-node
+
 FROM python:3.11-slim AS coding-standard
 RUN apt-get update && apt-get install -y --no-install-recommends \
         git \
@@ -22,10 +29,19 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         file \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/* \
-    && mkdir -p /workspace /run/egress /run/git \
-    && for tool in bash python3 git rg gcc make diff patch; do \
+    && mkdir -p /workspace /run/egress /run/git
+COPY --from=coding-node /usr/local/bin/node /usr/local/bin/node
+COPY --from=coding-node /usr/local/lib/node_modules /usr/local/lib/node_modules
+RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+    && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
+    && ln -s ../lib/node_modules/corepack/dist/corepack.js /usr/local/bin/corepack \
+    && python3 -m pip install --no-cache-dir --disable-pip-version-check --root-user-action=ignore \
+        pytest==8.4.2 \
+    && for tool in bash python3 git rg gcc make diff patch node npm npx pytest; do \
         command -v "$tool" >/dev/null || { echo "missing: $tool" >&2; exit 1; }; \
-    done
+    done \
+    && node --version && npm --version && python3 -m pytest --version \
+    && rm -rf /root/.npm /tmp/* /var/tmp/*
 
 # === Runtime container =======================================================
 FROM python:3.11-slim AS sandbox-runtime
@@ -116,6 +132,7 @@ COPY --from=coding-standard / /opt/coding-environments/standard/
 RUN chmod 0755 /opt/coding-environments /opt/coding-environments/standard && \
     test -x /opt/coding-environments/standard/usr/local/bin/python3 && \
     test -x /opt/coding-environments/standard/usr/bin/rg && \
+    test -x /opt/coding-environments/standard/usr/local/bin/node && \
     test -d /opt/coding-environments/standard/workspace && \
     test -z "$(find /opt/coding-environments/standard -xdev -type s -print -quit)"
 

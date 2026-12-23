@@ -463,7 +463,7 @@ mutants:
     invariant: INV-COD-09
     file: apps/core/src/api/sandbox/services/coding/service.py
     edits:
-      - find: "            read_only=admission.mode != \"build\",\n"
+      - find: "            read_only=not changes,\n"
         replace: "            read_only=False,\n"
     tests: [test_coding_agent.py::test_plan_mode_mounts_the_workspace_read_only_and_refuses_every_change]
     rationale: A plan-mode session mounts the workspace writable, so its shell can change files.
@@ -2695,7 +2695,7 @@ mutants:
     invariant: INV-COD-27
     file: apps/core/src/api/entities_api/services/coding_approval.py
     edits:
-      - find: "    return operation != \"view\" and state(action) != APPROVED\n"
+      - find: "    return not reads and state(action) != APPROVED\n"
         replace: "    return False\n"
     tests:
       - test_coding_agent.py::test_core_admits_an_approve_mode_call_only_once_its_owner_said_yes
@@ -2706,7 +2706,7 @@ mutants:
     invariant: INV-COD-27
     file: apps/core/src/api/entities_api/services/coding_approval.py
     edits:
-      - find: "    return operation != \"view\" and state(action) != APPROVED\n"
+      - find: "    return not reads and state(action) != APPROVED\n"
         replace: "    return state(action) != APPROVED\n"
     tests:
       - test_coding_agent.py::test_core_admits_an_approve_mode_call_only_once_its_owner_said_yes
@@ -2717,7 +2717,7 @@ mutants:
     invariant: INV-COD-27
     file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
     edits:
-      - find: "        if coding_approval.refused_at_admission(coding, action):\n"
+      - find: "        if any(\n            coding_approval.refused_at_admission(coding, action) for action in actions\n        ):\n"
         replace: "        if False:\n"
     tests:
       - test_coding_agent.py::test_core_admits_an_approve_mode_call_only_once_its_owner_said_yes
@@ -2940,8 +2940,8 @@ mutants:
     invariant: INV-COD-27
     file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
     edits:
-      - find: "        if waits:\n            facts[\"approval\"] = coding_approval.APPROVED\n"
-        replace: ""
+      - find: "            added={\"approval\": coding_approval.APPROVED} if waits else {},\n"
+        replace: "            added={},\n"
     tests: [test_coding_agent.py::test_an_approve_mode_call_waits_for_its_owners_yes_and_then_runs_as_in_build_mode]
     rationale: "An approved call's Action does not say that it was approved, so its facts look like a build-mode call's."
 
@@ -4848,8 +4848,8 @@ mutants:
     invariant: INV-COD-28
     file: apps/core/src/api/entities_api/services/coding_tool.py
     edits:
-      - find: "        \"git\",\n        \"explore\",\n    }\n"
-        replace: "        \"git\",\n    }\n"
+      - find: "        \"explore\",\n        \"test_command\",\n"
+        replace: "        \"test_command\",\n"
     tests: [test_coding_agent.py::test_explorers_are_declared_by_a_boolean_where_the_deployment_allows_them]
     rationale: "A declaration of explorers is refused as an unknown field."
 
@@ -5093,8 +5093,8 @@ mutants:
     invariant: INV-COD-28
     file: apps/core/src/api/sandbox/services/coding/service.py
     edits:
-      - find: "        if admission.parent_run_id and (\n            admission.mode != \"plan\"\n"
-        replace: "        if False and (\n            admission.mode != \"plan\"\n"
+      - find: "        return not admission.parent_run_id or (\n            admission.mode == \"plan\"\n"
+        replace: "        return True or (\n            admission.mode == \"plan\"\n"
     tests: [test_coding_agent.py::test_an_explorers_session_reads_its_parents_workspace_beside_the_parents_own]
     rationale: "An explorer's admission that names build mode, network or git is run."
 

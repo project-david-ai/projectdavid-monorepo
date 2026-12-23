@@ -8,7 +8,9 @@ D62, [git-push.md](git-push.md)), and what it marks phase 3 in that phase (tasks
 research D77 and D78), and the Responses API for agents that speak it (tasks T048, 2026-12-19;
 research O36 and D82, [responses-api.md](responses-api.md)), and Anthropic's Messages API for
 agents that speak only that (tasks T076, 2026-12-20; research O37 and D83,
-[anthropic-messages.md](anthropic-messages.md)); the rest is as proposed. Added on 2026-12-17 in the
+[anthropic-messages.md](anthropic-messages.md)), and what a client sees of the check of a Run's work
+and what its settings are (tasks T118 to T122, 2026-12-23; [work-check.md](work-check.md)); the rest is
+as proposed. Added on 2026-12-17 in the
 review of this design (research D29 to D37, M15 and M16 decided the same day): a client app (a
 terminal CLI, a UI or an IDE) must be able to drive the coding agent, on the hosted platform and on
 a self-hosted Core alike. Rules: INV-COD-18, INV-INF-13 and INV-TRN-03
@@ -121,6 +123,18 @@ the SDK maps each to a typed event. Every frame also carries the Run's `run_id`:
   the record keeps only the facts that INV-COD-10 allows.
 - Output and diffs in the stream are capped per call like the output the model sees (30,000
   characters, head and tail kept, coding-tools.md section 3).
+- **The check of the work (tasks T119, [work-check.md](work-check.md)).** The platform's own run of the
+  project's tests stands in the stream like a call of the model: a `coding_call` of `terminal` whose
+  `operation` is `check`, with the commands in `command`, then `coding_output` with its progress, then a
+  `coding_result` whose `exit_code` is 0 when the check passed and 1 when it did not; in approve mode a
+  `coding_approval` stands between them. The reply that it checks has come before it as `content`. When the
+  check sends the model back, its next turn follows, so the last reply of the stream is the one that
+  counts. What the tests showed comes as one more `content` frame after that reply. A Run whose work is not
+  verified ends with the `error` frame that every failed Run has; its text, and the Run's `last_error`, begin
+  with `Not verified:`. The SDK hands the frame out as a `WebStatusEvent` whose status is `failed` and whose
+  `message` is that text. A client that does not know the operation shows the check as a command.
+- **Calls that run at the same time (tasks T122).** The frames of such calls come in the order of the calls,
+  one call's after another's, as if they had run one by one. No client has to know of it.
 - Closing the stream cancels the Run, as it does for every Run (research E31), unless the owner
   streamed it with `keep_running` (T080): the session closes with its attempt, and the workspace
   keeps every change made so far. A client that comes back, or a second client, reads what the
@@ -237,6 +251,12 @@ server must hold the model's window itself, because Core sends it none (research
   condensation with their defaults, which the API reads from `.env`; nothing needs to be set. The
   shipped Ollama overlay sets no context length, so an operator who runs coding Runs on its models
   sets Ollama's own `OLLAMA_CONTEXT_LENGTH` to at least the model's window (research E51).
+- Tasks T118 to T122: no service, volume, mount or network. The env examples document
+  `CODING_CHECK_SECONDS` (600; the sandbox reads it) and `CODING_CALLS_TOGETHER` (4; the API reads it)
+  with their defaults; nothing needs to be set. The sandbox image grows by Node.js and pytest, about
+  150 MB. The sandbox is replaced before the API: a sandbox from before these tasks cannot check a Run's work,
+  so a Run of a newer API that changed its workspace ends as not verified there, while an older API works with
+  the newer sandbox as before.
 - Tasks T125 to T129: no service, volume, mount, network or name in a compose file changes. The env
   examples document `CODING_GUIDE_CHARS` (16,000; 0 switches the repository's file off), which the API
   reads from its own configuration; nothing needs to be set. The long outputs and the commands in the

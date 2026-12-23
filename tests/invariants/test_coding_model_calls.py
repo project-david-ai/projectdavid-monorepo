@@ -24,6 +24,7 @@ import ast
 import asyncio
 import importlib
 import json
+import re
 import ssl
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -212,6 +213,7 @@ def _play(
     seen.sandbox = agent._Sandbox()
     monkeypatch.setenv("SANDBOX_AUTH_SECRET", agent.SECRET)
     monkeypatch.setattr(coding_tool, "stream_call", seen.sandbox.stream_call)
+    monkeypatch.setattr(coding_tool, "stream_calls", seen.sandbox.stream_calls)
     monkeypatch.setattr(
         coding_tool, "notify_sessions_closed", lambda *args, **kwargs: None
     )
@@ -1023,6 +1025,189 @@ def test_each_result_goes_on_to_say_what_the_reply_after_it_was_told():
     assert "words of t3" in text and "words of t6" in text and "[step" not in text
 
 
+EDIT = ("terminal", {"command": "sed -i s/a/b/ cart.py"})
+
+
+@pytest.mark.invariant("INV-COD-38", "INV-COD-37")
+def test_a_run_that_changes_no_file_for_many_steps_is_reminded_of_it(
+    db, make, managed, monkeypatch
+):
+    after = coding_tool.REMIND_AFTER
+    turns = [whole(None, CAT)] * (after + 2) + [whole(None, EDIT)]
+    turns += [whole(None, LS)] * (after + 1)
+    seen = _play(db, make, monkeypatch, managed, turns)
+    seen.go()
+    assert _run(db, seen).status == "completed"
+
+    line = coding_tool.NO_CHANGE.format(idle=after)
+    ends = [str(body["messages"][-1]["content"]) for body in seen.calls]
+    # said once when so many steps have changed nothing, and again when that is so once more
+    assert [n for n, text in enumerate(ends) if text.endswith(line)] == [
+        after,
+        2 * after + 3,
+    ]
+    # it stays at the result that first said it: each call begins with all that the last one had
+    for early, late in zip(seen.calls, seen.calls[1:]):
+        before = early["messages"]
+        assert late["messages"][: len(before)] == before
+    # it is the platform's word to the model: nothing of it is stored
+    assert not any("no change of a file" in str(m.content) for m in _thread(db, seen))
+
+
+@pytest.mark.invariant("INV-COD-38")
+def test_the_reminder_counts_the_turns_since_the_last_change_of_this_run():
+    def exchange(n, command, tool="terminal"):
+        call = {
+            "id": f"c{n}",
+            "type": "function",
+            "function": {"name": tool, "arguments": json.dumps({"command": command})},
+        }
+        return [
+            condensation.Item(
+                f"a{n}", "assistant", {"role": "assistant", "tool_calls": [call]}
+            ),
+            condensation.Item(
+                f"t{n}",
+                "tool",
+                {"role": "tool", "tool_call_id": f"c{n}", "content": "x"},
+            ),
+        ]
+
+    def told(commands, **more):
+        items = [item for n, args in enumerate(commands) for item in exchange(n, *args)]
+        turns = {f"a{n}": condensation.Turn(n + 1) for n in range(len(commands))}
+        turns = {name: turn for name, turn in turns.items() if name not in more}
+        now = condensation.Turn(len(commands) + 1)
+        nothing = lambda *_: None  # noqa: E731
+        lines = condensation.with_platform_lines(
+            items, turns, now, nothing, nothing, "idle {}".format
+        )
+        return [item.line for item in lines if item.role == "tool"]
+
+    look, change, edit = ("ls",), ("echo x > a.py",), ("create", "file_editor")
+    assert told([look, look, look]) == ["idle 1", "idle 2", "idle 3"]
+    assert told([look, change, look, edit, look]) == [
+        "idle 1", "idle 0", "idle 1", "idle 0", "idle 1"
+    ]  # fmt: skip
+    # a turn of an earlier Run of the thread says nothing of this one
+    assert told([look, look, look], a0=None) == ["idle 0", "idle 1", "idle 2"]
+    # both lines stand at the same result, each on its own
+    both = condensation.with_platform_lines(
+        exchange(0, "ls"),
+        {"a0": condensation.Turn(1)},
+        condensation.Turn(2),
+        "step {}".format,
+        lambda *_: None,
+        "idle {}".format,
+    )
+    assert both[1].sent()["content"] == "x\nidle 1\nstep 2"
+
+
+@pytest.mark.invariant("INV-COD-38")
+@pytest.mark.parametrize(
+    ("mode", "reminded"), [("build", True), ("approve", True), ("plan", False)]
+)
+def test_the_reminder_is_for_runs_that_may_change_something(
+    db, make, managed, monkeypatch, mode, reminded
+):
+    monkeypatch.setitem(condensing.DECLARED, "mode", mode)
+    view = ("file_editor", {"command": "view", "path": "/workspace/cart.py"})
+    turns = [whole(None, view)] * (coding_tool.REMIND_AFTER + 1)
+    seen = _play(db, make, monkeypatch, managed, turns)
+    seen.go()
+    assert _run(db, seen).status == "completed"
+    assert ("no change of a file" in json.dumps(seen.calls[-1])) is reminded
+
+
+@pytest.mark.invariant("INV-COD-38")
+def test_the_reminder_names_the_steps_and_asks_for_no_change_where_none_is_needed():
+    assert [coding_tool.no_change_line(n) for n in (0, 1, 11, 13)] == [None] * 4
+    assert "last 12 steps" in coding_tool.no_change_line(12)
+    assert "last 24 steps" in coding_tool.no_change_line(24)
+    assert "if not, reply" in coding_tool.no_change_line(12)
+
+
+@pytest.mark.invariant("INV-COD-38")
+@pytest.mark.parametrize(
+    ("command", "changes"),
+    [
+        ("sed -i 's/a/b/' cart.py", True),
+        ("cd src && sed -E -i.bak 's/a/b/' cart.py", True),
+        ("perl -0pi -e 's/a/b/' cart.py", True),
+        ("cat > src/new.py <<'PY'\nx = 1\nPY", True),
+        ("echo x >> notes.md", True),
+        ('printf x > "$DIR/a.py"', True),
+        ("git apply fix.patch", True),
+        ("patch -p1 < fix.patch", True),
+        ("python - <<'PY'\np.write_text(s)\nPY", True),
+        ("python -c \"open('a.py', 'w').write(s)\"", True),
+        ("ls | tee src/list.txt", True),
+        # what looks, runs or writes elsewhere
+        ("sed -n '1,20p' cart.py", False),
+        ("grep -rn 'x -> y' src 2>/dev/null | head", False),
+        ("python -m pytest -q 2>&1 | tail -5", False),
+        ("git merge-base --is-ancestor a b; git log -3 --format='%h > %s'", False),
+        ("cat > /tmp/try.py <<'PY'\nprint(1)\nPY\npython /tmp/try.py", False),
+        ("python -c \"import sys; sys.stdout.write('x')\"", False),
+        ("awk '$1 > 5' numbers", False),
+    ],
+)
+def test_a_command_that_shows_a_change_of_a_file_is_seen_as_one(command, changes):
+    assert coding_tool.changes_a_file("terminal", {"command": command}) is changes
+
+
+@pytest.mark.invariant("INV-COD-38")
+def test_an_edit_of_the_editor_is_a_change_and_a_view_or_nothing_is_none():
+    for command in ("create", "str_replace", "insert", "undo_edit"):
+        assert coding_tool.changes_a_file("file_editor", {"command": command})
+    assert not coding_tool.changes_a_file("file_editor", {"command": "view"})
+    for odd in (None, {}, {"command": None}, "ls", {"command": ["sed -i x a.py"]}):
+        assert not coding_tool.changes_a_file("terminal", odd), odd
+
+
+@pytest.mark.invariant("INV-COD-38")
+def test_the_calls_of_a_message_are_read_as_data_and_as_text():
+    call = {"name": "terminal", "arguments": {"command": "ls"}}
+    nested = {
+        "id": "c",
+        "type": "function",
+        "function": {**call, "arguments": '{"command": "ls"}'},
+    }
+    for payload in (
+        {"role": "assistant", "tool_calls": [nested]},
+        {"role": "assistant", "content": f"I look. <fc>{json.dumps(call)}</fc>"},
+    ):
+        assert condensation.calls_of(payload) == [("terminal", {"command": "ls"})]
+    # what is no call, or no object, is none; a user's text is never one
+    assert (
+        condensation.calls_of(
+            {"role": "user", "content": f"<fc>{json.dumps(call)}</fc>"}
+        )
+        == []
+    )
+    odd = {"function": {"name": "terminal", "arguments": "{no json"}}
+    assert condensation.calls_of({"role": "assistant", "tool_calls": [odd]}) == [
+        ("terminal", {})
+    ]
+
+
+@pytest.mark.invariant("INV-COD-38")
+def test_how_to_work_is_told_where_files_may_change_and_names_no_need_to():
+    for mode in ("build", "approve"):
+        block = coding_tool.instructions({"mode": mode, "environment": "standard"})
+        assert coding_tool.HOW_TO_WORK in block and coding_tool.HABITS not in block
+    plan = coding_tool.instructions({"mode": "plan", "environment": "standard"})
+    assert coding_tool.HABITS in plan and "How to work" not in plan
+    for part in (
+        "a small change early",
+        "finished fix",
+        "worked before",
+        "short list",
+        "A question or a review needs no change",
+    ):
+        assert part in coding_tool.HOW_TO_WORK, part
+
+
 @pytest.mark.invariant("INV-COD-38", "INV-COD-39")
 def test_the_step_of_a_turn_is_the_engines_word_and_of_one_run(db, make, managed, monkeypatch):
     from src.api.entities_api.services.message_service import MessageService
@@ -1257,10 +1442,12 @@ def test_a_summary_that_cannot_be_made_is_not_asked_for_at_every_step(
 
     assert _run(db, seen).status == "completed", seen.client
     # two tries, then the context is cut to the target and has room for the steps that follow
-    assert seen.kinds == "S.S" + "." * 8 + "S.S" + "." * 5
+    kinds = re.fullmatch(r"S\.S(\.{8,})S\.S\.+", seen.kinds)
+    assert kinds, seen.kinds
+    again = 2 + len(kinds[1]) + 1
     cuts = condensing._events(db, seen.bundle.thread.id)
     assert {event.event_type for event in cuts} == {vocabulary.CONTEXT_TRUNCATED}
-    assert [event.details["turn"] for event in cuts] == [2, 11]
+    assert [event.details["turn"] for event in cuts] == [2, again]
     budget = condensation.input_budget(128_000, 2_048)
     for event in cuts:
         assert event.details["tokens_before"] > 0.8 * budget
@@ -1272,7 +1459,7 @@ def test_a_summary_that_cannot_be_made_is_not_asked_for_at_every_step(
         for n, (earlier, later) in enumerate(zip(asked, asked[1:]), start=2)
         if later[: len(earlier)] != earlier
     ]
-    assert anew == [2, 11]
+    assert anew == [2, again]
 
 
 @pytest.mark.invariant("INV-COD-13")

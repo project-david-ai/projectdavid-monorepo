@@ -90,7 +90,10 @@ def refused_at_admission(coding: Mapping[str, Any], action: Any) -> bool:
         return False
     stored = getattr(action, "function_args", None)
     operation = stored.get("operation") if isinstance(stored, dict) else None
-    return operation != "view" and state(action) != APPROVED
+    # The plan of the platform's check reads the project's files, as a view does, and runs nothing
+    # of the project; the run of its tests needs the yes like any command (INV-COD-41).
+    reads = operation in ("view", coding_tool.PLAN_CHECK)
+    return not reads and state(action) != APPROVED
 
 
 def _locked(db: Any, action_id: str) -> tuple[Any, Any]:

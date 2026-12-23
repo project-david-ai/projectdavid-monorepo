@@ -18,8 +18,8 @@ mutants:
     invariant: INV-COD-40
     file: apps/core/src/api/sandbox/services/coding/helper.py
     edits:
-      - find: "            self._attend(0)\n            self.tidy()\n"
-        replace: "            self.tidy()\n"
+      - find: "        elif self.started:\n            self._attend(0)\n            self.tidy()\n"
+        replace: "        elif self.started:\n            self.tidy()\n"
     tests:
       - "test_coding_agent.py::test_a_command_that_ended_unnoticed_is_told_and_the_next_one_runs[False]"
       - "test_coding_agent.py::test_input_that_comes_after_the_end_is_not_sent_and_later_answers_keep_their_ends[False-echo hi]"

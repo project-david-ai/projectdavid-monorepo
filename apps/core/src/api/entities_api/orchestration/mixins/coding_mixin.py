@@ -27,6 +27,10 @@ nobody decides in time, is not run, and the model gets a fixed text (INV-COD-27)
 The owner's messages to a working Run (steering, tasks T079) are taken in by the engine at a turn
 boundary, after the turn's tool results and before its next model call (PI-20).
 
+Calls of one reply that only read run at the same time (tasks T122, INV-COD-44): the dispatcher
+finds them (``coding_together``) and hands them over as a group, which the session gets in one
+request; their frames, results and records stay in the order of the calls.
+
 A Run that declares explorers (tasks T081) is also offered ``explore``: its tasks become
 explorers, Runs of the same owner that read the Run's workspace in plan mode, in parallel, and
 whose reports are the call's answer (``coding_explore``, INV-COD-28).
@@ -36,10 +40,21 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import json
 import os
 import time
-from typing import Any, AsyncGenerator, Dict, List, Mapping, Optional
+from typing import (
+    Any,
+    AsyncGenerator,
+    Callable,
+    Dict,
+    List,
+    Mapping,
+    Optional,
+    Sequence,
+    Tuple,
+)
 
 import httpx
 from anyio import CancelScope
@@ -53,6 +68,7 @@ from src.api.entities_api.services import (
     coding_git,
     coding_guide,
     coding_steering,
+    coding_together,
     coding_tool,
 )
 from src.api.entities_api.services.logging_service import LoggingUtility
@@ -76,6 +92,9 @@ _NOT_RUN = {
     coding_approval.DECLINED: coding_approval.TEXT_DECLINED,
     coding_approval.EXPIRED: coding_approval.TEXT_NOT_DECIDED,
 }
+
+#: Makes of a session's result the one that the model reads, and the facts that its Action keeps.
+_Conclude = Callable[[Dict[str, Any]], Tuple[Dict[str, Any], Dict[str, Any]]]
 
 #: The arguments of a file_editor call that its approval frame shows, besides its path.
 _PROPOSED = ("file_text", "old_str", "new_str", "insert_line")
@@ -252,13 +271,47 @@ class CodingMixin:
             )
             return
 
+        async for chunk in self._run_coding_call(
+            tool,
+            arguments,
+            operation=operation,
+            thread_id=thread_id,
+            run_id=run_id,
+            assistant_id=assistant_id,
+            tool_call_id=tool_call_id,
+            waits=coding_approval.needs_approval(coding, tool, arguments),
+            decision=decision,
+        ):
+            yield chunk
+
+    async def _run_coding_call(
+        self,
+        tool: str,
+        arguments: Mapping[str, Any],
+        *,
+        operation: str,
+        thread_id: str,
+        run_id: str,
+        assistant_id: str,
+        tool_call_id: Optional[str],
+        waits: bool,
+        decision: Optional[Dict] = None,
+        ask: Optional[Callable[[Optional[str]], AsyncGenerator]] = None,
+        conclude: Optional[_Conclude] = None,
+    ) -> AsyncGenerator[str, None]:
+        """One call as its Action, its frames and its answer.
+
+        A model's call asks the session for what its arguments say. The platform's own run of the
+        project's tests (INV-COD-41) gives ``ask``, which gets the Action's id and gives the
+        session's messages, and ``conclude``, which makes of the result what the model reads.
+        """
+        harness = self._native_exec.harness
         # A worker ends a turn with calls by leaving the Run waiting for their answers
         # (``action_required``), and Core's admission says yes only to a Run in progress
         # (INV-COD-05). The attempt puts its Run back in progress first, under the Run's row
         # lock, and like a platform tool's own status write this one must succeed before the
         # call has an Action (GAP-56). A call that waits for its owner's yes (approve mode)
         # leaves the Run waiting for its client until the yes comes (INV-COD-27).
-        waits = coding_approval.needs_approval(coding, tool, arguments)
         await self._native_exec.update_run_status(
             run_id,
             StatusEnum.pending_action.value if waits else StatusEnum.in_progress.value,
@@ -268,34 +321,12 @@ class CodingMixin:
             tool_name=tool,
             run_id=run_id,
             tool_call_id=tool_call_id,
-            function_args=stored,
+            function_args={"operation": operation},
             decision=decision,
         )
         action_id = getattr(action, "id", None)
         limit = coding_tool.max_output_chars()
-
-        # What the call is for, in the model's own words (INV-COD-47), and what it has to do
-        # with the background: whoever follows or approves the work sees both.
-        note = coding_tool.note(arguments)
-        about = {
-            **({"note": note} if note else {}),
-            **coding_tool.background_of(tool, arguments),
-        }
-        call_fields: Dict[str, Any] = {
-            "tool": tool,
-            "operation": operation,
-            "mode": coding.get("mode"),
-            **about,
-        }
-        if tool == coding_tool.TERMINAL:
-            command = arguments.get("command")
-            call_fields["command"] = _capped(
-                command if isinstance(command, str) else "", limit
-            )
-        else:
-            path = arguments.get("path")
-            call_fields["path"] = _capped(path if isinstance(path, str) else "", 4096)
-        yield self._coding_frame("coding_call", run_id, action_id, **call_fields)
+        yield self._coding_call_frame(run_id, action_id, tool, operation, arguments)
 
         if waits:
             approval = coding_approval.REQUIRED
@@ -312,7 +343,7 @@ class CodingMixin:
                     tool=tool,
                     operation=operation,
                     seconds=coding_approval.approval_seconds(),
-                    **about,
+                    **self._about(tool, arguments),
                     **self._proposed(tool, arguments, limit),
                 )
                 approval = await self._coding_decision(run_id, action_id)
@@ -334,15 +365,189 @@ class CodingMixin:
                     yield frame
                 return
 
+        ask = ask or functools.partial(
+            self._ask_session, run_id, harness, tool, arguments
+        )
+        async for frame in self._coding_outcome(
+            ask(action_id),
+            thread_id=thread_id,
+            run_id=run_id,
+            assistant_id=assistant_id,
+            tool_call_id=tool_call_id,
+            action_id=action_id,
+            operation=operation,
+            added={"approval": coding_approval.APPROVED} if waits else {},
+            conclude=conclude,
+        ):
+            yield frame
+
+    async def handle_coding_calls_together(
+        self,
+        members: List[coding_together.Member],
+        *,
+        thread_id: str,
+        run_id: str,
+        assistant_id: str,
+        decision: Optional[Dict] = None,
+    ) -> AsyncGenerator[str, None]:
+        """Calls of one reply that only read, run at the same time (INV-COD-44).
+
+        Each is an Action of its own, admitted, recorded and answered like any other call, and
+        the session gets them in one request. The client's frames and the thread's results come
+        in the order of the calls, one call's after another's, whichever ended first: what a
+        call says while an earlier one is not through waits for its turn.
+        """
+        harness = self._native_exec.harness
+        # As for a single call, the Run is in progress before a call has its Action (GAP-56).
+        await self._native_exec.update_run_status(run_id, StatusEnum.in_progress.value)
+        operations = [
+            coding_tool.operation(member.tool, member.arguments) for member in members
+        ]
+        actions = [
+            await self._native_exec.create_action(
+                tool_name=member.tool,
+                run_id=run_id,
+                tool_call_id=member.call_id,
+                function_args={"operation": operation},
+                decision=decision,
+            )
+            for member, operation in zip(members, operations)
+        ]
+        action_ids = [getattr(action, "id", None) for action in actions]
+        async with contextlib.aclosing(
+            self._ask_session_together(run_id, harness, members, action_ids)
+        ) as messages:
+            answers = coding_together.Answers(messages, len(members))
+            for place, member in enumerate(members):
+                if place:
+                    # As between two calls that run one after another: a Run that has ended
+                    # meanwhile gets no more results.
+                    await self._native_exec.assert_execution_active(run_id)
+                yield self._coding_call_frame(
+                    run_id,
+                    action_ids[place],
+                    member.tool,
+                    operations[place],
+                    member.arguments,
+                )
+                async for frame in self._coding_outcome(
+                    answers.of(place),
+                    thread_id=thread_id,
+                    run_id=run_id,
+                    assistant_id=assistant_id,
+                    tool_call_id=member.call_id,
+                    action_id=action_ids[place],
+                    operation=operations[place],
+                    added={"together": len(members)},
+                    beside=action_ids,
+                ):
+                    yield frame
+
+    @staticmethod
+    async def _ask_session(
+        run_id: str,
+        harness: Any,
+        tool: str,
+        arguments: Mapping[str, Any],
+        action_id: Optional[str],
+    ) -> AsyncGenerator[Dict[str, Any], None]:
+        """The session's messages of one call, asked for with the call's own token."""
+        if not action_id:
+            raise ValueError("The call has no Action.")
+        token = coding_tool.mint_token(
+            run_id=run_id, attempt_id=harness.epoch_id, action_id=action_id
+        )
+        async for message in coding_tool.stream_call(token, tool, arguments):
+            yield message
+
+    async def _ask_session_together(
+        self,
+        run_id: str,
+        harness: Any,
+        members: List[coding_together.Member],
+        action_ids: List[Optional[str]],
+    ) -> AsyncGenerator[Dict[str, Any], None]:
+        """The session's messages of calls that run at the same time, each with its call's
+        place, asked for with one token that names every call's Action."""
+        token = coding_tool.mint_token(
+            run_id=run_id, attempt_id=harness.epoch_id, action_ids=action_ids
+        )
+        try:
+            async for message in coding_tool.stream_calls(
+                token, [member.request() for member in members]
+            ):
+                yield message
+        except coding_tool.CallsNotServed:
+            # A sandbox service of an older release: nothing has run, and the calls run there
+            # one after another.
+            for place, member in enumerate(members):
+                async for message in self._ask_session(
+                    run_id, harness, member.tool, member.arguments, action_ids[place]
+                ):
+                    yield {**message, "call": place}
+
+    def _coding_call_frame(
+        self,
+        run_id: str,
+        action_id: Optional[str],
+        tool: str,
+        operation: str,
+        arguments: Mapping[str, Any],
+    ) -> str:
+        """The frame that names a call to the client, with its command or its path."""
+        fields: Dict[str, Any] = {
+            "tool": tool,
+            "operation": operation,
+            "mode": self._coding.get("mode"),
+            **self._about(tool, arguments),
+        }
+        if tool == coding_tool.TERMINAL:
+            command = arguments.get("command")
+            fields["command"] = _capped(
+                command if isinstance(command, str) else "",
+                coding_tool.max_output_chars(),
+            )
+        else:
+            path = arguments.get("path")
+            fields["path"] = _capped(path if isinstance(path, str) else "", 4096)
+        return self._coding_frame("coding_call", run_id, action_id, **fields)
+
+    @staticmethod
+    def _about(tool: str, arguments: Mapping[str, Any]) -> Dict[str, Any]:
+        """What the call is for, in the model's own words (INV-COD-47), and what it has to do with
+        the background: whoever follows or approves the work sees both."""
+        note = coding_tool.note(arguments)
+        return {
+            **({"note": note} if note else {}),
+            **coding_tool.background_of(tool, arguments),
+        }
+
+    async def _coding_outcome(
+        self,
+        messages: AsyncGenerator[Dict[str, Any], None],
+        *,
+        thread_id: str,
+        run_id: str,
+        assistant_id: str,
+        tool_call_id: Optional[str],
+        action_id: Optional[str],
+        operation: str,
+        added: Mapping[str, Any],
+        beside: Sequence[Optional[str]] = (),
+        conclude: Optional[_Conclude] = None,
+    ) -> AsyncGenerator[str, None]:
+        """What a call that the session runs shows and leaves behind: its output as it comes,
+        then its result, for the client, the thread, its Action and the ledger. ``added`` joins
+        the facts that its Action keeps; ``beside`` are the Actions of the calls that run at the
+        same time.
+        """
+        coding = self._coding
+        harness = self._native_exec.harness
+        limit = coding_tool.max_output_chars()
         result: Optional[Dict[str, Any]] = None
         budget = _Budget(limit)
         try:
-            if not action_id:
-                raise ValueError("The call has no Action.")
-            token = coding_tool.mint_token(
-                run_id=run_id, attempt_id=harness.epoch_id, action_id=action_id
-            )
-            async for message in coding_tool.stream_call(token, tool, arguments):
+            async for message in messages:
                 kind = message.get("type")
                 if kind == "output":
                     data = message.get("data")
@@ -374,6 +579,9 @@ class CodingMixin:
                 "edit": None,
                 "background": [],
             }
+        if conclude is not None:
+            result, kept = conclude(result)
+            added = {**added, **kept}
 
         rest = result.get("rest")
         if isinstance(rest, str) and rest:
@@ -394,9 +602,7 @@ class CodingMixin:
                 diff=_capped(edit["diff"], limit),
             )
 
-        facts = self._coding_facts(result, operation)
-        if waits:
-            facts["approval"] = coding_approval.APPROVED
+        facts = {**self._coding_facts(result, operation), **added}
         frame_fields: Dict[str, Any] = {}
         if facts.get("background"):
             frame_fields["background"] = facts["background"]
@@ -410,7 +616,9 @@ class CodingMixin:
         new_session = (
             result.get("session_opened") is True
             and facts["outcome"] != "failed"
-            and await run_tracked_sync(coding_tool.called_before, thread_id, action_id)
+            and await run_tracked_sync(
+                coding_tool.called_before, thread_id, [action_id, *beside]
+            )
         )
         if new_session:
             frame_fields["new_session"] = facts["new_session"] = True

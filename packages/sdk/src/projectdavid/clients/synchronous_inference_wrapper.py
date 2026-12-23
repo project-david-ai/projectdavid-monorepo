@@ -726,7 +726,13 @@ class SynchronousInferenceStream:
                 run_id=str(self.run_id or ""),
                 status="failed",
                 tool=str(chunk.get("tool")),
-                message=str(chunk.get("error") or chunk.get("message")),
+                # Core's engine names the reason `content`, its route `message`.
+                message=str(
+                    chunk.get("error")
+                    or chunk.get("message")
+                    or chunk.get("content")
+                    or "The Run failed."
+                ),
             )
 
         return None

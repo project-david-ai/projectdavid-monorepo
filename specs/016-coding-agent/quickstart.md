@@ -166,6 +166,20 @@ for event in stream.stream_events(model=model):
 print(client.workspaces.download_diff(thread.id))  # apply it on your side
 ```
 
+A Run that changed code ends as completed only after the platform itself has run the project's tests on
+the work (tasks T118 to T120, [contracts/work-check.md](contracts/work-check.md)). It reads the command from the
+project; an owner who wants another one names it in the declaration:
+
+```python
+tools=[{"type": "coding", "mode": "build", "test_command": "python -m pytest -q tests"}]
+```
+
+The stream shows that run as a `CodingCallEvent` whose `operation` is `check`, and the reply ends with a line
+such as ``Checked by the platform: `python -m pytest`: 212 passed. The tests of this task fail without the
+change: `tests/test_parser.py`.`` A Run whose work the tests do not bear out ends as `failed`, with a `last_error`
+that begins with `Not verified:`; its changes stay in the workspace, so you can read the diff, answer in the
+thread and let the next Run go on.
+
 For a review without changes, use an Assistant with `{"type": "coding", "mode": "plan"}` on the same
 thread: it sees the same workspace, read-only. To see each command and change before it runs, use
 `{"type": "coding", "mode": "approve"}` (tasks T045): each call but a view waits, at most

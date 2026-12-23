@@ -21,6 +21,7 @@ An Assistant declares the coding tool in its `tools`:
 {"type": "coding", "mode": "build", "git": "push"}
 {"type": "coding", "mode": "approve"}
 {"type": "coding", "mode": "build", "explore": true}
+{"type": "coding", "mode": "build", "test_command": "python -m pytest -q tests"}
 ```
 
 | Field | Rule |
@@ -32,6 +33,7 @@ An Assistant declares the coding tool in its `tools`:
 | `credentials` | optional, tasks T047, only with `allowlist`: at most 8 exact host names, each on the session's list and none denied, whose requests carry the owner's stored credential (network-credentials.md, section 3) |
 | `git` | optional, phase 2c: `none` (default), `fetch` or `push`, the session's access to its workspace's own repository through the git proxy; anything but `none` needs `build` or `approve` (git-push.md, section 3) |
 | `explore` | optional, tasks T081: `true` or `false` (default), whether a Run is also offered `explore`, which sends read-only explorers (section 10); any mode |
+| `test_command` | optional, tasks T119: the command that runs the project's tests in the check of the work ([work-check.md](work-check.md)), one line of at most 1,000 characters; without it the platform reads what the project declares; any mode |
 
 Refused with 422 and a fixed text when the Assistant is created or updated (as built in phases 2a
 and 2b, `services/coding_tool.py` and `egress/policy.py`, checked in this order):
@@ -51,10 +53,11 @@ and 2b, `services/coding_tool.py` and `egress/policy.py`, checked in this order)
 | (T047) more than 8 distinct hosts in `credentials` | `Too many hosts in credentials.` |
 | (phase 2c) `git` other than `none`, `fetch` or `push`; `fetch` or `push` while the operator's git switch is off or the owner is not permitted | `Git for coding sessions is not enabled.` |
 | (phase 2c) `fetch` or `push` with `plan` | `The coding tool's git access needs build or approve mode.` |
+| (T119) `test_command` that is no text, is blank, has more than one line or is longer than 1,000 characters | `The coding tool's test_command is one line of at most 1,000 characters.` |
 | (T081) `explore` that is not `true` or `false` | `The coding tool's explore field must be true or false.` |
 | (T081) `explore` `true` while the operator's `CODING_EXPLORERS` is 0 | `Explorers are not enabled on this deployment.` |
 | (T081) `explore` `true` beside a function of the Assistant's own named `explore` | `An Assistant that declares explorers cannot have a function named explore.` |
-| a function of the Assistant's own named `terminal` or `file_editor` | `An Assistant that declares the coding tool cannot have a function named terminal or file_editor.` |
+| a function of the Assistant's own named `terminal`, `file_editor` or `coding.check` | `An Assistant that declares the coding tool cannot have a function named terminal, file_editor or coding.check.` |
 | an Assistant that is not in Agent Mode | `The coding tool needs Agent Mode.` |
 
 A Run's own `tools` may leave the coding tool out, never add it or change it
@@ -88,9 +91,38 @@ research E32) is refused with the fixed text `The coding tool needs a model that
 And a short instruction block (the include list of the `coding` type): the folder where the Run's
 environment has its workspace (`/workspace` unless its `workspace_path` names another, tasks T110),
 whether there is network and, if there is, the hosts it can download from, the mode, what the
-environment contains, four habits (view before editing, keep each edit small, run the tests,
-search with `rg`), and since tasks T112 how many steps the task has and how it ends (section 6,
-INV-COD-38):
+environment contains, how to work, how the work is checked, how calls run at the same time, and how
+many steps the task has. The texts:
+
+In `build` and `approve` mode, how to work (tasks T121) and the rule of the check (tasks T119, INV-COD-43):
+
+> How to work:
+> - Work from the code in front of you: read what the task is about, make a small change early and let a test
+>   decide, then go on from what it shows. Do not search the repository's history, the disk or installed
+>   packages for a finished fix; the history is worth reading when the task is about something that worked
+>   before.
+> - Turn the task into a short list of what must be true when it is done, and have a test for each point that
+>   a test can show. While you work, run the tests near the change, not the whole suite. In your last reply
+>   name each point with its test, or say why it has none.
+> - A question or a review needs no change: find out what it asks and answer it.
+> - View a file before editing it, keep each edit small, search with rg.
+
+> Tests: a task that changes code is done only when tests show it, and the platform checks that itself. Add or
+> extend a test in the project's own suite that fails without your change and passes with it. When you reply
+> without a tool call, the platform runs all tests of the project {with `test_command`} and compares them with
+> the state before the task: what passed there must still pass, what failed there does not count. You read what
+> it finds and go on until it passes. Where no test can show a change, say why in your last reply, in a line
+> `No new test: <why>`; where the task itself asks for something that an existing test forbids, change that test
+> and say why, in a line `Changed tests: <why>`.
+
+In `plan` mode the four habits of before stay: view before editing, keep each edit small, run the tests, search
+with `rg`. When more than one call may run at the same time (section 11; in `approve` mode the views only):
+
+> Send calls that do not need each other's results together in one reply: up to {number} neighbouring ones run
+> at the same time when they are views of files and commands that only read, such as rg, cat, ls, sed -n and git
+> diff. Every other call runs alone, in its place.
+
+And since tasks T112 how many steps the task has and how it ends (section 6, INV-COD-38):
 
 > Steps: this task has at most {budget}. Each reply of yours is one step, however many tools it calls;
 > once half of them are used, the newest result ends with the number that is left. When the work is
@@ -296,8 +328,8 @@ the session's own `/tmp`, where long outputs are kept (section 3); nothing else 
 
 | Command | Behaviour |
 |---|---|
-| `view` on a file | numbered lines (`cat -n` style); `view_range` `[start, end]`, `end` `-1` for the end; a file over the output cap is shown up to the cap with a line that gives its length and asks for a range |
-| `view` on a directory | files and directories two levels deep, hidden ones left out, at most 1,000 entries |
+| `view` on a file | numbered lines (`cat -n` style); `view_range` `[start, end]`, `end` `-1` for the end; a file over the output cap is shown up to the cap with a line that gives its length and asks for a range; `[the file is empty]` for a file without a line |
+| `view` on a directory | files and directories two levels deep, hidden ones left out, at most 1,000 entries; `[no entries; hidden ones are not listed]` when there is none |
 | `create` | writes `file_text` to a new file (parent directories are created); refused if the path exists |
 | `str_replace` | replaces `old_str` by `new_str` (empty `new_str` deletes) only when `old_str` occurs exactly once; shows the edited lines with four lines of context |
 | `insert` | inserts `new_str` after line `insert_line` (0 is the top); shows the edited lines |
@@ -414,6 +446,18 @@ outcome only (INV-COD-10). A command that was not run is `refused` since tasks T
   what the tool answered, and no client is sent a line. A reply without a tool call ends the Run as
   completed at any step. For every Run without the coding tool `max_turns` stays advice
   ([014](../../014-agent-harness/tasks.md), T017).
+- **A Run that changes nothing for many steps (INV-COD-38, tasks T121, research D109).** In `build` and
+  `approve` mode the newest result ends with one more line when twelve steps in a row have shown no change of a
+  file, and again after every twelve further ones:
+
+  > `[no change of a file seen in the last {steps} steps: if the task needs one, make a small one now and test it;
+  > if not, reply without a tool call]`
+
+  A step shows a change when the file editor changes a file, or when a command does it visibly: a redirection
+  into a file of the project, `sed -i`, `tee`, `patch`, `git apply` and the like, or a script that writes. What a
+  command does not show is not seen, and what goes to `/tmp` is no work on the project. The line stands where it
+  was first shown, like the line of the steps. The count begins with the Run. Runs in `plan` mode and explorers
+  are never told.
 - **Completion budget.** A coding Run whose Assistant leaves its maximum completion tokens on Auto
   asks for the model's completion cap (16,384 for Qwen3 Coder Next), not the worker's 2,048
   (research E8, D21); for the deployment's own models (`vllm/`, `ollama/`), the cap in the
@@ -422,6 +466,9 @@ outcome only (INV-COD-10). A command that was not run is `refused` since tasks T
 - **Unknown outcomes (INV-COD-07).** A call whose worker was lost is closed by the harness as an
   unknown outcome and told to the model once (INV-HRN-09); it is never executed again, and the
   session it ran in is closed with its attempt.
+- **The check before the end (INV-COD-41 to INV-COD-43, tasks T118 to T120).** In `build` and `approve` mode a
+  reply without a tool call ends the Run only after the platform has run the project's tests on what the Run
+  changed: [work-check.md](work-check.md).
 - **Names (research D12, M3).** `terminal` and `file_editor` join the routed names of spec 015
   (`services/tool_authority.py`), and `coding` joins Core's platform tool types (research E41). A
   Run that does not declare the coding tool and calls either name is refused by the gate that
@@ -731,6 +778,53 @@ is a Run of its own that searches and reads the Run's workspace and answers with
    call of a Run that declares explorers is never in the Run's pending list for a client's tool
    runner, and an owner's write or delete of its Action is refused (409 `An explore call's Action is
    written only by the engine that runs it.`).
+
+## 11. Calls that run at the same time (tasks T122, built on 2026-12-23)
+
+A reply of the model may hold several calls. They run in the order in which the model gave them, because they
+share one shell and one workspace. Neighbours that only read run at the same time (INV-COD-44; research E74,
+D110):
+
+1. **Which calls.** Core proves it from the call itself; nothing that the model or a client says counts:
+   - a `view` of the file editor;
+   - a `terminal` command without `is_input`, `reset`, `background` and `background_id` that is made of plain
+     words, quotes, pipes, `&&`, `||`, `;` and new lines, of output that goes nowhere but to the call or to `/dev/null`, of one `cd` at the very
+     front to a folder that is spelled out, and of programs from this list, without the options that write a
+     file or start another program: `basename`, `cat`, `cmp`, `comm`, `cut`, `diff`, `dirname`, `du`, `echo`,
+     `egrep`, `false`, `fgrep`, `find`, `git` (its reading commands), `grep`, `head`, `id`, `jq`, `ls`, `md5sum`,
+     `nl`, `nproc`, `od`, `paste`, `printf`, `pwd`, `readlink`, `realpath`, `rev`, `rg`, `sed` (printing only),
+     `sha1sum`, `sha256sum`, `sort`, `stat`, `strings`, `tac`, `tail`, `test`, `tr`, `true`, `type`, `uname`,
+     `uniq`, `wc`, `which`, `whoami`, and `xargs` with one of those that read whatever their options are.
+
+   A variable, a substitution, a redirection into a file, a pattern beside a program whose options matter, `$?`
+   of the call before and everything else that the proof does not know make a call run alone. In approve mode a
+   command waits for its owner and runs alone, so only views form groups there.
+2. **How many.** Neighbours form a group of at most `CODING_CALLS_TOGETHER` calls (4 as a default; 1 to 8, a
+   value outside means the nearest one; 1 runs every call alone). A call that has to run alone ends a group and
+   keeps its place.
+3. **What stays the same.** Each call is an Action with facts, a `note` and a result of its own, and an output
+   too long for its answer lies in a file of its own (section 3). The client's frames and the thread's results
+   come in the order of the calls, one call's after another's; what the first answer of a session tells (that
+   it is new, the repository's file) comes with the first of them. One reply stays one step.
+   Each answer is what the call would have got alone (section 3), and afterwards the shell is where the calls
+   would have left it: in the folder of their `cd`s, with the status of the last command as `$?`. The Action and
+   the ledger also keep how many calls ran at once (`together`).
+4. **In the session.** Core sends one request with one token that names every Action
+   ([workspace-session.md](workspace-session.md), section 4). Each command runs in a subshell of the session's
+   shell, so with its variables, functions, aliases and settings, on a terminal of its own; the views are
+   answered first. A command that a call of its own would leave running (after its timeout, or after 30 seconds
+   without output when it gave none) is told to end and killed a second later when it goes on, and its answer
+   says `[stopped after 30 s without new output: it ran beside other calls; send it alone to let it go on]`. A
+   single command among views keeps the rules of section 3. When a command of an earlier call still runs in
+   the terminal, it goes on in the background as it would for any next command, and this once the calls of
+   the group run one after another.
+5. **An older sandbox service** has no such route. It gets the calls one after another.
+
+What the proof takes for granted: a name means the program of that name. A function, an alias or a program of
+the project under such a name could do something else, and the calls beside it might then meet its effect
+sooner or later than in turn. Nothing is gained by that: a call of a group has the session, the mode and the
+limits of any other call. Two texts of the shell differ from a call alone: its own error messages name a script
+and a line instead of `bash:`, and under `set -x` one line of the trace stands in the next answer.
 
 ## 12. What the repository tells agents (tasks T128, built on 2026-12-23)
 

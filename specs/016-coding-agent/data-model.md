@@ -60,7 +60,8 @@ The files of one thread's coding work.
 | owner | the thread's owner, fixed when the workspace is created; its directory is named by the SHA-256 of the owner's id, as the sandbox's per-account directories are today, so that the sandbox's account drain can remove it |
 | thread | the thread it belongs to (one workspace per thread) |
 | tree | the working files; mounted at the environment's workspace path, read-write in build mode and read-only in plan mode |
-| baseline | the tree as imported; never changed after the import; mounted read-only, and only for an export |
+| baseline | the tree as imported; never changed after the import; mounted read-only, for an export and, since tasks T118, beside the tree in a session that can change it |
+| state that a Run found (tasks T118) | for the newest Run that can change the tree: which files differed from the baseline when it began, as digests of their paths and contents; what the check of its work leaves to earlier Runs |
 | undo | the previous content of each file the editor changed, for `undo_edit`, bounded per file and over all files; never mounted |
 | source digest | SHA-256 of the archive it was imported from, or none for an empty workspace |
 | bytes, files | sizes, bounded by the workspace limit |
@@ -72,8 +73,9 @@ Host layout, outside every guest except as stated:
 ```text
 <CODING_WORKSPACE_ROOT>/<owner-hash>/thread-<thread-hash>/
 ├── tree/        # the only directory a session mounts
-├── baseline/    # mounted read-only by the export sandbox only
+├── baseline/    # mounted read-only, by the export sandbox and by sessions that can change the tree
 ├── undo/        # host-side only
+├── run.json     # host-side only: the state in which the newest Run found the tree, digests only
 └── meta.json    # host-side only: the fields above and the index of undo/, no content
 ```
 
@@ -267,6 +269,14 @@ the rows. Rules: INV-COD-29; the proxy's side is INV-COD-30.
   number. Core's admission reads it to give the explorer's calls a read-only session on that Run's
   workspace while the call is open; an entry that is not valid binds the Run to nothing, so its
   calls are refused (contracts/coding-tools.md, section 10).
+- **WorkCheck** (tasks T118, T119): what the sandbox found out about a Run's work, bounded and cleaned by
+  the service before Core reads it: whether anything changed, only documents, or tests too; the commands and
+  where they came from; for each stage the exit code, whether it ended in time and the counts of the runner;
+  the names of tests that fail now and did not before, that failed before too, that failed only once, that
+  the Run removed or that fail in their earlier version; settings of the test runner and installed packages
+  that the Run changed. Core judges it (`services/coding_check.py`) and answers the model and the owner in
+  words of its own; only whether the check passed goes into a record
+  ([contracts/work-check.md](contracts/work-check.md)).
 - **EnvironmentImage**: a name, a prepared read-only root filesystem, the guest path where the
   workspace is mounted (default `/workspace`) and what the toolset contains. Only the operator's
   allow-list (`CODING_ENVIRONMENTS`) names them; nothing is pulled at run time.
@@ -338,13 +348,14 @@ only. New detail keys: `operation`, `outcome`, `exit_code`, `output_chars`, `tru
 `summary_message_id`, `tokens_before`, `tokens_after`, `usage_attempt_id`; since phase 2b,
 `network`, `egress_requests`, `egress_refused`, `egress_bytes_in` and `egress_bytes_out`; since
 phase 2c, `git`, `git_requests`, `git_refused`, `git_pushes`, `git_bytes_in`, `git_bytes_out`,
-`refusal_code`, `old_commit`, `new_commit` and `pack_bytes`; since T079, `steering_messages`.
+`refusal_code`, `old_commit`, `new_commit` and `pack_bytes`; since T079, `steering_messages`; since T122,
+`together`.
 
 | Event type | Written when | Details |
 |---|---|---|
 | `coding_session_opened` | a session reaches `ready` | `mode`, `environment`; since phase 2b `network` (`none`, `allowlist` or `unavailable`) |
 | `coding_session_closed` | a session closes | `reason_code` (below), `calls`, `duration_ms`, `cpu_seconds`; since phase 2b `network`, and, for a session that had the proxy's socket, `egress_requests`, `egress_refused`, `egress_bytes_in`, `egress_bytes_out` |
-| `coding_call_finished` | a coding Action reaches a terminal status | `tool_name`, `operation`, `outcome`, `exit_code`, `output_chars`, `truncated`, `duration_ms` |
+| `coding_call_finished` | a coding Action reaches a terminal status | `tool_name`, `operation`, `outcome`, `exit_code`, `output_chars`, `truncated`, `duration_ms`; since T122 `together`, how many calls ran at the same time as one group, for each call of a group |
 | `coding_push_finished` (phase 2c) | Core reads, at the end of a coding call, a push that the session made during it; one event per push, with the call's Action | `outcome` (`pushed`, `refused`, `rejected`, `failed`: the host's answer was unreadable or, since T082, lost, so the push's result is unknown), `refusal_code` when refused, `old_commit`, `new_commit` (40 hexadecimal digits each), `pack_bytes`, `duration_ms` |
 | `coding_call_decided` (T045) | the owner decides an approve-mode call that waits, in the decision's transaction, with the call's Action | `tool_name`, `outcome` (`approved` or `declined`), `operation` |
 | `coding_steering_taken` (T079) | a turn boundary takes in the owner's waiting messages, in the transaction that writes them to the thread | `turn`, `steering_messages` (how many) |
@@ -355,8 +366,13 @@ phase 2c, `git`, `git_requests`, `git_refused`, `git_pushes`, `git_bytes_in`, `g
 
 New reason codes: for `coding_session_closed`, `run_ended`, `attempt_superseded`, `cancelled`,
 `idle`, `lifetime`, `limit`, `sandbox_error`, `erasure`, since phase 2b `network_changed`, and in phase 2c `git_changed`; for the Run, `context_exhausted` and, since tasks
-T116, `reply_cut_off` (each an `agent_run_failed` of spec 014 with that code). `operation` is one of `command`, `input`, `reset`,
-`view`, `create`, `str_replace`, `insert`, `undo_edit`. No event holds a command, a path, file
+T116, `reply_cut_off` (each an `agent_run_failed` of spec 014 with that code), and since tasks T119
+`unverified`, for a Run whose work the project's own tests do not bear out (INV-COD-42). `operation` is one
+of `command`, `input`, `reset`,
+`view`, `create`, `str_replace`, `insert`, `undo_edit`, and since T119, for the platform's own two calls
+before a Run may end, `plan` (the Action `coding.check`: what there is to check) and `check` (a `terminal`
+call that runs the project's tests, whose exit code is 0 when the check passed and 1 when it did not). No
+event holds a command, a path, file
 content, output, a summary's text, an error text, a host name or the name of a repository or a
 branch; the proxy's log lines (phase 2b) hold the host but never a path, a query, a header value or
 a body, and the git proxy's (phase 2c) the repository's id and the commit ids but never a token, a
@@ -391,7 +407,10 @@ path, a name or a body. In phase 2c `coding_session_opened` also holds `git` and
   explorer's start, commands, views and end, and its own end, never a task or a report.
 - In a coding Run: each tool result is the text that the model sees (a capped command output, a
   numbered excerpt of a file, or a fixed refusal); a Run that cannot continue ends with a fixed text
-  and its reason code, as every Agent Mode Run does (INV-HRN-05).
+  and its reason code, as every Agent Mode Run does (INV-HRN-05). Since tasks T119 a Run that changed its
+  workspace ends with the platform's own line below its last reply, what the project's tests showed, or as
+  `failed` with a text that begins with `Not verified:`
+  ([contracts/work-check.md](contracts/work-check.md), section 4).
 - Through the workspace routes: sizes and times only; the content leaves only as an exported file of
   the owner.
 
@@ -415,6 +434,8 @@ path, a name or a body. In phase 2c `coding_session_opened` also holds `git` and
 | `CODING_SESSIONS_PER_OWNER` | 2 | workspace-session |
 | `CODING_SESSIONS_TOTAL`, `CODING_WORKSPACES_PER_OWNER` | 8 sessions in all (explorers' and the ones being opened included), 10 workspaces for an owner | workspace-session (T087) |
 | `CODING_SESSION_CPUS`, `CODING_SESSION_CPU_SECONDS` | 2, 7,200 | workspace-session |
+| `CODING_CHECK_SECONDS` (T118) | 600 (how long a project's whole test suites may take in the check of a Run's work; read by the sandbox) | work-check |
+| `CODING_CALLS_TOGETHER` (T122) | 4 (how many calls of one reply that only read run at the same time, 1 to 8, where 1 runs each alone; read by the API) | coding-tools |
 | `CODING_EGRESS_ENABLED`, `CODING_EGRESS_OWNERS`, `CODING_EGRESS_DENIED_OWNERS` | `false`, nobody, nobody | egress-and-abuse |
 | `CODING_EGRESS_DEFAULT_HOSTS`, `CODING_EGRESS_DENIED_HOSTS`, `CODING_EGRESS_MAX_OWNER_HOSTS` | registries and git hosts, none, 20 | egress-and-abuse |
 | `CODING_EGRESS_REQUESTS_PER_MINUTE`, `CODING_EGRESS_MAX_CONNECTIONS` | 600, 16 | egress-and-abuse |

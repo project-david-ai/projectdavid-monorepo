@@ -1,4 +1,30 @@
 <!--
+Sync Impact Report (6.3.0)
+- Version change: 6.2.0 -> 6.3.0 (MINOR: principle X gains a requirement; nothing is weakened or removed).
+  It takes effect when the pull request that carries it merges: the check of a coding Run's work (spec
+  016, tasks T118 to T120), which the maintainer made a requirement of the coding agent that is not up for
+  negotiation, and of no other Agent Mode Run for now.
+- Principle modified: X gains a sentence after the one on coding sessions: a coding Run that may have
+  changed its workspace is never completed on its model's word; the platform itself runs the project's own
+  tests on the work, held against the state that the task began with, and work that they do not bear out
+  ends as failed and says so. Why: the first reply without a tool call ended a Run as completed whatever it
+  said, and whether a test had been run, with which command and with which result was nowhere looked at
+  (GAP-97). The invariants line gains INV-COD-41 to INV-COD-43.
+- Invariants: INV-COD-41, INV-COD-42, INV-COD-43 and INV-COD-44 (calls of one reply that only read run at the
+  same time) are new; INV-COD-38 is restated. 97 new test functions and 235 new required mutants (M-COD41-01
+  to M-COD41-42, M-COD42-01 to M-COD42-41, M-COD43-01 to M-COD43-18, M-COD44-01 to M-COD44-126, M-COD38-31 to
+  M-COD38-38). GAP-97 and GAP-98 are registered and closed.
+- Sections unchanged: principles I to IX and XI; Domain model and invariant catalogue; Development workflow
+  and repository boundaries; Governance.
+- Templates: plan, spec and tasks templates need no change (the plan template's Constitution Check reads
+  this file).
+- Dependent documents: the new contract specs/016-coding-agent/contracts/work-check.md says when a Run is
+  checked, which command counts, what runs, what follows and what the check cannot see. The spec, plan,
+  research, data model, quickstart, tasks, checklist and the other contracts of 016 follow, and the plan and
+  the gap report of 001 name the version.
+-->
+
+<!--
 Sync Impact Report (6.2.0)
 - Version change: 6.1.0 -> 6.2.0 (MINOR: principles I and X gain requirements; nothing is weakened or
   removed). It takes effect when the pull request that carries it merges: prompt caching (spec 016,
@@ -803,7 +829,10 @@ reasoning or error text). An Agent Mode Run never ends silently: it is terminal 
 and a machine-readable reason code, or it waits for its client; its Actions and its attempt end
 in the transaction that ends the Run, whichever process ends it; its turn budget is the Run's and
 not the call's; and a cancel is honoured from any process and is final. A coding session
-(principle IX) lives inside one attempt and is closed with it. What any Run sends its model, an
+(principle IX) lives inside one attempt and is closed with it. A coding Run that may have changed its
+workspace is never completed on its model's word: the platform itself runs the project's own tests on the
+work, held against the state that the task began with, and work that they do not bear out ends as failed
+and says so. What any Run sends its model, an
 agent's or a chat's, is its thread's own conversation and is built to grow at its end, so that a
 provider's prompt cache can serve one call from the one before it: the model is told one time at all
 the calls of a Run, and where its host keeps such a cache a history that no longer fits is cut or
@@ -816,8 +845,10 @@ it is where a lost process, a second worker or a silent stop does the most damag
 make it stoppable, attributable and recoverable without repeating anything. A model remembers nothing
 between two calls, so such a Run sends its first result again with every call that follows, and one
 word that changes at the beginning is paid for at each of them without an answer ever being wrong.
-Invariants: INV-HRN-01 to 10, INV-RUN-08, INV-CNV-10, INV-INF-18, INV-COD-37, INV-COD-38, PI-15,
-PI-16.
+That work holds is said by the one who did it, a word that costs nothing: for code there is evidence, the
+project's own tests, and only the platform can say that they ran.
+Invariants: INV-HRN-01 to 10, INV-RUN-08, INV-CNV-10, INV-INF-18, INV-COD-37, INV-COD-38, INV-COD-41
+to INV-COD-43, PI-15, PI-16.
 
 ### XI. Authority is decided by the platform, never by the model or by a field a client can write
 
@@ -905,4 +936,4 @@ reject a pull request that makes a catalogued invariant unprovable, deletes a ga
 fixing the gap, or leaves a required mutant alive. Exceptions are recorded as gaps, never as
 silent omissions.
 
-**Version**: 6.2.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-23
+**Version**: 6.3.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-23

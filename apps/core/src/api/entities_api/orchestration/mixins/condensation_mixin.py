@@ -129,12 +129,19 @@ class CondensationMixin:
         # begins with all that the call before was sent (INV-COD-37). The stored messages stay
         # what they are.
         steps = getattr(self, "_research_turn_ceiling", None)
+        mode = (getattr(self, "_coding", None) or {}).get("mode")
         items = condensation.with_platform_lines(
             items,
             {message_id: turn for message_id, *_, turn, _guide in rows if turn},
             self._coding_turn(),
             lambda step: coding_tool.steps_line(step, steps),
             lambda reason, step: coding_tool.goes_on_text(reason, step, steps),
+            # Only where the Run may change something: an explorer and a plan never do.
+            **(
+                {"no_change": coding_tool.no_change_line}
+                if mode in coding_tool.WRITE_MODES
+                else {}
+            ),
         )
         state = (
             await run_tracked_sync(

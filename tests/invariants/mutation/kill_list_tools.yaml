@@ -530,7 +530,7 @@ mutants:
     invariant: INV-COD-46
     file: apps/core/src/api/entities_api/services/coding_tool.py
     edits:
-      - find: "                Action.id != action_id,\n"
+      - find: "                Action.id.notin_([known for known in action_ids if known]),\n"
         replace: ""
     tests: [test_coding_terminal.py::test_the_model_is_told_when_the_session_that_it_worked_in_is_gone]
     rationale: "The first session of a thread is told as one that took another's place."
@@ -633,7 +633,7 @@ mutants:
     invariant: INV-COD-47
     file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
     edits:
-      - find: "                    seconds=coding_approval.approval_seconds(),\n                    **about,\n"
+      - find: "                    seconds=coding_approval.approval_seconds(),\n                    **self._about(tool, arguments),\n"
         replace: "                    seconds=coding_approval.approval_seconds(),\n"
     tests: [test_coding_terminal.py::test_who_approves_a_call_sees_its_note_and_that_it_is_for_the_background]
     rationale: "Who approves a call sees neither its note nor that it starts a command in the background."
@@ -715,8 +715,8 @@ mutants:
     invariant: INV-COD-48
     file: apps/core/src/api/sandbox/services/coding/service.py
     edits:
-      - find: "        if opened and session.guide is not None:\n"
-        replace: "        if session.guide is not None:\n"
+      - find: "    if result[\"session_opened\"] and session.guide is not None:\n"
+        replace: "    if session.guide is not None:\n"
     tests: [test_coding_guide.py::test_a_session_brings_the_file_with_its_first_call_alone]
     rationale: "Every call of a session brings the text once more."
 

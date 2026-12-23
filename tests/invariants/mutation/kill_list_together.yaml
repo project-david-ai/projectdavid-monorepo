@@ -1,0 +1,1178 @@
+# Required mutation kill list, part 11: calls of one reply that run at the same time (spec 016 T122,
+# contracts/coding-tools.md section 11; GAP-98). Only calls that provably read form a group
+# (INV-COD-44), and nothing else about them changes. Same schema as kill_list.yaml, whose header
+# describes it; read after kill_list.yaml. The group in a real session is proven in gVisor, not here
+# (apps/core/tests/sandbox_isolation/test_coding_together.py).
+version: 1
+mutants:
+  # ---------------------------------------------------------------- which commands only read
+  - id: M-COD44-01
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "    if len(command) > MAX_COMMAND_CHARS or _CONTROL.search(command):\n"
+        replace: "    if len(command) > MAX_COMMAND_CHARS:\n"
+    tests: [test_coding_together.py::test_a_command_is_proven_to_read_only_by_its_words_alone]
+    rationale: "A command with control characters, which the terminal may read as a key, counts as a look."
+
+  - id: M-COD44-02
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "    if len(command) > MAX_COMMAND_CHARS or _CONTROL.search(command):\n"
+        replace: "    if _CONTROL.search(command):\n"
+    tests: [test_coding_together.py::test_a_command_is_proven_to_read_only_by_its_words_alone]
+    rationale: "A command of any length is read letter by letter in the loop that serves every Run."
+
+  - id: M-COD44-03
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "            if place == 0 and any(word.status for word in words):\n"
+        replace: "            if False:\n"
+    tests: [test_coding_together.py::test_a_command_is_proven_to_read_only_by_its_words_alone]
+    rationale: "`echo $?` runs beside the call whose status it asks for."
+
+  - id: M-COD44-04
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "                if place or len(pipeline) > 1 or not _spelled_out(arguments):\n"
+        replace: "                if len(pipeline) > 1 or not _spelled_out(arguments):\n"
+    tests: [test_coding_together.py::test_a_command_is_proven_to_read_only_by_its_words_alone]
+    rationale: "A folder change behind another command counts as if it stood in front, so later calls start in the wrong folder."
+
+  - id: M-COD44-05
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "                if place or len(pipeline) > 1 or not _spelled_out(arguments):\n"
+        replace: "                if place or not _spelled_out(arguments):\n"
+    tests: [test_coding_together.py::test_a_command_is_proven_to_read_only_by_its_words_alone]
+    rationale: "A cd inside a pipeline, which leaves the shell where it is, moves it."
+
+  - id: M-COD44-06
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "        and not words[0].expands\n"
+        replace: ""
+    tests: [test_coding_together.py::test_a_command_is_proven_to_read_only_by_its_words_alone]
+    rationale: "`cd s*` and `cd ~` lead to a folder with that very name."
+
+  - id: M-COD44-07
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "        and bool(words[0].text)\n"
+        replace: ""
+    tests: [test_coding_together.py::test_a_command_is_proven_to_read_only_by_its_words_alone]
+    rationale: "`cd \"\"` counts as a folder that is spelled out."
+
+  - id: M-COD44-08
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "        and not words[0].text.startswith(\"-\")\n"
+        replace: ""
+    tests: [test_coding_together.py::test_a_command_is_proven_to_read_only_by_its_words_alone]
+    rationale: "`cd -` counts as a folder that is spelled out, and leads the later calls somewhere else."
+
+  - id: M-COD44-09
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "(?=[ \\t\\n;&|]|\\Z)\"\n"
+        replace: "\"\n"
+    tests: [test_coding_together.py::test_a_command_is_proven_to_read_only_by_its_words_alone]
+    rationale: "Output to /dev/nullx is taken for output that goes nowhere, although it writes a file."
+
+  - id: M-COD44-10
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "        elif text[at] in _BREAKS:\n            raise _Unproven\n"
+        replace: "        elif text[at] in _BREAKS:\n            at += 1\n"
+    tests: [test_coding_together.py::test_a_command_is_proven_to_read_only_by_its_words_alone]
+    rationale: "`cat a > b` counts as a command that reads three files."
+
+  - id: M-COD44-11
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "        elif text[at] == \"#\":\n"
+        replace: "        elif False:\n"
+    tests: [test_coding_together.py::test_a_command_is_proven_to_read_only_by_its_words_alone]
+    rationale: "What stands behind a comment is read as part of it, so a command on the next line is not seen."
+
+  - id: M-COD44-12
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "                    continue  # an empty line, or a command that goes on in the next\n                raise _Unproven\n"
+        replace: "                    pass\n                continue\n"
+    tests: [test_coding_together.py::test_a_command_is_proven_to_read_only_by_its_words_alone]
+    rationale: "A line that the shell refuses, such as `|| ls`, counts as a look."
+
+  - id: M-COD44-13
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "        if operator in (\"&&\", \"||\", \"|\"):\n            raise _Unproven\n"
+        replace: ""
+    tests: [test_coding_together.py::test_a_command_is_proven_to_read_only_by_its_words_alone]
+    rationale: "A command that waits for its other half counts as a look, and holds the shell."
+
+  - id: M-COD44-14
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "        elif character == \"`\" or (\n            character == \"$\" and at + 1 < len(text) and text[at + 1] not in _BREAKS\n        ):\n"
+        replace: "        elif (\n            character == \"$\" and at + 1 < len(text) and text[at + 1] not in _BREAKS\n        ):\n"
+    tests: [test_coding_together.py::test_a_command_is_proven_to_read_only_by_its_words_alone]
+    rationale: "A command between backticks is taken for a word."
+
+  - id: M-COD44-15
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "        elif character == \"`\" or (\n            character == \"$\" and at + 1 < len(text) and text[at + 1] not in _BREAKS\n        ):\n"
+        replace: "        elif character == \"`\":\n"
+    tests: [test_coding_together.py::test_a_command_is_proven_to_read_only_by_its_words_alone]
+    rationale: "A variable, whose value nobody has read, is taken for a word."
+
+  - id: M-COD44-16
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "            if character in _PATTERN or (character == \"~\" and not word.text):\n"
+        replace: "            if character in _PATTERN:\n"
+    tests: [test_coding_together.py::test_a_command_is_proven_to_read_only_by_its_words_alone]
+    rationale: "A home folder is taken for a folder named `~`."
+
+  - id: M-COD44-17
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "        elif character == \"`\" or _EXPANSION.match(text, at):\n"
+        replace: "        elif character == \"`\":\n"
+    tests: [test_coding_together.py::test_a_command_is_proven_to_read_only_by_its_words_alone]
+    rationale: "A substitution inside double quotes runs a command that nobody has looked at."
+
+  - id: M-COD44-18
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "        elif character == \"`\" or _EXPANSION.match(text, at):\n"
+        replace: "        elif _EXPANSION.match(text, at):\n"
+    tests: [test_coding_together.py::test_a_command_is_proven_to_read_only_by_its_words_alone]
+    rationale: "Backticks inside double quotes run a command that nobody has looked at."
+
+  - id: M-COD44-19
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "    word.status = True\n"
+        replace: ""
+    tests: [test_coding_together.py::test_a_command_is_proven_to_read_only_by_its_words_alone]
+    rationale: "The status of the call before is asked for by a call that runs beside it."
+
+  - id: M-COD44-20
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "    if any(word.expands for word in arguments):\n        return None\n"
+        replace: ""
+    tests: [test_coding_together.py::test_a_command_is_proven_to_read_only_by_its_words_alone]
+    rationale: "A pattern stands for file names, and one of them may read as an option that writes."
+
+  # ---------------------------------------------------------------- which programs and options
+  - id: M-COD44-21
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "        return texts is not None and not any(t.startswith(options) for t in texts)\n"
+        replace: "        return texts is not None and not any(t in options for t in texts)\n"
+    tests: [test_coding_together.py::test_a_command_is_proven_to_read_only_by_its_words_alone]
+    rationale: "An option that starts a program is known only when its value stands apart."
+
+  - id: M-COD44-22
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "    \"find\": _without(\"-delete\", \"-exec\", \"-fls\", \"-fprint\", \"-ok\"),\n"
+        replace: "    \"find\": _without(\"-exec\", \"-fls\", \"-fprint\", \"-ok\"),\n"
+    tests: [test_coding_together.py::test_a_command_is_proven_to_read_only_by_its_words_alone]
+    rationale: "A find that deletes what it finds counts as a look."
+
+  - id: M-COD44-23
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "    \"find\": _without(\"-delete\", \"-exec\", \"-fls\", \"-fprint\", \"-ok\"),\n"
+        replace: "    \"find\": _without(\"-delete\", \"-exec\", \"-fls\", \"-ok\"),\n"
+    tests: [test_coding_together.py::test_a_command_is_proven_to_read_only_by_its_words_alone]
+    rationale: "A find that writes its list to a file counts as a look."
+
+  - id: M-COD44-24
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "    \"find\": _without(\"-delete\", \"-exec\", \"-fls\", \"-fprint\", \"-ok\"),\n"
+        replace: "    \"find\": _without(\"-delete\", \"-fls\", \"-fprint\", \"-ok\"),\n"
+    tests: [test_coding_together.py::test_a_command_is_proven_to_read_only_by_its_words_alone]
+    rationale: "A find that runs a program on what it finds counts as a look."
+
+  - id: M-COD44-25
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "    \"printf\": _without(\"-v\"),\n"
+        replace: "    \"printf\": _always,\n"
+    tests: [test_coding_together.py::test_a_command_is_proven_to_read_only_by_its_words_alone]
+    rationale: "A printf that sets a variable of the shell counts as a look, and the variable is lost."
+
+  - id: M-COD44-26
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "    \"rg\": _without(\"--hostname-bin\", \"--pre\"),\n"
+        replace: "    \"rg\": _always,\n"
+    tests: [test_coding_together.py::test_a_command_is_proven_to_read_only_by_its_words_alone]
+    rationale: "A search that starts a program for each file counts as a look."
+
+  - id: M-COD44-27
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "    \"sort\": _matching(r\"-.*o\"),\n"
+        replace: "    \"sort\": _matching(r\"-o|--o\"),\n"
+    tests: [test_coding_together.py::test_a_command_is_proven_to_read_only_by_its_words_alone]
+    rationale: "`sort -uo names names` writes a file and counts as a look."
+
+  - id: M-COD44-28
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "    \"sort\": _matching(r\"-.*o\"),\n"
+        replace: "    \"sort\": _matching(r\"-[^-]*o|--o\"),\n"
+    tests: [test_coding_together.py::test_a_command_is_proven_to_read_only_by_its_words_alone]
+    rationale: "`sort --compress-program` starts a program and counts as a look."
+
+  - id: M-COD44-29
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "    \"tail\": _matching(r\"-[^-]*[fF]|--[fr]\"),\n"
+        replace: "    \"tail\": _matching(r\"-[fF]|--[fr]\"),\n"
+    tests: [test_coding_together.py::test_a_command_is_proven_to_read_only_by_its_words_alone]
+    rationale: "`tail -nf` follows its file and never ends."
+
+  - id: M-COD44-30
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "    \"uniq\": _uniq,\n"
+        replace: "    \"uniq\": _always,\n"
+    tests: [test_coding_together.py::test_a_command_is_proven_to_read_only_by_its_words_alone]
+    rationale: "The second name that uniq is given is the file that it writes."
+
+  - id: M-COD44-31
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "            if not _SED_OPTIONS.fullmatch(text):\n"
+        replace: "            if not _SED_OPTIONS.match(text):\n"
+    tests: [test_coding_together.py::test_a_command_is_proven_to_read_only_by_its_words_alone]
+    rationale: "`sed -ni` changes the file in its place and counts as a look."
+
+  - id: M-COD44-32
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "    return bool(scripts) and all(_SED_SCRIPT.fullmatch(script) for script in scripts)\n"
+        replace: "    return bool(scripts) and bool(_SED_SCRIPT.fullmatch(scripts[0]))\n"
+    tests: [test_coding_together.py::test_a_command_is_proven_to_read_only_by_its_words_alone]
+    rationale: "Only the first of sed's scripts is read, and the second one writes a file."
+
+  - id: M-COD44-33
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "    return bool(scripts) and all(_SED_SCRIPT.fullmatch(script) for script in scripts)\n"
+        replace: "    return bool(scripts) and all(_SED_SCRIPT.match(script) for script in scripts)\n"
+    tests: [test_coding_together.py::test_a_command_is_proven_to_read_only_by_its_words_alone]
+    rationale: "The rest of a sed script, which may write a file or run a command, is not read."
+
+  - id: M-COD44-34
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "        re.compile(r\"--(?:ext|ou)\"),\n"
+        replace: "        re.compile(r\"--(?:ext|output)\"),\n"
+    tests: [test_coding_together.py::test_a_command_is_proven_to_read_only_by_its_words_alone]
+    rationale: "git takes `--ou` for `--output` and writes the file."
+
+  - id: M-COD44-35
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "        re.compile(r\"--(?:ext|ou)\"),\n"
+        replace: "        re.compile(r\"--ou\"),\n"
+    tests: [test_coding_together.py::test_a_command_is_proven_to_read_only_by_its_words_alone]
+    rationale: "git starts the program that the repository names for its differences."
+
+  - id: M-COD44-36
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "    \"grep\": re.compile(r\"--op|-[^-]*O\"),\n"
+        replace: "    \"grep\": re.compile(r\"--op|-O\"),\n"
+    tests: [test_coding_together.py::test_a_command_is_proven_to_read_only_by_its_words_alone]
+    rationale: "`git grep -nO` opens its finds in a program."
+
+  - id: M-COD44-37
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "        return (command != \"stash\" or bool(rest)) and all(\n"
+        replace: "        return all(\n"
+    tests: [test_coding_together.py::test_a_command_is_proven_to_read_only_by_its_words_alone]
+    rationale: "`git stash` puts the changes away and counts as a look."
+
+  - id: M-COD44-38
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "            listing.fullmatch(text) for text in rest\n"
+        replace: "            listing.fullmatch(text) or text[0] != \"-\" for text in rest\n"
+    tests: [test_coding_together.py::test_a_command_is_proven_to_read_only_by_its_words_alone]
+    rationale: "`git branch new` and `git tag v1` count as looks."
+
+  - id: M-COD44-39
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "    return at < len(arguments) and arguments[at].text in _PLAIN\n"
+        replace: "    return at < len(arguments) and arguments[at].text in _READS\n"
+    tests: [test_coding_together.py::test_a_command_is_proven_to_read_only_by_its_words_alone]
+    rationale: "xargs hands a program options that nobody has read, such as find's -delete."
+
+  - id: M-COD44-40
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "        \"tac\",\n"
+        replace: "        \"tac\",\n        \"tee\",\n"
+    tests: [test_coding_together.py::test_a_command_is_proven_to_read_only_by_its_words_alone]
+    rationale: "tee writes its files and counts as a look."
+
+  - id: M-COD44-41
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "        \"wc\",\n"
+        replace: "        \"wc\",\n        \"awk\",\n"
+    tests: [test_coding_together.py::test_a_command_is_proven_to_read_only_by_its_words_alone]
+    rationale: "awk writes files and runs commands from its own language, and counts as a look."
+
+  # ---------------------------------------------------------------- which calls form a group
+  - id: M-COD44-42
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "        if most > 1 and call.get(\"id\") and ids[call[\"id\"]] == 1:\n"
+        replace: "        if most > 1 and call.get(\"id\"):\n"
+    tests: [test_coding_together.py::test_two_calls_with_one_id_run_alone]
+    rationale: "Two calls with one id run together, and an answer finds its way to the wrong one."
+
+  - id: M-COD44-43
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "        if most > 1 and call.get(\"id\") and ids[call[\"id\"]] == 1:\n"
+        replace: "        if most > 1 and ids[call.get(\"id\")] == 1:\n"
+    tests: [test_coding_together.py::test_a_call_that_is_more_than_a_look_or_has_no_name_runs_alone]
+    rationale: "A call without an id runs in a group, and its answer finds no way back."
+
+  - id: M-COD44-44
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "        if member is None or len(group) == most:\n"
+        replace: "        if member is None:\n"
+    tests: [test_coding_together.py::test_only_neighbours_that_read_form_a_group_and_no_more_than_the_operator_allows]
+    rationale: "A reply with a hundred reads starts a hundred programs at once."
+
+  - id: M-COD44-45
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "        if member is None or len(group) == most:\n"
+        replace: "        if len(group) == most:\n"
+    tests: [test_coding_together.py::test_only_neighbours_that_read_form_a_group_and_no_more_than_the_operator_allows]
+    rationale: "A read behind a test run or an edit runs before it, and shows the state from before."
+
+  - id: M-COD44-46
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "    if tool not in coding_tool.CODING_TOOL_NAMES or coding_approval.needs_approval(\n        coding, tool, arguments\n    ):\n"
+        replace: "    if tool not in coding_tool.CODING_TOOL_NAMES:\n"
+    tests: [test_coding_together.py::test_a_command_that_waits_for_its_owner_is_never_in_a_group]
+    rationale: "A command that waits for its owner's yes runs with the calls beside it."
+
+  - id: M-COD44-47
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "        view = command == \"view\" and isinstance(arguments.get(\"path\"), str)\n"
+        replace: "        view = isinstance(arguments.get(\"path\"), str)\n"
+    tests: [test_coding_together.py::test_a_call_that_is_more_than_a_look_or_has_no_name_runs_alone]
+    rationale: "An edit counts as a look and runs beside the calls that read the same file."
+
+  - id: M-COD44-48
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "        or arguments.get(\"is_input\", False) is not False\n"
+        replace: ""
+    tests: [test_coding_together.py::test_a_call_that_is_more_than_a_look_or_has_no_name_runs_alone]
+    rationale: "Text for the program that runs in the terminal is run as a command beside others."
+
+  - id: M-COD44-49
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "        or arguments.get(\"reset\", False) is not False\n"
+        replace: ""
+    tests: [test_coding_together.py::test_a_call_that_is_more_than_a_look_or_has_no_name_runs_alone]
+    rationale: "A call that asks for a new shell runs beside others in the old one."
+
+  - id: M-COD44-50
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "        or type(arguments.get(\"timeout\")) not in (int, float, type(None))\n"
+        replace: ""
+    tests: [test_coding_together.py::test_a_call_that_is_more_than_a_look_or_has_no_name_runs_alone]
+    rationale: "A call with a timeout that is no number takes the whole group down."
+
+  - id: M-COD44-51
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "    return read and Member(tool, arguments, call[\"id\"], read.directory)\n"
+        replace: "    return read and Member(tool, arguments, call[\"id\"])\n"
+    tests: [test_coding_together.py::test_only_neighbours_that_read_form_a_group_and_no_more_than_the_operator_allows]
+    rationale: "The session does not learn where the calls lead its shell."
+
+  - id: M-COD44-52
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "    return min(max(value, 1), MAX_TOGETHER)\n"
+        replace: "    return max(value, 1)\n"
+    tests: [test_coding_together.py::test_the_operator_sets_how_many_calls_run_at_once]
+    rationale: "A setting beyond what the sandbox takes makes it refuse every group."
+
+  - id: M-COD44-53
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "DEFAULT_TOGETHER = 4\n"
+        replace: "DEFAULT_TOGETHER = 1\n"
+    tests:
+      - test_coding_together.py::test_the_operator_sets_how_many_calls_run_at_once
+      - test_coding_together.py::test_reads_of_a_reply_go_to_the_session_together_and_everything_keeps_its_order
+    rationale: "Where the operator says nothing, every call runs alone, as before (GAP-98)."
+
+  - id: M-COD44-54
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                    self._coding[\"together\"] = coding_together.limit()\n"
+        replace: ""
+    tests: [test_coding_together.py::test_reads_of_a_reply_go_to_the_session_together_and_everything_keeps_its_order]
+    rationale: "The engine never lets two calls run at the same time (GAP-98)."
+
+  - id: M-COD44-55
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py
+    edits:
+      - find: "            and CODING_TOOL_NAMES <= allowed_platform_tool_names\n"
+        replace: ""
+    tests: [test_coding_together.py::test_calls_that_have_to_pass_a_gate_each_never_run_as_a_group]
+    rationale: "A group runs calls that would be refused one by one, when the Assistant's tools cannot be read."
+
+  - id: M-COD44-56
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py
+    edits:
+      - find: "            and not getattr(self, \"_research_output_role\", None)\n"
+        replace: ""
+    tests: [test_coding_together.py::test_calls_that_have_to_pass_a_gate_each_never_run_as_a_group]
+    rationale: "A group runs calls past the limits of a research Run."
+
+  - id: M-COD44-57
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "            *([together_line(coding)] if coding.get(\"together\", 1) > 1 else []),\n"
+        replace: ""
+    tests: [test_coding_together.py::test_the_model_is_told_how_to_get_reads_run_at_the_same_time]
+    rationale: "The model is not told that it may send reads together, and sends them one by one (GAP-98)."
+
+  - id: M-COD44-58
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "            *([together_line(coding)] if coding.get(\"together\", 1) > 1 else []),\n"
+        replace: "            *([together_line(coding)] if coding.get(\"together\") else []),\n"
+    tests: [test_coding_together.py::test_the_model_is_told_how_to_get_reads_run_at_the_same_time]
+    rationale: "The model is promised what the operator has switched off."
+
+  - id: M-COD44-59
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "    if coding.get(\"mode\") != APPROVE:\n        reads += (\n"
+        replace: "    if True:\n        reads += (\n"
+    tests: [test_coding_together.py::test_the_model_is_told_how_to_get_reads_run_at_the_same_time]
+    rationale: "In approve mode the model is told that commands run at the same time, although each waits for its owner."
+
+  # ---------------------------------------------------------------- Core's side of a group: its order, its record and its admission
+  - id: M-COD44-60
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py
+    edits:
+      - find: "            if place < grouped:\n                continue  # It ran with the calls before it.\n"
+        replace: ""
+    tests: [test_coding_together.py::test_reads_of_a_reply_go_to_the_session_together_and_everything_keeps_its_order]
+    rationale: "The calls of a group run a second time, one by one."
+
+  - id: M-COD44-61
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "        # As for a single call, the Run is in progress before a call has its Action (GAP-56).\n        await self._native_exec.update_run_status(run_id, StatusEnum.in_progress.value)\n"
+        replace: ""
+    tests: [test_coding_together.py::test_reads_of_a_reply_go_to_the_session_together_and_everything_keeps_its_order]
+    rationale: "Core refuses the group, because its Run still waits for the answers (GAP-56)."
+
+  - id: M-COD44-62
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "                if place:\n                    # As between two calls that run one after another: a Run that has ended\n                    # meanwhile gets no more results.\n                    await self._native_exec.assert_execution_active(run_id)\n"
+        replace: ""
+    tests: [test_coding_together.py::test_a_run_that_ends_during_a_group_gets_no_more_of_its_answers]
+    rationale: "A Run that its owner cancelled goes on writing the answers of the group."
+
+  - id: M-COD44-63
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "                    added={\"together\": len(members)},\n"
+        replace: "                    added={},\n"
+    tests: [test_coding_together.py::test_reads_of_a_reply_go_to_the_session_together_and_everything_keeps_its_order]
+    rationale: "No record says that calls ran at the same time, so their times add up to more than the Run took."
+
+  - id: M-COD44-64
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "        except coding_tool.CallsNotServed:\n"
+        replace: "        except NotImplementedError:\n"
+    tests: [test_coding_together.py::test_a_sandbox_of_an_older_release_gets_the_calls_one_after_another]
+    rationale: "Between the updates of the two services every reply with two reads fails."
+
+  - id: M-COD44-65
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "                    yield {**message, \"call\": place}\n"
+        replace: "                    yield message\n"
+    tests: [test_coding_together.py::test_a_sandbox_of_an_older_release_gets_the_calls_one_after_another]
+    rationale: "The answers of an older sandbox belong to no call."
+
+  - id: M-COD44-66
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "            if 0 <= call < len(self._kept):\n                self._kept[call].append(message)\n"
+        replace: "            self._kept[place].append(message)\n"
+    tests: [test_coding_together.py::test_reads_of_a_reply_go_to_the_session_together_and_everything_keeps_its_order]
+    rationale: "The first call of a group gets what the others say."
+
+  - id: M-COD44-67
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "            if 0 <= call < len(self._kept):\n"
+        replace: "            if call < len(self._kept):\n"
+    tests: [test_coding_together.py::test_a_group_whose_session_breaks_off_keeps_the_answers_that_had_come]
+    rationale: "A message for a call that does not exist is another call's answer."
+
+  - id: M-COD44-68
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "            \"directory\": self.directory,\n"
+        replace: "            \"directory\": None,\n"
+    tests: [test_coding_together.py::test_only_neighbours_that_read_form_a_group_and_no_more_than_the_operator_allows]
+    rationale: "The session is not told where the calls lead its shell."
+
+  - id: M-COD44-69
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "                {\"action_ids\": list(action_ids)}\n                if action_ids\n"
+        replace: "                {\"action_id\": action_ids[0]}\n                if action_ids\n"
+    tests: [test_coding_together.py::test_reads_of_a_reply_go_to_the_session_together_and_everything_keeps_its_order]
+    rationale: "The token of a group names its first call only."
+
+  - id: M-COD44-70
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "            if response.status_code == 404:\n                raise CallsNotServed(\"The sandbox does not serve this call.\")\n"
+        replace: ""
+    tests: [test_coding_together.py::test_a_group_is_one_request_and_a_service_without_the_route_is_told_apart]
+    rationale: "Core does not see that an older sandbox has no such route, and the calls fail."
+
+  - id: M-COD44-71
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "            if response.status_code == 404:\n                raise CallsNotServed(\"The sandbox does not serve this call.\")\n"
+        replace: "            if response.status_code != 200:\n                raise CallsNotServed(\"The sandbox does not serve this call.\")\n"
+    tests: [test_coding_together.py::test_a_group_is_one_request_and_a_service_without_the_route_is_told_apart]
+    rationale: "Calls that Core's admission refused are sent again, one by one."
+
+  - id: M-COD44-72
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
+    edits:
+      - find: "        \"action_id\" in claims\n        or not isinstance(named, list)\n"
+        replace: "        not isinstance(named, list)\n"
+    tests: [test_coding_together.py::test_a_group_is_admitted_as_a_whole_or_not_at_all]
+    rationale: "A token that names one call and a group at once is taken for either."
+
+  - id: M-COD44-73
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
+    edits:
+      - find: "        or not 2 <= len(named) <= harness_vocabulary.CODING_TOGETHER_MAX\n"
+        replace: ""
+    tests: [test_coding_together.py::test_a_group_is_admitted_as_a_whole_or_not_at_all]
+    rationale: "Core admits a group of any size with one token."
+
+  - id: M-COD44-74
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
+    edits:
+      - find: "        or not all(_bounded_id(value) for value in named)\n"
+        replace: ""
+    tests: [test_coding_together.py::test_a_group_is_admitted_as_a_whole_or_not_at_all]
+    rationale: "The name of an Action that is no text reaches the database's query, and the admission breaks off."
+
+  - id: M-COD44-75
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
+    edits:
+      - find: "        if len(actions) != len(action_ids) or any(\n"
+        replace: "        if not actions or any(\n"
+    tests: [test_coding_together.py::test_a_group_is_admitted_as_a_whole_or_not_at_all]
+    rationale: "A group is admitted although one of its Actions is unknown, or stands there twice."
+
+  - id: M-COD44-76
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
+    edits:
+      - find: "        if any(\n            coding_approval.refused_at_admission(coding, action) for action in actions\n        ):\n"
+        replace: "        if coding_approval.refused_at_admission(coding, actions[0]):\n"
+    tests: [test_coding_together.py::test_no_group_carries_a_command_past_the_owner_who_has_to_approve_it]
+    rationale: "A command that nobody approved runs behind a view in a group."
+
+  - id: M-COD44-77
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
+    edits:
+      - find: "        if len(actions) > 1 and any(\n"
+        replace: "        if False and any(\n"
+    tests: [test_coding_together.py::test_a_group_is_admitted_as_a_whole_or_not_at_all]
+    rationale: "Core admits typed input, a reset or an edit beside other calls."
+
+  - id: M-COD44-78
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/harness/hooks.py
+    edits:
+      - find: "    if isinstance(together, int) and 2 <= together <= v.CODING_TOGETHER_MAX:\n"
+        replace: "    if together:\n"
+    tests: [test_coding_together.py::test_how_many_calls_ran_at_once_is_kept_only_as_a_number_within_its_bounds]
+    rationale: "The ledger takes whatever an Action's result holds as the number of calls."
+
+  - id: M-COD44-79
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/execution_ledger_service.py
+    edits:
+      - find: "            \"together\",\n"
+        replace: ""
+    tests: [test_coding_together.py::test_reads_of_a_reply_go_to_the_session_together_and_everything_keeps_its_order]
+    rationale: "The ledger refuses the record of a group, and its Run fails."
+
+  # ---------------------------------------------------------------- the sandbox service's side
+  - id: M-COD44-80
+    invariant: INV-COD-44
+    file: apps/core/src/api/sandbox/routers/coding.py
+    edits:
+      - find: "    calls: list[CallTogether] = Field(min_length=2, max_length=8)\n"
+        replace: "    calls: list[CallTogether] = Field(min_length=1)\n"
+    tests: [test_coding_together.py::test_the_route_runs_nothing_of_a_group_that_is_not_whole_or_not_admitted]
+    rationale: "The service takes a group of any size."
+
+  - id: M-COD44-81
+    invariant: INV-COD-44
+    file: apps/core/src/api/sandbox/routers/coding.py
+    edits:
+      - find: "    directory: str | None = Field(default=None, max_length=4096)\n"
+        replace: "    directory: str | None = None\n"
+    tests: [test_coding_together.py::test_the_route_runs_nothing_of_a_group_that_is_not_whole_or_not_admitted]
+    rationale: "The service takes a folder's name of any length."
+
+  - id: M-COD44-82
+    invariant: INV-COD-44
+    file: apps/core/src/api/sandbox/routers/coding.py
+    edits:
+      - find: "    admission = await _admitted(coding, asked.token, calls=len(asked.calls))\n"
+        replace: "    admission = await _admitted(coding, asked.token)\n"
+    tests: [test_coding_together.py::test_the_route_admits_a_group_once_and_names_the_call_in_every_line]
+    rationale: "Nobody compares how many calls Core admitted with how many are to run."
+
+  - id: M-COD44-83
+    invariant: INV-COD-44
+    file: apps/core/src/api/sandbox/routers/coding.py
+    edits:
+      - find: "        for call in sorted(waiting):\n            await on_result(call, _refusal(TEXT_UNAVAILABLE))\n"
+        replace: ""
+    tests: [test_coding_together.py::test_the_route_answers_every_call_whatever_becomes_of_the_service]
+    rationale: "A call that the service lost has no answer."
+
+  - id: M-COD44-84
+    invariant: INV-COD-44
+    file: apps/core/src/api/sandbox/services/core_artifacts.py
+    edits:
+      - find: "            or len(named) != calls\n"
+        replace: ""
+    tests: [test_coding_together.py::test_the_sandbox_takes_only_an_answer_that_names_an_action_for_each_call]
+    rationale: "More calls run than Core has admitted."
+
+  - id: M-COD44-85
+    invariant: INV-COD-44
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "        if not {\"view\", \"command\"}.issuperset(waiting.values()) or any(\n"
+        replace: "        if any(\n"
+    tests: [test_coding_together.py::test_a_group_is_refused_as_a_whole_when_one_of_its_calls_is_no_look]
+    rationale: "The service runs an edit or typed input beside other calls."
+
+  - id: M-COD44-86
+    invariant: INV-COD-44
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "            \"text\" in request or request.get(\"background\") or \"background_id\" in request\n"
+        replace: "            request.get(\"background\") or \"background_id\" in request\n"
+    tests: [test_coding_together.py::test_a_group_is_refused_as_a_whole_when_one_of_its_calls_is_no_look]
+    rationale: "A call that is not valid reaches the guest with the others."
+
+  - id: M-COD44-87
+    invariant: INV-COD-44
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "        if not self._serves(admission):\n            return await refuse("
+        replace: "        if False:\n            return await refuse("
+    tests: [test_coding_together.py::test_a_group_that_no_session_can_take_is_told_why_for_each_call]
+    rationale: "An explorer's group runs with a network, or in a mode that changes files."
+
+  - id: M-COD44-88
+    invariant: INV-COD-44
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "            request[\"directory\"] = call.get(\"directory\")\n"
+        replace: "            request[\"directory\"] = None\n"
+    tests: [test_coding_together.py::test_the_service_runs_a_group_in_one_session_and_each_call_gets_its_own_answer]
+    rationale: "The shell stays where it was, and the next call starts in the wrong folder."
+
+  - id: M-COD44-89
+    invariant: INV-COD-44
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "            if session.closed_reason is not None:\n                return await refuse(refused(TEXT_ENDED, \"command\", \"failed\"))\n"
+        replace: ""
+    tests: [test_coding_together.py::test_a_group_that_waited_for_a_session_that_has_ended_runs_nothing]
+    rationale: "A group runs in a session that has ended."
+
+  - id: M-COD44-90
+    invariant: INV-COD-44
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "                await self._note_state(session)\n                async for place, message in session.channel.exchange(\n"
+        replace: "                async for place, message in session.channel.exchange(\n"
+    tests: [test_coding_together.py::test_a_group_as_a_runs_first_calls_notes_the_state_that_the_run_found]
+    rationale: "Nobody records in which state a Run found the workspace when its first calls run together."
+
+  - id: M-COD44-91
+    invariant: INV-COD-44
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "                    session.calls += 1\n"
+        replace: ""
+    tests: [test_coding_together.py::test_the_service_runs_a_group_in_one_session_and_each_call_gets_its_own_answer]
+    rationale: "The session does not count the calls of a group."
+
+  - id: M-COD44-92
+    invariant: INV-COD-44
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "                await refuse(await self._failed(session, \"command\"))\n"
+        replace: "                pass\n"
+    tests: [test_coding_together.py::test_a_session_that_dies_during_a_group_ends_every_call_that_is_open]
+    rationale: "The calls that were open when the guest died have no answer."
+
+  - id: M-COD44-93
+    invariant: INV-COD-44
+    file: apps/core/src/api/sandbox/services/coding/session.py
+    edits:
+      - find: "                data = data[: room[call]] if isinstance(data, str) else \"\"\n"
+        replace: "                data = data if isinstance(data, str) else \"\"\n"
+    tests: [test_coding_together.py::test_what_the_guest_says_of_a_group_is_bounded_for_each_call]
+    rationale: "A call of a group streams more output than the operator allows."
+
+  - id: M-COD44-94
+    invariant: INV-COD-44
+    file: apps/core/src/api/sandbox/services/coding/session.py
+    edits:
+      - find: "                or not (call is None or named)\n"
+        replace: ""
+    tests: [test_coding_together.py::test_what_the_guest_says_of_a_group_is_bounded_for_each_call]
+    rationale: "A message of the guest that names its call by anything but a number breaks the group off."
+
+  - id: M-COD44-95
+    invariant: INV-COD-44
+    file: apps/core/src/api/sandbox/services/coding/session.py
+    edits:
+      - find: "                or call not in room\n"
+        replace: "                or (call is not None and call not in range(8))\n"
+    tests: [test_coding_together.py::test_what_the_guest_says_of_a_group_is_bounded_for_each_call]
+    rationale: "What the guest says of a call that has its answer, or that does not exist, breaks the group off."
+
+  # ---------------------------------------------------------------- the group in the guest's shell
+  - id: M-COD44-96
+    invariant: INV-COD-44
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "        if self.running or len(calls) < 2:\n"
+        replace: "        if len(calls) < 2:\n"
+    tests: [test_coding_together.py::test_a_group_tells_of_the_commands_in_the_background_as_single_calls_do]
+    rationale: "A group is typed into a program that still runs in the terminal."
+
+  - id: M-COD44-97
+    invariant: INV-COD-44
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "        if self.running or len(calls) < 2:\n"
+        replace: "        if True:\n"
+    tests: [test_coding_together.py::test_calls_of_a_group_really_run_at_the_same_time]
+    rationale: "The commands of a group run one after another in the shell, and none waits for less (GAP-98)."
+
+  - id: M-COD44-98
+    invariant: INV-COD-44
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "        if self.running or len(calls) < 2:\n"
+        replace: "        if self.running:\n"
+    tests: [test_coding_together.py::test_a_command_that_is_alone_among_views_keeps_the_rights_of_a_call_of_its_own]
+    rationale: "A command that is alone among views is stopped when it takes long."
+
+  - id: M-COD44-99
+    invariant: INV-COD-44
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "        first, cut = self._earlier()\n        self.forget()\n        next(iter(members.values()))"
+        replace: "        first, cut = \"\", 0\n        self.forget()\n        next(iter(members.values()))"
+    tests: [test_coding_together.py::test_a_group_tells_the_end_of_what_ran_before_it_once]
+    rationale: "The end of the command before a group is told to nobody."
+
+  - id: M-COD44-100
+    invariant: INV-COD-44
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "                elif member.is_over():\n"
+        replace: "                else:\n"
+    tests: [test_coding_together.py::test_an_answer_comes_when_its_command_ends_and_holds_what_was_written_last]
+    rationale: "What a command wrote last, or a process that it left, is missing from its answer."
+
+  - id: M-COD44-101
+    invariant: INV-COD-44
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "        shutil.rmtree(folder, ignore_errors=True)\n"
+        replace: ""
+    tests: [test_coding_together.py::test_calls_at_the_same_time_answer_and_leave_the_shell_as_one_after_another]
+    rationale: "Every group leaves its scripts behind in the session's temporary folder."
+
+  - id: M-COD44-102
+    invariant: INV-COD-44
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "        self.ended = [None, None, None, notes] if notes else None\n"
+        replace: "        self.ended = None\n"
+    tests: [test_coding_together.py::test_a_shell_that_is_lost_with_a_group_is_told_and_replaced]
+    rationale: "The model is not told that its shell was lost with what it had set."
+
+  - id: M-COD44-103
+    invariant: INV-COD-44
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "                lines.append(moves[-1])\n"
+        replace: ""
+    tests: [test_coding_together.py::test_calls_at_the_same_time_answer_and_leave_the_shell_as_one_after_another]
+    rationale: "A call behind a `cd` runs in the folder from before it."
+
+  - id: M-COD44-104
+    invariant: INV-COD-44
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "return \"\\n\".join([*lines, *moves, 'return \"$__pd_status\"; } 2>/dev/null'])"
+        replace: "return \"\\n\".join([*lines, 'return \"$__pd_status\"; } 2>/dev/null'])"
+    tests: [test_coding_together.py::test_calls_at_the_same_time_answer_and_leave_the_shell_as_one_after_another]
+    rationale: "The shell is not where the calls of the group lead it."
+
+  - id: M-COD44-105
+    invariant: INV-COD-44
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "'return \"$__pd_status\"; } 2>/dev/null'"
+        replace: "'return 0; } 2>/dev/null'"
+    tests: [test_coding_together.py::test_calls_at_the_same_time_answer_and_leave_the_shell_as_one_after_another]
+    rationale: "The next call asks for the status of the last one, and is told 0."
+
+  - id: M-COD44-106
+    invariant: INV-COD-44
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "        \"shopt -s expand_aliases\\n\"\n"
+        replace: ""
+    tests: [test_coding_together.py::test_calls_at_the_same_time_answer_and_leave_the_shell_as_one_after_another]
+    rationale: "An alias that the model set is unknown to a call of a group."
+
+  - id: M-COD44-107
+    invariant: INV-COD-44
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "        lines, moves = [\"{ ( set -m\"], []\n"
+        replace: "        lines, moves = [\"{ ( :\"], []\n"
+    tests: [test_coding_together.py::test_a_command_that_its_call_would_leave_running_is_stopped_and_the_others_end]
+    rationale: "The commands of a group are no process groups of their own, so none can be stopped."
+
+  - id: M-COD44-108
+    invariant: INV-COD-44
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "        'trap \"exit {stopped}\" TERM; echo \"$BASHPID\" >\"$__pd_at.pid\"\\n'\n"
+        replace: "        'echo \"$BASHPID\" >\"$__pd_at.pid\"\\n'\n"
+    tests: [test_coding_together.py::test_a_command_that_its_call_would_leave_running_is_stopped_and_the_others_end]
+    rationale: "A command that was stopped reports the status 0, as if it had ended well."
+
+  - id: M-COD44-109
+    invariant: INV-COD-44
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "                    signal.SIGKILL if self.stopped else signal.SIGTERM,\n"
+        replace: "                    signal.SIGKILL,\n"
+    tests: [test_coding_together.py::test_git_leaves_no_lock_behind_when_it_is_stopped]
+    rationale: "git is killed while it holds the lock on the index, and every later commit fails."
+
+  - id: M-COD44-110
+    invariant: INV-COD-44
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "                    signal.SIGKILL if self.stopped else signal.SIGTERM,\n"
+        replace: "                    signal.SIGTERM,\n"
+    tests: [test_coding_together.py::test_a_command_that_its_call_would_leave_running_is_stopped_and_the_others_end]
+    rationale: "A command that does not listen to the request to end holds the group for good."
+
+  - id: M-COD44-111
+    invariant: INV-COD-44
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "                os.killpg(\n"
+        replace: "                os.kill(\n"
+    tests: [test_coding_together.py::test_a_command_that_its_call_would_leave_running_is_stopped_and_the_others_end]
+    rationale: "Only the shell of a command is told to end, and what it started runs on."
+
+  - id: M-COD44-112
+    invariant: INV-COD-44
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "        if request.get(\"timeout\") is not None:\n            self.patience = float(\"inf\")\n"
+        replace: ""
+    tests: [test_coding_together.py::test_a_command_that_its_call_would_leave_running_is_stopped_and_the_others_end]
+    rationale: "A command that was given a time is stopped after its silence."
+
+  - id: M-COD44-113
+    invariant: INV-COD-44
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "        return self._answer(\"command\", began, self.stopped)\n"
+        replace: "        return self._answer(\"command\", began, [])\n"
+    tests: [test_coding_together.py::test_a_command_that_its_call_would_leave_running_is_stopped_and_the_others_end]
+    rationale: "The model is not told that its command was stopped, and how to let it go on."
+
+  - id: M-COD44-114
+    invariant: INV-COD-44
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "        if self.stopped or not notes:\n            status, directory, notes = 128 + signal.SIGKILL, None, []\n"
+        replace: ""
+    tests:
+      - test_coding_together.py::test_a_command_that_its_call_would_leave_running_is_stopped_and_the_others_end
+      - test_coding_together.py::test_a_shell_that_is_lost_with_a_group_is_told_and_replaced
+    rationale: "A command that was killed has the status and the folder of the group."
+
+  - id: M-COD44-115
+    invariant: INV-COD-44
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "        for descriptor in (self.fd, self.far, self.marker):\n            os.close(descriptor)\n        if self.record"
+        replace: "        if self.record"
+    tests: [test_coding_together.py::test_a_group_leaves_no_descriptor_open]
+    rationale: "Every group leaves its terminals and pipes open, until the session has none left."
+
+  - id: M-COD44-116
+    invariant: INV-COD-44
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "    for place, call in enumerate(request[\"calls\"]):\n        if call[\"op\"] == \"file_editor\":\n            done(place, shell.tell(editor.run(call), running=False))\n        else:\n            commands.append((place, call))\n"
+        replace: "    for place, call in enumerate(request[\"calls\"]):\n        if call[\"op\"] == \"file_editor\":\n            done(place, shell.tell(editor.run(call), running=False))\n        else:\n            shell.run_together([(place, call)], emit, done)\n"
+    tests: [test_coding_together.py::test_the_service_runs_a_group_in_one_session_and_each_call_gets_its_own_answer]
+    rationale: "The commands of a group run one after another (GAP-98)."
+
+  - id: M-COD44-117
+    invariant: INV-COD-44
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "            \"text\" in request or request.get(\"background\") or \"background_id\" in request\n"
+        replace: "            \"text\" in request or \"background_id\" in request\n"
+    tests: [test_coding_together.py::test_a_group_is_refused_as_a_whole_when_one_of_its_calls_is_no_look]
+    rationale: "The service starts a command in the background among the looks of a group."
+
+  - id: M-COD44-118
+    invariant: INV-COD-44
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "            \"text\" in request or request.get(\"background\") or \"background_id\" in request\n"
+        replace: "            \"text\" in request or request.get(\"background\")\n"
+    tests: [test_coding_together.py::test_a_group_is_refused_as_a_whole_when_one_of_its_calls_is_no_look]
+    rationale: "A call that waits for a command in the background, or stops it, reaches the guest among the looks."
+
+  - id: M-COD44-119
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "        or arguments.get(\"background\", False) is not False\n"
+        replace: ""
+    tests: [test_coding_together.py::test_a_call_that_is_more_than_a_look_or_has_no_name_runs_alone]
+    rationale: "A command that the model starts in the background runs with the looks beside it and is stopped with them."
+
+  - id: M-COD44-120
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "        or arguments.get(\"background_id\") not in (None, 0)\n"
+        replace: ""
+    tests: [test_coding_together.py::test_a_call_that_is_more_than_a_look_or_has_no_name_runs_alone]
+    rationale: "A call about a command in the background is taken for a command of the terminal."
+
+  - id: M-COD44-121
+    invariant: INV-COD-44
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "                    done(place, self.tell(member.answer(began)))\n"
+        replace: "                    done(place, member.answer(began))\n"
+    tests: [test_coding_together.py::test_a_group_tells_of_the_commands_in_the_background_as_single_calls_do]
+    rationale: "A group's answers say nothing of the commands in the background, so an end is told late."
+
+  - id: M-COD44-122
+    invariant: INV-COD-44
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "        self.records = shell.records\n"
+        replace: ""
+    tests: [test_coding_together.py::test_a_long_output_of_a_call_of_a_group_is_kept_whole_in_a_file_of_its_own]
+    rationale: "The long outputs of a group take each other's files."
+
+  - id: M-COD44-123
+    invariant: INV-COD-44
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "                    if place == 0:  # what a single call would say of a new session\n                        result = _with_opening(result, session)\n"
+        replace: "                    result = _with_opening(result, session)\n"
+    tests: [test_coding_together.py::test_what_a_new_session_tells_comes_with_the_first_call_of_its_group]
+    rationale: "Whichever call of a group ends first tells of the new session, and not the first one."
+
+  - id: M-COD44-124
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "                coding_tool.called_before, thread_id, [action_id, *beside]\n"
+        replace: "                coding_tool.called_before, thread_id, [action_id]\n"
+    tests: [test_coding_together.py::test_a_group_shows_what_each_call_is_for_and_its_first_call_tells_of_a_new_session]
+    rationale: "A thread's first group is told that its session took another one's place."
+
+  - id: M-COD44-125
+    invariant: INV-COD-44
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "            done(place, shell.tell(editor.run(call), running=False))\n"
+        replace: "            done(place, editor.run(call))\n"
+    tests: [test_coding_together.py::test_views_side_by_side_tell_once_that_a_command_in_the_background_has_ended]
+    rationale: "A group of views does not say that a command in the background has ended."
+
+  - id: M-COD44-126
+    invariant: INV-COD-44
+    file: apps/core/src/api/entities_api/services/coding_together.py
+    edits:
+      - find: "            if not isinstance(call, int) or isinstance(call, bool):\n"
+        replace: "            if not isinstance(call, int):\n"
+    tests: [test_coding_together.py::test_a_group_whose_session_breaks_off_keeps_the_answers_that_had_come]
+    rationale: "A message that names its call by true is the second call's answer."
+
+  - id: M-COD44-127
+    invariant: INV-COD-44
+    file: apps/core/src/api/sandbox/services/core_artifacts.py
+    edits:
+      - find: "    if actions:\n        answer[\"action_ids\"] = actions\n"
+        replace: ""
+    tests: [test_coding_together.py::test_a_run_of_core_gets_its_group_from_the_sandbox_itself]
+    rationale: "What Core admits for each call never reaches the service, which then runs no group at all."
+
+  # ---------------------------------------------------------------- INV-COD-07 (a look at nothing)
+  - id: M-COD07-05
+    invariant: INV-COD-07
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "        text = \"\".join(numbered) if count else TEXT_EMPTY_FILE\n"
+        replace: "        text = \"\".join(numbered)\n"
+    tests: [test_coding_agent.py::test_a_look_at_nothing_says_that_there_is_nothing]
+    rationale: "The model hears that its session is not available when it looks at an empty file."
+
+  - id: M-COD07-06
+    invariant: INV-COD-07
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "            return self.shown(self.listing(real, path) or TEXT_EMPTY_FOLDER)\n"
+        replace: "            return self.shown(self.listing(real, path))\n"
+    tests: [test_coding_together.py::test_a_run_of_core_gets_its_group_from_the_sandbox_itself]
+    rationale: "The model hears that its session is not available when it looks at an empty folder."

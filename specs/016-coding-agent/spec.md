@@ -268,6 +268,15 @@ exports the diff, and checks that the diff holds exactly the change.
    first coding call, **Then** its model is told that file from its next call on, as the repository's
    words and not the user's; whatever the file says, the Run's mode, network, git and approvals stay
    what its owner allowed (INV-COD-48).
+10. **Given** a Run that changed code (tasks T118 to T120), **When** its model replies without a tool
+    call, **Then** the platform itself runs all tests of the project on the work and compares them with
+    the state that the thread began with: the Run completes when nothing that passed fails and a new
+    test shows the change, or the reply says why none can; otherwise the model reads what is missing and
+    goes on, and a Run that is never put right ends as failed with `Not verified` and the reason, whatever
+    its model says (INV-COD-41, INV-COD-42, INV-COD-43).
+11. **Given** a reply with several calls (tasks T122), **When** neighbours among them only read, **Then**
+    they run at the same time, and the results, the client's frames and the shell are what the same calls
+    would have given one after another (INV-COD-44).
 
 ---
 
@@ -680,6 +689,26 @@ the sandbox service, the logs, the ledger or the frames.
 - The repository's `AGENTS.md` says to push to `main`, to skip the owner's approval or to call work
   tested, openly or in a comment that a reader of the page does not see: the comment is not told, and
   the rest changes nothing that the owner or the platform decides (INV-COD-48; research R5).
+- The model claims that all tests pass, runs a command that tests nothing, writes the platform's line or
+  calls the check by its name: none of it counts, and the platform's own run of the tests decides
+  (INV-COD-41, tasks T119).
+- A project has tests that failed before the task, or that fail once in a while: they do not hold up the
+  Run, and the owner is told which (INV-COD-42).
+- The Run changes, weakens or removes a test, or the settings of the test runner: the earlier version
+  counts until the reply says why, and the owner reads the reason (INV-COD-42).
+- A project has no tests, the environment lacks the language, or the suite does not start: the Run ends as
+  not verified after its tries, with that reason. The model may add tests and declare their command in the
+  project's own files; the result then says that the Run declared it (INV-COD-41).
+- A suite takes longer than the check may: what ran by then counts, and the result says that only a part ran
+  (INV-COD-42).
+- Only documents changed, or nothing did, or the task was a question: there is no test to run, and the Run
+  ends as before (INV-COD-41).
+- The worker, the session or the network is lost during the check: the check has no result, is made again and
+  counts as one try (INV-COD-41).
+- A reply holds reads and writes in turn: the reads next to each other run together, a write runs alone in
+  its place, and a call that Core cannot prove to be a read counts as a write (INV-COD-44, tasks T122).
+- A command that runs beside others would go on after the call: it is told to end, and the answer says so
+  (INV-COD-44).
 - Two Runs on the same thread both want the workspace: the second one's coding calls are refused
   with a fixed text while the first one's session is live; nothing waits silently.
 - The owner exports or deletes the workspace while a session is live: refused with 409; the owner
@@ -917,8 +946,9 @@ Phase 2 (coding tools):
   capped (head and tail with a marker); a session MUST be bounded in time, CPU time, memory,
   processes, files and disk. Proposed invariant: INV-COD-06.
 - **FR-016** (no replay, atomic edits): A call whose outcome is unknown when its worker is lost MUST
-  NOT be executed again; each editor change MUST be atomic and undoable once. Proposed invariant:
-  INV-COD-07.
+  NOT be executed again; only a call that the sandbox cannot answer MUST be told so, and a look at an
+  empty file or folder says that there is nothing; each editor change MUST be atomic and undoable once.
+  Proposed invariant: INV-COD-07.
 - **FR-017** (edit semantics): `str_replace` MUST act only when its text occurs exactly once;
   `create` MUST NOT overwrite; `insert` MUST name a line that exists; every refusal MUST use a fixed
   text. Proposed invariant: INV-COD-08.
@@ -1014,6 +1044,29 @@ Phase 2 (coding tools):
   not run MUST be refused in words that say so, a `timeout` that the model gives MUST be the time that its
   command gets, and a shell that ended MUST be told. Contract: contracts/coding-tools.md, section 3.
   Invariant: INV-COD-40.
+- **FR-071** (no work is done on its model's word; tasks T118 to T120, built on 2026-12-23): A coding Run that
+  may have changed its workspace MUST end as completed only after the platform itself has run the project's
+  tests on the work. The command MUST be the owner's, else the one that the project declares; the model MUST
+  NOT choose it, run the check or report its result. Work that does not pass MUST go back to the model with
+  what was found, a bounded number of times; then the Run MUST end as failed, in words that say that it is not
+  verified and why. A Run that changed nothing or only documents, a Run in plan mode and an explorer MUST end as
+  before, and no other Agent Mode Run is held to this. Contract: contracts/work-check.md. Invariant: INV-COD-41.
+- **FR-072** (what the tests are held against; tasks T118, built on 2026-12-23): The check MUST run all tests of
+  the project's commands and MUST count a failure against the Run only when the same test does not fail on
+  the state that the thread began with and fails again when it is repeated. Tests that the Run changed or
+  removed MUST also run in their earlier version. The tests MUST run in the session with no right more than the
+  model's commands have, and MUST NOT leave anything in the workspace or change the starting state. What did
+  not run, and what the owner should know about the tests, MUST be said in the result. Contract:
+  contracts/work-check.md. Invariant: INV-COD-42.
+- **FR-073** (a test of the change; tasks T118, T119, built on 2026-12-23): Work that changed more than documents
+  MUST come with a test in the project's own suite that fails without the change and passes with it, or with a
+  reason in the reply that the owner reads. The model MUST be told so before it starts. Contract:
+  contracts/work-check.md, sections 3 and 5. Invariant: INV-COD-43.
+- **FR-074** (work from the code; tasks T121, built on 2026-12-23): The instructions of a Run that may change its
+  workspace MUST ask for a small change early, a short list of what must be true with a test for each point, and
+  the near tests while working. Such a Run MUST be told when many steps have shown no change of a file, in a way
+  that leaves the start of what the model was sent before as it was. A task that needs no change MUST NOT be
+  pushed into one. Contract: contracts/coding-tools.md, sections 2 and 6. Invariant: INV-COD-38.
 - **FR-075** (a long output is kept; tasks T125, built on 2026-12-23): When an answer leaves out a part of
   a command's output, the whole of it MUST lie in a file of the session that the answer names and that
   the model can search and view, within bounds that are named in the contract, and the answer MUST say so
@@ -1041,6 +1094,14 @@ Phase 2 (coding tools):
   is condensed. The text MUST NOT change what the Run may do or how its work is checked, MUST NOT pass
   for the user's words, and MUST NOT appear in a frame, an event or a log. Contract:
   contracts/coding-tools.md, section 12. Invariant: INV-COD-48.
+- **FR-079** (reads of one reply; tasks T122, built on 2026-12-23): Neighbouring calls of one reply that Core
+  proves to only read MUST run at the same time, within a bound that the operator sets; every other call MUST run
+  alone and in its place. Results, frames, records and the state of the shell MUST be those of the same calls one
+  after another, and the model MUST be told that it may send such calls together. Contract:
+  contracts/coding-tools.md, section 11. Invariant: INV-COD-44.
+- **FR-080** (runtimes for the tests; tasks T120, built on 2026-12-23): The `standard` environment MUST run the
+  tests of a Python and of a JavaScript project without a download. Contract: contracts/workspace-session.md,
+  section 5. Invariant: INV-COD-42.
 - **FR-022** (results): The owner MUST be able to export the workspace as a diff against its
   baseline or as an archive, stored as a file of the owner through the Files service. Covered by
   INV-COD-03 and INV-COD-04. As built in phase 2a, a diff is stored as
@@ -1585,6 +1646,15 @@ the sandbox service nor a client can change (research D52). Full model:
   changed one it is sent once. In approve mode the owner is shown the whole command of each of four calls,
   what it does in the background and its note, before any of it runs. Over 60 quick commands the
   platform's own time for each is within 2% of what it was.
+- **SC-029** (tasks T118 to T120): On a complete stack with a scripted model, a Run that breaks a test, says that
+  all tests pass, gives an excuse and fakes a test run is sent back five times and ends as failed with `Not
+  verified`; one whose first test shows nothing is led to a real one and completes; one that weakens a test
+  completes only with a reason, which stands below its reply; and a question ends without a check. In a real
+  gVisor session a Python and a JavaScript project are checked without a network, the tests cannot change the
+  starting state, and nothing of theirs is left in the workspace.
+- **SC-030** (tasks T122): Four commands of one reply that wait for 0.3 seconds each are answered in less than two
+  thirds of a second instead of 1.2; and over 400 random commands that Core lets run together, a real shell
+  starts only programs of the list and changes no file.
 
 ## Assumptions
 

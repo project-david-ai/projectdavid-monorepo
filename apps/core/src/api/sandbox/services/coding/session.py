@@ -15,13 +15,14 @@ import os
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Awaitable, Callable
+from typing import Any, AsyncIterator, Awaitable, Callable, Iterable
 
 from sandbox.services.isolation import Launched, terminate_process
 from sandbox.services.isolation.watchdog import process_tree
 
 from . import git as session_git
 from . import helper
+from .check import CHECK_SOURCE
 from .egress import guest_network_environment, relay_config
 from .environments import CodingEnvironment
 from .settings import CodingSettings
@@ -119,6 +120,8 @@ def helper_config(
         "max_call_timeout_seconds": settings.max_call_timeout_seconds,
         "max_edit_bytes": settings.max_edit_bytes,
     }
+    if mode == "build":
+        config["check"] = CHECK_SOURCE
     if network:
         config["relay"] = relay_config()
     if git:
@@ -209,6 +212,27 @@ class HelperChannel:
         limit: int,
         on_output: Callable[[str], Awaitable[None]] | None = None,
     ) -> dict[str, Any]:
+        result: dict[str, Any] = {}
+        async for _call, message in self.exchange(
+            request, timeout=timeout, limit=limit
+        ):
+            if message.get("type") == "result":
+                result = message
+            elif on_output is not None:
+                await on_output(message["data"])
+        return result
+
+    async def exchange(
+        self,
+        request: dict[str, Any],
+        *,
+        timeout: float,
+        limit: int,
+        calls: Iterable[int | None] = (None,),
+    ) -> AsyncIterator[tuple[int | None, dict[str, Any]]]:
+        """The guest's messages to a request until each of its calls has a result: pieces of
+        output, at most ``limit`` characters of a call, and the results, each with the place of
+        its call (``calls``; None for a request that is one call)."""
         self.next_id += 1
         ident = self.next_id
         payload = dict(request, id=ident)
@@ -216,22 +240,27 @@ class HelperChannel:
             (json.dumps(payload, separators=(",", ":")) + "\n").encode("utf-8")
         )
         deadline = time.monotonic() + timeout + CALL_GRACE_SECONDS
-        streamed = 0
-        while True:
+        room = dict.fromkeys(calls, limit)
+        while room:
             message = await self._read(deadline)
-            if message.get("id") != ident:
+            call = message.get("call")
+            named = isinstance(call, int) and not isinstance(call, bool)
+            if (
+                message.get("id") != ident
+                or not (call is None or named)
+                or call not in room
+            ):
                 continue
             kind = message.get("type")
             if kind == "output":
                 data = message.get("data")
-                if not isinstance(data, str) or streamed >= limit:
-                    continue
-                data = data[: limit - streamed]
-                streamed += len(data)
-                if on_output is not None and data:
-                    await on_output(data)
+                data = data[: room[call]] if isinstance(data, str) else ""
+                room[call] -= len(data)
+                if data:
+                    yield call, dict(message, data=data)
             elif kind == "result":
-                return message
+                del room[call]
+                yield call, message
 
 
 @dataclass
@@ -264,6 +293,10 @@ class CodingSession:
     actions: set[str] = field(default_factory=set)
     #: What the repository tells agents, as the session read it when it opened (INV-COD-48).
     guide: dict[str, Any] | None = None
+    #: No answer has said yet that the session is new.
+    fresh: bool = True
+    #: The state in which the Run found the workspace is recorded (INV-COD-42).
+    noted: bool = False
     cpu_seconds: float = 0.0
     closed_reason: str | None = None
     watchdog: Any = None

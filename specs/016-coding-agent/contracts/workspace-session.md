@@ -17,6 +17,7 @@ a repository and a session's git socket (phase 2c, built on 2026-12-19):
 | archive extraction (import) | a one-off sandbox execution: archive read-only, tree and baseline writable | the host |
 | clone of a repository (phase 2c) | a one-off sandbox execution whose only way out is a git socket that Core opened for it: tree and baseline writable | the host |
 | `terminal`, `file_editor`, search | the session sandbox: environment root read-only, tree writable (build) or read-only (plan), private `/tmp` | the host |
+| the project's tests in the check of the work (tasks T118) | the session sandbox, each run in namespaces of its own: an overlay over the tree, or over the starting state, that is gone with the run | the host |
 | diff or archive (export) | a one-off sandbox execution: tree and baseline read-only, output writable | the host |
 | undo history, metadata, retention, deletion | the sandbox service on the host, on paths it made itself | the guest |
 | network requests (phase 2b, network on) | the egress proxy container, reached only through the session's own socket | the guest's own network, the sandbox service, the host's network |
@@ -42,6 +43,12 @@ read back what it wrote (it reads up to 1 MiB; tasks T098). A record that is the
 read is a fault, never an absent workspace: a coding call is refused with `The coding session is
 not available.`, nothing is made in its place, and the workspace is kept until its retention has
 passed since its directory last changed. Its owner may delete it or import over it.
+
+Beside it `run.json` holds in which state the newest Run that can change the workspace found it (tasks
+T118): for each file that differed from the starting state a digest of its path and one of what it held,
+so that the check of the work knows what that Run changed itself ([work-check.md](work-check.md)). It is
+written before the Run's first call runs, stays when the Run opens another session, and is replaced by
+the next Run's. The first Run of a workspace finds the starting state, and the file is empty of digests.
 
 ## 2. Workspace routes (Core API, owner-scoped)
 
@@ -151,7 +158,9 @@ A session is opened by the first coding call of an attempt, after that call is a
 The session keeps one bash process for the terminal and, since T126, one more for each command that runs
 in the background, at most four (section 3 of coding-tools.md), and nothing else of its own. All of
 them share the session's memory, processes, CPU time and `/tmp`, and a command that runs on keeps no
-session open: idle time counts from the last call. It
+session open: idle time counts from the last call. A session that can change the tree also sees the state
+that the thread began with (the baseline), read-only at `/tmp/.pd-start`: its tests are run on it too (tasks
+T118, [work-check.md](work-check.md)). The session
 lives through a hand-over of the Run to its client, because the attempt stays open then (spec 014:
 a released attempt is continued, not ended), subject to the idle limit.
 
@@ -186,8 +195,12 @@ whatever its reason; the token's hour bounds a socket whose closing was never re
 ## 4. Admission of every call
 
 Core mints a short-lived token for each coding call (as it does for the Code Interpreter today, at
-most 60 seconds) naming the Run, its attempt, the Action and the scope `coding`. The sandbox service
-presents it to Core's admission endpoint, which answers yes only if, under the Run's row lock:
+most 60 seconds) naming the Run, its attempt, the Action and the scope `coding`. Calls of one reply that
+run at the same time (tasks T122; [coding-tools.md](coding-tools.md), section 11) come in one request of two
+to eight calls with one token that names the Action of each (`action_ids`): rules 3 and 5 hold for every
+one of them, each is a view or a command, and the admission takes all of them or none (INV-COD-44). The
+sandbox service presents the token to Core's admission endpoint, which answers yes only if, under the Run's
+row lock:
 
 1. the Run is `in_progress` and its owner is not under erasure (the fence of principle II); a
    worker ends a turn with tool calls by leaving the Run `action_required`, so the attempt puts its
@@ -200,7 +213,9 @@ presents it to Core's admission endpoint, which answers yes only if, under the R
    (coding-tools.md, section 7; INV-COD-27). While a call waits, the Run is `action_required`, so
    rule 1 refuses it too; after a decline or an expiry the Run is back in progress, and this rule
    refuses the call until its Action ends, then rule 3. The rule does not rest on the engine: a
-   call is admitted only with the decision that Core holds.
+   call is admitted only with the decision that Core holds. The platform's question what its check
+   has to run (tasks T119) reads files only, as a view does, and needs no yes; the run of the project's
+   tests needs it like every command.
 
 The answer carries the owner, the workspace, the mode and the environment taken from the Run's
 snapshot (for an approve-mode Run the mode is `build`: the sandbox knows plan and build only),
@@ -227,7 +242,8 @@ An environment is a prepared, read-only root filesystem that the operator lists 
 
 - `standard` is the coding toolset built into the sandbox image: bash, core utilities, `grep`,
   `find`, `ripgrep` (added: the image has none today, research E16), `git`, `diff`, `patch`, Python
-  3.11 and build tools. It leaves out the network utilities that the image installs for other uses.
+  3.11, build tools, and since tasks T120 Node.js 24 with npm, and pytest, so that the tests of a Python
+  or a JavaScript project can run without a download. It leaves out the network utilities that the image installs for other uses.
   As built, a stage of the sandbox image makes it from the Python base image and copies it, owned
   by root, to `/opt/coding-environments/standard`; the build fails when a tool is missing or the
   root holds a socket file, and the doctor reports whether sessions can start in each environment.
@@ -265,6 +281,7 @@ An environment is a prepared, read-only root filesystem that the operator lists 
 | live sessions in all (the sessions being opened, and explorers', included) | 8 | `CODING_SESSIONS_TOTAL` |
 | workspaces per owner (one for each thread; a workspace that its thread replaces is not another) | 10 | `CODING_WORKSPACES_PER_OWNER` |
 | call timeout | 120 s default, 600 s at most | `CODING_CALL_TIMEOUT_SECONDS` |
+| a project's whole test suites in the check of the work (tasks T118) | 600 s | `CODING_CHECK_SECONDS` |
 | retention after the last session closes | 72 hours | `CODING_WORKSPACE_RETENTION_SECONDS` |
 
 Every limit starts from a bounded default, as the hardened limits of spec 013 do; `0` does not mean

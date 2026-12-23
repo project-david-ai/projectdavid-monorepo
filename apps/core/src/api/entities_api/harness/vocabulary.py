@@ -58,12 +58,19 @@ REASON_EXPIRED = "expired"
 # A coding Run whose system message, task, request and newest exchange no longer fit the model's
 # window ends with this code, and no call is sent (spec 016 phase 3, INV-COD-13).
 REASON_CONTEXT_EXHAUSTED = "context_exhausted"
+# A coding Run that changed its workspace, and whose change the project's own tests do not bear out
+# (spec 016, INV-COD-42).
+REASON_UNVERIFIED = "unverified"
 
 # The coding tool (spec 016, data-model.md "Proposed ledger vocabulary"). A coding Action's facts
 # are recorded in the transaction that gives it its terminal status; a session's opening and
 # closing are reported by the sandbox service. No detail holds a command, a path, file content,
 # output or an error text (INV-COD-10).
-CODING_TOOL_NAMES = frozenset({"terminal", "file_editor"})
+# The platform's own question before a Run may end, what there is to check (INV-COD-41), is an Action
+# too. No Assistant declares its name, so a model's call of it is refused like that of any function
+# that is not declared; the dot in it is one that no provider takes in a function's name.
+CODING_CHECK = "coding.check"
+CODING_TOOL_NAMES = frozenset({"terminal", "file_editor", CODING_CHECK})
 CODING_CALL_FINISHED = "coding_call_finished"
 CODING_SESSION_OPENED = "coding_session_opened"
 CODING_SESSION_CLOSED = "coding_session_closed"
@@ -77,6 +84,11 @@ CODING_OPERATIONS = frozenset(
         "str_replace",
         "insert",
         "undo_edit",
+        # The platform's own two calls before a Run may end (INV-COD-41): what there is to
+        # check (``coding.check``), and the run of the project's tests (``terminal``), whose exit
+        # code says whether the work passed.
+        "plan",
+        "check",
     }
 )
 # ``declined`` and ``expired``: an approve-mode call that its owner declined, or that nobody
@@ -111,6 +123,9 @@ CODING_EXPLORER_OUTCOMES = frozenset(
 )
 #: The most explorers that one call starts (``CODING_EXPLORERS`` is at most this).
 CODING_EXPLORERS_MAX = 8
+#: The most calls of one reply that run at the same time (``CODING_CALLS_TOGETHER`` is at most
+#: this, INV-COD-44).
+CODING_TOGETHER_MAX = 8
 # Condensation of a coding Run's context (phase 3, INV-COD-12, INV-COD-13): a mask boundary
 # moved, old whole exchanges were left out, or a summary was stored. No detail holds a text: the
 # boundary and summary are message ids, the sizes are token counts, and a summary's digest is the

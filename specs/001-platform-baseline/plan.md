@@ -344,7 +344,7 @@ T042 added the job `invariants` to `ci.yml` and the nightly workflow on 2026-12-
 ## Constitution Check
 
 *GATE: checked against [.specify/memory/constitution.md](../../.specify/memory/constitution.md)
-v6.2.0.*
+v6.3.0.*
 
 | Principle | Today | Evidence |
 |---|---|---|
@@ -357,7 +357,7 @@ v6.2.0.*
 | VII One published language | Passes | GAP-09 (high) and GAP-15 (medium) closed 2026-12-12 |
 | VIII Invariants are executable | Passes | every invariant has a test; 2339 of 2339 mutants killed; registry checks green |
 | IX Untrusted code in a disposable least-privilege sandbox | Passes | INV-SBX-01 to INV-SBX-11 and PI-14: GAP-20 to GAP-25 closed 2026-12-14; GAP-48 (critical, the computer shell ran outside the sandbox) and GAP-49 (high, the sandbox container held the whole configuration and the stack's network) closed 2026-12-18 (see [013 plan](../013-execution-sandbox/plan.md)); INV-COD-02, INV-COD-05 and PI-16 enforced 2026-12-19: a coding session is created for one attempt, under gVisor only, and its workspace is never mounted for another owner; INV-COD-14, INV-COD-16 and INV-COD-17 enforced the same day: a session's network, when its Run turns it on, is downloads through the egress proxy only, and the sandbox's container reaches nothing but the proxy's sockets; INV-COD-19, INV-COD-21 and INV-COD-24 enforced the same day: a session's pushes go through the git proxy only, to its own branch of its workspace's repository, created or fast-forwarded, with a credential that it never sees; since v5.0.0 the egress proxy's sockets may also reach the operator's private origins, at addresses inside the networks listed for them only, and the proxy's rules let through exactly those networks (INV-COD-15); since v6.0.0 the proxy may also add the one credential that the session's owner stored for the exact host of a tunnel, after every check, while the session never holds it and nothing it sends can carry its own (INV-COD-30; see [016 plan](../016-coding-agent/plan.md)) |
-| X Agent execution explicit, bounded and durable | Passes | INV-HRN-01 to INV-HRN-10 and PI-15: GAP-27 and GAP-28 (high), GAP-29 and GAP-30 (medium) closed 2026-12-15 (see [014 plan](../014-agent-harness/plan.md)); GAP-65 (high, the engine never opened the attempt of a Run that was asked for at the route) and GAP-71 (medium, a worker that had lost its Run could still write into its thread) closed 2026-12-21 (INV-HRN-01 and INV-HRN-08 restated); PI-22 enforced and GAP-73 and GAP-74 (high, on MySQL a cancel failed beside a write of the Run's worker, and a writer that had waited decided from an old read) and GAP-75 (medium, the first writes of different Runs refused each other) closed 2026-12-22; GAP-81 (medium, one model answer that broke off ended a coding Run) closed 2026-12-23 (INV-COD-36: a coding Run asks again a bounded number of times, inside its budget); GAP-92 (medium, a reply that was cut off or broke off could end a coding Run as completed) closed the same day (INV-COD-39: the Run goes on, and the model is told why, as often as after a failed call); GAP-83 (medium, a coding Run lost a second of the platform's own at every call), GAP-84 (medium, the model was told neither its budget nor how a task ends, and the owner's number of turns bound no coding Run) and GAP-85 (medium, no prompt cache could serve a coding Run) closed the same day (INV-COD-37, INV-COD-38, INV-IAM-12); since v6.2.0 what any Run sends its model grows at its end, and GAP-87 (medium, a prompt cache could serve no Run but the first half of a coding Run) and GAP-90 (low, no caller was shown what a host had stored) closed the same day (INV-RUN-08, INV-INF-18); PI-16 enforced 2026-12-19: a coding session lives inside one attempt and is closed with it |
+| X Agent execution explicit, bounded and durable | Passes | INV-HRN-01 to INV-HRN-10 and PI-15: GAP-27 and GAP-28 (high), GAP-29 and GAP-30 (medium) closed 2026-12-15 (see [014 plan](../014-agent-harness/plan.md)); GAP-65 (high, the engine never opened the attempt of a Run that was asked for at the route) and GAP-71 (medium, a worker that had lost its Run could still write into its thread) closed 2026-12-21 (INV-HRN-01 and INV-HRN-08 restated); PI-22 enforced and GAP-73 and GAP-74 (high, on MySQL a cancel failed beside a write of the Run's worker, and a writer that had waited decided from an old read) and GAP-75 (medium, the first writes of different Runs refused each other) closed 2026-12-22; GAP-81 (medium, one model answer that broke off ended a coding Run) closed 2026-12-23 (INV-COD-36: a coding Run asks again a bounded number of times, inside its budget); GAP-92 (medium, a reply that was cut off or broke off could end a coding Run as completed) closed the same day (INV-COD-39: the Run goes on, and the model is told why, as often as after a failed call); GAP-83 (medium, a coding Run lost a second of the platform's own at every call), GAP-84 (medium, the model was told neither its budget nor how a task ends, and the owner's number of turns bound no coding Run) and GAP-85 (medium, no prompt cache could serve a coding Run) closed the same day (INV-COD-37, INV-COD-38, INV-IAM-12); since v6.2.0 what any Run sends its model grows at its end, and GAP-87 (medium, a prompt cache could serve no Run but the first half of a coding Run) and GAP-90 (low, no caller was shown what a host had stored) closed the same day (INV-RUN-08, INV-INF-18); since v6.3.0 no coding Run is completed on its model's word, and GAP-97 (medium, whether its work passes a test was looked at by nobody) and GAP-98 (low, calls that only read ran one after another) closed the same day (INV-COD-41 to INV-COD-44); PI-16 enforced 2026-12-19: a coding session lives inside one attempt and is closed with it |
 | XI Authority decided by the platform | Passes | INV-AUT-01 to INV-AUT-22: GAP-33 (critical), GAP-32 and GAP-37 (high), GAP-31 and GAP-44 (medium), GAP-34, GAP-35, GAP-36 and GAP-38 to GAP-43 (low) closed 2026-12-16 (see [015 plan](../015-execution-authority/plan.md)) |
 
 The baseline is allowed to fail principles I, III, V, VI and VII because it describes existing
@@ -462,6 +462,12 @@ the repository's file for agents is told to the model as data, while what a Run 
 context is read; so principles IV, IX, X and XI pass as they stand, with INV-COD-45 to INV-COD-48 new,
 INV-COD-03, INV-COD-10, INV-COD-12, INV-COD-27 and INV-COD-40 restated and GAP-102 registered and closed
 (T160).
+Version 6.3.0 (the same day) adds to principle X that a coding Run is never completed on its model's word,
+which passes the same way (INV-COD-41 to INV-COD-43), with GAP-97 registered and closed in the change that
+made it (T156). Nor does what a coding Run is told when many steps have changed nothing, with INV-COD-38
+restated (T157), nor which calls of one reply run at the same time: Core proves from the calls that they
+only read, nobody can claim it, and each keeps its admission, its record and its place, so principles III, X
+and XI pass as they stand, with INV-COD-44 new and GAP-98 registered and closed (T158).
 
 ## Project Structure
 
@@ -478,7 +484,7 @@ specs/001-platform-baseline/
 ├── contracts/
 │   ├── invariants.md            # generated from tests/invariants/invariants.yaml
 │   └── mutation-kill-list.md    # generated from tests/invariants/mutation/kill_list*.yaml; the coding agent's
-│                                # mutants stand in 016's contracts/invariants.md alone (since T152, for the size)
+│                                # mutants stand in 016's contracts/mutation-kill-list.md alone (since T156, for the size)
 ├── checklists/
 │   └── requirements.md          # spec quality checklist
 └── tasks.md                     # done baseline tasks + Convergence remediation tasks
@@ -504,12 +510,13 @@ tests/invariants/                # the domain invariant suite (new; imports prod
 ├── catalogue.py                 # reads the catalogue, the kill list and the markers
 ├── render_contracts.py          # writes contracts/*.md here and each context's contracts/invariants.md
 ├── error_text_scan.py           # the scan behind INV-ARC-03: handlers that catch everything and send the exception's text
-├── test_<context>.py            # 38 modules proving the invariants (test_coding_model_calls.py proves INV-COD-35 to 38, test_coding_reply_ends.py INV-COD-39 and INV-RUN-10, test_coding_cli.py INV-SDK-01, test_prompt_cache.py INV-RUN-08, INV-CNV-10 and INV-INF-18, test_run_record_locks.py proves PI-22 from the statements that Core sends to a database, test_mysql_meetings.py proves it and the other lock orders on a MySQL server, test_error_text.py proves INV-ARC-03 by behaviour, test_run_completion.py PI-13 and INV-RUN-09, test_sandbox.py INV-SBX-01 to 09 and PI-14, test_agent_harness.py INV-HRN-01 to 10 and PI-15, test_execution_authority.py INV-AUT-01 to 10, test_execution_authority_boundaries.py INV-AUT-11 to 22, test_openai_compat.py INV-IAM-10, INV-INF-08 to 14, INV-TRN-03 and, with test_inference_accounting.py, PI-18, test_coding_agent.py INV-COD-01 to 11, INV-COD-18, INV-COD-40 and PI-16, test_coding_terminal.py INV-COD-45 to 47, test_coding_guide.py INV-COD-48, test_outbound_gateway.py INV-GWY-01 to 06 and INV-ARC-04)
+├── test_<context>.py            # 38 modules proving the invariants (test_coding_model_calls.py proves INV-COD-35 to 38, test_coding_reply_ends.py INV-COD-39 and INV-RUN-10, test_coding_cli.py INV-SDK-01, test_prompt_cache.py INV-RUN-08, INV-CNV-10 and INV-INF-18, test_run_record_locks.py proves PI-22 from the statements that Core sends to a database, test_mysql_meetings.py proves it and the other lock orders on a MySQL server, test_error_text.py proves INV-ARC-03 by behaviour, test_run_completion.py PI-13 and INV-RUN-09, test_sandbox.py INV-SBX-01 to 09 and PI-14, test_agent_harness.py INV-HRN-01 to 10 and PI-15, test_execution_authority.py INV-AUT-01 to 10, test_execution_authority_boundaries.py INV-AUT-11 to 22, test_openai_compat.py INV-IAM-10, INV-INF-08 to 14, INV-TRN-03 and, with test_inference_accounting.py, PI-18, test_coding_agent.py INV-COD-01 to 11, INV-COD-18, INV-COD-40 and PI-16, test_coding_check.py INV-COD-41 to 43, test_coding_together.py INV-COD-44, test_coding_terminal.py INV-COD-45 to 47, test_coding_guide.py INV-COD-48, test_outbound_gateway.py INV-GWY-01 to 06 and INV-ARC-04)
 ├── test_registry.py             # traceability checks
 ├── test_harness.py              # the suite imports the configured code root; the error text scan finds what it should
 ├── test_kill_list.py            # the required kill list as part of the suite
 └── mutation/
-    ├── kill_list.yaml           # the required mutants: 2339 with the next twelve files
+    ├── kill_list.yaml           # the required mutants: 2334 with the next twelve files
+    ├── kill_list_check.yaml     # the check of a coding Run's work, and what it is told while it works (016 phase 21), read after it
     ├── kill_list_coding.yaml    # the coding agent's (spec 016), read after it
     ├── kill_list_downloads.yaml # what a coding session may send while it downloads (016 phase 17), read after it
     ├── kill_list_second_reading.yaml # what an independent reading of the released code found (from 016 phase 18)
@@ -521,6 +528,7 @@ tests/invariants/                # the domain invariant suite (new; imports prod
     ├── kill_list_reply_ends.yaml # how a model's reply ended, and what a coding Run does then (016 phase 15), read after them
     ├── kill_list_review.yaml    # the eight minor points of the independent review of the pull request (016 phase 6) and what a second reading of the merged code (016 phase 7) and a MySQL server (006 phase 4) showed, read after them
     ├── kill_list_terminal.yaml  # whose end an answer of the coding agent's terminal tells (016 phase 16), read after them
+    ├── kill_list_together.yaml  # calls of one reply that run at the same time (016 phase 21), read after them
     ├── kill_list_tools.yaml     # long outputs, commands in the background, a call's note and what the repository tells agents (016 phase 20), read last
     └── run_kill_list.py         # applies one mutant to a temporary copy and runs its tests
 apps/core/, packages/*           # production code: unchanged by the baseline; convergence edits apps/core, packages/services, packages/sdk and packages/platform

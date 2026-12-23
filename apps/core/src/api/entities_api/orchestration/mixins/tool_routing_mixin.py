@@ -7,7 +7,7 @@ import uuid
 from contextlib import aclosing
 from typing import AsyncGenerator, Dict, List, Optional, Union
 
-from src.api.entities_api.services import coding_explore
+from src.api.entities_api.services import coding_explore, coding_together
 from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.tool_authority import (
     CODING_TOOL_NAMES,
@@ -48,7 +48,8 @@ class ToolRoutingMixin:
         self.handle_update_scratchpad()
         self.handle_append_scratchpad()       — ScratchpadMixin
         self.handle_terminal()
-        self.handle_file_editor()             — CodingMixin
+        self.handle_file_editor()
+        self.handle_coding_calls_together()   — CodingMixin
         self._handover_to_consumer()          — ConsumerToolHandlersMixin
         self.get_assistant_cache()            — AssistantCacheMixin
         self._native_exec                     — NativeExecMixin
@@ -353,9 +354,42 @@ class ToolRoutingMixin:
             assistant_id
         )
 
+        # Neighbouring calls of a coding Run that only read run at the same time (INV-COD-44);
+        # every other call, and one that has to pass a gate of its own, runs alone in its place.
+        coding = getattr(self, "_coding", None)
+        together = (
+            coding_together.groups(batch, coding, self._coding_arguments)
+            if coding
+            and CODING_TOOL_NAMES <= allowed_platform_tool_names
+            and not getattr(self, "_research_output_role", None)
+            else {}
+        )
+        grouped = 0
+
         search_correction_pending = False
-        for fc in batch:
+        for place, fc in enumerate(batch):
+            if place < grouped:
+                continue  # It ran with the calls before it.
             await self._native_exec.assert_execution_active(run_id)
+            if place in together:
+                members = together[place]
+                grouped = place + len(members)
+                LOG.info(
+                    "TOOL-ROUTER ▶ dispatching %s calls at the same time", len(members)
+                )
+                self._tools_called.extend(member.tool for member in members)
+                async with aclosing(
+                    self.handle_coding_calls_together(
+                        members,
+                        thread_id=thread_id,
+                        run_id=run_id,
+                        assistant_id=assistant_id,
+                        decision=decision,
+                    )
+                ) as frames:
+                    async for chunk in frames:
+                        yield chunk
+                continue
             name = fc.get("name")
             args = fc.get("arguments")
             current_call_id = tool_call_id or fc.get("id")

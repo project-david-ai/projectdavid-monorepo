@@ -70,6 +70,9 @@ from src.api.entities_api.orchestration.mixins.assistant_cache_mixin import (
 from src.api.entities_api.orchestration.mixins.code_interpreter_mixin import (
     CodeInterpreterMixin,
 )
+from src.api.entities_api.orchestration.mixins.coding_check_mixin import (
+    CodingCheckMixin,
+)
 from src.api.entities_api.orchestration.mixins.coding_mixin import CodingMixin
 from src.api.entities_api.orchestration.mixins.condensation_mixin import (
     CondensationMixin,
@@ -95,7 +98,7 @@ from src.api.entities_api.orchestration.mixins.tool_routing_mixin import (
 from src.api.entities_api.platform_tools.delegated_model_map.delegation_model_map import (
     get_delegated_model,
 )
-from src.api.entities_api.services import coding_tool
+from src.api.entities_api.services import coding_together, coding_tool
 from src.api.entities_api.services.request_activity import run_tracked_sync
 from src.api.entities_api.utilities.assistant_manager import AssistantManager
 from src.api.entities_api.utilities.safe_errors import (
@@ -189,6 +192,7 @@ class OrchestratorCore(
     CodeInterpreterMixin,
     ShellExecutionMixin,
     CodingMixin,
+    CodingCheckMixin,
     CondensationMixin,
     ABC,
 ):
@@ -717,6 +721,9 @@ class OrchestratorCore(
         - a reply that the limit of output tokens cut off before it called a tool says nothing of
           the end of the task. Nothing of it is kept, and the Run goes on (INV-COD-39). With a
           call it goes to the engine, which refuses the call (INV-COD-11).
+
+        A whole reply without a call would end the Run. When the Run may have changed its workspace,
+        the engine keeps the reply and checks the work first (``_check_work``, INV-COD-41).
         """
         if getattr(self, "_coding", None):
             reason = getattr(self, "_provider_finish_reason", None)
@@ -728,6 +735,12 @@ class OrchestratorCore(
                     return TurnEnd(kept=False, ends=False)
                 return TurnEnd(kept=True, ends=True)
         if self._flag_empty_turn(run_id, reply, tool_calls_batch):
+            return TurnEnd(kept=False, ends=False)
+        if (
+            getattr(self, "_coding", None)
+            and not tool_calls_batch
+            and self._keep_for_check(reply)
+        ):
             return TurnEnd(kept=False, ends=False)
         return TurnEnd(kept=True, ends=True)
 
@@ -998,8 +1011,10 @@ class OrchestratorCore(
                     coding_tool.load_run_declaration, run_id
                 )
                 if self._coding:
-                    # The instruction block names the budget (INV-COD-38).
+                    # The instruction block names the budget (INV-COD-38), and how many calls
+                    # that only read run at the same time (INV-COD-44).
                     self._coding["steps"] = max_turns
+                    self._coding["together"] = coding_together.limit()
                 if self._coding and opened.superseded_attempt_id:
                     # The lost worker's sessions end with its attempt (INV-COD-05).
                     coding_tool.notify_sessions_closed(
@@ -1089,6 +1104,8 @@ class OrchestratorCore(
                 self._pending_web_media_events = []
                 self._empty_turn = False
                 self._goes_on = None
+                self._reply_to_check = None
+                self._back_to_work = False
                 # Each turn reports its own finish reason (the cut-off rule reads it).
                 self._provider_finish_reason = None
                 # Whether the client was shown words of this turn.
@@ -1402,6 +1419,21 @@ class OrchestratorCore(
 
                 # A turn that gave something earns the next empty one its own try.
                 self._empty_turn_retries = 0
+
+                if self._reply_to_check is not None and not batch:
+                    # A coding Run that may have changed its workspace ends here once the
+                    # project's own tests bear its work out, and not before (INV-COD-41).
+                    async with aclosing(
+                        self._check_work(
+                            thread_id=thread_id, run_id=run_id, turn=turn_count
+                        )
+                    ) as check:
+                        async for frame in check:
+                            yield frame
+                    if self._back_to_work:
+                        current_message_id = None
+                        continue
+
                 if self._coding:
                     # What went before a turn with calls was stored beside them.
                     self._coding.pop("went_on", None)

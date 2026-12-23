@@ -125,12 +125,21 @@ def _engine_class():
                 self.on_turn(n + 1)
             kind = turn[0]
             if kind == "answer":
+                # As every worker ends a turn without calls: the engine says what becomes of it.
+                reply = turn[1] if len(turn) > 1 else "Done."
                 yield json.dumps(
-                    {"type": "content", "content": "Done.", "run_id": run_id}
+                    {"type": "content", "content": reply, "run_id": run_id}
                 )
-                yield json.dumps(
-                    {"type": "status", "status": "complete", "run_id": run_id}
-                )
+                self._provider_finish_reason = "stop"
+                end = self._judge_turn(run_id, reply, [])
+                if end.kept and self._coding:
+                    await self.finalize_conversation(
+                        reply, thread_id, self.assistant_id, run_id
+                    )
+                if end.ends:
+                    yield json.dumps(
+                        {"type": "status", "status": "complete", "run_id": run_id}
+                    )
                 return
             if kind == "hang":
                 # a model whose reply does not come
@@ -263,15 +272,25 @@ class _Sandbox:
     """The sandbox service as Core sees it: every call's token goes to Core's admission, and
     an admitted call answers what the test scripted (output lines, then the result)."""
 
-    def __init__(self, answer=None, fail=None):
+    def __init__(self, answer=None, fail=None, check=None, together=None):
         self.calls: list = []
         self.answer = answer or _ok
         self.fail = fail
+        #: The platform's own check before a Run may end (INV-COD-41), apart from the model's
+        #: calls. Unless a test says otherwise it finds that the Run changed nothing.
+        self.checks: list = []
+        self.check = check or _nothing_changed
+        #: The calls of one reply that run at the same time (INV-COD-44): a list for each
+        #: request. ``together`` gives their messages, each with the place of its call; unless a
+        #: test says otherwise the last call answers first.
+        self.groups: list = []
+        self.together = together or self._last_first
 
     async def stream_call(self, token, tool, arguments):
         claims = jwt.decode(token, SECRET, algorithms=["HS256"])
         admitted = _admit(claims)
-        self.calls.append(
+        checks = tool == "check"
+        (self.checks if checks else self.calls).append(
             SimpleNamespace(
                 claims=claims, tool=tool, arguments=dict(arguments), admitted=admitted
             )
@@ -280,8 +299,44 @@ class _Sandbox:
             raise self.fail
         if not isinstance(admitted, dict):
             raise ValueError("The sandbox refused the call.")
-        for message in self.answer(tool, dict(arguments)):
+        for message in (
+            self.check(dict(arguments))
+            if checks
+            else self.answer(tool, dict(arguments))
+        ):
             yield message
+
+    async def stream_calls(self, token, calls):
+        claims = jwt.decode(token, SECRET, algorithms=["HS256"])
+        admitted = _admit(claims)
+        group = [
+            SimpleNamespace(claims=claims, admitted=admitted, **call) for call in calls
+        ]
+        self.calls += group
+        self.groups.append(group)
+        if self.fail is not None:
+            raise self.fail
+        if not isinstance(admitted, dict):
+            raise ValueError("The sandbox refused the call.")
+        for message in self.together(calls):
+            yield message
+
+    def _last_first(self, calls):
+        answers = [
+            list(self.answer(call["tool"], dict(call["arguments"]))) for call in calls
+        ]
+        for place in reversed(range(len(calls))):
+            for message in answers[place]:
+                yield {**message, "call": place}
+
+
+def _checked(**facts):
+    """The answer of the sandbox to the platform's check, with these facts."""
+    return _result("", check={"unavailable": False, "touched": False, **facts})
+
+
+def _nothing_changed(arguments):
+    yield _checked()
 
 
 def _result(text, **facts):
@@ -327,6 +382,7 @@ def sandbox(monkeypatch):
         double = _Sandbox(**kwargs)
         double.closed = closed
         monkeypatch.setattr(coding_tool, "stream_call", double.stream_call)
+        monkeypatch.setattr(coding_tool, "stream_calls", double.stream_calls)
         return double
 
     install.closed = closed
@@ -854,7 +910,9 @@ def _admission_bundle(db, make, *, mode="build"):
     return bundle
 
 
-def _open_action(bundle, session, tool, call_id, *, processing=False):
+def _open_action(
+    bundle, session, tool, call_id, *, processing=False, operation="command"
+):
     from src.api.entities_api.services.actions_service import ActionService
 
     service = ActionService()
@@ -863,7 +921,7 @@ def _open_action(bundle, session, tool, call_id, *, processing=False):
             tool_name=tool,
             run_id=bundle.run.id,
             tool_call_id=call_id,
-            function_args={"operation": "command"},
+            function_args={"operation": operation},
         ),
         harness_epoch_id=session.epoch_id,
     )
@@ -1096,7 +1154,7 @@ def test_a_call_is_admitted_after_its_worker_left_the_run_waiting_for_the_answer
             (
                 "calls",
                 [
-                    ("terminal", {"command": "ls"}),
+                    ("terminal", {"command": "make"}),
                     ("file_editor", {"command": "view", "path": "/workspace/a.py"}),
                 ],
             ),
@@ -1841,7 +1899,10 @@ def test_messages_that_no_boundary_took_in_are_named_when_the_run_ends_and_dropp
     ]
     # it never reached the thread or the ledger, nothing waits, and a Run that ended takes
     # no more
-    assert [m.role for m in _thread_messages(db, bundle.thread.id)] == ["tool"]
+    assert [m.role for m in _thread_messages(db, bundle.thread.id)] == [
+        "tool",
+        "assistant",
+    ]
     assert v.CODING_STEERING_TAKEN not in [e.event_type for e in _events(db, run.id)]
     assert steering_queue.lists == {}
     assert answer(coding_steering.send, bundle.owner.id, run.id, "late") == (
@@ -3045,12 +3106,14 @@ def test_a_call_the_sandbox_cannot_answer_fails_once_in_fixed_words(
     )
 
     assert len(double.calls) == 1  # never tried again
-    (action,) = db.query(Action).all()
+    (action,) = db.query(Action).filter(Action.tool_name == "terminal").all()
     assert action.status == "failed"
     assert action.result["outcome"] == "failed"
     (told,) = _tool_messages(db, bundle.thread.id)
     assert told.content == coding_tool.TEXT_UNAVAILABLE
-    assert _status(run) == "completed"
+    # nobody knows what the call did, and the check of the work reaches no session either
+    assert _status(run) == "failed"
+    assert run.last_error == safe_errors.UNVERIFIED_UNAVAILABLE
     assert PATH_CANARY not in json.dumps(frames)
 
 
@@ -3148,7 +3211,11 @@ def test_the_record_of_a_call_keeps_its_facts_and_the_frames_reach_the_stream_on
     finished = [
         e for e in _events(db, run.id) if e.event_type == v.CODING_CALL_FINISHED
     ]
-    assert [e.details["tool_name"] for e in finished] == ["terminal", "file_editor"]
+    assert [e.details["tool_name"] for e in finished] == [
+        "terminal",
+        "file_editor",
+        v.CODING_CHECK,  # the platform's own, before the Run may end (INV-COD-41)
+    ]
     assert finished[0].details == {
         "tool_name": "terminal",
         "turn": finished[0].details["turn"],
@@ -3313,7 +3380,10 @@ def test_a_cut_off_reply_executes_none_of_its_calls(db, make, sandbox, no_pause)
     assert [c.tool for c in sandbox.default.calls] == ["terminal"]
     told = [m.content for m in _tool_messages(db, bundle.thread.id)]
     assert told[0] == coding_tool.TEXT_CUT_OFF
-    assert [a.tool_name for a in db.query(Action).all()] == ["terminal"]
+    assert [a.tool_name for a in db.query(Action).all()] == [
+        "terminal",
+        v.CODING_CHECK,  # the platform's own, before the Run may end (INV-COD-41)
+    ]
     # the cut-off turn is a turn boundary like any other
     checkpoints = [e for e in _events(db, run.id) if e.event_type == v.CHECKPOINT]
     assert [(c.details["turn"], c.details["outcome"]) for c in checkpoints] == [
@@ -3345,7 +3415,10 @@ def test_a_cut_off_reply_executes_none_of_its_calls_whatever_the_worker(
     assert [c.arguments["command"] for c in sandbox.default.calls] == ["ls"]
     told = [m.content for m in _tool_messages(db, bundle.thread.id)]
     assert told[0] == coding_tool.TEXT_CUT_OFF
-    assert [a.tool_name for a in db.query(Action).all()] == ["terminal"]
+    assert [a.tool_name for a in db.query(Action).all()] == [
+        "terminal",
+        v.CODING_CHECK,  # the platform's own, before the Run may end (INV-COD-41)
+    ]
 
 
 # --- INV-COD-11 on a stream that requires native tool calls (tasks T055) -------------------------
@@ -4566,7 +4639,7 @@ def test_no_session_starts_without_a_runtime_that_separates_tenants_and_hides_th
     assert not list(workspaces.iterdir())  # no workspace was made either
 
 
-@pytest.mark.invariant("INV-COD-02")
+@pytest.mark.invariant("INV-COD-02", "INV-COD-42")
 def test_the_guest_gets_no_credential_and_its_spec_closes_the_network(
     coding, monkeypatch
 ):
@@ -4593,8 +4666,14 @@ def test_the_guest_gets_no_credential_and_its_spec_closes_the_network(
     assert process["noNewPrivileges"] is True
     assert all(caps == [] for caps in process["capabilities"].values())
     assert spec["root"]["readonly"] is True
+    # the last is the state that the Run found, which nothing in the session can change
     assert sorted(m["destination"] for m in spec["mounts"]) == sorted(
-        ["/proc", "/dev", "/dev/shm", "/tmp", "/workspace"]
+        ["/proc", "/dev", "/dev/shm", "/tmp", "/workspace", "/tmp/.pd-start"]
+    )
+    assert all(
+        "ro" in m["options"]
+        for m in spec["mounts"]
+        if m["destination"] == "/tmp/.pd-start"
     )
     assert "--network=none" in runsc_command(
         GVisorSettings(), bundle="b", container_id="c", rootless=True
@@ -4705,6 +4784,26 @@ def test_the_editor_resolves_every_path_inside_the_guest_and_refuses_one_that_le
     assert _edit(editor, command="view", path=str(workspace / "real.txt"))["text"] == (
         "     1\tfine\n"
     )
+
+
+@pytest.mark.invariant("INV-COD-07")
+def test_a_look_at_nothing_says_that_there_is_nothing(tmp_path):
+    """An answer without a text reads as a session that is gone, once Core has it."""
+    editor, workspace = _editor(tmp_path)
+    (workspace / "__init__.py").touch()
+    (workspace / "void").mkdir()
+    (workspace / "void" / ".hidden").touch()
+
+    def looked(name, **more):
+        result = _edit(editor, command="view", path=str(workspace / name), **more)
+        return result["outcome"], result["text"]
+
+    assert looked("__init__.py") == ("ok", helper.TEXT_EMPTY_FILE)
+    assert looked("__init__.py", view_range=[1, -1]) == ("ok", helper.TEXT_EMPTY_FILE)
+    assert looked("void") == ("ok", helper.TEXT_EMPTY_FOLDER)
+    (workspace / "void" / "a.py").write_text("\n")
+    assert looked("void") == ("ok", f"{workspace}/void/a.py\n")
+    assert looked("void/a.py") == ("ok", "     1\t\n")
 
 
 @pytest.mark.invariant("INV-COD-08")

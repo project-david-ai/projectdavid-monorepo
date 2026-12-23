@@ -635,6 +635,51 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   `git show 52b531c:$C/clients/vllm_raw_stream.py | grep -n 'done_reason\|vLLM error'`;
   `git show 52b531c:apps/core/src/api/training/inference_worker.py | grep -n '"stop"'`;
   `git show 52b531c:$C/services/coding_condensation.py | grep -n 'stray.add'`.
+- **E71** (2026-12-23) A coding Run was done when its model said so. The engine ended a Run as completed at
+  the first reply without a tool call (`process_conversation`). That tests are run after a change stood in the
+  instruction block as one of four habits, and nothing looked at whether it had happened, with which command
+  or with which result. In the stored records of eight Runs of a public benchmark that had ended by
+  themselves, six had run a test after their last change and two had not; their status was the same, and no
+  record told them apart (GAP-97).
+  `git show 52b531c:apps/core/src/api/entities_api/services/coding_tool.py | grep -n 'run the tests'`.
+- **E72** (2026-12-23) What a session can give a test run, measured in real gVisor sessions of the hardened
+  profile:
+  - A process of the session can make namespaces of its own and mount an overlay in them, over the workspace
+    or over the starting state, with a private `/proc`, and can drop every capability afterwards. Everything
+    that the tests write lands in the overlay and is gone with it; the starting state stays as it was, also
+    when a test tries to write to it. Neither the session's capabilities nor its profile change for that.
+  - gVisor refuses to map user 0 into a user namespace for a process without `CAP_SETFCAP`. The run then sees
+    itself as `nobody` (65534) and keeps the rights that the model's commands have on every file.
+  - The starting state costs no copy: it is the workspace's baseline, which exists since phase 2a and is
+    mounted read-only.
+  - A check of a small project, with all its stages, takes 2.5 to 3 seconds.
+  - A session that has ended takes along what was installed in it, because `HOME` is in its private `/tmp`.
+- **E73** (2026-12-23) Which command runs a project's tests can be read from the project. Tried on twenty small
+  projects in Python, JavaScript, Go and C, with pytest, unittest, jest, vitest, mocha, Node's own runner, Go's and
+  a Makefile: the declared command was found, the runner's result was read, and work that breaks a test, weakens
+  one, shows nothing or hangs was told from work that holds. On a large web framework with a test runner of its
+  own the 241 tests near a change took one second and showed the new test failing on the starting state. Its whole
+  suite broke off by itself after two minutes, also when it was run by hand, and with a limit of one minute the
+  3,234 tests that had passed by then were counted. A runner's words can be forged by the project's code: the exit
+  code and the counts are what the program saw, no proof against a hostile test.
+- **E74** (2026-12-23) The calls of one reply ran one after another, in every Run (`process_tool_calls`). For
+  a coding Run that has a reason: its calls share one shell, so a `cd` or a file that one of them writes is
+  meant for the next one. It has none for calls that only read (GAP-98).
+  - In the stored records of seven coding Runs of a public benchmark 280 of 411 commands only read, by the proof
+    that D110 describes, and 105 of 280 replies held neighbours among them. Most were done in a
+    fraction of a second, and the model's own answers took nearly all of the time: reading together would have
+    saved about one and a half percent of it.
+  - Four commands that wait for 0.3 seconds each take 0.37 seconds together.
+  - `git diff` is no pure reader: it refreshes the index and writes it, also with `GIT_OPTIONAL_LOCKS=0`, and
+    `git status` holds the index's lock while it looks. A `git` that is killed leaves the lock behind, and every
+    later commit fails; one that is told to end takes it away. When two of them meet, the second one goes on
+    without the refresh.
+  `git show 52b531c:apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py | grep -n 'for tool in'`.
+- **E75** (2026-12-23) The `standard` environment had Python and compilers and no runtime for JavaScript, so
+  no test of a JavaScript project could run in it. Its pytest was missing too: a Python project's tests ran only
+  after a download, which a session without network cannot make. Node.js 24 with npm, copied from its official
+  image, and pytest run in a session as they are and add about 150 MB to the sandbox image. A small project of
+  each language was checked by a real session without a network.
 - **E76** (2026-12-23, in the stored records of the seven coding Runs of E70) What an answer left out was
   gone. An answer of the terminal keeps 15,000 characters of a command's beginning and 15,000 of its end;
   the helper threw the rest away. Three of the 430 outputs were longer. One was a test suite's: 298,000 of
@@ -2515,6 +2560,77 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   to say never ends); `reset` for the model at every doubt (it throws away the state and the result).
   Moving a slow command to the background while the next one runs is a feature of its own and not built
   here. What this gains in solved tasks or in time is not measured. Rule: INV-COD-40.
+- **D106 The program decides whether the work is done, not the model (T118, T119, 2026-12-23).** The
+  maintainer made it a requirement of the coding agent, and of no other Agent Mode Run for now, that work is
+  proven by tests before a Run may end, and that the platform itself runs all of the project's existing tests
+  for it. So the check hangs on the one place where a Run ends, the reply without a tool call, and nothing that
+  the model says or leaves out can pass it by. *The command* comes from the owner, else from the project's own
+  files as the thread found them. A model that could name it could name one that tests nothing. Only a project
+  that declares none leaves it to the Run to declare one, in a file that the owner sees in the diff, and the
+  result says so. *The outcome* is one of two: completed, with a line on what the tests showed, or failed with
+  `Not verified` and the reason. Alternatives: a better worded habit (E71 shows what a habit is worth); a
+  `finish` tool with a report (a model can call it with any words, and one that just replies has to be handled
+  anyway); a judge model (it costs a call, can be talked round, and sees no more than the text); a status of its
+  own for unproven work (the Run model of the platform has none, and every client would have to learn it).
+- **D107 The tests run in the session, in a view of the workspace that is gone with them (T118,
+  2026-12-23).** They need what the model's own commands need: the packages that it installed, the variables of its
+  shell, its limits. So they run beside its shell, with no right more, each stage in namespaces of its own
+  over an overlay (E72). By-products of the tests stay out of the owner's diff, a test cannot change the
+  starting state or what the next stage sees, and the same place serves for the run on the starting state. The
+  service gives the guest its limits, the digests of the state that the Run found and the owner's command, and
+  takes back typed facts with bounds. Alternatives: a sandbox of its own for each check (none of what was
+  installed is there, and it takes a second place of the owner's and the deployment's sessions); the workspace
+  itself (caches, databases and reports would land in the diff, and the starting state could not be tested
+  without undoing the work); a copy (a large tree is copied for each stage).
+- **D108 What counts is the difference to the starting state (T118, T119, 2026-12-23).** A project's suite is
+  rarely all green, so "all tests pass" would hold up honest work, and "the tests I looked at pass" would let
+  bad work through. A test counts against the Run when it fails now and did not fail on the starting state. That
+  state is only tested for what fails at the end: a run of the whole suite before the first edit would cost each
+  task its time twice, also the ones that end up changing nothing. A failure is repeated once, because some come
+  and go; what then passes is told and does not count. Weakened tests are the way around such a rule: a changed or
+  removed test therefore also runs in its earlier version, and the earlier settings of the runner count. A task may
+  ask for just that, so here the reply can give a reason, which the owner reads. The test of the change itself has
+  to fail on the starting code, or it shows nothing. *Time*: the tests near the change run first, the whole suites
+  last and with ten minutes together; when they do not end, the result says that only a part ran. *Tries*: the
+  model gets five, since each one costs calls and minutes, and then the owner is told the truth. Alternatives: the
+  whole suite before and after (above); coverage or mutation of the changed lines (a runner of its own for each
+  language, and many times the time); no way out for a changed test (tasks that change behaviour on purpose
+  could never end).
+- **D109 Work from the code, and a word after twelve steps without a change (T121, 2026-12-23).** In the two
+  longest Runs of the records behind E71 the first change of a file came after three quarters of the task: the
+  model looked for a finished fix in the history, on the disk and in installed packages. The instruction block now
+  says how to work: from the code in front of you, with a small change early and a test that decides, with a short
+  list of what must be true and a test for each point, with the near tests while working and the whole suite left
+  to the platform. The history is named as a place worth reading when something worked before, because then it is.
+  And a Run that may change files is told after twelve steps without a change, and after every twelve more, that
+  none was seen, with both ways on: make one, or reply. Replayed over the stored Runs, the line would have come
+  in both of the long ones and in none of the other six. It stands at the end of the newest result and stays there
+  like the line of the steps, so a prompt cache keeps serving (D103). What it sees is what a command shows; it is
+  advice, so a wrong guess costs a line of text. Alternatives: a limit on steps without a change (it would cut
+  off a hard search); forbidding the history (regressions are found there); the same line for questions and
+  reviews (they need no change, which the line says). What it gains in time or in solved tasks is not measured
+  here.
+- **D110 Core proves which calls may run together (T122, 2026-12-23).** Only what cannot matter to its
+  neighbours may leave the order. Core reads each call and lets it join a group only when its form shows that it
+  reads: a view, or a command of plain words with programs and options from a list; whatever it does not know
+  runs alone, as before. The group shares an admission and a request, because eight locks of a Run at once would
+  only wait for each other, and because a group that is admitted in part would have to be explained to the
+  model. Each command gets a subshell of the session's shell and a terminal of its own, so that it finds the
+  variables and functions that it would have found; the `cd` at its front is the one effect that a reader may have
+  on the shell, and Core carries it on. The answers are held back until their turn, so a client, the thread and the
+  next request see the order of the calls. *How many*: four as a default, since a session has two processors as a
+  default, and at most eight. Alternatives: the model says which calls are safe (it can be wrong, and a text in
+  the repository can talk it into it); a lock for each file that a command touches (nobody knows which these are
+  before it runs); all calls at once in overlays whose writes are merged (two writers of a file have no right
+  order); a session for each call (more sandboxes, and without the shell's state). What the proof takes for
+  granted is written in the contract. The gain is small where a model's own time dominates (E74), and larger
+  where commands wait. Rule: INV-COD-44.
+- **D111 Node.js and pytest join the standard environment (T120, 2026-12-23).** The maintainer chose it: without
+  a runtime no JavaScript project could end as anything but not verified. Both come from their publishers: Node.js
+  from its official image, which the build copies, pytest from the package index with a fixed version. A project's
+  own runner comes first where it has one. Alternatives: a download when it is needed (sessions have no network
+  by default, and what was installed is gone with the session); Go, Rust or Java too (one to two gigabytes, for
+  projects that an operator can give an environment of their own).
 - **D112 A long output stays in the session, whole (T125, 2026-12-23).** The helper writes what an answer
   leaves out into a file of the session's own `/tmp`, from the output's first character, and the line
   between the head and the tail names it. The answer itself stays as it was, because the end of a build or

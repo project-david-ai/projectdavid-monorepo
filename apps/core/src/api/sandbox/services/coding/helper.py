@@ -11,8 +11,9 @@ that runs in the background, and does every path operation of the ``file_editor`
 inside the guest, so that the host never opens, lists or follows a path that the guest controls
 (INV-COD-03). It speaks JSON lines: one
 request per line on standard input, and for each request zero or more ``output`` messages
-and then one ``result`` on standard output. Everything it returns is data for the host to
-bound and check; nothing it says is trusted.
+and then one ``result`` on standard output (one for each call, when calls run at the same
+time). Everything it returns is data for the host to bound and check; nothing it says is
+trusted.
 
 Only the standard library, and nothing newer than Python 3.8.
 """
@@ -23,16 +24,20 @@ import copy
 import difflib
 import errno
 import fcntl
+import functools
 import itertools
 import json
 import os
 import pty
 import re
 import select
+import shutil
 import signal
 import socket
 import struct
+import subprocess  # nosec B404 - starts the check of the work, in the guest
 import sys
+import tempfile
 import termios
 import threading
 import time
@@ -53,6 +58,8 @@ TEXT_PLAN = "This Run is in plan mode: the workspace is read-only."
 TEXT_PARAMETER = "A parameter that this command needs is missing or not valid."
 TEXT_NOT_FILE = "The path is not a regular file."
 TEXT_FAILED = "The change could not be written."
+TEXT_EMPTY_FILE = "[the file is empty]"
+TEXT_EMPTY_FOLDER = "[no entries; hidden ones are not listed]"
 TEXT_SILENT = "[still running after {} s without new output]"
 TEXT_TIMEOUT = "[still running after the call's timeout of {} s]"
 TEXT_LONGEST = "[still running after {} s, the longest timeout of a call]"
@@ -94,6 +101,11 @@ TEXT_INPUT_LATE = "[the command had ended already; the input was not sent]"
 TEXT_NOTHING_RUNNING = "[no command is running; the input was not sent]"
 TEXT_NOTHING_TO_READ = "[no command is running]"
 TEXT_NEW_SHELL = "[the shell exited; a new shell was started]"
+TEXT_STOPPED = "[stopped {}: it ran beside other calls; send it alone to let it go on]"
+TEXT_BUSY = (
+    "A command is still running in the terminal, so the project's tests were not run. Wait for "
+    "it, interrupt it or reset the shell."
+)
 
 CONTROL_KEYS = {"C-c": b"\x03", "C-d": b"\x04", "C-z": b"\x1a"}
 # How long the call that starts a background command stays with it: one that fails at once, or
@@ -104,6 +116,10 @@ KEPT_ENDS = 16
 # Where the shell reports the end of a command. Scripts take the low descriptors for
 # themselves (``exec 3>&1``), and bash those from 10 on, in order.
 MARKER_FD = 198
+# How long the output of a command may take to come after its end was reported.
+LATE_SECONDS = 0.05
+# How long a command that is told to end may take before it is killed.
+STOP_SECONDS = 1.0
 EDIT_COMMANDS = ("create", "str_replace", "insert", "undo_edit")
 # What a repository tells agents (INV-COD-48): the first of these that has a text.
 GUIDE_FILES = ("AGENTS.md", "CLAUDE.md")
@@ -345,6 +361,15 @@ def default_signals():
     signal.pthread_sigmask(signal.SIG_SETMASK, ())
 
 
+def prepare_terminal(fd):
+    """A terminal as the session's commands find it: its size, and no echo."""
+    attributes = termios.tcgetattr(fd)
+    attributes[3] &= ~(termios.ECHO | termios.ECHONL)
+    termios.tcsetattr(fd, termios.TCSANOW, attributes)
+    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 50, 200, 0, 0))
+    os.set_blocking(fd, False)
+
+
 def processes():
     """Every living process by its number: its parent and its session."""
     found = {}
@@ -522,13 +547,8 @@ class Shell:
         self.marker_buffer = b""
         self.number = 0
         self.statuses[pid] = None
-        attributes = termios.tcgetattr(fd)
-        attributes[3] &= ~(termios.ECHO | termios.ECHONL)
-        termios.tcsetattr(fd, termios.TCSANOW, attributes)
-        fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 50, 200, 0, 0))
-        for descriptor in (fd, read_end):
-            flags = fcntl.fcntl(descriptor, fcntl.F_GETFL)
-            fcntl.fcntl(descriptor, fcntl.F_SETFL, flags | os.O_NONBLOCK)
+        prepare_terminal(fd)
+        os.set_blocking(read_end, False)
         setup = (
             (". {} 2>/dev/null; ".format(shell_quote(state)) if state else "")
             + "PS1=''; PS2=''; PS0=''; set +o history; unset HISTFILE; "
@@ -669,11 +689,11 @@ class Shell:
             self.start()
         return bool(data or finished or gone)
 
-    def _attend(self, wait, emit=None, until=None, target=None):
-        """Take what comes on the terminals, the background commands' too, within ``wait``
-        seconds; ``emit`` hears ``target``, by default this shell. True when ``until`` can be
-        read, before anything is taken."""
-        shells = [self] + [
+    def _attend(self, wait, emit=None, until=None, target=None, group=()):
+        """Take what comes on the terminals, those of a ``group`` and of the background commands
+        too, within ``wait`` seconds; ``emit`` hears ``target``, by default this shell. True when
+        ``until`` can be read, before anything is taken."""
+        shells = [self, *group] + [
             command.shell
             for command in self.beside.values()
             if command.shell.pid is not None
@@ -961,6 +981,89 @@ class Shell:
             )
         return dict(answer, text=text, background=facts)
 
+    def run_together(self, calls, emit, done):
+        """``terminal`` calls that only read, at the same time (INV-COD-44), each a place and its
+        request; ``emit`` and ``done`` hear the place first. A command that a call of its own
+        would leave running is stopped: nobody could wait for it."""
+        if self.started:
+            self._attend(0)
+            self.tidy()
+        else:
+            self.start()
+        if self.running or len(calls) < 2:
+            for place, request in calls:
+                done(place, self.run(request, functools.partial(emit, place)))
+            return
+        began = time.monotonic()
+        folder = tempfile.mkdtemp(prefix=".pd-", dir=self.config["tmp"])
+        members = {
+            place: Member(self, os.path.join(folder, str(place)), request, emit, place)
+            for place, request in calls
+        }
+        first, cut = self._earlier()
+        self.forget()
+        next(iter(members.values())).begin(first, cut)
+        self._type_command(self._group(members.values()))
+        while self.running or members:
+            closing = any(not member.running for member in members.values())
+            wait = LATE_SECONDS if closing else 0.5
+            self._attend(wait, group=members.values())
+            for place, member in list(members.items()):
+                if member.running and self.running:
+                    member.stop_when_due()
+                elif member.running:
+                    member.lost(self.ended)
+                elif member.is_over():
+                    done(place, self.tell(member.answer(began)))
+                    del members[place]
+        shutil.rmtree(folder, ignore_errors=True)
+        # The end of the group itself is nobody's, but a shell that was lost is told once more.
+        notes = self.ended[3]
+        self.ended = [None, None, None, notes] if notes else None
+
+    def _group(self, members):
+        """The shell's own command for a group. Every member starts where the leading ``cd`` of
+        those before it leads. The shell waits for them all; then it is where they would have
+        left it one after another, and has the status of the last."""
+        lines, moves = ["{ ( set -m"], []
+        for number, member in enumerate(members):
+            lines += [member.script_line(), "__pd_{}=$!".format(number)]
+            if member.directory:
+                moves.append(
+                    "cd {} >/dev/null || :".format(shell_quote(member.directory))
+                )
+                lines.append(moves[-1])
+        ends = ['"$__pd_{}"'.format(number) for number in range(len(members))]
+        lines += ["wait {} )".format(" ".join(ends)), "__pd_status=$?"]
+        return "\n".join([*lines, *moves, 'return "$__pd_status"; } 2>/dev/null'])
+
+    def environment(self):
+        """The variables that the next command would get, for the project's own tests; None while
+        a command still runs. What the next command finds and is told stays as it was.
+        """
+        if self.started:
+            self._take()
+        else:
+            self.start()
+        if self.running:
+            return None
+        ended, path = self.ended, os.path.join(self.config["tmp"], ".pd-environment")
+        write_private(path, b"")
+        self._type_command(
+            "__pd_last=$?; env -0 > {}; (exit $__pd_last)".format(shell_quote(path))
+        )
+        until = time.monotonic() + 20
+        while self.running and time.monotonic() < until:
+            self._attend(0.5)
+        self.ended = ended
+        with open(path, "rb") as handle:
+            entries = handle.read().split(b"\0")
+        os.unlink(path)
+        pairs = [
+            os.fsdecode(entry).partition("=") for entry in entries if b"=" in entry
+        ]
+        return {name: value for name, _, value in pairs if name != "__pd_last"}
+
     def _earlier(self):
         """What the answer to a new command begins with, at most half of it: the end of the
         command before, when no answer has told it yet, and what was written since the last.
@@ -1012,6 +1115,109 @@ class Shell:
         }
 
 
+class Member(Shell):
+    """One command of a group (INV-COD-44). It runs in a subshell of the session's shell, so with
+    the shell's variables, functions and settings, in a process group and on a terminal of its
+    own, and it is read like the shell itself."""
+
+    SCRIPT = (
+        "( __pd_at={path}\n"
+        'trap \'__pd_status=$?; printf "1 %s %s\\n" "$__pd_status" '
+        '"$(printf "%s" "$PWD" | base64 | tr -d "\\n")" >"$__pd_at.end"\' EXIT\n'
+        'trap "exit {stopped}" TERM; echo "$BASHPID" >"$__pd_at.pid"\n'
+        # A subshell forgets that its shell takes aliases.
+        "shopt -s expand_aliases\n"
+        '. "$__pd_at" <{terminal} >{terminal} 2>&1 {marker}>&- ) &'
+    )
+
+    def __init__(self, shell, path, request, emit, place):
+        super().__init__(shell.config)
+        self.records = shell.records
+        self.emit = functools.partial(emit, place)
+        self.path = path
+        self.directory = request.get("directory")
+        self.timeout = clamp_timeout(request.get("timeout"), self.config)
+        self.patience = self.config["no_output_seconds"]
+        if request.get("timeout") is not None:
+            self.patience = float("inf")
+        self.stopped = []
+        write_private(path, request["command"].encode("utf-8") + b"\n")
+        os.mkfifo(path + ".end", 0o600)
+        # The helper holds both ends of the pipe and of the terminal, so that the command never
+        # waits for a reader and nothing that it wrote last is lost.
+        self.marker = os.open(path + ".end", os.O_RDWR | os.O_NONBLOCK)
+        self.fd, self.far = os.openpty()
+        prepare_terminal(self.fd)
+        self.number, self.running, self.typed_at = 1, True, time.monotonic()
+
+    def script_line(self):
+        return self.SCRIPT.format(
+            path=shell_quote(self.path),
+            terminal=shell_quote(os.ttyname(self.far)),
+            marker=MARKER_FD,
+            stopped=128 + signal.SIGTERM,
+        )
+
+    def begin(self, first, cut):
+        """Its answer begins with ``first``, which is of the time before the group."""
+        limit = self.config["max_output_chars"]
+        self.heard = Collector(limit, first, cut, save=self._save)
+        self.emit(first)
+
+    def alive(self):
+        return True  # it is the shell that can be lost
+
+    def _take(self, emit=None):
+        return super()._take(self.emit)
+
+    def _drain(self, grace):
+        return b""  # the group reads on until ``is_over``
+
+    def is_over(self):
+        """It has ended, and what it wrote before has had the time to come."""
+        return time.monotonic() - self.typed_at - self.ended[2] > LATE_SECONDS
+
+    def stop_when_due(self):
+        """Stop it when a call of its own would return without its end. It is told to end first,
+        so that git takes its lock on the index away, and killed when it goes on."""
+        now = time.monotonic()
+        if now - self.typed_at >= self.timeout:
+            when = "at the call's timeout of {} s".format(format_seconds(self.timeout))
+        elif now - self.last_output >= self.patience:
+            when = "after {} s without new output".format(format_seconds(self.patience))
+        else:
+            return
+        try:
+            with open(self.path + ".pid", encoding="ascii") as handle:
+                os.killpg(
+                    int(handle.read()),
+                    signal.SIGKILL if self.stopped else signal.SIGTERM,
+                )
+        except (OSError, ValueError):  # it has just ended
+            return
+        self.stopped = self.stopped or [TEXT_STOPPED.format(when)]
+        self.timeout = now - self.typed_at + STOP_SECONDS
+        self.patience = float("inf")
+
+    def lost(self, end):
+        """It was killed before it could report its end: alone, or with the shell, whose ``end``
+        is its own then."""
+        status, directory, _seconds, notes = end
+        if self.stopped or not notes:
+            status, directory, notes = 128 + signal.SIGKILL, None, []
+        self.ended = [status, directory, time.monotonic() - self.typed_at, notes]
+        self.running = False
+
+    def answer(self, began):
+        """What there is to say of it; nothing of it stays open."""
+        self.emit(self._hear(b"", final=True))
+        for descriptor in (self.fd, self.far, self.marker):
+            os.close(descriptor)
+        if self.record is not None:
+            self.record.close()
+        return self._answer("command", began, self.stopped)
+
+
 def decode_status(status):
     if status is None:
         return None
@@ -1059,6 +1265,72 @@ def write_private(path, data):
     )
     with os.fdopen(descriptor, "wb") as handle:
         handle.write(data)
+
+
+# -- the check of a Run's work ------------------------------------------------------------------
+
+#: The program of the check reads its source and then its configuration on its standard input.
+CHECK_BOOTSTRAP = (
+    "import json, sys; source = json.loads(sys.stdin.buffer.readline()); "
+    "exec(compile(source, 'pd_coding_check', 'exec'), {'__name__': 'pd_coding_check'})"
+)
+
+
+def run_check(config, shell, request, emit):
+    """Core asks for the check of a Run's work (INV-COD-41): a program of its own runs the
+    project's tests with the variables of the model's shell, beside the shell."""
+    began = time.monotonic()
+    environment = shell.environment()
+    if environment is None:
+        return refusal(TEXT_BUSY, "check", began)
+    work = dict(
+        request,
+        workspace=config["workspace"],
+        scratch=os.path.join(config["tmp"], ".pd-check"),
+        shell=config["shell"],
+        env=environment,
+    )
+    child = subprocess.Popen(  # nosec B603 - this interpreter, with the service's own program
+        [sys.executable, "-I", "-c", CHECK_BOOTSTRAP],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        env=config["env"],
+        cwd="/",
+        start_new_session=True,
+    )
+    result, pending, until = None, b"", began + request["seconds"]
+    try:
+        with child.stdin as pipe:
+            pipe.write(json.dumps(config["check"]).encode("ascii") + b"\n")
+            pipe.write(json.dumps(work).encode("ascii"))
+        while time.monotonic() < until:
+            # What the session's other programs say on the terminal is taken meanwhile.
+            if not shell._attend(1.0, until=child.stdout.fileno()):
+                continue
+            data = os.read(child.stdout.fileno(), 1 << 16)
+            if not data:
+                break
+            *lines, pending = (pending + data).split(b"\n")
+            for line in lines:
+                message = json.loads(line.decode("ascii"))
+                if message.get("type") == "output":
+                    emit(message.get("data"))
+                else:
+                    result = message
+    except (OSError, ValueError):
+        pass
+    finally:
+        try:
+            os.killpg(child.pid, signal.SIGKILL)
+        except OSError:
+            pass
+        child.stdout.close()
+        child.wait()
+    answer = refusal("", "check", began)
+    answer.update(
+        outcome="ok" if result else "failed", check=(result or {}).get("check")
+    )
+    return answer
 
 
 # -- the relays: network (phase 2b) and git (phase 2c) ----------------------------------------
@@ -1280,7 +1552,7 @@ class Editor:
         path = request.get("path")
         real = self.resolve(path, view=True)
         if os.path.isdir(real):
-            return self.shown(self.listing(real, path))
+            return self.shown(self.listing(real, path) or TEXT_EMPTY_FOLDER)
         if not os.path.isfile(real):
             raise EditRefused(TEXT_NOT_FILE)
         start, end = 1, None
@@ -1331,7 +1603,7 @@ class Editor:
             or (end is not None and (end < start or end > count))
         ):
             raise EditRefused(TEXT_LINE.format(count=count))
-        text = "".join(numbered)
+        text = "".join(numbered) if count else TEXT_EMPTY_FILE
         if cut:
             text += (
                 "[the file has {:,} lines; the view stopped before line {:,}: use "
@@ -1565,6 +1837,27 @@ def read_requests(buffer):
     return lines[-1], [line for line in lines[:-1] if line.strip()]
 
 
+def run_together(shell, editor, request):
+    """The calls of one reply that only read (INV-COD-44): the views one after another, the
+    commands at the same time. Each message names its call by its place."""
+    ident, commands = request.get("id"), []
+
+    def emit(place, text):
+        if text:
+            send({"type": "output", "id": ident, "call": place, "data": text})
+
+    def done(place, result):
+        send(dict(result, id=ident, call=place))
+
+    for place, call in enumerate(request["calls"]):
+        if call["op"] == "file_editor":
+            done(place, shell.tell(editor.run(call), running=False))
+        else:
+            commands.append((place, call))
+    if commands:
+        shell.run_together(commands, emit, done)
+
+
 def main(config):
     # Nothing in the guest may write to the service's side of standard error.
     null = os.open(os.devnull, os.O_WRONLY)
@@ -1617,6 +1910,13 @@ def main(config):
                 result = shell.run(request, emit)
             elif op == "file_editor":
                 result = shell.tell(editor.run(request), running=False)
+            elif op == "check":
+                ensure_relays()
+                result = run_check(config, shell, request, emit)
+            elif op == "together":
+                run_together(shell, editor, request)
+                shell.reap()
+                continue
             else:
                 result = refusal(TEXT_PARAMETER, "command", time.monotonic())
             result["id"] = ident

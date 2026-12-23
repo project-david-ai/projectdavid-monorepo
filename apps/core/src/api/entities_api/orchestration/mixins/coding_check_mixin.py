@@ -1,0 +1,268 @@
+"""The end of a coding Run that may have changed its workspace (spec 016, INV-COD-41 to 43).
+
+The first reply of the model without a tool call ends a Run. For a coding Run in build or approve
+mode the engine keeps that reply back (``_judge_turn``) and asks here first:
+
+1. has the Run made a call that can change the workspace? Without one it ends as before;
+2. what is there to check: the sandbox compares the workspace with the state in which the Run found
+   it and reads which command runs the project's tests. This is an Action of the platform's own
+   (``coding.check``), which runs nothing of the project. Nothing changed: the Run ends as before;
+3. the project's tests, on the work and, where one fails, on the state that the thread began with.
+   This is a ``terminal`` call of the platform: it stands in the thread and in the client's stream
+   like any other, needs its owner's yes in approve mode, and its exit code says what came of it.
+
+What follows is decided by ``coding_check``. When the work passed, the reply is stored with a line
+of the platform below it and the Run completes. When not, the model reads why as the answer of that
+call, and goes on; a Run that is not put right within the tries, or that cannot be checked, ends as
+failed with a text that says "Not verified". No path here ends a Run as completed without the check.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import functools
+import json
+import uuid
+from typing import Any, AsyncGenerator, Dict, List, Mapping, Optional, Tuple
+
+import httpx
+from projectdavid_common.validation import StatusEnum
+
+from src.api.entities_api.harness.vocabulary import CODING_CHECK
+from src.api.entities_api.orchestration.mixins.g97_native_history import (
+    to_native_assistant_envelope,
+)
+from src.api.entities_api.services import coding_approval, coding_check, coding_tool
+from src.api.entities_api.services.coding_condensation import turn_note
+from src.api.entities_api.services.logging_service import LoggingUtility
+from src.api.entities_api.services.request_activity import run_tracked_sync
+from src.api.entities_api.utilities.safe_errors import SafeError
+
+LOG = LoggingUtility()
+
+#: The sandbox's name for the check. No model is offered it.
+SANDBOX_TOOL = "check"
+
+
+class CodingCheckMixin:
+    """No coding Run ends as completed before the check of its work has passed."""
+
+    #: The reply that would end the Run, until the check has passed; None for any other turn.
+    _reply_to_check: Optional[str] = None
+    #: The check sent the model back to its work: the Run goes on with the next turn.
+    _back_to_work: bool = False
+
+    def _keep_for_check(self, reply: str) -> bool:
+        """Keep back a reply that would end a Run whose calls may change the workspace. A Run in
+        plan mode changes nothing, and neither does an explorer, which works in plan mode.
+        """
+        if self._coding.get("mode") not in coding_tool.WRITE_MODES:
+            return False
+        self._reply_to_check = reply
+        return True
+
+    async def _check_work(
+        self, *, thread_id: str, run_id: str, turn: int
+    ) -> AsyncGenerator[str, None]:
+        """End the Run with the reply that was kept back, or send the model back to its work.
+
+        Yields the client's frames. ``_back_to_work`` says afterwards that the Run goes on; a Run
+        whose work is not verified ends here with a ``SafeError``.
+        """
+        reply, harness = self._reply_to_check or "", self._native_exec.harness
+        given = coding_check.reasons(reply)
+        past = await run_tracked_sync(coding_check.past, run_id)
+        plan = await self._plan_check(run_id, harness) if past.worked else {}
+        verdict: Optional[coding_check.Verdict] = None
+        if plan is None:
+            verdict = coding_check.CANNOT_RUN
+        elif plan.get("documents"):
+            verdict = coding_check.DOCUMENTS
+        elif plan.get("touched"):
+            verdicts: List[coding_check.Verdict] = []
+            async with contextlib.aclosing(
+                self._run_tests(
+                    plan,
+                    reply,
+                    given,
+                    past,
+                    verdicts,
+                    thread_id=thread_id,
+                    run_id=run_id,
+                )
+            ) as frames:
+                async for frame in frames:
+                    yield frame
+            verdict = verdicts[0] if verdicts else coding_check.NOT_APPROVED
+
+        if verdict is not None and not verdict.passed:
+            LOG.warning(
+                "CODING ▸ [Run: %s] Turn %s: the check of the work did not pass (%d before): %s",
+                run_id,
+                turn,
+                past.returned,
+                verdict.error,
+            )
+            left = coding_check.RETURNS - past.returned
+            if left > 0 and not verdict.final and turn < self._coding["steps"]:
+                self._back_to_work = True
+                # The turn ends like any other that had a call: with its checkpoint, and with the
+                # owner's messages that came meanwhile (INV-HRN-04, PI-20).
+                await harness.checkpoint(turn, "continue")
+                steering = await self._take_in_steering(
+                    harness, run_id, thread_id, turn
+                )
+                if steering is not None:
+                    yield steering
+                return
+
+        if verdict is not None:
+            line = f"\n\n{verdict.line()}"
+            reply += line
+            yield json.dumps({"type": "content", "content": line, "run_id": run_id})
+        await self.finalize_conversation(reply, thread_id, self.assistant_id, run_id)
+        if verdict is not None and not verdict.passed:
+            raise SafeError(verdict.error)
+        await self._native_exec.update_run_status(run_id, StatusEnum.completed.value)
+        for event in self._take_web_media_events():
+            yield event
+        yield json.dumps({"type": "status", "status": "complete", "run_id": run_id})
+
+    async def _plan_check(self, run_id: str, harness: Any) -> Optional[Dict[str, Any]]:
+        """What there is to check, as the session says it; None when it does not answer. A session
+        that has ended since the last call is opened again by the first try."""
+        for _try in range(2):
+            action = await self._native_exec.create_action(
+                tool_name=CODING_CHECK,
+                run_id=run_id,
+                function_args={"operation": coding_check.PLAN},
+            )
+            action_id = getattr(action, "id", None)
+            result: Mapping[str, Any] = {}
+            try:
+                async for message in self._ask_session(
+                    run_id,
+                    harness,
+                    SANDBOX_TOOL,
+                    {"action": "plan", "command": self._coding.get("test_command")},
+                    action_id,
+                ):
+                    if message.get("type") == "result":
+                        result = message
+            except (httpx.HTTPError, ValueError, RuntimeError) as exc:
+                LOG.warning(
+                    "CODING ▸ the check of run %s has no plan: %s",
+                    run_id,
+                    type(exc).__name__,
+                )
+            facts = result.get("check")
+            known = isinstance(facts, dict) and facts.get("unavailable") is False
+            if action_id:
+                await self._native_exec.update_action_status(
+                    action_id,
+                    StatusEnum.completed.value if known else StatusEnum.failed.value,
+                    result=self._coding_facts(result, coding_check.PLAN),
+                )
+            if known:
+                # The model does not read this answer: the next one tells it of a new session.
+                new = result.get("session_opened") is True
+                told = ("session_opened", "guide") if new else ()
+                return {**facts, "opened": {k: result[k] for k in told if k in result}}
+        return None
+
+    async def _run_tests(
+        self,
+        plan: Mapping[str, Any],
+        reply: str,
+        given: Mapping[str, bool],
+        past: coding_check.Past,
+        verdicts: List[coding_check.Verdict],
+        *,
+        thread_id: str,
+        run_id: str,
+    ) -> AsyncGenerator[str, None]:
+        """Run the project's tests as a call of the platform; its verdict goes into ``verdicts``,
+        which stays empty when the owner did not say yes to it."""
+        command = coding_check.command_of(plan)
+        call = {
+            "id": f"call_{uuid.uuid4().hex}",
+            "name": coding_tool.TERMINAL,
+            "arguments": {"command": command},
+        }
+        await self._store_check_call(call, reply, thread_id, run_id)
+
+        def conclude(
+            result: Dict[str, Any],
+        ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+            verdict = coding_check.verdict_of(result, given)
+            verdicts.append(verdict)
+            return (
+                {
+                    **result,
+                    **plan["opened"],
+                    "text": verdict.answer(past.returned + 1),
+                    "exit_code": 0 if verdict.passed else 1,
+                },
+                {"check": verdict.kept},
+            )
+
+        # Without a command there is nothing to run and nothing to approve: the plan is the result.
+        found = bool(plan.get("commands"))
+        async for frame in self._run_coding_call(
+            coding_tool.TERMINAL,
+            call["arguments"],
+            operation=coding_check.RUN,
+            thread_id=thread_id,
+            run_id=run_id,
+            assistant_id=self.assistant_id,
+            tool_call_id=call["id"],
+            waits=found and self._coding["mode"] == coding_approval.APPROVE,
+            ask=(
+                functools.partial(
+                    self._ask_session,
+                    run_id,
+                    self._native_exec.harness,
+                    SANDBOX_TOOL,
+                    {
+                        "action": "run",
+                        "command": self._coding.get("test_command"),
+                        "explained": dict(given),
+                        "whole": not past.ended,
+                    },
+                )
+                if found
+                else functools.partial(_nothing_to_run, plan)
+            ),
+            conclude=conclude,
+        ):
+            yield frame
+
+    async def _store_check_call(
+        self, call: Dict[str, Any], reply: str, thread_id: str, run_id: str
+    ) -> None:
+        """The call stands in the thread as the call of this turn, with the reply's words beside it
+        (INV-COD-35), before it runs: a worker that is lost meanwhile leaves a call that the next
+        one can answer (INV-HRN-09)."""
+        if getattr(self, "TOOL_MESSAGE_FORMAT", None) == "legacy":
+            message = f"{reply}\n{self._legacy_tool_message([call])}"
+            words = ""  # the text protocol's messages hold them already
+        else:
+            message, words = to_native_assistant_envelope([call]), reply
+        self.set_function_call_state([call])
+        try:
+            await self.finalize_conversation(
+                message,
+                thread_id,
+                self.assistant_id,
+                run_id,
+                **turn_note(self._coding, words, [call]),
+            )
+        finally:
+            self.set_function_call_state(None)
+        self._coding.pop("went_on", None)
+
+
+async def _nothing_to_run(
+    plan: Mapping[str, Any], _action_id: Optional[str]
+) -> AsyncGenerator[Dict[str, Any], None]:
+    yield {"type": "result", "outcome": "ok", "check": {**plan, "suites": []}}

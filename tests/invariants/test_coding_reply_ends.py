@@ -229,6 +229,7 @@ def play(db, make, monkeypatch, kind, script, *, coding=True, key="k"):
     seen.sandbox = agent._Sandbox(answer=_output_of)
     monkeypatch.setenv("SANDBOX_AUTH_SECRET", agent.SECRET)
     monkeypatch.setattr(coding_tool, "stream_call", seen.sandbox.stream_call)
+    monkeypatch.setattr(coding_tool, "stream_calls", seen.sandbox.stream_calls)
     monkeypatch.setattr(coding_tool, "notify_sessions_closed", lambda *a, **k: None)
     history = SimpleNamespace(
         get_history_sync=lambda thread_id: [{"role": "user", "content": TASK}],

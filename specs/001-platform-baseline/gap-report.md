@@ -72,9 +72,12 @@ INV-INF-09, INV-INF-11 and INV-INF-12 restated, no amendment; one coding task on
 whole stack: GAP-117 registered and closed with INV-RUN-09 restated, no amendment; the four steps
 of the coding agent's tools: INV-COD-45 to INV-COD-48, INV-COD-03, INV-COD-10, INV-COD-12, INV-COD-27 and
 INV-COD-40 restated, GAP-102 registered and closed, no amendment; the end of a Run whose client went
-away: GAP-121 registered and closed with INV-HRN-08 restated, no amendment) |
-**Constitution**: v6.2.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (198 invariants, 109 gaps: 1 open, 108 closed)
+away: GAP-121 registered and closed with INV-HRN-08 restated, no amendment; what a coding Run's word was
+worth: INV-COD-41 to INV-COD-43, GAP-97 registered and closed with INV-COD-38 restated, constitution v6.3.0;
+reads of one reply that run together: INV-COD-44, GAP-98 registered and closed, GAP-99 and GAP-100 registered
+and closed with INV-COD-07 and INV-COD-41 restated, no amendment) |
+**Constitution**: v6.3.0 |
+**Catalogue**: `tests/invariants/invariants.yaml` (202 invariants, 113 gaps: 1 open, 112 closed)
 
 ## Summary
 
@@ -338,6 +341,16 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
 - **1 found in Core's log after the whole stack had run, closed** (2026-12-23): when the client of a coding
   Run went away, the engine's last steps were cut short, so that the Run's lease was renewed until the
   process ended (GAP-121, medium, agent harness and coding contexts).
+- **2 found when the longest of those Runs were read for where their time went and what their end rested on,
+  both closed** (2026-12-23): a coding Run was completed on its model's word, and nobody looked whether its work
+  passed a test (GAP-97, medium), and the calls of one reply ran one after another, also when they only read
+  (GAP-98, low; coding context).
+- **1 found by the first test that joins Core's engine with the sandbox's own route and service, closed**
+  (2026-12-23): the model that looked at an empty file or folder was told that its session is not available
+  (GAP-99, low, coding context).
+- **1 found when the command-line client ran a task that ends as not verified on the complete stack, closed**
+  (2026-12-23): the SDK's event for a failed Run said "None" where Core had said why (GAP-100, low, coding
+  context).
 
 All 109 gaps are registered: 108 are closed, and GAP-53 is open by decision, encoded as a strict
 expected failure. GAP-21 to GAP-24, all of the sandbox context,
@@ -440,6 +453,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-92 | medium | closed 2026-12-23 | X | INV-COD-39, INV-COD-36, INV-COD-13 | A reply that was cut off or broke off could end a coding Run as completed |
 | GAP-93 | medium | closed 2026-12-23 | III | INV-RUN-10 | A Run whose model call had failed was completed |
 | GAP-94 | medium | closed 2026-12-23 | X | INV-COD-40 | A command that was silent for 30 seconds held up the terminal, also when it had ended |
+| GAP-97 | medium | closed 2026-12-23 | X | INV-COD-41, INV-COD-42, INV-COD-43 | A coding Run ended as completed on its model's word |
 | GAP-102 | medium | closed 2026-12-23 | V | INV-COD-27 | The command-line client asked for a yes without showing the command that it would run |
 | GAP-109 | medium | closed 2026-12-23 | III, X | INV-INF-09, INV-COD-39, INV-COD-36 | A GPT-OSS reply that ended inside of its reasoning was charged and answered with an error |
 | GAP-110 | medium | closed 2026-12-23 | X | INV-COD-13 | On Ergo no summary could be made of a long coding task |
@@ -470,6 +484,9 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-76 | low | closed 2026-12-22 | III | INV-RUN-04 | A cancelled run could carry the text of a failure |
 | GAP-82 | low | closed 2026-12-23 | III | INV-COD-01 | The model was told `/workspace` in an environment whose workspace is elsewhere |
 | GAP-90 | low | closed 2026-12-23 | X | INV-INF-18 | A caller was not told what the model's host had stored in its prompt cache |
+| GAP-98 | low | closed 2026-12-23 | X | INV-COD-44 | The calls of one reply ran one after another, also when they only read |
+| GAP-99 | low | closed 2026-12-23 | III | INV-COD-07 | A look at an empty file or folder told the model that its session was not available |
+| GAP-100 | low | closed 2026-12-23 | III | INV-COD-41 | The SDK said "None" where Core had said why a Run failed |
 
 ## Critical gaps (both closed on 2026-12-11)
 
@@ -3211,6 +3228,88 @@ they doubted, and named the sentence of the contract that each finding breaks.
   `test_what_is_being_created_as_the_stream_closes_is_removed_all_the_same` in `test_coding_agent.py`, with the route's
   own response and a client that goes away.
 - **Guard**: M-HRN08-35, M-PI20-30, M-COD28-102 to M-COD28-104.
+
+## What a coding Run's word was worth, and what its calls waited for (closed on 2026-12-23)
+
+Found when the longest of those Runs were read for where their time went and for what their last reply rested
+on.
+
+### GAP-97: a coding Run ended as completed on its model's word (closed)
+
+- **Where it was**: `engine/orchestrator_core.py::process_conversation`, which ended a Run as completed at the
+  first reply without a tool call, whatever that reply said. That tests are run after a change stood in the
+  instruction block as one of four habits.
+- **Impact**: whether a test had run after the last change, with which command and with which result, was looked
+  at by nobody and kept nowhere. A Run that left a failing test behind, ran one that tests nothing or only said
+  that the tests pass had the same status as one whose work was proven. Of eight stored Runs that had ended by
+  themselves, two had run no test after their last change. Every coding Run on every model ended like this. No
+  owner's data was touched: the work stays in the owner's workspace, and its owner decides what becomes of it.
+- **Resolution**: before such a Run may end, the platform itself runs all of the project's own tests on the work
+  and, for what fails, on the state that the task began with. It wants a test that fails without the change, or a
+  reason that the owner reads. Work that does not pass goes back to the model, a bounded number of times, and a
+  Run that is never put right ends as failed, with `Not verified` and the reason. The command is the owner's or
+  the project's, never the model's. INV-COD-41 to INV-COD-43 are new, and principle X of the constitution says
+  it since v6.3.0.
+- **Regression tests**: `test_coding_check.py::test_a_run_that_changed_its_workspace_completes_once_the_projects_tests_have_passed`,
+  `::test_work_that_does_not_pass_goes_back_to_the_model_with_what_was_found`,
+  `::test_a_run_whose_work_never_passes_ends_as_not_verified_whatever_its_model_says`,
+  `::test_a_test_that_passed_before_and_fails_now_is_named_whoever_wrote_it` and
+  `::test_a_new_test_that_passes_without_the_change_shows_nothing`.
+- **Guard**: M-COD41-01 to M-COD41-42, M-COD42-01 to M-COD42-41 and M-COD43-01 to M-COD43-18.
+- **What it does not do**: the project's tests are the measure. They are code of the session, so a program there
+  could forge what they say, and what no test looks at is not seen. What else the check cannot see stands in its
+  contract (specs/016-coding-agent/contracts/work-check.md, section 7). Runs without the coding tool end as
+  before.
+
+### GAP-98: the calls of one reply ran one after another, also when they only read (closed)
+
+- **Where it was**: `mixins/tool_routing_mixin.py::process_tool_calls`, which answered the calls of a reply one by
+  one in every Run, and the instruction block, which did not say that calls may be sent together.
+- **Impact**: time, and nothing else. A coding Run's calls share a shell and a workspace, so their order counts;
+  it does not for calls that only read. In seven stored Runs 280 of 411 commands only read, and 105 of 280 replies
+  held neighbours among them. Most took a fraction of a second, so running them together would have saved about
+  one and a half percent of those Runs' time.
+- **Resolution**: Core proves from the calls themselves which of them only read, and neighbours among these run
+  at the same time, at most as many as the operator allows (`CODING_CALLS_TOGETHER`, 4 as a default). Answers,
+  frames, records and the shell afterwards are those of the same calls one after another. The model is told that
+  it may send such calls together. INV-COD-44 is new.
+- **Regression tests**: `test_coding_together.py::test_reads_of_a_reply_go_to_the_session_together_and_everything_keeps_its_order`,
+  `::test_calls_of_a_group_really_run_at_the_same_time` and
+  `::test_the_model_is_told_how_to_get_reads_run_at_the_same_time`.
+- **Guard**: M-COD44-01 to M-COD44-127.
+- **What it does not do**: a call that Core cannot prove to be a look runs alone and in its place, also when it
+  would have been harmless.
+
+### GAP-99: a look at an empty file or folder told the model that its session was not available (closed)
+
+- **Where it was**: `sandbox/services/coding/helper.py::do_view`, whose answer to a look at an empty file, or at a
+  folder without an entry to show, had no text, and `mixins/coding_mixin.py`, which gives the model `The coding
+  session is not available.` in the place of an answer without a text.
+- **Impact**: a wrong fact for the model, in Runs with the coding tool alone. Empty files are common
+  (`__init__.py`), and a model that believes its session is gone may give up or start again. Nothing was lost and
+  nothing ran twice.
+- **Resolution**: the editor says `[the file is empty]` or `[no entries; hidden ones are not listed]`. Core's text
+  stays for an answer that really has none. INV-COD-07 is restated: only a call that the sandbox cannot answer is
+  told so.
+- **Regression tests**: `test_coding_agent.py::test_a_look_at_nothing_says_that_there_is_nothing` and
+  `test_coding_together.py::test_a_run_of_core_gets_its_group_from_the_sandbox_itself`, which runs Core's engine and
+  client against the sandbox's own route and service and is what found it.
+- **Guard**: M-COD07-05 and M-COD07-06.
+
+### GAP-100: the SDK said "None" where Core had said why a Run failed (closed)
+
+- **Where it was**: `packages/sdk/src/projectdavid/clients/synchronous_inference_wrapper.py::_map_chunk_to_event`,
+  which looked for the reason of a stream's `error` frame under `error` and `message`. Core's engine, which ends
+  the stream of a Run that fails, writes it under `content`.
+- **Impact**: the event of a failed Run, of every kind of Run, held the word "None", and `projectdavid-code` and its
+  editor mode wrote `error: None`. The command line gave the reason in its last line all the same, which it reads
+  from the Run's record; a program that reads only the events did not have it.
+- **Resolution**: the SDK reads all three names, and says that the Run failed where a frame has none of them.
+  INV-COD-41 is restated: who reads the stream of a Run that is not verified through the SDK is told why.
+- **Regression tests**: `test_coding_check.py::test_a_run_whose_work_never_passes_ends_as_not_verified_whatever_its_model_says`,
+  which reads the engine's own last frame through the SDK, and the SDK's
+  `test_web_status_event.py::test_a_failed_run_says_why_whoever_ended_its_stream`.
+- **Guard**: M-COD41-43.
 
 ## Other observations (not invariant violations)
 
