@@ -834,6 +834,10 @@ class CodingService:
         operation = operation_of(tool, arguments)
         if tool == "terminal":
             command = arguments.get("command")
+            if command is None and (
+                arguments.get("reset") is True or arguments.get("background_id")
+            ):  # it waits for, stops or restarts something, and has no command to give
+                command = ""
             if not isinstance(command, str):
                 return refused(TEXT_PARAMETER, operation)
             request: dict[str, Any] = {

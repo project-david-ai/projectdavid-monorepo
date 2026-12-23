@@ -562,6 +562,24 @@ mutants:
     tests: [test_coding_terminal.py::test_what_an_explorers_call_does_and_is_for_reaches_the_stream_of_its_run]
     rationale: "An explorer that stops a command in the background is shown to restart the terminal."
 
+  - id: M-COD46-41
+    invariant: INV-COD-46
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "                arguments.get(\"reset\") is True or arguments.get(\"background_id\")\n"
+        replace: "                arguments.get(\"reset\") is True\n"
+    tests: [test_coding_terminal.py::test_a_call_that_has_no_command_to_give_may_leave_it_out]
+    rationale: "A model that waits for a command by its number and leaves the empty command out is refused, and does not learn which field it lacks."
+
+  - id: M-COD46-42
+    invariant: INV-COD-46
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "            if command is None and (\n"
+        replace: "            if command is None or (\n"
+    tests: [test_coding_terminal.py::test_a_call_that_has_no_command_to_give_may_leave_it_out]
+    rationale: "A call that forgot its command is taken for one that waits, and the model believes that its command ran."
+
   # ---------------------------------------------------------------- INV-COD-47: what a call is for
   - id: M-COD47-01
     invariant: INV-COD-47

@@ -143,15 +143,13 @@ class Coding:
     def run(self, coroutine):
         return self.loop.run_until_complete(coroutine)
 
-    def terminal(self, admission, command: str, **arguments) -> dict:
+    def terminal(self, admission, command: str | None, **arguments) -> dict:
         async def ignore(_text):
             return None
 
-        return self.run(
-            self.service.call(
-                admission, "terminal", {"command": command, **arguments}, ignore
-            )
-        )
+        if command is not None:  # None: the call has no such field
+            arguments["command"] = command
+        return self.run(self.service.call(admission, "terminal", arguments, ignore))
 
     def view(self, admission, path: str, **arguments) -> dict:
         return self.run(
@@ -652,7 +650,7 @@ def test_a_slow_command_runs_beside_the_terminal_and_is_told_and_stopped_gvisor(
     moved = coding.terminal(admission, 'echo "$PWD $KEPT"')
     assert _lines(moved)[0] == "/workspace/here yes", moved
     assert " and goes on as background command 2: " in moved["text"], moved
-    ended = coding.terminal(admission, "", background_id=2, timeout=30)
+    ended = coding.terminal(admission, None, background_id=2, timeout=30)
     assert ended["exit_code"] == 3 and ended["still_running"] is False, ended
     assert "background command 2" not in coding.terminal(admission, "true")["text"]
 

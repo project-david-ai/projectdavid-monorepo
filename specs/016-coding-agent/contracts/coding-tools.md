@@ -257,7 +257,8 @@ model's own word: an owner who decides about a call decides about what the call 
   command waits for it and reads what it wrote since the last time, `is_input` types into it (`C-c`
   interrupts it), `reset` stops it and every process of it. An empty command without a number, when
   nothing runs in the terminal, waits for the newest one that runs. `0` names none, as leaving the field
-  out does; any other value that is no positive whole number is refused before a session opens.
+  out does; any other value that is no positive whole number is refused before a session opens. A call with
+  a number, or with `reset`, may leave `command` out: it counts as an empty one.
 
   A session runs at most four at once (`background_commands`; fixed). The end of each is told once, with
   the next answer of either tool, and each answer of the terminal names those that still run. What one
@@ -366,7 +367,7 @@ the session's own `/tmp`, where long outputs are kept (section 3); nothing else 
 | the session cannot start or failed, or the workspace's record cannot be read ([workspace-session.md](workspace-session.md), section 1) | `The coding session is not available.` |
 | the session closed during the call | `The coding session ended.` |
 | a command past the four in the background, a number that no command has, a new command beside a number | the texts of section 3, "The background" |
-| a `timeout` that is no number, or not a finite one; a `background` that is not `true` or `false`; a `background_id` that is no whole number or below 0 | `A parameter that this command needs is missing or not valid.` |
+| a `terminal` call without a `command` that has neither a `background_id` nor `reset`; a `timeout` that is no number, or not a finite one; a `background` that is not `true` or `false`; a `background_id` that is no whole number or below 0 | `A parameter that this command needs is missing or not valid.` |
 | a cut-off tool call (section 6) | `Your last reply was cut off before its tool call was complete. Make the change in smaller steps.` |
 | a call to the web without the words, the address or the part of the page that its tool needs, or with an address of more than 2,048 characters (section 13) | `A parameter that this tool needs is missing or not valid.` |
 | a web search, or words to look up on a page, of more than 400 characters (section 13) | `A search takes at most 400 characters.` |

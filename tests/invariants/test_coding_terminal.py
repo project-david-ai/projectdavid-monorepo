@@ -551,6 +551,26 @@ def test_an_argument_for_the_background_that_is_not_valid_starts_nothing(
     assert "background_id" not in request and request["background"] is False
 
 
+@pytest.mark.invariant("INV-COD-46")
+def test_a_call_that_has_no_command_to_give_may_leave_it_out(coding):  # noqa: F811
+    def request(**arguments):
+        return coding.default._request("terminal", arguments, _admission())
+
+    # it waits for a command in the background, stops one, or restarts the shell
+    for asked in ({"background_id": 2}, {"background_id": 2, "reset": True}, {"reset": True}):
+        assert request(**asked) == request(command="", **asked), asked
+        assert request(**asked)["command"] == "", asked
+        assert request(command=None, **asked) == request(**asked), asked
+    # any other call forgot its command, or gave something else for one
+    for asked in (
+        {}, {"background": True}, {"is_input": True}, {"background_id": 0}, {"reset": False},
+        {"command": 7, "background_id": 2}, {"command": ["ls"], "reset": True},
+        {"background_id": "2"}, {"background_id": -1}, {"reset": 1},
+    ):
+        refused = request(**asked)
+        assert (refused["outcome"], refused["text"]) == ("refused", helper.TEXT_PARAMETER), asked
+
+
 # --- what Core makes of it: INV-COD-45, INV-COD-46 ------------------------------------------------
 
 
