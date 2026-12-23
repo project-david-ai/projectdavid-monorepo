@@ -3975,6 +3975,7 @@ def coding(tmp_path):
                     workspace_path="/workspace",
                     python=sys.executable,
                     shell="/bin/bash",
+                    start_path="/mnt",
                 )
             },
             runtime=runtime,
@@ -4595,7 +4596,7 @@ def test_no_session_starts_without_a_runtime_that_separates_tenants_and_hides_th
 
     # A prepared root that the start-up check accepts: only the runtime can refuse it.
     root = tmp_path / "env"
-    for directory in ("proc", "dev", "tmp", "workspace", "usr/bin", "bin"):
+    for directory in ("proc", "dev", "tmp", "mnt", "workspace", "usr/bin", "bin"):
         (root / directory).mkdir(parents=True)
     (root / "usr/bin/python3").write_text("")
     (root / "bin/bash").write_text("")
@@ -4668,12 +4669,12 @@ def test_the_guest_gets_no_credential_and_its_spec_closes_the_network(
     assert spec["root"]["readonly"] is True
     # the last is the state that the Run found, which nothing in the session can change
     assert sorted(m["destination"] for m in spec["mounts"]) == sorted(
-        ["/proc", "/dev", "/dev/shm", "/tmp", "/workspace", "/tmp/.pd-start"]
+        ["/proc", "/dev", "/dev/shm", "/tmp", "/workspace", "/mnt"]
     )
     assert all(
         "ro" in m["options"]
         for m in spec["mounts"]
-        if m["destination"] == "/tmp/.pd-start"
+        if m["destination"] == "/mnt"
     )
     assert "--network=none" in runsc_command(
         GVisorSettings(), bundle="b", container_id="c", rootless=True

@@ -852,7 +852,7 @@ collected, 2339 mutants and 109 gaps (1 open, 108 closed).
 - [X] T159 LOW [US4] Say of an empty file or folder that it is empty, and not that the session is not available: GAP-99 (low; INV-COD-07 restated; 016: T123). Tests: one function in `test_coding_agent.py`, and the first one in `test_coding_together.py` that joins Core's engine with the sandbox's route and service without a double between them; two required mutants (M-COD07-05 and -06). And let the SDK say why a Run failed: GAP-100 (low; INV-COD-41 restated; 016: T124), one required mutant (M-COD41-43) [done 2026-12-23]
 
 **Checkpoint (2026-12-23, proven work and reads together)**: INV-COD-41 to INV-COD-44 are added and enforced;
-GAP-97 to GAP-100 are registered and closed; none but GAP-53 is encoded as an expected failure; 2578 of 2578 mutants
-are killed (239 of them new). The counts are 202 invariants in 17 contexts, 2431 invariant test cases, 3374 without
-the mutants (156 of them on MySQL), 5952 collected, 2578 mutants and 113 gaps (1 open, 112 closed). Whether a real
+GAP-97 to GAP-100 are registered and closed; none but GAP-53 is encoded as an expected failure; 2583 of 2583 mutants
+are killed (244 of them new). The counts are 202 invariants in 17 contexts, 2438 invariant test cases, 3382 without
+the mutants (156 of them on MySQL), 5965 collected, 2583 mutants and 113 gaps (1 open, 112 closed). Whether a real
 model solves more tasks, or ends sooner, is not measured here.

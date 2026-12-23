@@ -43,7 +43,6 @@ from .base import (
     EGRESS_GUEST_PATH,
     GIT_GUEST_PATH,
     SHELL_COMMAND,
-    START_GUEST_PATH,
     Launched,
     LaunchRequest,
     SandboxRuntime,
@@ -457,7 +456,7 @@ def build_session_spec(
         # nothing in it can change it (INV-COD-42).
         mounts.append(
             {
-                "destination": START_GUEST_PATH,
+                "destination": request.start_path,
                 "type": "bind",
                 "source": request.start_dir,
                 "options": ["rbind", "ro", "nosuid", "nodev"],
@@ -850,6 +849,7 @@ class GVisorRuntime(SandboxRuntime):
                         if request.start_dir is not None
                         else None
                     ),
+                    start_path=request.start_path,
                 ),
                 use_cgroups=settings.use_cgroups,
             ),

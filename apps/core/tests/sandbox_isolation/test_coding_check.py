@@ -137,9 +137,9 @@ def test_spy():
             {
                 "effective": status.split("CapEff:")[1].split()[0],
                 "bounding": status.split("CapBnd:")[1].split()[0],
-                "start": can_write("/tmp/.pd-start/calc.py"),
-                "unmount": libc.umount2(b"/tmp/.pd-start", 2) == 0,
-                "remount": libc.mount(None, b"/tmp/.pd-start", None, 4096 | 32, None) == 0,
+                "start": can_write("/mnt/calc.py"),
+                "unmount": libc.umount2(b"/mnt", 2) == 0,
+                "remount": libc.mount(None, b"/mnt", None, 4096 | 32, None) == 0,
                 "seen": sorted(name for name in os.listdir("/proc") if name.isdigit()),
                 "variable": os.environ.get("SEEN_BY_TESTS"),
                 "left": left.pid,
@@ -172,6 +172,9 @@ def test_the_tests_get_a_view_of_their_own_and_nothing_of_them_stays_gvisor(
     assert len(spy["seen"]) < 8 and spy["variable"] == "yes", spy
     assert (_files(paths.tree), _files(paths.baseline)) == before
     assert _last_line(coding.terminal(admission, look)) == seen
+    # the runtime made nothing in the environment's root, which may be mounted read-only
+    root = Path(coding.service.environments["standard"].root)
+    assert [name for name in ("tmp", "mnt") if list((root / name).iterdir())] == []
 
 
 def test_a_javascript_projects_own_test_script_runs_without_a_network_gvisor(

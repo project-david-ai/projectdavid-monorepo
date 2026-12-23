@@ -3558,8 +3558,10 @@ invariants:
       reply gives that reason too. A Run answers for what it changed itself, not for what earlier
       Runs of the thread left. The tests run inside the session, with the rights of the model's
       own commands and with what its shell has set up, in a view of the workspace that is gone with
-      them: nothing that they write stays, and they cannot change the starting state. When the
-      workspace changed under them the result does not count. The whole suites have a time of
+      them: nothing that they write stays, and they cannot change the starting state. That state is
+      mounted in an empty folder that the environment's root has already, for nothing is made in a
+      root for a session; a root without one is refused when the service starts. When the
+      workspace changed under the tests the result does not count. The whole suites have a time of
       their own (`CODING_CHECK_SECONDS`, 600 seconds as a default); what did not run in it is said
       openly, and so are a command that the Run itself declared, settings that it changed, and
       installed packages that it patched, which both states share. The guest's answer is data:
@@ -3577,6 +3579,7 @@ invariants:
       - apps/core/src/api/sandbox/services/coding/service.py::_note_state
       - apps/core/src/api/sandbox/services/coding/workspaces.py::found_state
       - apps/core/src/api/sandbox/services/coding/settings.py::coding_settings_from_env
+      - apps/core/src/api/sandbox/services/coding/environments.py::check_environment
       - apps/core/src/api/sandbox/services/isolation/gvisor.py::build_session_spec
       - apps/core/src/api/entities_api/services/coding_check.py::judge
   - id: INV-COD-43

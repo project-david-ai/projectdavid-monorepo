@@ -159,8 +159,8 @@ The session keeps one bash process for the terminal and, since T126, one more fo
 in the background, at most four (section 3 of coding-tools.md), and nothing else of its own. All of
 them share the session's memory, processes, CPU time and `/tmp`, and a command that runs on keeps no
 session open: idle time counts from the last call. A session that can change the tree also sees the state
-that the thread began with (the baseline), read-only at `/tmp/.pd-start`: its tests are run on it too (tasks
-T118, [work-check.md](work-check.md)). The session
+that the thread began with (the baseline), read-only, in an empty folder of its environment (`/mnt`; section
+5): its tests are run on it too (tasks T118, [work-check.md](work-check.md)). The session
 lives through a hand-over of the Run to its client, because the attempt stays open then (spec 014:
 a released attempt is continued, not ended), subject to the idle limit.
 
@@ -250,6 +250,10 @@ An environment is a prepared, read-only root filesystem that the operator lists 
 - An operator may list more roots (for phase 4, the SWE-bench instance images exported to roots, with
   `workspace_path` `/testbed`). Nothing is pulled when a session starts; a root that is missing or
   writable by the service is refused when the service starts.
+- A session makes nothing in its root, which may itself be mounted read-only: all that it mounts goes to
+  a folder that the root has. So a root without `/proc`, `/dev`, `/tmp` or the workspace's path is refused
+  when the service starts, and since T118 also one in which none of `/mnt`, `/srv` and `/media` is an empty
+  folder. The first that is takes the state that the thread began with.
 - An empty object (`{}`) names none and keeps the coding tool off: Core refuses every declaration
   (coding-tools.md, section 1), and the sandbox every session, import, clone and export. What is kept
   from before is still deleted in each of the ways of section 7. Unset, the tool is offered to every

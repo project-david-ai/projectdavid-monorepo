@@ -12,8 +12,6 @@ import re
 from pathlib import Path
 from typing import Any, Mapping
 
-from sandbox.services.isolation.base import START_GUEST_PATH
-
 from . import check_guest
 
 CHECK_SOURCE = Path(check_guest.__file__).read_text(encoding="utf-8")
@@ -51,12 +49,17 @@ def request_of(arguments: Mapping[str, Any]) -> dict[str, Any] | None:
 
 
 def with_limits(
-    request: dict[str, Any], *, seconds: int, since: float, before: Mapping[str, str]
+    request: dict[str, Any],
+    *,
+    start: str,
+    seconds: int,
+    since: float,
+    before: Mapping[str, str],
 ) -> dict[str, Any]:
     """The request as the guest gets it: with what only the service knows."""
     return dict(
         request,
-        start=START_GUEST_PATH,
+        start=start,
         since=since,
         before=dict(before),
         suite_seconds=seconds,

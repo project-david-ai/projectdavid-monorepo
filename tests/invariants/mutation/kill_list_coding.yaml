@@ -497,10 +497,10 @@ mutants:
 
   - id: M-COD10-01
     invariant: INV-COD-10
-    file: apps/core/src/api/entities_api/services/coding_tool.py
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
     edits:
-      - find: "    return {\"operation\": operation(tool, arguments)}\n"
-        replace: "    return {\"operation\": operation(tool, arguments), **dict(arguments)}\n"
+      - find: "            function_args={\"operation\": operation},\n            decision=decision,\n        )\n        action_id = getattr(action, \"id\", None)\n        limit = "
+        replace: "            function_args={\"operation\": operation, **dict(arguments)},\n            decision=decision,\n        )\n        action_id = getattr(action, \"id\", None)\n        limit = "
     tests: [test_coding_agent.py::test_the_record_of_a_call_keeps_its_facts_and_the_frames_reach_the_stream_only]
     rationale: The Action keeps the call's arguments, with its command, path and content.
 

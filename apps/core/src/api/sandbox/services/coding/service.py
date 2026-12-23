@@ -407,6 +407,7 @@ class CodingService:
                 environment, network=egress_id is not None, git=git_env
             ),
             start_dir=start,
+            start_path=environment.start_path if changes else None,
             limits=limits,
             cpus=settings.cpus,
             egress_dir=(
@@ -438,6 +439,7 @@ class CodingService:
             git_socket=admission.git_socket if git_dir is not None else None,
             git_policy=session_git.policy(admission),
             parent_run_id=admission.parent_run_id,
+            start_path=environment.start_path,
         )
         config = helper_config(
             environment,
@@ -998,6 +1000,7 @@ class CodingService:
         key = session.owner_id, session.thread_id
         return work_check.with_limits(
             request,
+            start=session.start_path,
             seconds=self.settings.check_seconds,
             since=self.store.started(*key),
             before=self.store.found_state(*key, session.run_id) or {},

@@ -63,7 +63,8 @@ Run changed. Where pytest is not installed, Python's own runner takes its place.
 
 Every stage runs inside the session's sandbox, with the rights of the model's own commands, with the variables
 that its shell has set up, and in a view of the workspace of its own: an overlay in namespaces of its own.
-What the tests write is gone with the stage. The starting state is mounted read-only at `/tmp/.pd-start`.
+What the tests write is gone with the stage. The starting state is mounted read-only in an empty folder that
+the environment has: `/mnt`, else `/srv` or `/media` (workspace-session.md, section 5).
 
 | Stage | What it settles |
 |---|---|

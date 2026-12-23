@@ -622,10 +622,10 @@ mutants:
 
   - id: M-COD47-07
     invariant: INV-COD-47
-    file: apps/core/src/api/entities_api/services/coding_tool.py
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
     edits:
-      - find: "    return {\"operation\": operation(tool, arguments)}\n"
-        replace: "    return {\"operation\": operation(tool, arguments), \"note\": note(arguments) or \"\"}\n"
+      - find: "            function_args={\"operation\": operation},\n            decision=decision,\n        )\n        action_id = getattr(action, \"id\", None)\n        limit = "
+        replace: "            function_args={\"operation\": operation, \"note\": coding_tool.note(arguments) or \"\"},\n            decision=decision,\n        )\n        action_id = getattr(action, \"id\", None)\n        limit = "
     tests: [test_coding_terminal.py::test_a_note_is_one_short_line_that_the_stream_shows_and_no_record_keeps]
     rationale: "The record of a call keeps the model's words, which can hold the user's."
 

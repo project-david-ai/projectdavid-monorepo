@@ -23,6 +23,7 @@ import shutil
 import subprocess
 import sys
 import time
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -46,7 +47,13 @@ sandbox = agent.sandbox
 steering_queue = agent.steering_queue
 
 from sandbox.services.coding import check as work_check  # noqa: E402
+from sandbox.services.coding import environments  # noqa: E402
 from sandbox.services.coding import session as coding_session  # noqa: E402
+from sandbox.services.isolation.gvisor import (  # noqa: E402
+    GVisorRuntime,
+    GVisorSettings,
+)
+from sandbox.services.isolation.policy import ResourceLimits  # noqa: E402
 
 # --- the guest's program on projects of their own ------------------------------------------------
 
@@ -521,12 +528,83 @@ def checked(coding, monkeypatch):
     paths = service.store.paths("owner_a", "thread_a")
     for root in (paths.tree, paths.baseline):
         _write(root, PROJECT)
-    monkeypatch.setattr(work_check, "START_GUEST_PATH", paths.baseline)
+    # no mount here: the guest finds the starting state where the service keeps it
+    service.environments["standard"] = replace(
+        service.environments["standard"], start_path=paths.baseline
+    )
     return SimpleNamespace(ask=ask, end=end, tree=Path(paths.tree))
 
 
 def _shell(command, **more):
     return {"command": command, **more}
+
+
+def _environment(tmp_path, made=(), workspace="/workspace"):
+    """What the start-up check says of a prepared root with these folders and files, and it."""
+    root = tmp_path / "root"
+    for folder in ("proc", "dev", "tmp", "usr/bin", workspace.lstrip("/")):
+        (root / folder).mkdir(parents=True, exist_ok=True)
+    for name in ("usr/bin/python3", "usr/bin/bash"):
+        (root / name).write_text("")
+    for name in made:
+        path = root / name
+        path.parent.mkdir(exist_ok=True)
+        path.mkdir(exist_ok=True) if "/" not in name else path.write_text("")
+    named = environments.CodingEnvironment("standard", str(root), workspace)
+    return (root, *environments.check_environment(named, euid=0))
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_every_mount_of_a_session_goes_to_a_folder_that_its_environment_has(
+    coding, tmp_path
+):
+    """The root may itself be mounted read-only, so nothing can be made there for a mount."""
+    root, environment, refused = _environment(tmp_path, ("mnt", "srv", "media"))
+    assert refused is None
+    service = coding.default
+    service.environments["standard"] = replace(environment, python=sys.executable)
+    for run, mode in (("run_a", "build"), ("run_p", "plan")):
+        coding.run(
+            service.call(agent._admission(run=run, mode=mode), "terminal", _shell("ls"))
+        )
+        coding.run(service.close_run(run, "run_ended"))
+    # what the real runtime makes of the service's own requests
+    runtime = GVisorRuntime(
+        ResourceLimits(), GVisorSettings(state_dir=str(tmp_path / "state"))
+    )
+    places = []
+    for request in service.runtime.requests:
+        _id, bundle, _command = runtime._prepare_session(request)
+        mounts = json.loads((Path(bundle) / "config.json").read_text())["mounts"]
+        places.append([m["destination"] for m in mounts if m["type"] == "bind"])
+    # only a session that can change something has the starting state beside the workspace
+    assert places == [["/workspace", "/mnt"], ["/workspace"]]
+    assert all((root / place.lstrip("/")).is_dir() for place in places[0])
+
+
+@pytest.mark.parametrize(
+    "made, workspace, place",
+    [
+        (("mnt", "srv", "media"), "/workspace", "/mnt"),
+        (("mnt/data", "srv", "media"), "/workspace", "/srv"),
+        (("srv/data", "media"), "/workspace", "/media"),
+        (("srv",), "/mnt", "/srv"),
+        (("mnt/data", "srv/data"), "/workspace", None),
+        ((), "/workspace", None),
+    ],
+    ids=["all", "one is used", "two are used", "the workspace's", "all used", "none"],
+)
+@pytest.mark.invariant("INV-COD-42")
+def test_an_environment_without_a_place_for_the_starting_state_is_refused_at_the_start(
+    tmp_path, made, workspace, place
+):
+    """Not at the end of a Run, whose work nobody could check."""
+    _, environment, refused = _environment(tmp_path, made, workspace)
+    if place is None:
+        assert environment is None
+        assert refused == "the root has no empty /mnt, /srv or /media"
+    else:
+        assert refused is None and environment.start_path == place
 
 
 @pytest.mark.invariant("INV-COD-41", "INV-COD-42")
@@ -677,8 +755,10 @@ def test_the_operator_sets_how_long_the_whole_suite_may_run():
     with pytest.raises(CodingConfigError):
         coding_settings_from_env({"CODING_CHECK_SECONDS": "0"})
     request = work_check.request_of({"action": "run"})
-    sent = work_check.with_limits(request, seconds=45, since=1.0, before={})
-    assert sent["suite_seconds"] == 45
+    sent = work_check.with_limits(
+        request, start="/mnt", seconds=45, since=1.0, before={}
+    )
+    assert sent["suite_seconds"] == 45 and sent["start"] == "/mnt"
     # the host waits longer than all that the guest may take, and never without an end
     assert 45 + sent["other_seconds"] < sent["seconds"] < 45 + 1_000
 

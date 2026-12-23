@@ -544,8 +544,8 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/isolation/gvisor.py
     edits:
-      - find: "                \"destination\": START_GUEST_PATH,\n                \"type\": \"bind\",\n                \"source\": request.start_dir,\n                \"options\": [\"rbind\", \"ro\", \"nosuid\", \"nodev\"],\n"
-        replace: "                \"destination\": START_GUEST_PATH,\n                \"type\": \"bind\",\n                \"source\": request.start_dir,\n                \"options\": [\"rbind\", \"rw\", \"nosuid\", \"nodev\"],\n"
+      - find: "                \"destination\": request.start_path,\n                \"type\": \"bind\",\n                \"source\": request.start_dir,\n                \"options\": [\"rbind\", \"ro\", \"nosuid\", \"nodev\"],\n"
+        replace: "                \"destination\": request.start_path,\n                \"type\": \"bind\",\n                \"source\": request.start_dir,\n                \"options\": [\"rbind\", \"rw\", \"nosuid\", \"nodev\"],\n"
     tests: [test_coding_agent.py::test_the_guest_gets_no_credential_and_its_spec_closes_the_network]
     rationale: "The model can write a failing test into the starting state, which excuses the one that it broke."
 
@@ -1024,3 +1024,48 @@ mutants:
         replace: "                    or \"The Run failed.\"\n"
     tests: [test_coding_check.py::test_a_run_whose_work_never_passes_ends_as_not_verified_whatever_its_model_says]
     rationale: "The SDK's reader is not told that the work was not verified."
+
+  - id: M-COD42-42
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/isolation/gvisor.py
+    edits:
+      - find: "                \"destination\": request.start_path,\n"
+        replace: "                \"destination\": \"/tmp/.pd-start\",\n"
+    tests: [test_coding_check.py::test_every_mount_of_a_session_goes_to_a_folder_that_its_environment_has]
+    rationale: "No session can start in a root that is mounted read-only: the runtime would make the folder there."
+
+  - id: M-COD42-43
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/environments.py
+    edits:
+      - find: "            if real and candidate != taken and not os.listdir(path):\n"
+        replace: "            if real and candidate != taken:\n"
+    tests: [test_coding_check.py::test_an_environment_without_a_place_for_the_starting_state_is_refused_at_the_start]
+    rationale: "What an operator put into the environment's /mnt is hidden from every session."
+
+  - id: M-COD42-44
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/environments.py
+    edits:
+      - find: "            if real and candidate != taken and not os.listdir(path):\n"
+        replace: "            if real and not os.listdir(path):\n"
+    tests: [test_coding_check.py::test_an_environment_without_a_place_for_the_starting_state_is_refused_at_the_start]
+    rationale: "The starting state is mounted over the workspace, so that every change fails."
+
+  - id: M-COD42-45
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/environments.py
+    edits:
+      - find: "    if not start_path:\n        return None, \"the root has no empty /mnt, /srv or /media\"\n"
+        replace: ""
+    tests: [test_coding_check.py::test_an_environment_without_a_place_for_the_starting_state_is_refused_at_the_start]
+    rationale: "An environment without a place for the starting state fails at every session, and not at the start."
+
+  - id: M-COD42-46
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/isolation/gvisor.py
+    edits:
+      - find: "                    start_path=request.start_path,\n"
+        replace: ""
+    tests: [test_coding_check.py::test_every_mount_of_a_session_goes_to_a_folder_that_its_environment_has]
+    rationale: "The runtime gets a mount without a place, so no session that can change anything starts."

@@ -35,6 +35,9 @@ PYTHONS = ("/usr/local/bin/python3", "/usr/bin/python3")
 SHELLS = ("/bin/bash", "/usr/bin/bash")
 #: What a guest needs to find as directories in a read-only root: the mounts go there.
 MOUNT_POINTS = ("/proc", "/dev", "/tmp")  # nosec B108 - paths inside the guest
+#: Where a session that can change its workspace finds the state that its thread began with: the
+#: first of these folders that the root has and that is empty there (INV-COD-42).
+START_PLACES = ("/mnt", "/srv", "/media")
 #: A bound on the start-up walk, so that a huge root cannot hold the service's start.
 WALK_LIMIT = 2_000_000
 
@@ -46,6 +49,7 @@ class CodingEnvironment:
     workspace_path: str = "/workspace"
     python: str = ""
     shell: str = ""
+    start_path: str = ""
 
 
 def parse_environments(environ: Mapping[str, str]) -> dict[str, CodingEnvironment]:
@@ -100,6 +104,19 @@ def _first(root: str, candidates: tuple[str, ...]) -> str:
     return ""
 
 
+def _empty(root: str, candidates: tuple[str, ...], taken: str) -> str:
+    """The first of these folders that the root has, that is empty and that is not ``taken``."""
+    for candidate in candidates:
+        path = _inside(root, candidate)
+        try:
+            real = stat.S_ISDIR(os.lstat(path).st_mode)
+            if real and candidate != taken and not os.listdir(path):
+                return candidate
+        except OSError:
+            continue
+    return ""
+
+
 def check_environment(
     environment: CodingEnvironment, *, euid: int | None = None
 ) -> tuple[CodingEnvironment | None, str | None]:
@@ -128,6 +145,9 @@ def check_environment(
         return None, "the root has no Python interpreter"
     if not shell:
         return None, "the root has no bash"
+    start_path = _empty(root, START_PLACES, environment.workspace_path)
+    if not start_path:
+        return None, "the root has no empty /mnt, /srv or /media"
     # A socket in the root would be a way out of the session (section 5): refuse the root.
     seen = 0
     stack = [root]
@@ -156,6 +176,7 @@ def check_environment(
             workspace_path=environment.workspace_path,
             python=python,
             shell=shell,  # nosec B604 - the path of the guest's bash, no shell is run
+            start_path=start_path,
         ),
         None,
     )

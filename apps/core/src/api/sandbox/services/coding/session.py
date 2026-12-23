@@ -297,6 +297,8 @@ class CodingSession:
     fresh: bool = True
     #: The state in which the Run found the workspace is recorded (INV-COD-42).
     noted: bool = False
+    #: Where the guest finds the state that the thread began with.
+    start_path: str = ""
     cpu_seconds: float = 0.0
     closed_reason: str | None = None
     watchdog: Any = None
