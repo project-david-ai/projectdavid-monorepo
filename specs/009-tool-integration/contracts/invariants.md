@@ -44,7 +44,7 @@ An outbound origin is unambiguous (http or https, a plain host, a valid port, no
 
 - Code: `apps/core/src/api/entities_api/services/outbound_network_policy.py::origin`, `apps/core/src/api/entities_api/services/mcp_registration_service.py::_normalize_url`
 - Tests: `test_tooling.py::test_mcp_registration_identity_is_canonical`, `test_tooling.py::test_outbound_origins_reject_ambiguous_or_credentialed_endpoints`
-- Mutants: M-TOL-03, M-TOL-04, M-TOL-05
+- Mutants: M-TOL-03 to M-TOL-05
 
 ### INV-TOL-03: aggregate McpServerRegistration, enforced
 
@@ -77,7 +77,7 @@ No log line of Core says what a Run searched the web for, which page it opened o
 - Code: `apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py::SearxNGClient`, `apps/core/src/api/entities_api/services/web_reader.py::UniversalWebReader`, `apps/core/src/api/entities_api/services/web_egress.py::PinnedWebEgress`, `apps/core/src/api/entities_api/services/native_execution_service.py::read_url`, `apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py::DelegationMixin`, `apps/core/src/api/entities_api/utilities/content_free_log.py::content_free`, `apps/core/src/api/entities_api/utilities/content_free_log.py::name_origins`
 - Tests: `test_coding_outside.py::test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened`, `test_coding_outside.py::test_the_log_holds_nothing_that_a_research_worker_looked_up_or_handed_back`, `test_coding_outside.py::test_the_log_names_a_server_by_its_origin_and_not_a_key_in_its_address`
 - Closed gaps: GAP-118 (medium)
-- Mutants: M-TOL06-01, M-TOL06-02, M-TOL06-03, M-TOL06-04, M-TOL06-05, M-TOL06-06, M-TOL06-07, M-TOL06-08, M-TOL06-09, M-TOL06-10, M-TOL06-11, M-TOL06-12, M-TOL06-13, M-TOL06-14, M-TOL06-15, M-TOL06-16
+- Mutants: M-TOL06-01 to M-TOL06-16
 
 ### INV-TOL-07: aggregate McpConnection, enforced
 
@@ -86,7 +86,7 @@ The session that a Run opened with an MCP server ends with the Run, whether the 
 - Code: `apps/core/src/api/entities_api/orchestration/mcp_run_session_manager.py::McpRunSessionManager`, `apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py::_end_mcp_run_sessions`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation`
 - Tests: `test_coding_outside.py::test_a_call_that_comes_as_the_time_is_up_is_still_served`, `test_coding_outside.py::test_a_run_ends_well_when_its_state_cannot_be_read_for_its_sessions`, `test_coding_outside.py::test_a_run_that_waits_for_its_caller_keeps_its_session_for_a_while`, `test_coding_outside.py::test_a_server_that_does_not_answer_the_goodbye_holds_up_no_run`, `test_coding_outside.py::test_a_session_with_a_server_ends_with_the_run_that_opened_it`
 - Closed gaps: GAP-120 (medium)
-- Mutants: M-TOL07-01, M-TOL07-02, M-TOL07-03, M-TOL07-04, M-TOL07-05, M-TOL07-06, M-TOL07-07, M-TOL07-08, M-TOL07-09, M-TOL07-10
+- Mutants: M-TOL07-01 to M-TOL07-10
 
 ### PI-06: process across runs, tooling, enforced
 
@@ -95,7 +95,7 @@ A model-directed web read passes the outbound policy on every request it makes, 
 - Code: `apps/core/src/api/entities_api/services/web_reader.py::UniversalWebReader`, `apps/core/src/api/entities_api/services/agent_egress_client.py::route`, `packages/platform/projectdavid_platform/docker-compose.yml`, `apps/core/src/api/entities_api/services/web_egress.py::PinnedWebEgress`, `apps/core/src/api/entities_api/services/outbound_network_policy.py::resolve_public_destination`
 - Tests: `test_outbound_gateway.py::test_mcp_web_and_favicon_connections_are_tunnels_of_the_plane_to_the_pinned_address`, `test_outbound_gateway.py::test_the_browser_and_searxng_each_share_an_internal_network_with_cores_api_only`, `test_outbound_gateway.py::test_the_modules_that_open_outbound_clients_are_a_closed_list_and_the_gateway_ones_use_the_plane`, `test_tooling.py::test_a_model_directed_web_read_passes_the_outbound_policy`, `test_tooling.py::test_a_page_cannot_send_udp_from_the_browser`, `test_tooling.py::test_a_web_read_reaches_public_pages_over_pinned_connections_only`, `test_tooling.py::test_no_request_of_a_public_page_reaches_an_internal_address`
 - Closed gaps: GAP-04 (critical), GAP-60 (medium)
-- Mutants: M-TOL-11, M-TOL-12, M-TOL-13, M-TOL-14, M-TOL-15, M-TOL-16, M-TOL-17, M-TOL-18, M-TOL-19, M-TOL-20, M-TOL-21, M-TOL-22, M-TOL-23
+- Mutants: M-TOL-11 to M-TOL-23
 
 ## Gaps
 

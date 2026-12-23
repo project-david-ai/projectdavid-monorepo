@@ -37,7 +37,7 @@ The SDK run monitor recognises every status the server publishes, including acti
 - Code: `packages/sdk/src/projectdavid/utils/run_monitor.py::HttpRunMonitor`
 - Tests: `test_sdk.py::test_the_sdk_monitor_completes_on_every_terminal_status`, `test_sdk.py::test_the_sdk_monitor_keeps_watching_through_every_status_that_is_not_final`, `test_sdk.py::test_the_sdk_monitor_observes_action_required_and_completion`
 - Closed gaps: GAP-09 (high)
-- Mutants: M-PI11-01, M-PI11-02, M-PI11-03, M-PI11-04, M-PI11-05, M-PI11-06, M-PI11-07, M-PI11-08, M-PI11-09, M-PI11-10
+- Mutants: M-PI11-01 to M-PI11-10
 
 ### INV-SDK-01: aggregate CommandLineClient, enforced
 
@@ -46,7 +46,7 @@ The settings of the command-line client are its user's. `projectdavid-code`, in 
 - Code: `packages/sdk/src/projectdavid_code/__init__.py::main`, `packages/sdk/src/projectdavid/cli/code.py::open_deployment`, `packages/sdk/src/projectdavid/cli/code.py::main`
 - Tests: `test_coding_cli.py::test_a_key_without_an_address_goes_to_the_default_one`, `test_coding_cli.py::test_a_start_that_has_imported_the_sdk_first_does_nothing`, `test_coding_cli.py::test_the_command_speaks_to_the_platform_that_its_user_named`, `test_coding_cli.py::test_what_the_user_did_not_set_is_asked_for_and_never_taken_from_a_file`
 - Closed gaps: GAP-108 (high)
-- Mutants: M-SDK01-01, M-SDK01-02, M-SDK01-03, M-SDK01-04, M-SDK01-05
+- Mutants: M-SDK01-01 to M-SDK01-05
 
 ## Gaps
 

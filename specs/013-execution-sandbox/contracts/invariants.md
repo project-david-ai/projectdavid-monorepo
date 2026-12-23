@@ -36,7 +36,7 @@ Generated code never inherits the sandbox service's credentials. The environment
 
 - Code: `apps/core/src/api/sandbox/services/isolation/environment.py::build_child_env`, `apps/core/src/api/sandbox/services/isolation/legacy.py::_spawn`, `apps/core/src/api/sandbox/services/isolation/gvisor.py::guest_environment`, `apps/core/src/api/sandbox/services/isolation/gvisor.py::host_environment`, `apps/core/src/api/sandbox/services/code_execution_service.py::StreamingCodeExecutionHandler`
 - Tests: `test_sandbox.py::test_a_launch_gives_runsc_a_private_bundle_and_a_small_environment`, `test_sandbox.py::test_runsc_itself_starts_with_a_small_environment_of_its_own`, `test_sandbox.py::test_the_environment_of_generated_code_is_an_allowlist`, `test_sandbox.py::test_the_gvisor_guest_environment_adds_nothing_from_the_host`, `test_sandbox.py::test_the_handler_hands_the_runtime_only_the_filtered_environment`, `test_sandbox.py::test_the_legacy_runtimes_start_the_code_with_exactly_the_environment_they_were_given`
-- Mutants: M-SBX01-01, M-SBX01-02, M-SBX01-03, M-SBX01-04, M-SBX01-05
+- Mutants: M-SBX01-01 to M-SBX01-05
 
 ### INV-SBX-02: aggregate IsolationPolicy, enforced
 
@@ -45,7 +45,7 @@ The isolation runtime is chosen by configuration, gVisor is the default, and the
 - Code: `apps/core/src/api/sandbox/services/isolation/selection.py::resolve_runtime_name`, `apps/core/src/api/sandbox/services/isolation/selection.py::unsafe_acknowledged`, `apps/core/src/api/sandbox/services/isolation/selection.py::create_runtime`, `apps/core/src/api/sandbox/services/isolation/selection.py::startup_check`, `apps/core/src/api/sandbox/services/code_execution_service.py::StreamingCodeExecutionHandler`
 - Tests: `test_sandbox.py::test_a_configuration_the_sandbox_refuses_refuses_every_execution`, `test_sandbox.py::test_a_failed_runtime_is_recorded_in_fixed_words_and_its_text_goes_to_the_log`, `test_sandbox.py::test_a_malformed_limit_is_an_error_and_never_an_unlimited_sandbox`, `test_sandbox.py::test_a_runtime_that_cannot_start_refuses_every_execution`, `test_sandbox.py::test_a_runtime_that_starts_is_ready`, `test_sandbox.py::test_an_execution_refused_by_an_unavailable_sandbox_leaves_nothing_behind`, `test_sandbox.py::test_an_unknown_runtime_is_an_error_and_not_a_fallback`, `test_sandbox.py::test_an_unsafe_runtime_is_refused_without_the_exact_acknowledgement`, `test_sandbox.py::test_the_default_runtime_is_the_one_that_separates_tenants`, `test_sandbox.py::test_the_retired_switch_is_reported_and_chooses_nothing`, `test_sandbox.py::test_the_runtime_is_chosen_by_the_documented_table`, `test_sandbox.py::test_the_runtimes_that_need_the_acknowledgement_are_exactly_the_unsafe_ones`
 - Closed gaps: GAP-21 (critical), GAP-22 (high), GAP-23 (high)
-- Mutants: M-SBX02-01, M-SBX02-02, M-SBX02-03, M-SBX02-04, M-SBX02-05, M-SBX02-06, M-SBX02-07, M-SBX02-08, M-SBX02-09, M-SBX02-10, M-SBX02-11, M-SBX02-12, M-SBX02-13
+- Mutants: M-SBX02-01 to M-SBX02-13
 
 ### INV-SBX-03: aggregate ExecutionSandbox, enforced
 
@@ -53,7 +53,7 @@ The gVisor sandbox is closed by construction. Its specification mounts a read-on
 
 - Code: `apps/core/src/api/sandbox/services/isolation/gvisor.py::build_oci_spec`, `apps/core/src/api/sandbox/services/isolation/gvisor.py::runsc_command`, `apps/core/src/api/sandbox/services/isolation/gvisor.py::validate_ro_path`, `apps/core/src/api/sandbox/services/isolation/gvisor.py::gvisor_settings_from_env`, `apps/core/src/api/sandbox/services/isolation/gvisor.py::create_rootfs`, `apps/core/src/api/sandbox/services/isolation/gvisor.py::GVisorRuntime`
 - Tests: `test_sandbox.py::test_a_launch_gives_runsc_a_private_bundle_and_a_small_environment`, `test_sandbox.py::test_a_script_outside_the_workspace_is_not_started`, `test_sandbox.py::test_an_operator_cannot_mount_the_service_or_other_tenants_into_the_guest`, `test_sandbox.py::test_the_default_mounts_are_the_interpreter_and_its_libraries_and_none_of_the_host`, `test_sandbox.py::test_the_guest_holds_no_privilege_and_has_no_network`, `test_sandbox.py::test_the_root_skeleton_holds_no_host_data`, `test_sandbox.py::test_the_specification_mounts_only_what_the_code_needs`
-- Mutants: M-SBX03-01, M-SBX03-02, M-SBX03-03, M-SBX03-04, M-SBX03-05, M-SBX03-06, M-SBX03-07, M-SBX03-08, M-SBX03-09, M-SBX03-10, M-SBX03-11, M-SBX03-12, M-SBX03-13, M-SBX03-14
+- Mutants: M-SBX03-01 to M-SBX03-14
 
 ### INV-SBX-04: aggregate ExecutionSandbox, enforced
 
@@ -62,7 +62,7 @@ Tenants are separated from each other and from the host. Each execution has its 
 - Code: `apps/core/src/api/sandbox/services/isolation/base.py::SandboxRuntime`, `apps/core/src/api/sandbox/services/isolation/gvisor.py::GVisorRuntime`, `apps/core/src/api/sandbox/services/isolation/legacy.py::FirejailRuntime`, `apps/core/src/api/sandbox/services/isolation/legacy.py::NoIsolationRuntime`, `apps/core/src/api/sandbox/services/isolation/selection.py::UNSAFE_RUNTIMES`, `apps/core/src/api/sandbox/services/isolation/selection.py::is_unsafe`, `apps/core/src/api/sandbox/services/core_artifacts.py::create_workspace`
 - Tests: `test_sandbox.py::test_a_launch_gives_runsc_a_private_bundle_and_a_small_environment`, `test_sandbox.py::test_a_runtime_never_claims_more_isolation_than_it_has`, `test_sandbox.py::test_an_unsafe_runtime_is_refused_without_the_exact_acknowledgement`, `test_sandbox.py::test_an_unsafe_runtime_says_so_when_it_starts_and_for_every_execution`, `test_sandbox.py::test_every_runtime_an_operator_can_select_hides_the_host_from_the_code`, `test_sandbox.py::test_every_runtime_an_operator_can_select_separates_tenants`, `test_sandbox.py::test_the_runtimes_that_need_the_acknowledgement_are_exactly_the_unsafe_ones`, `test_sandbox.py::test_the_workspaces_of_different_owners_and_runs_are_disjoint`, `test_sandbox.py::test_two_executions_share_no_writable_path`
 - Closed gaps: GAP-22 (high), GAP-23 (high)
-- Mutants: M-SBX04-01, M-SBX04-02, M-SBX04-03, M-SBX04-04, M-SBX04-05, M-SBX04-06, M-SBX04-07, M-SBX04-08, M-SBX04-09
+- Mutants: M-SBX04-01 to M-SBX04-09
 
 ### INV-SBX-05: aggregate IsolationPolicy, enforced
 
@@ -71,7 +71,7 @@ Limits are explicit, strict and hardened by default for every runtime. There are
 - Code: `apps/core/src/api/sandbox/services/isolation/policy.py::ResourceLimits`, `apps/core/src/api/sandbox/services/isolation/policy.py::HARDENED_LIMITS`, `apps/core/src/api/sandbox/services/isolation/policy.py::limits_from_env`, `apps/core/src/api/sandbox/services/isolation/policy.py::_parse`, `apps/core/src/api/sandbox/services/isolation/selection.py::create_runtime`, `apps/core/src/api/sandbox/services/isolation/selection.py::unenforced_limits`, `apps/core/src/api/sandbox/services/isolation/gvisor.py::build_oci_spec`
 - Tests: `test_sandbox.py::test_a_limit_the_runtime_cannot_enforce_itself_is_reported`, `test_sandbox.py::test_a_limit_variable_replaces_its_limit_and_zero_removes_it`, `test_sandbox.py::test_a_malformed_limit_is_an_error_and_never_an_unlimited_sandbox`, `test_sandbox.py::test_an_operator_can_still_raise_or_remove_a_limit_of_any_runtime`, `test_sandbox.py::test_the_default_configuration_of_every_runtime_is_limited`, `test_sandbox.py::test_the_hardened_runtime_starts_from_the_hardened_limits`, `test_sandbox.py::test_the_limits_reach_firejail_and_none_is_made_up`, `test_sandbox.py::test_the_limits_reach_the_sandbox_the_runtime_starts`
 - Closed gaps: GAP-24 (medium)
-- Mutants: M-SBX05-01, M-SBX05-02, M-SBX05-03, M-SBX05-04, M-SBX05-05, M-SBX05-06, M-SBX05-07, M-SBX05-08, M-SBX05-09, M-SBX05-10
+- Mutants: M-SBX05-01 to M-SBX05-10
 
 ### INV-SBX-06: aggregate ExecutionSandbox, enforced
 
@@ -80,7 +80,7 @@ An execution that passes a limit is stopped and the client is told in fixed word
 - Code: `apps/core/src/api/sandbox/services/code_execution_service.py::StreamingCodeExecutionHandler`, `apps/core/src/api/sandbox/services/isolation/watchdog.py::ResourceWatchdog`, `apps/core/src/api/sandbox/services/isolation/watchdog.py::guest_bytes`, `apps/core/src/api/sandbox/services/isolation/watchdog.py::charged_bytes`, `apps/core/src/api/sandbox/services/isolation/watchdog.py::tree_charged_bytes`, `apps/core/src/api/sandbox/services/isolation/workspace.py::tree_usage`, `apps/core/src/api/sandbox/services/isolation/policy.py::LimitExceeded`
 - Tests: `test_sandbox.py::test_a_link_in_the_workspace_is_never_followed_when_its_size_is_measured`, `test_sandbox.py::test_a_run_past_its_wall_time_is_stopped_whatever_it_prints`, `test_sandbox.py::test_an_execution_stopped_by_a_limit_is_killed_with_everything_it_started`, `test_sandbox.py::test_memory_shared_between_the_processes_of_one_sandbox_is_charged_once`, `test_sandbox.py::test_output_past_the_cap_stops_the_stream`, `test_sandbox.py::test_the_client_reads_the_words_of_the_limit_and_never_the_text_of_the_exception`, `test_sandbox.py::test_the_watchdog_stops_a_sandbox_past_its_memory_or_its_workspace_limit`, `test_sandbox.py::test_the_words_of_a_limit_come_from_a_fixed_table`, `test_sandbox.py::test_what_gvisor_keeps_for_its_guest_is_charged_by_the_size_of_its_file`
 - Closed gaps: GAP-101 (high)
-- Mutants: M-SBX06-01, M-SBX06-02, M-SBX06-03, M-SBX06-04, M-SBX06-05, M-SBX06-06, M-SBX06-07, M-SBX06-08, M-SBX06-09, M-SBX06-10, M-SBX06-11, M-SBX06-12, M-SBX06-13, M-SBX06-14, M-SBX06-15, M-SBX06-16, M-SBX06-17
+- Mutants: M-SBX06-01 to M-SBX06-17
 
 ### INV-SBX-07: aggregate SandboxWorkspace, enforced
 
@@ -89,7 +89,7 @@ A workspace is disposed of completely, whatever the code left in it. Directories
 - Code: `apps/core/src/api/sandbox/services/isolation/workspace.py::remove_tree`, `apps/core/src/api/sandbox/services/isolation/workspace.py::sweep_stale_executions`, `apps/core/src/api/sandbox/services/run_workspaces.py::sweep_idle_workspaces`, `apps/core/src/api/sandbox/services/run_workspaces.py::sweep_leftover_executions`, `apps/core/src/api/sandbox/services/run_workspaces.py::sweep_beside_coding_sessions`, `apps/core/src/api/sandbox/services/account_drain.py::drain_account`, `apps/core/src/api/sandbox/services/code_execution_service.py::StreamingCodeExecutionHandler`
 - Tests: `test_coding_agent.py::test_the_code_interpreters_sweeps_run_beside_live_coding_sessions_only`, `test_sandbox.py::test_a_hostile_tree_is_removed_completely_and_nothing_it_links_to_is_touched`, `test_sandbox.py::test_a_link_in_place_of_a_workspace_is_removed_and_not_followed`, `test_sandbox.py::test_a_link_in_the_workspace_is_never_followed_when_its_size_is_measured`, `test_sandbox.py::test_a_workspace_a_hostile_program_leaves_is_disposed_of`, `test_sandbox.py::test_a_workspace_that_cannot_be_removed_does_not_break_the_execution`, `test_sandbox.py::test_a_workspace_that_cannot_be_removed_is_reported_and_not_raised`, `test_sandbox.py::test_the_erasure_drain_removes_a_hostile_tree_and_refuses_when_it_cannot`, `test_sandbox.py::test_the_sweepers_remove_what_a_request_could_not_and_leave_the_rest`
 - Closed gaps: GAP-25 (medium)
-- Mutants: M-SBX07-01, M-SBX07-02, M-SBX07-03, M-SBX07-04, M-SBX07-05, M-SBX07-06, M-SBX07-07, M-SBX07-08, M-SBX07-09, M-SBX07-10, M-SBX07-11
+- Mutants: M-SBX07-01 to M-SBX07-11
 
 ### INV-SBX-08: aggregate IsolationPolicy, enforced
 
@@ -98,7 +98,7 @@ The Firejail runtime starts only with options the installed Firejail accepts. It
 - Code: `apps/core/src/api/sandbox/services/isolation/legacy.py::firejail_options`, `apps/core/src/api/sandbox/services/isolation/legacy.py::firejail_argv`, `apps/core/src/api/sandbox/services/isolation/legacy.py::FirejailRuntime`
 - Tests: `test_sandbox.py::test_a_firejail_that_rejects_its_options_makes_the_runtime_unavailable`, `test_sandbox.py::test_the_firejail_options_never_use_the_forms_firejail_rejects`, `test_sandbox.py::test_the_firejail_runtime_starts_the_code_through_the_checked_argument_list`
 - Closed gaps: GAP-20 (medium)
-- Mutants: M-SBX08-01, M-SBX08-02, M-SBX08-03, M-SBX08-04, M-SBX08-05, M-SBX08-06
+- Mutants: M-SBX08-01 to M-SBX08-06
 
 ### INV-SBX-09: aggregate IsolationPolicy, enforced
 
@@ -107,7 +107,7 @@ The configuration and the image that the platform ships for a new installation r
 - Code: `packages/platform/projectdavid_platform/start_orchestration.py`, `apps/core/src/api/entities_api/cli/docker_manager.py`, `apps/core/src/api/entities_api/cli/generate_docker_compose.py`, `packages/platform/projectdavid_platform/.env.example`, `apps/core/.env.example`, `apps/core/env.example`, `apps/core/docker/sandbox/Dockerfile`, `apps/core/docker/sandbox/apparmor/sandbox-runsc`, `apps/core/docker-compose.dev.example.yml`, `packages/platform/docker-compose.yml`, `packages/platform/projectdavid_platform/docker-compose.yml`
 - Tests: `test_sandbox.py::test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured`, `test_sandbox.py::test_the_apparmor_profile_for_runsc_names_the_binary_that_the_image_installs`, `test_sandbox.py::test_the_configuration_the_platform_generates_selects_an_isolating_runtime`, `test_sandbox.py::test_the_sandbox_image_installs_the_runtime_that_the_default_selects`
 - Closed gaps: GAP-21 (critical), GAP-49 (high)
-- Mutants: M-SBX09-01, M-SBX09-02, M-SBX09-03, M-SBX09-04, M-SBX09-05, M-SBX09-06, M-SBX09-07, M-SBX09-08, M-SBX09-09, M-SBX09-10, M-SBX09-11, M-SBX09-12, M-SBX09-13
+- Mutants: M-SBX09-01 to M-SBX09-13
 
 ### INV-SBX-10: aggregate ExecutionSandbox, enforced
 
@@ -116,7 +116,7 @@ The computer shell is untrusted code of the same kind as generated code and runs
 - Code: `apps/core/src/api/sandbox/services/shell_session.py::PersistentShellSession`, `apps/core/src/api/sandbox/services/shell_session.py::shell_environment`, `apps/core/src/api/sandbox/services/isolation/base.py::LaunchRequest`, `apps/core/src/api/sandbox/services/isolation/gvisor.py::GVisorRuntime`, `apps/core/src/api/sandbox/services/isolation/gvisor.py::build_oci_spec`, `apps/core/src/api/sandbox/services/isolation/legacy.py::program_command`, `apps/core/docker/sandbox/Dockerfile`
 - Tests: `test_sandbox.py::test_a_computer_shell_is_refused_rather_than_started_outside_the_sandbox`, `test_sandbox.py::test_a_computer_shell_session_leaves_no_shell_and_no_workspace_behind`, `test_sandbox.py::test_the_computer_shell_runs_in_the_configured_runtime_with_the_allowlisted_environment`, `test_sandbox.py::test_the_gvisor_shell_is_bash_in_the_closed_sandbox_of_generated_code`, `test_sandbox.py::test_the_sandbox_image_gives_its_user_no_way_to_root`
 - Closed gaps: GAP-48 (critical)
-- Mutants: M-SBX10-01, M-SBX10-02, M-SBX10-03, M-SBX10-04, M-SBX10-05, M-SBX10-06, M-SBX10-07, M-SBX10-08, M-SBX10-09, M-SBX10-10, M-SBX10-11, M-SBX10-12, M-SBX10-13, M-SBX10-14
+- Mutants: M-SBX10-01 to M-SBX10-14
 
 ### INV-SBX-11: aggregate IsolationPolicy, enforced
 
@@ -125,7 +125,7 @@ The sandbox container reaches only the API and holds only what the sandbox servi
 - Code: `packages/platform/docker-compose.yml`, `packages/platform/projectdavid_platform/docker-compose.yml`, `apps/core/docker-compose.dev.example.yml`, `apps/core/src/api/entities_api/cli/generate_docker_compose.py`
 - Tests: `test_sandbox.py::test_every_compose_file_of_the_repository_is_checked_or_leaves_the_sandbox_alone`, `test_sandbox.py::test_the_sandbox_container_gets_only_the_settings_that_the_sandbox_reads`, `test_sandbox.py::test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out`
 - Closed gaps: GAP-49 (high)
-- Mutants: M-SBX11-01, M-SBX11-02, M-SBX11-03, M-SBX11-04, M-SBX11-05, M-SBX11-06, M-SBX11-07, M-SBX11-08, M-SBX11-09, M-SBX11-10, M-SBX11-11, M-SBX11-12
+- Mutants: M-SBX11-01 to M-SBX11-12
 
 ### PI-14: process across runs, sandbox, enforced
 
@@ -133,7 +133,7 @@ One code execution is one disposable sandbox. Whichever way it ends (it finished
 
 - Code: `apps/core/src/api/sandbox/services/code_execution_service.py::StreamingCodeExecutionHandler`, `apps/core/src/api/sandbox/services/isolation/base.py::terminate_process`, `apps/core/src/api/sandbox/services/isolation/workspace.py::remove_tree`, `apps/core/src/api/sandbox/services/core_artifacts.py::create_workspace`
 - Tests: `test_sandbox.py::test_a_workspace_a_hostile_program_leaves_is_disposed_of`, `test_sandbox.py::test_a_workspace_that_cannot_be_removed_does_not_break_the_execution`, `test_sandbox.py::test_an_execution_refused_by_an_unavailable_sandbox_leaves_nothing_behind`, `test_sandbox.py::test_an_execution_stopped_by_a_limit_is_killed_with_everything_it_started`, `test_sandbox.py::test_an_execution_that_cannot_start_tells_the_client_nothing_about_why`, `test_sandbox.py::test_an_execution_that_fails_answers_in_fixed_words_and_leaves_nothing_behind`, `test_sandbox.py::test_an_execution_that_finishes_leaves_nothing_behind`, `test_sandbox.py::test_an_execution_that_is_cancelled_is_killed_with_everything_it_started`, `test_sandbox.py::test_an_execution_the_client_walks_away_from_is_killed_with_everything_it_started`, `test_sandbox.py::test_only_regular_files_of_the_workspace_are_uploaded_and_as_the_owner`, `test_sandbox.py::test_the_client_reads_the_words_of_the_limit_and_never_the_text_of_the_exception`, `test_sandbox.py::test_the_workspace_of_a_run_is_kept_for_its_run_and_nothing_else_is`
-- Mutants: M-PI14-01, M-PI14-02, M-PI14-03, M-PI14-04, M-PI14-05, M-PI14-06, M-PI14-07, M-PI14-08, M-PI14-09, M-PI14-10, M-PI14-11
+- Mutants: M-PI14-01 to M-PI14-11
 
 ## Process invariants owned by other contexts
 

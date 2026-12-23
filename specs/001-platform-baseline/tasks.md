@@ -896,5 +896,5 @@ MySQL), 6328 collected, 2747 mutants and 117 gaps (1 open, 116 closed).
 
 **Checkpoint (2026-12-23, a call that nobody can read)**: INV-COD-39 is restated; GAP-123 is registered and closed;
 none but GAP-53 is encoded as an expected failure; 2854 of 2854 mutants are killed (27 of them new). The counts are
-208 invariants in 17 contexts, 2708 invariant test cases, 3690 without the mutants (156 of them on MySQL), 6544
+208 invariants in 17 contexts, 2708 invariant test cases, 3691 without the mutants (156 of them on MySQL), 6545
 collected, 2854 mutants and 120 gaps (1 open, 119 closed).

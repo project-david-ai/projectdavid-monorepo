@@ -52,6 +52,25 @@ def _code(items) -> str:
     return ", ".join(f"`{item}`" for item in items) if items else "none"
 
 
+def _runs(mutants: list[str]) -> str:
+    """The mutants in the order of their numbers, three or more in a row by the first and the last:
+    a kill list has a line for each, and the whole catalogue has to stay below 500 KB as well."""
+    runs: list[list[tuple[str, int]]] = []
+    for family, number in sorted(
+        (family, int(number))
+        for family, _, number in (name.rpartition("-") for name in mutants)
+    ):
+        if runs and runs[-1][-1] == (family, number - 1):
+            runs[-1].append((family, number))
+        else:
+            runs.append([(family, number)])
+    out: list[str] = []
+    for run in runs:
+        names = [f"{family}-{number:02d}" for family, number in run]
+        out += names if len(names) < 3 else [f"{names[0]} to {names[-1]}"]
+    return ", ".join(out)
+
+
 def _many(count: int, one: str, many: str) -> str:
     return f"{count} {one if count == 1 else many}"
 
@@ -105,7 +124,7 @@ def _entry(inv: dict, index: Index, gaps: dict, by_invariant: dict) -> list[str]
     elif inv["status"] == "violated":
         out.append("- Mutants: none (nothing enforces the rule yet)")
     else:
-        out.append("- Mutants: " + ", ".join(by_invariant.get(inv["id"], [])))
+        out.append("- Mutants: " + _runs(by_invariant.get(inv["id"], [])))
     out.append("")
     return out
 

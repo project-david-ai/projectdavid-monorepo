@@ -45,7 +45,7 @@ Only the owner soft-deletes a file; a soft-deleted file is unreadable on every p
 - Code: `apps/core/src/api/entities_api/services/ingestion/source_deletion.py::soft_delete_source`, `apps/core/src/api/entities_api/routers/files_router.py::generate_signed_url`, `apps/core/src/api/entities_api/routers/files_router.py::download_file`, `packages/services/src/projectdavid_services/services/file_service.py::_live_file`
 - Tests: `test_knowledge.py::test_a_foreign_file_answers_exactly_like_a_missing_one`, `test_knowledge.py::test_a_signed_download_never_opens_storage_for_a_soft_deleted_file`, `test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path`, `test_knowledge.py::test_soft_deletion_is_owner_only_and_stops_new_download_links`
 - Closed gaps: GAP-06 (high)
-- Mutants: M-KNW-02, M-KNW-03, M-KNW-08, M-KNW-09, M-KNW-10, M-KNW-11, M-KNW-12, M-KNW-13, M-KNW-14, M-KNW-15
+- Mutants: M-KNW-02, M-KNW-03, M-KNW-08 to M-KNW-15
 
 ### INV-KNW-03: aggregate VectorStore, enforced
 
@@ -77,7 +77,7 @@ Ingestion claims are fenced by generation and lease, a generation is published o
 
 - Code: `apps/core/src/api/entities_api/services/ingestion/lifecycle.py`
 - Tests: `test_knowledge.py::test_ingestion_claims_are_fenced_by_generation_and_lease`, `test_knowledge.py::test_ingestion_retries_with_backoff_then_fails_with_a_fixed_message`
-- Mutants: M-PI08-01, M-PI08-02, M-PI08-03
+- Mutants: M-PI08-01 to M-PI08-03
 
 ### PI-10: process across identity, knowledge, enforced
 
@@ -86,7 +86,7 @@ A download link is minted only by the owner of a live file, is signed with a con
 - Code: `apps/core/src/api/entities_api/routers/files_router.py::generate_signed_url`, `apps/core/src/api/entities_api/routers/files_router.py::_verify_sig`, `packages/services/src/projectdavid_services/services/file_service.py::get_file_as_signed_url`
 - Tests: `test_knowledge.py::test_a_signed_link_has_a_bounded_lifetime`, `test_knowledge.py::test_a_signed_link_is_minted_only_by_the_owner_and_cannot_be_altered`, `test_knowledge.py::test_every_link_signer_fails_closed_and_speaks_cores_format`, `test_knowledge.py::test_signing_fails_closed_without_a_configured_secret`
 - Closed gaps: GAP-07 (medium), GAP-14 (medium)
-- Mutants: M-PI10-01, M-PI10-02, M-PI10-03, M-PI10-04, M-PI10-05, M-PI10-06, M-PI10-07, M-PI10-08, M-PI10-09, M-PI10-10, M-PI10-11
+- Mutants: M-PI10-01 to M-PI10-11
 
 ## Gaps
 

@@ -36,7 +36,7 @@ Ownership of a thread is fixed at creation (the creator, who is also a participa
 - Code: `apps/core/src/api/entities_api/services/threads_service.py::_assert_owner`, `apps/core/src/api/entities_api/services/threads_service.py::create_thread`, `apps/core/src/api/entities_api/services/threads_service.py::update_thread`, `apps/core/src/api/entities_api/services/threads_service.py::_resolve_participants`, `apps/core/src/api/entities_api/services/threads_service.py::_create_thread_read_detailed`
 - Tests: `test_conversation.py::test_a_participant_list_sent_with_an_update_is_stored`, `test_conversation.py::test_a_thread_keeps_the_metadata_it_is_created_with`, `test_conversation.py::test_an_update_applies_only_the_fields_of_the_update_schema`, `test_conversation.py::test_every_accepted_thread_update_is_persisted`, `test_conversation.py::test_only_the_thread_owner_changes_or_deletes_a_thread`, `test_conversation.py::test_the_create_route_answers_a_refused_participant_list_with_its_refusal`, `test_conversation.py::test_the_detailed_thread_read_reports_the_owner`, `test_conversation.py::test_thread_ownership_is_fixed_at_creation_and_includes_the_creator`, `test_mysql_meetings.py::test_the_deletion_of_a_thread_meets`, `test_mysql_meetings.py::test_the_deletion_of_a_thread_meets_the_cancel_of_its_run`
 - Closed gaps: GAP-11 (medium), GAP-12 (low), GAP-78 (medium)
-- Mutants: M-CNV-01, M-CNV-02, M-CNV-20, M-CNV-21, M-CNV-22, M-CNV-23, M-CNV-24, M-CNV-25, M-CNV-26, M-CNV-27, M-CNV-29, M-CNV-30
+- Mutants: M-CNV-01, M-CNV-02, M-CNV-20 to M-CNV-27, M-CNV-29, M-CNV-30
 
 ### INV-CNV-02: aggregate Thread, enforced
 
@@ -45,7 +45,7 @@ Only the owner and the participants of a thread can read it; anyone else gets th
 - Code: `apps/core/src/api/entities_api/services/threads_service.py::_assert_reader`, `apps/core/src/api/entities_api/services/threads_service.py::get_thread`, `apps/core/src/api/entities_api/routers/threads_router.py::get_thread`
 - Tests: `test_conversation.py::test_a_stranger_cannot_read_a_thread`, `test_conversation.py::test_the_owner_and_participants_can_read_their_thread`
 - Closed gaps: GAP-01 (critical)
-- Mutants: M-CNV-12, M-CNV-13, M-CNV-14
+- Mutants: M-CNV-12 to M-CNV-14
 
 ### INV-CNV-03: aggregate Thread, enforced
 
@@ -54,7 +54,7 @@ A user lists only the threads they own or participate in: the authenticated key 
 - Code: `apps/core/src/api/entities_api/services/threads_service.py::_threads_for_user`, `apps/core/src/api/entities_api/routers/threads_router.py::_own_user_id`, `apps/core/src/api/entities_api/routers/threads_router.py::list_user_threads`, `apps/core/src/api/entities_api/routers/threads_router.py::list_user_thread_records`
 - Tests: `test_conversation.py::test_a_user_cannot_enumerate_another_users_threads`, `test_conversation.py::test_a_user_lists_their_own_threads`
 - Closed gaps: GAP-02 (high)
-- Mutants: M-CNV-03, M-CNV-15, M-CNV-16, M-CNV-17
+- Mutants: M-CNV-03, M-CNV-15 to M-CNV-17
 
 ### INV-CNV-04: aggregate Thread, enforced
 
@@ -112,7 +112,7 @@ The history that Redis holds of a thread is the thread's own, whole or its end. 
 - Code: `apps/core/src/api/entities_api/cache/message_cache.py::MessageCache`, `apps/core/src/api/entities_api/cache/message_cache.py::_kept`, `apps/core/src/api/entities_api/routers/messages_router.py::_push_to_redis`
 - Tests: `test_prompt_cache.py::test_a_conversation_is_whole_again_after_a_pause`, `test_prompt_cache.py::test_a_long_history_is_the_threads_end_and_begins_at_the_same_message_for_a_while`, `test_prompt_cache.py::test_no_message_begins_a_history_and_every_one_goes_on_with_it`
 - Closed gaps: GAP-89 (medium)
-- Mutants: M-CNV10-01, M-CNV10-02, M-CNV10-03, M-CNV10-04, M-CNV10-05, M-CNV10-06
+- Mutants: M-CNV10-01 to M-CNV10-06
 
 ## Process invariants owned by other contexts
 

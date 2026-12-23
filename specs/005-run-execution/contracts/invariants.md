@@ -36,7 +36,7 @@ A thread has at most one non-terminal run, whether a run is admitted or a finish
 
 - Code: `apps/core/src/api/entities_api/services/runs_service.py::RunService`, `apps/core/src/api/entities_api/services/runs_service.py::update_run_status`
 - Tests: `test_mysql_meetings.py::test_two_that_start_work_on_a_thread_meet`, `test_runs.py::test_a_finished_run_cannot_resume_beside_an_active_run`, `test_runs.py::test_a_finished_run_does_not_block_the_next_one`, `test_runs.py::test_a_finished_run_resumes_once_no_other_run_of_its_thread_is_active`, `test_runs.py::test_a_thread_has_at_most_one_non_terminal_run`
-- Mutants: M-RUN-01, M-RUN-02, M-RUN-39, M-RUN-40, M-RUN-41, M-RUN-42, M-RUN-45
+- Mutants: M-RUN-01, M-RUN-02, M-RUN-39 to M-RUN-42, M-RUN-45
 
 ### INV-RUN-02: aggregate Run, enforced
 
@@ -61,7 +61,7 @@ Status and terminal timestamps move together: a run carries exactly the timestam
 - Code: `apps/core/src/api/entities_api/services/runs_service.py::_apply_status_transition`, `apps/core/src/api/entities_api/services/runs_service.py::update_run_fields`
 - Tests: `test_agent_harness.py::test_a_cancel_that_the_engine_meets_at_its_own_write_is_no_failure_of_the_run`, `test_run_record_locks.py::test_a_failure_that_waited_for_the_cancel_is_not_written`, `test_runs.py::test_a_field_patch_cannot_contradict_the_run_status`, `test_runs.py::test_a_status_change_leaves_exactly_the_terminal_time_of_its_status`, `test_runs.py::test_status_and_terminal_timestamps_move_together`
 - Closed gaps: GAP-13 (medium), GAP-76 (low)
-- Mutants: M-RUN-07, M-RUN-08, M-RUN-15, M-RUN-16, M-RUN-17, M-RUN-19, M-RUN-20, M-RUN-21, M-RUN-22, M-RUN-23, M-RUN-24, M-RUN-25, M-RUN-26, M-RUN-27, M-RUN-28, M-RUN-29, M-RUN-38, M-RUN-43, M-RUN-44
+- Mutants: M-RUN-07, M-RUN-08, M-RUN-15 to M-RUN-17, M-RUN-19 to M-RUN-29, M-RUN-38, M-RUN-43, M-RUN-44
 
 ### INV-RUN-05: aggregate Run, enforced
 
@@ -77,7 +77,7 @@ Only the owner reads (a run or a list of runs), patches or cancels a run, throug
 
 - Code: `apps/core/src/api/entities_api/services/runs_service.py::_assert_owner`, `apps/core/src/api/entities_api/services/runs_service.py::update_run_fields`, `apps/core/src/api/entities_api/services/runs_service.py::list_runs`, `apps/core/src/api/entities_api/services/runs_service.py::list_runs_by_assistant_id`, `apps/core/src/api/entities_api/routers/runs_router.py`
 - Tests: `test_runs.py::test_a_run_list_holds_only_the_callers_own_runs`, `test_runs.py::test_every_run_route_acts_for_the_caller_it_authenticated`, `test_runs.py::test_only_lifecycle_fields_are_writable_and_usage_is_read_only`, `test_runs.py::test_only_the_owner_reads_patches_or_cancels_a_run`
-- Mutants: M-RUN-11, M-RUN-12, M-RUN-13, M-RUN-30, M-RUN-31, M-RUN-32, M-RUN-33, M-RUN-34, M-RUN-35, M-RUN-36
+- Mutants: M-RUN-11 to M-RUN-13, M-RUN-30 to M-RUN-36
 
 ### INV-RUN-07: aggregate Run, enforced
 
@@ -94,7 +94,7 @@ What a Run sends its model grows at its end, so that a prompt cache can serve th
 - Code: `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation`, `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_today`, `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_host_reuses_prompts`, `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_set_up_context_window`, `apps/core/src/api/entities_api/utilities/conversation_truncator.py::_cut_in_steps`, `apps/core/src/api/entities_api/cache/message_cache.py::_kept`
 - Tests: `test_coding_model_calls.py::test_a_later_run_is_told_its_own_steps_and_none_of_an_earlier_one`, `test_coding_model_calls.py::test_each_call_begins_with_all_that_the_call_before_it_was_sent`, `test_prompt_cache.py::test_a_chat_that_no_longer_fits_is_cut_in_steps_where_a_prompt_is_served_again`, `test_prompt_cache.py::test_a_cut_in_steps_keeps_the_present_work_that_fits`, `test_prompt_cache.py::test_a_cut_in_steps_leaves_out_whole_quarters_of_the_budget`, `test_prompt_cache.py::test_a_long_history_is_the_threads_end_and_begins_at_the_same_message_for_a_while`, `test_prompt_cache.py::test_a_run_that_waited_for_its_client_goes_on_from_its_last_call`, `test_prompt_cache.py::test_each_run_of_a_chat_goes_on_from_all_that_the_one_before_was_sent`, `test_prompt_cache.py::test_every_managed_model_says_what_its_host_does`, `test_prompt_cache.py::test_the_clock_is_the_runs_start_and_names_the_hour_where_a_prompt_is_served_again`
 - Closed gaps: GAP-87 (medium)
-- Mutants: M-RUN08-01, M-RUN08-02, M-RUN08-03, M-RUN08-04, M-RUN08-05, M-RUN08-06, M-RUN08-07, M-RUN08-08, M-RUN08-09, M-RUN08-10, M-RUN08-11, M-RUN08-12, M-RUN08-13, M-RUN08-14, M-RUN08-15, M-RUN08-16, M-RUN08-17, M-RUN08-18, M-RUN08-19, M-RUN08-20
+- Mutants: M-RUN08-01 to M-RUN08-20
 
 ### INV-RUN-09: aggregate Run, enforced
 
@@ -103,7 +103,7 @@ A model is asked for its tool calls in the one form that its worker reads. The w
 - Code: `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_operational_protocols`, `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_set_up_context_window`, `apps/core/src/api/entities_api/orchestration/instructions/include_lists.py`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/ergo_base.py::ErgoBaseWorker`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/gpt_oss_base.py::GptOssBaseWorker`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/llama_base.py::LlamaBaseWorker`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py::QwenBaseWorker`
 - Tests: `test_run_completion.py::test_a_coding_model_that_calls_as_it_is_told_gets_its_call_done`, `test_run_completion.py::test_a_turn_with_a_tool_call_and_no_text_is_handed_to_the_tool`, `test_run_completion.py::test_a_worker_asks_for_calls_as_text_exactly_when_it_reads_them_there`, `test_run_completion.py::test_a_worker_that_offers_its_tools_as_data_takes_the_calls_that_come_as_data`, `test_run_completion.py::test_every_instruction_with_a_tag_of_the_text_protocol_is_known_as_one`, `test_run_completion.py::test_no_managed_model_is_told_to_write_its_calls_as_text`, `test_run_completion.py::test_the_managed_families_are_told_the_same_of_a_task`
 - Closed gaps: GAP-91 (medium), GAP-117 (high)
-- Mutants: M-RUN09-01, M-RUN09-02, M-RUN09-03, M-RUN09-04, M-RUN09-05, M-RUN09-06, M-RUN09-07, M-RUN09-08, M-RUN09-09, M-RUN09-10, M-RUN09-11, M-RUN09-12, M-RUN09-13, M-RUN09-14, M-RUN09-15, M-RUN09-16, M-RUN09-17, M-RUN09-18, M-RUN09-19, M-RUN09-20, M-RUN09-21, M-RUN09-22, M-RUN09-23, M-RUN09-24
+- Mutants: M-RUN09-01 to M-RUN09-24
 
 ### INV-RUN-10: aggregate Run, enforced
 
@@ -112,7 +112,7 @@ A Run whose call to its model failed is never completed. A worker of the engine 
 - Code: `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_judge_turn`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation`, `apps/core/src/api/entities_api/clients/call_faults.py::http_fault`, `apps/core/src/api/entities_api/clients/vllm_raw_stream.py::_sse_frames`, `apps/core/src/api/entities_api/clients/ollama_client.py::stream_ollama_raw`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/deepseek_base.py::DeepSeekBaseWorker`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py::DefaultBaseWorker`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/hermes_type_default_base.py::HermesDefaultBaseWorker`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/llama_base.py::LlamaBaseWorker`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/nvidia_base.py::NvidiaBaseWorker`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/ollama_default_base.py::OllamaDefaultBaseWorker`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/service_now_base.py::ServiceNowBaseWorker`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py::VLLMDefaultBaseWorker`
 - Tests: `test_coding_reply_ends.py::test_a_refusal_ends_a_coding_run_at_once`, `test_coding_reply_ends.py::test_a_run_whose_model_call_failed_is_never_completed`, `test_coding_reply_ends.py::test_a_run_without_the_key_of_its_provider_is_never_completed`, `test_coding_reply_ends.py::test_every_worker_asks_the_engine_what_its_turn_was_and_raises_what_fails`, `test_coding_reply_ends.py::test_the_ollama_client_hands_over_how_a_reply_ended`, `test_coding_reply_ends.py::test_the_vllm_client_hands_over_how_a_reply_ended`
 - Closed gaps: GAP-93 (medium)
-- Mutants: M-RUN10-01, M-RUN10-02, M-RUN10-03, M-RUN10-04, M-RUN10-05, M-RUN10-06, M-RUN10-07, M-RUN10-08, M-RUN10-09, M-RUN10-10, M-RUN10-11, M-RUN10-12, M-RUN10-13, M-RUN10-14, M-RUN10-15, M-RUN10-16, M-RUN10-17, M-RUN10-18, M-RUN10-19, M-RUN10-20, M-RUN10-21, M-RUN10-22, M-RUN10-23, M-RUN10-24
+- Mutants: M-RUN10-01 to M-RUN10-24
 
 ### INV-RUN-11: aggregate Run, enforced
 
@@ -121,7 +121,7 @@ Core's log does not hold what is said in a Run, a chat or a coding task, on any 
 - Code: `apps/core/src/api/entities_api/orchestration/workers/base_workers/ollama_default_base.py::OllamaDefaultBaseWorker`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/service_now_base.py::ServiceNowBaseWorker`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py::VLLMDefaultBaseWorker`, `apps/core/src/api/entities_api/clients/delta_normalizer.py::DeltaNormalizer`, `apps/core/src/api/entities_api/clients/ollama_client.py::stream_ollama_raw`, `apps/core/src/api/entities_api/orchestration/mixins/code_interpreter_mixin.py::CodeInterpreterMixin`, `apps/core/src/api/entities_api/orchestration/mixins/shell_execution_mixin.py::ShellExecutionMixin`, `apps/core/src/api/entities_api/platform_tools/handlers/code_interpreter/code_execution_client.py::CodeExecutionClient`, `apps/core/src/api/entities_api/platform_tools/handlers/computer/shell_command_client.py::ShellClient`
 - Tests: `test_coding_reply_ends.py::test_the_log_holds_nothing_of_a_chat`, `test_coding_reply_ends.py::test_the_log_holds_nothing_of_what_a_run_says_or_is_told`, `test_coding_reply_ends.py::test_the_log_holds_nothing_of_what_a_runs_commands_are_and_print`, `test_coding_reply_ends.py::test_the_log_holds_nothing_of_what_the_interpreter_says_of_a_failure`, `test_tooling.py::test_the_log_says_nothing_of_what_a_command_or_a_program_was_or_wrote`
 - Closed gaps: GAP-122 (medium)
-- Mutants: M-RUN11-01, M-RUN11-02, M-RUN11-03, M-RUN11-04, M-RUN11-05, M-RUN11-06, M-RUN11-07, M-RUN11-08, M-RUN11-09, M-RUN11-10, M-RUN11-11, M-RUN11-12, M-RUN11-13, M-RUN11-14, M-RUN11-15, M-RUN11-16, M-RUN11-17, M-RUN11-18, M-RUN11-19, M-RUN11-20
+- Mutants: M-RUN11-01 to M-RUN11-20
 
 ### PI-01: process across identity, runs, enforced
 
@@ -137,7 +137,7 @@ Retention purge never deletes a run that owns or roots an execution epoch, is th
 
 - Code: `apps/core/src/api/entities_api/daemons/purge_expired_runs.py::_batch_delete_runs`
 - Tests: `test_runs.py::test_purge_never_deletes_a_run_with_lineage_evidence_holds_or_delegations`
-- Mutants: M-PI12-01, M-PI12-02, M-PI12-03, M-PI12-04, M-PI12-05
+- Mutants: M-PI12-01 to M-PI12-05
 
 ### PI-13: process across runs, conversation, enforced
 
@@ -146,7 +146,7 @@ A model turn that ends with no reply and no tool call completes no run and leave
 - Code: `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_flag_empty_turn`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_judge_turn`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/deepseek_base.py::DeepSeekBaseWorker`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py::DefaultBaseWorker`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/ergo_base.py::ErgoBaseWorker`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/gpt_oss_base.py::GptOssBaseWorker`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/hermes_type_default_base.py::HermesDefaultBaseWorker`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/llama_base.py::LlamaBaseWorker`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/nvidia_base.py::NvidiaBaseWorker`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/ollama_default_base.py::OllamaDefaultBaseWorker`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py::QwenBaseWorker`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/service_now_base.py::ServiceNowBaseWorker`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py::VLLMDefaultBaseWorker`, `apps/core/src/api/entities_api/utilities/safe_errors.py::EMPTY_REPLY`
 - Tests: `test_coding_reply_ends.py::test_a_coding_run_asks_for_one_reply_more_in_a_row`, `test_coding_reply_ends.py::test_every_worker_asks_the_engine_what_its_turn_was_and_raises_what_fails`, `test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run`, `test_run_completion.py::test_a_managed_model_that_only_thinks_is_asked_once_more`, `test_run_completion.py::test_a_research_role_keeps_judging_its_own_turns`, `test_run_completion.py::test_a_second_try_that_answers_completes_the_run`, `test_run_completion.py::test_a_turn_with_a_reply_ends_the_way_it_always_did`, `test_run_completion.py::test_a_turn_with_a_tool_call_and_no_text_is_handed_to_the_tool`, `test_run_completion.py::test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run`, `test_run_completion.py::test_an_empty_turn_that_is_the_second_in_a_row_fails_even_after_a_tool_ran`, `test_run_completion.py::test_each_turn_has_its_own_second_try`, `test_run_completion.py::test_the_engine_asks_once_more_and_then_fails_the_run_in_fixed_words`
 - Closed gaps: GAP-19 (medium), GAP-91 (medium)
-- Mutants: M-PI13-01, M-PI13-02, M-PI13-03, M-PI13-04, M-PI13-05, M-PI13-06, M-PI13-07, M-PI13-08, M-PI13-09, M-PI13-10, M-PI13-11, M-PI13-12, M-PI13-13, M-PI13-14, M-PI13-15, M-PI13-16, M-PI13-17, M-PI13-18, M-PI13-19, M-PI13-20, M-PI13-21, M-PI13-22, M-PI13-23, M-PI13-24, M-PI13-25, M-PI13-26, M-PI13-27, M-PI13-28, M-PI13-29, M-PI13-30, M-PI13-31, M-PI13-32, M-PI13-33, M-PI13-34, M-PI13-35, M-PI13-36, M-PI13-37, M-PI13-38, M-PI13-39, M-PI13-40, M-PI13-41, M-PI13-42, M-PI13-43, M-PI13-44, M-PI13-45, M-PI13-46
+- Mutants: M-PI13-01 to M-PI13-46
 
 ### PI-17: process across runs, conversation, accounting, enforced
 
@@ -155,7 +155,7 @@ A prompt that Core writes as text itself (the vLLM worker of the Run path and th
 - Code: `apps/core/src/api/entities_api/clients/renderers/tool_history.py::text_protocol_history`, `apps/core/src/api/entities_api/clients/ollama_client.py::ollama_chat_history`, `apps/core/src/api/entities_api/clients/ollama_client.py::stream_ollama_raw`, `apps/core/src/api/entities_api/clients/vllm_raw_stream.py::render_prompt`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_handle_chunk_accumulation`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_update_stream_state`
 - Tests: `test_tool_history.py::test_an_ollama_model_gets_each_call_as_an_object_and_each_result_named`, `test_tool_history.py::test_arguments_that_ollama_cannot_read_are_never_sent`, `test_tool_history.py::test_every_family_sees_each_call_and_each_result_of_the_run_path`, `test_tool_history.py::test_the_route_sends_a_clients_tool_exchange_to_a_local_model`, `test_tool_history.py::test_two_calls_written_back_to_back_are_two_calls`
 - Closed gaps: GAP-46 (medium), GAP-47 (medium), GAP-51 (medium)
-- Mutants: M-PI17-01, M-PI17-02, M-PI17-03, M-PI17-04, M-PI17-05, M-PI17-06, M-PI17-07, M-PI17-08, M-PI17-09, M-PI17-10
+- Mutants: M-PI17-01 to M-PI17-10
 
 ### PI-19: process across runs, conversation, coding, partial
 

@@ -36,7 +36,7 @@ A model's request is never an authorisation. A tool call that names a tool the d
 - Code: `apps/core/src/api/entities_api/services/tool_authority.py::authorised_tool_names`, `apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py::_resolve_allowed_platform_tool_names`, `apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py::process_tool_calls`
 - Tests: `test_execution_authority.py::test_a_declared_tool_type_authorises_exactly_the_functions_it_provides`, `test_execution_authority.py::test_a_function_declaration_authorises_only_the_orchestration_tools`, `test_execution_authority.py::test_a_model_cannot_run_a_platform_tool_its_assistant_did_not_declare`, `test_execution_authority.py::test_only_the_assistants_own_declaration_is_read_to_decide`, `test_execution_authority.py::test_the_platforms_own_ephemeral_assistants_keep_the_tools_they_were_built_to_use`
 - Closed gaps: GAP-31 (medium)
-- Mutants: M-AUT01-01, M-AUT01-02, M-AUT01-03, M-AUT01-04, M-AUT01-05, M-AUT01-06, M-AUT01-07
+- Mutants: M-AUT01-01 to M-AUT01-07
 
 ### INV-AUT-02: aggregate ToolAuthority, enforced
 
@@ -45,7 +45,7 @@ There is one list of routed tools. The names the dispatcher sends to a platform 
 - Code: `apps/core/src/api/entities_api/services/tool_authority.py`, `apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py::ToolRoutingMixin`, `apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py::ConsumerToolHandlersMixin`
 - Tests: `test_execution_authority.py::test_the_dispatcher_the_gate_and_the_tool_lists_agree_on_one_set_of_names`
 - Closed gaps: GAP-31 (medium)
-- Mutants: M-AUT02-01, M-AUT02-02, M-AUT02-03, M-AUT02-04
+- Mutants: M-AUT02-01 to M-AUT02-04
 
 ### INV-AUT-03: aggregate RunBookkeeping, enforced
 
@@ -54,7 +54,7 @@ The engine's bookkeeping in a Run's metadata belongs to the engine. The keys it 
 - Code: `apps/core/src/api/entities_api/services/run_metadata_policy.py::reject_engine_owned_metadata`, `apps/core/src/api/entities_api/services/runs_service.py::RunService`, `apps/core/src/api/entities_api/services/native_execution_service.py::NativeExecutionService`, `apps/core/src/api/entities_api/routers/runs_router.py::create_run`, `apps/core/src/api/entities_api/routers/runs_router.py::update_run_fields`, `apps/core/src/api/entities_api/routers/runs_router.py::update_run_metadata`
 - Tests: `test_execution_authority.py::test_a_client_cannot_write_the_engines_bookkeeping_into_a_run`, `test_execution_authority.py::test_the_run_routes_refuse_a_reserved_key_before_anything_changes`
 - Closed gaps: GAP-32 (high)
-- Mutants: M-AUT03-01, M-AUT03-02, M-AUT03-03, M-AUT03-04, M-AUT03-05, M-AUT03-06, M-AUT03-07, M-AUT03-08, M-AUT03-09, M-AUT03-10, M-AUT03-11, M-AUT03-12
+- Mutants: M-AUT03-01 to M-AUT03-12
 
 ### INV-AUT-04: aggregate RunBookkeeping, enforced
 
@@ -63,7 +63,7 @@ The identity an execution acts under is the Run row's. Every worker takes the us
 - Code: `apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py::DefaultBaseWorker`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py::QwenBaseWorker`, `apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py::DelegationMixin`
 - Tests: `test_execution_authority.py::test_the_engine_takes_the_owner_of_a_run_from_the_run_row_only`
 - Closed gaps: GAP-32 (high)
-- Mutants: M-AUT04-01, M-AUT04-02, M-AUT04-03
+- Mutants: M-AUT04-01 to M-AUT04-03
 
 ### INV-AUT-05: aggregate ExecutionBoundary, enforced
 
@@ -72,7 +72,7 @@ The destination of a model call is the platform's choice. The server sends a pro
 - Code: `apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py::VLLMDefaultBaseWorker`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/ollama_default_base.py::OllamaDefaultBaseWorker`
 - Tests: `test_execution_authority.py::test_a_runs_metadata_cannot_choose_where_the_server_sends_the_prompt`, `test_execution_authority.py::test_no_production_code_reads_a_model_endpoint_from_metadata`
 - Closed gaps: GAP-33 (critical)
-- Mutants: M-AUT05-01, M-AUT05-02, M-AUT05-03
+- Mutants: M-AUT05-01 to M-AUT05-03
 
 ### INV-AUT-06: aggregate ExecutionBoundary, enforced
 
@@ -90,7 +90,7 @@ A signer has no default secret. The sandbox ticket signer refuses to mint when i
 - Code: `apps/core/src/api/entities_api/utilities/mint_computer_ticket.py::mint_computer_ticket`, `apps/core/src/api/entities_api/utilities/mint_computer_ticket.py::_signing_secret`, `apps/core/src/api/entities_api/routers/sandbox_auth_router.py::get_sandbox_connection_ticket`
 - Tests: `test_execution_authority.py::test_no_production_secret_has_a_default_value`, `test_execution_authority.py::test_the_computer_ticket_signer_refuses_without_its_secret`
 - Closed gaps: GAP-35 (low)
-- Mutants: M-AUT07-01, M-AUT07-02, M-AUT07-03
+- Mutants: M-AUT07-01 to M-AUT07-03
 
 ### INV-AUT-08: aggregate ExecutionBoundary, enforced
 
@@ -106,7 +106,7 @@ A function that a consumer or an MCP integration provides runs only if the Assis
 
 - Code: `apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py::_resolve_authorized_consumer_tool_names`, `apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py::_handover_to_consumer`
 - Tests: `test_execution_authority.py::test_a_consumer_or_mcp_call_runs_only_when_the_assistant_declared_that_function`, `test_execution_authority.py::test_an_assistant_whose_declaration_cannot_be_read_gets_no_consumer_call_through`
-- Mutants: M-AUT09-01, M-AUT09-02, M-AUT09-03, M-AUT09-04
+- Mutants: M-AUT09-01 to M-AUT09-04
 
 ### INV-AUT-10: aggregate ExecutionBoundary, enforced
 
@@ -114,7 +114,7 @@ What an execution may do is decided by code that depends on nothing that execute
 
 - Code: `apps/core/src/api/entities_api/services/tool_authority.py`, `apps/core/src/api/entities_api/services/run_metadata_policy.py`, `apps/core/src/api/entities_api/services/api_key_policy.py`, `apps/core/src/api/entities_api/services/assistant_access.py`
 - Tests: `test_execution_authority.py::test_the_modules_that_decide_import_nothing_that_executes`
-- Mutants: M-AUT10-01, M-AUT10-02, M-AUT10-03, M-AUT10-04, M-AUT10-05, M-AUT10-06
+- Mutants: M-AUT10-01 to M-AUT10-06
 
 ### INV-AUT-11: aggregate ExecutionBoundary, enforced
 
@@ -122,7 +122,7 @@ What a key may do is part of the key. A read-only key is made on request by the 
 
 - Code: `apps/core/src/api/entities_api/services/api_key_policy.py::enforce_key_kind`, `apps/core/src/api/entities_api/services/api_key_policy.py::READ_ONLY_KEY_PREFIX`, `apps/core/src/api/entities_api/dependencies.py::get_api_key`, `apps/core/src/api/entities_api/routers/api_key_router.py::create_api_key`, `apps/core/src/api/entities_api/routers/inference_router.py::completions`
 - Tests: `test_execution_authority_boundaries.py::test_a_handler_that_authenticates_for_itself_refuses_a_read_only_key`, `test_execution_authority_boundaries.py::test_a_read_only_key_is_judged_by_the_method_and_by_nothing_the_caller_sends`, `test_execution_authority_boundaries.py::test_a_read_only_key_is_made_on_request_and_may_read_but_not_change`, `test_execution_authority_boundaries.py::test_no_route_that_changes_anything_lets_a_read_only_key_through`
-- Mutants: M-AUT11-01, M-AUT11-02, M-AUT11-03, M-AUT11-04, M-AUT11-05, M-AUT11-06, M-AUT11-07, M-AUT11-08, M-AUT11-09, M-AUT11-10
+- Mutants: M-AUT11-01 to M-AUT11-10
 
 ### INV-AUT-12: aggregate ExecutionBoundary, enforced
 
@@ -130,7 +130,7 @@ The standalone sandbox token names its owner and may only execute. The route tha
 
 - Code: `apps/core/src/api/entities_api/routers/sandbox_auth_router.py::authorize_sandbox_execution`, `apps/core/src/api/entities_api/routers/sandbox_auth_router.py::_resolve_sandbox_owner`
 - Tests: `test_execution_authority_boundaries.py::test_a_read_only_key_cannot_ask_for_a_sandbox_token`, `test_execution_authority_boundaries.py::test_the_standalone_sandbox_token_names_its_owner_and_may_only_execute`
-- Mutants: M-AUT12-01, M-AUT12-02, M-AUT12-03, M-AUT12-04
+- Mutants: M-AUT12-01 to M-AUT12-04
 
 ### INV-AUT-13: aggregate ToolAuthority, enforced
 
@@ -139,7 +139,7 @@ The platform keeps the orchestration names for itself. A tenant that creates or 
 - Code: `apps/core/src/api/entities_api/services/tool_authority.py::reject_reserved_function_names`, `apps/core/src/api/entities_api/routers/assistants_router.py::create_assistant`, `apps/core/src/api/entities_api/routers/assistants_router.py::update_assistant`
 - Tests: `test_execution_authority_boundaries.py::test_a_reserved_name_declared_inside_the_platform_still_authorises_its_tool`, `test_execution_authority_boundaries.py::test_a_tenant_cannot_name_its_own_function_like_an_orchestration_tool`
 - Closed gaps: GAP-41 (low)
-- Mutants: M-AUT13-01, M-AUT13-02, M-AUT13-03, M-AUT13-04
+- Mutants: M-AUT13-01 to M-AUT13-04
 
 ### INV-AUT-14: aggregate RunBookkeeping, enforced
 
@@ -148,7 +148,7 @@ The engine's turn counter belongs to the engine. A client's patch of a Run's fie
 - Code: `apps/core/src/api/entities_api/services/run_metadata_policy.py::reject_engine_owned_fields`, `apps/core/src/api/entities_api/services/runs_service.py::RunService`
 - Tests: `test_execution_authority_boundaries.py::test_a_client_cannot_write_the_turn_counter_but_the_engine_can`
 - Closed gaps: GAP-39 (low)
-- Mutants: M-AUT14-01, M-AUT14-02, M-AUT14-03
+- Mutants: M-AUT14-01 to M-AUT14-03
 
 ### INV-AUT-15: aggregate ExecutionBoundary, enforced
 
@@ -157,7 +157,7 @@ A message names only an Assistant its writer may use. A message that is created,
 - Code: `apps/core/src/api/entities_api/services/assistant_access.py::assert_assistant_access`, `apps/core/src/api/entities_api/services/message_service.py::MessageService`, `apps/core/src/api/entities_api/routers/messages_router.py::create_message`
 - Tests: `test_execution_authority_boundaries.py::test_a_message_names_only_an_assistant_its_writer_may_use`, `test_execution_authority_boundaries.py::test_the_engine_still_records_the_assistant_it_runs_for`, `test_execution_authority_boundaries.py::test_the_message_routes_hand_the_key_kind_to_the_service`
 - Closed gaps: GAP-38 (low)
-- Mutants: M-AUT15-01, M-AUT15-02, M-AUT15-03, M-AUT15-04, M-AUT15-05, M-AUT15-06, M-AUT15-07, M-AUT15-09, M-AUT15-08
+- Mutants: M-AUT15-01 to M-AUT15-09
 
 ### INV-AUT-16: aggregate ExecutionBoundary, enforced
 
@@ -166,7 +166,7 @@ The web cache is not shared between tenants. Every key of the cache carries the 
 - Code: `apps/core/src/api/entities_api/cache/web_cache.py::WebSessionCache`, `apps/core/src/api/entities_api/services/web_reader.py::UniversalWebReader`, `apps/core/src/api/entities_api/services/native_execution_service.py::NativeExecutionService`, `apps/core/src/api/entities_api/dependencies.py::get_web_reader`
 - Tests: `test_execution_authority_boundaries.py::test_the_engines_web_tools_read_the_cache_of_the_owner_of_the_run`, `test_execution_authority_boundaries.py::test_the_http_web_tools_read_the_cache_of_the_keys_owner`, `test_execution_authority_boundaries.py::test_the_web_reader_is_reached_only_through_a_view_of_one_tenant`, `test_execution_authority_boundaries.py::test_what_one_tenant_loaded_is_not_what_another_tenant_scrolls_searches_or_sees`
 - Closed gaps: GAP-40 (low)
-- Mutants: M-AUT16-01, M-AUT16-02, M-AUT16-03, M-AUT16-04, M-AUT16-05, M-AUT16-06, M-AUT16-07, M-AUT16-08, M-AUT16-09
+- Mutants: M-AUT16-01 to M-AUT16-09
 
 ### INV-AUT-17: aggregate ToolAuthority, enforced
 
@@ -174,7 +174,7 @@ A share carries the use of an Assistant, never the credential behind its tools. 
 
 - Code: `apps/core/src/api/entities_api/services/mcp_registration_service.py::McpRegistrationService`, `apps/core/src/api/entities_api/services/assistants_service.py::AssistantService`
 - Tests: `test_execution_authority_boundaries.py::test_a_share_lets_the_sharee_use_the_assistant_and_never_shows_its_credential`
-- Mutants: M-AUT17-01, M-AUT17-02, M-AUT17-03, M-AUT17-04, M-AUT17-05
+- Mutants: M-AUT17-01 to M-AUT17-05
 
 ### INV-AUT-18: aggregate ExecutionBoundary, enforced
 
@@ -183,7 +183,7 @@ No source file carries a credential. No file of an application or a package hold
 - Code: `packages/common/src/projectdavid_common/constants/platform.py::DIRECT_DATABASE_URL`, `packages/platform/projectdavid_platform/docker/searxng/settings.yml`, `packages/platform/projectdavid_platform/docker-compose.yml`, `apps/core/src/api/entities_api/constants/platform.py`, `apps/core/alembic.ini`
 - Tests: `test_execution_authority_boundaries.py::test_no_file_of_a_package_or_an_application_carries_a_password_in_a_url`, `test_execution_authority_boundaries.py::test_the_constants_of_the_platform_hold_no_database_credential`, `test_execution_authority_boundaries.py::test_the_matcher_finds_a_literal_password_and_passes_a_placeholder`, `test_outbound_gateway.py::test_searxngs_secret_key_comes_from_the_deployments_settings_never_a_shipped_file`
 - Closed gaps: GAP-37 (high), GAP-64 (low)
-- Mutants: M-AUT18-01, M-AUT18-02, M-AUT18-03, M-AUT18-04, M-AUT18-05
+- Mutants: M-AUT18-01 to M-AUT18-05
 
 ### INV-AUT-19: aggregate ExecutionBoundary, enforced
 
@@ -199,7 +199,7 @@ An operator can learn which old Runs a client wrote the engine's bookkeeping int
 
 - Code: `apps/core/src/api/entities_api/daemons/run_metadata_audit.py::scan`, `apps/core/src/api/entities_api/daemons/run_metadata_audit.py::main`
 - Tests: `test_execution_authority_boundaries.py::test_the_audit_names_the_runs_a_client_wrote_into_and_nobody_else`, `test_execution_authority_boundaries.py::test_the_audit_prints_ids_and_key_names_and_never_what_a_client_wrote`, `test_execution_authority_boundaries.py::test_the_audit_program_has_no_way_to_write`
-- Mutants: M-AUT20-01, M-AUT20-02, M-AUT20-03, M-AUT20-04, M-AUT20-05, M-AUT20-06
+- Mutants: M-AUT20-01 to M-AUT20-06
 
 ### INV-AUT-21: aggregate ExecutionBoundary, enforced
 
@@ -208,7 +208,7 @@ The training API applies the fences of the main API. A key whose owner has an er
 - Code: `apps/core/src/api/training/dependencies.py::get_current_user_id`, `apps/core/src/api/training/services/key_policy.py::enforce_key_kind`, `apps/core/src/api/training/services/key_policy.py::owner_is_being_erased`
 - Tests: `test_execution_authority_boundaries.py::test_the_training_application_depends_on_nothing_its_image_may_lack`, `test_execution_authority_boundaries.py::test_the_training_application_refuses_what_the_main_api_refuses`, `test_execution_authority_boundaries.py::test_the_training_copy_of_the_rules_agrees_with_the_main_one`
 - Closed gaps: GAP-44 (medium)
-- Mutants: M-AUT21-01, M-AUT21-02, M-AUT21-03, M-AUT21-04, M-AUT21-05, M-AUT21-06
+- Mutants: M-AUT21-01 to M-AUT21-06
 
 ### INV-AUT-22: aggregate ToolAuthority, enforced
 
@@ -217,7 +217,7 @@ A tool the platform no longer has is answered in fixed words. A call to the remo
 - Code: `apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py::DelegationMixin`, `apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py::ENGINEER_DELEGATION_UNAVAILABLE`
 - Tests: `test_execution_authority_boundaries.py::test_a_call_to_the_removed_engineer_delegation_is_answered_in_fixed_words`
 - Closed gaps: GAP-42 (low)
-- Mutants: M-AUT22-01, M-AUT22-02, M-AUT22-03
+- Mutants: M-AUT22-01 to M-AUT22-03
 
 ## Gaps
 

@@ -36,7 +36,7 @@ In gateway mode, which holds when nothing is set, every connection of Core whose
 - Code: `apps/core/src/api/entities_api/services/agent_egress_client.py::route`, `apps/core/src/api/entities_api/services/agent_egress_client.py::httpx_transport`, `apps/core/src/api/entities_api/services/agent_egress_client.py::_backend_class`, `apps/core/src/api/entities_api/services/agent_egress_client.py::direct_mode`, `apps/core/src/api/entities_api/services/agent_egress_client.py::announce_mode`, `apps/core/src/api/entities_api/services/agent_egress_client.py::check_routing`, `apps/core/src/api/entities_api/services/agent_egress_client.py::agent_egress_run`, `apps/core/src/api/entities_api/services/agent_egress_client.py::run_field`, `apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py::McpOutboundTransport`, `apps/core/src/api/entities_api/orchestration/mcp_remote_client.py::RemoteMcpClient`, `apps/core/src/api/entities_api/services/web_egress.py::PinnedWebEgress`, `apps/core/src/api/entities_api/services/favicon_resolver.py::_fetch_icon`, `apps/core/src/api/entities_api/outbound/tunnel.py::head`, `apps/core/src/api/entities_api/app.py`
 - Tests: `test_outbound_gateway.py::test_a_connection_without_an_owner_or_to_a_name_is_refused_before_the_plane`, `test_outbound_gateway.py::test_core_checks_its_routing_when_it_starts`, `test_outbound_gateway.py::test_core_reports_each_refusal_of_the_plane_with_todays_class_and_text`, `test_outbound_gateway.py::test_core_says_at_start_and_at_each_refusal_when_its_clients_cannot_be_routed`, `test_outbound_gateway.py::test_mcp_web_and_favicon_connections_are_tunnels_of_the_plane_to_the_pinned_address`, `test_outbound_gateway.py::test_no_shipped_configuration_sets_the_unsafe_setting`, `test_outbound_gateway.py::test_only_the_exact_unsafe_setting_connects_directly_and_core_says_so`, `test_outbound_gateway.py::test_the_modules_that_open_outbound_clients_are_a_closed_list_and_the_gateway_ones_use_the_plane`, `test_outbound_gateway.py::test_without_the_plane_each_call_fails_as_an_unreachable_destination_and_never_connects_directly`
 - Closed gaps: GAP-59 (medium)
-- Mutants: M-GWY01-01, M-GWY01-02, M-GWY01-03, M-GWY01-04, M-GWY01-05, M-GWY01-06, M-GWY01-07, M-GWY01-08, M-GWY01-09, M-GWY01-10, M-GWY01-11, M-GWY01-12, M-GWY01-13, M-GWY01-14, M-GWY01-15, M-GWY01-16, M-GWY01-17, M-GWY01-18, M-GWY01-19
+- Mutants: M-GWY01-01 to M-GWY01-19
 
 ### INV-GWY-02: aggregate EgressTunnel, enforced
 
@@ -45,7 +45,7 @@ The agent egress plane forwards a tunnel of Core only to the numeric address and
 - Code: `apps/core/src/api/entities_api/agentegress/plane.py::parse_target`, `apps/core/src/api/entities_api/agentegress/plane.py::parse_core_head`, `apps/core/src/api/entities_api/agentegress/plane.py::address_class`, `apps/core/src/api/entities_api/agentegress/plane.py::open_destination`, `apps/core/src/api/entities_api/agentegress/plane.py::AgentEgressPlane`, `apps/core/src/api/entities_api/agentegress/settings.py::PlaneSettings`, `apps/core/src/api/entities_api/services/outbound_network_policy.py::public_address`, `apps/core/src/api/entities_api/services/outbound_network_policy.py::operator_address`
 - Tests: `test_outbound_gateway.py::test_a_head_that_is_not_cores_own_form_is_a_bad_request_and_nothing_is_resolved_or_reached`, `test_outbound_gateway.py::test_a_public_address_at_the_origins_port_is_forwarded_byte_for_byte`, `test_outbound_gateway.py::test_an_operators_mcp_origin_reaches_its_own_listed_networks_and_nothing_else`, `test_outbound_gateway.py::test_loopback_is_refused_even_for_an_origin_whose_listed_networks_hold_it`, `test_outbound_gateway.py::test_the_plane_refuses_every_address_that_is_not_public_for_each_purpose`
 - Closed gaps: GAP-59 (medium)
-- Mutants: M-GWY02-01, M-GWY02-02, M-GWY02-03, M-GWY02-04, M-GWY02-05, M-GWY02-06, M-GWY02-07, M-GWY02-08, M-GWY02-09, M-GWY02-10, M-GWY02-11, M-GWY02-12, M-GWY02-13
+- Mutants: M-GWY02-01 to M-GWY02-13
 
 ### INV-GWY-03: aggregate EgressPlane, enforced
 
@@ -54,7 +54,7 @@ The agent egress plane serves only on two Unix sockets, each in a volume that on
 - Code: `apps/core/src/api/entities_api/agentegress/__main__.py::main`, `apps/core/src/api/entities_api/agentegress/__main__.py::wall_exceptions`, `apps/core/src/api/entities_api/agentegress/__main__.py::own_addresses`, `apps/core/src/api/entities_api/agentegress/__main__.py::refuse_own_addresses`, `apps/core/src/api/entities_api/agentegress/__main__.py::prepare_dir`, `apps/core/src/api/entities_api/agentegress/plane.py::listen`, `apps/core/src/api/entities_api/agentegress/settings.py::plane_settings_from_env`, `apps/core/src/api/entities_api/outbound/wall.py::install`, `apps/core/src/api/entities_api/outbound/wall.py::verify`, `apps/core/src/api/entities_api/outbound/wall.py::drop_privileges`, `packages/platform/projectdavid_platform/docker-compose.yml`, `apps/core/src/api/entities_api/cli/generate_docker_compose.py`
 - Tests: `test_outbound_gateway.py::test_every_compose_file_runs_the_plane_alone_on_its_own_network_with_its_own_settings`, `test_outbound_gateway.py::test_no_other_compose_file_runs_the_plane_or_the_relay_or_touches_their_volumes`, `test_outbound_gateway.py::test_the_check_after_the_rules_passes_over_the_planes_own_addresses_and_nothing_else`, `test_outbound_gateway.py::test_the_plane_does_not_start_with_a_network_its_rules_cannot_let_through_or_its_own`, `test_outbound_gateway.py::test_the_plane_reads_its_own_addresses_from_the_kernel`, `test_outbound_gateway.py::test_the_plane_serves_only_after_its_rules_are_in_place_checked_and_root_given_up`, `test_outbound_gateway.py::test_the_plane_serves_only_on_its_two_unix_sockets_which_its_clients_may_use_but_not_list`, `test_outbound_gateway.py::test_the_planes_settings_are_its_own_and_a_bad_one_is_named_never_quoted`
 - Closed gaps: GAP-59 (medium)
-- Mutants: M-GWY03-01, M-GWY03-02, M-GWY03-03, M-GWY03-04, M-GWY03-05, M-GWY03-06, M-GWY03-07, M-GWY03-08, M-GWY03-09, M-GWY03-10, M-GWY03-11, M-GWY03-12, M-GWY03-13, M-GWY03-14
+- Mutants: M-GWY03-01 to M-GWY03-14
 
 ### INV-GWY-04: aggregate EgressTunnel, enforced
 
@@ -63,7 +63,7 @@ Bounds per owner, per Run and in all (tunnels at once, an owner's tunnels per mi
 - Code: `apps/core/src/api/entities_api/agentegress/plane.py::Counts`, `apps/core/src/api/entities_api/agentegress/plane.py::AgentEgressPlane`, `apps/core/src/api/entities_api/agentegress/settings.py::PlaneBounds`, `apps/core/src/api/entities_api/agentegress/settings.py::TunnelLimits`, `apps/core/src/api/entities_api/agentegress/settings.py::_positive`, `apps/core/src/api/entities_api/outbound/record.py::shown_host`, `apps/core/src/api/entities_api/services/agent_egress_client.py::_backend_class`
 - Tests: `test_outbound_gateway.py::test_a_public_address_at_the_origins_port_is_forwarded_byte_for_byte`, `test_outbound_gateway.py::test_a_tunnel_past_its_bytes_its_life_or_its_idle_time_is_cut`, `test_outbound_gateway.py::test_an_owners_tunnels_per_minute_are_bounded`, `test_outbound_gateway.py::test_core_reports_each_refusal_of_the_plane_with_todays_class_and_text`, `test_outbound_gateway.py::test_each_tunnel_is_recorded_once_with_its_fields_and_nothing_it_carried`, `test_outbound_gateway.py::test_refusals_over_a_bound_keep_one_line_a_second_with_their_count`, `test_outbound_gateway.py::test_the_planes_settings_are_its_own_and_a_bad_one_is_named_never_quoted`, `test_outbound_gateway.py::test_tunnels_are_bounded_per_owner_per_run_and_in_all_before_they_open`
 - Closed gaps: GAP-62 (low)
-- Mutants: M-GWY04-01, M-GWY04-02, M-GWY04-03, M-GWY04-04, M-GWY04-05, M-GWY04-06, M-GWY04-07, M-GWY04-08, M-GWY04-09, M-GWY04-10, M-GWY04-11, M-GWY04-12, M-GWY04-13, M-GWY04-14
+- Mutants: M-GWY04-01 to M-GWY04-14
 
 ### INV-GWY-05: aggregate EgressTunnel, enforced
 
@@ -72,7 +72,7 @@ The plane's search socket forwards only CONNECT to port 443 of a name on the ope
 - Code: `apps/core/src/api/entities_api/agentegress/plane.py::search_name`, `apps/core/src/api/entities_api/agentegress/plane.py::AgentEgressPlane`, `apps/core/src/api/entities_api/agentegress/settings.py::search_hosts_from_env`, `apps/core/src/api/entities_api/agentegress/relay.py::Relay`, `apps/core/src/api/entities_api/agentegress/relay.py::main`, `apps/core/src/api/entities_api/outbound/destinations.py::public_destination`, `packages/platform/projectdavid_platform/docker/searxng/settings.yml`
 - Tests: `test_outbound_gateway.py::test_searxngs_only_way_out_is_its_relay_and_it_keeps_nothing_in_the_platforms_stores`, `test_outbound_gateway.py::test_the_relay_passes_searxngs_bytes_to_the_search_socket_and_nothing_else`, `test_outbound_gateway.py::test_the_search_socket_forwards_only_connect_to_port_443_of_a_listed_name_it_resolves_itself`, `test_outbound_gateway.py::test_the_search_socket_is_bounded_and_resolves_with_principle_vi`
 - Closed gaps: GAP-61 (medium)
-- Mutants: M-GWY05-01, M-GWY05-02, M-GWY05-03, M-GWY05-04, M-GWY05-05, M-GWY05-06, M-GWY05-07, M-GWY05-08
+- Mutants: M-GWY05-01 to M-GWY05-08
 
 ### INV-GWY-06: aggregate NetworkPlacement, enforced
 
@@ -81,7 +81,7 @@ In every compose file and generator that the repository ships, found by the suit
 - Code: `packages/platform/projectdavid_platform/docker-compose.yml`, `packages/platform/docker-compose.yml`, `apps/core/docker-compose.dev.example.yml`, `apps/core/src/api/entities_api/cli/generate_docker_compose.py`, `packages/platform/projectdavid_platform/docker/searxng/settings.yml`, `packages/platform/docker/searxng/settings.yml`, `apps/core/docker/searxng/settings.yml`
 - Tests: `test_outbound_gateway.py::test_searxngs_only_way_out_is_its_relay_and_it_keeps_nothing_in_the_platforms_stores`, `test_outbound_gateway.py::test_searxngs_secret_key_comes_from_the_deployments_settings_never_a_shipped_file`, `test_outbound_gateway.py::test_the_browser_and_searxng_each_share_an_internal_network_with_cores_api_only`
 - Closed gaps: GAP-60 (medium), GAP-61 (medium)
-- Mutants: M-GWY06-01, M-GWY06-02, M-GWY06-03, M-GWY06-04, M-GWY06-05, M-GWY06-06, M-GWY06-07, M-GWY06-08, M-GWY06-09
+- Mutants: M-GWY06-01 to M-GWY06-09
 
 ## Gaps
 

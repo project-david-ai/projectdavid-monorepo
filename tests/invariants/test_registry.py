@@ -220,6 +220,24 @@ def test_the_rendered_contracts_are_current():
         ), f"run `python render_contracts.py` to refresh {name}"
 
 
+def test_the_contract_of_a_rule_names_all_of_its_mutants():
+    """Three or more in a row by the first and the last of them."""
+    named = {}
+    for text in _renderer().render().values():
+        for section in re.split(r"^### ", text, flags=re.M)[1:]:
+            line = re.search(r"^- Mutants: (M-.+)$", section, re.M)
+            for run in line.group(1).split(", ") if line else ():
+                first, _, last = run.partition(" to ")
+                family, _, low = first.rpartition("-")
+                high = (last or first).rpartition("-")[2]
+                named.setdefault(section.split(":")[0], set()).update(
+                    f"{family}-{number:02d}" for number in range(int(low), int(high) + 1)
+                )
+    assert {(rule, name) for rule, names in named.items() for name in names} == {
+        (mutant["invariant"], mutant["id"]) for mutant in MUTANTS
+    }
+
+
 def test_each_bounded_context_has_its_own_spec():
     specs = {key: context["spec"] for key, context in CONTEXTS.items()}
     assert specs["platform"] == BASELINE, "the cross-cutting rules live in the baseline"

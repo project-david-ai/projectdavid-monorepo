@@ -37,7 +37,7 @@ Agent Mode is explicit and ordinary chat does not change. The harness executes a
 - Code: `apps/core/src/api/entities_api/harness/activation.py::is_agent_mode`, `apps/core/src/api/entities_api/harness/activation.py::run_is_agent_mode`, `apps/core/src/api/entities_api/harness/session.py::_open`, `apps/core/src/api/entities_api/harness/recorder.py::active_epoch`, `apps/core/src/api/entities_api/harness/hooks.py::_agent_run`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::OrchestratorCore`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation`, `apps/core/src/api/entities_api/orchestration/engine/inference_arbiter.py::InferenceArbiter`
 - Tests: `test_agent_harness.py::test_a_delegated_child_of_an_agent_run_gets_no_session_and_no_events`, `test_agent_harness.py::test_a_run_created_in_standard_mode_ignores_an_assistant_that_is_now_in_agent_mode`, `test_agent_harness.py::test_agent_mode_is_on_only_for_a_stored_affirmative`, `test_agent_harness.py::test_ordinary_chat_leaves_no_trace_of_the_harness`, `test_agent_harness.py::test_the_hooks_leave_an_ordinary_run_alone_even_when_it_has_an_attempt`, `test_agent_harness.py::test_the_worker_core_builds_for_each_provider_runs_an_agent_mode_run_in_the_harness`, `test_coding_agent.py::test_a_coding_run_asked_for_at_the_route_reaches_its_model_and_its_sandbox`, `test_coding_condensation.py::test_an_agent_mode_run_asked_for_at_the_route_is_accounted_on_every_managed_family`
 - Closed gaps: GAP-65 (high)
-- Mutants: M-HRN01-01, M-HRN01-02, M-HRN01-03, M-HRN01-04, M-HRN01-05, M-HRN01-06, M-HRN01-07
+- Mutants: M-HRN01-01 to M-HRN01-07
 
 ### INV-HRN-02: aggregate AgentSession, enforced
 
@@ -45,7 +45,7 @@ The harness runs on the lifecycle that exists and adds none. It declares no tabl
 
 - Code: `apps/core/src/api/entities_api/harness`, `apps/core/src/api/entities_api/harness/hooks.py::_close_unresolved`, `apps/core/src/api/entities_api/services/runs_service.py::RunService`
 - Tests: `test_agent_harness.py::test_a_cancelled_agent_run_cannot_be_revived_by_a_late_write`, `test_agent_harness.py::test_an_agent_run_uses_only_the_statuses_the_lifecycle_already_has`, `test_agent_harness.py::test_the_harness_declares_no_table_and_no_column`
-- Mutants: M-HRN02-01, M-HRN02-02, M-HRN02-03
+- Mutants: M-HRN02-01 to M-HRN02-03
 
 ### INV-HRN-03: aggregate AgentSession, enforced
 
@@ -54,7 +54,7 @@ Every step of an Agent Mode Run is recorded, in order, by the transaction that m
 - Code: `apps/core/src/api/entities_api/harness/hooks.py::action_created`, `apps/core/src/api/entities_api/harness/hooks.py::action_status_changed`, `apps/core/src/api/entities_api/harness/session.py::HarnessSession`, `apps/core/src/api/entities_api/harness/session.py::_open`, `apps/core/src/api/entities_api/harness/recorder.py::record`, `apps/core/src/api/entities_api/services/actions_service.py::ActionService`, `apps/core/src/api/entities_api/services/native_execution_service.py::NativeExecutionService`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::OrchestratorCore`
 - Tests: `test_agent_harness.py::test_a_handoff_to_a_client_releases_the_run_and_the_next_call_continues_it`, `test_agent_harness.py::test_an_action_that_a_client_completes_is_recorded_like_one_a_handler_completes`, `test_agent_harness.py::test_an_action_write_and_its_event_are_one_transaction`, `test_agent_harness.py::test_every_turn_and_action_of_an_agent_run_is_recorded_in_order`, `test_agent_harness.py::test_only_the_terminal_status_of_an_action_ends_it_in_the_record`, `test_agent_harness.py::test_the_events_of_an_agent_run_form_a_verifiable_hash_chain`, `test_run_record_locks.py::test_one_answer_from_two_callers_is_recorded_once`
 - Closed gaps: GAP-27 (high), GAP-74 (high)
-- Mutants: M-HRN03-01, M-HRN03-02, M-HRN03-03, M-HRN03-04, M-HRN03-05, M-HRN03-06, M-HRN03-07, M-HRN03-08, M-HRN03-09, M-HRN03-10
+- Mutants: M-HRN03-01 to M-HRN03-10
 
 ### INV-HRN-04: aggregate AgentCheckpoint, enforced
 
@@ -63,7 +63,7 @@ A checkpoint is durable and can be checked. Each turn boundary of an Agent Mode 
 - Code: `apps/core/src/api/entities_api/harness/recorder.py::record_checkpoint`, `apps/core/src/api/entities_api/harness/recorder.py::verify_checkpoint`, `apps/core/src/api/entities_api/harness/recorder.py::checkpoint_digest`, `apps/core/src/api/entities_api/harness/recorder.py::checkpoint_id`, `apps/core/src/api/entities_api/harness/recorder.py::parse_checkpoint_id`, `apps/core/src/api/entities_api/harness/session.py::HarnessSession`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::OrchestratorCore`
 - Tests: `test_agent_harness.py::test_a_checkpoint_no_longer_verifies_when_a_row_it_covers_is_removed_or_changed`, `test_agent_harness.py::test_a_handoff_to_a_client_releases_the_run_and_the_next_call_continues_it`, `test_agent_harness.py::test_each_turn_boundary_has_a_checkpoint_that_recomputes_true`, `test_agent_harness.py::test_the_checkpoint_digest_has_a_stable_known_answer`
 - Closed gaps: GAP-27 (high)
-- Mutants: M-HRN04-01, M-HRN04-02, M-HRN04-03, M-HRN04-04, M-HRN04-05, M-HRN04-06, M-HRN04-07, M-HRN04-08, M-HRN04-09, M-HRN04-10, M-HRN04-11, M-HRN04-12
+- Mutants: M-HRN04-01 to M-HRN04-12
 
 ### INV-HRN-05: aggregate AgentSession, enforced
 
@@ -72,7 +72,7 @@ No Agent Mode Run ends silently. Whichever way the engine stops (an answer, an e
 - Code: `apps/core/src/api/entities_api/harness/hooks.py::run_transitioned`, `apps/core/src/api/entities_api/harness/hooks.py::_close_unresolved`, `apps/core/src/api/entities_api/harness/recorder.py::failure_code`, `apps/core/src/api/entities_api/harness/session.py::_open`, `apps/core/src/api/entities_api/daemons/agent_run_recovery.py::close`, `apps/core/src/api/entities_api/daemons/agent_run_recovery.py::scan`, `apps/core/src/api/entities_api/utilities/safe_errors.py`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::OrchestratorCore`
 - Tests: `test_agent_harness.py::test_a_run_whose_worker_was_lost_and_that_nobody_continues_is_failed_with_its_reason`, `test_agent_harness.py::test_an_action_that_a_dead_tool_left_open_is_closed_with_its_run`, `test_agent_harness.py::test_an_agent_run_that_the_engine_has_left_is_ended_or_waits_for_its_client`, `test_agent_harness.py::test_every_way_an_agent_run_fails_is_an_explicit_status_with_a_reason_code`, `test_agent_harness.py::test_the_recovery_program_only_lists_until_it_is_told_to_apply`, `test_agent_harness.py::test_the_turn_budget_belongs_to_the_run_and_not_to_the_call`, `test_agent_harness.py::test_what_the_provider_or_a_tool_said_reaches_neither_the_client_nor_the_record`
 - Closed gaps: GAP-29 (medium), GAP-30 (medium)
-- Mutants: M-HRN05-01, M-HRN05-02, M-HRN05-03, M-HRN05-04, M-HRN05-05, M-HRN05-06, M-HRN05-07, M-HRN05-08, M-HRN05-09, M-HRN05-10, M-HRN05-11
+- Mutants: M-HRN05-01 to M-HRN05-11
 
 ### INV-HRN-06: aggregate AgentSession, enforced
 
@@ -81,7 +81,7 @@ Cancellation is honoured from any process and is final. When the owner cancels a
 - Code: `apps/core/src/api/entities_api/harness/hooks.py::run_transitioned`, `apps/core/src/api/entities_api/harness/hooks.py::_close_unresolved`, `apps/core/src/api/entities_api/harness/session.py::_open`, `apps/core/src/api/entities_api/harness/session.py::HarnessSession`, `apps/core/src/api/entities_api/services/runs_service.py::RunService`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::OrchestratorCore`
 - Tests: `test_agent_harness.py::test_a_cancel_that_the_engine_meets_at_its_own_write_is_no_failure_of_the_run`, `test_agent_harness.py::test_a_cancelled_run_is_never_opened_again_and_cannot_be_revived`, `test_agent_harness.py::test_a_client_that_goes_away_cancels_the_run_and_its_attempt`, `test_agent_harness.py::test_an_owner_cancel_from_another_process_stops_the_engine_and_ends_the_attempt`, `test_agent_harness.py::test_cancelling_a_run_closes_the_actions_it_left_open_and_retires_its_actor`, `test_coding_agent.py::test_a_coding_run_streamed_to_keep_running_goes_on_when_its_stream_closes`, `test_coding_agent.py::test_only_a_streamed_coding_run_keeps_running_and_any_other_is_cancelled_when_its_stream_closes`, `test_mysql_meetings.py::test_a_writer_of_a_run_meets_the_owners_cancel`, `test_mysql_meetings.py::test_the_deletion_of_a_thread_meets_the_cancel_of_its_run`, `test_run_record_locks.py::test_a_cancel_closes_the_action_that_began_while_it_waited`, `test_run_record_locks.py::test_a_cancel_ends_the_attempt_that_began_while_it_waited`, `test_run_record_locks.py::test_a_worker_that_waited_for_a_cancel_gets_no_session`, `test_run_record_locks.py::test_an_answer_that_waited_for_the_cancel_is_not_recorded`, `test_run_record_locks.py::test_the_engine_begins_no_action_after_the_cancel_it_waited_for`
 - Closed gaps: GAP-29 (medium), GAP-73 (high), GAP-74 (high)
-- Mutants: M-HRN06-01, M-HRN06-02, M-HRN06-03, M-HRN06-04, M-HRN06-05
+- Mutants: M-HRN06-01 to M-HRN06-05
 
 ### INV-HRN-07: aggregate AgentSession, enforced
 
@@ -89,7 +89,7 @@ The harness changes neither who may see a Run nor which tools a model may call. 
 
 - Code: `apps/core/src/api/entities_api/routers/runs_router.py::get_run_harness`, `apps/core/src/api/entities_api/harness/progress.py::build_progress`, `apps/core/src/api/entities_api/harness`, `apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py::ToolRoutingMixin`
 - Tests: `test_agent_harness.py::test_agent_mode_does_not_change_which_tools_a_model_may_call`, `test_agent_harness.py::test_the_harness_imports_no_provider_no_tool_handler_and_no_network_client`, `test_agent_harness.py::test_the_progress_route_answers_another_tenants_run_like_a_missing_one`
-- Mutants: M-HRN07-01, M-HRN07-02, M-HRN07-03, M-HRN07-04
+- Mutants: M-HRN07-01 to M-HRN07-04
 
 ### INV-HRN-08: aggregate ExecutionLease, enforced
 
@@ -98,7 +98,7 @@ One worker executes a Run, and a worker that lost it is fenced out. The newest a
 - Code: `apps/core/src/api/entities_api/harness/lease.py::lease_state`, `apps/core/src/api/entities_api/harness/lease.py::renew`, `apps/core/src/api/entities_api/harness/lease.py::stall_seconds`, `apps/core/src/api/entities_api/harness/session.py::_open`, `apps/core/src/api/entities_api/harness/session.py::HarnessSession`, `apps/core/src/api/entities_api/harness/hooks.py::assert_current`, `apps/core/src/api/entities_api/services/runs_service.py::RunService`, `apps/core/src/api/entities_api/services/actions_service.py::ActionService`, `apps/core/src/api/entities_api/services/native_execution_service.py::NativeExecutionService`, `apps/core/src/api/entities_api/daemons/agent_run_recovery.py::close`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::OrchestratorCore`, `apps/core/src/api/entities_api/services/message_service.py::submit_tool_output_internal`, `apps/core/src/api/entities_api/services/message_service.py::save_assistant_message_chunk`, `apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py::ConsumerToolHandlersMixin`
 - Tests: `test_agent_harness.py::test_a_lease_that_nobody_renews_goes_stale_and_the_next_worker_takes_over`, `test_agent_harness.py::test_a_worker_that_holds_the_lease_keeps_the_run_to_itself`, `test_agent_harness.py::test_a_worker_that_renews_between_the_scan_and_the_repair_keeps_its_run`, `test_agent_harness.py::test_a_worker_that_was_taken_over_can_no_longer_write_the_run`, `test_agent_harness.py::test_a_worker_that_was_taken_over_can_no_longer_write_the_thread`, `test_agent_harness.py::test_a_working_session_renews_its_lease_and_a_closed_one_does_not`, `test_agent_harness.py::test_an_engine_renews_the_lease_while_it_works_and_stops_when_it_stops`, `test_agent_harness.py::test_an_engine_that_cannot_open_its_session_does_not_execute_the_run`, `test_agent_harness.py::test_an_engine_that_was_taken_over_stops_without_touching_the_run`, `test_agent_harness.py::test_every_write_the_engine_makes_carries_its_attempt`, `test_agent_harness.py::test_the_lease_is_held_released_stalled_or_ended`, `test_agent_harness.py::test_the_recovery_program_leaves_a_run_that_has_a_worker_or_a_client_alone`, `test_agent_harness.py::test_the_stall_window_is_never_shorter_than_three_heartbeats`, `test_coding_agent.py::test_a_client_that_goes_away_cuts_none_of_a_runs_last_steps_short`, `test_mysql_meetings.py::test_a_writer_of_a_run_meets_another_worker`, `test_run_record_locks.py::test_a_write_that_waited_for_a_takeover_is_refused`, `test_run_record_locks.py::test_two_workers_that_ask_for_a_run_get_one_attempt`
 - Closed gaps: GAP-28 (high), GAP-71 (medium), GAP-74 (high), GAP-121 (medium)
-- Mutants: M-HRN08-01, M-HRN08-02, M-HRN08-03, M-HRN08-04, M-HRN08-05, M-HRN08-06, M-HRN08-07, M-HRN08-08, M-HRN08-09, M-HRN08-10, M-HRN08-11, M-HRN08-12, M-HRN08-13, M-HRN08-14, M-HRN08-15, M-HRN08-16, M-HRN08-17, M-HRN08-18, M-HRN08-19, M-HRN08-20, M-HRN08-21, M-HRN08-22, M-HRN08-23, M-HRN08-24, M-HRN08-25, M-HRN08-26, M-HRN08-27, M-HRN08-28, M-HRN08-29, M-HRN08-30, M-HRN08-31, M-HRN08-32, M-HRN08-33, M-HRN08-34, M-HRN08-35
+- Mutants: M-HRN08-01 to M-HRN08-35
 
 ### INV-HRN-09: aggregate ExecutionLease, enforced
 
@@ -107,7 +107,7 @@ Recovery never replays. When a worker is taken over, the Actions it left open ha
 - Code: `apps/core/src/api/entities_api/harness/session.py::HarnessSession`, `apps/core/src/api/entities_api/harness/session.py::_open_actions`, `apps/core/src/api/entities_api/harness/session.py::_open`, `apps/core/src/api/entities_api/utilities/safe_errors.py`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::OrchestratorCore`
 - Tests: `test_agent_harness.py::test_a_second_recovery_does_not_tell_the_model_twice`, `test_agent_harness.py::test_a_tool_answer_that_the_lost_worker_did_write_is_not_written_again`, `test_agent_harness.py::test_an_action_a_lost_worker_left_open_is_closed_unknown_and_never_run_again`, `test_agent_harness.py::test_an_action_that_still_waits_for_its_client_is_not_failed_by_a_recovery`
 - Closed gaps: GAP-28 (high)
-- Mutants: M-HRN09-01, M-HRN09-02, M-HRN09-03, M-HRN09-04, M-HRN09-05, M-HRN09-06, M-HRN09-07, M-HRN09-08, M-HRN09-09, M-HRN09-10, M-HRN09-11
+- Mutants: M-HRN09-01 to M-HRN09-11
 
 ### INV-HRN-10: aggregate AgentSession, enforced
 
@@ -115,7 +115,7 @@ The progress of an Agent Mode Run is visible, and carries no content. The progre
 
 - Code: `apps/core/src/api/entities_api/harness/progress.py::build_progress`, `apps/core/src/api/entities_api/harness/recorder.py::record`, `apps/core/src/api/entities_api/harness/hooks.py::action_created`, `apps/core/src/api/entities_api/services/execution_ledger_service.py::ExecutionLedgerService`, `apps/core/src/api/entities_api/routers/runs_router.py::get_run_harness`
 - Tests: `test_agent_harness.py::test_a_delegated_child_of_an_agent_run_gets_no_session_and_no_events`, `test_agent_harness.py::test_a_run_whose_worker_was_lost_is_shown_as_resumable_until_someone_continues_it`, `test_agent_harness.py::test_progress_says_when_a_checkpoint_no_longer_matches_the_thread`, `test_agent_harness.py::test_the_progress_of_a_failed_run_names_why`, `test_agent_harness.py::test_the_progress_of_a_finished_agent_run`, `test_agent_harness.py::test_the_progress_of_an_ordinary_run_says_only_its_mode`, `test_agent_harness.py::test_the_record_and_the_progress_carry_no_prompt_argument_or_output`
-- Mutants: M-HRN10-01, M-HRN10-02, M-HRN10-03, M-HRN10-04, M-HRN10-05, M-HRN10-06, M-HRN10-07
+- Mutants: M-HRN10-01 to M-HRN10-07
 
 ### PI-15: process across runs, ledger, harness, enforced
 
@@ -124,7 +124,7 @@ Whichever process ends an Agent Mode Run (the engine, the owner's cancel, the re
 - Code: `apps/core/src/api/entities_api/services/runs_service.py::RunService`, `apps/core/src/api/entities_api/harness/hooks.py::run_transitioned`, `apps/core/src/api/entities_api/daemons/agent_run_recovery.py::close`
 - Tests: `test_agent_harness.py::test_a_completed_run_keeps_an_action_that_still_waits_for_its_client`, `test_agent_harness.py::test_a_run_is_not_ended_unless_its_attempt_ends_with_it`, `test_agent_harness.py::test_a_run_whose_worker_was_lost_and_that_nobody_continues_is_failed_with_its_reason`, `test_agent_harness.py::test_an_action_that_a_dead_tool_left_open_is_closed_with_its_run`, `test_agent_harness.py::test_an_owner_cancel_from_another_process_stops_the_engine_and_ends_the_attempt`, `test_agent_harness.py::test_cancelling_a_run_closes_the_actions_it_left_open_and_retires_its_actor`, `test_mysql_meetings.py::test_a_writer_of_a_run_meets_the_owners_cancel`, `test_run_record_locks.py::test_a_cancel_closes_the_action_that_began_while_it_waited`, `test_run_record_locks.py::test_a_cancel_ends_the_attempt_that_began_while_it_waited`, `test_run_record_locks.py::test_the_engine_begins_no_action_after_the_cancel_it_waited_for`
 - Closed gaps: GAP-29 (medium), GAP-74 (high)
-- Mutants: M-PI15-01, M-PI15-02, M-PI15-03, M-PI15-04, M-PI15-05, M-PI15-06
+- Mutants: M-PI15-01 to M-PI15-06
 
 ## Process invariants owned by other contexts
 
