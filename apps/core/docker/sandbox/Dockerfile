@@ -129,7 +129,11 @@ RUN set -eu; \
 
 # --- Coding sessions (spec 016): the environment `standard`, owned by root and read-only ------
 COPY --from=coding-standard / /opt/coding-environments/standard/
+# The stage leaves no /etc/hosts (the builder mounts its own there while it runs), and without one
+# `localhost` has no address in a session, which has no resolver (INV-COD-02).
+COPY src/api/sandbox/services/coding/hosts /opt/coding-environments/standard/etc/hosts
 RUN chmod 0755 /opt/coding-environments /opt/coding-environments/standard && \
+    chmod 0644 /opt/coding-environments/standard/etc/hosts && \
     test -x /opt/coding-environments/standard/usr/local/bin/python3 && \
     test -x /opt/coding-environments/standard/usr/bin/rg && \
     test -x /opt/coding-environments/standard/usr/local/bin/node && \

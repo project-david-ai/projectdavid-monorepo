@@ -50,9 +50,12 @@ steering_queue = agent.steering_queue
 from sandbox.services.coding import check as work_check  # noqa: E402
 from sandbox.services.coding import environments  # noqa: E402
 from sandbox.services.coding import session as coding_session  # noqa: E402
+from sandbox.services.coding.service import CodingService  # noqa: E402
+from sandbox.services.isolation import SessionLaunchRequest  # noqa: E402
 from sandbox.services.isolation.gvisor import (  # noqa: E402
     GVisorRuntime,
     GVisorSettings,
+    build_session_spec,
 )
 from sandbox.services.isolation.policy import ResourceLimits  # noqa: E402
 
@@ -1499,14 +1502,16 @@ def _environment(tmp_path, made=(), workspace="/workspace"):
     return (root, *environments.check_environment(named, euid=0))
 
 
-@pytest.mark.invariant("INV-COD-42")
+@pytest.mark.invariant("INV-COD-02", "INV-COD-42")
 def test_every_mount_of_a_session_goes_to_a_folder_that_its_environment_has(
     coding, tmp_path, monkeypatch
 ):
     """The root may itself be mounted read-only, so nothing can be made there for a mount."""
     # the stand-in mounts nothing: it must not look into this machine's own /mnt
     monkeypatch.setattr(environments, "START_PLACES", ("/start-of-this-test",))
-    root, environment, refused = _environment(tmp_path, ("start-of-this-test",))
+    # a root that was exported from an image: it has an empty hosts file
+    made = ("start-of-this-test", "etc/hosts")
+    root, environment, refused = _environment(tmp_path, made)
     assert refused is None
     service = coding.default
     service.environments["standard"] = replace(environment, python=sys.executable)
@@ -1524,9 +1529,15 @@ def test_every_mount_of_a_session_goes_to_a_folder_that_its_environment_has(
         _id, bundle, _command = runtime._prepare_session(request)
         mounts = json.loads((Path(bundle) / "config.json").read_text())["mounts"]
         places.append([m["destination"] for m in mounts if m["type"] == "bind"])
+        (hosts,) = [m for m in mounts if m["destination"] == "/etc/hosts"]
+        assert hosts["source"] == environments.OUR_HOSTS and "ro" in hosts["options"]
     # only a session that can change something has the starting state beside the workspace
-    assert places == [["/workspace", "/start-of-this-test"], ["/workspace"]]
-    assert all((root / place.lstrip("/")).is_dir() for place in places[0])
+    assert places == [
+        ["/workspace", "/start-of-this-test", "/etc/hosts"],
+        ["/workspace", "/etc/hosts"],
+    ]
+    assert all((root / place.lstrip("/")).is_dir() for place in places[0][:2])
+    assert (root / "etc/hosts").is_file()
 
 
 @pytest.mark.parametrize(
@@ -1552,6 +1563,73 @@ def test_an_environment_without_a_place_for_the_starting_state_is_refused_at_the
         assert refused == "the root has no empty /mnt, /srv or /media"
     else:
         assert refused is None and environment.start_path == place
+
+
+@pytest.mark.parametrize(
+    "text, ours",
+    [
+        ("127.0.0.1 localhost\n", ""),
+        ("10.0.0.5 build\n127.0.0.1\tdb localhost # its own\n", ""),
+        ("", environments.OUR_HOSTS),
+        ("# 127.0.0.1 localhost\n", environments.OUR_HOSTS),
+        ("127.0.0.1 localhost.example\n", environments.OUR_HOSTS),
+        (None, None),
+    ],
+    ids=["named", "among others", "empty", "a comment", "another name", "no file"],
+)
+@pytest.mark.invariant("INV-COD-02")
+def test_localhost_is_the_session_itself_whoever_made_the_environment(
+    tmp_path, caplog, text, ours
+):
+    """A session has no resolver: only a hosts file gives the name an address. The root's own is
+    left alone where it does, and where there is none to mount ours over, the operator is told.
+    """
+    root, _, _ = _environment(tmp_path, ("mnt",) if text is None else ("mnt", "etc/x"))
+    if text is not None:
+        (root / "etc/hosts").write_text(text)
+    service = CodingService.from_env(
+        {
+            "CODING_WORKSPACE_ROOT": str(tmp_path / "workspaces"),
+            "CODING_ENVIRONMENTS": json.dumps({"standard": {"root": str(root)}}),
+        },
+        agent._StandInRuntime(tmp_path),
+        euid=0,
+    )
+    assert service.environments["standard"].hosts == ours
+    told = "Coding environment standard has no /etc/hosts" in caplog.text
+    assert told is (text is None)
+
+
+@pytest.mark.invariant("INV-COD-02")
+def test_our_hosts_file_names_the_sessions_own_machine_and_is_in_the_image(code_root):
+    lines = Path(environments.OUR_HOSTS).read_text("utf-8").splitlines()
+    named: dict[str, list[str]] = {}
+    for address, *names in map(str.split, lines):
+        for name in names:
+            named.setdefault(name, []).append(address)
+    # one address, so that a server that listens on the name is found at the number too
+    assert named["localhost"] == ["127.0.0.1"]
+    request = SessionLaunchRequest(
+        root="/",
+        workspace="/w",
+        workspace_path="/workspace",
+        read_only=False,
+        command=("/bin/true",),
+        env={},
+        limits=ResourceLimits(),
+    )
+    assert named[build_session_spec(request=request)["hostname"]] == ["127.0.0.1"]
+    # the image's own environment holds it, for every user in a session
+    dockerfile = (code_root / agent.SANDBOX_DOCKERFILE).read_text("utf-8")
+    standard = "/opt/coding-environments/standard"
+    file = Path(environments.OUR_HOSTS).relative_to(code_root / "apps/core")
+    steps = [
+        f"COPY --from=coding-standard / {standard}/\n",
+        f"COPY {file} {standard}/etc/hosts\n",
+        f"chmod 0644 {standard}/etc/hosts",
+    ]
+    places = [dockerfile.find(step) for step in steps]
+    assert -1 < places[0] < places[1] < places[2]
 
 
 @pytest.mark.invariant("INV-COD-41", "INV-COD-42")

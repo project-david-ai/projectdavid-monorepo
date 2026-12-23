@@ -254,6 +254,12 @@ An environment is a prepared, read-only root filesystem that the operator lists 
   a folder that the root has. So a root without `/proc`, `/dev`, `/tmp` or the workspace's path is refused
   when the service starts, and since T118 also one in which none of `/mnt`, `/srv` and `/media` is an empty
   folder. The first that is takes the state that the thread began with.
+- A session has no resolver, so only `/etc/hosts` can give `localhost` an address, and without one no program
+  can serve or ask its own machine by that name (T151, research E100). `standard` holds a file that names
+  127.0.0.1 `localhost` and `sandbox`, the session's own name. Where another root's file names no `localhost`,
+  as in a root that was exported from an image, a session mounts the same file over that one, alone and
+  read-only; a file that does name it is left as it is. A root without the file has no place for the mount:
+  its sessions open as before, and the service's log names it when the service starts.
 - An empty object (`{}`) names none and keeps the coding tool off: Core refuses every declaration
   (coding-tools.md, section 1), and the sandbox every session, import, clone and export. What is kept
   from before is still deleted in each of the ways of section 7. Unset, the tool is offered to every

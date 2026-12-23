@@ -130,7 +130,8 @@ def test_spy():
     open("left-behind", "w").write("x")
     open(os.path.join(tempfile.gettempdir(), "left-behind"), "w").write("x")
     with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
+        listener.bind(("localhost", 0))
+        address = listener.getsockname()[0]
     libc = ctypes.CDLL(None, use_errno=True)
     print(
         "SPY"
@@ -143,6 +144,7 @@ def test_spy():
                 "remount": libc.mount(None, b"/mnt", None, 4096 | 32, None) == 0,
                 "seen": sorted(name for name in os.listdir("/proc") if name.isdigit()),
                 "variable": os.environ.get("SEEN_BY_TESTS"),
+                "localhost": address,
                 "left": left.pid,
             }
         )
@@ -171,6 +173,7 @@ def test_the_tests_get_a_view_of_their_own_and_nothing_of_them_stays_gvisor(
     assert int(spy["effective"], 16) == 0 and int(spy["bounding"], 16) == 0, spy
     assert spy["start"] is False and spy["unmount"] is False and spy["remount"] is False
     assert len(spy["seen"]) < 8 and spy["variable"] == "yes", spy
+    assert spy["localhost"] == "127.0.0.1", spy
     assert (_files(paths.tree), _files(paths.baseline)) == before
     assert _last_line(coding.terminal(admission, look)) == seen
     # the runtime made nothing in the environment's root, which may be mounted read-only

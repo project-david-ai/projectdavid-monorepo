@@ -853,6 +853,7 @@ collected, 2339 mutants and 109 gaps (1 open, 108 closed).
 - [X] T167 LOW Give the jobs of a change and of the night room for these tests: the fast suite had come close to its limit of 25 minutes and runs in three parts beside each other (`python -m pytest --part K/N`), the nightly kill list, in three since T150, in five. `test_harness.py` checks for both that the parts together are the whole. No production code changes [done 2026-12-23]
 
 - [X] T168 HIGH [US4] Charge a gVisor sandbox for the memory that it really holds: GAP-101 (high; INV-SBX-06 restated; 013: T042). The memory limit was held to what the host shows of the runtime's processes, which is no measure of what the programs hold; the watchdog asks the runtime's own file now. Tests: one function in `test_sandbox.py`, six required mutants (M-SBX06-12 to -17) in `kill_list.yaml`, two probes for every runtime. No setting changes [done 2026-12-23]
+- [X] T172 MEDIUM [US4] Give `localhost` an address in a coding session: GAP-125 (medium; INV-COD-02 restated; 016: T151). A session has no resolver, and its environment had no hosts file or an empty one, so no program and no test of a project could reach by that name what it serves itself. Tests: two functions in `test_coding_check.py`, 13 required mutants (M-COD02-05 to -17) in `kill_list_check.yaml`, one probe in the real gVisor. No setting changes [done 2026-12-23]
 
 **Checkpoint (2026-12-23, proven work and reads together)**: INV-COD-41 to INV-COD-44 are added and enforced;
 GAP-97 to GAP-101 are registered and closed; none but GAP-53 is encoded as an expected failure; 2620 of 2620 mutants
@@ -894,6 +895,6 @@ MySQL), 6328 collected, 2747 mutants and 117 gaps (1 open, 116 closed).
 - [X] T171 MEDIUM [US4] Ask again for a tool call that could not be read, instead of ending a coding Run as completed: GAP-123 (medium; INV-COD-39 restated; 016: T150). 6 test functions of 45 cases in `test_coding_reply_ends.py`, and three more endings of a reply in the tests of every worker; 27 required mutants (M-COD39-32 to -58), and 3 older ones follow the engine's new lines [done 2026-12-23]
 
 **Checkpoint (2026-12-23, a call that nobody can read)**: INV-COD-39 is restated; GAP-123 is registered and closed;
-none but GAP-53 is encoded as an expected failure; 2835 of 2835 mutants are killed (27 of them new). The counts are
-208 invariants in 17 contexts, 2698 invariant test cases, 3678 without the mutants (156 of them on MySQL), 6513
-collected, 2835 mutants and 119 gaps (1 open, 118 closed).
+none but GAP-53 is encoded as an expected failure; 2850 of 2850 mutants are killed (27 of them new). The counts are
+208 invariants in 17 contexts, 2706 invariant test cases, 3687 without the mutants (156 of them on MySQL), 6537
+collected, 2850 mutants and 120 gaps (1 open, 119 closed).

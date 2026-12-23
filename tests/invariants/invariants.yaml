@@ -2372,10 +2372,14 @@ invariants:
       declares git and its workspace is bound to a repository), an environment of listed names
       that holds no platform credential, no capability and bounded resources. The sandbox service turns coding sessions
       off unless its runtime is that one; a session that cannot start refuses the call in fixed
-      words, and nothing runs under another runtime or through the legacy shell path.
+      words, and nothing runs under another runtime or through the legacy shell path. Inside a session
+      `localhost` is the session itself: where the hosts file of an environment does not name it, the
+      platform's own is mounted over that file, alone and read-only, and an environment without one is
+      named in the service's log when it starts.
     status: enforced
     code:
       - apps/core/src/api/sandbox/services/coding/service.py::from_env
+      - apps/core/src/api/sandbox/services/coding/environments.py::_hosts
       - apps/core/src/api/sandbox/services/coding/session.py::guest_environment
       - apps/core/src/api/sandbox/services/isolation/gvisor.py::build_session_spec
       - apps/core/src/api/sandbox/services/isolation/base.py::launch_session
@@ -7692,3 +7696,30 @@ gaps:
       - test_coding_reply_ends.py::test_a_call_with_a_brace_too_many_is_run_or_asked_for_again
       - test_coding_reply_ends.py::test_a_call_in_a_form_that_nobody_reads_is_asked_for_again
       - test_coding_reply_ends.py::test_a_model_that_writes_its_call_where_data_is_due_is_asked_once_more
+
+  - id: GAP-125
+    severity: medium
+    status: closed
+    title: "`localhost` had no address in a coding session"
+    invariants: [INV-COD-02]
+    observed:
+      - apps/core/src/api/sandbox/services/coding/environments.py::check_environment
+    impact: >-
+      A session has no resolver, so a name has the address that /etc/hosts gives it. The environment that
+      the sandbox image copies from a build stage had no such file, and one that an operator exports from
+      an image has an empty one. In every coding session a program that serves or asks localhost failed, and
+      with it each test of a project that starts a server of its own under that name: the model could not
+      run it, and the check of its work counted it as a test that failed before. 127.0.0.1 worked by its
+      number, no work was judged wrongly, and nothing left a session.
+    remediation: >-
+      Give every environment's sessions a hosts file that names the session's own machine.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-23 (spec 016 T151). Found when the check of a coding Run's work (GAP-97) ran the whole
+      suite of a large web framework in a session: 227 of its 13,129 tests failed there and 4 in an ordinary
+      container, and with the file the same 4 fail in both. The change reaches deployments with the next
+      release of the sandbox image.
+    regression_tests:
+      - test_coding_check.py::test_localhost_is_the_session_itself_whoever_made_the_environment
+      - test_coding_check.py::test_our_hosts_file_names_the_sessions_own_machine_and_is_in_the_image
+      - test_coding_check.py::test_every_mount_of_a_session_goes_to_a_folder_that_its_environment_has

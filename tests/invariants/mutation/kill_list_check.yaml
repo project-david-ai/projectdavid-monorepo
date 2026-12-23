@@ -1880,3 +1880,134 @@ mutants:
     tests:
       - "test_coding_check.py::test_what_follows_from_what_the_sandbox_found[a test of the project that the task made pass]"
     rationale: "The reply speaks of tests of this task where it wrote none."
+
+  - id: M-COD02-05
+    invariant: INV-COD-02
+    file: apps/core/src/api/sandbox/services/coding/environments.py
+    edits:
+      - find: "            hosts=_hosts(root),\n"
+        replace: ""
+    tests:
+      - test_coding_check.py::test_localhost_is_the_session_itself_whoever_made_the_environment
+      - test_coding_check.py::test_every_mount_of_a_session_goes_to_a_folder_that_its_environment_has
+    rationale: "In an environment that was exported from an image localhost has no address, and every test that starts a server of its own fails there."
+
+  - id: M-COD02-06
+    invariant: INV-COD-02
+    file: apps/core/src/api/sandbox/services/coding/environments.py
+    edits:
+      - find: "[line.split(\"#\")[0].split() for line in handle]"
+        replace: "[line.split() for line in handle]"
+    tests:
+      - test_coding_check.py::test_localhost_is_the_session_itself_whoever_made_the_environment
+    rationale: "A hosts file that names localhost in a comment only counts as one that gives it an address."
+
+  - id: M-COD02-07
+    invariant: INV-COD-02
+    file: apps/core/src/api/sandbox/services/coding/environments.py
+    edits:
+      - find: "    return \"\" if any(\"localhost\" in names[1:] for names in lines) else OUR_HOSTS\n"
+        replace: "    return OUR_HOSTS\n"
+    tests:
+      - test_coding_check.py::test_localhost_is_the_session_itself_whoever_made_the_environment
+    rationale: "The names that an operator wrote into an environment's hosts file are hidden from its sessions."
+
+  - id: M-COD02-08
+    invariant: INV-COD-02
+    file: apps/core/src/api/sandbox/services/coding/environments.py
+    edits:
+      - find: "\"localhost\" in names[1:] for names in lines"
+        replace: "\"localhost\" in \" \".join(names) for names in lines"
+    tests:
+      - test_coding_check.py::test_localhost_is_the_session_itself_whoever_made_the_environment
+    rationale: "A name that only begins with localhost counts as localhost."
+
+  - id: M-COD02-09
+    invariant: INV-COD-02
+    file: apps/core/src/api/sandbox/services/coding/environments.py
+    edits:
+      - find: "    except OSError:\n        return None\n    return \"\""
+        replace: "    except OSError:\n        return OUR_HOSTS\n    return \"\""
+    tests:
+      - test_coding_check.py::test_localhost_is_the_session_itself_whoever_made_the_environment
+    rationale: "In an environment without a hosts file every session fails to start: the mount has no place, and none can be made in a root that is mounted read-only."
+
+  - id: M-COD02-10
+    invariant: INV-COD-02
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "            if checked.hosts is None:\n"
+        replace: "            if False:\n"
+    tests:
+      - test_coding_check.py::test_localhost_is_the_session_itself_whoever_made_the_environment
+    rationale: "Nobody is told that localhost has no address in an environment."
+
+  - id: M-COD02-11
+    invariant: INV-COD-02
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "            hosts=environment.hosts or None,\n"
+        replace: ""
+    tests:
+      - test_coding_check.py::test_every_mount_of_a_session_goes_to_a_folder_that_its_environment_has
+    rationale: "The start-up check finds that an environment does not name localhost, and no session is given our file."
+
+  - id: M-COD02-12
+    invariant: INV-COD-02
+    file: apps/core/src/api/sandbox/services/isolation/gvisor.py
+    edits:
+      - find: "                    hosts=request.hosts,\n"
+        replace: ""
+    tests:
+      - test_coding_check.py::test_every_mount_of_a_session_goes_to_a_folder_that_its_environment_has
+    rationale: "The runtime drops the hosts file on its way into the session's mounts."
+
+  - id: M-COD02-13
+    invariant: INV-COD-02
+    file: apps/core/src/api/sandbox/services/isolation/gvisor.py
+    edits:
+      - find: "                \"source\": request.hosts,\n                \"options\": [\"rbind\", \"ro\","
+        replace: "                \"source\": request.hosts,\n                \"options\": [\"rbind\", \"rw\","
+    tests:
+      - test_coding_check.py::test_every_mount_of_a_session_goes_to_a_folder_that_its_environment_has
+    rationale: "A session can write into the hosts file that every other session reads."
+
+  - id: M-COD02-14
+    invariant: INV-COD-02
+    file: apps/core/src/api/sandbox/services/coding/hosts
+    edits:
+      - find: "127.0.0.1 localhost sandbox\n"
+        replace: "127.0.0.1 localhost\n"
+    tests:
+      - test_coding_check.py::test_our_hosts_file_names_the_sessions_own_machine_and_is_in_the_image
+    rationale: "The session's own name has no address: a program that asks for the address of its host fails."
+
+  - id: M-COD02-15
+    invariant: INV-COD-02
+    file: apps/core/src/api/sandbox/services/coding/hosts
+    edits:
+      - find: "::1 ip6-localhost"
+        replace: "::1 localhost ip6-localhost"
+    tests:
+      - test_coding_check.py::test_our_hosts_file_names_the_sessions_own_machine_and_is_in_the_image
+    rationale: "A server that listens on localhost is on the IPv6 address alone, and a test that asks 127.0.0.1 does not find it."
+
+  - id: M-COD02-16
+    invariant: INV-COD-02
+    file: apps/core/docker/sandbox/Dockerfile
+    edits:
+      - find: "COPY src/api/sandbox/services/coding/hosts /opt/coding-environments/standard/etc/hosts\n"
+        replace: ""
+    tests:
+      - test_coding_check.py::test_our_hosts_file_names_the_sessions_own_machine_and_is_in_the_image
+    rationale: "The image's own environment has no hosts file, so nothing can be mounted there either, and localhost has no address."
+
+  - id: M-COD02-17
+    invariant: INV-COD-02
+    file: apps/core/docker/sandbox/Dockerfile
+    edits:
+      - find: "    chmod 0644 /opt/coding-environments/standard/etc/hosts && \\\n"
+        replace: ""
+    tests:
+      - test_coding_check.py::test_our_hosts_file_names_the_sessions_own_machine_and_is_in_the_image
+    rationale: "The tests, which run as nobody, may not be able to read the hosts file, as the machine that built the image left it."

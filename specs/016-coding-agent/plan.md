@@ -523,6 +523,7 @@ apps/core/src/api/sandbox/
 ├── services/coding/session.py               # 2a: a session, its channel to the helper, its guest environment
 ├── services/coding/workspaces.py            # 2a: tree, baseline, undo, retention, erasure
 ├── services/coding/environments.py          # 2a: CODING_ENVIRONMENTS and the start-up check of each root
+├── services/coding/hosts                    # T151: gives `localhost` its address in a session
 ├── services/coding/settings.py              # 2a: the CODING_* settings and their bounded defaults
 ├── services/coding/helper.py                # 2a: runs in the guest: PTY shell, file editor; 2b: loopback relay, proxy and CA variables; T125: the files of long outputs; T126: the shells of commands in the background; T128: reads AGENTS.md or CLAUDE.md
 ├── services/coding/check_guest.py           # T118: runs in the session: finds the project's test commands, runs the tests in views of their own, on the work and on the starting state

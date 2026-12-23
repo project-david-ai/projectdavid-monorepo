@@ -58,8 +58,11 @@ class SessionLaunchRequest:
     session that can change the workspace: the project's tests are run on it too, to tell a new
     failure from one that was there (INV-COD-42).
 
-    Each mount goes to a folder that the root has: one that it lacks would be made in the root,
-    which may itself be mounted read-only.
+    ``hosts`` is mounted alone and read-only over the root's ``/etc/hosts``, where that names no
+    ``localhost``: a session has no resolver, so nothing else gives that name an address.
+
+    Each mount goes to a folder or file that the root has: one that it lacks would be made in the
+    root, which may itself be mounted read-only.
     """
 
     root: str
@@ -74,12 +77,15 @@ class SessionLaunchRequest:
     git_dir: str | None = None
     start_dir: str | None = None
     start_path: str | None = None
+    hosts: str | None = None
 
 
 #: Where a session with network finds its egress socket and the CA's certificate.
 EGRESS_GUEST_PATH = "/run/egress"
 #: Where a session with git finds its own socket of the git proxy (phase 2c).
 GIT_GUEST_PATH = "/run/git"
+#: What gives `localhost` its address in a session.
+HOSTS_GUEST_PATH = "/etc/hosts"
 
 
 @dataclass

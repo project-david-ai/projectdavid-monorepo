@@ -566,6 +566,24 @@ def test_the_root_is_read_only_and_plan_mode_cannot_write_gvisor(coding):
     assert not (tree / "plan.txt").exists()
 
 
+OWN_SERVER = """python3 - 2>/dev/null <<'END'
+import http.server, socket, threading, urllib.request
+
+server = http.server.HTTPServer(("localhost", 0), http.server.SimpleHTTPRequestHandler)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+for name in ("localhost", "127.0.0.1", socket.gethostname()):
+    with urllib.request.urlopen(f"http://{name}:{server.server_port}/") as answer:
+        print(name, answer.status)
+END"""
+
+
+def test_a_program_reaches_its_own_server_by_name_gvisor(coding):
+    """Whether the environment's own file names ``localhost`` or, as in a root that was exported
+    from an image, only ours that is mounted over it does."""
+    seen = coding.terminal(_admission("thread_names"), OWN_SERVER)
+    assert _lines(seen) == ["localhost 200", "127.0.0.1 200", "sandbox 200"], seen
+
+
 def test_every_answer_of_the_terminal_belongs_to_its_own_command_gvisor(coding):
     """A command that outlives its call goes on, blocks nothing once it has ended and lends its
     end to no other command (INV-COD-40): on the runtime's own terminal and pipes."""

@@ -1204,8 +1204,9 @@ Phase 2 (coding tools):
   after another, and the model MUST be told that it may send such calls together. Contract:
   contracts/coding-tools.md, section 11. Invariant: INV-COD-44.
 - **FR-080** (runtimes for the tests; tasks T120, built on 2026-12-23): The `standard` environment MUST run the
-  tests of a Python and of a JavaScript project without a download. Contract: contracts/workspace-session.md,
-  section 5. Invariant: INV-COD-42.
+  tests of a Python and of a JavaScript project without a download. In a session of every environment whose root
+  has a hosts file, a program MUST reach under the name `localhost` what another program of the session serves
+  (T151). Contract: contracts/workspace-session.md, section 5. Invariants: INV-COD-42, INV-COD-02.
 - **FR-022** (results): The owner MUST be able to export the workspace as a diff against its
   baseline or as an archive, stored as a file of the owner through the Files service. Covered by
   INV-COD-03 and INV-COD-04. As built in phase 2a, a diff is stored as

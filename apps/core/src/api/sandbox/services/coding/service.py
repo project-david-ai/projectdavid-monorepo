@@ -265,6 +265,12 @@ class CodingService:
             if checked is None:
                 log.error("Coding environment %s refused: %s", name, refusal)
                 continue
+            if checked.hosts is None:
+                log.warning(
+                    "Coding environment %s has no /etc/hosts: no program or test in its sessions "
+                    "can use the name localhost.",
+                    name,
+                )
             ready[name] = checked
         reason = None if ready else "no coding environment is usable"
         if not egress.present():
@@ -408,6 +414,7 @@ class CodingService:
             ),
             start_dir=start,
             start_path=environment.start_path if changes else None,
+            hosts=environment.hosts or None,
             limits=limits,
             cpus=settings.cpus,
             egress_dir=(

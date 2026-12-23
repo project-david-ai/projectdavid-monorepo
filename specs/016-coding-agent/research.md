@@ -829,6 +829,15 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   again. A model on vLLM or Ollama whose server was not told how to read its calls writes them in its own form,
   which stood in the words and ended the Run too.
   `git grep -n 'invalid JSON arguments\|Failed to extract JSON' 7111fe6 -- $C`.
+- **E100** (2026-12-23, found when the check of a coding Run's work ran the 13,129 tests of a large web framework
+  in a real session) `localhost` had no address in a session. A session has no resolver, so only `/etc/hosts`
+  can name it. An image builder and a container engine mount their own file there while they run, so a root that
+  is exported from an image holds an empty one, and `standard`, which is copied from a build stage, had none.
+  127.0.0.1 worked by its number, but a server of Python on `localhost` did not start (`socket.gaierror`), nor
+  one of Node.js (`EAI_AGAIN`). By hand 227 of the tests failed in a session and 4 in an ordinary container; with
+  the file the same 4 fail in both. No work was judged wrongly by it, because such a test fails on the starting
+  state too, but none could show anything either. Where the file names `::1` `localhost` as well, that address
+  comes first, and a server of Node.js on `localhost` is not found at 127.0.0.1; so it names 127.0.0.1 alone.
 
 ## 3. Outside facts (read 2026-12-17)
 
