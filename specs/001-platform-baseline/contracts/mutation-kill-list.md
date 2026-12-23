@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 2334 mutants. The 1194 of the context `coding` stand in [its own contract](../../../specs/016-coding-agent/contracts/invariants.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 2339 mutants. The 1198 of the context `coding` stand in [its own contract](../../../specs/016-coding-agent/contracts/invariants.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1159,3 +1159,4 @@ The list has 2334 mutants. The 1194 of the context `coding` stand in [its own co
 | M-RUN09-22 | INV-RUN-09 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/llama_base.py` | A call that a Llama model writes into its text without its last tag is lost. | `test_a_turn_with_a_tool_call_and_no_text_is_handed_to_the_tool[llama-open]` |
 | M-RUN09-23 | INV-RUN-09 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py` | A Qwen model's call that comes as data is lost. | `test_a_worker_that_offers_its_tools_as_data_takes_the_calls_that_come_as_data[qwen]` |
 | M-RUN09-24 | INV-RUN-09 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/gpt_oss_base.py` | A GPT-OSS model's call that comes as data is lost. | `test_a_worker_that_offers_its_tools_as_data_takes_the_calls_that_come_as_data[gpt_oss]` |
+| M-HRN08-35 | INV-HRN-08 | `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py` | A client that goes away cuts the engine's last steps short, so the lease of a Run that has ended is renewed until the process ends. | `test_a_client_that_goes_away_cuts_none_of_a_runs_last_steps_short[a reply]` |

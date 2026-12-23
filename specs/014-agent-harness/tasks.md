@@ -111,6 +111,7 @@ meets the owner's cancel and another worker), the 110 mutants are killed, and no
 ## Phase 10: What the end of a coding Run's reply added (spec 016, T116)
 
 - [X] T032 LOW: record that `reply_cut_off` joins the reason codes: a coding Run whose model reached its limit of output tokens four times in a row, without a whole reply or a tool call, fails with that code and the fixed text `REPLY_CUT_OFF`, which names what its owner can change. INV-HRN-05 names the code [done 2026-12-23: `harness/vocabulary.py`, `harness/recorder.py`; no event type, detail key or status is added, and no other Run gets the code] (016: T116; 001: T154)
+- [X] T033 MEDIUM Stop renewing the lease of a Run whose client went away (GAP-121; INV-HRN-08 restated): the request of such a client is cancelled again at every wait, so the engine's last steps, the closing of the session among them, were cut short, and the heartbeat went on until the process ended. These steps are shielded from the cancel of the request [done 2026-12-23: `orchestration/engine/orchestrator_core.py`; the test and the mutants are the coding agent's, M-HRN08-35 among them] (016: T147; 001: T164)
 
 ## Dependencies and execution order
 

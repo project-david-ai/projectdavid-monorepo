@@ -736,3 +736,48 @@ mutants:
         replace: "                        await self._pause(run_id, wait)\n"
     tests: ["test_coding_reply_ends.py::test_a_client_reads_the_replies_in_a_row_as_paragraphs[default]"]
     rationale: "The words of an answer that broke off run into the next answer's."
+
+  - id: M-HRN08-35
+    invariant: INV-HRN-08
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "            # never closed, for one, would be renewed for ever.\n            with CancelScope(shield=True):\n"
+        replace: "            # never closed, for one, would be renewed for ever.\n            with CancelScope():\n"
+    tests: ["test_coding_agent.py::test_a_client_that_goes_away_cuts_none_of_a_runs_last_steps_short[a reply]"]
+    rationale: "A client that goes away cuts the engine's last steps short, so the lease of a Run that has ended is renewed until the process ends."
+
+  - id: M-PI20-30
+    invariant: PI-20
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "            # cancelled again at every wait, not once.\n            with CancelScope(shield=True):\n"
+        replace: "            # cancelled again at every wait, not once.\n            with CancelScope():\n"
+    tests: ["test_coding_agent.py::test_a_client_that_goes_away_cuts_none_of_a_runs_last_steps_short[a command]"]
+    rationale: "The engine goes on before the Run of a client that went away has ended, so what still waits for the Run is kept."
+
+  - id: M-COD28-102
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "            # wait, and would leave the Assistant behind.\n            with CancelScope(shield=True):\n"
+        replace: "            # wait, and would leave the Assistant behind.\n            with CancelScope():\n"
+    tests: ["test_coding_agent.py::test_a_client_that_goes_away_cuts_none_of_a_runs_last_steps_short[two explorers]"]
+    rationale: "The explorers' Assistant stays with the owner when the client goes away while they explore."
+
+  - id: M-COD28-103
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "            if getter is not None:\n                getter.cancel()\n"
+        replace: ""
+    tests: ["test_coding_agent.py::test_a_client_that_goes_away_cuts_none_of_a_runs_last_steps_short[two explorers]"]
+    rationale: "A call to explore that is ended from outside leaves a task that waits for its explorers' next event."
+
+  - id: M-COD28-104
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_explore.py
+    edits:
+      - find: "        with CancelScope(shield=True):\n            created ="
+        replace: "        with CancelScope():\n            created ="
+    tests: [test_coding_agent.py::test_what_is_being_created_as_the_stream_closes_is_removed_all_the_same]
+    rationale: "The explorers' Assistant that is being created as the client goes away stays with the owner."

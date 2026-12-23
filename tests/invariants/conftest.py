@@ -80,6 +80,12 @@ for _relative in reversed(SOURCE_DIRS):
 if str(SUITE_DIR) not in sys.path:
     sys.path.append(str(SUITE_DIR))
 
+# --- the event loop's own waits ----------------------------------------------------------
+# anyio takes the name `asyncio.sleep` when it is first used. Several tests replace that name
+# so that the engine's pauses take no time, and the engine uses anyio: loaded inside such a
+# test, anyio would keep the replacement, and every later wait of this process would spin.
+import anyio._backends._asyncio  # noqa: E402, F401
+
 # --- SQLite adaptations (DDL compilation only; production code is untouched) -------------
 from sqlalchemy import BigInteger, create_engine, event  # noqa: E402
 from sqlalchemy.ext.compiler import compiles  # noqa: E402

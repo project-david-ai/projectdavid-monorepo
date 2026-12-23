@@ -1838,8 +1838,10 @@ invariants:
       after the new one began; an engine that is refused stops without writing to the Run, its
       Actions or the thread; an engine that cannot open its session at all (the ledger refuses the
       attempt, as it does for an account under erasure) does not execute the Run and fails it in
-      fixed words. The recovery program closes a stalled Run only after rereading the lease under
-      the Run's lock, and never one that is held, handed to a client or too recent.
+      fixed words. A worker stops renewing the lease when it stops working on the Run, whatever
+      stops it, its client's going away included. The recovery program closes a stalled Run only
+      after rereading the lease under the Run's lock, and never one that is held, handed to a
+      client or too recent.
     status: enforced
     code:
       - apps/core/src/api/entities_api/harness/lease.py::lease_state
@@ -7049,3 +7051,36 @@ gaps:
       with both forms of a call now; they had been played with calls written as text alone.
     regression_tests:
       - test_run_completion.py::test_a_worker_that_offers_its_tools_as_data_takes_the_calls_that_come_as_data
+
+  - id: GAP-121
+    severity: medium
+    status: closed
+    title: When the client of a coding Run went away, the last steps of the Run were cut short
+    invariants: [INV-HRN-08, INV-COD-28, PI-20]
+    observed:
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::OrchestratorCore
+      - apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::CodingMixin
+      - apps/core/src/api/entities_api/services/coding_explore.py::create_assistant
+    impact: >-
+      The request of a client that went away is cancelled again at every wait until it is over, not once.
+      When that happened while a coding Run waited for its model, a command or its explorers, each of the
+      engine's last steps stopped at its first wait. The Run itself was cancelled, as its cancel runs on in
+      a thread, and its workspace session was closed. But the session that renews the Run's lease was not
+      closed: it tried again every 15 seconds until the process ended, with a line in the log each time.
+      What still waited for the Run could stay in its queue for up to an hour, and the explorers' Assistant
+      stayed with their owner. An explorer that its Run ends early goes the same way, as the engine is its
+      client.
+    remediation: >-
+      Shield these steps from the cancel of their request, as the route shields the end of a stream that it
+      closes itself.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-23 (spec 016 T147, spec 014 T033), found in Core's log after the whole stack had run.
+      The cancel of the Run and the steps at its end run to their end whatever happens to the request, and
+      so do the end of a call to explore and the removal of an Assistant that is being created then. The
+      proofs that closed a stream had cancelled its request once, as no server does; the new one sends the
+      engine's stream with the route's own response to a client that goes away while the Run waits for a
+      reply, a command or two explorers.
+    regression_tests:
+      - test_coding_agent.py::test_a_client_that_goes_away_cuts_none_of_a_runs_last_steps_short
+      - test_coding_agent.py::test_what_is_being_created_as_the_stream_closes_is_removed_all_the_same

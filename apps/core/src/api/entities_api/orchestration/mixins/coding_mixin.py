@@ -42,6 +42,7 @@ import time
 from typing import Any, AsyncGenerator, Dict, List, Mapping, Optional
 
 import httpx
+from anyio import CancelScope
 from projectdavid_common import UtilsInterface
 from projectdavid_common.validation import StatusEnum
 from redis.exceptions import RedisError
@@ -684,6 +685,7 @@ class CodingMixin:
             for explorer in explorers
         ]
         ask_at = time.monotonic() + coding_explore.ACTIVE_POLL_SECONDS
+        getter: Optional[asyncio.Future] = None
         try:
             while True:
                 while not events.empty():
@@ -708,16 +710,21 @@ class CodingMixin:
                     # Not waited for: a cancel that came in that moment would be lost.
                     getter.cancel()
         finally:
+            if getter is not None:
+                getter.cancel()
             for worker in workers:
                 if not worker.done():
                     worker.cancel()
-            await asyncio.gather(*workers, return_exceptions=True)
-            if all(explorer.ended for explorer in explorers):
-                # Every explorer's Run has ended, also when the stream closed: their
-                # Assistant goes too.
-                await coding_explore.delete_assistant(
-                    self._native_exec, owner_id, assistant.id
-                )
+            # Shielded: the request of a client that went away is cancelled again at every
+            # wait, and would leave the Assistant behind.
+            with CancelScope(shield=True):
+                await asyncio.gather(*workers, return_exceptions=True)
+                if all(explorer.ended for explorer in explorers):
+                    # Every explorer's Run has ended, also when the stream closed: their
+                    # Assistant goes too.
+                    await coding_explore.delete_assistant(
+                        self._native_exec, owner_id, assistant.id
+                    )
 
     async def _still_exploring(self, run_id: str) -> None:
         """Stop here when the Run has been cancelled, as every other wait of a Run does.

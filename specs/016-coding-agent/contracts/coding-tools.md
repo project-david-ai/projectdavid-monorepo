@@ -721,7 +721,8 @@ is a Run of its own that searches and reads the Run's workspace and answers with
    its owner cancels the Run, which the call asks after every second (tasks T136, GAP-113),
    all are, even one that is being created then. An explorer's thread is deleted once its Run has
    ended (the engine waits up to 10 seconds for that), never before, and the call's Assistant once
-   all have; an explorer whose Run does not end in time keeps both in place.
+   all have; an explorer whose Run does not end in time keeps both in place. All of this is done
+   also when the client of the Run goes away meanwhile (task T147, GAP-121).
 9. The call is one Action of the Run (`tool_name` `explore`) whose arguments are `{"operation":
    "explore", "tasks": n}` and whose result holds the outcome, the duration and, for each explorer,
    its Run's id, its outcome and its report's length; the ledger's `coding_explore_finished` holds

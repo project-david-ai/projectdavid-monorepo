@@ -71,15 +71,16 @@ code: INV-SDK-01, GAP-108 to GAP-116 registered and closed with INV-COD-12, INV-
 INV-INF-09, INV-INF-11 and INV-INF-12 restated, no amendment; one coding task on every kind of model on the
 whole stack: GAP-117 registered and closed with INV-RUN-09 restated, no amendment; the four steps
 of the coding agent's tools: INV-COD-45 to INV-COD-48, INV-COD-03, INV-COD-10, INV-COD-12, INV-COD-27 and
-INV-COD-40 restated, GAP-102 registered and closed, no amendment) |
+INV-COD-40 restated, GAP-102 registered and closed, no amendment; the end of a Run whose client went
+away: GAP-121 registered and closed with INV-HRN-08 restated, no amendment) |
 **Constitution**: v6.2.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (198 invariants, 108 gaps: 1 open, 107 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` (198 invariants, 109 gaps: 1 open, 108 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 2334 of 2334 required mutants of those guards are killed by the suite. The
+enforced in code, and 2339 of 2339 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -122,9 +123,9 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   on which a coding Run's model never saw what its commands had answered (GAP-96), a command-line
   client whose settings were not held to its user's (GAP-108), and the Llama models' worker, which lost
   the calls that came as data and completed the Run (GAP-117).
-- **60 medium** and **19 low**, all closed but one medium, GAP-53, open by decision since
+- **61 medium** and **19 low**, all closed but one medium, GAP-53, open by decision since
   2026-12-19: the legacy truncation of every Run that is not a coding Run leaves out the task
-  first and may cut through a tool exchange (GAP-80 to GAP-94, GAP-102 and GAP-109 to GAP-116 on 2026-12-23, GAP-72 and
+  first and may cut through a tool exchange (GAP-80 to GAP-94, GAP-102, GAP-109 to GAP-116 and GAP-121 on 2026-12-23, GAP-72 and
   GAP-75 to GAP-79 on 2026-12-22, GAP-68 to GAP-71 on 2026-12-21, GAP-57 to GAP-64 on 2026-12-20, GAP-51 and GAP-55 on 2026-12-19, GAP-46, GAP-47 and GAP-50 on
   2026-12-18, GAP-45 on
   2026-12-17,
@@ -334,8 +335,11 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
 - **1 found when the command-line client learned the words for commands in the background, closed**
   (2026-12-23): it asked for a yes to a call that restarts the shell without showing the command which that
   yes would run (GAP-102, medium, coding context).
+- **1 found in Core's log after the whole stack had run, closed** (2026-12-23): when the client of a coding
+  Run went away, the engine's last steps were cut short, so that the Run's lease was renewed until the
+  process ended (GAP-121, medium, agent harness and coding contexts).
 
-All 108 gaps are registered: 107 are closed, and GAP-53 is open by decision, encoded as a strict
+All 109 gaps are registered: 108 are closed, and GAP-53 is open by decision, encoded as a strict
 expected failure. GAP-21 to GAP-24, all of the sandbox context,
 were first left open on purpose (the story that asked for the work forbade replacing production
 before acceptance, and each of them changes what operators run today); on 2026-12-14 the
@@ -345,7 +349,7 @@ what a deployer must do about it is in
 [../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md). A gap
 that is registered and not yet fixed is encoded as a strict expected failure
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated. The 107 closed ones keep their entries
+catalogue is updated. The 108 closed ones keep their entries
 (`status: closed`, resolution, regression tests), and required mutants that reopen them are
 killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
 release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
@@ -445,6 +449,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-114 | medium | closed 2026-12-23 | III | INV-INF-09, INV-INF-11, INV-INF-16 | A completion of the compatible routes was paid for and then answered with a plain 500 |
 | GAP-115 | medium | closed 2026-12-23 | VII | INV-INF-11 | Chat Completions refused its own reply when a client sent it back with its reasoning |
 | GAP-116 | medium | closed 2026-12-23 | III, V | INV-COD-12, INV-COD-13, INV-INF-12 | What Core itself does not send a vision model ended as an internal error or a failure of its provider |
+| GAP-121 | medium | closed 2026-12-23 | III, X | INV-HRN-08, INV-COD-28, PI-20 | When the client of a coding Run went away, the last steps of the Run were cut short |
 | GAP-117 | high | closed 2026-12-23 | III | INV-RUN-09 | On Llama models a call that came as data was lost, and the Run was completed after its first reply |
 | GAP-12 | low | closed 2026-12-12 | III | INV-CNV-01 | The detailed thread read never reports the owner |
 | GAP-34 | low | closed 2026-12-16 | I | INV-AUT-06 | Updating an Assistant read back another tenant's vector store |
@@ -3187,6 +3192,26 @@ they doubted, and named the sentence of the contract that each finding breaks.
   `test_every_model_is_sent_what_it_did_and_what_came_of_it` in `test_coding_reply_ends.py`.
 - **Guard**: M-RUN09-20 to M-RUN09-24, M-COD11-11.
 
+### GAP-121: When the client of a coding Run went away, the last steps of the Run were cut short (closed)
+
+- **Where it was**: the last `finally` of `orchestration/engine/orchestrator_core.py::OrchestratorCore`, the end of
+  `orchestration/mixins/coding_mixin.py::CodingMixin._explore` and `services/coding_explore.py::create_assistant`.
+- **Impact**: the request of a client that went away is cancelled again at every wait until it is over, not once. When
+  that happened while a coding Run waited for its model, a command or its explorers, each of the engine's last steps
+  stopped at its first wait. The Run itself was cancelled, as its cancel runs on in a thread, and its workspace session
+  was closed. But the session that renews the Run's lease was not closed: it tried again every 15 seconds until the
+  process ended, with a line in the log each time. What still waited for the Run could stay in its queue for up to an
+  hour, and the explorers' Assistant stayed with their owner. An explorer that its Run ends early goes the same way, as
+  the engine is its client.
+- **Resolution**: the cancel of the Run and the steps at its end run to their end whatever happens to the request, and
+  so do the end of a call to explore and the removal of an Assistant that is being created then. INV-HRN-08 is
+  restated. It was found in Core's log after the whole stack had run. The proofs that closed a stream had cancelled its
+  request once, as no server does.
+- **Regression tests**: `test_a_client_that_goes_away_cuts_none_of_a_runs_last_steps_short` and
+  `test_what_is_being_created_as_the_stream_closes_is_removed_all_the_same` in `test_coding_agent.py`, with the route's
+  own response and a client that goes away.
+- **Guard**: M-HRN08-35, M-PI20-30, M-COD28-102 to M-COD28-104.
+
 ## Other observations (not invariant violations)
 
 - `api_key_router` is included twice in `routers/__init__.py` (lines 45 and 47): duplicate
@@ -3342,8 +3367,8 @@ they doubted, and named the sentence of the contract that each finding breaks.
 
 ## What was verified and what was not
 
-- **Verified offline**: 2222 invariant test cases against the real production code (198 invariants,
-  17 contexts), 2334 required mutants (all killed), registry checks for catalogue, markers, kill
+- **Verified offline**: 2225 invariant test cases against the real production code (198 invariants,
+  17 contexts), 2339 required mutants (all killed), registry checks for catalogue, markers, kill
   list, closed gaps and rendered contracts. 156 of the cases and 14 of the mutants need a MySQL server
   on the same machine: about 13 minutes and 2 minutes. The other tests take about 2 to 13 minutes on 4 cores
   (688 seconds as an unprivileged user for the 2335 after the writers of one Run on a MySQL server

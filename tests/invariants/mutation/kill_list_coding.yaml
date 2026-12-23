@@ -4911,8 +4911,8 @@ mutants:
     invariant: INV-COD-28
     file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
     edits:
-      - find: "                await coding_explore.delete_assistant(\n                    self._native_exec, owner_id, assistant.id\n                )\n"
-        replace: "                pass\n"
+      - find: "                    await coding_explore.delete_assistant(\n                        self._native_exec, owner_id, assistant.id\n                    )\n"
+        replace: "                    pass\n"
     tests: [test_coding_agent.py::test_an_explore_call_runs_read_only_explorers_on_the_runs_workspace_and_answers]
     rationale: "The explorers' Assistant is kept after they all ended."
 

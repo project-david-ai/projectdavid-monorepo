@@ -47,6 +47,7 @@ from dataclasses import dataclass
 from typing import Any, AsyncGenerator, Dict, List, NamedTuple, Optional, Union
 from urllib.parse import urldefrag
 
+from anyio import CancelScope
 from projectdavid import StreamEvent
 from projectdavid_common import ToolValidator
 from projectdavid_common.utilities.logging_service import LoggingUtility
@@ -1637,12 +1638,15 @@ class OrchestratorCore(
         except (asyncio.CancelledError, GeneratorExit):
             # A closed consumer is not a successful execution. Preserve already
             # terminal Runs; stop ledger-linked descendants before unwinding.
-            try:
-                await self._native_exec.cancel_execution_tree(run_id)
-            except Exception:
-                LOG.exception(
-                    "ORCHESTRATOR ▸ Cancellation persistence failed: %s", run_id
-                )
+            # Shielded, like the steps below: the request of a client that went away is
+            # cancelled again at every wait, not once.
+            with CancelScope(shield=True):
+                try:
+                    await self._native_exec.cancel_execution_tree(run_id)
+                except Exception:
+                    LOG.exception(
+                        "ORCHESTRATOR ▸ Cancellation persistence failed: %s", run_id
+                    )
             raise
 
         except Exception as exc:
@@ -1674,91 +1678,94 @@ class OrchestratorCore(
         # --------------------------------------------------------------
 
         finally:
-            # SDK tool handoff is not a terminal Run outcome.
-            # The durable actor and Assistant must survive it.
+            # A client that went away cuts none of these steps short. A lease whose session was
+            # never closed, for one, would be renewed for ever.
+            with CancelScope(shield=True):
+                # SDK tool handoff is not a terminal Run outcome.
+                # The durable actor and Assistant must survive it.
 
-            if (
-                self.ephemeral_supervisor_id
-                and self._ledger_epoch_id
-                and self._ledger_actor_id
-            ):
-                try:
-                    persisted = await self._native_exec.retrieve_run(run_id)
+                if (
+                    self.ephemeral_supervisor_id
+                    and self._ledger_epoch_id
+                    and self._ledger_actor_id
+                ):
+                    try:
+                        persisted = await self._native_exec.retrieve_run(run_id)
 
-                    raw_status = getattr(
-                        persisted,
-                        "status",
-                        None,
-                    )
-
-                    run_status = str(
-                        getattr(
-                            raw_status,
-                            "value",
-                            raw_status,
-                        )
-                    )
-
-                    if run_status in {
-                        "completed",
-                        "failed",
-                        "cancelled",
-                        "expired",
-                    }:
-                        # Record retirement before deleting the
-                        # Assistant, preserving forensic identity.
-                        #
-                        # If ledger finalization fails, do not
-                        # delete the Assistant. Leave it available
-                        # for explicit recovery.
-
-                        await self._native_exec.retire_execution_actor(
-                            actor_id=self._ledger_actor_id
+                        raw_status = getattr(
+                            persisted,
+                            "status",
+                            None,
                         )
 
-                        await self._native_exec.complete_execution_epoch(
-                            epoch_id=self._ledger_epoch_id,
-                            terminal_status=run_status,
+                        run_status = str(
+                            getattr(
+                                raw_status,
+                                "value",
+                                raw_status,
+                            )
                         )
 
-                        await self._ephemeral_clean_up(
-                            assistant_id=(self.ephemeral_supervisor_id),
-                            thread_id=thread_id,
-                            delete_thread=False,
+                        if run_status in {
+                            "completed",
+                            "failed",
+                            "cancelled",
+                            "expired",
+                        }:
+                            # Record retirement before deleting the
+                            # Assistant, preserving forensic identity.
+                            #
+                            # If ledger finalization fails, do not
+                            # delete the Assistant. Leave it available
+                            # for explicit recovery.
+
+                            await self._native_exec.retire_execution_actor(
+                                actor_id=self._ledger_actor_id
+                            )
+
+                            await self._native_exec.complete_execution_epoch(
+                                epoch_id=self._ledger_epoch_id,
+                                terminal_status=run_status,
+                            )
+
+                            await self._ephemeral_clean_up(
+                                assistant_id=(self.ephemeral_supervisor_id),
+                                thread_id=thread_id,
+                                delete_thread=False,
+                            )
+
+                        else:
+                            LOG.info(
+                                "ORCHESTRATOR ▸ Supervisor retained at "
+                                "nonterminal Run status %s (epoch=%s)",
+                                run_status,
+                                self._ledger_epoch_id,
+                            )
+
+                    except Exception as lifecycle_exc:
+                        LOG.warning(
+                            "ORCHESTRATOR ▸ Supervisor finalization "
+                            "deferred for recovery (Run=%s): %s",
+                            run_id,
+                            lifecycle_exc,
                         )
 
-                    else:
-                        LOG.info(
-                            "ORCHESTRATOR ▸ Supervisor retained at "
-                            "nonterminal Run status %s (epoch=%s)",
-                            run_status,
-                            self._ledger_epoch_id,
+                # What still waits for a coding Run that has ended is dropped (PI-20).
+                if self._coding and harness is not None:
+                    await self._discard_steering(harness, run_id)
+
+                # Stop renewing the lease. The Run's ledger attempt was ended by whoever moved
+                # the Run to a terminal status, and a handoff released it.
+                if harness is not None:
+                    self._native_exec.harness = None
+                    try:
+                        await harness.close()
+                    except Exception as harness_exc:
+                        LOG.warning(
+                            "ORCHESTRATOR ▸ Harness close failed (Run=%s): %s",
+                            run_id,
+                            harness_exc,
                         )
-
-                except Exception as lifecycle_exc:
-                    LOG.warning(
-                        "ORCHESTRATOR ▸ Supervisor finalization "
-                        "deferred for recovery (Run=%s): %s",
-                        run_id,
-                        lifecycle_exc,
-                    )
-
-            # What still waits for a coding Run that has ended is dropped (PI-20).
-            if self._coding and harness is not None:
-                await self._discard_steering(harness, run_id)
-
-            # Stop renewing the lease. The Run's ledger attempt was ended by whoever moved the Run
-            # to a terminal status, and a handoff released it.
-            if harness is not None:
-                self._native_exec.harness = None
-                try:
-                    await harness.close()
-                except Exception as harness_exc:
-                    LOG.warning(
-                        "ORCHESTRATOR ▸ Harness close failed (Run=%s): %s",
-                        run_id,
-                        harness_exc,
-                    )
 
             # Only clear request-scoped Python state.
             # This does not delete ledger records or Assistants.

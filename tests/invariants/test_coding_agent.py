@@ -132,6 +132,9 @@ def _engine_class():
                     {"type": "status", "status": "complete", "run_id": run_id}
                 )
                 return
+            if kind == "hang":
+                # a model whose reply does not come
+                await asyncio.Event().wait()
             calls = turn[1] if kind == "calls" else [(turn[1], turn[2])]
             if kind == "cut":
                 # the provider said the reply ended at its completion budget, and the worker
@@ -6060,12 +6063,19 @@ def _explore_play(db, bundle, script, explorers, monkeypatch, *, seconds=None, *
     return _play_with_key(db, bundle, script, **play)
 
 
-def _play_with_key(db, bundle, script, *, close_after=None, on_task=None):
+def _play_with_key(
+    db, bundle, script, *, close_after=None, on_task=None, on_turn=None, gone=None
+):
     """``_play`` with the owner's key on the request, as the completions route passes it;
     ``close_after(frame)`` closes the stream after the frame for which it is true, and
-    ``on_task(task)`` is given the request's task, which a test may cancel as a server does
-    when its client goes away."""
-    attrs = {"script": list(script), "played": [], "on_turn": None}
+    ``on_task(task)`` is given the request's task, which a test may cancel once. The client of
+    the request goes away when the event ``gone`` is set: the route's own response then cancels
+    the task again at every wait, as in a server, and nothing that it started may go on."""
+    attrs = {
+        "script": list(script),
+        "played": [],
+        "on_turn": staticmethod(on_turn) if on_turn is not None else None,
+    }
     engine = type("ScriptedEngine", (_engine_class(),), attrs)(
         assistant_id=bundle.assistant.id,
         thread_id=bundle.thread.id,
@@ -6075,6 +6085,26 @@ def _play_with_key(db, bundle, script, *, close_after=None, on_task=None):
     engine.assistant_id = bundle.assistant.id
     engine.stub_config = _AssistantConfig([EXPLORING])
     frames: list = []
+
+    def seen(frame):
+        frames.append(json.loads(frame))
+        return close_after is not None and close_after(frames[-1])
+
+    async def to_a_client_that_goes_away(stream):
+        from src.api.entities_api.routers.inference_router import (
+            _ExecutionStreamingResponse,
+        )
+
+        async def receive():
+            await gone.wait()
+            return {"type": "http.disconnect"}
+
+        async def send(message):
+            if message.get("body", b"").startswith(b"{"):
+                seen(message["body"])
+
+        await _ExecutionStreamingResponse(stream)({"type": "http"}, receive, send)
+        assert asyncio.all_tasks() == {asyncio.current_task()}
 
     async def go():
         if on_task is not None:
@@ -6088,10 +6118,11 @@ def _play_with_key(db, bundle, script, *, close_after=None, on_task=None):
             api_key="deployment-provider-key",
             project_david_api_key=CORE_KEY,
         )
+        if gone is not None:
+            return await to_a_client_that_goes_away(stream)
         try:
             async for frame in stream:
-                frames.append(json.loads(frame))
-                if close_after is not None and close_after(frames[-1]):
+                if seen(frame):
                     break
         finally:
             await stream.aclose()
@@ -6766,6 +6797,98 @@ def test_what_is_being_created_as_the_stream_closes_is_removed_all_the_same(
     )
     assert _explorer_runs(db, again.run.id) == []
     assert _explorer_assistants(db, again.owner.id) == []
+
+    # and the same as its client goes away
+    gone = asyncio.Event()
+
+    async def slower_assistant(self, *args, **kwargs):
+        created = await create_assistant(self, *args, **kwargs)
+        if kwargs.get("name") == coding_explore.ASSISTANT_NAME:
+            gone.set()
+            await _Explorers._pass(0.2)
+        return created
+
+    monkeypatch.setattr(NativeExecutionService, "create_assistant", slower_assistant)
+    third = _explore_bundle(db, make)
+    _explore_play(db, third, script, _Explorers(db, {}), monkeypatch, gone=gone)
+    assert gone.is_set() and _explorer_runs(db, third.run.id) == []
+    assert _explorer_assistants(db, third.owner.id) == []
+
+
+@pytest.mark.invariant("INV-HRN-08", "INV-COD-28", "PI-20")
+@pytest.mark.parametrize("working_on", ["a reply", "a command", "two explorers"])
+def test_a_client_that_goes_away_cuts_none_of_a_runs_last_steps_short(
+    db, make, sandbox, no_pause, steering_queue, monkeypatch, working_on
+):
+    """The request of a client that went away is cancelled again at every wait, not once. The
+    steps at the end of its Run stopped at the first of them: the session renewed the Run's
+    lease until the process ended, what still waited for the Run stayed in its queue, and the
+    explorers' Assistant stayed in place."""
+    from src.api.entities_api.services import coding_steering
+    from src.api.entities_api.services.runs_service import RunService
+
+    monkeypatch.delenv("CODING_EXPLORERS", raising=False)
+    bundle = _explore_bundle(db, make)
+    explorers = _Explorers(db, {n: [("call", "ls"), ("hang",)] for n in (1, 2)})
+    gone = asyncio.Event()
+    calling: set = set()
+    transition = RunService._transition_with_artifact_recovery
+
+    def slow_transition(session, run, status):
+        # a database that takes its time: the steps after the cancel wait for it
+        if gone.is_set():
+            time.sleep(0.2)
+        transition(session, run, status)
+
+    monkeypatch.setattr(
+        RunService, "_transition_with_artifact_recovery", staticmethod(slow_transition)
+    )
+
+    def leave(*_):
+        coding_steering.send(bundle.owner.id, bundle.run.id, "One more thing.")
+        assert len(steering_queue.lists) == 1
+        gone.set()
+
+    def frame(seen):
+        if seen.get("event") == "explorer_call":
+            calling.add(seen["explorer"])
+            if calling == {1, 2}:
+                leave()
+
+    class Waiting(_Sandbox):
+        async def stream_call(self, token, tool, arguments):
+            leave()
+            await asyncio.Event().wait()
+            yield
+
+    script = {
+        "a reply": [("hang",)],
+        "a command": [("call", "terminal", {"command": "sleep 600"})],
+        "two explorers": [("call", "explore", {"tasks": ["a", "b"]})],
+    }[working_on]
+    monkeypatch.setattr(coding_tool, "stream_call", Waiting().stream_call)
+    _explore_play(
+        db,
+        bundle,
+        script,
+        explorers,
+        monkeypatch,
+        gone=gone,
+        close_after=frame,
+        on_turn=leave if working_on == "a reply" else None,
+    )
+
+    assert gone.is_set()
+    runs = [db.get(Run, bundle.run.id), *_explorer_runs(db, bundle.run.id)]
+    assert len(runs) == (3 if working_on == "two explorers" else 1)
+    for run in runs:
+        assert _status(run) == "cancelled"
+        attempts = select(RunExecutionEpoch.state).where(
+            RunExecutionEpoch.run_id == run.id
+        )
+        assert db.execute(attempts).scalars().all() == ["cancelled"]
+    assert steering_queue.lists == {}
+    assert _explorer_assistants(db, bundle.owner.id) == []
 
 
 @pytest.mark.invariant("INV-COD-28")

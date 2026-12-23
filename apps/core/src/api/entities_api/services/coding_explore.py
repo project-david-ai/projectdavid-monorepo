@@ -33,6 +33,7 @@ from dataclasses import dataclass
 from typing import Any, AsyncIterator, Callable, Mapping, Optional
 
 import httpx
+from anyio import CancelScope
 
 from src.api.entities_api.harness import vocabulary as v
 
@@ -626,9 +627,11 @@ async def create_assistant(
     try:
         return await asyncio.shield(creating)
     except asyncio.CancelledError:
-        created = (await asyncio.gather(creating, return_exceptions=True))[0]
-        if not isinstance(created, BaseException):
-            await delete_assistant(native_exec, owner_id, created.id)
+        # The request of a client that went away is cancelled again at every wait.
+        with CancelScope(shield=True):
+            created = (await asyncio.gather(creating, return_exceptions=True))[0]
+            if not isinstance(created, BaseException):
+                await delete_assistant(native_exec, owner_id, created.id)
         raise
 
 
