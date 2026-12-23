@@ -850,9 +850,10 @@ collected, 2339 mutants and 109 gaps (1 open, 108 closed).
 - [X] T157 MEDIUM [US4] Tell a coding Run how to work, and when many steps have changed nothing: INV-COD-38 restated (016: T121). 8 test functions of 27 cases in `test_coding_model_calls.py`; 8 required mutants (M-COD38-31 to -38) in `kill_list_check.yaml` [done 2026-12-23]
 - [X] T158 LOW [US4] Run neighbouring calls of one reply at the same time when Core proves that they only read: GAP-98 (low; INV-COD-44, a new invariant; 016: T122). Tests: 47 functions of 81 cases in the new `test_coding_together.py`; 127 required mutants (M-COD44-01 to -127) in the new `kill_list_together.yaml`; three probes in gVisor. One setting is new and optional (`CODING_CALLS_TOGETHER`, the API's) [done 2026-12-23]
 - [X] T159 LOW [US4] Say of an empty file or folder that it is empty, and not that the session is not available: GAP-99 (low; INV-COD-07 restated; 016: T123). Tests: one function in `test_coding_agent.py`, and the first one in `test_coding_together.py` that joins Core's engine with the sandbox's route and service without a double between them; two required mutants (M-COD07-05 and -06). And let the SDK say why a Run failed: GAP-100 (low; INV-COD-41 restated; 016: T124), one required mutant (M-COD41-43) [done 2026-12-23]
+- [X] T167 LOW Give the jobs of a change and of the night room for these tests: the fast suite had come close to its limit of 25 minutes and runs in three parts beside each other (`python -m pytest --part K/N`), the nightly kill list, in three since T150, in five. `test_harness.py` checks for both that the parts together are the whole. No production code changes [done 2026-12-23]
 
 **Checkpoint (2026-12-23, proven work and reads together)**: INV-COD-41 to INV-COD-44 are added and enforced;
 GAP-97 to GAP-100 are registered and closed; none but GAP-53 is encoded as an expected failure; 2620 of 2620 mutants
-are killed (281 of them new). The counts are 202 invariants in 17 contexts, 2466 invariant test cases, 3410 without
-the mutants (156 of them on MySQL), 6030 collected, 2620 mutants and 113 gaps (1 open, 112 closed). Whether a real
+are killed (281 of them new). The counts are 202 invariants in 17 contexts, 2466 invariant test cases, 3411 without
+the mutants (156 of them on MySQL), 6031 collected, 2620 mutants and 113 gaps (1 open, 112 closed). Whether a real
 model solves more tasks, or ends sooner, is not measured here.

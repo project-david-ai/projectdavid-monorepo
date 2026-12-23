@@ -26,7 +26,7 @@ Examples
   python mutation/run_kill_list.py M-IAM-01 M-RUN-03  # selected mutants
   python mutation/run_kill_list.py --context runs     # the mutants of one bounded context
   python mutation/run_kill_list.py --jobs 2 --json /tmp/kill-report.json
-  python mutation/run_kill_list.py --part 2/3         # the second of three parts of the list
+  python mutation/run_kill_list.py --part 2/5         # the second of five parts of the list
   python mutation/run_kill_list.py --mysql            # those that need the MySQL server
 """
 

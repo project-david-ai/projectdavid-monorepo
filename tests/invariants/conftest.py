@@ -86,6 +86,32 @@ if str(SUITE_DIR) not in sys.path:
 # test, anyio would keep the replacement, and every later wait of this process would spin.
 import anyio._backends._asyncio  # noqa: E402, F401
 
+from catalogue import load_module  # noqa: E402
+
+
+# --- one part of the suite ---------------------------------------------------------------
+def pytest_addoption(parser):
+    parser.addoption(
+        "--part",
+        metavar="K/N",
+        help="run only the K-th of N parts of the selected tests (CI: one job for each)",
+    )
+
+
+@pytest.hookimpl(trylast=True)  # of what `-m` and `-k` have left
+def pytest_collection_modifyitems(config, items):
+    """The K-th of N parts, as the kill list is spread: every N-th test, because the tests of one
+    module take about as long as each other. No test needs another one to have run."""
+    if which := config.getoption("--part"):
+        runner = load_module("run_kill_list", SUITE_DIR / "mutation/run_kill_list.py")
+        try:
+            part = runner.part_of(items, which)
+        except runner.KillListError as error:
+            raise pytest.UsageError(str(error)) from None
+        config.hook.pytest_deselected(items=list(set(items).difference(part)))
+        items[:] = part
+
+
 # --- SQLite adaptations (DDL compilation only; production code is untouched) -------------
 from sqlalchemy import BigInteger, create_engine, event  # noqa: E402
 from sqlalchemy.ext.compiler import compiles  # noqa: E402

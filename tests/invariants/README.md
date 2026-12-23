@@ -52,17 +52,19 @@ invariant: `specs/001-platform-baseline/quickstart.md`.
 
 ## In CI
 
-- Every pull request and push runs the fast part, `python -m pytest -m "not mutation"`, as the
-  `invariants` job of `ci.yml`: one job for what runs on SQLite, and beside it one with a MySQL server,
-  the image that the platform's compose file runs, for what needs it. It is not path-filtered and
-  `ci-gate` requires it, so it is a required check wherever `ci-gate` is.
+- Every pull request and push runs the fast suite, `python -m pytest -m "not mutation"`, as the
+  `invariants` job of `ci.yml`: in three parts beside each other what runs on SQLite (`--part K/N`),
+  and in a job of its own, with a MySQL server, the image that the platform's compose file runs, what
+  needs one. It is not path-filtered and `ci-gate` requires it, so it is a required check wherever
+  `ci-gate` is.
 - The required kill list runs every night against `dev` and on demand
   (`.github/workflows/invariants-nightly.yml`, "Run workflow"). A surviving mutant fails the run
-  and is named in its annotations and summary. The list runs in three parts beside each other
+  and is named in its annotations and summary. The list runs in five parts beside each other
   (`run_kill_list.py --part K/N`), each at most 60 minutes: in one job it took about 31 minutes for 719
   mutants, 51 minutes for 1314, 68 minutes for 1719 and 56 to 87 minutes for 1826 on a standard
-  runner. `test_harness.py` checks that the parts are the whole list. The mutants that need the MySQL
-  server run in a job of their own.
+  runner, and in three 31 to 45 minutes each for 2238. The mutants that need the MySQL server run in a
+  job of their own.
+- `test_harness.py` checks that the parts together are the whole, of the suite as of the list.
 - Both call `.github/workflows/_invariants.yml`, which installs Core's locked API requirements the
   way Core's own test job does, on Python 3.11 (the Core API image's version). To reproduce a
   failure, follow `specs/001-platform-baseline/quickstart.md` with that Python.

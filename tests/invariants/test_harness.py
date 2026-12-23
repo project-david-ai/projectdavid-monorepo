@@ -9,6 +9,8 @@ from __future__ import annotations
 import importlib
 import json
 import re
+import subprocess
+import sys
 import textwrap
 from pathlib import Path
 
@@ -77,19 +79,23 @@ def _jobs_of(job) -> tuple[list[str], list[str]]:
     return json.loads(nightly), json.loads(change)
 
 
-def test_ci_runs_every_part_of_the_kill_list():
-    """The nightly run spreads the list over jobs. A part that no job runs is a part of the faults
-    that nobody looks for any more, and every job that does run is still green."""
+def test_ci_runs_every_part_of_the_kill_list_and_of_the_suite():
+    """Both are spread over jobs. A part that no job runs is a part of the faults that nobody looks
+    for any more, or of the tests, and every job that does run is still green."""
     workflow = REPO_ROOT / ".github/workflows/_invariants.yml"
     job = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]["suite"]
     nightly, change = _jobs_of(job)
-    assert change == ["sqlite", "mysql"]
     runner = load_module("run_kill_list", SUITE_DIR / "mutation/run_kill_list.py")
     ids = [m["id"] for m in runner.load() if not runner.needs_mysql(m)]
-    parts = [runner.part_of(ids, tests) for tests in nightly if tests != "mysql"]
-    assert sorted(mutant for part in parts for mutant in part) == sorted(ids)
-    # the parts are what the jobs give to the runner
+    for jobs in (nightly, change):
+        parts = [runner.part_of(ids, tests) for tests in jobs if tests != "mysql"]
+        assert sorted(one for part in parts for one in part) == sorted(ids)
+    # the parts are what the jobs give to the runner, and to the suite
     steps = {step.get("name"): step.get("run") for step in job["steps"]}
+    assert (
+        "${{ matrix.tests != 'mysql' && format('--part {0}', matrix.tests) || '' }}"
+        in steps["Fast suite (everything except the kill list)"]
+    )
     assert (
         "${{ matrix.tests == 'mysql' && '--mysql' || format('--part {0}', matrix.tests) }}"
         in steps["Required mutation kill list"]
@@ -104,6 +110,26 @@ def test_a_part_of_the_kill_list_that_does_not_exist_is_refused(which):
         runner.part_of(["M-1", "M-2", "M-3"], which)
     with pytest.raises(runner.KillListError):
         runner.part_of(["M-1"], "2/2")
+
+
+def test_the_parts_of_the_suite_are_its_tests_each_of_them_once():
+    """With the option that the jobs of a change use, on one small module. A part that does not
+    exist ends the run, and does not pass for one without tests."""
+    command = [sys.executable, "-m", "pytest", "--collect-only", "-q", "test_structure.py"]
+    asked = [[], ["--part", "1/2"], ["--part", "2/2"], ["--part", "3/2"]]
+    runs = [
+        subprocess.Popen(
+            command + more, cwd=SUITE_DIR, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+        )
+        for more in asked
+    ]
+    said = [run.communicate(timeout=300) for run in runs]
+    assert [run.returncode for run in runs] == [0, 0, 0, pytest.ExitCode.USAGE_ERROR]
+    assert "--part '3/2' is not K/N with K from 1 to N" in said[3][1]
+    whole, first, second = (
+        re.findall(r"^\S+::\S+$", out, re.M) for out, _ in said[:3]
+    )
+    assert len(whole) > 2 and (first, second) == (whole[::2], whole[1::2])
 
 
 def test_answer_blanks_the_longest_asked_id_first_and_ignores_empty_ones():

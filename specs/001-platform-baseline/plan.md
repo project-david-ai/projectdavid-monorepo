@@ -339,7 +339,7 @@ edit under `packages/` or `apps/` for the baseline itself (convergence tasks edi
 change to the CI workflows without the maintainer's decision (they would run every package's CI;
 T042 added the job `invariants` to `ci.yml` and the nightly workflow on 2026-12-12)
 
-**Scale/Scope**: 17 contexts, 202 invariants, 2466 invariant test cases (6030 with the registry, harness and kill-list cases), 2620 mutants, 113 gaps (1 open, 112 closed)
+**Scale/Scope**: 17 contexts, 202 invariants, 2466 invariant test cases (6031 with the registry, harness and kill-list cases), 2620 mutants, 113 gaps (1 open, 112 closed)
 
 ## Constitution Check
 
@@ -537,9 +537,10 @@ apps/core/, packages/*           # production code: unchanged by the baseline; c
 
 **Structure Decision**: the suite lives outside `packages/` and `apps/` so it neither edits the
 mirrored legacy code nor joins any package's CI matrix (`tools/ci/changes.py` maps only package
-paths and CI tooling). It runs in CI through its own jobs instead (task T042): the fast part on every
-change (`ci.yml`, job `invariants`, required by `ci-gate`) and the kill list every night
-(`invariants-nightly.yml`, in three parts since 2026-12-23, T150), each beside a job for what needs a MySQL server (T043).
+paths and CI tooling). It runs in CI through its own jobs instead (task T042): the fast suite on every
+change (`ci.yml`, job `invariants`, required by `ci-gate`, in three parts since 2026-12-23, T167) and the
+kill list every night (`invariants-nightly.yml`, in five parts, T150 and T167), each beside a job for what
+needs a MySQL server (T043).
 
 ## Complexity Tracking
 

@@ -3,9 +3,10 @@ name: Invariants (reusable)
 # Runs the domain invariant suite in tests/invariants (its README says what it proves). Two callers:
 #
 #   ci.yml                 scope "fast", on every change: every invariant, gap and registry test,
-#                          that is `pytest -m "not mutation"`, about ten minutes of tests
+#                          that is `pytest -m "not mutation"`, about half an hour of tests in
+#                          three parts
 #   invariants-nightly.yml scope "mutation", once a night: the required kill list, the deliberate
-#                          faults the suite must catch (more than an hour of tests, in three parts)
+#                          faults the suite must catch (more than two hours of tests, in five parts)
 #
 # Each runs as jobs beside each other. The suite needs no network, database or secret, except for
 # the tests (and their mutants) that let two requests meet on MySQL (marker `mysql`): a job of
@@ -34,14 +35,14 @@ permissions:
 
 jobs:
   suite:
-    name: ${{ inputs.scope == 'mutation' && 'kill list' || 'fast suite' }}${{ matrix.tests == 'mysql' && ' on MySQL' || inputs.scope == 'mutation' && format(', part {0}', matrix.tests) || '' }}
+    name: ${{ inputs.scope == 'mutation' && 'kill list' || 'fast suite' }}${{ matrix.tests == 'mysql' && ' on MySQL' || format(', part {0}', matrix.tests) }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        # One job for the tests that need a MySQL server, and for the others one job (fast) or one
-        # for each part of the kill list; test_harness.py checks that the parts are the whole list.
-        tests: ${{ fromJSON(inputs.scope == 'mutation' && '["1/3", "2/3", "3/3", "mysql"]' || '["sqlite", "mysql"]') }}
+        # One job for the tests that need a MySQL server, and one for each part of the others;
+        # test_harness.py checks that the parts together are the whole.
+        tests: ${{ fromJSON(inputs.scope == 'mutation' && '["1/5", "2/5", "3/5", "4/5", "5/5", "mysql"]' || '["1/3", "2/3", "3/3", "mysql"]') }}
     services:
       mysql:
         # The image of packages/platform/docker-compose.yml (test_harness.py keeps the two the
@@ -60,10 +61,11 @@ jobs:
     env:
       INVARIANTS_MYSQL_URL: mysql+pymysql://root@127.0.0.1:3306
     # In one job the kill list took about 31 minutes for 719 mutants, 51 minutes for 1314 and 56 to
-    # 87 minutes for 1826 on a standard runner (4 CPUs), so it runs in three parts since then. The
-    # limit leaves room for the list to grow and still stops a run that hangs. Past about 45
-    # minutes, add a part to the matrix instead of raising it. The fast suite takes about 10
-    # minutes there, with or without MySQL.
+    # 87 minutes for 1826 on a standard runner (4 CPUs), and in three parts 31 to 45 minutes each
+    # for 2238, so it runs in five. The fast suite took 10 minutes there before the tests of the
+    # coding agent's replies and commands, and 20 with them; it runs in three parts since the tests
+    # of its work's check came. The limits leave room to grow and still stop a run that hangs. Past
+    # about three quarters of one, add a part to the matrix instead of raising it.
     timeout-minutes: ${{ inputs.scope == 'mutation' && 60 || 25 }}
     steps:
       # Fail closed: an unknown scope would otherwise skip both test steps and report success.
@@ -116,7 +118,7 @@ jobs:
       - name: Fast suite (everything except the kill list)
         if: inputs.scope == 'fast'
         working-directory: tests/invariants
-        run: python -m pytest -m "not mutation and ${{ matrix.tests == 'mysql' && 'mysql' || 'not mysql' }}"
+        run: python -m pytest -m "not mutation and ${{ matrix.tests == 'mysql' && 'mysql' || 'not mysql' }}" ${{ matrix.tests != 'mysql' && format('--part {0}', matrix.tests) || '' }}
 
       - name: Required mutation kill list
         if: inputs.scope == 'mutation'
