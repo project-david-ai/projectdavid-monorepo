@@ -444,11 +444,13 @@ def tool_definitions(
                 "Run a command in a persistent bash shell inside the workspace sandbox. "
                 "The working directory and environment persist between calls. "
                 f"{NETWORK_ALLOWLIST if network else NETWORK_NONE} "
-                "A call returns when the command finishes, after 30 seconds without "
-                "new output, or at its timeout; a command that is still running keeps "
-                "running. With is_input, the text is typed into the running program (C-c "
-                "interrupts it); an empty command reads more output. Long output keeps its "
-                "head and tail."
+                "A call returns when the command finishes or at its timeout in seconds "
+                "(120 unless you give one, at most 600); without one of yours it also "
+                "returns after 30 seconds without new output, so give one to a command that "
+                "may be silent for longer, such as a long test run. A command that has not "
+                "finished keeps running, and no other command runs until it ends: an empty "
+                "command waits for it and reads more output; with is_input, the text is "
+                "typed into it (C-c interrupts it). Long output keeps its head and tail."
             ),
             "parameters": {
                 "type": "object",

@@ -46,6 +46,7 @@ import subprocess
 import tarfile
 import tempfile
 import threading
+import time
 import uuid
 from pathlib import Path
 
@@ -142,12 +143,14 @@ class Coding:
     def run(self, coroutine):
         return self.loop.run_until_complete(coroutine)
 
-    def terminal(self, admission, command: str) -> dict:
+    def terminal(self, admission, command: str, **arguments) -> dict:
         async def ignore(_text):
             return None
 
         return self.run(
-            self.service.call(admission, "terminal", {"command": command}, ignore)
+            self.service.call(
+                admission, "terminal", {"command": command, **arguments}, ignore
+            )
         )
 
     def close(self) -> None:
@@ -553,6 +556,48 @@ def test_the_root_is_read_only_and_plan_mode_cannot_write_gvisor(coding):
     assert _last_line(refused) == "refused", refused["text"]
     tree = Path(coding.service.store.tree(OWNER, "thread_plan"))
     assert not (tree / "plan.txt").exists()
+
+
+def test_every_answer_of_the_terminal_belongs_to_its_own_command_gvisor(coding):
+    """A command that outlives its call goes on, blocks nothing once it has ended and lends its
+    end to no other command (INV-COD-40): on the runtime's own terminal and pipes."""
+    admission = _admission("thread_terminal")
+    tree = Path(coding.service.store.paths(OWNER, "thread_terminal").tree)
+
+    def outlives(command: str) -> None:
+        """It is running when its call returns, and it ends while there is no call."""
+        slow = coding.terminal(
+            admission, f"{command}; touch ended; (exit 3)", timeout=1
+        )
+        assert slow["still_running"] is True, slow
+        deadline = time.monotonic() + 30
+        while not (tree / "ended").exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert (tree / "ended").exists(), "the command did not end by itself"
+        (tree / "ended").unlink()
+        time.sleep(0.5)
+
+    outlives("sleep 2; seq 1 50000")
+    result = coding.terminal(admission, "echo next; (exit 4)")
+    assert result["exit_code"] == 4, result
+    assert result["text"].startswith(
+        "[the command before this one has ended with exit code 3 after "
+    ), result
+    assert "\n50000\n[the output of this command:]\nnext\n[exit code: 4] " in (
+        result["text"]
+    ), result
+
+    outlives("sleep 2")
+    late = coding.terminal(admission, "C-c", is_input=True)
+    assert late["exit_code"] == 3 and "the input was not sent" in late["text"], late
+
+    # a program that takes descriptor 3 and never reads what was typed into it
+    coding.terminal(admission, "exec 3>&1; sleep 3; (exit 6)", timeout=1)
+    typed = coding.terminal(admission, "touch typed", is_input=True, timeout=1)
+    assert typed["still_running"] is True, typed
+    assert coding.terminal(admission, "", timeout=30)["exit_code"] == 6
+    ends = [coding.terminal(admission, f"(exit {n})")["exit_code"] for n in (0, 5, 0)]
+    assert ends == [0, 5, 0] and not (tree / "typed").exists()
 
 
 def test_closing_a_session_kills_every_process_it_started_gvisor(coding):

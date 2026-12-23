@@ -11,13 +11,14 @@ shipped policy's ceilings, `kill_list_model_calls.yaml` the calls that a coding 
 model, one after another, `kill_list_mysql.yaml` the faults that only a MySQL server shows,
 `kill_list_prompt_cache.yaml` what a provider's prompt cache can serve, whom, and how it is counted,
 `kill_list_review.yaml` the eight minor points of an independent review and what a second reading
-of the merged code found), so that no file passes the 500 KB that the repository's pre-commit check
+of the merged code found, `kill_list_terminal.yaml` whose end an answer of the coding agent's terminal
+tells), so that no file passes the 500 KB that the repository's pre-commit check
 allows. For the same reason the rendered list, `mutation-kill-list.md`, leaves the coding agent's
 mutants to that context's own contract.
 
 ```bash
 python -m pytest -m "not mutation"   # invariants, gaps, registry (about 12 min on 4 cores)
-python -m pytest                     # plus the 1990 required mutants (about 80 min on 4 cores)
+python -m pytest                     # plus the 2022 required mutants (about 80 min on 4 cores)
 ```
 
 The tests with the marker `mysql` let two requests meet, step by step, on a MySQL server

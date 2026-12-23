@@ -733,7 +733,11 @@ class CodingService:
                 request[name] = value
             timeout = arguments.get("timeout")
             if timeout is not None:
-                if isinstance(timeout, bool) or not isinstance(timeout, (int, float)):
+                if (
+                    isinstance(timeout, bool)
+                    or not isinstance(timeout, (int, float))
+                    or timeout != timeout  # NaN: no clock would ever reach it
+                ):
                     return refused(TEXT_PARAMETER, operation)
                 request["timeout"] = timeout
             return request

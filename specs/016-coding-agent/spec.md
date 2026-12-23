@@ -639,6 +639,9 @@ the sandbox service, the logs, the ledger or the frames.
   it for every other Run (research E42 and D74, tasks T055).
 - A command waits for input or never ends: the call returns at its timeout with the output so far
   and says that the command is still running; the model may send input, send `C-c`, or read more.
+- A command says nothing for a long time, as a test suite does, or ends while no call waits for it: a
+  call that gave a timeout is given it, the command runs to its end, the next command is not held up by
+  one that has ended, and the model is told how it ended (INV-COD-40, tasks T117).
 - Two Runs on the same thread both want the workspace: the second one's coding calls are refused
   with a fixed text while the first one's session is live; nothing waits silently.
 - The owner exports or deletes the workspace while a session is live: refused with 409; the owner
@@ -950,6 +953,13 @@ Phase 2 (coding tools):
   [prompt-caching.md](../007-inference-accounting/contracts/prompt-caching.md) of 007. Invariants:
   INV-RUN-08 ([005](../005-run-execution/spec.md)), INV-CNV-10 ([003](../003-conversation/spec.md)) and
   INV-INF-18 ([007](../007-inference-accounting/spec.md)), beside INV-COD-37 and INV-COD-38.
+- **FR-070** (whose end an answer tells; tasks T117, built on 2026-12-23): The exit code, the time and the
+  folder in an answer of the terminal MUST be those of the command that the answer names, whatever came
+  before it. A command that outlived its call MUST run to its end and MUST NOT hold up another one once it
+  has ended, and the model MUST be told how it ended with its next call of the terminal. A command that was
+  not run MUST be refused in words that say so, a `timeout` that the model gives MUST be the time that its
+  command gets, and a shell that ended MUST be told. Contract: contracts/coding-tools.md, section 3.
+  Invariant: INV-COD-40.
 - **FR-022** (results): The owner MUST be able to export the workspace as a diff against its
   baseline or as an archive, stored as a file of the owner through the Files service. Covered by
   INV-COD-03 and INV-COD-04. As built in phase 2a, a diff is stored as

@@ -584,6 +584,30 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   `git show 0ae4cfb:$C/orchestration/mixins/condensation_mixin.py | grep -n '_tell_steps_left'`;
   `git show 0ae4cfb:$C/cache/message_cache.py | grep -n 'ltrim\|rpush'`;
   `git show 0ae4cfb:$C/routers/messages_router.py | grep -n 'rpush'`.
+- **E70** (2026-12-23) The terminal's answers did not always belong to their commands. The helper kept
+  `running` true from the moment a command was typed until a call read its end, and looked for that end
+  only while a call waited. The end itself carried no name.
+  - A call gave up after 30 seconds without new output even when the model had given the command a longer
+    `timeout`: the silent time was checked beside the deadline. Its command went on, and every new command
+    was refused with "a command is still running", also when the running one had long ended. Only an empty
+    command, input or `reset` led out of it, and the refusal did not say that nothing had been run (GAP-94).
+  - Three more ways led into the same state, or lost an end. A command that wrote more than the terminal
+    holds (about 4 KiB) after its call had given up stopped at its next line, because nobody read the
+    terminal between two calls, and never ended. `exec 3>&1`, a common line in scripts, took the descriptor
+    on which the shell reported the ends. And a shell that exited meanwhile was replaced without a word: its
+    last output, its exit code and its variables were gone (GAP-94).
+  - Text that was sent as input after the command had ended reached the shell, which ran it as a command of
+    its own and reported a second end. One end was read for each call, so from then on every answer gave the
+    exit code of the command before, and often its output, until a `reset`. The same happened with input that
+    a command had left unread (GAP-95).
+  - In the stored records of seven coding Runs of a public benchmark, 66 of 430 calls were refused for the
+    first reason and 44 answers gave another command's end. Two of those were test runs that had failed and
+    were answered with exit code 0. The model did not see through it: it sent `C-c`, `echo` and `pkill`, and
+    reset the shell in the end.
+  - Shown again with the code before the change, on a complete stack with a scripted model: the check that
+    had failed was answered with `[exit code: 0]`, and `ls` was refused six seconds after the silent command
+    had ended.
+  `git show 52b531c:apps/core/src/api/sandbox/services/coding/helper.py | grep -n 'self.running\|>&3\|no_output'`.
 
 ## 3. Outside facts (read 2026-12-17)
 
@@ -1073,6 +1097,11 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   - At the prices of O43 the calls cost about a sixth of what they would have cost without a cache, their
     output included; the input alone cost 5%.
   - The Runs say little about the model's work: one attempt each, with GAP-91 still in the code.
+- **O46** (read 2026-12-23) OpenHands software agent SDK at `030faaa`: its `terminal` skips the rule of 30
+  silent seconds for a command that has a timeout (`openhands-tools/openhands/tools/terminal/definition.py`,
+  the description of `timeout`: "If you don't set a value, the command will instead pause and ask for
+  confirmation when it produces no new output for 30 seconds"), and looks at the end of the running command
+  before it answers a new one (`terminal/terminal_session.py`).
 
 ## 4. Decisions
 
@@ -2291,6 +2320,26 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   What it saves was arithmetic from O43's prices when this was decided (contract, section 1); five real Runs
   on Ergo showed it the same day (O44). Rules: INV-RUN-08, INV-CNV-10, INV-INF-18, INV-COD-37, INV-COD-38 restated.
   Contract: [prompt-caching.md](../007-inference-accounting/contracts/prompt-caching.md) of 007.
+- **D105 An end has a name, and the terminal is read between the calls (T117, 2026-12-23).** Three rules
+  close what E70 showed. *The end has a number.* The line that is typed for a command sets the command's
+  number, the shell reports the end under it, and the helper takes no other end. The number is set inside
+  the word that names the script (`. "${script:$((number=17,0))}"`), because a line of its own would change
+  the `$?` that the command starts with. What the command left unread is dropped before the end is
+  reported, and a line without a number reports nothing. *The helper listens between the calls.* So no
+  command stops because nobody reads what it writes, its end and its time are known when it ends, and the
+  next call is told both. *The model's own timeout counts.* The silent time ends only a call that gives
+  none, as in OpenHands (O46): a silent test run that was given ten minutes is waited for, and the model
+  does not spend a step on asking again. The refusal of a command says that it was not run, how long the
+  other one has been running and what can be done. The shell's descriptor is now 198: scripts take the low
+  ones for themselves, and bash gives those from 10 on to its own files.
+
+  Alternatives: a new shell for each command (it loses the working directory, the variables and an
+  activated environment, which the tool promises to keep); a mark on the terminal itself, as OpenHands'
+  prompt has it (output could be taken for it by accident, and it stands in the output of nested programs);
+  only looking for the end before a command is refused (it unblocks the terminal, but a command with much
+  to say never ends); `reset` for the model at every doubt (it throws away the state and the result).
+  Moving a slow command to the background while the next one runs is a feature of its own and not built
+  here. What this gains in solved tasks or in time is not measured. Rule: INV-COD-40.
 
 ## 5. Relation to each bounded context
 

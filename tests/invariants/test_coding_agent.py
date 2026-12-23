@@ -38,6 +38,7 @@ import signal
 import sys
 import tarfile
 import tempfile
+import threading
 import time
 import zipfile
 from pathlib import Path
@@ -5049,7 +5050,7 @@ def test_a_shell_call_returns_at_its_timeout_and_its_output_is_capped(coding):
     )
     assert time.monotonic() - began < 3.5
     assert slow["still_running"] is True
-    assert "[still running after the call's timeout of 1 s]" in slow["text"]
+    assert "[still running after 1 s, the longest timeout of a call]" in slow["text"]
     stopped = coding.run(
         service.call(admission, "terminal", {"command": "C-c", "is_input": True})
     )
@@ -5138,6 +5139,378 @@ def test_every_session_bound_has_a_default_and_refuses_a_value_that_is_not_posit
             with pytest.raises(CodingConfigError) as refused:
                 coding_settings_from_env({setting: bad})
             assert bad not in str(refused.value)
+
+
+@pytest.mark.invariant("INV-COD-06")
+@pytest.mark.parametrize("timeout", [float("nan"), "60", True])
+def test_a_timeout_that_no_clock_can_measure_starts_nothing(coding, timeout):
+    admission = _admission()
+    refused = coding.run(
+        coding.default.call(
+            admission, "terminal", {"command": "sleep 60", "timeout": timeout}
+        )
+    )
+    assert (refused["outcome"], refused["text"]) == ("refused", helper.TEXT_PARAMETER)
+    assert coding.default.sessions == {}
+
+
+# --- INV-COD-40: an answer of the terminal belongs to its own command ------------------------------
+
+
+@pytest.fixture
+def terminal(tmp_path):
+    """The terminal of a session as the guest's helper runs it, with a real bash: a call without a
+    timeout gives up after 0.3 s of silence. ``pause`` is the time between two calls."""
+    shell = helper.Shell(
+        dict(
+            workspace=str(tmp_path),
+            tmp=str(tmp_path),
+            shell="/bin/bash",
+            env={"PATH": os.environ["PATH"], "HOME": str(tmp_path), "TERM": "dumb"},
+            max_output_chars=400,
+            no_output_seconds=0.3,
+            call_timeout_seconds=20,
+            max_call_timeout_seconds=30,
+        )
+    )
+
+    def call(command="", **more):
+        streamed = []
+        result = shell.run({"command": command, **more}, streamed.append)
+        # what a client was streamed, and then the rest, is the output that the model gets
+        output = "".join(streamed) + result["rest"]
+        assert result["text"].startswith(output.strip("\n"))
+        assert result["truncated"] or len(output) == result["output_chars"]
+        return result
+
+    def pause(until=lambda: not shell.running):
+        """No call comes until ``until`` is true; the helper listens meanwhile."""
+        come, send = os.pipe()
+        deadline = time.monotonic() + 10
+
+        def next_call():
+            while not until() and time.monotonic() < deadline:
+                time.sleep(0.02)
+            os.write(send, b"x")
+
+        caller = threading.Thread(target=next_call)
+        caller.start()
+        shell.listen(come)
+        caller.join()
+        os.close(come)
+        os.close(send)
+        assert until()
+
+    call.shell = shell
+    call.pause = pause
+    call.own = lambda: [call(f"echo {n}; (exit {n})")["exit_code"] for n in (0, 5, 0)]
+    yield call
+    shell.kill_everything()
+
+
+def _left_running(terminal, command, listening=True):
+    """Start a command that is silent for longer than its call waits, and let it end while there
+    is no call: the helper was listening, or finds the end with the next call."""
+    slow = terminal(command)
+    assert slow["still_running"] is True and slow["exit_code"] is None
+    assert slow["text"].startswith(
+        "[still running after 0.3 s without new output] [no other command runs until it ends"
+    )
+    if listening:
+        terminal.pause()
+    else:
+        ended, _, _ = helper.select.select([terminal.shell.marker], [], [], 10)
+        assert ended, "the command did not end"
+
+
+@pytest.mark.invariant("INV-COD-40")
+@pytest.mark.parametrize("listening", [True, False])
+def test_a_command_that_ended_unnoticed_is_told_and_the_next_one_runs(
+    terminal, listening
+):
+    _left_running(terminal, "sleep 0.6; echo 2 failed; (exit 3)", listening)
+    result = terminal("echo next")
+    told = re.match(
+        r"\[the command before this one has ended with exit code 3 after ([\d.]+) s; its last "
+        r"output:\]\n2 failed\n\[the output of this command:\]\nnext\n\[exit code: 0\] ",
+        result["text"],
+    )
+    assert told and 0.6 <= float(told[1]) < 10
+    assert (result["outcome"], result["exit_code"]) == ("ok", 0)
+
+    _left_running(terminal, "sleep 0.6; (exit 4)", listening)  # it said nothing more
+    result = terminal("(exit 6)")
+    assert re.match(
+        r"\[the command before this one has ended with exit code 4 after [\d.]+ s\]\n"
+        r"\[the output of this command:\]\n\[exit code: 6\] ",
+        result["text"],
+    )
+
+    # its last output gets half of what an answer may hold, and the cut is said
+    _left_running(terminal, "sleep 0.6; seq 1 2000; echo 7 failed", listening)
+    result = terminal("seq 5001 9000")
+    earlier, _, own = result["text"].partition("\n[the output of this command:]\n")
+    assert "\n1\n2\n" in earlier and "characters omitted" in earlier
+    assert earlier.endswith("\n2000\n7 failed")
+    assert own.startswith("5001\n") and "\n9000\n[exit code: 0] " in own
+    assert result["truncated"] is True and len(result["text"]) < 800
+    # and a cut of that output alone is said as well
+    _left_running(terminal, "sleep 0.6; seq 1 2000", listening)
+    assert terminal("true")["truncated"] is True
+    assert terminal("true")["truncated"] is False
+
+
+@pytest.mark.invariant("INV-COD-40")
+def test_a_command_goes_on_and_ends_while_no_call_reads_its_terminal(coding):
+    """Through the service: a program that has much to say stops when nobody reads its terminal."""
+    service = coding(no_output_seconds=1)
+    admission = _admission()
+
+    def call(command):
+        return coding.run(service.call(admission, "terminal", {"command": command}))
+
+    slow = call("sleep 1.5; seq 1 50000; touch ended; (exit 1)")
+    assert slow["still_running"] is True
+    tree, deadline = _tree(service, admission), time.monotonic() + 20
+    while not (tree / "ended").exists() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert (tree / "ended").exists(), "the command did not end by itself"
+    time.sleep(0.2)
+    result = call("echo next")
+    assert result["text"].startswith(
+        "[the command before this one has ended with exit code 1 after "
+    )
+    assert (
+        "\n50000\n[the output of this command:]\nnext\n[exit code: 0] "
+        in result["text"]
+    )
+    assert call("(exit 5)")["exit_code"] == 5
+
+
+@pytest.mark.invariant("INV-COD-40")
+@pytest.mark.parametrize("late", ["", "echo hi", "C-c", "C-d"])
+@pytest.mark.parametrize("listening", [True, False])
+def test_input_that_comes_after_the_end_is_not_sent_and_later_answers_keep_their_ends(
+    terminal, late, listening
+):
+    terminal("kept=1")
+    _left_running(terminal, "sleep 0.6; echo slow; (exit 3)", listening)
+    result = terminal(late, is_input=True)
+    assert result["exit_code"] == 3 and result["still_running"] is False
+    assert result["text"].startswith("slow\n[exit code: 3] [working directory: /")
+    assert (helper.TEXT_INPUT_LATE in result["text"]) is bool(late)
+    duration = re.search(r"\[duration: ([\d.]+) s\]$", result["text"])
+    assert 0.6 <= float(duration[1]) < 10  # of the command, not of this call
+    assert terminal.own() == [0, 5, 0]
+    assert terminal("echo $kept")["text"].startswith("1\n")  # and it is the same shell
+    nothing = terminal(late, is_input=True)
+    assert nothing["text"] == helper.TEXT_NOTHING_RUNNING
+
+
+@pytest.mark.invariant("INV-COD-40")
+@pytest.mark.parametrize("unread", ["touch typed", "C-d"])
+def test_what_a_command_leaves_unread_is_never_run_as_a_command(
+    terminal, unread, tmp_path
+):
+    terminal("kept=1")
+    assert terminal("sleep 1; echo slow")["still_running"] is True
+    typed = terminal(unread, is_input=True)
+    assert typed["still_running"] is True
+    ended = terminal(timeout=10)
+    assert ended["text"].startswith("slow\n[exit code: 0] ")
+    assert terminal.own() == [0, 5, 0]
+    assert terminal("echo $kept")["text"].startswith("1\n")
+    assert not (tmp_path / "typed").exists()
+
+
+@pytest.mark.invariant("INV-COD-40")
+def test_only_input_is_typed_into_a_running_command(terminal):
+    terminal("read -r line; echo got=$line")
+    for only_read in ("", "  "):
+        assert terminal(only_read)["still_running"] is True
+    assert terminal("one", is_input=True)["text"].startswith("got=one\n[exit code: 0] ")
+
+
+@pytest.mark.invariant("INV-COD-40")
+def test_a_line_that_slips_in_after_the_end_reports_no_end(terminal):
+    """Between the look at the running command and the write to its terminal the command can
+    end: then the shell itself gets the text, whatever the helper does."""
+    _left_running(terminal, "sleep 0.6; (exit 3)", listening=False)
+    os.write(terminal.shell.fd, b"sleep 0.5; echo slipped; false\n")
+    result = terminal("echo mine; (exit 7)", timeout=10)
+    assert result["exit_code"] == 7
+    assert "\nmine\n[exit code: 7] " in result["text"]
+    assert terminal.own() == [0, 5, 0]
+
+
+@pytest.mark.invariant("INV-COD-40")
+def test_only_the_end_of_the_command_that_is_waited_for_is_taken(terminal):
+    descriptor = helper.MARKER_FD
+    result = terminal(f"echo '0 0 L3g=' >&{descriptor}; echo x >&{descriptor}; false")
+    assert result["exit_code"] == 1
+    assert terminal.own() == [0, 5, 0]
+
+
+@pytest.mark.invariant("INV-COD-40")
+def test_a_command_that_takes_the_low_descriptors_still_ends(terminal):
+    for number in range(3, 10):
+        assert terminal(f"exec {number}>&1; echo {number}")["exit_code"] == 0
+    assert terminal.own() == [0, 5, 0]
+
+
+@pytest.mark.invariant("INV-COD-40")
+def test_a_call_that_gives_a_timeout_is_given_it_however_silent_its_command_is(
+    terminal,
+):
+    whole = terminal("sleep 0.9; echo done; (exit 2)", timeout=10)
+    assert whole["text"].startswith("done\n[exit code: 2] ")
+
+    began = time.monotonic()
+    terminal("sleep 30")  # without one, silence ends the wait
+    assert time.monotonic() - began < 0.9
+    time.sleep(0.4)
+    began = time.monotonic()
+    assert terminal()["still_running"] is True  # and an empty command waits anew
+    assert time.monotonic() - began >= 0.3
+    began = time.monotonic()
+    waited = terminal(timeout=1)
+    assert time.monotonic() - began >= 1
+    assert waited["still_running"] is True
+    assert waited["text"].startswith(
+        "[still running after the call's timeout of 1 s] [no other command runs until it "
+    )
+    assert terminal("C-c", is_input=True)["exit_code"] == 130
+
+
+@pytest.mark.invariant("INV-COD-40")
+def test_a_command_that_was_not_run_is_told_so(terminal, tmp_path):
+    terminal("sleep 1; echo slow; (exit 3)")
+    refused = terminal("touch wrong")
+    assert (refused["outcome"], refused["still_running"]) == ("refused", False)
+    assert re.match(
+        r"\[this command was not run: the one before it is still running, for \d+ s now\] "
+        r"\[no other command runs until it ends: an empty command waits for it",
+        refused["text"],
+    )
+    ended = terminal(timeout=10)  # and the running one is as it was
+    assert ended["text"].startswith("slow\n[exit code: 3] ")
+    assert not (tmp_path / "wrong").exists()
+
+
+@pytest.mark.invariant("INV-COD-40")
+@pytest.mark.parametrize("listening", [True, False])
+def test_a_shell_that_ended_unnoticed_is_told_with_its_command(terminal, listening):
+    def ends_with(command):
+        shell = terminal.shell.pid
+        _left_running(terminal, command, listening)
+        if not listening:  # its descriptors close before the process ends
+            os.waitid(os.P_PID, shell, os.WEXITED | os.WNOWAIT)
+
+    terminal("kept=1")
+    ends_with("sleep 0.6; echo last words; exit 7")
+    result = terminal("echo kept=$kept")
+    assert re.match(
+        r"\[the command before this one has ended with exit code 7 after [\d.]+ s; its last "
+        r"output:\]\nlast words\n\[the shell exited; a new shell was started\]\n"
+        r"\[the output of this command:\]\nkept=\n\[exit code: 0\] ",
+        result["text"],
+    )
+
+    ends_with("sleep 0.6; echo last words; exit 7")
+    result = terminal()
+    assert result["exit_code"] == 7
+    assert result["text"].startswith("last words\n[exit code: 7] ")
+    assert helper.TEXT_NEW_SHELL in result["text"]
+
+    def killed():  # a shell that ends with no command running
+        shell = terminal.shell.pid
+        os.kill(shell, signal.SIGKILL)
+        if listening:
+            terminal.pause(lambda: terminal.shell.pid not in (shell, None))
+        else:
+            os.waitid(os.P_PID, shell, os.WEXITED | os.WNOWAIT)
+
+    killed()
+    result = terminal("echo next")
+    assert result["text"].startswith(
+        "[the shell exited; a new shell was started]\n[the output of this command:]\nnext\n"
+    )
+    _left_running(terminal, "mkdir sub; cd sub; sleep 0.6; (exit 3)", listening)
+    killed()  # after an end that no answer has told yet
+    result = terminal()
+    assert re.search(
+        r"^\[exit code: 3\] \[working directory: [^\]]*(?<!/sub)\] "
+        r"\[the shell exited; a new shell was started\] \[duration: ",
+        result["text"],
+    )
+    assert terminal.own() == [0, 5, 0]
+
+
+@pytest.mark.invariant("INV-COD-40")
+def test_the_end_of_a_shell_is_heard_although_a_process_it_left_holds_its_terminal(
+    terminal,
+):
+    began = time.monotonic()
+    _left_running(terminal, "sleep 20 & sleep 0.6; exit 7")
+    assert time.monotonic() - began < 5
+    assert terminal()["exit_code"] == 7
+
+
+@pytest.mark.invariant("INV-COD-40")
+def test_a_terminal_that_was_closed_does_not_keep_the_helper_busy(terminal):
+    slow = terminal(f"exec {helper.MARKER_FD}>&-")  # its end can no longer be told
+    assert slow["still_running"] is True
+    looks, take = [], terminal.shell._take
+    terminal.shell._take = lambda *args: looks.append(1) or take(*args)
+    until = time.monotonic() + 0.5
+    terminal.pause(lambda: time.monotonic() > until)
+    assert 1 <= len(looks) <= 10
+    assert terminal(timeout=1)["still_running"] is True
+    assert len(looks) <= 25
+    terminal.shell._take = take
+    assert terminal("echo new", reset=True)["text"].startswith("new\n[exit code: 0] ")
+
+
+@pytest.mark.invariant("INV-COD-40")
+def test_a_command_starts_with_what_the_one_before_it_left(terminal):
+    terminal("set -- a b; (exit 9)")
+    assert terminal('echo "$? $# $1"')["text"].startswith("9 2 a\n")
+    # nothing of what the terminal types or reports for itself is a command's output
+    terminal("set -u; IFS=1; PS1='(env) '; set -x")
+    traced = terminal("echo traced")["text"]
+    assert "\n++ echo traced\ntraced\n[exit code: 0] " in traced
+    assert "__pd" not in traced and "(env)" not in traced
+    terminal("set +x; PS1='(env) '")
+    assert terminal("echo plain")["text"].startswith("plain\n[exit code: 0] ")
+    assert terminal.own() == [0, 5, 0]
+
+
+@pytest.mark.invariant("INV-COD-40")
+def test_what_a_background_process_writes_between_two_calls_is_kept(terminal, tmp_path):
+    written = (tmp_path / "written").exists
+    terminal("(sleep 0.5; echo from the background; touch written) &")
+    terminal.pause(written)
+    result = terminal()
+    assert result["text"] == f"from the background\n{helper.TEXT_NOTHING_TO_READ}"
+    (tmp_path / "written").unlink()
+    terminal("(sleep 0.5; echo from the background; touch written) &")
+    terminal.pause(written)
+    assert terminal("echo mine")["text"].startswith("from the background\nmine\n")
+
+
+@pytest.mark.invariant("INV-COD-40")
+def test_the_model_is_told_when_a_call_returns_and_what_a_running_command_holds_up():
+    (tool, *_others) = coding_tool.tool_definitions("build")
+    description = tool["function"]["description"]
+    defaults = CodingSettings()
+    assert (
+        "A call returns when the command finishes or at its timeout in seconds "
+        f"({defaults.call_timeout_seconds} unless you give one, at most "
+        f"{defaults.max_call_timeout_seconds}); without one of yours it also returns after "
+        f"{defaults.no_output_seconds} seconds without new output, so give one to a command "
+        "that may be silent for longer, such as a long test run."
+    ) in description
+    assert "no other command runs until it ends" in description
 
 
 # --- INV-COD-33: the service's own bounds, the sessions it holds and the workspaces an owner has ---
@@ -5385,8 +5758,6 @@ def test_an_import_or_a_clone_that_would_pass_the_limit_is_refused_before_it_sta
 
 @pytest.mark.invariant("INV-COD-33")
 def test_two_creations_at_once_cannot_both_pass_the_owners_limit(coding, monkeypatch):
-    import threading
-
     service = coding(workspaces_per_owner=2)
     store = service.store
     real = type(store).count
@@ -5419,8 +5790,6 @@ def test_two_creations_at_once_cannot_both_pass_the_owners_limit(coding, monkeyp
 
 @pytest.mark.invariant("INV-COD-33")
 def test_two_imports_at_once_cannot_both_pass_the_owners_limit(coding, monkeypatch):
-    import threading
-
     service = coding(workspaces_per_owner=2)
     store = service.store
     real = type(store).count

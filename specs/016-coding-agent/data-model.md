@@ -111,7 +111,8 @@ States and transitions:
  starting ──sandbox and shell up──> ready
  starting ──cannot start──> closed(sandbox_error)            the call is refused; no other runtime
  ready ──call admitted──> busy ──result returned──> ready
- busy ──timeout reached, command still running──> ready      the command keeps running; the result says so
+ busy ──timeout reached, command still running──> ready      the command keeps running; the result says so, and the first
+                                                            call after its end tells the end (INV-COD-40)
  ready | busy ──attempt ends, is superseded or cancelled──> closed(run_ended | attempt_superseded | cancelled)
  ready | busy ──owner under erasure at admission──> closed(erasure)
  ready ──idle limit──> closed(idle)
@@ -288,8 +289,9 @@ the rows. Rules: INV-COD-29; the proxy's side is INV-COD-30.
   proxy's control socket only: the repository's id and full name, the branch, `fetch` or `push`, the
   token and its expiry. Never stored, logged or sent anywhere else (INV-COD-23).
 - **ToolCallOutcome**: `ok` (a command's non-zero exit code is still `ok`: it is the command's
-  result), `refused` (a fixed text: outside the workspace, plan mode, not unique, and so on),
-  `running` (returned at its timeout, still running), `failed` (the session failed; fixed text) and
+  result), `refused` (a fixed text: outside the workspace, plan mode, not unique, a command while
+  another one runs, and so on),
+  `running` (returned while its command goes on), `failed` (the session failed; fixed text) and
   `unknown` (the worker was lost; closed by the harness, INV-HRN-09).
 - **CompletionRequest** (in `accounting`): the validated and normalised route request: model,
   messages as text, tools, tool choice, completion budget, stream, include usage, reasoning effort,
@@ -410,7 +412,7 @@ path, a name or a body. In phase 2c `coding_session_opened` also holds `git` and
 | `CODING_GIT_LINK_SECONDS`, `CODING_GIT_TOKEN_REFRESH_SECONDS` (phase 2c) | 600, 1,800 | git-push |
 | `CODING_GIT_GITHUB_URL`, `CODING_GIT_GITHUB_NETWORKS`, `CODING_GIT_GITHUB_CA_FILE` (T072) | `https://github.com`, none, none (a GHE.com subdomain or a GitHub Enterprise Server as an exact HTTPS origin; a server's networks inside the private and shared ranges and its CA file; read by the API and the git proxy) | git-push |
 | `CODING_GIT_CONTROL_DIR`, `CODING_GIT_RUN_DIR` (phase 2c) | `/run/coding-git-control` (the volume `coding_git_control`), `/run/coding-git` (the volume `coding_git`) | git-push |
-| `CODING_CALL_TIMEOUT_SECONDS` (default, maximum), `CODING_NO_OUTPUT_SECONDS` | 120 and 600, 30 | coding-tools |
+| `CODING_CALL_TIMEOUT_SECONDS` (default, maximum), `CODING_NO_OUTPUT_SECONDS` | 120 and 600, 30 (the silent time ends only a call that gives no timeout of its own) | coding-tools |
 | `CODING_MAX_OUTPUT_CHARS`, `CODING_MAX_EDIT_BYTES`, `CODING_UNDO_DEPTH` | 30,000, 1 MiB, 10 per file (1,000 changes and 64 MiB over all files are fixed) | coding-tools |
 | `CODING_APPROVAL_SECONDS` (T045) | 600 (held between 10 and 3,600) | coding-tools |
 | `CODING_EXPLORERS`, `CODING_EXPLORER_SECONDS` (T081) | 3 (held between 0, which switches explorers off, and 8), 600 (held between 60 and 3,600) | coding-tools |

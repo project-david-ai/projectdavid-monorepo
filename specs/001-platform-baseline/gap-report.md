@@ -61,15 +61,16 @@ INV-COD-36 restated, no amendment; the import of an archive after the Files serv
 GAP-86 registered and closed with INV-COD-04 restated, no amendment; prompt caching: INV-RUN-08,
 INV-CNV-10 and INV-INF-18, GAP-87 to GAP-90 registered and closed with INV-COD-35, INV-COD-37 and
 INV-COD-38 restated, constitution v6.2.0; five tasks of a public benchmark on Ergo: INV-RUN-09, GAP-91
-registered and closed with PI-13 restated, no amendment) |
+registered and closed with PI-13 restated, no amendment; what the terminal answered in those tasks:
+INV-COD-40, GAP-94 and GAP-95 registered and closed, no amendment) |
 **Constitution**: v6.2.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (190 invariants, 91 gaps: 1 open, 90 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` (191 invariants, 93 gaps: 1 open, 92 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 1990 of 1990 required mutants of those guards are killed by the suite. The
+enforced in code, and 2022 of 2022 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -81,9 +82,9 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   outbound policy (GAP-33, execution authority context), and the computer shell ran the commands a
   model chose outside the sandbox, with the sandbox service's whole environment (GAP-48, sandbox
   context).
-- **19 high, all closed** (four on 2026-12-12, two on 2026-12-14, two on 2026-12-15, two on
+- **20 high, all closed** (four on 2026-12-12, two on 2026-12-14, two on 2026-12-15, two on
   2026-12-16, one on 2026-12-18, two on 2026-12-19, one on 2026-12-20, three on 2026-12-21, two on
-  2026-12-22): thread
+  2026-12-22, one on 2026-12-23): thread
   enumeration of any user (GAP-02), forgeable message senders that also corrupt erasure (GAP-03),
   soft-deleted files that stayed readable (GAP-06), an SDK run monitor that never saw tool calls
   or completion (GAP-09), the two runtimes that an operator could select besides gVisor, which did
@@ -104,12 +105,14 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   that sent a call without its answer to the provider, which refused every later Run of the
   thread (GAP-66), a sandbox that took a workspace whose record it could not read back for
   one that does not exist, and emptied it (GAP-67), a worker whose writes took their rows against
-  the order of the owner's cancel, so that on MySQL the cancel failed (GAP-73), and writers that had
+  the order of the owner's cancel, so that on MySQL the cancel failed (GAP-73), writers that had
   waited for a Run and went on with what they had read before, so that two workers could execute one
-  Run (GAP-74).
-- **35 medium** and **17 low**, all closed but one medium, GAP-53, open by decision since
+  Run (GAP-74), and a coding session's terminal whose answers could give the exit code of the command
+  before, so that a test run that had failed was told as one that had passed (GAP-95).
+- **49 medium** and **19 low**, all closed but one medium, GAP-53, open by decision since
   2026-12-19: the legacy truncation of every Run that is not a coding Run leaves out the task
-  first and may cut through a tool exchange (GAP-72, GAP-75 and GAP-76 on 2026-12-22, GAP-68 to GAP-71 on 2026-12-21, GAP-57 to GAP-64 on 2026-12-20, GAP-51 and GAP-55 on 2026-12-19, GAP-46, GAP-47 and GAP-50 on
+  first and may cut through a tool exchange (GAP-80 to GAP-91 and GAP-94 on 2026-12-23, GAP-72 and
+  GAP-75 to GAP-79 on 2026-12-22, GAP-68 to GAP-71 on 2026-12-21, GAP-57 to GAP-64 on 2026-12-20, GAP-51 and GAP-55 on 2026-12-19, GAP-46, GAP-47 and GAP-50 on
   2026-12-18, GAP-45 on
   2026-12-17,
   GAP-31, GAP-34 to GAP-36 and
@@ -290,8 +293,13 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
 - **1 found when five tasks of a public benchmark were run on Ergo, closed** (2026-12-23): Ergo's model was
   told to write its calls as text, where its worker reads none, and a turn of its reasoning alone completed
   a Run, so a Run could be completed with nothing done (GAP-91, medium, run execution context).
+- **2 found when the calls of the terminal in those Runs were read one by one, both closed** (2026-12-23):
+  a command that had been silent for 30 seconds held up the terminal of its session, also when it had
+  long ended (GAP-94, medium), and after such a command an answer could give the exit code of the command
+  before it, so that a test run that had failed was told as one that had passed (GAP-95, high; coding
+  context).
 
-All 91 gaps are registered: 90 are closed, and GAP-53 is open by decision, encoded as a strict
+All 93 gaps are registered: 92 are closed, and GAP-53 is open by decision, encoded as a strict
 expected failure. GAP-21 to GAP-24, all of the sandbox context,
 were first left open on purpose (the story that asked for the work forbade replacing production
 before acceptance, and each of them changes what operators run today); on 2026-12-14 the
@@ -301,7 +309,7 @@ what a deployer must do about it is in
 [../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md). A gap
 that is registered and not yet fixed is encoded as a strict expected failure
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated. The 90 closed ones keep their entries
+catalogue is updated. The 92 closed ones keep their entries
 (`status: closed`, resolution, regression tests), and required mutants that reopen them are
 killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
 release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
@@ -337,6 +345,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-67 | high | closed 2026-12-21 | III, IX | INV-COD-04, INV-COD-05, INV-COD-06, INV-COD-07 | A workspace could be emptied or removed while it was in use |
 | GAP-73 | high | closed 2026-12-22 | X | PI-22, INV-HRN-06 | On MySQL a cancel failed when it met a write of the Run's worker |
 | GAP-74 | high | closed 2026-12-22 | III, X | PI-22, INV-HRN-03, INV-HRN-06, INV-HRN-08, PI-15 | On MySQL a writer that had waited for a Run decided from what it had read before |
+| GAP-95 | high | closed 2026-12-23 | III, IV | INV-COD-40 | The terminal could answer with the exit code of the command before |
 | GAP-05 | medium | closed 2026-12-12 | III | INV-IAM-09 | `PUT /v1/users/{id}` answers 200 and persists nothing |
 | GAP-07 | medium | closed 2026-12-12 | V | PI-10 | The caller chooses a signed link's lifetime without an upper bound |
 | GAP-08 | medium | closed 2026-12-12 | V | INV-DST-02 | `PDAVID_PUBLIC_KEY_B64` and a future-dated grace marker defeat licensing |
@@ -385,6 +394,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-88 | medium | closed 2026-12-23 | I | INV-INF-18 | One owner's request could be served from another owner's in a managed model's prompt cache |
 | GAP-89 | medium | closed 2026-12-23 | III, X | INV-CNV-10 | The first answer after a pause was given without the conversation before it |
 | GAP-91 | medium | closed 2026-12-23 | III | INV-RUN-09, PI-13 | A Run on Ergo could be completed with nothing done |
+| GAP-94 | medium | closed 2026-12-23 | X | INV-COD-40 | A command that was silent for 30 seconds held up the terminal, also when it had ended |
 | GAP-12 | low | closed 2026-12-12 | III | INV-CNV-01 | The detailed thread read never reports the owner |
 | GAP-34 | low | closed 2026-12-16 | I | INV-AUT-06 | Updating an Assistant read back another tenant's vector store |
 | GAP-35 | low | closed 2026-12-16 | V | INV-AUT-07 | The sandbox ticket signer had a default secret |
@@ -2796,6 +2806,63 @@ how well it works. One of them was completed after a single call, with no comman
   then ends with that text as its answer, as before, because text that a model writes is never executed
   there.
 
+## What the terminal answered in those tasks (closed on 2026-12-23)
+
+The 430 calls of the terminal in seven of those Runs were read one by one: 110 were lost to a terminal that
+said that it was busy or that answered for another command. No test had shown it, because no test let a
+command go on after its call had given up and then asked for another one. The calls of two Runs were played
+again on the code before the change, and gave the same answers.
+
+### GAP-94: a command that was silent for 30 seconds held up the terminal, also when it had ended (closed)
+
+- **Where it was**: `sandbox/services/coding/helper.py::Shell.run`, which gave up after 30 seconds without
+  output whatever time the call had asked for, and looked for a command's end only while a call waited for it.
+- **Impact**: a test run that is silent for longer than that is common. Its command went on, and from then
+  on every new one was refused with `a command is still running`, also when it had long ended, until the
+  model sent an empty command, input or a reset. The refusal did not say that nothing had been run. Three
+  more ways led there or lost an end: a command that wrote more than the terminal holds once its call had
+  given up never ended, because nobody read the terminal between two calls; `exec 3>&1`, which scripts use,
+  took the descriptor on which the shell reported the ends; and a shell that had exited was replaced without
+  a word. Every coding Run on every model met it, 66 times in those 430 calls. It cost steps and time, and
+  touched no owner's data.
+- **Resolution**: the helper reads the terminal between the calls too, and looks for the end before it
+  refuses anything. A command that ended meanwhile holds up nothing: the next one runs, and its answer begins
+  with how the one before it ended. A call that gives a timeout is given it. The refusal says that the
+  command was not run, how long the other one has run and what can be done. The shell reports on a descriptor
+  that no script takes, and one that ended is told with its command's exit code. INV-COD-40 is new.
+- **Regression tests**: `test_coding_agent.py::test_a_command_that_ended_unnoticed_is_told_and_the_next_one_runs`,
+  `::test_a_command_goes_on_and_ends_while_no_call_reads_its_terminal`,
+  `::test_a_call_that_gives_a_timeout_is_given_it_however_silent_its_command_is`,
+  `::test_a_command_that_takes_the_low_descriptors_still_ends`, `::test_a_command_that_was_not_run_is_told_so`
+  and `::test_a_shell_that_ended_unnoticed_is_told_with_its_command`.
+- **Guard**: among M-COD40-01 to M-COD40-30, with GAP-95's.
+- **What it does not do**: a session has one terminal, so while a command really runs no other does. The
+  model has to wait for it, interrupt it or start it in the background itself.
+
+### GAP-95: the terminal could answer with the exit code of the command before (closed)
+
+- **Where it was**: `helper.py::Shell._read_marker`, which took the first end that the shell had reported,
+  without knowing whose it was, and `Shell.run`, which typed input into a terminal whose command had ended.
+- **Impact**: the shell reports an end for every line that it reads. A line of input that came after the
+  command had ended unnoticed (GAP-94), or that a command had left unread, was such a line, and its end stayed
+  to be read. From then on each answer gave the end of the command before: its exit code, its folder and,
+  with a slow command, its output. A test run that had failed was answered with `[exit code: 0]`, and a model
+  could finish its task on that and tell the owner that the tests pass. In those 430 calls 44 answers gave
+  another command's end, and two of them were test runs that had failed. The typed line was also run as a
+  command that nobody had sent.
+- **Resolution**: every command has a number, the shell reports its end under it, and only the end that is
+  waited for is taken. What a command left unread is dropped at its end. Input for a command that has ended is
+  not sent, and the answer says so.
+- **Regression tests**:
+  `test_coding_agent.py::test_input_that_comes_after_the_end_is_not_sent_and_later_answers_keep_their_ends`,
+  `::test_what_a_command_leaves_unread_is_never_run_as_a_command`,
+  `::test_a_line_that_slips_in_after_the_end_reports_no_end` and
+  `::test_only_the_end_of_the_command_that_is_waited_for_is_taken`; in real gVisor
+  `test_coding_sessions.py::test_every_answer_of_the_terminal_belongs_to_its_own_command_gvisor`.
+- **Guard**: M-COD40-01 to M-COD40-30.
+- **What it does not do**: the answers that earlier Runs stored stay as they are, so an exit code in the
+  record of a Run from before the change may be another command's.
+
 ## Other observations (not invariant violations)
 
 - `api_key_router` is included twice in `routers/__init__.py` (lines 45 and 47): duplicate
@@ -2951,8 +3018,8 @@ how well it works. One of them was completed after a single call, with no comman
 
 ## What was verified and what was not
 
-- **Verified offline**: 1852 invariant test cases against the real production code (190 invariants,
-  17 contexts), 1990 required mutants (all killed), registry checks for catalogue, markers, kill
+- **Verified offline**: 1881 invariant test cases against the real production code (191 invariants,
+  17 contexts), 2022 required mutants (all killed), registry checks for catalogue, markers, kill
   list, closed gaps and rendered contracts. 156 of the cases and 14 of the mutants need a MySQL server
   on the same machine: about 13 minutes and 2 minutes. The other tests take about 2 to 13 minutes on 4 cores
   (688 seconds as an unprivileged user for the 2335 after the writers of one Run on a MySQL server

@@ -3299,6 +3299,37 @@ invariants:
       - apps/core/src/api/entities_api/services/coding_condensation.py::Item
       - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_condensed_coding_context
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
+  - id: INV-COD-40
+    kind: aggregate
+    context: coding
+    aggregate: WorkspaceSession
+    rule: >-
+      An answer of the terminal tells the end of its own command. The shell reports the end of each
+      command under the command's number, the helper takes no other end for it, and what a command
+      left unread on the terminal is dropped at its end, never run as a command. The exit code, the
+      folder and the time in an answer are those of the command that the answer names. A command
+      that outlives its call holds up nothing once it has ended: the helper goes on reading the
+      terminal between the calls, so the command runs to its end whatever it writes; the next
+      command then runs, and its answer begins with how the one before it ended and the last of what
+      it said; an empty command gives the same as that command's own answer; input is not sent, and
+      the answer says so. While a command runs, a new one is refused in words that say that it was
+      not run, how long the other one has run and what can be done. A call that gives a timeout is
+      given it, however silent its command is; only a call that gives none also returns after the
+      silent time. A shell that ended is told, with its command's exit code, when a new one takes
+      its place. The shell reports on a descriptor that scripts do not take for themselves, and
+      neither a prompt that a command set nor the trace of that report is output of a command. The
+      owner's client is streamed what the model is told.
+    status: enforced
+    code:
+      - apps/core/src/api/sandbox/services/coding/helper.py::Shell
+      - apps/core/src/api/sandbox/services/coding/helper.py::Collector
+      - apps/core/src/api/sandbox/services/coding/helper.py::_type_command
+      - apps/core/src/api/sandbox/services/coding/helper.py::_read_marker
+      - apps/core/src/api/sandbox/services/coding/helper.py::_take
+      - apps/core/src/api/sandbox/services/coding/helper.py::listen
+      - apps/core/src/api/sandbox/services/coding/helper.py::_earlier
+      - apps/core/src/api/sandbox/services/coding/helper.py::main
+      - apps/core/src/api/entities_api/services/coding_tool.py::tool_definitions
   - id: PI-16
     kind: process
     context: coding
@@ -6275,3 +6306,66 @@ gaps:
       - test_run_completion.py::test_no_managed_model_is_told_to_write_its_calls_as_text
       - test_run_completion.py::test_the_managed_families_are_told_the_same_of_a_task
       - test_run_completion.py::test_a_managed_model_that_only_thinks_is_asked_once_more
+  - id: GAP-94
+    severity: medium
+    status: closed
+    title: A command that was silent for 30 seconds held up the terminal, also when it had ended
+    invariants: [INV-COD-40]
+    observed:
+      - apps/core/src/api/sandbox/services/coding/helper.py::Shell
+      - apps/core/src/api/sandbox/services/coding/helper.py::run
+    impact: >-
+      A call of the terminal gave up after 30 seconds without new output, even when the model had given
+      its command a longer timeout, and a slow test run is silent for longer than that. Its command went
+      on. From then on every new command was refused with "a command is still running", because only a
+      call that waited looked for the end: a command that had long ended still held up the terminal,
+      until the model sent an empty command, input or a reset, and the refusal did not say that nothing
+      had been run. Three more ways led there or lost an end: a command that wrote more than the
+      terminal holds after its call had given up never ended, because nobody read the terminal between
+      two calls; `exec 3>&1` took the descriptor on which the shell reported the ends; and a shell that
+      had exited was replaced without a word. Every coding Run on every model met it. In seven stored
+      Runs of a public benchmark 66 of 430 calls were refused so. A Run lost steps and time, and could
+      use up its budget with them; no owner's data was touched.
+    remediation: >-
+      Read the terminal between the calls, look for the end before anything is refused, tell it with the
+      next answer, give a call the time that it asks for, and report the end on a descriptor that no
+      script takes.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-23 (spec 016 T117). A command still holds the session's one terminal while it runs.
+    regression_tests:
+      - test_coding_agent.py::test_a_command_that_ended_unnoticed_is_told_and_the_next_one_runs
+      - test_coding_agent.py::test_a_command_goes_on_and_ends_while_no_call_reads_its_terminal
+      - test_coding_agent.py::test_a_call_that_gives_a_timeout_is_given_it_however_silent_its_command_is
+      - test_coding_agent.py::test_a_command_that_takes_the_low_descriptors_still_ends
+      - test_coding_agent.py::test_a_command_that_was_not_run_is_told_so
+      - test_coding_agent.py::test_a_shell_that_ended_unnoticed_is_told_with_its_command
+  - id: GAP-95
+    severity: high
+    status: closed
+    title: The terminal could answer with the exit code of the command before
+    invariants: [INV-COD-40]
+    observed:
+      - apps/core/src/api/sandbox/services/coding/helper.py::_read_marker
+      - apps/core/src/api/sandbox/services/coding/helper.py::run
+    impact: >-
+      The shell reported the end of each line that it read, without a name, and each call took the first
+      report that it found. Text or `C-c` that was sent as input after the running command had ended
+      unnoticed (GAP-94), or that a command had left unread, was read by the shell as a line of its own
+      and reported a second end. From then on every answer gave the exit code of the command before, and
+      with a slow command its output too, until the shell was reset. So a test run that had failed was
+      answered with `[exit code: 0]`, and a model could finish its task on it and tell the owner that the
+      tests pass; the stored results of the Run say the same. In seven stored Runs of a public benchmark
+      44 answers gave another command's end, and two of them were test runs that had failed. Typed text
+      could also run as a command that nobody had sent.
+    remediation: >-
+      Give each command a number, report its end under it, take only the end that is waited for, drop
+      what a command left unread, and send no input to a command that has ended.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-23 (spec 016 T117). Results that were stored before stay as they are.
+    regression_tests:
+      - test_coding_agent.py::test_input_that_comes_after_the_end_is_not_sent_and_later_answers_keep_their_ends
+      - test_coding_agent.py::test_what_a_command_leaves_unread_is_never_run_as_a_command
+      - test_coding_agent.py::test_a_line_that_slips_in_after_the_end_reports_no_end
+      - test_coding_agent.py::test_only_the_end_of_the_command_that_is_waited_for_is_taken

@@ -104,7 +104,7 @@ the session may fetch or push, and that a push may only create or fast-forward t
 ```json
 {"type": "function", "function": {
   "name": "terminal",
-  "description": "Run a command in a persistent bash shell inside the workspace sandbox. The working directory and environment persist between calls. {network} A call returns when the command finishes, after 30 seconds without new output, or at its timeout; a command that is still running keeps running. With is_input, the text is typed into the running program (C-c interrupts it); an empty command reads more output. Long output keeps its head and tail.",
+  "description": "Run a command in a persistent bash shell inside the workspace sandbox. The working directory and environment persist between calls. {network} A call returns when the command finishes or at its timeout in seconds (120 unless you give one, at most 600); without one of yours it also returns after 30 seconds without new output, so give one to a command that may be silent for longer, such as a long test run. A command that has not finished keeps running, and no other command runs until it ends: an empty command waits for it and reads more output; with is_input, the text is typed into it (C-c interrupts it). Long output keeps its head and tail.",
   "parameters": {"type": "object", "properties": {
     "command": {"type": "string"},
     "is_input": {"type": "boolean", "default": false},
@@ -146,16 +146,49 @@ In plan mode the `command` enum is `["view"]`.
   programs work. The working directory starts at the workspace path. The shell starts with every
   signal at its default and none blocked, whatever the process that started the session ignored
   (research E44).
-- A call returns at the first of: the command finishes; no new output for
-  `CODING_NO_OUTPUT_SECONDS` (30); `timeout` (default 120, at most 600). If the command is still
-  running, it keeps running and the result says so; the model may then send input (`is_input`),
-  send `C-c`, `C-d` or `C-z` as the whole `command` with `is_input`, or send an empty command to read
-  more.
-- `reset` kills the shell and every process it started and starts a new shell; the workspace stays.
+- A call returns at the first of: the command finishes; its `timeout` (default 120, at most 600); and,
+  only when the call gives no `timeout` of its own, no new output for `CODING_NO_OUTPUT_SECONDS` (30).
+  If the command is still running, it keeps running and the result says so; the model may then send
+  input (`is_input`), send `C-c`, `C-d` or `C-z` as the whole `command` with `is_input`, or send an
+  empty command, which waits for more output as any call does.
+- `reset` kills the shell and every process it started and starts a new shell; the workspace stays, and
+  what no answer has told yet goes with the old shell.
 - The result text is the combined output, then one line of facts:
-  `[exit code: 0] [working directory: /workspace/src] [duration: 3.4 s]`, or
-  `[still running after 30 s without new output]` (`[still running after the call's timeout of
-  120 s]` at the timeout), followed by what the model can do next.
+  `[exit code: 0] [working directory: /workspace/src] [duration: 3.4 s]`, or, for a command that has
+  not finished, one of the first three lines of the table below and then its fourth. The duration is
+  the command's, not the call's.
+- **An answer belongs to its command (INV-COD-40, tasks T117, research D105).** The shell reports the
+  end of each command under the command's own number, and only the end that is waited for is taken.
+  Between two calls the helper goes on reading the terminal, so a command that outlived its call runs
+  to its end whatever it writes. The next call finds it in one of two states:
+  - *It is still running.* A new command is not run: the call is refused, with the time for which the
+    running one has run and the ways on. Input is typed into it; an empty command waits for it.
+  - *It has ended.* A new command runs, and its answer begins with how the one before it ended, how long
+    it took and the last of its output (at most half of what an answer may hold). An empty command gives
+    its output and its line of facts. Input is not sent, and the answer says so beside them.
+
+  Text that a command left unread is dropped at its end, so it is never run as a command of its own. A
+  shell that ended (`exit`, or a signal) is told with its command's exit code before a new one takes its
+  place, in the workspace's folder and without the old one's variables. Neither a prompt that a command
+  set nor what `set -x` prints of the shell's own report is output.
+
+  | Case | Text |
+  |---|---|
+  | no `timeout` given, and no new output | `[still running after 30 s without new output]` |
+  | the call's own time, or the default, is up | `[still running after the call's timeout of 120 s]` |
+  | the call asked for more than the longest time | `[still running after 600 s, the longest timeout of a call]` |
+  | after each of these three | `[no other command runs until it ends: an empty command waits for it and reads more output, C-c with is_input interrupts it, reset starts a new shell]` |
+  | the command before had ended while no call waited for it | `[the command before this one has ended with exit code 1 after 33.1 s; its last output:]`, that output, `[the output of this command:]` |
+  | the same, and it had nothing more to say | `[the command before this one has ended with exit code 1 after 33.1 s]`, `[the output of this command:]` |
+  | input for a command that has ended | `[the command had ended already; the input was not sent]` |
+  | input, and nothing ran | `[no command is running; the input was not sent]` |
+  | an empty command, and nothing ran | `[no command is running]` |
+  | the shell ended | `[the shell exited; a new shell was started]` |
+
+  Two limits stay. A shell that replaces itself (`exec bash`) or closes its descriptor 198 can report no
+  end any more: the call gives up as above, and `reset` helps. And input that is typed in the very moment
+  in which its command ends can reach the shell, which then runs it as a line of its own: its output is
+  seen in the next answer, but its end is never taken for a command's.
 - Output to the model is at most `CODING_MAX_OUTPUT_CHARS` (30,000) characters: when longer, the
   first and last 15,000 are kept with a line `[... 48,210 characters omitted ...]` between them.
   Terminal control sequences are removed.
@@ -220,10 +253,12 @@ workspace is refused, and the host never opens a path that the guest controls.
 | the owner has their most workspaces and the thread has none (INV-COD-33) | `This account has the most coding workspaces that this deployment allows.` |
 | the session cannot start or failed, or the workspace's record cannot be read ([workspace-session.md](workspace-session.md), section 1) | `The coding session is not available.` |
 | the session closed during the call | `The coding session ended.` |
+| a new command while another one runs (section 3) | `[this command was not run: the one before it is still running, for 45 s now]` and the line on what can be done |
+| a `timeout` that is no number, or not a finite one | `A parameter that this command needs is missing or not valid.` |
 | a cut-off tool call (section 6) | `Your last reply was cut off before its tool call was complete. Make the change in smaller steps.` |
 
 The placeholders are numbers only. The texts reach the model; the record and the logs hold the
-outcome only (INV-COD-10).
+outcome only (INV-COD-10). A command that was not run is `refused` since tasks T117; it was `ok` before.
 
 ## 6. Rules around the call
 

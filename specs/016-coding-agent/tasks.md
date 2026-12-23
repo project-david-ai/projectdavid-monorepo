@@ -294,6 +294,16 @@ nothing has to be switched on.
 
 - [X] T115 MEDIUM [US4] [US6] Measure what a prompt cache serves of real coding Runs, which T114 left as arithmetic. Five tasks of a public benchmark ran on Ergo 1.0, once each (research O44): 98% of their input was read from the cache, and every call that began with the whole of the one before it read all but its last four tokens. One of them was completed after its first call with nothing done, because Ergo's model was told to write its calls as text, which its worker never reads: GAP-91, closed in the context that owns the rule (INV-RUN-09, 005: T058). This context gains no invariant, test function or mutant [done 2026-12-23] (005: T058; 001: T153)
 
+## Phase 16: the terminal's answers belong to their commands (built on 2026-12-23)
+
+- [X] T117 HIGH [US4] Let every answer of the terminal belong to its own command, and let no command that has ended or is only silent hold up the next one (GAP-94, GAP-95; research E70, O46, D105, FR-070; INV-COD-40; contracts/coding-tools.md, sections 2, 3 and 5): the end of a command is reported under the command's number and no other end is taken for it; what a command left unread is dropped instead of run; the helper reads the terminal between the calls and looks for the end before it types or refuses anything; the next answer tells how the command before it ended; a call that gives a timeout is given it, however silent its command is; the shell reports on descriptor 198; a shell that ended is told with its exit code; a command that was not run is refused in words that say so; a `timeout` that is no number starts nothing (INV-COD-06) [done 2026-12-23: `sandbox/services/coding/helper.py`, `sandbox/services/coding/service.py`, `services/coding_tool.py` (the tool's description); 17 test functions of 29 cases in `test_coding_agent.py`, 1 of them INV-COD-06's; 1 probe in `apps/core/tests/sandbox_isolation/test_coding_sessions.py`, which fails on the code before the change under real gVisor; M-COD40-01 to M-COD40-30, M-COD06-08 and M-COD06-09 in the new `kill_list_terminal.yaml`. The engine, the sandbox service and a real session were run from start to end with a scripted model, before and after] (001: T155)
+
+**Checkpoint (2026-12-23, the terminal's answers)**: GAP-94 and GAP-95 are closed. No setting, table,
+column, route or event changes. Clients see one difference: a command that was not run because another one
+was running has the outcome `refused`, where it was `ok`. A slow command still holds the session's one
+terminal until it ends; running it in the background is not built. Whether a model solves more tasks or
+ends sooner is not measured.
+
 ## Dependencies
 
 - Phase 1 depends on nothing and can start at once. Phase 2a needs spec 014 (merged) and uses spec

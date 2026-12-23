@@ -781,3 +781,12 @@ invariant test cases, 2657 without the mutants (156 of them on MySQL), 4624 coll
 registered and closed; none but GAP-53 is encoded as an expected failure; 1990 of 1990 mutants are killed
 (23 of them new). The counts are 190 invariants in 17 contexts, 1852 invariant test cases, 2680 without
 the mutants (156 of them on MySQL), 4670 collected, 1990 mutants and 91 gaps (1 open, 90 closed).
+
+## Phase 54: an answer of the terminal tells the end of its own command (no amendment)
+
+- [X] T155 HIGH [US4] Close what the calls of the terminal in those Runs showed when they were read one by one: GAP-94 (medium, INV-COD-40, a new invariant: a command that had been silent for 30 seconds held up the terminal of its session, also when it had long ended, and the time that a call had asked for was not given) and GAP-95 (high, INV-COD-40: after such a command an answer could give the exit code of the command before it, so that a test run that had failed was told as one that had passed; 016: T117). Tests: 16 functions of 26 cases in `test_coding_agent.py` for INV-COD-40, over the real guest helper on real terminals, and 1 of 3 cases for INV-COD-06 (a timeout that no clock can measure starts nothing), and 1 on a real gVisor sandbox in Core's own `test_coding_sessions.py`, which fails on the code before the change; 32 required mutants (M-COD40-01 to -30, M-COD06-08 and M-COD06-09) in the new `kill_list_terminal.yaml`. No table, column, route or setting changes, and `CODING_NO_OUTPUT_SECONDS` means what it meant for a call that gives no timeout. The counts in `spec.md`, `plan.md`, `quickstart.md`, `gap-report.md` (whose counts of medium and low gaps had not followed since GAP-77) and `tests/invariants/README.md`, and the rendered contracts, follow [done 2026-12-23]
+
+**Checkpoint (2026-12-23, the answers of the terminal)**: INV-COD-40 is added and enforced; GAP-94 and
+GAP-95 are registered and closed; none but GAP-53 is encoded as an expected failure; 2022 of 2022 mutants
+are killed (32 of them new). The counts are 191 invariants in 17 contexts, 1881 invariant test cases, 2716
+without the mutants (156 of them on MySQL), 4738 collected, 2022 mutants and 93 gaps (1 open, 92 closed).
