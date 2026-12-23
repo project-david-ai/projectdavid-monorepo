@@ -5,9 +5,9 @@ in `specs/` (the overview in `001-platform-baseline/`, one spec per bounded cont
 `017`). Every invariant in `invariants.yaml` is proved by at least one
 test here; known gaps are strict expected failures; `mutation/kill_list.yaml` lists the faults
 the suite is required to catch, with the rest of the same list in `mutation/kill_list_*.yaml`
-(`kill_list_coding.yaml` holds the coding agent's, `kill_list_gateway.yaml` the outbound
-gateway's, `kill_list_limits.yaml` what a deployment offers and bounds for coding and the
-shipped policy's ceilings, `kill_list_model_calls.yaml` the calls that a coding Run makes to its
+(`kill_list_coding.yaml` holds the coding agent's, `kill_list_downloads.yaml` what its session may
+send while it downloads, `kill_list_gateway.yaml` the outbound gateway's, `kill_list_limits.yaml`
+what a deployment offers and bounds for coding and the shipped policy's ceilings, `kill_list_model_calls.yaml` the calls that a coding Run makes to its
 model, one after another, `kill_list_mysql.yaml` the faults that only a MySQL server shows,
 `kill_list_prompt_cache.yaml` what a provider's prompt cache can serve, whom, and how it is counted,
 `kill_list_review.yaml` the eight minor points of an independent review and what a second reading
@@ -18,7 +18,7 @@ mutants to that context's own contract.
 
 ```bash
 python -m pytest -m "not mutation"   # invariants, gaps, registry (about 12 min on 4 cores)
-python -m pytest                     # plus the 2022 required mutants (about 80 min on 4 cores)
+python -m pytest                     # plus the 2064 required mutants (about 80 min on 4 cores)
 ```
 
 The tests with the marker `mysql` let two requests meet, step by step, on a MySQL server

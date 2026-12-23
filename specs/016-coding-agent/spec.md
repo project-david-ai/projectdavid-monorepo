@@ -388,9 +388,10 @@ and clones a repository through the stack's proxy while every probe of
    requested, **Then** principle VI's policy refuses it (INV-COD-15), unless the operator listed its
    exact origin with private networks (`CODING_EGRESS_PRIVATE_ORIGINS`, T058) and every address
    lies inside them; an owner's addition never makes a name resolve that way.
-4. **Given** a `POST` that is not a git fetch negotiation, a `git push`, a request with an
-   `Authorization` header or a `Host` that differs from the tunnel's name, **When** it reaches the
-   proxy, **Then** it is refused with a fixed text (INV-COD-16).
+4. **Given** a `POST` that is not git's fetch from a repository that its host offered to the session, a
+   `git push`, a request with a credential in a header or in its query, or a `Host` that differs from
+   the tunnel's name, **When** it reaches the proxy, **Then** it is refused with a fixed text; and of
+   any other request the host gets only the headers that a download uses (INV-COD-16).
 5. **Given** any session, **When** code in it opens a raw socket, sends a UDP datagram or makes a DNS
    query, **Then** it fails: the guest has no network interface but loopback (INV-COD-14).
 6. **Given** a session past its request, connection, byte or CPU-time bound, **When** it goes on,
@@ -720,9 +721,11 @@ the sandbox service, the logs, the ledger or the frames.
   headers shows the credential to the session, so the owner names only hosts they trust with it
   (research R22).
 - The model or a file sets an `Authorization` header, or a header named like the stored credential's
-  (T047): `Authorization` and `Proxy-Authorization` are refused as before, and a header of the
-  session's with the credential's name is replaced by the credential for that host and left as it
-  is for every other (INV-COD-30).
+  (T047): a request with a credential of the session's is refused (INV-COD-16), and any other header
+  of the session's with the credential's name reaches no host: the credential stands in its place for
+  its own host (INV-COD-30), and every other host gets only the headers of a download (T131).
+- A server has a repository's files but does not speak git's fetch protocol (T131): it answers git's
+  question with a plain list, and git then reads the files with `GET` alone, which passes.
 - A host replaces a file within the lifetime that it named (T083): the owner's sessions are given
   the old answer until that lifetime ends, at most an hour, or the proxy restarts. An answer whose
   host named no lifetime, or said `no-store`, `no-cache` or `private`, is never kept, so a host that
@@ -987,12 +990,17 @@ Phase 2b (network for sessions; contract: contracts/egress-and-abuse.md):
   origins that policy is the operator's allow-list for that exact origin, its networks inside the
   private and shared ranges, and the operator's own CA may vouch for that host and no other (T058).
   Proposed invariant: INV-COD-15.
-- **FR-026** (downloads only, no credential from the guest): The proxy MUST allow only `GET`, `HEAD`
-  and a git fetch negotiation with a bounded body; it MUST refuse a push, any other method or body,
-  a protocol upgrade, a `Host` that differs from the tunnel's name and any credential header from
-  the guest; it MUST add no credential of its own, and since T047 only the owner's, for the tunnel's
-  own host, under FR-057. A push leaves a session only through the git proxy of phase 2c (FR-042).
-  Proposed invariant: INV-COD-16.
+- **FR-026** (downloads only, no credential from the guest; restated with tasks T131 on 2026-12-23):
+  The proxy MUST allow only `GET` and `HEAD` without a body and git's fetch, whose `POST` it MUST
+  forward only to a repository that its host offered to the same session in answer to git's own
+  question, and only when its path, its type and its body, at most 1 MiB and read before anything is
+  sent, are those of a fetch; it MUST refuse a push, any other method or body, a protocol upgrade, a
+  `Host` that differs from the tunnel's name and a credential of the guest's, in a header or in the
+  query; it MUST send on, of the guest's other headers, only those that a download uses, named in the
+  contract, and of `User-Agent` only the client's name and version number; it MUST add no credential
+  of its own, and since T047 only the owner's, for the tunnel's own host, under FR-057. A push leaves
+  a session only through the git proxy of phase 2c (FR-042). Contract:
+  contracts/egress-and-abuse.md, section 3. Invariant: INV-COD-16.
 - **FR-027** (bounds and record): A session's requests per minute, open connections, bytes each way
   and time per request MUST be bounded by default; every proxied request MUST be logged with its
   session, owner hash, host, method, status and sizes, and never a path, query, header value or
@@ -1168,7 +1176,8 @@ Every phase:
   write nothing to a file or a volume. It MUST answer a request from the cache only after every
   check of FR-025 and FR-026 and the session's request, rate and byte bounds, MUST count the answer
   against the session's bytes and refuse it as the download would be refused once they are spent,
-  and MUST send to the host a request that is not a `GET`, that carries `Authorization`,
+  and MUST send to the host a request that is not a `GET`, that is git's question what a repository
+  has (FR-026), that carries `Authorization`,
   `Proxy-Authorization`, `Cache-Control`, `Pragma`, `Range` or a conditional header, that has more
   than one `Accept` or `Accept-Encoding` or a target over 2,048 characters, or whose host carries
   the owner's credential in this session or is one of the operator's private origins. It MUST keep
@@ -1350,8 +1359,9 @@ the sandbox service nor a client can change (research D52). Full model:
   (`git diff --stat origin/dev` shows that folder only), and every check of the repository passes.
 - **SC-010** (phase 2b): In a session with network on, `pip install` from PyPI and `git clone` of a
   public repository succeed, while a raw socket, a UDP datagram, a DNS query, an IP literal, the
-  metadata address, an internal service name, a host off the list, an upload, a push and a credential
-  header all fail (contracts/egress-and-abuse.md, section 8), and the proxy's log lines hold no
+  metadata address, an internal service name, a host off the list, an upload, a body that is not
+  git's fetch, a push and a credential
+  all fail (contracts/egress-and-abuse.md, section 8), and the proxy's log lines hold no
   path, query or body. Built in phase 2b: the CI job `image` checks it on every change with the
   stack's proxy and the real internet (`pip download`, which fetches what `pip install` fetches).
 - **SC-011** (phase 2a): A client built only on the SDK uploads a local directory, runs a coding Run,

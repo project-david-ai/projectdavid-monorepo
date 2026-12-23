@@ -304,6 +304,16 @@ was running has the outcome `refused`, where it was `ok`. A slow command still h
 terminal until it ends; running it in the background is not built. Whether a model solves more tasks or
 ends sooner is not measured.
 
+## Phase 17: a session's requests are held against what a download is (built on 2026-12-23)
+
+- [X] T131 HIGH [US8] Ask of every request through the egress proxy all that its rule says (GAP-107; research E81, D117, R8; FR-026, FR-058; INV-COD-16 restated, with INV-COD-30 and INV-COD-31; contracts/egress-and-abuse.md, sections 3, 6, 7, 8 and 9, contracts/network-credentials.md): a request with a body is git's fetch, to a repository that its host offered to the same session, on a path that every host reads alike, under the request's own type and with a body that is a negotiation; a credential of the guest's is refused in a header or in the query, under every name that git hosts and registries use; of the other headers only those that a download uses reach the host, and of `User-Agent` the client's name and version number; git's question what a repository has is never answered from the cache [done 2026-12-23: `egress/rules.py`, `egress/proxy.py`; 9 new test functions and more rows for an old one in `test_coding_egress.py`, 1 in `test_coding_egress_cache.py`, over the real proxy, with the machine's own git in protocol versions 0 and 2; the CI job `image` clones in both versions, fetches the rest of a shallow clone and asks for the new refusals with the real internet; M-COD16-11 to M-COD16-52 in the new `kill_list_downloads.yaml`, and eight older mutants follow the code. pip, uv, npm, pnpm, yarn, Go, gem, bundler, cargo, Maven, curl, Wget and git downloaded through the changed proxy from the default hosts] (001: T162)
+
+**Checkpoint (2026-12-23, what a download is)**: GAP-107 is closed. No setting, table, column, route,
+event or fixed text changes, and the default list stays. A session notices one thing: a server that takes
+a client's own header into account gets it no longer. The size of a negotiation (1 MiB) and the session's
+other bounds are what they were.
+
+
 ## Dependencies
 
 - Phase 1 depends on nothing and can start at once. Phase 2a needs spec 014 (merged) and uses spec

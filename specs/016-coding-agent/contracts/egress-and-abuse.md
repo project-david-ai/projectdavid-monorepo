@@ -129,13 +129,44 @@ that repeats a refused request slows itself down (research D47).
    and a request that asks for a protocol upgrade (WebSocket or a tunnel inside the tunnel) is
    refused. A request that HTTP/1.1 cannot read (two `Host` headers, a bad header line) is refused
    as not allowed.
-3. **Downloads only.** `GET` and `HEAD`; `POST` only for a git fetch negotiation (a path that ends in
-   `/git-upload-pack`, at most 1 MiB of body). Every other method, git's push service
-   (`/git-receive-pack`, also as a query) and every other request body are refused. Git over SSH
-   is not offered. A push leaves a session only through the git proxy of phase 2c, to the
-   session's own branch (git-push.md).
-4. **No credential from the guest.** A request that carries `Authorization` or `Proxy-Authorization`
-   is refused; a `Cookie` header is removed, and so is `Set-Cookie` from responses, with every
+3. **Downloads only.** `GET` and `HEAD` without a body, and git's fetch, the one request that sends
+   something. A git client first asks what a repository has
+   (`GET <repository>/info/refs?service=git-upload-pack`) and then says what it wants and what it
+   has already (`POST <repository>/git-upload-pack`, the *negotiation*). That `POST` passes only when
+   all of this holds (tasks T131, research D117):
+   - *The host offered the repository to this session.* It answered git's question, asked in this
+     session for this host and path, with 200 and `application/x-git-upload-pack-advertisement`. The
+     proxy remembers this for the 256 repositories that the session asked about last; a git client
+     asks again at the start of every fetch.
+   - *The path is one that every host reads alike*: no query, not even an empty one, no parameter or
+     fragment, no empty, `.` or `..` segment, nothing percent-encoded but a space and bytes outside
+     ASCII, and at most 1,024 characters for the repository.
+   - *The request says that it is one*: one `Content-Type`, which is
+     `application/x-git-upload-pack-request`, and no `Content-Encoding` but `gzip`, which git uses
+     for what is longer than a kilobyte.
+   - *The body is one*: at most 1 MiB as it is sent, read whole before anything leaves, and made of
+     whole lines of git's framing, the first of which begins with `want ` (protocol versions 0 and 1)
+     or `command=` (version 2), or `0000` alone, git's own question whether it may send a long one. A
+     compressed body is read unpacked, up to 4 MiB, and goes on as it came. A body has at most
+     65,536 lines.
+
+   Every other method, git's push service (`git-receive-pack`, in the path or in the query, however
+   it is encoded) and every other request body are refused. Git over SSH is not offered. A push
+   leaves a session only through the git proxy of phase 2c, to the session's own branch
+   (git-push.md).
+4. **No credential from the guest, and no header that a download does not use.** A request that
+   carries a credential is refused: `Authorization`, `Proxy-Authorization`, `Private-Token`,
+   `Job-Token`, `Deploy-Token`, `X-Api-Key`, `X-Auth-Token` or `X-Access-Token`, or a query field
+   `private_token`, `access_token` or `job_token`, however it is encoded. Of its other headers only
+   these go on: `Accept`, `Accept-Encoding`, `Accept-Language`, `Cache-Control`, `Pragma`, `Range`,
+   `If-Range`, `If-Match`, `If-None-Match`, `If-Modified-Since`, `If-Unmodified-Since`,
+   `Git-Protocol`, `Cargo-Protocol` and `User-Agent`, and for a git fetch the two that describe its
+   body. Any other one, `Cookie` among them, is left out without a word, so that a client's own
+   header costs no download. `User-Agent` goes on as the client's name and version number (`pip/25.0`;
+   a `git` without a number as `git/2`, because git hosts tell git by it), without what clients write
+   behind it about the machine; one that begins with no name is left out. The fields of an address
+   that a host signed for a download (`X-Amz-Signature`, `sig`, `jwt`, `token`) are the host's own
+   and pass. `Set-Cookie` is removed from responses, and so is every
    hop-by-hop header (what `Connection` names is read once, so that a request of thousands of
    headers holds up no other session; tasks T099, GAP-68). The guest holds no credential, so a token pasted into a prompt or planted in
    a file cannot authorise an upload or a push, and the proxy adds none of its own. Since task T047
@@ -274,7 +305,7 @@ for any name under it, so only domains the operator trusts belong there.
 | **A credential used against its owner** (T047) | Exact names only (a subdomain that anyone can create gets none); the Run names its hosts, the owner stores the secret and the operator's switch is off by default; one header on downloads only, so nothing is uploaded or pushed with it; the session cannot set `Authorization`; a redirect carries none; it exists in the proxy's memory for the session's life and in no log; a replacement or deletion reaches live sessions at once. | A host that reflects the request's headers shows the credential to the session; a `GET` that a host treats as a change acts with the owner's rights; a compromise of the proxy exposes the live sessions' credentials (research R22). |
 | **A cache that gives one owner what another downloaded, or an answer that is no longer true** (T083) | The owner's hash opens every key, so no owner is given or can tell by timing what another's session downloaded; only anonymous downloads are kept (nothing for a host whose credential the session carries, nothing for a private origin, nothing for a request that asks something of a cache), and only what the host made fit to keep, for the lifetime it named and an hour at most; a hit passes every check and counts its bytes; memory alone, bounded and off by default; an erasure drops the owner's answers. | An answer can be stale for up to an hour; a host that the owner listed can put a wrong answer in the owner's own cache, which only that owner's sessions are given; the proxy's container needs memory for the size, and answers still arriving count again (research R23). |
 | **Theft of the platform's or another tenant's data** | No credential of the platform in the guest; only the owner's workspace is mounted; nothing internal is reachable (row above). | Nothing of the platform's is reachable to take. |
-| **Exfiltration of the owner's own code** by injected instructions (a README, a package, a page) | Network is off by default; the list comes from the Run's snapshot, so the model cannot add a host; names off the list are refused before any DNS query; downloads only, with no request body but a git fetch negotiation; credentials from the guest refused, so an attacker's token cannot authorise an upload (the owner's own credential, T047, is added to downloads only); git push refused here (the git proxy of phase 2c pushes only to the session's own branch of the repository that the owner bound, git-push.md section 7); `Host` must be the tunnel's name; the default list leaves out hosts whose access logs anyone can read; request and byte bounds. | Data placed in a download's URL to a listed host whose request records an attacker can read (research R8): low bandwidth, and only through hosts that the operator or the owner chose to list. |
+| **Exfiltration of the owner's own code** by injected instructions (a README, a package, a page) | Network is off by default; the list comes from the Run's snapshot, so the model cannot add a host; names off the list are refused before any DNS query; downloads only, with no request body but git's fetch, to a repository that its host offered to the session, whose path, type and body are checked (section 3, T131); no header but those of a download; credentials from the guest refused, so an attacker's token cannot authorise an upload (the owner's own credential, T047, is added to downloads only); git push refused here (the git proxy of phase 2c pushes only to the session's own branch of the repository that the owner bound, git-push.md section 7); `Host` must be the tunnel's name; the default list leaves out hosts whose access logs anyone can read; request and byte bounds. | Data placed in a download's URL, or in the object names of a fetch, to a listed host whose request records an attacker can read (research R8): low bandwidth, and only through hosts that the operator or the owner chose to list. |
 | **Malicious downloads** (typosquatted or compromised packages) | They run inside gVisor with no credential, beside the owner's workspace only; changes reach the owner as a diff to review, or, with git (phase 2c), as commits on the session's own branch, which the owner reviews before merging. | The owner's review of the diff or the branch (research R5). |
 | **Cost** (bandwidth and compute paid by the operator) | Byte bounds, the CPU budget, sessions per owner, the record, and billing (M14). | Until compute is billed, the budgets are the bound (M14). |
 | **The proxy as a target** | Its own container and network, the CA key only in its own volume, no capability and no root once it serves, rules in its own namespace, per-session sockets, no content logged or stored, fail closed (research R9). | A compromise of the CA key lets an attacker impersonate hosts to the platform's own guests only; the key is rotated by removing the `coding_egress_ca` volume (or replacing the operator's files) and restarting the proxy. |
@@ -289,7 +320,7 @@ the model sees what its tool prints):
 | host not on the list, an IP literal or plain HTTP | 403 | `This host is not on the coding session's allow-list.` |
 | an address that principle VI refuses | 403 | `This destination is not permitted.` |
 | a method, a push or a body that is not a download | 403 | `Only downloads are allowed from a coding session.` |
-| a credential header from the guest | 403 | `Credentials cannot be sent from a coding session.` |
+| a credential from the guest, in a header or in the query | 403 | `Credentials cannot be sent from a coding session.` |
 | a `Host` that differs from the tunnel's name, or an upgrade | 403 | `This request is not allowed from a coding session.` |
 | too many requests or connections | 429 | `Too many requests from this coding session; wait and retry.` |
 | bytes spent | 403 | `The coding session's network budget is spent.` |
@@ -310,7 +341,12 @@ declaration are listed in coding-tools.md, section 1.
 - Offline (`tests/invariants/test_coding_egress.py`, INV-COD-14 to 16, and the session events proof
   of `test_coding_agent.py`, INV-COD-17): the real proxy on real Unix sockets, with a test CA and a
   local upstream over TLS, decides a table of requests, one row for every check of section 3 and
-  every fixed text of section 7; a counting resolver shows that a name off the list is never looked
+  every fixed text of section 7; a request that differs from git's fetch in one thing (the offer of
+  its host, its path, its query, its type, its compression, its first line, its framing or its size)
+  goes nowhere, and what reaches the host of any other is the headers of step 4 and no more (T131);
+  the machine's own git clones whole, shallow and in part, deepens and fetches through the proxy in
+  protocol versions 0 and 2, with a compressed negotiation and with one that it sends in pieces; a
+  counting resolver shows that a name off the list is never looked
   up, and a scripted one (public, private, mixed and changing answers) that principle VI refuses
   and pins; the bounds (a burst gets 429 and is logged once a second with its count, the byte
   budget cuts a download, a slow request is closed); the log lines and the fact line hold no path,
@@ -347,9 +383,11 @@ declaration are listed in coding-tools.md, section 1.
   the compose file's proxy service and a session started by the sandbox service in its own
   container; Core's code opens the sessions' sockets on Core's control socket, which the sandbox's
   container does not see, and the sandbox's own control socket refuses to open one; pip downloads a
-  package from PyPI and git clones a public repository, through the
+  package from PyPI and git clones a public repository, in both of its protocol versions, and
+  fetches the rest of a shallow clone's history, through the
   proxy and nothing else; the proxy refuses a host off the list, an IP literal, the metadata
-  address, a name of the stack, an upload, a credential and a git push, and the `terminal` result
+  address, a name of the stack, an upload, a body that is not git's fetch, a credential in a header
+  or in the query and a git push, and the `terminal` result
   names the refused hosts; the guest has no interface but loopback and no resolver, and a session
   without network has no socket and no proxy settings; the closing event carries the proxy's
   totals; the proxy runs as an unprivileged user with no capability, cannot reach private,
@@ -389,7 +427,8 @@ and one `Accept-Encoding` of at most 256 characters each, and with none of `Auth
 `Proxy-Authorization`, `Cache-Control`, `Pragma`, `Range`, `If-Match`, `If-None-Match`,
 `If-Modified-Since`, `If-Unmodified-Since` or `If-Range`: a request that asks something of a cache
 is not answered by one, and nothing is kept for it. A `HEAD`, a `POST` and the rest never use the
-cache. The key is the owner's hash, the host, the origin-form target and the two headers, so an
+cache, and neither does git's question what a repository has: its host answers it anew for every
+session, because the fetch that follows rests on that answer (section 3, step 3). The key is the owner's hash, the host, the origin-form target and the two headers, so an
 answer is never given to another owner, to another host or for another target or representation.
 
 **What may be kept (the answer).** A 200 whose host named a lifetime: `s-maxage`, else `max-age`,

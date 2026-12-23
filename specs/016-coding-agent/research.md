@@ -608,6 +608,27 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
     had failed was answered with `[exit code: 0]`, and `ls` was refused six seconds after the silent command
     had ended.
   `git show 52b531c:apps/core/src/api/sandbox/services/coding/helper.py | grep -n 'self.running\|>&3\|no_output'`.
+- **E81** (2026-12-23, run while the egress proxy's requests were held against INV-COD-16 again) What a
+  download sends. pip, uv, npm, pnpm, yarn, Go, gem, bundler, cargo, Maven, curl, Wget and git each
+  fetched from the default hosts over the internet through the real proxy, 324 requests in all.
+  - They need few headers: `Accept`, `Accept-Encoding`, `Accept-Language`, `Cache-Control`, `Pragma`,
+    `Range`, `Cargo-Protocol` and `Git-Protocol`; registries that keep their pages in caches add the
+    conditions (`If-None-Match` and its kind). None of them stopped working without the others.
+  - `User-Agent` carries more than a name: pip, uv, npm, bundler and Maven write the operating system,
+    the processor or the versions of other programs behind their own, and PyPI keeps such facts in its
+    public record of downloads
+    ([Python Packaging User Guide](https://packaging.python.org/guides/analyzing-pypi-package-downloads/)).
+    No host asked for more than the name and the number; git hosts tell git by `git/`.
+  - Only git sends a body. Its protocol over HTTP
+    ([gitprotocol-http](https://git-scm.com/docs/gitprotocol-http)) begins every fetch with a `GET` of `<repository>/info/refs` that has exactly one parameter,
+    `service=git-upload-pack`; a host that offers the fetch answers with a type of its own. Then git
+    posts to `<repository>/git-upload-pack` under the request's own type, in lines that begin with
+    their length: the first says `want` in protocol versions 0 and 1 and `command=` in version 2. It
+    compresses what is longer than 1,024 bytes, and before a body that is larger than its buffer
+    (`http.postBuffer`, 1 MiB unless it is set) it asks with `0000` alone whether it may.
+  - Registries and git hosts send a download on to an address that they have signed, with the proof in
+    its query (`X-Amz-Signature`, `sig`, `jwt`). A query with a field of that kind is a download like
+    any other.
 
 ## 3. Outside facts (read 2026-12-17)
 
@@ -2340,6 +2361,34 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   to say never ends); `reset` for the model at every doubt (it throws away the state and the result).
   Moving a slow command to the background while the next one runs is a feature of its own and not built
   here. What this gains in solved tasks or in time is not measured. Rule: INV-COD-40.
+- **D117 A request goes on for what it is, not for what it is not (T131, 2026-12-23).** INV-COD-16 says
+  that a session's requests are downloads. The first build asked what must not pass, and a list of
+  what must not pass is as whole as the knowledge of whoever writes it: every host names its headers
+  and its paths as it likes. What a download is, on the other hand, is known, because the clients that
+  sessions use are known (E81). So the proxy now asks for that.
+  - *A body is git's fetch.* It goes to a repository that its host has just offered to the session, on
+    a path that every host reads alike, and it says and is a negotiation. The proxy does not guess from
+    an address that a host speaks git; it saw the host say so, in the answer to git's own question,
+    which a client asks before every fetch and which costs no request more.
+  - *Headers are listed, not forbidden.* Those that a download uses go on, everything else is left
+    out. It is left out without a word, because a client that adds a header of its own (a trace id, a
+    referrer) still gets its file. A credential is the exception: whoever sent one has to know that it
+    went nowhere, so the usual names are refused in the words that say so.
+  - *A client is named, a machine is not.* `User-Agent` keeps its first name and number. A registry
+    needs no more to answer, and what comes behind says things about the platform and the session.
+
+  The git proxy did not change: it writes the request to its host itself, for the session's own
+  repository, and takes from the guest's headers git's name and protocol version alone
+  ([git-push.md](contracts/git-push.md), section 5).
+
+  Alternatives: a longer list of what is refused (never whole, for the reason above); no request with a
+  body at all, or clones only through the git proxy (a session could no longer clone a public
+  repository, which is half of what its network is for, and the git proxy needs a linked account);
+  reading git's lines to the end, object by object (the first line, the framing and the bounds say that
+  it is a negotiation, and what its lines name can still be anything, R8); refusing an unknown header
+  (a client's harmless one would cost the download, and the model would look for the fault in the wrong
+  place). Rule: INV-COD-16 restated, with INV-COD-30 and INV-COD-31. Contract:
+  [egress-and-abuse.md](contracts/egress-and-abuse.md), section 3.
 
 ## 5. Relation to each bounded context
 
@@ -2577,8 +2626,10 @@ is reversible by a later one and was taken with its proposal above:
 - **R8 A channel out through listed hosts.** A download's URL can carry data, and a host on which an
   attacker can read request records (the access logs of a site or bucket they own, the records of a
   token they supplied) receives it. Mitigations: network off by default, a default list without such
-  hosts, exact names for owners, credentials refused, request and byte bounds. What remains: low
-  bandwidth, through hosts that the operator or the owner chose to list.
+  hosts, exact names for owners, credentials refused, no header but those of a download and no body but
+  a git fetch's (T131, D117), request and byte bounds. What remains: low
+  bandwidth, in an address or in the object names of a fetch, through hosts that the operator or the
+  owner chose to list.
 - **R9 The proxy is a shared point of trust.** It sees every session's requests in the clear and
   holds the CA key. Mitigations: its own container with no route to the platform, the key only
   there, no content logged or stored, one socket per session, and no network at all when it fails.

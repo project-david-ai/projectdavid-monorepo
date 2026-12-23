@@ -838,21 +838,22 @@ mutants:
     invariant: INV-COD-16
     file: apps/core/src/api/entities_api/egress/proxy.py
     edits:
-      - find: "if name not in dropped]"
-        replace: "if name not in REQUEST_DROPPED | _connection_tokens(headers)]"
-    tests: [test_coding_egress.py::test_the_work_on_a_requests_headers_grows_with_their_number_and_no_faster]
-    rationale: The whole head is read again for each of its headers, so one request of a guest stops every session of the shared proxy for seconds.
+      - find: "        forwarded = upstream_headers(headers, dropped, fetch=method == \"POST\")\n"
+        replace: "        forwarded = [\n            kept\n            for header in headers\n            for kept in upstream_headers(\n                [header], _connection_tokens(headers), fetch=method == \"POST\"\n            )\n        ]\n"
+    tests:
+      - test_coding_egress.py::test_the_work_on_a_requests_headers_grows_with_their_number_and_no_faster
+    rationale: "The whole head is read again for each of its headers, so one request of a guest stops every session of the shared proxy for seconds."
 
   - id: M-COD16-10
     invariant: INV-COD-16
     file: apps/core/src/api/entities_api/egress/proxy.py
     edits:
-      - find: "        dropped = REQUEST_DROPPED | _connection_tokens(headers)\n"
-        replace: "        dropped = REQUEST_DROPPED\n"
+      - find: "        dropped = _connection_tokens(headers)\n"
+        replace: "        dropped = frozenset()\n"
     tests:
       - test_coding_egress.py::test_the_work_on_a_requests_headers_grows_with_their_number_and_no_faster
-      - test_coding_egress.py::test_a_download_and_a_git_fetch_are_forwarded_without_cookies_or_credentials
-    rationale: The headers that a request's `Connection` names are passed on to the host.
+      - test_coding_egress.py::test_of_a_requests_headers_only_what_a_download_uses_reaches_the_host
+    rationale: "The headers that a request's `Connection` names are passed on to the host."
 
   - id: M-COD31-111
     invariant: INV-COD-31

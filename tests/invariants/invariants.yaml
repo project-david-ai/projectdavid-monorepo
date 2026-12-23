@@ -2590,21 +2590,34 @@ invariants:
     context: coding
     aggregate: WorkspaceSession
     rule: >-
-      Requests through the egress proxy are downloads: `GET` and `HEAD` without a body, and `POST`
-      only for a git fetch negotiation of at most 1 MiB. A push, any other method or body, a
-      protocol upgrade, a `Host` that is not the tunnel's name, a credential header from the guest
-      and a request that HTTP/1.1 does not read are refused in fixed words. The proxy adds no
-      credential of its own: the only one that it adds is the owner's, for the tunnel's own host
-      (INV-COD-30). It passes no cookie either way and drops the hop-by-hop headers; a redirect
-      goes back to the guest, whose next request is checked from the start. The guest writes the
-      head and one event loop serves every session, so the work on a head grows with its size and no
-      faster. An answer that the proxy's cache kept is given only to a request that passes all of
-      these (INV-COD-31). A push leaves a session only through the git proxy (INV-COD-21).
+      Requests through the egress proxy are downloads: `GET` and `HEAD` without a body, and git's
+      fetch, the only request that sends one. A fetch is a `POST` to `<repository>/git-upload-pack`
+      without a query; its repository has a path that every host reads alike, and its host offered it
+      to the same session, in answer to git's own question what the repository has; it says that its
+      body is a negotiation, and the body is one: at most 1 MiB, read before anything is sent, and
+      whole lines of git's framing that begin with what the client wants or with a command, or git's
+      question whether it may send a long one. A push, any other method or body, a protocol upgrade,
+      a `Host` that is not the tunnel's name, a credential of the guest's, in a header or in the
+      query, and a request that HTTP/1.1 does not read are refused in fixed words. Of the guest's
+      other headers only those that a download uses reach the host, and of its `User-Agent` only the
+      client's name and version number. The proxy adds no credential of its own: the only one that it
+      adds is the owner's, for the tunnel's own host (INV-COD-30). It passes no cookie either way and
+      drops the hop-by-hop headers; a redirect goes back to the guest, whose next request is checked
+      from the start. The guest writes the head and the body, and one event loop serves every
+      session, so the work on each grows with its size and no faster. An answer that the proxy's
+      cache kept is given only to a request that passes all of these (INV-COD-31). A push leaves a
+      session only through the git proxy (INV-COD-21).
     status: enforced
     code:
       - apps/core/src/api/entities_api/egress/rules.py::request_refusal
+      - apps/core/src/api/entities_api/egress/rules.py::discovery
+      - apps/core/src/api/entities_api/egress/rules.py::offers
+      - apps/core/src/api/entities_api/egress/rules.py::negotiation
+      - apps/core/src/api/entities_api/egress/rules.py::upstream_headers
+      - apps/core/src/api/entities_api/egress/rules.py::client_name
+      - apps/core/src/api/entities_api/egress/rules.py::DOWNLOAD_HEADERS
+      - apps/core/src/api/entities_api/egress/proxy.py::Session
       - apps/core/src/api/entities_api/egress/proxy.py::_exchange
-      - apps/core/src/api/entities_api/egress/proxy.py::REQUEST_DROPPED
       - apps/core/src/api/entities_api/egress/proxy.py::RESPONSE_DROPPED
   - id: INV-COD-17
     kind: aggregate
@@ -3051,7 +3064,7 @@ invariants:
       call whose credentials are not all valid. They stay in the proxy's memory for the session's
       life: a call that keeps a session replaces them, and Core's `forget`, for one host or for
       every host of an owner, drops them at once. A credential is read-only by protocol: the
-      request that carries it is still a download (INV-COD-16), a credential header of the
+      request that carries it is still a download (INV-COD-16), a credential of the
       guest's is still refused, a redirect goes back to the guest without one and the guest's
       next request is checked from the start, and a session never has the credential of
       another. A host for which a session carries a credential is neither answered from the
@@ -3080,7 +3093,8 @@ invariants:
       With a cache of the operator's size (`CODING_EGRESS_CACHE_MB`, off by default, read by the
       proxy alone and named in the proxy's environment by every compose file), the egress proxy
       keeps only what a session downloaded anonymously and its host made fit to keep, and gives
-      it only to the same owner's sessions. It keeps a `GET` for a
+      it only to the same owner's sessions. It keeps a `GET`, never git's question what a repository
+      has, which its host answers anew for every session (INV-COD-16), for a
       host of the session's list that is neither one of the operator's private origins nor one
       for which the session carries the owner's credential when the request leaves (INV-COD-30),
       whose request has no `Authorization`, `Proxy-Authorization`, `Cache-Control`, `Pragma`,
@@ -6369,3 +6383,34 @@ gaps:
       - test_coding_agent.py::test_what_a_command_leaves_unread_is_never_run_as_a_command
       - test_coding_agent.py::test_a_line_that_slips_in_after_the_end_reports_no_end
       - test_coding_agent.py::test_only_the_end_of_the_command_that_is_waited_for_is_taken
+  - id: GAP-107
+    severity: high
+    status: closed
+    title: The egress proxy asked less of a request than its rule says
+    invariants: [INV-COD-16]
+    observed:
+      - apps/core/src/api/entities_api/egress/rules.py::request_refusal
+      - apps/core/src/api/entities_api/egress/proxy.py::_exchange
+    impact: >-
+      INV-COD-16 says that a coding session's requests through the proxy are downloads and that no
+      credential of the guest's leaves with them. The proxy held a request against that rule in part
+      and passed on what it did not know, so the rule promised more than was checked. It concerns a
+      deployment only where the operator turned network on for coding sessions, an owner is permitted
+      and an Assistant asks for it: all three are off by default, and a session without network has
+      no path to the proxy. The git proxy, through which a session pushes, asked all that its own
+      rule says.
+    remediation: >-
+      Say what a download is instead of what it is not: let a body leave only as git's fetch, from a
+      repository that its host offered to the session, and let only the headers that a download uses
+      reach a host.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-23 (spec 016 T131, research E81 and D117). An operator who does not run this
+      version yet can keep network off for coding sessions (`CODING_EGRESS_ENABLED=false`).
+    regression_tests:
+      - test_coding_egress.py::test_only_downloads_reach_the_host_and_never_a_credential
+      - test_coding_egress.py::test_a_request_with_a_body_is_a_git_fetch_or_goes_nowhere
+      - test_coding_egress.py::test_only_a_host_that_offers_a_repository_is_sent_a_fetch
+      - test_coding_egress.py::test_only_gits_own_question_makes_an_offer_and_only_for_the_session_that_asked
+      - test_coding_egress.py::test_a_fetch_names_its_repository_as_every_host_reads_it
+      - test_coding_egress.py::test_of_a_requests_headers_only_what_a_download_uses_reaches_the_host

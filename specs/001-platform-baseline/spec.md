@@ -42,7 +42,7 @@ mutants:
 | [013-execution-sandbox](../013-execution-sandbox/spec.md) | Execution sandbox (Code Interpreter and computer shell isolation) | INV-SBX-01 to INV-SBX-11, PI-14 | none (GAP-20 to GAP-25, GAP-48 and GAP-49 closed) |
 | [014-agent-harness](../014-agent-harness/spec.md) | Agent harness (Agent Mode execution) | INV-HRN-01 to INV-HRN-10, PI-15 | none (GAP-27 to GAP-30, GAP-65, GAP-71, GAP-73 and GAP-74 closed) |
 | [015-execution-authority](../015-execution-authority/spec.md) | Execution authority (who decides what an execution may do) | INV-AUT-01 to INV-AUT-22 | none (GAP-31 to GAP-35, GAP-37 to GAP-44 and GAP-64 closed; GAP-36 closed under INV-ARC-03) |
-| [016-coding-agent](../016-coding-agent/spec.md) | Coding (coding sessions, thread workspaces, their network and git, the condensation of a coding Run's context, approve mode, steering, Runs that keep running when their stream closes, explorer sub-runs, the owner's network credentials and the egress proxy's cache of anonymous downloads) | INV-COD-01 to INV-COD-38, INV-COD-40, PI-16, PI-20, PI-21 | none (GAP-55 to GAP-58, GAP-66 to GAP-69, GAP-72, GAP-79 to GAP-87, GAP-94 and GAP-95 closed) |
+| [016-coding-agent](../016-coding-agent/spec.md) | Coding (coding sessions, thread workspaces, their network and git, the condensation of a coding Run's context, approve mode, steering, Runs that keep running when their stream closes, explorer sub-runs, the owner's network credentials and the egress proxy's cache of anonymous downloads) | INV-COD-01 to INV-COD-38, INV-COD-40, PI-16, PI-20, PI-21 | none (GAP-55 to GAP-58, GAP-66 to GAP-69, GAP-72, GAP-79 to GAP-87, GAP-94, GAP-95 and GAP-107 closed) |
 | [017-outbound-gateway](../017-outbound-gateway/spec.md) | Outbound gateway (the agent egress plane, the browser's and SearxNG's networks, the outbound planes' shared core) | INV-GWY-01 to INV-GWY-06 | none (GAP-59 to GAP-62 closed) |
 | this spec | Platform architecture | INV-ARC-01, INV-ARC-02, INV-ARC-03, INV-ARC-04 | none (GAP-15, GAP-16, GAP-18 and GAP-63 closed) |
 
@@ -338,10 +338,10 @@ Full model: [data-model.md](data-model.md).
 
 - **SC-001**: 100% of catalogued invariants (191) are proved by at least one test; checked by
   `test_registry.py`.
-- **SC-002**: 100% of required mutants (2022, 14 of them on MySQL) are killed; checked by
+- **SC-002**: 100% of required mutants (2064, 14 of them on MySQL) are killed; checked by
   `test_kill_list.py` and `mutation/run_kill_list.py`.
-- **SC-003**: Every registered gap (93) is either open, and then encoded as a strict expected
-  failure (one today, GAP-53), or closed (92), and then guarded by its regression tests and at
+- **SC-003**: Every registered gap (94) is either open, and then encoded as a strict expected
+  failure (one today, GAP-53), or closed (93), and then guarded by its regression tests and at
   least one required mutant; fixing an open gap is detected automatically.
 - **SC-004**: After remediation of the baseline's gaps, zero critical and zero high gaps remained
   (at baseline: 2 critical, 4 high; GAP-01 and GAP-04 closed on 2026-12-11 and GAP-02, GAP-03,
@@ -401,7 +401,9 @@ Full model: [data-model.md](data-model.md).
   tokens that no caller was shown). Five tasks of a public benchmark on another managed model registered
   and closed one medium gap more the same day (GAP-91, a Run on Ergo could be completed with nothing
   done), and what the terminal had answered in them a medium and a high one (GAP-94, a silent command
-  held up the terminal after it had ended; GAP-95, a failed test run could be told as passed): zero
+  held up the terminal after it had ended; GAP-95, a failed test run could be told as passed). The code of
+  the coding session's network, read against its contract once more, registered and closed one high gap
+  more the same day (GAP-107, the egress proxy asked less of a request than its rule says): zero
   critical and zero high gaps are open.
 - **SC-005**: The suite runs offline on a 4-core machine (the tests on MySQL against a server on it,
   in about 13 minutes more): the tests in about 12 minutes and the

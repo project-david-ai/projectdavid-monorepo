@@ -15,9 +15,11 @@ It checks that
   sandbox service does not mount, and the sandbox service's own control socket refuses to open
   one (tasks T059);
 * a session whose Run declares an allow-list downloads a package from PyPI with pip and clones a
-  public repository from GitHub with git, through the proxy and nothing else;
+  public repository from GitHub with git, in both of its protocol versions and then the rest of
+  its history, through the proxy and nothing else;
 * the proxy refuses a host off the list, an IP literal, the metadata address, a name of the stack,
-  an upload, a credential and a git push, and the terminal result says which hosts it refused;
+  an upload, a request with a body that is not git's fetch, a credential in a header or in the
+  query and a git push, and the terminal result says which hosts it refused;
 * the guest still has no interface but loopback and no resolver, so no request goes around the
   proxy, and a session without network has no socket and no proxy settings at all;
 * the session's closing event carries the proxy's totals;
@@ -58,6 +60,7 @@ CANARY = "egress-canary-not-a-credential-5c1e"
 HOSTS = ("pypi.org", "files.pythonhosted.org", "github.com", "codeload.github.com")
 #: Small, public and long-lived: GitHub's own sample repository, and a pure-Python wheel.
 REPOSITORY = "https://github.com/octocat/Hello-World.git"
+NEGOTIATION = "application/x-git-upload-pack-request"
 PACKAGE = "six==1.17.0"
 READY = "The egress proxy of coding sessions is ready."
 OWNER = "owner_network_probe"
@@ -82,13 +85,13 @@ DEFAULT_BOUNDS = {
 # --- inside the sandbox container ----------------------------------------------------------------
 
 
-def _urlopen(url: str, *, data: str = "", header: str = "") -> str:
+def _urlopen(url: str, *, data: str = "", headers: dict[str, str] | None = None) -> str:
     """A one-line Python fetch in the guest: prints the status, or ``refused <code>``."""
     request = f"urllib.request.Request({url!r}"
     if data:
         request += f", data={data!r}.encode()"
-    if header:
-        request += f", headers={{'Authorization': {header!r}}}"
+    if headers:
+        request += f", headers={headers!r}"
     request += ")"
     return (
         'python3 -c "import sys, urllib.request, urllib.error; '
@@ -219,6 +222,15 @@ def inside() -> int:
             "git -C /tmp/clone rev-parse --is-inside-work-tree",
             last="true",
         )
+        await check(
+            "git clones it in protocol version 0 too, and fetches the rest of its history",
+            online,
+            f"git -c protocol.version=0 clone --quiet --depth 1 {REPOSITORY} /tmp/older 2>&1 "
+            "| tail -3; git -C /tmp/older rev-list --count HEAD; "
+            "git -C /tmp/older -c protocol.version=0 fetch --quiet --unshallow 2>&1 | tail -3; "
+            "test $(git -C /tmp/older rev-list --count HEAD) -gt 1 && echo whole",
+            ending=("1", "whole"),
+        )
         print(f"     (both took {time.monotonic() - started:.1f} s)")
         await check(
             "a host off the allow-list is refused",
@@ -254,10 +266,31 @@ def inside() -> int:
             refused=[("pypi.org", "not a download")],
         )
         await check(
-            "a credential is refused",
+            "a request with a body that is not git's fetch is refused, whatever it says it is",
             online,
-            _urlopen(f"https://pypi.org/simple/{CANARY}/", header=f"Bearer {CANARY}"),
+            _urlopen(
+                f"{REPOSITORY}/git-upload-pack",
+                data=CANARY,
+                headers={"Content-Type": NEGOTIATION},
+            ),
             last="refused 403",
+            refused=[("github.com", "not a download")],
+        )
+        await check(
+            "a credential is refused, in a header or in the query",
+            online,
+            "; ".join(
+                _urlopen(url, headers=headers)
+                for url, headers in (
+                    (
+                        f"https://pypi.org/simple/{CANARY}/",
+                        {"Authorization": f"Bearer {CANARY}"},
+                    ),
+                    ("https://pypi.org/simple/six/", {"Private-Token": CANARY}),
+                    (f"https://pypi.org/simple/six/?private_token={CANARY}", None),
+                )
+            ),
+            ending=("refused 403",) * 3,
             refused=[("pypi.org", "credential refused")],
         )
         await check(
@@ -369,8 +402,8 @@ def inside() -> int:
     )
     totals = closed.get(online.run_id) or {}
     if not (
-        totals.get("egress_requests", 0) >= 9
-        and totals.get("egress_refused", 0) >= 7
+        totals.get("egress_requests", 0) >= 20
+        and totals.get("egress_refused", 0) >= 10
         and totals.get("egress_bytes_in", 0) >= 10_000
         and totals.get("egress_bytes_out", 0) > 0
     ):

@@ -790,3 +790,13 @@ the mutants (156 of them on MySQL), 4670 collected, 1990 mutants and 91 gaps (1 
 GAP-95 are registered and closed; none but GAP-53 is encoded as an expected failure; 2022 of 2022 mutants
 are killed (32 of them new). The counts are 191 invariants in 17 contexts, 1881 invariant test cases, 2716
 without the mutants (156 of them on MySQL), 4738 collected, 2022 mutants and 93 gaps (1 open, 92 closed).
+
+## Phase 55: a coding session's requests are held against what a download is (no amendment)
+
+- [X] T162 HIGH [US3] Close what the rule of the egress proxy promised and its check did not: GAP-107 (high, INV-COD-16 restated, with INV-COD-30 and INV-COD-31: the proxy asked less of a request than its rule says; 016: T131). A request with a body leaves a coding session only as git's fetch, from a repository that its host offered to that session; a credential of the guest's is refused in a header or in the query; of the other headers only those that a download uses reach a host. Tests: 9 new functions of 75 cases and 13 more rows of an old one in `test_coding_egress.py`, among them the machine's own git in protocol versions 0 and 2, and 1 in `test_coding_egress_cache.py`, all over the real proxy; 42 required mutants (M-COD16-11 to -52) in the new `kill_list_downloads.yaml`, and the finds of eight older ones follow the code. No table, column, route, setting or fixed text changes. The counts in `spec.md`, `plan.md`, `quickstart.md`, `gap-report.md` and `tests/invariants/README.md`, and the rendered contracts, follow [done 2026-12-23]
+
+**Checkpoint (2026-12-23, what a download is)**: INV-COD-16, INV-COD-30 and INV-COD-31 are restated;
+GAP-107 is registered and closed; none but GAP-53 is encoded as an expected failure; 2064 of 2064
+mutants are killed (42 of them new). The counts are 191 invariants in 17 contexts, 1971 invariant test
+cases, 2811 without the mutants (156 of them on MySQL), 4875 collected, 2064 mutants and 94 gaps
+(1 open, 93 closed).

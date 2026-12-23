@@ -71,10 +71,14 @@ from .rules import (
     REASONS,
     TOO_MANY,
     UNREACHABLE,
+    discovery,
     fact_line,
+    negotiation,
+    offers,
     request_refusal,
     target_host,
     tunnel_refusal,
+    upstream_headers,
 )
 from .settings import EgressBounds
 
@@ -112,25 +116,10 @@ REASON_PHRASES = {
 }
 #: The most distinct (host, reason) pairs of refusals kept between two calls of a session.
 MAX_PENDING = 64
+#: The most repositories that a session remembers as offered by their hosts. The oldest goes
+#: first: a git client asks again at the start of every fetch.
+MAX_OFFERED = 256
 
-# Never forwarded upstream: hop-by-hop headers, the authority (the tunnel's own), the framing
-# (made again from what was read) and cookies (section 3, step 4).
-REQUEST_DROPPED = frozenset(
-    {
-        "connection",
-        "content-length",
-        "cookie",
-        "expect",
-        "host",
-        "keep-alive",
-        "proxy-authorization",
-        "proxy-connection",
-        "te",
-        "trailer",
-        "transfer-encoding",
-        "upgrade",
-    }
-)
 # Never handed to the guest: hop-by-hop headers and cookies. The framing headers stay: they
 # tell the guest's side how the body that follows is delimited.
 RESPONSE_DROPPED = frozenset(
@@ -191,12 +180,21 @@ class Session:
     pin_locks: dict = field(default_factory=dict)
     pending: dict = field(default_factory=dict)
     pending_total: int = 0
+    #: The repositories, host and path, that a host of the list offered this session for a git
+    #: fetch, the one asked about last at the end: only to these does a request with a body go.
+    offered: collections.OrderedDict = field(default_factory=collections.OrderedDict)
     closed: bool = False
     #: The owner's account is being erased: no download of the session's is kept any more.
     forgotten: bool = False
     #: When the last refusal over the request bound was logged, and how many are unlogged.
     throttled_logged_at: float = 0.0
     throttled_unlogged: int = 0
+
+    def note_offer(self, repository: str) -> None:
+        self.offered[repository] = None
+        self.offered.move_to_end(repository)
+        while len(self.offered) > MAX_OFFERED:
+            self.offered.popitem(last=False)
 
     def totals(self) -> dict[str, int]:
         return {
@@ -835,29 +833,40 @@ class EgressProxy:
             for name, value in headers
         )
         head = method == "HEAD"
+        path = _origin_form(target)
+        # The repository that git asks about here, before a fetch from it.
+        asked = discovery(method, path)
         code = self._rate(session)
         # 2 to 4: the request itself (INV-COD-16).
         if code is None:
-            code = request_refusal(method, target, headers, host, has_body=has_body)
+            code = request_refusal(
+                method,
+                target,
+                headers,
+                host,
+                has_body=has_body,
+                offered=session.offered,
+            )
         if code is None:
             code = self._budget(session)
         body = b""
         if code is None and method == "POST":
             body, code = await self._read_body(conn, reader, writer)
+            if code is None and not negotiation(headers, body):
+                code = NOT_DOWNLOAD
         elif code is None:
             code = await self._end_of_request(conn, reader)
         key = None
         if (
             code is None
             and self.cache is not None
+            and asked is None
             and host not in session.credentials
             and host not in session.private
         ):
             # T083: an anonymous download of this owner's that is still fresh is answered here,
             # after every check above and without resolving the name (INV-COD-31).
-            key = request_key(
-                session.owner, host, method, _origin_form(target), headers
-            )
+            key = request_key(session.owner, host, method, path, headers)
             hit = self.cache.get(key) if key is not None else None
             if hit is not None:
                 return await self._serve_cached(
@@ -877,10 +886,9 @@ class EgressProxy:
             status = await self._answer(conn, writer, code, head=head)
             self._record(session, host, method, status, code, 0, 0, started)
             return False
-        path = _origin_form(target)
         # Read once: a head may hold thousands of headers, and every session waits meanwhile.
-        dropped = REQUEST_DROPPED | _connection_tokens(headers)
-        forwarded = [(name, value) for name, value in headers if name not in dropped]
+        dropped = _connection_tokens(headers)
+        forwarded = upstream_headers(headers, dropped, fetch=method == "POST")
         forwarded.insert(0, ("host", host))
         credential = session.credentials.get(host)
         if credential is not None:
@@ -916,6 +924,7 @@ class EgressProxy:
                     body,
                     counted,
                     capture,
+                    host + asked if asked is not None else None,
                 )
         except _Cut as cut:
             self._record(
@@ -1021,7 +1030,7 @@ class EgressProxy:
         reader: asyncio.StreamReader,
         writer: asyncio.StreamWriter,
     ) -> tuple[bytes, Optional[str]]:
-        """The body of a git fetch negotiation, at most 1 MiB, read before anything is sent."""
+        """The body of a git fetch, at most 1 MiB, read before anything is sent."""
         if conn.they_are_waiting_for_100_continue:
             writer.write(
                 conn.send(h11.InformationalResponse(status_code=100, headers=[]))
@@ -1110,9 +1119,11 @@ class EgressProxy:
         body: bytes,
         counted: dict[str, int],
         capture: Optional[Capture] = None,
+        asked: Optional[str] = None,
     ) -> int:
         """6. The request upstream and its answer back; a redirect goes back as it is. An
-        anonymous download that its host made fit to keep is also kept (``capture``, T083).
+        anonymous download that its host made fit to keep is also kept (``capture``, T083), and
+        a repository that git asked about (``asked``) is noted when its host offers it.
         """
         bounds = self.bounds
         for attempt in (0, 1):
@@ -1162,6 +1173,14 @@ class EgressProxy:
                 return await self._refuse_late(session, conn, writer, request, counted)
             if capture is not None:
                 capture.response(response.status_code, response.headers)
+            if asked is not None and offers(
+                response.status_code,
+                [
+                    (name.decode("ascii", "replace").lower(), value.decode("latin-1"))
+                    for name, value in response.headers
+                ],
+            ):
+                session.note_offer(asked)
             headers = [
                 (name, value)
                 for name, value in response.headers

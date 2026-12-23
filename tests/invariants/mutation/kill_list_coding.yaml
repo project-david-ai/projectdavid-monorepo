@@ -1220,19 +1220,24 @@ mutants:
     invariant: INV-COD-16
     file: apps/core/src/api/entities_api/egress/rules.py
     edits:
-      - find: "    elif method != \"POST\" or not path.endswith(GIT_FETCH):\n"
-        replace: "    elif method != \"POST\":\n"
-    tests: [test_coding_egress.py::test_only_downloads_reach_the_host_and_never_a_credential]
+      - find: "            or tunnel_host + repository not in offered\n        ):\n            return NOT_DOWNLOAD\n"
+        replace: "            or tunnel_host + repository not in offered\n        ):\n            return None\n"
+      - find: "            if code is None and not negotiation(headers, body):\n                code = NOT_DOWNLOAD\n"
+        replace: ""
+        file: apps/core/src/api/entities_api/egress/proxy.py
+    tests:
+      - "test_coding_egress.py::test_only_downloads_reach_the_host_and_never_a_credential[post-upload]"
     rationale: "Any POST is forwarded: a session uploads to a listed host."
 
   - id: M-COD16-02
     invariant: INV-COD-16
     file: apps/core/src/api/entities_api/egress/rules.py
     edits:
-      - find: "    if path.endswith(\"/\" + GIT_PUSH) or GIT_PUSH in query.lower():\n        return NOT_DOWNLOAD\n"
+      - find: "    if unquote(path).endswith(\"/\" + GIT_PUSH) or GIT_PUSH in unquote(query).lower():\n        return NOT_DOWNLOAD\n"
         replace: ""
-    tests: [test_coding_egress.py::test_only_downloads_reach_the_host_and_never_a_credential]
-    rationale: The start of a git push (its ref advertisement) reaches the host.
+    tests:
+      - "test_coding_egress.py::test_only_downloads_reach_the_host_and_never_a_credential[push-advertisement]"
+    rationale: "The start of a git push (its ref advertisement) reaches the host."
 
   - id: M-COD16-03
     invariant: INV-COD-16
@@ -1254,12 +1259,14 @@ mutants:
 
   - id: M-COD16-05
     invariant: INV-COD-16
-    file: apps/core/src/api/entities_api/egress/proxy.py
+    file: apps/core/src/api/entities_api/egress/rules.py
     edits:
-      - find: "        \"cookie\",\n"
-        replace: ""
-    tests: [test_coding_egress.py::test_a_download_and_a_git_fetch_are_forwarded_without_cookies_or_credentials]
-    rationale: The guest's cookies reach the host.
+      - find: "        \"cargo-protocol\",\n"
+        replace: "        \"cargo-protocol\",\n        \"cookie\",\n"
+    tests:
+      - test_coding_egress.py::test_a_download_and_a_git_fetch_are_forwarded_without_cookies_or_credentials
+      - test_coding_egress.py::test_of_a_requests_headers_only_what_a_download_uses_reaches_the_host
+    rationale: "The guest's cookies reach the host."
 
   - id: M-COD16-06
     invariant: INV-COD-16
@@ -1276,8 +1283,9 @@ mutants:
     edits:
       - find: "                    if size > MAX_POST_BYTES:\n"
         replace: "                    if False:\n"
-    tests: [test_coding_egress.py::test_only_downloads_reach_the_host_and_never_a_credential]
-    rationale: A git fetch negotiation carries an unbounded body, an upload in disguise.
+    tests:
+      - "test_coding_egress.py::test_a_request_with_a_body_is_a_git_fetch_or_goes_nowhere[more than a body may be]"
+    rationale: "A git fetch negotiation carries an unbounded body, an upload in disguise."
 
   - id: M-COD16-08
     invariant: INV-COD-16
@@ -7122,17 +7130,18 @@ mutants:
     invariant: INV-COD-31
     file: apps/core/src/api/entities_api/egress/proxy.py
     edits:
-      - find: "            code is None\n            and self.cache is not None\n            and host"
-        replace: "            code is None\n            and host"
-    tests: [test_coding_egress_cache.py::test_a_proxy_without_a_cache_asks_the_host_every_time_and_forgets_without_one]
+      - find: "            code is None\n            and self.cache is not None\n            and asked"
+        replace: "            code is None\n            and asked"
+    tests:
+      - test_coding_egress_cache.py::test_a_proxy_without_a_cache_asks_the_host_every_time_and_forgets_without_one
     rationale: "A proxy that the operator gave no cache stops answering downloads, with an error that the guest sees."
 
   - id: M-COD31-86
     invariant: INV-COD-31
     file: apps/core/src/api/entities_api/egress/proxy.py
     edits:
-      - find: "            key = request_key(\n                session.owner, host, method, _origin_form(target), headers\n            )\n"
-        replace: "            key = request_key(\n                session.session_id, host, method, _origin_form(target), headers\n            )\n"
+      - find: "            key = request_key(session.owner, host, method, path, headers)\n"
+        replace: "            key = request_key(session.session_id, host, method, path, headers)\n"
     tests:
       - test_coding_egress_cache.py::test_a_download_is_kept_and_given_again_to_the_same_owners_later_sessions
       - test_coding_egress_cache.py::test_one_tunnel_carries_a_kept_answer_between_two_that_come_from_the_host
