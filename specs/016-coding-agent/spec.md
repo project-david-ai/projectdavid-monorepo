@@ -1520,11 +1520,13 @@ the sandbox service nor a client can change (research D52). Full model:
 
 ## Assumptions
 
-- The managed models are the commissioned Bedrock models of `clients/bedrock_models.py`; Qwen3 Coder
-  Next is the default coding model (a 256K-token window and 16K output on its provider's model card;
-  its endpoint reports a limit of 262,144 tokens, output included, O22; Core caps its completions
-  at 16,384), with GPT-OSS 120B and Ergo 1.0 as alternatives. Kimi's 2,048-token completion cap
-  is too small for file creation.
+- The managed models are the commissioned Bedrock models of `clients/bedrock_models.py`. Ergo 1.0 is
+  the coding model since 2026-12-23 (M23; a 1M-token window and 128K output on its provider's model
+  card, O18). Until then it was Qwen3 Coder Next (a 256K-token window and 16K output on its card; its
+  endpoint reports a limit of 262,144 tokens, output included, O22; Core caps its completions at
+  16,384), with which the phases were built and measured. Core itself has no default: a coding Run
+  uses the model that its caller names. Kimi's 2,048-token completion cap is too small for file
+  creation.
 - Spec 015 (execution authority) is in review at the time of writing. Where it lands first, the
   coding tools join its single registry of routed tools and its read-only keys are refused by
   completions; where it does not, the coding tools join the platform tool gate that exists

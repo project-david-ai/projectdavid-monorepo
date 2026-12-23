@@ -26,6 +26,10 @@ amendment, the pull requests), then the contracts.
 The operator sets `OPENAI_COMPAT_ENABLED=true` beside the managed switches that exist
 (`BEDROCK_ENABLED`, `MANAGED_BILLING_TRANSPORT_ENABLED`, `MANAGED_BILLING_ROUTING_ENABLED`).
 
+Most examples of this section name Qwen3 Coder Next, with which the routes were tested. The model for
+coding is Ergo 1.0 since 2026-12-23 (research M23), `bedrock/global.amazon.ergo-1.0`: with it, take the
+window and the completion cap from the answer of `GET /v1/models`.
+
 ```bash
 curl -s https://<core-host>/v1/models -H "Authorization: Bearer $PD_KEY"
 
@@ -46,7 +50,7 @@ reply = client.chat.completions.create(
 )
 ```
 
-OpenHands: in its LLM settings, custom model `openai/bedrock/qwen.qwen3-coder-next`, base URL
+OpenHands: in its LLM settings, custom model `openai/bedrock/global.amazon.ergo-1.0`, base URL
 `https://<core-host>/v1`, API key `$PD_KEY`. Every call is billed to the key's owner like a Run's
 call, and shows in `GET /v1/usage` (where the operator has turned usage persistence on) without a
 Run id.
@@ -123,7 +127,7 @@ container says whether coding sessions can start in each environment. The limits
 
 ```text
 1. Create an Assistant in Agent Mode with tools [{"type": "coding", "mode": "build"}]
-   and a managed model, for example bedrock/qwen.qwen3-coder-next.
+   and a managed model, for example bedrock/global.amazon.ergo-1.0.
 2. Upload the project as an archive (Files API) and create a thread.
 3. PUT /v1/threads/{thread_id}/workspace  {"source_file_id": "<file id>"}
 4. Add a message ("make the failing test in tests/test_parser.py pass") and start a Run.
@@ -138,7 +142,7 @@ With the SDK:
 from projectdavid import CodingCallEvent, CodingOutputEvent, Entity
 
 client = Entity(base_url="https://<core-host>", api_key=PD_KEY)
-model = "bedrock/qwen.qwen3-coder-next"
+model = "bedrock/global.amazon.ergo-1.0"
 assistant = client.assistants.create_assistant(
     name="coder", model=model, tools=[{"type": "coding", "mode": "build"}], agent_mode=True
 )
@@ -472,7 +476,7 @@ run = client.runs.create_run(assistant_id=assistant.id, thread_id=thread.id)
 
 stream = client.synchronous_inference_stream
 stream.setup(thread_id=thread.id, assistant_id=assistant.id, message_id=message.id, run_id=run.id)
-for event in stream.stream_events(model="bedrock/qwen.qwen3-coder-next"):
+for event in stream.stream_events(model="bedrock/global.amazon.ergo-1.0"):
     if isinstance(event, CodingCallEvent):
         print("$", event.command or event.path)
     elif isinstance(event, (CodingOutputEvent, ContentEvent)):

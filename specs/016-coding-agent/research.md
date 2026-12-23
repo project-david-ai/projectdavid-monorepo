@@ -2734,6 +2734,14 @@ is reversible by a later one and was taken with its proposal above:
 - **M20** Not served. GitLab and Bitbucket mint no token that principle IX allows (O35); T075 is
   closed as decided and not built.
 
+Decided by the maintainer on 2026-12-23:
+
+- **M23** The model for coding is Ergo 1.0, in place of Qwen3 Coder Next. Each call of a coding Run
+  sends the whole conversation again; Ergo's host serves the part that it has seen from its prompt
+  cache, and the host of Qwen3 Coder Next keeps no prompts, so every call pays for all of it
+  ([prompt caching](../007-inference-accounting/contracts/prompt-caching.md), section 3). Core refuses
+  no model for it: the examples of a coding Run name Ergo 1.0, and a caller may name another.
+
 ## 8. Risks
 
 - **R1 Name collisions.** Making `terminal` and `file_editor` platform names refuses a consumer
