@@ -68,6 +68,11 @@ def _should_handoff_to_sdk_user_tool(**kwargs):
     return False
 
 
+def _holds_words(chunk):
+    """A coding Run's rule: what it parts is never asked for again in a research Run."""
+    return False
+
+
 def extracted_class(file, original_name, new_name, methods, fields=()):
     source = SOURCE_FILES[file]
     tree = ast.parse(source.read_text(encoding="utf-8"), filename=str(source))
