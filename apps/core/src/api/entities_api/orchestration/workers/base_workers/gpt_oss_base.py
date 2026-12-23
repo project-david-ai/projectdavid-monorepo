@@ -33,7 +33,6 @@ from src.api.entities_api.platform_tools.delegated_model_map.delegation_model_ma
     get_delegated_model,
 )
 from src.api.entities_api.services.coding_condensation import turn_note
-from src.api.entities_api.services.coding_tool import offered
 from src.api.entities_api.utilities.safe_errors import SafeError
 
 load_dotenv()
@@ -443,7 +442,7 @@ class GptOssBaseWorker(
                 client.stream_chat_completion(
                     messages=cleaned_ctx,
                     model=model,
-                    **offered(getattr(self, "_coding", None), extracted_tools),
+                    **({"tools": extracted_tools} if extracted_tools else {}),
                     temperature=_temperature,
                     **request_options,
                 )

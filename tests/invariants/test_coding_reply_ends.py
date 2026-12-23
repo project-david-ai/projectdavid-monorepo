@@ -549,9 +549,9 @@ def test_a_call_in_the_last_reply_of_a_runs_steps_is_not_run(db, make, monkeypat
     assert len(seen.calls) == 2 and seen.ran == ["ls"]
     answers = [m.content for m in seen.thread if m.role == "tool"]
     assert answers == ["output of ls", coding_tool.TEXT_NO_STEP]
-    # a model that is offered its tools as data is also told by the request; the others by words
-    last = seen.calls[-1]
-    assert last.get("tool_choice") == ("none" if last.get("tools") else None)
+    # the request offers what the one before it did, and allows it (E103)
+    first, last = ((c.get("tools"), c.get("tool_choice")) for c in seen.calls)
+    assert last == first and last[1] != "none"
 
 
 # --- any other Run -------------------------------------------------------------------------------

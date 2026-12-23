@@ -860,6 +860,12 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   Each answer in between had ended with a line such as `[running in the background: 2, for 577 s; 3, for
   165 s]`: true, and of no use to a reader who no longer knows what 2 and 3 are. That `reset` stops one stood
   in the definition only, and that a `timeout` lets one call wait for the end stood nowhere beside the number.
+- **E103** (2026-12-23, what others found in the check and in the last step that was closed for it)
+  *The closed last step, on a real host.* The last request of a long Run was sent once more as it was recorded,
+  with the tools and the choice `none`. The host takes it, and no call comes. But it leaves the tools out of what
+  its model reads, so the request no longer begins like the one before it: nothing came from the cache, where all
+  but a few tokens had. And the reply was one sentence, again and again, until its limit. So the step that was to
+  bring a Run to its reply cost more than any before it and brought none.
 
 ## 3. Outside facts (read 2026-12-17)
 
@@ -2584,12 +2590,11 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   tokens of every call); a message of its own (the owner's words are `user` messages, and the newest one
   is the Run's request to the condensation); the number at every step (while most of the budget is left
   it decides nothing); no reminder, only a lower limit (it cuts a task off without a word). *The last step*: a
-  model reads that line and calls a tool all the same (E101), so the request of the last step allows no call. The
-  tools stay in it for the prompt cache. Hosts differ in what they take there, and their documentation does not
-  say it for each route, so a refusal is no end: the step is asked for once more with the choice open. What is
-  called there all the same is not run, or a change would be made that nobody looks at. Alternatives: a request
-  without tools (a long context would be paid for in full again); one step more for the reply (the owner's number
-  would not be the limit any more). O42 speaks
+  model reads that line and calls a tool all the same (E101). What it calls there is not run, or a change would be
+  made that nobody looks at, and the Run ends for its steps. Alternatives: a request that offers the tools and
+  allows no call (built, tried on a real host and taken out again: E103); one without tools (the same loss); one
+  step more for the reply (the owner's number would not be the limit any more); completed when the tests pass what
+  is there (that it works does not say that all of the task is there, and "completed" says both). O42 speaks
   for it; whether a model solves more tasks or ends sooner with it in this harness is not measured, and
   needs runs with a real model. Rule: INV-COD-38.
 - **D103 Contexts grow at their end, and a cache that all owners share is told them apart (T114,

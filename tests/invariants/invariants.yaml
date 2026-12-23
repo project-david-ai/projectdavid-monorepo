@@ -3488,10 +3488,11 @@ invariants:
       the newest tool result of each call, or behind it the message that follows a cut-off reply
       (INV-COD-39), and no other message, ends with the number of steps that
       are left; in the last quarter that line asks the model to bring its work to an end, and at the
-      last step it says that no result would reach it. The request of the last step offers the same
-      tools and allows no call; where a host refuses that, the step is asked for once more with the
-      choice open. A call that comes at the last step all the same is not run: it gets a fixed text,
-      and the Run fails in those words. In the Run's later calls each result goes on
+      last step it says that no result would reach it. The request of the last step is like the ones
+      before it. A call that comes there all the same is not run: it gets a fixed text, and the Run
+      fails in those words, as it does without a whole reply there, also where the project's tests
+      pass what it made: they show that it works, and only the model can say that nothing is
+      missing. In the Run's later calls each result goes on
       to say what the reply after it was told: the engine stores the step of a turn beside its
       calls, never the line, and a call that was asked again (INV-COD-36) leaves the line of the
       answer that was kept. A line counts in the size of the context. A later Run of the thread is
@@ -3512,10 +3513,8 @@ invariants:
       - apps/core/src/api/entities_api/services/coding_condensation.py::turn_of
       - apps/core/src/api/entities_api/services/coding_condensation.py::Item
       - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_condensed_coding_context
-      - apps/core/src/api/entities_api/services/coding_tool.py::offered
       - apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_refuse_cut_off_calls
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
-      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_asks_openly
   - id: INV-COD-39
     kind: aggregate
     context: coding

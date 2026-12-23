@@ -40,7 +40,6 @@ from src.api.entities_api.platform_tools.delegated_model_map.delegation_model_ma
     get_delegated_model,
 )
 from src.api.entities_api.services.coding_condensation import turn_note
-from src.api.entities_api.services.coding_tool import offered
 from src.api.entities_api.utilities.safe_errors import SafeError
 
 load_dotenv()
@@ -389,7 +388,7 @@ class DefaultBaseWorker(
             raw_stream = client.stream_chat_completion(
                 messages=ctx,
                 model=model,
-                **offered(getattr(self, "_coding", None), g97_native_tools),
+                **({"tools": g97_native_tools} if g97_native_tools else {}),
                 **({"max_tokens": _max_tokens} if _max_tokens is not None else {}),
                 **({"top_p": _top_p} if _top_p is not None else {}),
                 temperature=_temperature,

@@ -797,22 +797,6 @@ class OrchestratorCore(
         self._call_faults += 1
         return CALL_FAULT_WAITS[self._call_faults - 1]
 
-    def _asks_openly(self, fault: Exception) -> bool:
-        """
-        Whether a coding Run's last step is asked again, its tools open like at every other.
-
-        Not every host takes a request that offers tools and allows none (``coding_tool.offered``),
-        and the Run is not to end for that. It is asked once: a host that refuses this one too
-        refuses something else. A fault that passes, and a refusal of our own, say nothing of the
-        request's tools.
-        """
-        if not self._coding.pop("closed", False):
-            return False
-        if is_passing(fault) or isinstance(fault, SafeError):
-            return False
-        self._coding["open"] = True
-        return True
-
     async def _pause(self, run_id: str, seconds: int) -> None:
         """Wait, but no longer than the Run may be executed: a cancel ends the wait."""
         for _ in range(seconds):
@@ -1239,11 +1223,6 @@ class OrchestratorCore(
                         stream_exc,
                         exc_info=True,
                     )
-
-                    if self._coding and self._asks_openly(stream_exc):
-                        # Nothing was answered, so the step is still there.
-                        turn_count -= 1
-                        continue
 
                     wait = self._wait_before_asking_again(stream_exc)
                     if wait is not None:

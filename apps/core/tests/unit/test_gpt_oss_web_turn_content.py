@@ -16,7 +16,6 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from src.api.entities_api.services.coding_condensation import turn_note
-from src.api.entities_api.services.coding_tool import offered
 
 ROOT = Path(__file__).resolve().parents[2] / "src/api/entities_api/orchestration"
 
@@ -52,7 +51,6 @@ def worker_factory():
             "LOG": log,
             "is_multimodal": lambda ctx: False,
             "get_delegated_model": lambda **kw: "model",
-            "offered": offered,
             "turn_note": turn_note,
             "StatusEnum": SimpleNamespace(
                 completed=SimpleNamespace(value="completed"),

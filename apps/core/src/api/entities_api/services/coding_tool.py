@@ -449,23 +449,6 @@ def closing(step: int, budget: int) -> bool:
     return (budget - step + 1) * 4 <= budget
 
 
-def offered(coding: Any, tools: Any) -> dict[str, Any]:
-    """The tools of a model call, as its request takes them; nothing without any. ``coding`` is
-    what the engine knows of a coding Run.
-
-    At the last step the model may not call one: no result would reach it, and only a reply can end
-    the Run as done (INV-COD-38). They stay in the request, so that it begins with all that the
-    call before it was sent (INV-COD-37).
-    """
-    if not tools:
-        return {}
-    steps = (coding or {}).get("steps")
-    if not steps or coding.get("step") != steps or coding.get("open"):
-        return {"tools": tools}
-    coding["closed"] = True
-    return {"tools": tools, "tool_choice": "none"}
-
-
 def steps_line(step: Optional[int], budget: Optional[int]) -> Optional[str]:
     """What the newest result says of the steps that are left before step ``step`` is taken;
     None in the first half of the budget, which the instruction block has named."""

@@ -1089,8 +1089,7 @@ Phase 2 (coding tools):
   how many steps its task has and that a reply without a tool call ends it, and from the middle of the
   budget on how many are left. The budget MUST be the number of turns that the Assistant's owner
   allowed, when they allowed more than one, and never more than what the platform gives a Run. At the last
-  step the model MUST be asked for a reply and not be allowed a call, and a call that comes there all the same
-  MUST NOT be run. What a
+  step the model MUST be asked for a reply, and a call that comes there all the same MUST NOT be run. What a
   call is told of the steps that are left MUST stay in the Run's later calls at the result that first
   showed it (since tasks T114; before, the next call took it back), MUST be told to no later Run of the
   thread, and MUST NOT be stored as text or sent to a client. Contract: contracts/coding-tools.md,

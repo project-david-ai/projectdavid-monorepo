@@ -2809,50 +2809,6 @@ mutants:
       - test_coding_check.py::test_what_the_guest_says_is_data_with_bounds
     rationale: "A program of the tenant writes what it likes into the Run's record."
 
-  - id: M-COD38-39
-    invariant: INV-COD-38
-    file: apps/core/src/api/entities_api/services/coding_tool.py
-    edits:
-      - find: "    return {\"tools\": tools, \"tool_choice\": \"none\"}\n"
-        replace: "    return {\"tools\": tools}\n"
-    tests:
-      - test_coding_model_calls.py::test_the_model_is_told_its_steps_and_how_a_task_ends
-      - test_coding_model_calls.py::test_only_the_last_step_of_a_coding_run_allows_no_call
-    rationale: "The model calls a tool at its last step, and a Run whose work is done ends as failed."
-
-  - id: M-COD38-40
-    invariant: INV-COD-38
-    file: apps/core/src/api/entities_api/services/coding_tool.py
-    edits:
-      - find: "    return {\"tools\": tools, \"tool_choice\": \"none\"}\n"
-        replace: "    return {}\n"
-    tests:
-      - test_coding_model_calls.py::test_the_model_is_told_its_steps_and_how_a_task_ends
-      - test_coding_model_calls.py::test_only_the_last_step_of_a_coding_run_allows_no_call
-    rationale: "The last request leaves the tools out, so that nothing of it is served from the prompt cache."
-
-  - id: M-COD38-41
-    invariant: INV-COD-38
-    file: apps/core/src/api/entities_api/services/coding_tool.py
-    edits:
-      - find: "    if not steps or coding.get(\"step\") != steps or coding.get(\"open\"):\n"
-        replace: "    if not steps or coding.get(\"open\"):\n"
-    tests:
-      - test_coding_model_calls.py::test_the_model_is_told_its_steps_and_how_a_task_ends
-      - test_coding_model_calls.py::test_only_the_last_step_of_a_coding_run_allows_no_call
-    rationale: "No step of a Run may call a tool."
-
-  - id: M-COD38-42
-    invariant: INV-COD-38
-    file: apps/core/src/api/entities_api/services/coding_tool.py
-    edits:
-      - find: "    if not steps or coding.get(\"step\") != steps or coding.get(\"open\"):\n"
-        replace: "    if not steps or coding.get(\"step\") != steps:\n"
-    tests:
-      - test_coding_model_calls.py::test_a_host_that_takes_no_step_without_calls_is_asked_the_last_one_openly
-      - test_coding_model_calls.py::test_only_the_last_step_of_a_coding_run_allows_no_call
-    rationale: "A host that takes no such request is asked the same once more, and the Run ends as failed."
-
   - id: M-COD38-43
     invariant: INV-COD-38
     file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
@@ -2875,105 +2831,29 @@ mutants:
       - test_coding_reply_ends.py::test_a_call_in_the_last_reply_of_a_runs_steps_is_not_run
     rationale: "The next Run of the thread reads that the reply was cut off, which it was not."
 
-  - id: M-COD38-45
-    invariant: INV-COD-38
-    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
-    edits:
-      - find: "                    if self._coding and self._asks_openly(stream_exc):\n"
-        replace: "                    if False:\n"
-    tests:
-      - test_coding_model_calls.py::test_a_host_that_takes_no_step_without_calls_is_asked_the_last_one_openly
-    rationale: "A host that does not know the choice ends every Run that reaches its last step."
-
-  - id: M-COD38-46
-    invariant: INV-COD-38
-    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
-    edits:
-      - find: "                        turn_count -= 1\n"
-        replace: ""
-    tests:
-      - test_coding_model_calls.py::test_a_host_that_takes_no_step_without_calls_is_asked_the_last_one_openly
-    rationale: "The step that the host refused is lost, and the Run ends without a reply."
-
-  - id: M-COD38-47
-    invariant: INV-COD-38
-    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
-    edits:
-      - find: "        self._coding[\"open\"] = True\n        return True\n"
-        replace: "        return True\n"
-    tests:
-      - test_coding_model_calls.py::test_a_host_that_takes_no_step_without_calls_is_asked_the_last_one_openly
-    rationale: "The same request goes to the host again and again."
-
-  - id: M-COD38-48
-    invariant: INV-COD-38
-    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
-    edits:
-      - find: "        if is_passing(fault) or isinstance(fault, SafeError):\n"
-        replace: "        if isinstance(fault, SafeError):\n"
-    tests:
-      - test_coding_model_calls.py::test_the_last_step_is_not_asked_openly_for_any_other_fault
-    rationale: "A provider that is away for a moment gives a Run one step more than its owner allowed."
-
-  - id: M-COD38-49
-    invariant: INV-COD-38
-    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
-    edits:
-      - find: "        if is_passing(fault) or isinstance(fault, SafeError):\n"
-        replace: "        if is_passing(fault):\n"
-    tests:
-      - test_coding_model_calls.py::test_the_last_step_is_not_asked_openly_for_any_other_fault
-    rationale: "A Run whose owner has no credit left asks for it twice."
-
-  - id: M-COD38-50
-    invariant: INV-COD-38
-    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py
-    edits:
-      - find: "**offered(getattr(self, \"_coding\", None), g97_native_tools),\n"
-        replace: "**({\"tools\": g97_native_tools} if g97_native_tools else {}),\n"
-    tests:
-      - test_coding_reply_ends.py::test_a_call_in_the_last_reply_of_a_runs_steps_is_not_run
-    rationale: "The models of this worker may call a tool at the last step of a Run."
-
-  - id: M-COD38-51
+  - id: M-COD38-55
     invariant: INV-COD-38
     file: apps/core/src/api/entities_api/orchestration/workers/base_workers/ergo_base.py
     edits:
-      - find: "**offered(getattr(self, \"_coding\", None), native_tools),\n"
-        replace: "**({\"tools\": native_tools} if native_tools else {}),\n"
+      - find: "                payload[\"tools\"] = native_tools\n"
+        replace: |2
+                          payload["tools"] = native_tools
+                          coding = getattr(self, "_coding", None) or {}
+                          if coding and coding.get("step") == coding.get("steps"):
+                              payload["tool_choice"] = "none"
     tests:
       - test_coding_model_calls.py::test_the_model_is_told_its_steps_and_how_a_task_ends
-    rationale: "The models of this worker may call a tool at the last step of a Run."
+    rationale: "The last request allows no call: the host leaves the tools out of it and serves nothing from its cache."
 
-  - id: M-COD38-52
+  - id: M-COD38-56
     invariant: INV-COD-38
-    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/gpt_oss_base.py
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
     edits:
-      - find: "**offered(getattr(self, \"_coding\", None), extracted_tools),\n"
-        replace: "**({\"tools\": extracted_tools} if extracted_tools else {}),\n"
+      - find: "                if self._reply_to_check is not None and not batch:\n"
+        replace: "                if self._reply_to_check is not None or (self._coding and turn_count >= max_turns):\n"
     tests:
-      - test_coding_model_calls.py::test_the_model_is_told_its_steps_and_how_a_task_ends
-    rationale: "The models of this worker may call a tool at the last step of a Run."
-
-  - id: M-COD38-53
-    invariant: INV-COD-38
-    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py
-    edits:
-      - find: "**offered(getattr(self, \"_coding\", None), native_tools),\n"
-        replace: "**({\"tools\": native_tools} if native_tools else {}),\n"
-    tests:
-      - test_coding_model_calls.py::test_the_model_is_told_its_steps_and_how_a_task_ends
-    rationale: "The models of this worker may call a tool at the last step of a Run."
-
-  - id: M-COD38-54
-    invariant: INV-COD-38
-    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/llama_base.py
-    edits:
-      - find: "**offered(getattr(self, \"_coding\", None), native_tools),\n"
-        replace: "**({\"tools\": native_tools} if native_tools else {}),\n"
-    tests:
-      - test_coding_reply_ends.py::test_a_call_in_the_last_reply_of_a_runs_steps_is_not_run
-    rationale: "The models of this worker may call a tool at the last step of a Run."
+      - test_coding_model_calls.py::test_work_that_no_reply_calls_done_ends_for_its_steps
+    rationale: "A Run whose model still calls a tool at its last step ends as completed, and nobody has said that the task is done."
 
   - id: M-COD41-95
     invariant: INV-COD-41

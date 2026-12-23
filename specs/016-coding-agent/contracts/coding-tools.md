@@ -496,15 +496,13 @@ outcome only (INV-COD-10). A command that was not run is `refused` since tasks T
   what the tool answered, and no client is sent a line. A reply without a tool call ends the Run as
   completed at any step. For every Run without the coding tool `max_turns` stays advice
   ([014](../../014-agent-harness/tasks.md), T017).
-- **The last step is for the reply (INV-COD-38, tasks T112, research D102).** The request of the last step offers
-  the same tools as the ones before it and allows no call (`tool_choice` `none`), so that a task that is done ends
-  as completed and one that is not ends with a word on what is open. The tools stay in the request: without them
-  it would begin otherwise than the one before, and nothing of it could come from a prompt cache. Where a host
-  refuses such a request, however it says so, the step is asked for once more at once with the choice left open; a
-  fault that passes and a refusal of Core's own are treated as at any step. A model that writes its calls as text
-  is sent no tools as data and therefore no choice. What a model calls at the last step all the same is not run,
-  because its result would reach nobody and nothing would look at what it did: each call gets the fixed text above,
-  and the Run fails with the words for a budget that is used up.
+- **The last step is for the reply (INV-COD-38, tasks T112 and T152, research D102).** The line above asks for
+  it. The request itself is like the ones before it: one that offers the tools and allows no call is read
+  otherwise by the host, and nothing of it would come from a prompt cache. What a model calls there all the same
+  is not run, because its result would reach nobody and nothing would look at what it did: each call gets the
+  fixed text above. The Run then fails with the words for a budget that is used up, and so does one whose last
+  reply is empty or cut off. This holds too where the project's tests pass what is there. They show that it works;
+  that nothing is missing is for the model to say, and one that still calls a tool has not said it.
 - **A Run that changes nothing for many steps (INV-COD-38, tasks T121, research D109).** In `build` and
   `approve` mode the newest result ends with one more line when twelve steps in a row have shown no change of a
   file, and again after every twelve further ones:

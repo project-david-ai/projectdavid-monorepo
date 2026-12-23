@@ -26,7 +26,6 @@ from src.api.entities_api.orchestration.engine.orchestrator_core import Orchestr
 # --- MIXINS ---
 from src.api.entities_api.orchestration.mixins.provider_mixins import _ProviderMixins
 from src.api.entities_api.services.coding_condensation import turn_note
-from src.api.entities_api.services.coding_tool import offered
 
 LOG = LoggingUtility()
 
@@ -357,8 +356,9 @@ class ErgoBaseWorker(
                     self._completion_budget(model)
                 ),
                 "reasoning_effort": "medium",
-                **offered(getattr(self, "_coding", None), native_tools),
             }
+            if native_tools:
+                payload["tools"] = native_tools
             raw_stream = await self._execute_stream_request(client, payload)
 
             structured_tool_calls: list[Dict[str, Any]] = []
