@@ -641,7 +641,7 @@ class CodingAcpAgent:
                 kind=kind,
                 status="in_progress",
                 locations=locations,
-                content=content,
+                content=[*content] if content else None,
                 raw_input=raw_input,
             ),
         )
