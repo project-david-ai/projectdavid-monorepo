@@ -89,9 +89,9 @@ LOCAL = {"ollama", "vllm"}
 
 def said(text=None, *, thinks=None, finish="stop", done=True, **more):
     """One answer of the server. ``more``: ``status`` (an HTTP error), ``raises`` (no answer),
-    ``broken`` (what ends the stream), ``garbage`` (a frame that is no JSON) and ``error`` (one
-    that reports a failure)."""
-    fields = dict(status=200, raises=None, broken=None, garbage="", error=None)
+    ``broken`` (what ends the stream), ``garbage`` (a frame that is no JSON), ``error`` (one
+    that reports a failure) and ``as_text`` (its calls stay text where they are due as data)."""
+    fields = dict(status=200, raises=None, broken=None, garbage="", error=None, as_text=False)
     return SimpleNamespace(
         **{**fields, **more}, text=text, thinks=thinks, finish=finish, done=done
     )
@@ -130,7 +130,7 @@ def _frames(path, answer, calls_are_data=False):
         end = [{**last, "done_reason": answer.finish} if answer.finish else last]
     elif path.endswith("/chat/completions"):
         finish = answer.finish
-        if calls_are_data:
+        if calls_are_data and not answer.as_text:
             text, calls = _as_data(answer.text)
             words = [words[0], ("content", text), *calls]
             finish = "tool_calls" if calls and finish == "stop" else finish
@@ -277,6 +277,7 @@ def _text(body):
 
 TALK = "I will look at the tests first, then at cart.py, and after that I will rewrite"
 NOTICE = coding_tool.TEXTS_GOES_ON[coding_tool.CUT_OFF]
+UNREAD_NOTICE = coding_tool.TEXTS_GOES_ON[coding_tool.UNREAD_CALL]
 
 #: Replies that their limit of output tokens cut off before they called a tool.
 CUT_OFF = {
@@ -320,6 +321,15 @@ UNSERVED = {
 }
 #: Whole replies in which nothing is said.
 EMPTY = {"only thoughts": said(thinks=TALK), "nothing at all": said()}
+WITH_A_LINE_BREAK = shell("echo never\nls").replace("\\n", "\n")
+#: Whole replies with a call that nobody can read, as models write them: the task was over with them.
+UNREADABLE = {
+    "a line break in a command": said(TALK + WITH_A_LINE_BREAK),
+    "a brace too few": said(TALK + shell("echo never").replace("}}", "}")),
+    "a whole call beside it": said(
+        TALK + shell("echo never") + shell('echo "never"').replace('\\"', '"')
+    ),
+}
 
 
 def _what_followed(seen, n):
@@ -328,10 +338,13 @@ def _what_followed(seen, n):
     waited = "after a wait" if seen.waits[n + 1] > seen.waits[n] else "at once"
 
     def newly(text):
+        text = json.dumps(text)[1:-1]
         return _text(after).count(text) - _text(before).count(text)
 
     if newly(NOTICE) == 1:
-        return f"told why, {waited}"
+        return f"told of its limit, {waited}"
+    if newly(UNREAD_NOTICE) == 1:
+        return f"told of its call, {waited}"
     if newly(coding_tool.TEXT_CUT_OFF) == 1:
         return f"the call refused, {waited}"
     return f"asked again, {waited}" if _sent(after) == _sent(before) else "gone on"
@@ -341,11 +354,13 @@ def _what_followed(seen, n):
 @pytest.mark.parametrize("kind", sorted(MODELS))
 def test_only_a_whole_reply_ends_a_coding_run(db, make, monkeypatch, caplog, kind):
     """GAP-92: a reply that was cut off, or that broke off, without a call ended the Run as done on
-    each of these workers, and a call that was all there of an answer without its end was run. One
-    Run meets every ending, each behind a call that is answered."""
+    each of these workers, and a call that was all there of an answer without its end was run.
+    GAP-123: so did a reply with a call that could not be read. One Run meets every ending, each
+    behind a call that is answered."""
     caplog.set_level(logging.WARNING)
     script, at = [], {}
-    for name, answer in {**CUT_OFF, **CUT_OFF_BEHIND_A_CALL, **BROKEN, **EMPTY}.items():
+    endings = {**CUT_OFF, **CUT_OFF_BEHIND_A_CALL, **BROKEN, **EMPTY, **UNREADABLE}
+    for name, answer in endings.items():
         script.append(said(shell(f"echo before {name}")))
         at[name] = len(script)
         script.append(answer)
@@ -357,9 +372,14 @@ def test_only_a_whole_reply_ends_a_coding_run(db, make, monkeypatch, caplog, kin
         refused["cut off in a call"] = "the call refused, at once"
     assert (seen.run.status, seen.run.error) == ("completed", None), seen.said
     assert {name: _what_followed(seen, n) for name, n in at.items()} == {
-        **dict.fromkeys(CUT_OFF, "told why, at once"),
+        **dict.fromkeys(CUT_OFF, "told of its limit, at once"),
         **dict.fromkeys(BROKEN, "asked again, after a wait"),
         **dict.fromkeys(EMPTY, "asked again, at once"),
+        # this worker refuses such a call itself, and the others leave it to the engine
+        **dict.fromkeys(
+            UNREADABLE,
+            "asked again, after a wait" if kind == "bonsai" else "told of its call, at once",
+        ),
         **refused,
     }
     # nothing of these replies is kept, sent back or run; a call that is refused has its answer
@@ -375,8 +395,9 @@ def test_only_a_whole_reply_ends_a_coding_run(db, make, monkeypatch, caplog, kin
     assert seen.said.count('"status": "complete"') == 1
     # whether a reply had come is what decides how often the Run may ask again
     counted = re.findall(r"failed in a row: (\d) calls, (\d) replies", caplog.text)
-    assert dict(zip(BROKEN, counted, strict=True)) == {
-        name: ("1", "0") if name in UNSERVED else ("0", "1") for name in BROKEN
+    broken = [*BROKEN, *(UNREADABLE if kind == "bonsai" else [])]
+    assert dict(zip(broken, counted, strict=True)) == {
+        name: ("1", "0") if name in UNSERVED else ("0", "1") for name in broken
     }
 
 
@@ -388,6 +409,10 @@ LOST = {
         "REPLY_CUT_OFF",
     ),
     "broken off": (BROKEN["a call and no end"], "REPLY_BROKEN"),
+    "with a call that nobody can read": (
+        UNREADABLE["a line break in a command"],
+        "REPLY_BROKEN",
+    ),
     "empty": (EMPTY["only thoughts"], "EMPTY_REPLY"),
 }
 
@@ -563,15 +588,178 @@ def test_a_run_without_the_key_of_its_provider_is_never_completed(
 
 
 @pytest.mark.invariant("INV-COD-39")
+@pytest.mark.parametrize("lost", ["cut off in its words", "a line break in a command"])
 @pytest.mark.parametrize("kind", ["deepseek", "hermes", "vllm"])
-def test_any_other_run_ends_with_a_reply_that_was_cut_off(db, make, monkeypatch, kind):
+def test_any_other_run_ends_with_a_reply_that_is_not_whole(
+    db, make, monkeypatch, kind, lost
+):
     """A person reads that reply, and can ask for the rest."""
-    seen = play(
-        db, make, monkeypatch, kind, [CUT_OFF["cut off in its words"]], coding=False
-    )
+    answer = {**CUT_OFF, **UNREADABLE}[lost]
+    seen = play(db, make, monkeypatch, kind, [answer], coding=False)
     assert seen.run.status == "completed" and len(seen.calls) == 1
     assert [message.role for message in seen.thread] == ["user", "assistant"]
     assert TALK in seen.thread[-1].content
+
+
+# --- INV-COD-39: a call that nobody can read ------------------------------------------------------
+
+
+@pytest.mark.invariant("INV-COD-39")
+@pytest.mark.parametrize("kind", sorted(MODELS))
+def test_a_call_with_a_brace_too_many_is_run_or_asked_for_again(
+    db, make, monkeypatch, kind
+):
+    """Some workers read such a call and others do not. It is never lost without a word."""
+    written = said(TALK + shell("echo once").replace("}}", "}}}"))
+    seen = play(db, make, monkeypatch, kind, [written])
+    assert seen.run.status == "completed" and len(seen.calls) == 2
+    followed = _what_followed(seen, 0)
+    if seen.ran:
+        assert (seen.ran, followed) == (["echo once"], "gone on")
+    else:
+        assert followed in ("told of its call, at once", "asked again, after a wait")
+
+
+BARE = '{"name": "terminal", "arguments": {"command": "echo never"}}'
+#: Calls in forms that Core reads from no reply. Open-weight models write them, above all where
+#: their own server was to read them and is not set up for it.
+FORMS = {
+    "JSON behind words": f"{TALK}\n{BARE}",
+    "JSON in a fence behind words": f"{TALK}\n```json\n{BARE}\n```",
+    "JSON that is not whole": BARE.replace("}}", "}"),
+    "Kimi": "<|tool_calls_section_begin|><|tool_call_begin|>functions.terminal:0"
+    '<|tool_call_argument_begin|>{"command": "echo never"}<|tool_call_end|>'
+    "<|tool_calls_section_end|>",
+    "DeepSeek": "<｜tool▁calls▁begin｜><｜tool▁call▁begin｜>function<｜tool▁sep｜>terminal\n"
+    '```json\n{"command": "echo never"}\n```<｜tool▁call▁end｜><｜tool▁calls▁end｜>',
+    "DeepSeek, newer": '<｜DSML｜function_calls>\n<｜DSML｜invoke name="terminal">\n'
+    '<｜DSML｜parameter name="command" string="true">echo never</｜DSML｜parameter>\n'
+    "</｜DSML｜invoke>\n</｜DSML｜function_calls>",
+    "GPT-OSS": "<|channel|>commentary to=functions.terminal <|constrain|>json<|message|>"
+    '{"command": "echo never"}<|call|>',
+    "Llama": '<|python_tag|>{"name": "terminal", "parameters": {"command": "echo never"}}',
+    "Mistral": f"[TOOL_CALLS][{BARE}]",
+    "Qwen Coder": "<tool_call>\n<function=terminal>\n<parameter=command>\necho never\n"
+    "</parameter>\n</function>\n</tool_call>",
+    "a tag that is never closed": f"{TALK} <tool_call>{BARE[:-2]}",
+    "a tag that is never closed, and words": f"{TALK} <fc>{BARE} is what I ran.",
+}
+
+
+@pytest.mark.invariant("INV-COD-39")
+@pytest.mark.parametrize("form", FORMS)
+def test_a_call_in_a_form_that_nobody_reads_is_asked_for_again(
+    db, make, monkeypatch, form
+):
+    seen = play(db, make, monkeypatch, "vllm", [said(FORMS[form]), said(shell("ls"))])
+    assert (seen.run.status, seen.ran) == ("completed", ["ls"])
+    assert _what_followed(seen, 0) == "told of its call, at once"
+
+
+@pytest.mark.invariant("INV-COD-36", "INV-COD-39")
+@pytest.mark.parametrize(
+    "written, followed",
+    [
+        (shell("echo never"), "asked again, after a wait"),
+        (FORMS["DeepSeek, newer"], "asked again, after a wait"),
+        (WITH_A_LINE_BREAK, "told of its call, at once"),
+    ],
+    ids=["whole", "in DeepSeek's form", "with a line break"],
+)
+def test_a_model_that_writes_its_call_where_data_is_due_is_asked_once_more(
+    db, make, monkeypatch, written, followed
+):
+    """The default worker's other mode takes calls as data alone. One in the text failed the Run, or
+    ended it as done."""
+    script = [said(written, as_text=True), said(shell("ls"))]
+    seen = play(db, make, monkeypatch, "bonsai", script)
+    assert (seen.run.status, seen.ran) == ("completed", ["ls"])
+    assert _what_followed(seen, 0) == followed
+
+
+#: Replies that speak of calls and make none, as those about the code of an agent do.
+SPEAK_OF_CALLS = {
+    "names the tags": "I read <tool_call> and </tool_call> now, and a lone <fc> as well.",
+    "names a form": "The reader knows [TOOL_CALLS] and <|python_tag|> now.",
+    "shows a call and goes on": f"A call like {BARE} is read now.",
+    "ends with other JSON": 'It prints this: {"name": "Ada", "total": 3}',
+}
+
+
+@pytest.mark.invariant("INV-COD-39")
+@pytest.mark.parametrize("words", SPEAK_OF_CALLS)
+def test_a_reply_that_only_speaks_of_calls_ends_its_run(db, make, monkeypatch, words):
+    seen = play(db, make, monkeypatch, "vllm", [said(SPEAK_OF_CALLS[words])])
+    assert seen.run.status == "completed" and len(seen.calls) == 1
+
+
+def _read(*deltas, finish="tool_calls"):
+    """What the stream normaliser says at the end of a reply, and the calls that it hands on."""
+    steps = [({"delta": delta, "finish_reason": None}) for delta in deltas]
+    steps.append({"delta": {}, "finish_reason": finish})
+
+    async def frames():
+        for step in steps:
+            yield {"choices": [{"index": 0, **step}]}
+
+    async def go():
+        return [e async for e in DeltaNormalizer.async_iter_deltas(frames(), "run_1")]
+
+    *events, end = asyncio.run(go())
+    assert end["type"] == "provider_finish"
+    calls = [event["content"] for event in events if event["type"] == "tool_call"]
+    return end.get("calls"), len(calls)
+
+
+def _part(index, name=None, arguments=""):
+    function = {"name": name, "arguments": arguments}
+    return {"tool_calls": [{"index": index, "function": function}]}
+
+
+@pytest.mark.invariant("INV-COD-39")
+@pytest.mark.parametrize(
+    "deltas, begun, read",
+    [
+        ([{"content": "Done."}], None, 0),
+        ([_part(0, "ls"), _part(1, "ls", '{"a": 1}')], 2, 2),
+        ([_part(0, "ls", '{"a": '), _part(0, None, "1}")], 1, 1),
+        # the same call twice, and as data and in the text: a worker runs it once
+        ([_part(0, "ls", '{"a": 1}'), _part(1, "ls", '{"a":1}')], 1, 2),
+        ([_part(0, "ls", '{"a": 1}'), {"content": call("ls", a=1)}], 1, 2),
+        # no JSON, no object, and no name
+        ([_part(0, "ls", '{"a": 1'), _part(1, "ls", '{"b": 1')], 2, 2),
+        ([_part(0, "ls", "[1]"), _part(1, None, '{"a": 1}')], 2, 1),
+        # a slot that some servers leave empty beside the calls is none
+        ([_part(0, "ls"), _part(1, None, "{}"), _part(2)], 1, 1),
+        ([{"content": call("ls") + call("ls", a=1) + "<fc>{}</fc>"}], 3, 2),
+    ],
+)
+def test_the_end_of_a_reply_says_how_many_calls_it_began(deltas, begun, read):
+    """Each once, however it came, and those that cannot be read as well."""
+    assert _read(*deltas) == (begun, read)
+    # and so where the provider ends its stream without naming the calls as its reason
+    assert _read(*deltas, finish="stop") == (begun, read)
+
+
+@pytest.mark.invariant("INV-COD-39")
+def test_the_compiled_reader_counts_the_calls_too(monkeypatch):
+    """Core's image reads the tags with a compiled module, which this suite does not build. It
+    hands over the text of each block, and Core reads the call."""
+    blocks = [BARE, BARE[:-1], " and ", BARE.replace("never", "ever")]
+    made = [
+        {"type": "tool_call_raw_xml", "content": block, "run_id": "run_1"}
+        for block in blocks
+    ]
+    states = {"content": 0}
+    reader = SimpleNamespace(
+        ST_CONTENT=0, process_buffer=lambda *a: (made, "", 0, 0, True, "")
+    )
+    module = "src.api.entities_api.clients.delta_normalizer"
+    monkeypatch.setattr(f"{module}._RS_AVAILABLE", True)
+    monkeypatch.setattr(f"{module}._RS", reader, raising=False)
+    monkeypatch.setattr(f"{module}._PY_STATE_TO_INT", states, raising=False)
+    monkeypatch.setattr(f"{module}._INT_TO_PY_STATE", {0: "content"}, raising=False)
+    assert _read({"content": "read by the module"}, finish="stop") == (3, 2)
 
 
 # --- INV-COD-39 on the managed families: what the model is told, and where -----------------------
@@ -746,6 +934,7 @@ def test_what_a_model_is_told_when_its_run_goes_on():
     assert say("cut_off", 3, 10) == NOTICE
     assert say("cut_off", 9, 10) == f"{NOTICE}\n{model_calls._close(2, 10)}"
     assert say("cut_off", None, None) == NOTICE
+    assert say("unread_call", 9, 10) == f"{UNREAD_NOTICE}\n{model_calls._close(2, 10)}"
     # a reason that this version does not know (another one stored it) is not made up
     assert say("some_other", 3, 10) == ""
     for word in (
@@ -755,6 +944,14 @@ def test_what_a_model_is_told_when_its_run_goes_on():
         "call the next tool",
     ):
         assert word in NOTICE
+    for word in (
+        "could not be read",
+        "no tool call of that reply was run",
+        "one valid JSON object",
+        r"a line break inside a text as \n",
+        "reply in words alone",
+    ):
+        assert word in UNREAD_NOTICE
 
 
 # --- INV-COD-39 in the condensed context ---------------------------------------------------------
@@ -1115,6 +1312,7 @@ def test_the_log_holds_nothing_of_what_a_run_says_or_is_told(
         said(f"{WORDS} {shell(COMMAND)}", thinks=THOUGHT),
         said(f"<decision>{DECIDED}</decision>{shell('ls')}"),
         said(shell("ls"), garbage=UNREAD),
+        said(shell("ls")),
         said(f"{WORDS} {unread}"),
     ]
     seen = play(db, make, monkeypatch, kind, script)

@@ -26,7 +26,8 @@ Coding tool (specs/016-coding-agent, phase 2a):
 - A reply that its completion budget cut off executes none of its tool calls (INV-COD-11), on
   every worker: the turn's finish reason comes from ``_provider_deltas`` or from the frame that
   a worker passes on (``_note_provider_finish``). One that called no tool does not end the Run:
-  the model is asked again, and told why (INV-COD-39).
+  the model is asked again, and told why (INV-COD-39). A reply that began a call which nobody can
+  read does not end it either, and none of its other calls runs.
 - A coding Run whose model call failed for a passing reason asks its model again: up to three times
   in a row while nothing of an answer has come (the provider was away), and once in a row after a
   reply that came and is of no use, because that one is paid for (INV-COD-36).
@@ -242,9 +243,11 @@ class OrchestratorCore(
     code_mode: bool = False
     # Set by a worker when its last model turn ended with no reply and no tool call.
     _empty_turn: bool = False
-    # Why a coding Run goes on after its last model turn, which called no tool (INV-COD-39): one of
-    # the reasons in ``coding_tool.TEXTS_GOES_ON``, or None.
+    # Why a coding Run goes on after its last model turn, of which nothing is kept (INV-COD-39): one
+    # of the reasons in ``coding_tool.TEXTS_GOES_ON``, or None.
     _goes_on: Optional[str] = None
+    # How many tool calls the last model turn began, those that nobody can read among them.
+    _calls_begun: int = 0
 
     # ------------------------------------------------------------------
     # Abstract provider interface
@@ -661,9 +664,10 @@ class OrchestratorCore(
             state.current_block = "decision"
 
     def _note_provider_finish(self, chunk: Any) -> None:
-        """Keep the finish reason of a turn whose worker passes the normaliser's last frame on.
+        """Keep what the normaliser's last frame says of a turn whose worker passes it on: its
+        finish reason and how many calls it began.
 
-        ``_provider_deltas`` keeps it for the workers that read the stream through it; the
+        ``_provider_deltas`` keeps them for the workers that read the stream through it; the
         workers that read the normaliser themselves pass the frame on instead, so the engine
         reads it here, and the cut-off rule holds whatever the worker (INV-COD-11).
         """
@@ -675,6 +679,7 @@ class OrchestratorCore(
             return
         if isinstance(frame, dict) and frame.get("type") == "provider_finish":
             self._provider_finish_reason = frame.get("reason")
+            self._calls_begun = frame.get("calls") or 0
 
     def _flag_empty_turn(self, run_id: str, reply: str, tool_calls_batch: Any) -> bool:
         """
@@ -724,7 +729,10 @@ class OrchestratorCore(
           in it is not executed and its words are not kept (INV-COD-36);
         - a reply that the limit of output tokens cut off before it called a tool says nothing of
           the end of the task. Nothing of it is kept, and the Run goes on (INV-COD-39). With a
-          call it goes to the engine, which refuses the call (INV-COD-11).
+          call it goes to the engine, which refuses the call (INV-COD-11);
+        - a reply that began more calls than the worker could read lost one of them. Its model would
+          wait for a result that nobody owes it, or take the command as done, and a reply that
+          seems to call no tool would end the Run. Nothing of it is kept or run (INV-COD-39).
 
         A whole reply without a call would end the Run. When the Run may have changed its workspace,
         the engine keeps the reply and checks the work first (``_check_work``, INV-COD-41).
@@ -738,6 +746,9 @@ class OrchestratorCore(
                     self._goes_on = coding_tool.CUT_OFF
                     return TurnEnd(kept=False, ends=False)
                 return TurnEnd(kept=True, ends=True)
+            if self._calls_begun > len(tool_calls_batch or ()):
+                self._goes_on = coding_tool.UNREAD_CALL
+                return TurnEnd(kept=False, ends=False)
         if self._flag_empty_turn(run_id, reply, tool_calls_batch):
             return TurnEnd(kept=False, ends=False)
         if (
@@ -1120,8 +1131,8 @@ class OrchestratorCore(
                 self._goes_on = None
                 self._reply_to_check = None
                 self._back_to_work = False
-                # Each turn reports its own finish reason (the cut-off rule reads it).
-                self._provider_finish_reason = None
+                # Each turn reports its own finish reason (the cut-off rule reads it) and calls.
+                self._provider_finish_reason, self._calls_begun = None, 0
                 # Whether the client was shown words of this turn.
                 shown = False
 
@@ -1264,11 +1275,13 @@ class OrchestratorCore(
 
                 if self._goes_on is not None:
                     if not self._ask_for_another_reply():
-                        raise SafeError(REPLY_CUT_OFF)
-                    # A coding Run's reply that called no tool and does not end the Run: the model
-                    # is asked again, a turn of the budget, and its context says why (INV-COD-39).
+                        cut = self._goes_on == coding_tool.CUT_OFF
+                        raise SafeError(REPLY_CUT_OFF if cut else REPLY_BROKEN)
+                    # A coding Run's reply of which nothing is kept and that does not end the Run:
+                    # the model is asked again, a turn of the budget, and its context says why
+                    # (INV-COD-39).
                     LOG.warning(
-                        "ORCHESTRATOR ▸ [Run: %s] Turn %s called no tool and does not end "
+                        "ORCHESTRATOR ▸ [Run: %s] Turn %s is not kept and does not end "
                         "the Run: %s",
                         run_id,
                         turn_count,

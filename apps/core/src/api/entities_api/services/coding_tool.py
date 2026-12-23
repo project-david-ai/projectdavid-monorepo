@@ -103,15 +103,22 @@ TEXT_CUT_OFF = (
     "Your last reply was cut off before its tool call was complete. "
     "Make the change in smaller steps."
 )
-#: Why a coding Run goes on after a reply that called no tool, and what its model is told of it
+#: Why a coding Run goes on after a reply of which nothing is kept, and what its model is told of it
 #: (INV-COD-39; contracts/coding-tools.md, 6). The reason is what is kept, never the text.
-CUT_OFF = "cut_off"
+CUT_OFF, UNREAD_CALL = "cut_off", "unread_call"
 TEXTS_GOES_ON = {
     CUT_OFF: (
         "Note from the platform: your last reply reached the limit of output tokens before it "
         "called a tool, so it was cut off and nothing of it was kept. Think less at a time and "
         "work in smaller steps: call the next tool soon, and write a long file in several calls. "
         "If the work is done, reply with a shorter summary."
+    ),
+    UNREAD_CALL: (
+        "Note from the platform: your last reply began a tool call that could not be read, so no "
+        "tool call of that reply was run and nothing of it was kept. Make the call again in the "
+        "form that you were given for tool calls. Its name and arguments must be one valid JSON "
+        'object: write a line break inside a text as \\n, a quotation mark as \\" and a backslash '
+        "as \\\\. If you did not mean to call a tool, reply in words alone."
     ),
 }
 TEXT_UNAVAILABLE = "The coding session is not available."

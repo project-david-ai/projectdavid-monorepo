@@ -807,6 +807,16 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   Deep research makes the Run a supervisor of workers with their own threads, whose reports come back as
   the results of a tool. An explorer's Assistant declares the coding tool in plan mode and nothing else.
   `git show 52b531c:$C/services/coding_explore.py | grep -n 'tools=\['`.
+- **E89** (2026-12-23, played on the engine at 7111fe6 with every worker, its real client and a scripted server)
+  A tool call that could not be read left no trace but a line in the log. Eleven kinds of worker read calls from
+  the text; `fc_parser` and `_extract_json` drop a block whose JSON is broken, and
+  `normalize_structured_function_calls` a call that came as data with such arguments. A coding Run with nothing
+  else in its reply was completed there, and one with another call ran that one alone. An answer of a managed
+  model ends in an error instead and is asked for again (GAP-81). The two ways to read do not agree: a block with
+  a brace too many is a call for the workers that take the reader's events, and none for those that read the text
+  again. A model on vLLM or Ollama whose server was not told how to read its calls writes them in its own form,
+  which stood in the words and ended the Run too.
+  `git grep -n 'invalid JSON arguments\|Failed to extract JSON' 7111fe6 -- $C`.
 
 ## 3. Outside facts (read 2026-12-17)
 
@@ -2915,6 +2925,25 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   Alternatives: three tries, as before; none (GAP-81: about one answer in 120 broke off, and a task makes
   fifty calls or more); one try for each sort. Every other Run keeps what it had: one more after an empty
   reply and none after a failure. Rules: INV-COD-36, INV-COD-39, INV-COD-11 and PI-13, restated.
+- **D126 A call that nobody can read is asked for again (T150, 2026-12-23).** D104 says that a reply which was cut
+  off is no end of the task. Neither is one with a broken call, and its model was not even told (E89).
+  - *Count, then compare.* The reader of the stream sees every call that a reply began, and the worker knows the
+    calls that it can use. Neither knows alone that one is missing, because some workers take what the reader
+    found and others read the text again, more strictly. So the reader hands on a number, and the engine
+    compares. A call that came twice, as data and in the text, counts once, as a worker runs it once.
+  - *Told what was wrong.* A model that writes line breaks as they stand in a file would write the same again. The
+    message says how a line break, a quotation mark and a backslash stand in JSON.
+  - *None of the reply's calls runs.* One that comes behind the lost one may build on it, and the model would be told of
+    results in an order that it did not write.
+  - *Forms of a model's own.* Core does not read them, because the server that knows the model can, and tells the
+    model again which form is asked for. Only a reply that ends with such a call counts: an agent works on the code
+    of agents too, and a summary may show a call and go on.
+
+  Alternatives: mending the JSON (what a command was to be is the model's to say, and a wrong guess is run); an
+  answer that says what is wrong, as for a call with a bad argument (it must name the call it answers, and
+  there is none that can be stored); asking again without a word (the model would not know why). Every other Run ends
+  with such a reply, as before: a person reads it. What stays: a reply that shows a call as its very last words
+  is asked for once more. Rule: INV-COD-39, restated.
 
 ## 5. Relation to each bounded context
 

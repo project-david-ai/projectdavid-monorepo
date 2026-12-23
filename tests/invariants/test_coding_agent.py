@@ -3588,11 +3588,8 @@ def test_a_strict_stream_hands_a_coding_runs_cut_off_reply_to_the_engine(
     if kind == "managed":
         assert worker._provider_finish_reason == "length"
     else:
-        assert {
-            "type": "provider_finish",
-            "reason": "length",
-            "run_id": "run",
-        } in frames
+        [finish] = [f for f in frames if f.get("type") == "provider_finish"]
+        assert finish["reason"] == "length"
     assert [f for f in frames if f.get("type") == "error"] == []
 
 

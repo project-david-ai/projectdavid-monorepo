@@ -373,12 +373,19 @@ the session's own `/tmp`, where long outputs are kept (section 3); nothing else 
 | an address that neither the owner nor a search nor a page named (section 13) | `This page was not opened: its address came neither from the user nor from a web search or a page that you read. Search for what you need, or read a page that links to it.` |
 | a call outside the session that failed and brought no text, or that went through and brought none (section 13) | `The call failed, and nothing came back.` or `The call went through, and its answer holds no text.` |
 
-One text stands in no answer of a tool but in a message of its own, after a reply that was cut off before
-it called one (section 6):
+Two texts stand in no answer of a tool but in a message of their own (section 6). After a reply that was cut
+off before it called one:
 
 > Note from the platform: your last reply reached the limit of output tokens before it called a tool, so it
 > was cut off and nothing of it was kept. Think less at a time and work in smaller steps: call the next tool
 > soon, and write a long file in several calls. If the work is done, reply with a shorter summary.
+
+And after a reply with a call that could not be read:
+
+> Note from the platform: your last reply began a tool call that could not be read, so no tool call of that
+> reply was run and nothing of it was kept. Make the call again in the form that you were given for tool calls.
+> Its name and arguments must be one valid JSON object: write a line break inside a text as \n, a quotation mark
+> as \" and a backslash as \\. If you did not mean to call a tool, reply in words alone.
 
 The placeholders are numbers only. The texts reach the model; the record and the logs hold the
 outcome only (INV-COD-10). A command that was not run is `refused` since tasks T117; it was `ok` before.
@@ -411,9 +418,24 @@ outcome only (INV-COD-10). A command that was not run is `refused` since tasks T
   just then is asked again without the message. A reply whose stream ended without a finish reason and
   left nothing open is a whole one, because some servers name none. Every other Run ends with a cut-off
   reply, as before.
+- **A call that cannot be read (INV-COD-39, tasks T150, research D126).** A tool call whose JSON is broken, one
+  that the reply never closed and one with which the reply ends in a form that Core does not read is no reply
+  in words alone, so it must not end the task, and the model must not take the call for done. Such a reply is
+  treated as one that was cut off before it called a tool: nothing of it is stored, none of its other calls is
+  run, and the model is asked again at once and told, in the second message of section 5, how to write the
+  call; the reason is stored as `unread_call`. When it is the second reply in a row that is of no use the Run
+  fails with the words and the reason code of a reply that did not arrive whole (below). The reader of the
+  stream counts the calls that a reply began, each once, however often it came, and names their number in its
+  last frame (`provider_finish`, `calls`); the engine compares it with the calls that the worker found. The
+  forms that Core knows and does not read are those of Kimi, DeepSeek, GPT-OSS, Llama, Mistral and Qwen Coder
+  models, and a bare JSON object with `name` and `arguments`; each counts only where the reply ends with it. A
+  reply that names the tags of a call, or shows one and goes on, is a whole one. The streams that take calls as
+  data alone (the managed models, the default worker's native mode) refuse the whole answer instead, which is a
+  call that failed (below). Every other Run ends with such a reply, as before.
 - **One more reply in a row (INV-COD-36, tasks T149, research D125).** Whoever pays for a Run's calls pays
   for a reply that is of no use as for any other. That is a reply that broke off or is no whole turn, one
-  that was cut off (with a call in it or without) and one that says nothing and calls nothing (PI-13). After
+  that was cut off (with a call in it or without), one with a call that cannot be read and one that says
+  nothing and calls nothing (PI-13). After
   one of them the Run asks for one more, and when that one is of no use either, whatever is wrong with each,
   it fails with the words and the reason code of the last one: `reply_broken`, `reply_cut_off` or
   `empty_reply`. A call that failed in between, before anything of an answer had come, changes nothing in
@@ -424,8 +446,8 @@ outcome only (INV-COD-10). A command that was not run is `refused` since tasks T
   HTTP 408, 409, 425, 429 or 5xx, an error in the stream, a billing service that is away, or an answer
   that is no whole turn: no end; no finish reason in the middle of something; a finish reason that denies
   its calls, or that says that a part was withheld (`content_filter`) or that the provider gave up
-  (`error`, `abort`, `insufficient_system_resource`); a frame that cannot be read; arguments that are no
-  JSON. While nothing of an answer has come it waits 1, 5 and 20 seconds before the first, second and third
+  (`error`, `abort`, `insufficient_system_resource`); a frame that cannot be read; on a stream that takes calls
+  as data alone, arguments that are no JSON. While nothing of an answer has come it waits 1, 5 and 20 seconds before the first, second and third
   further try in a row; then the Run fails as before. An answer has begun with its first frame that is not
   itself the report of an error. After one that had begun, whatever ended it (the settlement of a whole one
   that failed as well), the Run waits one second and asks for one more reply in a row, as the rule above

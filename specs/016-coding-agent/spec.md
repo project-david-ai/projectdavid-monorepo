@@ -708,8 +708,14 @@ server.
   or while it still reasons: such a reply says nothing of the end of the task, so nothing of it is kept,
   the model is asked again and is told that it was cut off and to work in smaller steps (INV-COD-39, tasks
   T116).
+- The model writes a tool call that Core cannot read: with a line break or a quotation mark in its JSON that
+  is not escaped, with a brace too few, with no closing tag, or in a form of its own that its server was to
+  read and did not. Nothing of the reply is kept, none of its other calls runs, and the model is asked again
+  and is told how to write the call. A reply that only speaks of such a form ends the task as any other
+  (INV-COD-39, tasks T150).
 - The model's next reply is of no use either, whatever is wrong with each of the two: cut off, with a call
-  in it or without one, broken off or empty. Both are paid for, so the Run asks for no third one. It ends as
+  in it or without one, broken off, with a call that cannot be read or empty. Both are paid for, so the Run
+  asks for no third one. It ends as
   failed, in words that say what was wrong with the last one, and when it was cut off what its owner can
   change (INV-COD-36, INV-COD-39, tasks T149).
 - The model's answer is only a part of one: the provider withheld the rest, gave up or broke the stream
@@ -1066,7 +1072,8 @@ Phase 2 (coding tools):
   owner's cancel MUST end the wait. While nothing of an answer has come it MUST ask at most three times
   more in a row, after a growing wait. Whoever pays for the Run MUST NOT pay for more than one further
   reply in a row: after an answer that had begun the Run MUST ask for one more, MUST count it together with
-  the replies that are of no use for another reason (cut off, FR-020 and FR-069; empty, PI-13), whatever
+  the replies that are of no use for another reason (cut off, FR-020 and FR-069; with a call that cannot be
+  read, FR-084; empty, PI-13), whatever
   failed in between, and MUST fail in words that say so when that one is of no use either. A refusal MUST
   end the Run at once. This holds whoever serves the
   model. Contract:
@@ -1181,6 +1188,14 @@ Phase 2 (coding tools):
   that its instructions, its owner, a web search or a page that was read there named, and as it was written
   there. An address that the model could have made another source say MUST NOT count. Contract:
   contracts/coding-tools.md, section 13. Invariant: INV-COD-51.
+- **FR-084** (a call that cannot be read; tasks T150, built on 2026-12-23): A tool call that a coding Run's
+  model began and that Core cannot read MUST NOT be lost without a word, on any worker: one whose JSON is
+  broken, one that was never closed, and one with which the reply ends in a form that Core does not read.
+  Nothing of such a reply may be stored, none of its calls may be run, and it MUST NOT end the Run. The model
+  MUST be asked again within the limit of FR-065 and MUST be told that a call could not be read and how to
+  write one, as FR-069 says of such a message. With no try left the Run MUST fail in words that say so. A
+  reply that names the tags of a call, or that shows one and goes on, MUST be taken as it is. Contract:
+  contracts/coding-tools.md, section 6. Invariant: INV-COD-39.
 - **FR-079** (reads of one reply; tasks T122, built on 2026-12-23): Neighbouring calls of one reply that Core
   proves to only read MUST run at the same time, within a bound that the operator sets; every other call MUST run
   alone and in its place. Results, frames, records and the state of the shell MUST be those of the same calls one

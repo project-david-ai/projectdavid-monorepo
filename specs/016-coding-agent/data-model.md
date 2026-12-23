@@ -192,8 +192,8 @@ Beside it, the message that holds a turn's calls keeps in its metadata what the 
 them and which step of the Run the turn was (`coding_note`, `{"text": <the words>, "step": <a whole
 number above 0>}`, each of the two only when there is one; tasks T108 and T114): both are the
 turn's, no change to what a call sees, and have no event. Beside the step, `"went_on"` lists the replies
-right before the turn that called no tool and did not end the Run, each as its step and the reason
-(`[[4, "cut_off"]]`; tasks T116), when there were any. The line with the steps that are left (tasks
+right before the turn of which nothing was kept and that did not end the Run, each as its step and the reason
+(`[[4, "cut_off"]]`; tasks T116, and since T150 `unread_call` too), when there were any. The line with the steps that are left (tasks
 T112) is stored nowhere, nor is the message that says why such a reply did not end the Run. Every context
 makes them again from the turn that follows, so they stand in the Run's later calls where they first
 stood (tasks T114). The budget that the line counts
@@ -224,7 +224,7 @@ Rules: INV-COD-12 (the system message, the thread's first user message, the Run'
 whole tool exchanges always stay; nothing stored is edited), INV-COD-35 (the words beside a call go
 back to the model with it), INV-COD-38 (the newest result ends with the steps that are left, from the
 middle of the budget on, and goes on to say so in the Run's later calls), INV-COD-39 (a reply that was
-cut off does not end the Run, and the model is told why), INV-COD-37 and INV-RUN-08
+cut off or whose call could not be read does not end the Run, and the model is told why), INV-COD-37 and INV-RUN-08
 (between two condensations a context only grows at its end, so a prompt cache can serve each call from
 the one before), INV-COD-13 (a summary is trusted only
 when an event of this kind records it with a matching digest; it is accounted; exhaustion ends the
@@ -390,7 +390,8 @@ New reason codes: for `coding_session_closed`, `run_ended`, `attempt_superseded`
 `idle`, `lifetime`, `limit`, `sandbox_error`, `erasure`, since phase 2b `network_changed`, and in phase 2c `git_changed`; for the Run, `context_exhausted` and, since tasks
 T116, `reply_cut_off` (each an `agent_run_failed` of spec 014 with that code), and since tasks T119
 `unverified`, for a Run whose work the project's own tests do not bear out (INV-COD-42), and since tasks T149
-`reply_broken`, for a Run whose last reply did not arrive whole (INV-COD-36). `operation` is one
+`reply_broken`, for a Run whose last reply did not arrive whole (INV-COD-36) or held a call that could not be
+read (INV-COD-39). `operation` is one
 of `command`, `input`, `reset`,
 `view`, `create`, `str_replace`, `insert`, `undo_edit`, and since T119, for the platform's own two calls
 before a Run may end, `plan` (the Action `coding.check`: what there is to check) and `check` (a `terminal`

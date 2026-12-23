@@ -57,6 +57,44 @@ except ImportError:
     )
 
 
+#: How a tool call begins that stands in a reply's words, where nobody reads it: a bare JSON one, and
+#: those of open-weight models in forms of their own, which their server should have read.
+_CALL_IN_THE_WORDS = re.compile(
+    r'\{\s*"name"\s*:\s*"[^"]+"\s*,\s*"arguments"\s*:'
+    r"|<\|tool_call_argument_begin\|>|<\|channel\|>commentary[^{]*<\|message\|>\s*\{"
+    r"|<｜tool▁call▁begin｜>|<｜DSML｜|<\|python_tag\|>|\[TOOL_CALLS\]|<function="
+)
+
+
+class _CallsBegun:
+    """The tool calls that a reply began, those that nobody can read among them.
+
+    The same call can come twice, as data and in the text, and a worker runs it once. So calls with
+    the same name and arguments count once, and the count is never above the number of calls that a
+    worker finds in a reply of which it can read each one.
+    """
+
+    def __init__(self) -> None:
+        self._calls: set = set()
+
+    def __len__(self) -> int:
+        return len(self._calls)
+
+    def add(self, name: Any = None, arguments: Any = None) -> None:
+        """One call as it came. One without a name or whose arguments are no JSON object is like
+        no other."""
+        try:
+            if isinstance(arguments, str):
+                arguments = json.loads(arguments.strip() or "{}")
+        except ValueError:
+            arguments = None
+        self._calls.add(
+            (name, json.dumps(arguments, sort_keys=True))
+            if name and isinstance(arguments, dict)
+            else object()
+        )
+
+
 class DeltaNormalizer:
     FC_START, FC_END = "<fc>", "</fc>"
     TC_START, TC_END = "<tool_call>", "</tool_call>"
@@ -124,6 +162,21 @@ class DeltaNormalizer:
 
         return None
 
+    @staticmethod
+    def _is_a_lost_call(block: str, closed: bool = True) -> bool:
+        """Whether a tagged block that cannot be read was meant as a call. A reply may also name
+        the tags in its words, and what stands between or behind them is no call then.
+        """
+        if closed:
+            return any(mark in block for mark in "{[<")
+        return block.lstrip().startswith(("{", "[", "<"))
+
+    @classmethod
+    def _ends_with_a_call(cls, text: str) -> bool:
+        """Whether a reply's words end with a call. One that goes on behind it speaks of it."""
+        text = text.rpartition(cls.TH_END)[2].strip().removesuffix(cls.MD_END).rstrip()
+        return text.endswith(("}", "]", ">")) and bool(_CALL_IN_THE_WORDS.search(text))
+
     # ── Rust-accelerated buffer processor ────────────────────────────────────
     @classmethod
     def _process_buffer_rs(
@@ -145,6 +198,8 @@ class DeltaNormalizer:
         The Rust layer emits "tool_call_raw_xml" events when it finishes an
         xml-tool block.  We intercept those here and convert them to proper
         "tool_call" events via _extract_json, keeping JSON parsing in Python.
+        A block that cannot be read becomes an "unread_block" event, which the
+        caller counts and does not hand on.
         """
         state_int = _PY_STATE_TO_INT.get(state_str, _RS.ST_CONTENT)
 
@@ -179,6 +234,9 @@ class DeltaNormalizer:
                     LOG.warning(
                         "Rust: failed to extract JSON from xml buffer of %d characters.",
                         len(ev["content"]),
+                    )
+                    events_out.append(
+                        {"type": "unread_block", "content": ev["content"]}
                     )
             else:
                 events_out.append(ev)
@@ -374,6 +432,9 @@ class DeltaNormalizer:
         the engine answers them with the cut-off rule's text instead of executing them. Without
         a call it ends like any other, and the engine reads the reason (INV-COD-39). A stream
         with strict native tool calls refuses such a reply for every other Run.
+
+        ``provider_finish`` also names the number of ``calls`` that the reply began, if any. A
+        call that cannot be read appears nowhere else, so the engine compares (INV-COD-39).
         """
         # Structured transports have already parsed model control tokens.
         strict_native_tool_calls = strict_native_tool_calls or native_only
@@ -385,6 +446,8 @@ class DeltaNormalizer:
         last_finish_reason = None
         sse_done = False
         malformed_frame = False
+        begun = _CallsBegun()
+        words = []
 
         pending_tool_calls: dict = defaultdict(
             lambda: {"index": 0, "function": {"name": "", "arguments": ""}}
@@ -580,6 +643,8 @@ class DeltaNormalizer:
                         raise BrokenAnswer(
                             "Native tool call is missing its function name"
                         )
+                    if name or args.strip() not in ("", "{}"):
+                        begun.add(name, args)
                     if name:
                         content = {"name": name, "arguments": args}
                         if strict_native_tool_calls:
@@ -609,6 +674,7 @@ class DeltaNormalizer:
                 continue
 
             buffer += seg
+            words.append(seg)
 
             # 2. Buffer → state machine (Rust accelerated when available)
             if _RS_AVAILABLE:
@@ -623,6 +689,12 @@ class DeltaNormalizer:
                     )
                 )
                 for ev in events:
+                    if ev["type"] == "unread_block":
+                        if cls._is_a_lost_call(ev["content"]):
+                            begun.add()
+                        continue
+                    if ev["type"] == "tool_call":
+                        begun.add(**ev["content"])
                     yield ev
             else:
                 # ── Pure-Python fallback ───────────────────────────────────
@@ -838,6 +910,7 @@ class DeltaNormalizer:
                                     args = parsed.get("arguments", {})
                                     if isinstance(args, dict):
                                         args = json.dumps(args)
+                                    begun.add(name, args)
                                     yield {
                                         "type": "tool_call",
                                         "content": {"name": name, "arguments": args},
@@ -848,6 +921,8 @@ class DeltaNormalizer:
                                         "Failed to extract JSON from xml buffer of %d characters.",
                                         len(xml_tool_buffer),
                                     )
+                                    if cls._is_a_lost_call(xml_tool_buffer):
+                                        begun.add()
                                 xml_tool_buffer = ""
                             continue
 
@@ -1164,6 +1239,8 @@ class DeltaNormalizer:
             for idx, data in list(pending_tool_calls.items()):
                 name = data["function"]["name"]
                 args = data["function"]["arguments"]
+                if name or args.strip() not in ("", "{}"):
+                    begun.add(name, args)
                 if name:
                     content = {"name": name, "arguments": args}
                     if cut_off:
@@ -1171,6 +1248,17 @@ class DeltaNormalizer:
                         if strict_native_tool_calls:
                             content["id"] = data.get("id")
                     yield {"type": "tool_call", "content": content, "run_id": run_id}
+
+        # ── Calls that are not whole ──────────────────────────────────────────
+        if state in ("fc", "tool_call_xml", "tool_code_xml"):
+            # The reply never closed this block. A worker closes it and tries to read it.
+            block = xml_tool_buffer + buffer
+            if parsed := cls._extract_json(block):
+                begun.add(parsed["name"], parsed["arguments"])
+            elif cls._is_a_lost_call(block, closed=False):
+                begun.add()
+        if not begun and cls._ends_with_a_call("".join(words)):
+            begun.add()
 
         # ── Flush residual buffer ─────────────────────────────────────────────
         if buffer:
@@ -1202,4 +1290,5 @@ class DeltaNormalizer:
             "type": "provider_finish",
             "reason": effective_finish_reason,
             "run_id": run_id,
+            **({"calls": len(begun)} if begun else {}),
         }

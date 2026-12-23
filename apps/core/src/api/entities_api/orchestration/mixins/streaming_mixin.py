@@ -134,7 +134,7 @@ class StreamingMixin:
             )
             if self._research_finalizing:
                 deadline = min(deadline, time.time() + 120)
-        self._provider_finish_reason = None
+        self._provider_finish_reason, self._calls_begun = None, 0
         normalizer_options = (
             {"native_only": True} if getattr(self, "NATIVE_STREAM_ONLY", False) else {}
         )
@@ -156,6 +156,7 @@ class StreamingMixin:
                     async for chunk in normalized:
                         if chunk.get("type") == "provider_finish":
                             self._provider_finish_reason = chunk.get("reason")
+                            self._calls_begun = chunk.get("calls") or 0
                             continue
                         yield chunk
         if getattr(

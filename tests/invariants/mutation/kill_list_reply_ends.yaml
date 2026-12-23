@@ -48,7 +48,7 @@ mutants:
     edits:
       - find: "        if getattr(self, \"_coding\", None):\n            reason = getattr(self, \"_provider_finish_reason\", None)\n"
         replace: "        if True:\n            reason = getattr(self, \"_provider_finish_reason\", None)\n"
-    tests: [test_coding_reply_ends.py::test_any_other_run_ends_with_a_reply_that_was_cut_off]
+    tests: [test_coding_reply_ends.py::test_any_other_run_ends_with_a_reply_that_is_not_whole]
     rationale: "The rule reaches a chat, whose answer that reached its limit is taken away from the person who reads it."
 
   - id: M-COD39-05
@@ -77,8 +77,8 @@ mutants:
     invariant: INV-COD-39
     file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
     edits:
-      - find: "                if self._goes_on is not None:\n                    if not self._ask_for_another_reply():\n                        raise SafeError(REPLY_CUT_OFF)\n"
-        replace: "                if self._goes_on is not None:\n"
+      - find: "                    if not self._ask_for_another_reply():\n                        cut = self._goes_on"
+        replace: "                    if False:\n                        cut = self._goes_on"
     tests: [test_coding_reply_ends.py::test_the_owner_pays_for_one_more_cut_off_reply_in_a_row]
     rationale: "A model that is cut off every time is asked until the Run has no turn left, and every reply is paid for."
 
@@ -95,8 +95,8 @@ mutants:
     invariant: INV-COD-39
     file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
     edits:
-      - find: "                if self._goes_on is not None:\n                    if not self._ask_for_another_reply():\n                        raise SafeError(REPLY_CUT_OFF)\n"
-        replace: "                if self._goes_on is not None:\n                    if not self._ask_for_another_reply():\n                        raise RuntimeError(REPLY_CUT_OFF)\n"
+      - find: "raise SafeError(REPLY_CUT_OFF if cut else REPLY_BROKEN)\n"
+        replace: "raise RuntimeError(REPLY_CUT_OFF if cut else REPLY_BROKEN)\n"
     tests: [test_coding_reply_ends.py::test_the_owner_pays_for_one_more_cut_off_reply_in_a_row]
     rationale: "The owner reads that something failed inside, and not that the model's replies were cut off."
 
@@ -314,6 +314,285 @@ mutants:
         replace: "                    \"finish_reason\": \"stop\",\n"
     tests: [test_coding_reply_ends.py::test_the_platforms_own_model_server_says_why_its_engine_ended_a_reply]
     rationale: "The platform's own model server says of every reply that is not streamed that it was whole."
+
+  - id: M-COD39-32
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "            if self._calls_begun > len(tool_calls_batch or ()):\n"
+        replace: "            if False:\n"
+    tests:
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[vllm]"
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[kimi]"
+    rationale: "A reply with a call that nobody can read ends a coding Run as done."
+
+  - id: M-COD39-33
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "            if self._calls_begun > len(tool_calls_batch or ()):\n"
+        replace: "            if self._calls_begun >= len(tool_calls_batch or ()):\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_reply_that_only_speaks_of_calls_ends_its_run[names a form]"
+    rationale: "A reply whose calls were all read, or that made none, counts as one that lost a call."
+
+  - id: M-COD39-34
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "            if self._calls_begun > len(tool_calls_batch or ()):\n"
+        replace: "            if self._calls_begun and not tool_calls_batch:\n"
+    tests:
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[vllm]"
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[kimi]"
+    rationale: "A call that was lost beside one that was read goes unseen, and the model waits for its result."
+
+  - id: M-COD39-35
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                self._goes_on = coding_tool.UNREAD_CALL\n                return TurnEnd(kept=False, ends=False)\n"
+        replace: "                self._goes_on = coding_tool.UNREAD_CALL\n                return TurnEnd(kept=True, ends=False)\n"
+    tests:
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[vllm]"
+    rationale: "A reply with a call that nobody could read stays in the thread."
+
+  - id: M-COD39-36
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                self._goes_on = coding_tool.UNREAD_CALL\n"
+        replace: "                self._goes_on = coding_tool.CUT_OFF\n"
+    tests:
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[vllm]"
+    rationale: "A model whose call could not be read is told that it reached its limit."
+
+  - id: M-COD39-37
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "raise SafeError(REPLY_CUT_OFF if cut else REPLY_BROKEN)\n"
+        replace: "raise SafeError(REPLY_CUT_OFF)\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_coding_run_asks_for_one_reply_more_in_a_row[cut off-with a call that nobody can read]"
+    rationale: "A Run that ends at a call that nobody can read tells its owner to allow more output tokens."
+
+  - id: M-COD39-38
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "            self._calls_begun = frame.get(\"calls\") or 0\n"
+        replace: "            pass\n"
+    tests:
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[vllm]"
+    rationale: "The engine drops the number of calls that a worker passes on."
+
+  - id: M-COD39-39
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/orchestration/mixins/streaming_mixin.py
+    edits:
+      - find: "                            self._calls_begun = chunk.get(\"calls\") or 0\n"
+        replace: ""
+    tests:
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[kimi]"
+    rationale: "The workers that read a stream through the engine drop the number of its calls."
+
+  - id: M-COD39-40
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "                                    if cls._is_a_lost_call(xml_tool_buffer):\n"
+        replace: "                                    if False:\n"
+    tests:
+      - "test_coding_reply_ends.py::test_the_end_of_a_reply_says_how_many_calls_it_began"
+    rationale: "A block of a call that cannot be read is dropped without a word."
+
+  - id: M-COD39-41
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "                        if cls._is_a_lost_call(ev[\"content\"]):\n"
+        replace: "                        if False:\n"
+    tests:
+      - "test_coding_reply_ends.py::test_the_compiled_reader_counts_the_calls_too"
+    rationale: "A block of a call that cannot be read is dropped without a word in Core's image."
+
+  - id: M-COD39-42
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "                        begun.add(**ev[\"content\"])\n"
+        replace: "                        pass\n"
+    tests:
+      - "test_coding_reply_ends.py::test_the_compiled_reader_counts_the_calls_too"
+    rationale: "In Core's image only the calls that cannot be read are counted, so one beside a whole one goes unseen."
+
+  - id: M-COD39-43
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "        return block.lstrip().startswith((\"{\", \"[\", \"<\"))\n"
+        replace: "        return True\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_reply_that_only_speaks_of_calls_ends_its_run[names the tags]"
+    rationale: "A reply that names an opening tag in its words is asked for again."
+
+  - id: M-COD39-44
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "            return any(mark in block for mark in \"{[<\")\n"
+        replace: "            return True\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_reply_that_only_speaks_of_calls_ends_its_run[names the tags]"
+    rationale: "A reply that names both tags in its words is asked for again."
+
+  - id: M-COD39-45
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "            elif cls._is_a_lost_call(block, closed=False):\n"
+        replace: "            elif False:\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_call_in_a_form_that_nobody_reads_is_asked_for_again[a tag that is never closed]"
+    rationale: "A call that breaks off behind its opening tag ends the Run as done."
+
+  - id: M-COD39-46
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "                begun.add(parsed[\"name\"], parsed[\"arguments\"])\n"
+        replace: "                pass\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_call_in_a_form_that_nobody_reads_is_asked_for_again[a tag that is never closed, and words]"
+    rationale: "A whole call whose tag is never closed is lost without a word where the worker does not read it."
+
+  - id: M-COD39-47
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "        if not begun and cls._ends_with_a_call(\"\".join(words)):\n"
+        replace: "        if False:\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_call_in_a_form_that_nobody_reads_is_asked_for_again[JSON behind words]"
+      - "test_coding_reply_ends.py::test_a_call_in_a_form_that_nobody_reads_is_asked_for_again[Kimi]"
+    rationale: "A call in a form that Core does not read ends the Run as done."
+
+  - id: M-COD39-48
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "        return text.endswith((\"}\", \"]\", \">\")) and bool(_CALL_IN_THE_WORDS.search(text))\n"
+        replace: "        return bool(_CALL_IN_THE_WORDS.search(text))\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_reply_that_only_speaks_of_calls_ends_its_run[shows a call and goes on]"
+      - "test_coding_reply_ends.py::test_a_reply_that_only_speaks_of_calls_ends_its_run[names a form]"
+    rationale: "A reply that explains how a call is written is asked for again."
+
+  - id: M-COD39-49
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "        return text.endswith((\"}\", \"]\", \">\")) and bool(_CALL_IN_THE_WORDS.search(text))\n"
+        replace: "        return text.endswith((\"}\", \"]\", \">\"))\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_reply_that_only_speaks_of_calls_ends_its_run[ends with other JSON]"
+    rationale: "A last reply that ends with a piece of JSON is asked for again."
+
+  - id: M-COD39-50
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "    r\"|<\\|tool_call_argument_begin\\|>|<\\|channel\\|>commentary[^{]*<\\|message\\|>\\s*\\{\"\n"
+        replace: ""
+    tests:
+      - "test_coding_reply_ends.py::test_a_call_in_a_form_that_nobody_reads_is_asked_for_again[Kimi]"
+      - "test_coding_reply_ends.py::test_a_call_in_a_form_that_nobody_reads_is_asked_for_again[GPT-OSS]"
+    rationale: "The calls that Kimi and GPT-OSS models write in their own form end the Run as done."
+
+  - id: M-COD39-51
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "    r\"|<｜tool▁call▁begin｜>|<｜DSML｜|<\\|python_tag\\|>|\\[TOOL_CALLS\\]|<function=\"\n"
+        replace: ""
+    tests:
+      - "test_coding_reply_ends.py::test_a_call_in_a_form_that_nobody_reads_is_asked_for_again[DeepSeek]"
+      - "test_coding_reply_ends.py::test_a_call_in_a_form_that_nobody_reads_is_asked_for_again[DeepSeek, newer]"
+      - "test_coding_reply_ends.py::test_a_call_in_a_form_that_nobody_reads_is_asked_for_again[Llama]"
+      - "test_coding_reply_ends.py::test_a_call_in_a_form_that_nobody_reads_is_asked_for_again[Mistral]"
+    rationale: "The calls that DeepSeek, Llama and Mistral models write in their own form end the Run as done."
+
+  - id: M-COD39-52
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "            if name and isinstance(arguments, dict)\n"
+        replace: "            if False\n"
+    tests:
+      - "test_coding_reply_ends.py::test_the_end_of_a_reply_says_how_many_calls_it_began"
+    rationale: "A call that came twice, as data and in the text, counts as two, and a worker runs it once."
+
+  - id: M-COD39-53
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "                    if name or args.strip() not in (\"\", \"{}\"):\n                        begun.add(name, args)\n"
+        replace: "                    if True:\n                        begun.add(name, args)\n"
+    tests:
+      - "test_coding_reply_ends.py::test_the_end_of_a_reply_says_how_many_calls_it_began"
+    rationale: "An empty slot that a server leaves beside its calls counts as a call that was lost."
+
+  - id: M-COD39-54
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "                args = data[\"function\"][\"arguments\"]\n                if name or args.strip() not in (\"\", \"{}\"):\n"
+        replace: "                args = data[\"function\"][\"arguments\"]\n                if True:\n"
+    tests:
+      - "test_coding_reply_ends.py::test_the_end_of_a_reply_says_how_many_calls_it_began"
+    rationale: "An empty slot counts as a lost call where the provider does not name the calls as its reason."
+
+  - id: M-COD39-55
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "                    if name or args.strip() not in (\"\", \"{}\"):\n                        begun.add(name, args)\n"
+        replace: ""
+    tests:
+      - "test_coding_reply_ends.py::test_the_end_of_a_reply_says_how_many_calls_it_began"
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[kimi_data]"
+    rationale: "A call that came as data and cannot be read is dropped without a word."
+
+  - id: M-COD39-56
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py
+    edits:
+      - find: "                    raise BrokenAnswer(\"G97_TEXT_TOOL_CALL_IN_NATIVE_MODE\")\n"
+        replace: "                    raise RuntimeError(\"G97_TEXT_TOOL_CALL_IN_NATIVE_MODE\")\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_model_that_writes_its_call_where_data_is_due_is_asked_once_more[in DeepSeek's form]"
+    rationale: "A coding Run fails at once when its model writes a call in a form of its own as text, where calls are due as data."
+
+  - id: M-COD39-57
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py
+    edits:
+      - find: "                    if len(tool_calls_batch) != len(calls):\n                        raise BrokenAnswer("
+        replace: "                    if len(tool_calls_batch) != len(calls):\n                        raise RuntimeError("
+    tests:
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[bonsai]"
+    rationale: "A coding Run fails at the first call that came as data and cannot be read."
+
+  - id: M-COD39-58
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py
+    edits:
+      - find: "                        raise BrokenAnswer(\"G97_NATIVE_PROVIDER_TOOL_ID_MISSING\")\n"
+        replace: "                        raise RuntimeError(\"G97_NATIVE_PROVIDER_TOOL_ID_MISSING\")\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_model_that_writes_its_call_where_data_is_due_is_asked_once_more[whole]"
+    rationale: "A coding Run fails at once when its model writes a whole call as text, where calls are due as data."
 
   # ---------------------------------------------------------------- INV-COD-36: an answer that is only a part of one, on every worker
   - id: M-COD36-24

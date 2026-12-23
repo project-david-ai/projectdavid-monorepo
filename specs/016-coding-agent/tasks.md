@@ -416,6 +416,12 @@ Run has one reason code more, `reply_broken`. An owner sees one difference: a ta
 in a row that are of no use ends there and says why, where it had further tries. How many tasks a real model
 loses or saves by it is not measured; on the calls on record it would have ended none (research D125).
 
+- [X] T150 MEDIUM [US4] [US6] Ask again for a tool call that nobody can read (GAP-123; research E89, D126; FR-084; INV-COD-39 restated, INV-COD-36 and INV-COD-37 follow; contracts/coding-tools.md, sections 5 and 6): on the eleven kinds of worker that read their model's calls from the text a call with a real line break in a command, a quotation mark that was not escaped or a brace too few was dropped, a call that came as data with broken arguments was too, and a coding Run whose reply held nothing else was completed there. The reader of the stream counts the calls that a reply began now, on both of its ways (the image's compiled one and Python's), and names their number in its last frame; when the worker found fewer the engine keeps and runs nothing of the reply and tells the model how to write the call. So it does where a reply ends with a call in a form of a model's own or with one that it never closed. The default worker's native mode, which failed the Run at such a call, asks again as the managed models do [done 2026-12-23: `clients/delta_normalizer.py`, `orchestration/mixins/streaming_mixin.py`, `orchestration/engine/orchestrator_core.py`, `services/coding_tool.py`, `workers/base_workers/default_base.py`; 6 new test functions of 45 cases in `test_coding_reply_ends.py` and three more endings in the tests of every worker, of which 50 cases fail without the comparison; M-COD39-32 to M-COD39-58] (001: T171)
+
+**Checkpoint (2026-12-23, a call that nobody can read)**: GAP-123 is closed. No setting, table, column, route, event
+type or reason code changes; the reason `unread_call` joins `cut_off` in `went_on`. How often a real model writes
+such a call is not measured, nor how often the message mends it.
+
 ## Dependencies
 
 - Phase 1 depends on nothing and can start at once. Phase 2a needs spec 014 (merged) and uses spec
