@@ -142,8 +142,8 @@ def _member(
 ) -> Optional[Member]:
     """The call as a member of a group, or None for one that has to run alone."""
     tool = call.get("name")
-    if tool not in coding_tool.CODING_TOOL_NAMES or coding_approval.needs_approval(
-        coding, tool, arguments
+    if tool not in coding_tool.CODING_TOOL_NAMES or coding_approval.asks(
+        coding, coding_tool.operation(tool, arguments)
     ):
         return None
     command = arguments.get("command")

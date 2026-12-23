@@ -196,6 +196,9 @@ class FakeNative:
 class FakeWorker(Core, Context):
     _core_owns_research_output = True
 
+    async def _end_mcp_run_sessions(self, run_id):
+        """These Runs open no session with an MCP server."""
+
     def __init__(
         self,
         role,

@@ -25,6 +25,8 @@
 # `kill_list_gateway.yaml`: the outbound gateway's, spec 017; `kill_list_limits.yaml`:
 # what a deployment offers and bounds for coding, and the shipped policy's ceilings;
 # `kill_list_model_calls.yaml`: the calls that a coding Run makes to its model, one after another;
+# `kill_list_outside.yaml`: what a coding Run asks outside its session, what the log says of any Run's
+# searches and servers, and the sessions with MCP servers;
 # `kill_list_prompt_cache.yaml`: what a provider's prompt cache can serve, whom, and how it is counted;
 # `kill_list_reply_ends.yaml`: how a model's reply ended, on every worker, and what the Run does then;
 # `kill_list_review.yaml`: the eight minor points of an independent review;
@@ -2739,8 +2741,8 @@ mutants:
     invariant: INV-ARC-03
     file: apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py
     edits:
-      - find: "f\"{type(exc).__name__}. The details are in the server log.\""
-        replace: "f\"{type(exc).__name__}: {exc}\""
+      - find: "failed: {type(exc).__name__}.\"\n"
+        replace: "failed: {type(exc).__name__}: {exc}\"\n"
     tests: [test_error_text.py::test_an_mcp_tool_that_fails_names_its_failure_by_class_and_nothing_else]
     rationale: An MCP tool failure tells the model the host and the credentials of the server it called.
 
@@ -5866,8 +5868,8 @@ mutants:
     invariant: INV-AUT-09
     file: apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py
     edits:
-      - find: "            return\n\n        action = await self._native_exec.create_action(\n"
-        replace: "            pass\n\n        action = await self._native_exec.create_action(\n"
+      - find: "            return\n\n        mcp_executor = self._get_mcp_tool_executor(call.name)\n"
+        replace: "            pass\n\n        mcp_executor = self._get_mcp_tool_executor(call.name)\n"
     tests: [test_execution_authority.py::test_a_consumer_or_mcp_call_runs_only_when_the_assistant_declared_that_function]
     rationale: A refused consumer call is still recorded as an Action and handed to the client after the model has been told no.
 

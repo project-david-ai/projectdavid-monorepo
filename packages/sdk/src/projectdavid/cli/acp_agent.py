@@ -161,7 +161,7 @@ SKIP = "skip"
 RUN = "run"
 NOT_RUN = ("declined", "expired")
 
-ToolKind = Literal["read", "edit", "execute", "other"]
+ToolKind = Literal["read", "edit", "execute", "search", "fetch", "other"]
 #: A file_editor operation's words in a tool call's title, and the call's kind.
 EDITOR_CALLS: Dict[str, Tuple[str, ToolKind]] = {
     "view": ("Read", "read"),
@@ -169,6 +169,20 @@ EDITOR_CALLS: Dict[str, Tuple[str, ToolKind]] = {
     "str_replace": ("Edit", "edit"),
     "insert": ("Edit", "edit"),
     "undo_edit": ("Undo the last edit of", "edit"),
+}
+#: What a call outside of the session does (tasks T144), for a tool call's title, and its kind.
+OUTSIDE_CALLS: Dict[str, Tuple[str, ToolKind]] = {
+    "web_search": ("Search the web for {query}", "search"),
+    "web_read": ("Open {url}", "fetch"),
+    "web_scroll": ("Read part {part} of {url}", "read"),
+    "web_find": ("Look for {query} on {url}", "search"),
+    "mcp_call": ("Call {name} of the MCP server {server}", "other"),
+}
+#: The words for a yes and for a no to such a call that waits.
+OUTSIDE_ANSWERS = {
+    "web_search": ("Search", "Don't search"),
+    "web_read": ("Open the page", "Don't open it"),
+    "mcp_call": ("Make the call", "Don't make it"),
 }
 
 Update = Union[AgentMessageChunk, ToolCallStart, ToolCallProgress]
@@ -552,7 +566,9 @@ class CodingAcpAgent:
         elif isinstance(event, CodingExploreEvent):
             await self._explore(session, event)
         elif isinstance(event, WebStatusEvent) and event.status == "failed":
-            await self._say(session, f"Error: {event.message}")
+            # A web tool's own word on a call: the call's result says how it ended.
+            if event.tool_call_id is None:
+                await self._say(session, f"Error: {event.message}")
 
     async def _call(self, session: _Session, event: CodingCallEvent) -> None:
         session.counter += 1
@@ -560,9 +576,20 @@ class CodingAcpAgent:
         session.calls[call_id] = _Call(call_id, event.tool)
         session.commands.add(event)
         session.last_call = call_id
-        locations = None
+        locations = content = None
         kind: ToolKind
-        if event.tool == "terminal":
+        if event.operation in OUTSIDE_CALLS:
+            title, kind = OUTSIDE_CALLS[event.operation]
+            title = title.format(
+                query=_code(event.query or ""),
+                url=_code(event.url or ""),
+                part=(event.page or 0) + 1,
+                name=_code(event.name or ""),
+                server=_code(event.server or ""),
+            )
+            if event.arguments:
+                content = [_shown(_fenced(event.arguments, "json"))]
+        elif event.tool == "terminal":
             kind = "execute"
             where = "the terminal"
             if event.background_id:
@@ -597,8 +624,14 @@ class CodingAcpAgent:
                 ("command", event.command),
                 ("path", event.path),
                 ("note", event.note),
+                ("query", event.query),
+                ("url", event.url),
+                ("page", event.page),
+                ("server", event.server),
+                ("name", event.name),
+                ("arguments", event.arguments),
             )
-            if value
+            if value or (key == "page" and value is not None)
         }
         await self._update(
             session,
@@ -608,6 +641,7 @@ class CodingAcpAgent:
                 kind=kind,
                 status="in_progress",
                 locations=locations,
+                content=content,
                 raw_input=raw_input,
             ),
         )
@@ -713,21 +747,20 @@ class CodingAcpAgent:
                 content=[*call.proposed] if call.proposed else None,
             ),
         )
-        terminal = event.tool == "terminal"
+        run, skip = OUTSIDE_ANSWERS.get(
+            event.operation,
+            (
+                ("Run", "Don't run")
+                if event.tool == "terminal"
+                else ("Make the change", "Don't change")
+            ),
+        )
         permission = await self._client().request_permission(
             session_id=session.thread_id,
             tool_call=ToolCallUpdate(tool_call_id=call.call_id, status="pending"),
             options=[
-                PermissionOption(
-                    option_id=RUN,
-                    name="Run" if terminal else "Make the change",
-                    kind="allow_once",
-                ),
-                PermissionOption(
-                    option_id=SKIP,
-                    name="Don't run" if terminal else "Don't change",
-                    kind="reject_once",
-                ),
+                PermissionOption(option_id=RUN, name=run, kind="allow_once"),
+                PermissionOption(option_id=SKIP, name=skip, kind="reject_once"),
             ],
         )
         outcome = permission.outcome
@@ -749,6 +782,10 @@ class CodingAcpAgent:
         session: _Session, event: CodingApprovalEvent
     ) -> List[Union[FileEditToolCallContent, ContentToolCallContent]]:
         """What a call that waits would do, as the tool call's content."""
+        if event.operation in OUTSIDE_CALLS:
+            asked = event.arguments or event.query or event.url or ""
+            lang = "json" if event.arguments else ""
+            return [_shown(_fenced(asked, lang))] if asked else []
         if event.tool == "terminal":
             return [_shown(_fenced(event.command or "", "sh"))] if event.command else []
         local = _local_path(session.root, event.path)

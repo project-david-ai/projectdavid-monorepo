@@ -234,3 +234,13 @@ Full model: [data-model.md](data-model.md).
   would run: the CLI's `--approve` showed a call that starts the shell again and brings a command
   with it without that command, and its question now says what a yes does. No method and no status is
   added, and PI-11 is unchanged; an older SDK leaves the new fields out.
+- What a coding Run asks outside its session (016 T144, 2026-12-23): `CodingCallEvent` and
+  `CodingApprovalEvent` carry `query` (the words of a web search, or what is looked for on a page), `url`
+  and `page` (a page that is read), and `server`, `name` and `arguments` (a tool of an MCP server, and all
+  that it is given, as JSON text), each `None` where a call has none. The CLI and the ACP mode say them in
+  the line of the call and ask about them before they are sent, in approve mode and, for a server's tool,
+  in plan mode; what does not fit into the line stands above the question in full. Neither declares web
+  access or an MCP server for the Assistants that it makes: they show such calls of an Assistant whose owner
+  did. No method and no status is added, and PI-11 is unchanged. An older SDK shows such a call by its
+  function's name alone and asks its old question, so a deployment whose owners use these tools updates
+  its clients with Core.

@@ -638,6 +638,47 @@ the sandbox service, the logs, the ledger or the frames.
 
 ---
 
+### User Story 13 - A coding Run looks things up outside its session, and its owner sees and decides it (Priority: P2, tasks T141 to T146)
+
+An owner gives a coding Assistant the platform's web tools, or the tools of an MCP server such as an issue
+tracker. The agent looks up how a library works, reads the page of its documentation, and files or reads an
+issue. The owner sees each of these calls like a command, with all that it asks, while the Run works and
+when they open the task later; in approve mode none of it leaves before they say yes. What comes back
+reaches the model as others' words. No such tool is on until the owner switches it on.
+
+**Why this priority**: a task often needs what is not in the repository, such as a changed interface or the
+text of an issue. An owner could switch these tools on before, and then neither saw the calls nor was asked
+about them, and nothing told the model whose words it read (research E84 to E86, GAP-119).
+
+**Independent Test**: `cd tests/invariants && python -m pytest test_coding_outside.py`: the whole way of a
+deployment with the platform's real web tools and MCP client, over a made-up search service, sites and
+server.
+
+**Acceptance Scenarios**:
+
+1. **Given** a coding Assistant whose owner switched on the web tools and attached an MCP server, **When** the
+   model searches, opens a page, reads on in it, looks something up on it or calls the server's tool,
+   **Then** whoever follows the Run is shown the call with all that it asks, then what came back and how it
+   ended, and the call's Action and event hold the operation and the facts and none of the words
+   (INV-COD-50, INV-COD-10).
+2. **Given** the same Assistant in approve mode, **When** the model searches, opens a page or calls the
+   server's tool, **Then** nothing leaves before the owner said yes, and a call that they declined, or that
+   nobody decided in time, never leaves; in plan mode the same holds for the server's tool (INV-COD-50,
+   INV-COD-27).
+3. **Given** a page, a search result or a server's answer that writes the platform's own tags, speaks in the
+   user's name or hides characters, **When** it reaches the model, **Then** it stands between two tags that it
+   could not write, with the words that others wrote it and that it gives no orders, and a summary of the
+   conversation is told the same (INV-COD-49).
+4. **Given** a model that writes an address of its own, or changes one that it found, **When** it asks for the
+   page, **Then** the page is not opened, the model is told why, and nobody is asked; an address that the
+   owner wrote, that a search found or that a page links to is opened as it was written there (INV-COD-51).
+5. **Given** any Run, coding or not, **When** it searches the web or reads a page, **Then** no log line of Core
+   names the words or the address, and an MCP server stands there with its origin alone; and when the Run has
+   ended, its sessions with MCP servers have too (INV-TOL-06 and INV-TOL-07 of
+   [009](../009-tool-integration/spec.md)).
+
+---
+
 ### Edge Cases
 
 - A client disconnects in the middle of a streamed completion: the call is not cut short. It runs
@@ -846,6 +887,23 @@ the sandbox service, the logs, the ledger or the frames.
 - The owner deletes their link, or loses access, during a session (phase 2c): Core closes the
   session's git socket at once when the link goes, and at the next replacement of its token when
   the access goes; the token is revoked and the next call closes the session with `git_changed`.
+- A page asks for a push, for a key or for an address with the code in it (tasks T142, T143): the marks tell
+  the model whose words these are; an address that it puts together is not opened; and a push and a call to
+  a server wait for the owner in approve mode. In build mode a model that follows the page can still push to
+  the session's branch, search with a piece of the code in its words and use an attached server (research R24).
+- The model finds an address in a file, in the output of a command or in a server's answer (T143): it is
+  refused, because the model could have written it there. The model can search for the page, read one that
+  links to it, or ask; the owner's message that names it, also one sent while the Run works, opens it.
+- A search engine repeats the words that it was asked (T143): an address among them counts only where the
+  results name it behind them.
+- An MCP server does not answer: the call ends at the server's own time limit, and at once when the owner
+  cancels the Run, which waits for nothing else then.
+- What comes back is longer than an output may be (T141): head and tail are kept and the line between them
+  says how much is missing. No file holds the rest; a page has further parts to read.
+- The owner declares a function of their own whose arguments look like such a call: it is handed to the
+  owner's client as before, and the call that the client answers stays the client's (T141).
+- An Assistant with the coding tool and deep research: the Run is the supervisor of its workers, whose
+  reports carry no mark (research E88); an owner who wants the marks leaves deep research off.
 - A repository with submodules or Git LFS files (phase 2c): the git proxy serves the bound
   repository only, so a submodule elsewhere is fetched through the egress proxy when network is on
   and the submodule is public, and LFS objects are not fetched; their pointer files stay.
@@ -1095,6 +1153,23 @@ Phase 2 (coding tools):
   is condensed. The text MUST NOT change what the Run may do or how its work is checked, MUST NOT pass
   for the user's words, and MUST NOT appear in a frame, an event or a log. Contract:
   contracts/coding-tools.md, section 12. Invariant: INV-COD-48.
+- **FR-081** (calls outside the session; tasks T141 and T144, built on 2026-12-23): The platform's web tools and
+  the tools of MCP servers, which a coding Run's Assistant has only when its owner switched them on, MUST go
+  the way of the Run's commands: shown before they are made with all that they ask, then with what came back
+  and how they ended; recorded by their operation and facts alone; and, in approve mode, held until the owner
+  says yes wherever something leaves the platform. A call to an MCP server MUST wait in plan mode too. A
+  client MUST show an owner who is asked all that a yes would send. The same tools in a Run without the
+  coding tool MUST stay as they are. Contracts: contracts/coding-tools.md, section 13;
+  contracts/clients-and-self-hosting.md, sections 3, 5 and 6. Invariant: INV-COD-50.
+- **FR-082** (others' words; task T142, built on 2026-12-23): What such a call brought, a failure too, MUST reach
+  the model as others' words that give no orders, between marks that the text cannot write itself, in every
+  later call and Run of the thread, and a summary MUST be told whose words they are. No client may write what
+  the engine keeps beside them. The documents MUST say what the marks cannot do. Contracts:
+  contracts/coding-tools.md, section 13; contracts/context-condensation.md, section 5. Invariant: INV-COD-49.
+- **FR-083** (addresses; task T143, built on 2026-12-23): A coding Run MUST open a web page only at an address
+  that its instructions, its owner, a web search or a page that was read there named, and as it was written
+  there. An address that the model could have made another source say MUST NOT count. Contract:
+  contracts/coding-tools.md, section 13. Invariant: INV-COD-51.
 - **FR-079** (reads of one reply; tasks T122, built on 2026-12-23): Neighbouring calls of one reply that Core
   proves to only read MUST run at the same time, within a bound that the operator sets; every other call MUST run
   alone and in its place. Results, frames, records and the state of the shell MUST be those of the same calls one
@@ -1464,9 +1539,11 @@ Clients and self-hosted deployments (contract: contracts/clients-and-self-hostin
   header that the proxy holds in memory for a session's requests to one host), **CachedAnswer**
   (T083: one answer to an anonymous download, which the proxy keeps in memory for one owner's
   sessions for at most an hour), **BackgroundCommand** (T126: a command that runs beside the
-  terminal's in a shell of its own, by the number that the session gave it) and **RepositoryGuide**
+  terminal's in a shell of its own, by the number that the session gave it), **RepositoryGuide**
   (T128: what the repository's `AGENTS.md` or `CLAUDE.md` tells agents, kept with the result of the
-  call that opened the session).
+  call that opened the session) and **OutsideCall** (T141: a web search, a page, a look into one or a call of
+  an MCP server's tool, with what it asks, where its answer stands in the message that holds it, and whose
+  words that answer is).
 - Existing entities reused: the Run and its snapshot, the Action, the attempt (ledger epoch), the
   inference usage attempt, the file of the Files service, and the deployment's own models of the
   `training` context (base models, fine-tuned models and their deployments).
@@ -1656,6 +1733,17 @@ the sandbox service nor a client can change (research D52). Full model:
 - **SC-030** (tasks T122): Four commands of one reply that wait for 0.3 seconds each are answered in less than two
   thirds of a second instead of 1.2; and over 400 random commands that Core lets run together, a real shell
   starts only programs of the list and changes no file.
+- **SC-031** (tasks T141 to T146): On the whole platform, its own search service and browser among it, with a
+  scripted host of the model and with one search engine, one site and one MCP server that the test runs itself, a
+  coding Run finds a page by a search, reads it, looks something up on it and reads on, repairs the code with what
+  it says and files an issue through the server. A client shows each of these calls with all that it asks and what
+  came back, the same while the Run works and when the task is opened again. The page asks for a push and for an
+  address with the code in it, and the scripted model follows it: the address is refused before anything leaves.
+  In approve mode neither the engine nor the site nor the server has seen a request before the owner's yes, what
+  the owner declined never arrives, the push that the page asked for among it, and reading on in a page asks
+  nobody. In plan mode a search asks nobody and the server's tool waits. After the Runs no log line of Core or of
+  the sandbox's service holds a word of the calls or the key in the server's address, no Action holds more than
+  the operation, the outcome and numbers, and no connection to the server is open.
 
 ## Assumptions
 

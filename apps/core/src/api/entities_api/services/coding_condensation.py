@@ -59,7 +59,7 @@ from src.api.entities_api.clients.managed_vision import (
     message_size,
 )
 from src.api.entities_api.harness import vocabulary as v
-from src.api.entities_api.services import coding_tool
+from src.api.entities_api.services import coding_outside, coding_tool
 from src.api.entities_api.utilities.safe_errors import (
     ACTION_OUTCOME_UNKNOWN,
     CONTEXT_EXHAUSTED,
@@ -1086,9 +1086,14 @@ def _render(payload: Mapping[str, Any], names: Mapping[str, str]) -> str:
 
 
 def summary_request(transcript: str) -> List[Dict[str, str]]:
-    """The summary call's messages: the fixed instruction and the transcript."""
+    """The summary call's messages: the fixed instruction and the transcript, with one line more
+    where others' words stand in it, which the summary must not make the user's (INV-COD-49).
+    """
+    instruction = SUMMARY_INSTRUCTION
+    if coding_outside.TAG in transcript:
+        instruction = f"{instruction}\n{coding_outside.SUMMARY_LINE}"
     return [
-        {"role": "system", "content": SUMMARY_INSTRUCTION},
+        {"role": "system", "content": instruction},
         {"role": "user", "content": transcript},
     ]
 
@@ -1110,6 +1115,7 @@ def clip_transcript(
         kept = kept[len(kept) // 8 + 1 :]
     if len(kept) == len(transcript):
         return transcript
+    kept = coding_outside.from_a_whole_text(kept)
     return (
         f"{TRANSCRIPT_HEADER}\n\n[the first {len(transcript) - len(kept):,} characters "
         f"of the conversation were left out]\n\n{kept}"

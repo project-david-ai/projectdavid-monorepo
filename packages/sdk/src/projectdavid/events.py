@@ -347,6 +347,13 @@ class CodingCallEvent(StreamEvent):
     so judge a call by what it does. ``background``: the command starts in the background.
     ``background_id``: the number of the command there that the call waits for, types into or
     stops.
+
+    An Assistant whose owner gave it the web tools or an MCP server's tools beside the coding tool
+    calls them outside of the session, and those calls come as these events too. ``operation`` says
+    what such a call does: ``web_search`` (``query``), ``web_read`` (it opens ``url``),
+    ``web_scroll`` and ``web_find`` (a further ``page`` of an open page, counted from 0, or
+    ``query`` in it) and ``mcp_call`` (the tool ``name`` of ``server`` with ``arguments``, as JSON
+    text).
     """
 
     action_id: Optional[str] = None
@@ -358,14 +365,28 @@ class CodingCallEvent(StreamEvent):
     note: Optional[str] = None
     background: bool = False
     background_id: Optional[int] = None
+    query: Optional[str] = None
+    url: Optional[str] = None
+    page: Optional[int] = None
+    server: Optional[str] = None
+    name: Optional[str] = None
+    arguments: Optional[str] = None
 
     def __str__(self):
-        return self.command if self.command is not None else (self.path or "")
+        return _call_text(self)
+
+
+def _call_text(call: Union[CodingCallEvent, "CodingApprovalEvent"]) -> str:
+    """What a call does, in its own words: its command, its path or what it asks outside."""
+    if call.command is not None:
+        return call.command
+    return call.path or call.query or call.url or call.name or ""
 
 
 @dataclass
 class CodingOutputEvent(StreamEvent):
-    """A piece of a terminal command's output, terminal control sequences removed."""
+    """A piece of a terminal command's output, terminal control sequences removed; or the text
+    that a call outside of the session brought, which others wrote."""
 
     action_id: Optional[str] = None
     content: str = ""
@@ -424,11 +445,13 @@ class CodingApprovalEvent(StreamEvent):
     """A coding call of a Run in approve mode waits for its owner's decision (tasks T045).
 
     It follows the call's ``CodingCallEvent`` and carries what the call would do: the command
-    (terminal) or the path and the text that it would write or replace (file_editor), each capped
-    like a call's output. The Run waits at most ``seconds``; decide with
+    (terminal), the path and the text that it would write or replace (file_editor), or what it
+    would ask outside of the session (the fields of ``CodingCallEvent``), each capped like a call's
+    output. The Run waits at most ``seconds``; decide with
     ``client.actions.decide_coding_call(action_id, approve=...)``. A declined call, or one that
     nobody decided in time, is not run: its ``CodingResultEvent`` says ``declined`` or
-    ``expired``. ``note``, ``background`` and ``background_id`` are those of the call.
+    ``expired``. ``note``, ``background`` and ``background_id`` are those of the call. A Run in
+    plan mode asks too before a call to an MCP server, whose tools can change things there.
     """
 
     action_id: Optional[str] = None
@@ -444,9 +467,15 @@ class CodingApprovalEvent(StreamEvent):
     note: Optional[str] = None
     background: bool = False
     background_id: Optional[int] = None
+    query: Optional[str] = None
+    url: Optional[str] = None
+    page: Optional[int] = None
+    server: Optional[str] = None
+    name: Optional[str] = None
+    arguments: Optional[str] = None
 
     def __str__(self):
-        return self.command if self.command is not None else (self.path or "")
+        return _call_text(self)
 
 
 @dataclass

@@ -40,6 +40,7 @@ from scripted_deployment import (
     git,
     installed_command,
     make_repo,
+    outside_frames,
 )
 
 from projectdavid.cli import code
@@ -948,3 +949,58 @@ def test_a_call_for_the_background_names_its_command_and_a_note_is_its_own_field
     assert "note" not in calls[1].raw_input
     said = editor.progress("act_c")[-1].content[0].content.text
     assert said == "[background 1 ended: npm start, exit 3]"
+
+
+def test_a_call_outside_of_the_session_names_what_it_asks_and_the_editor_is_asked(
+    repo, deployment, agent
+):
+    deployment.frames = outside_frames("approve", ["act_s", "act_r", "act_m"])
+    deployment.diffs = [b""]
+    editor = Editor(answers=["run", "run", "skip"])
+
+    async def scenario():
+        async with agent.connected(editor, "--approve") as conn:
+            started = await conn.new_session(cwd=str(repo), mcp_servers=[])
+            await conn.prompt(
+                session_id=started.session_id, prompt=[TextContentBlock(text="go")]
+            )
+
+    run(scenario)
+
+    calls = {name: editor.start(f"act_{name}") for name in "srpfm"}
+    assert {name: (call.title, call.kind) for name, call in calls.items()} == {
+        "s": ("Search the web for `` stable sort `python` ``", "search"),
+        "r": ("Open `https://docs.example/sort`", "fetch"),
+        "p": ("Read part 2 of `https://docs.example/sort`", "read"),
+        "f": ("Look for `timsort` on `https://docs.example/sort`", "search"),
+        "m": ("Call `create_issue` of the MCP server `Tracker`", "other"),
+    }
+    arguments = '{\n  "title": "Sort is slow",\n  "labels": []\n}'
+    assert calls["m"].raw_input["arguments"] == arguments
+    assert calls["m"].content[0].content.text == f"```json\n{arguments}\n```"
+    assert calls["p"].raw_input["page"] == 1
+
+    assert deployment.decisions == {
+        "act_s": "approved",
+        "act_r": "approved",
+        "act_m": "declined",
+    }
+    # each question names the act, and the call that waits shows all that it would ask
+    assert [
+        [option.name for option in options] for _, options in editor.permissions
+    ] == [
+        ["Search", "Don't search"],
+        ["Open the page", "Don't open it"],
+        ["Make the call", "Don't make it"],
+    ]
+    shown = [
+        editor.progress(f"act_{name}")[0].content[0].content.text for name in "srm"
+    ]
+    assert shown == [
+        "```\nstable sort `python`\n```",
+        "```\nhttps://docs.example/sort\n```",
+        f"```json\n{arguments}\n```",
+    ]
+    ended = {name: editor.progress(f"act_{name}")[-1].status for name in "srpfm"}
+    assert ended == {**dict.fromkeys("spf", "completed"), "r": "failed", "m": "failed"}
+    assert "OWN WORD" not in editor.text() and "OTHERS SAY" not in repr(editor.updates)

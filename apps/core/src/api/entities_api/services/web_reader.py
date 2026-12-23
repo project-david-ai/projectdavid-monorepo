@@ -192,11 +192,11 @@ class UniversalWebReader:
         if not force_refresh:
             cached_session = await self.cache.get_session(url)
             if cached_session:
-                logger.info(f"⚡ Cache Hit for {url}")
+                logger.info("⚡ Cache Hit")
                 return await self.cache.get_page_view(url, 0)
 
         # 2. Fetch Content (Strictly Remote)
-        logger.info(f"🌐 Offloading fetch to Browser Service: {url}")
+        logger.info("🌐 Offloading fetch to Browser Service")
         content = await self._fetch_via_browserless(url)
 
         # 3. Process & Chunk
@@ -221,7 +221,7 @@ class UniversalWebReader:
         return await self.cache.get_page_view(url, page)
 
     async def search(self, url: str, query: str) -> str:
-        logger.info(f"🔍 Searching {url} for query: '{query}'")
+        logger.info("🔍 Searching the cached page")
         return await self.cache.search_session(url, query)
 
     async def get_favicon(self, url: str) -> Optional[str]:
@@ -275,7 +275,7 @@ class UniversalWebReader:
         # We use the HTML-only version of DDG which is lighter and easier to parse
         search_url = f"https://html.duckduckgo.com/html/?q={query}"
 
-        logger.info(f"🔎 Performing SERP Search: {query}")
+        logger.info("🔎 Performing SERP Search")
 
         # Reuse your existing browser infrastructure!
         raw_markdown = await self.read(search_url, force_refresh=True)

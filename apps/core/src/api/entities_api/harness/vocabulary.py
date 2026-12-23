@@ -7,6 +7,8 @@ allow-list (``ExecutionLedgerService.SAFE_EVENT_DETAIL_KEYS``).
 
 from __future__ import annotations
 
+from typing import Any, Optional
+
 # One actor per execution attempt (epoch): the agent that the Run's own Assistant stands for.
 # It is not ephemeral: the Assistant belongs to the user and is never deleted by the harness.
 ACTOR_SLOT = "agent"
@@ -74,22 +76,31 @@ CODING_TOOL_NAMES = frozenset({"terminal", "file_editor", CODING_CHECK})
 CODING_CALL_FINISHED = "coding_call_finished"
 CODING_SESSION_OPENED = "coding_session_opened"
 CODING_SESSION_CLOSED = "coding_session_closed"
-CODING_OPERATIONS = frozenset(
-    {
-        "command",
-        "input",
-        "reset",
-        "view",
-        "create",
-        "str_replace",
-        "insert",
-        "undo_edit",
-        # The platform's own two calls before a Run may end (INV-COD-41): what there is to
-        # check (``coding.check``), and the run of the project's tests (``terminal``), whose exit
-        # code says whether the work passed.
-        "plan",
-        "check",
-    }
+# What a coding Run asks outside its session (T141): the platform's web tools and the tools of
+# MCP servers, which its Assistant has only when the owner switched them on.
+MCP_CALL = "mcp_call"
+CODING_OUTSIDE_OPERATIONS = frozenset(
+    {"web_search", "web_read", "web_scroll", "web_find", MCP_CALL}
+)
+CODING_OPERATIONS = (
+    frozenset(
+        {
+            "command",
+            "input",
+            "reset",
+            "view",
+            "create",
+            "str_replace",
+            "insert",
+            "undo_edit",
+            # The platform's own two calls before a Run may end (INV-COD-41): what there is to
+            # check (``coding.check``), and the run of the project's tests (``terminal``), whose
+            # exit code says whether the work passed.
+            "plan",
+            "check",
+        }
+    )
+    | CODING_OUTSIDE_OPERATIONS
 )
 # ``declined`` and ``expired``: an approve-mode call that its owner declined, or that nobody
 # decided in time, and that never ran (INV-COD-27).
@@ -151,3 +162,22 @@ CODING_CLOSE_REASONS = frozenset(
         "git_changed",
     }
 )
+
+
+def outside_operation(tools: Any, arguments: Any) -> Optional[str]:
+    """What a call did outside the session of a coding Run, or None for any other call.
+
+    ``tools`` is the Run's own snapshot, ``arguments`` what the call's Action holds: the engine
+    keeps the operation of such a call there and nothing else. For a Run without the coding tool
+    the same tools are what they always were.
+    """
+    if not isinstance(arguments, dict) or set(arguments) != {"operation"}:
+        return None
+    operation = arguments["operation"]
+    if not isinstance(operation, str) or operation not in CODING_OUTSIDE_OPERATIONS:
+        return None
+    declared = any(
+        isinstance(tool, dict) and tool.get("type") == "coding"
+        for tool in (tools if isinstance(tools, list) else ())
+    )
+    return operation if declared else None

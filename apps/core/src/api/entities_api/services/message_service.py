@@ -718,6 +718,13 @@ class MessageService:
             raise HTTPException(
                 status_code=422, detail="Reserved coding_guide metadata"
             )
+        # Where a text from outside a coding Run's session stands in its message (INV-COD-49): from
+        # it Core reads which addresses that Run may open, so a client that could write it could
+        # name one.
+        if "coding_outside" in (message.meta_data or {}):
+            raise HTTPException(
+                status_code=422, detail="Reserved coding_outside metadata"
+            )
 
     def create_message(
         self,

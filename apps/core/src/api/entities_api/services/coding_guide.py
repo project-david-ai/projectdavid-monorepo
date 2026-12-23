@@ -98,16 +98,20 @@ def _without_comments(text: str) -> str:
     return "".join(kept) + text[at:]
 
 
-def clean(text: str) -> str:
-    """The text as a person reads it: without comments and characters that have no shape."""
-    text = _without_comments(text.replace("\r\n", "\n").replace("\r", "\n"))
-    seen = "".join(
+def readable(text: str) -> str:
+    """The text without the characters that have no shape: whoever reads it cannot see them."""
+    return "".join(
         c
-        for c in text
+        for c in text.replace("\r\n", "\n").replace("\r", "\n")
         if c in "\n\t"
         or (unicodedata.category(c) not in _UNSEEN and c not in _SELECTORS)
     )
-    return _TAG.sub("&lt;", re.sub(r"\n{3,}", "\n\n", seen)).strip()
+
+
+def clean(text: str) -> str:
+    """The text as a person reads it: without comments and characters that have no shape."""
+    text = _without_comments(text.replace("\r\n", "\n").replace("\r", "\n"))
+    return _TAG.sub("&lt;", re.sub(r"\n{3,}", "\n\n", readable(text))).strip()
 
 
 def accept(found: Any, known: Optional[str], limit: int) -> Optional[Dict[str, Any]]:

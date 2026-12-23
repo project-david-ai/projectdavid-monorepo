@@ -132,6 +132,65 @@ def _waits(action_id: str, seconds: float, approved: List[Dict[str, Any]]):
     }
 
 
+#: What a coding Run asked outside of its session, by its call (tasks T144).
+OUTSIDE_CALLS = {
+    "act_s": ("perform_web_search", "web_search", {"query": "stable sort `python`"}),
+    "act_r": ("read_web_page", "web_read", {"url": "https://docs.example/sort"}),
+    "act_p": (
+        "scroll_web_page",
+        "web_scroll",
+        {"url": "https://docs.example/sort", "page": 1},
+    ),
+    "act_f": (
+        "search_web_page",
+        "web_find",
+        {"url": "https://docs.example/sort", "query": "timsort"},
+    ),
+    "act_m": (
+        "mcp_a1b2c3d4_create_issue",
+        "mcp_call",
+        {
+            "server": "Tracker",
+            "name": "create_issue",
+            "arguments": '{\n  "title": "Sort is slow",\n  "labels": []\n}',
+        },
+    ),
+}
+
+
+def outside_frames(mode: str, asks: List[str], seconds: float = 5) -> List[Dict]:
+    """A Run that searches the web, reads a page and calls an MCP server's tool: the calls in
+    ``asks`` wait for the owner's decision, and the page can't be read."""
+    frames: List[Dict[str, Any]] = []
+    for action_id, (tool, operation, asked) in OUTSIDE_CALLS.items():
+        about = {"action_id": action_id, "tool": tool, "operation": operation, **asked}
+        failed = operation == "web_read"
+        ran = [
+            {
+                "type": "web_status",
+                "tool": tool,
+                "tool_call_id": f"call_{action_id}",
+                "status": "failed" if failed else "success",
+                "message": "THE TOOL'S OWN WORD",
+            },
+            {"type": "coding_output", "action_id": action_id, "content": "OTHERS SAY"},
+            {
+                "type": "coding_result",
+                "action_id": action_id,
+                "outcome": "failed" if failed else "ok",
+                "exit_code": None,
+                "duration_ms": 9,
+                "truncated": operation == "web_search",
+            },
+        ]
+        frames.append({"type": "coding_call", "mode": mode, **about})
+        if action_id in asks:
+            frames.append({"type": "coding_approval", "seconds": int(seconds), **about})
+            ran = [_waits(action_id, seconds, ran)]
+        frames += ran
+    return frames
+
+
 def approve_frames(seconds: float = 5) -> List[Dict[str, Any]]:
     """A Run in approve mode (tasks T045): a view that runs at once, then a command and a change
     that each wait for the owner's decision and run only with a yes."""

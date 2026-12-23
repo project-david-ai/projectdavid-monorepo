@@ -25,6 +25,7 @@ from scripted_deployment import (
     git,
     installed_command,
     make_repo,
+    outside_frames,
 )
 
 from projectdavid import (
@@ -707,6 +708,88 @@ def test_all_that_a_waiting_call_would_run_stands_above_the_question(
     waiting = CodingApprovalEvent(run_id="run_1", seconds=5, **about)
     assert _shown(CodingCallEvent(run_id="run_1", **about), waiting) == [line]
     assert code.approval_question(waiting) == f"{question} (5 s to answer)"
+
+
+def test_all_that_a_call_would_ask_outside_stands_above_the_question():
+    def waiting(operation, **fields):
+        about = {"run_id": "run_1", "operation": operation, **fields}
+        event = CodingApprovalEvent(seconds=5, tool="any", **about)
+        call = CodingCallEvent(tool="any", **about)
+        return _shown(call, event), code.approval_question(event)
+
+    page = {"url": "https://docs.example/sort"}
+    assert waiting("web_search", query="stable sort") == (
+        ["[web search] stable sort"],
+        "Search for it? (5 s to answer)",
+    )
+    assert waiting("web_read", **page) == (
+        ["[web page] https://docs.example/sort"],
+        "Open it? (5 s to answer)",
+    )
+    tool = {"server": "Tracker", "name": "create_issue"}
+    lines, question = waiting(
+        "mcp_call", arguments='{\n  "title": "a  b",\n  "n": [\n    1\n  ]\n}', **tool
+    )
+    assert question == "Make this call? (5 s to answer)"
+    assert lines == [
+        '[MCP server Tracker] create_issue { "title": "a  b", "n": [ 1 ] }'
+    ]
+    # what the line has no room for stands between it and the question
+    long = "x" * 300 + "END"
+    lines, _ = waiting("mcp_call", arguments='{\n  "title": "%s"\n}' % long, **tool)
+    assert lines[0].startswith('[MCP server Tracker] create_issue { "title": "xxx')
+    assert lines[0].endswith("\u2026") and len(lines[0]) < 250
+    assert lines[1:] == ["  {", f'    "title": "{long}"', "  }"]
+
+
+@pytest.mark.parametrize(
+    "mode, asks, answers, decided",
+    [
+        ("build", [], None, {}),
+        ("plan", ["act_m"], "y\n", {"act_m": "approved"}),
+        ("plan", ["act_m"], None, {"act_m": "declined"}),
+        (
+            "approve",
+            ["act_s", "act_r", "act_m"],
+            "y\ny\nn\n",
+            {"act_s": "approved", "act_r": "approved", "act_m": "declined"},
+        ),
+    ],
+)
+def test_calls_outside_of_the_session_are_shown_and_asked_about_in_every_mode(
+    repo, deployment, cli, mode, asks, answers, decided
+):
+    """An owner can give the command's Assistant an MCP server, and its calls wait in plan mode
+    too. Without a terminal nobody can say yes, and the Run is told so at once."""
+    deployment.frames = outside_frames(mode, asks)
+    deployment.diffs = [b""]
+    typed = Typed(answers) if answers else None
+    began = time.monotonic()
+    options = [] if mode == "build" else [f"--{mode}"]
+    status = cli("look it up", *options, "--model", "m", cwd=repo, answers=typed)
+
+    assert status == code.EXIT_OK, cli.err
+    assert deployment.decisions == decided
+    if decided.get("act_m") == "declined":
+        ended = ["[declined]"]
+    else:
+        ended = []
+    assert cli.out.splitlines()[-len(ended) - 8 :] == [
+        "[web search] stable sort `python`",
+        "[output cut]",
+        "[web page] https://docs.example/sort",
+        "[failed]",
+        "[web page, part 2] https://docs.example/sort",
+        "[web page, looking for: timsort] https://docs.example/sort",
+        '[MCP server Tracker] create_issue { "title": "Sort is slow", "labels": [] }',
+        *ended,
+        "",
+    ]
+    # neither what others wrote nor the tool's own word on a call that failed
+    assert "OTHERS SAY" not in cli.out and "OWN WORD" not in cli.out + cli.err
+    if asks and not answers:
+        assert "Nobody can be asked without a terminal" in cli.err
+        assert time.monotonic() - began < 4
 
 
 def test_a_long_proposed_change_is_cut_to_its_first_lines():

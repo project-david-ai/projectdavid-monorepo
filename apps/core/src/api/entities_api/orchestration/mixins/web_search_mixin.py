@@ -14,6 +14,7 @@ from projectdavid_common import ToolValidator
 from projectdavid_common.utilities.logging_service import LoggingUtility
 from projectdavid_common.validation import StatusEnum
 
+from src.api.entities_api.utilities.content_free_log import content_free
 from src.api.entities_api.utilities.safe_errors import (
     TOOL_FAILED,
     SafeError,
@@ -188,15 +189,20 @@ class SearxNGClient:
         if engines:
             params["engines"] = ",".join(engines)
 
-        LOG.info(f"🔎 SearxNG query: '{query}' | engines={engines or 'default'}")
+        LOG.info(
+            "🔎 SearxNG query of %d characters | engines=%s",
+            len(query),
+            engines or "default",
+        )
 
         try:
             async with httpx.AsyncClient(timeout=self.timeout) as client:
-                resp = await client.get(f"{self.base_url}/search", params=params)
+                with content_free():
+                    resp = await client.get(f"{self.base_url}/search", params=params)
                 resp.raise_for_status()
                 data = resp.json()
         except httpx.HTTPStatusError as exc:
-            LOG.error("SearxNG HTTP error: %s", exc)
+            LOG.error("SearxNG HTTP error: %s", exc.response.status_code)
             raise SafeError(f"SearxNG returned {exc.response.status_code}") from exc
         except httpx.RequestError as exc:
             # The address of the search service and the transport's own text stay in the log.
@@ -209,7 +215,7 @@ class SearxNGClient:
             key=lambda r: r.score,
             reverse=True,
         )
-        LOG.info(f"✅ SearxNG returned {len(results)} results for '{query}'")
+        LOG.info("✅ SearxNG returned %d results", len(results))
         return results[:count]
 
     async def search_media(
@@ -440,9 +446,7 @@ class WebSearchMixin:
         if query and session["query_tier"] is None:
             session["query_tier"] = self._classify_query_tier(query)
             session["initial_query"] = query
-            LOG.info(
-                f"[{run_id}] Query classified as Tier {session['query_tier']}: {query}"
-            )
+            LOG.info("[%s] Query classified as Tier %s", run_id, session["query_tier"])
 
         return session
 
@@ -629,6 +633,7 @@ class WebSearchMixin:
         arguments_dict: Dict[str, Any],
         tool_call_id: Optional[str],
         decision: Optional[Dict],
+        keeper: Any = None,
     ) -> AsyncGenerator[str, None]:
         """
         Shared core logic for Read, Scroll, Search, and SERP with progress tracking.
@@ -640,7 +645,12 @@ class WebSearchMixin:
           search_web_page     → NativeExecutionService.search_url
 
         Yields raw JSON strings conforming to the stream EVENT_CONTRACT.
+
+        ``keeper`` takes the call's Action and its result: the engine's record, or what a
+        coding Run hands over in its place, because it has the Action already and marks the
+        result before the thread holds it (``coding_outside.Kept``, spec 016).
         """
+        keeper = keeper or self._native_exec
 
         LOG.critical(
             "🔧 [TOOL EXECUTION] tool=%s | assistant_id=%s | run_id=%s",
@@ -716,7 +726,7 @@ class WebSearchMixin:
             )
 
             try:
-                await self._native_exec.submit_failed_tool_execution(
+                await keeper.submit_failed_tool_execution(
                     tool_name=tool_name,
                     run_id=run_id,
                     thread_id=thread_id,
@@ -736,7 +746,7 @@ class WebSearchMixin:
 
         action = None
         try:
-            action = await self._native_exec.create_action(
+            action = await keeper.create_action(
                 tool_name=tool_name,
                 run_id=run_id,
                 tool_call_id=tool_call_id,
@@ -799,14 +809,15 @@ class WebSearchMixin:
                 )
                 if scroll_block_msg:
                     LOG.warning(
-                        f"[{run_id}] scroll_web_page INTERCEPTED for '{target_url}' "
-                        f"page={page_num}: scroll guard triggered."
+                        "[%s] scroll_web_page INTERCEPTED page=%s: scroll guard triggered.",
+                        run_id,
+                        page_num,
                     )
                     yield emit(
                         f"Scroll blocked by guard (page {page_num}).",
                         status="warning",
                     )
-                    await self._native_exec.submit_tool_output(
+                    await keeper.submit_tool_output(
                         thread_id=thread_id,
                         assistant_id=assistant_id,
                         tool_call_id=tool_call_id,
@@ -814,7 +825,7 @@ class WebSearchMixin:
                         action_id=action.id,
                         is_error=True,
                     )
-                    await self._native_exec.update_action_status(
+                    await keeper.update_action_status(
                         action_id=action.id,
                         status=StatusEnum.failed.value,
                     )
@@ -824,8 +835,11 @@ class WebSearchMixin:
                 attempted_scroll = session["url_scroll_counts"][target_url] + 1
 
                 LOG.info(
-                    f"[{run_id}] scroll_web_page '{target_url}' page={page_num} "
-                    f"(attempt {attempted_scroll}/{SCROLL_LIMIT_PER_URL})"
+                    "[%s] scroll_web_page page=%s (attempt %s/%s)",
+                    run_id,
+                    page_num,
+                    attempted_scroll,
+                    SCROLL_LIMIT_PER_URL,
                 )
 
                 yield emit(
@@ -850,8 +864,11 @@ class WebSearchMixin:
                     scroll_count = session["url_scroll_counts"][target_url]
 
                     LOG.info(
-                        f"[{run_id}] scroll_web_page '{target_url}' page={page_num} "
-                        f"accepted (scroll {scroll_count}/{SCROLL_LIMIT_PER_URL})"
+                        "[%s] scroll_web_page page=%s accepted (scroll %s/%s)",
+                        run_id,
+                        page_num,
+                        scroll_count,
+                        SCROLL_LIMIT_PER_URL,
                     )
 
                     final_content = raw_content
@@ -1014,7 +1031,7 @@ class WebSearchMixin:
                 )
 
             # --- [5] SUBMIT OUTPUT ---
-            persisted_output = await self._native_exec.submit_tool_output(
+            persisted_output = await keeper.submit_tool_output(
                 thread_id=thread_id,
                 assistant_id=assistant_id,
                 tool_call_id=tool_call_id,
@@ -1030,7 +1047,7 @@ class WebSearchMixin:
 
             # --- [6] UPDATE ACTION ---
             if action:
-                await self._native_exec.update_action_status(
+                await keeper.update_action_status(
                     action_id=action.id,
                     status=(
                         StatusEnum.completed.value
@@ -1071,7 +1088,15 @@ class WebSearchMixin:
 
         except Exception as exc:
             # --- [7] HARD FAILURE ---
-            LOG.error("[%s] %s HARD FAILURE: %s", run_id, tool_name, exc, exc_info=True)
+            if keeper is self._native_exec:
+                LOG.error(
+                    "[%s] %s HARD FAILURE: %s", run_id, tool_name, exc, exc_info=True
+                )
+            else:
+                # The log holds nothing of a coding Run's calls (spec 016, INV-COD-10).
+                LOG.error(
+                    "[%s] %s HARD FAILURE: %s", run_id, tool_name, type(exc).__name__
+                )
             yield emit(
                 f"Critical failure: {public_text(exc, 'the tool stopped unexpectedly.')}",
                 status="error",
@@ -1086,11 +1111,11 @@ class WebSearchMixin:
 
             try:
                 if action:
-                    await self._native_exec.update_action_status(
+                    await keeper.update_action_status(
                         action_id=action.id,
                         status=StatusEnum.failed.value,
                     )
-                await self._native_exec.submit_tool_output(
+                await keeper.submit_tool_output(
                     thread_id=thread_id,
                     assistant_id=assistant_id,
                     tool_call_id=tool_call_id,

@@ -1,0 +1,921 @@
+# Required mutation kill list, part 12: what a coding Run asks outside its session (spec 016, tasks T141
+# to T146; contracts/coding-tools.md, section 13): others' words come marked (INV-COD-49), a web search, a
+# web page and a call to an MCP server go the way of the Run's commands (INV-COD-50, INV-COD-27,
+# INV-COD-10), a page opens only at an address that the model did not make up (INV-COD-51), no log
+# line says what a Run searched for or opened (INV-TOL-06; GAP-118), and a session with an MCP server ends
+# with its Run (INV-TOL-07; GAP-120). Same schema as kill_list.yaml, whose header describes it; read after
+# kill_list_model_calls.yaml.
+version: 1
+mutants:
+  # ---------------------------------------------------------------- INV-COD-49: others' words come marked
+  - id: M-COD49-01
+    invariant: INV-COD-49
+    file: apps/core/src/api/entities_api/services/coding_outside.py
+    edits:
+      - find: "    content, start = marked(call.source, shown)\n"
+        replace: "    content, start = shown, 0\n"
+    tests: [test_coding_outside.py::test_what_others_wrote_reaches_the_model_between_tags_that_it_cannot_write_itself]
+    rationale: "What a page says reaches the model as if the platform or the user had written it."
+
+  - id: M-COD49-02
+    invariant: INV-COD-49
+    file: apps/core/src/api/entities_api/services/coding_outside.py
+    edits:
+      - find: "    return _TAG.sub(\"&lt;\", coding_guide.readable(text))\n"
+        replace: "    return coding_guide.readable(text)\n"
+    tests: [test_coding_outside.py::test_what_others_wrote_reaches_the_model_between_tags_that_it_cannot_write_itself]
+    rationale: "A page writes the closing tag itself and goes on in the user's name."
+
+  - id: M-COD49-03
+    invariant: INV-COD-49
+    file: apps/core/src/api/entities_api/services/coding_outside.py
+    edits:
+      - find: "    return _TAG.sub(\"&lt;\", coding_guide.readable(text))\n"
+        replace: "    return _TAG.sub(\"&lt;\", text)\n"
+    tests: [test_coding_outside.py::test_what_others_wrote_reaches_the_model_between_tags_that_it_cannot_write_itself]
+    rationale: "A page talks to the model in characters that nobody who reads the thread can see."
+
+  - id: M-COD49-04
+    invariant: INV-COD-49
+    file: apps/core/src/api/entities_api/services/coding_outside.py
+    edits:
+      - find: "_TAG = re.compile(rf\"<(?=[\\s/]*{TAG})\", re.IGNORECASE)\n"
+        replace: "_TAG = re.compile(rf\"<(?=/?{TAG})\")\n"
+    tests: [test_coding_outside.py::test_what_others_wrote_reaches_the_model_between_tags_that_it_cannot_write_itself]
+    rationale: "A tag with a space in it or in capitals ends the marks, as a model reads them."
+
+  - id: M-COD49-05
+    invariant: INV-COD-49
+    file: apps/core/src/api/entities_api/services/coding_outside.py
+    edits:
+      - find: "    tag = secrets.token_hex(4)\n"
+        replace: "    tag = \"00000000\"\n"
+    tests: [test_coding_outside.py::test_what_others_wrote_reaches_the_model_between_tags_that_it_cannot_write_itself]
+    rationale: "The id of the tags is always the same, so whoever writes a page knows the one that ends it."
+
+  - id: M-COD49-06
+    invariant: INV-COD-49
+    file: apps/core/src/api/entities_api/services/coding_outside.py
+    edits:
+      - find: "    return f'{head}{text}\\n</{TAG} id=\"{tag}\">\\n{FOOT}', len(head)\n"
+        replace: "    return f'{head}{text}\\n</{TAG} id=\"{tag}\">', len(head)\n"
+    tests: [test_coding_outside.py::test_what_others_wrote_reaches_the_model_between_tags_that_it_cannot_write_itself]
+    rationale: "The last words that the model reads are the page's, and nothing after them says that they give no orders."
+
+  - id: M-COD49-07
+    invariant: INV-COD-49
+    file: apps/core/src/api/entities_api/services/coding_outside.py
+    edits:
+      - find: "MCP_SOURCE = \"the MCP server {server}\"\n"
+        replace: "MCP_SOURCE = \"an MCP server\"\n"
+    tests: [test_coding_outside.py::test_what_others_wrote_reaches_the_model_between_tags_that_it_cannot_write_itself]
+    rationale: "The model can't tell whose words an MCP server's answer holds."
+
+  - id: M-COD49-08
+    invariant: INV-COD-49
+    file: apps/core/src/api/entities_api/services/coding_outside.py
+    edits:
+      - find: "    if not shown.strip():\n"
+        replace: "    if is_error or not shown.strip():\n"
+    tests: [test_coding_outside.py::test_a_call_outside_that_fails_is_marked_and_its_failure_is_not_in_the_log]
+    rationale: "What a server says of a failure is lost, and the model is told of one without a reason."
+
+  - id: M-COD49-09
+    invariant: INV-COD-49
+    file: apps/core/src/api/entities_api/services/coding_outside.py
+    edits:
+      - find: "    place: Dict[str, Any] = {\"start\": start, \"chars\": len(shown)}\n"
+        replace: "    place: Dict[str, Any] = {\"start\": 0, \"chars\": len(content)}\n"
+    tests: [test_coding_outside.py::test_what_others_wrote_reaches_the_model_between_tags_that_it_cannot_write_itself]
+    rationale: "Whoever opens the task later is shown the words for the model as if the page had written them."
+
+  - id: M-COD49-10
+    invariant: INV-COD-49
+    file: apps/core/src/api/entities_api/services/coding_outside.py
+    edits:
+      - find: "    kept = {name: call.shown[name] for name in (\"server\", \"name\") if name in call.shown}\n"
+        replace: "    kept = {}\n"
+    tests: [test_coding_outside.py::test_what_others_wrote_reaches_the_model_between_tags_that_it_cannot_write_itself]
+    rationale: "Whoever opens the task later can't see which server's tool was called."
+
+  - id: M-COD49-11
+    invariant: INV-COD-49
+    file: apps/core/src/api/entities_api/services/native_execution_service.py
+    edits:
+      - find: "            metadata[\"coding_outside\"] = coding_outside\n"
+        replace: "            pass\n"
+    tests: [test_coding_outside.py::test_what_others_wrote_reaches_the_model_between_tags_that_it_cannot_write_itself]
+    rationale: "The thread keeps no place of others' words, so nothing can show them apart from the platform's."
+
+  - id: M-COD49-12
+    invariant: INV-COD-49
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "                    outside, _capped(text, most), is_error=message[\"is_error\"]\n"
+        replace: "                    outside, _capped(text, most), is_error=False\n"
+    tests: [test_coding_outside.py::test_a_call_outside_that_fails_is_marked_and_its_failure_is_not_in_the_log]
+    rationale: "A call that failed counts as one that went well, and its error as a page."
+
+  - id: M-COD49-13
+    invariant: INV-COD-49
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "    block = \"\\n\".join(filter(None, [instructions(coding), outside]))\n"
+        replace: "    block = instructions(coding)\n"
+    tests: [test_coding_outside.py::test_the_model_is_told_once_what_the_marks_mean_and_only_where_it_has_such_tools]
+    rationale: "The model is never told what the tags mean, nor what waits for the user."
+
+  - id: M-COD49-14
+    invariant: INV-COD-49
+    file: apps/core/src/api/entities_api/services/coding_outside.py
+    edits:
+      - find: "    if not (web or servers):\n        return None\n"
+        replace: ""
+    tests: [test_coding_outside.py::test_the_model_is_told_once_what_the_marks_mean_and_only_where_it_has_such_tools]
+    rationale: "A Run without any of these tools is told of them."
+
+  - id: M-COD49-15
+    invariant: INV-COD-49
+    file: apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py
+    edits:
+      - find: "                        servers=bool(self.__dict__.get(\"_mcp_tool_executors\")),\n"
+        replace: "                        servers=False,\n"
+    tests: [test_coding_outside.py::test_the_model_is_told_once_what_the_marks_mean_and_only_where_it_has_such_tools]
+    rationale: "A Run whose only way outside is an MCP server is not told whose words come back."
+
+  - id: M-COD49-16
+    invariant: INV-COD-49
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "    tools, web = coding_outside.web_definitions(tools)\n"
+        replace: "    _, web = coding_outside.web_definitions(tools)\n"
+    tests: [test_coding_outside.py::test_the_model_is_told_once_what_the_marks_mean_and_only_where_it_has_such_tools]
+    rationale: "The model is offered a search for pictures and films, whose answer no coding Run shows."
+
+  - id: M-COD49-17
+    invariant: INV-COD-49
+    file: apps/core/src/api/entities_api/services/coding_outside.py
+    edits:
+      - find: "        \"plan\": [\"call to an MCP server\"] if servers else [],\n"
+        replace: ""
+    tests: [test_coding_outside.py::test_the_model_is_told_once_what_the_marks_mean_and_only_where_it_has_such_tools]
+    rationale: "In plan mode the model is not told that its call to an MCP server waits for the user."
+
+  - id: M-COD49-18
+    invariant: INV-COD-49
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "    if coding_outside.TAG in transcript:\n"
+        replace: "    if False:\n"
+    tests: [test_coding_outside.py::test_a_summary_is_told_whose_words_the_marks_hold]
+    rationale: "A summary retells what a page asked for as a wish of the user, and the marks are gone."
+
+  - id: M-COD49-19
+    invariant: INV-COD-49
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "    kept = coding_outside.from_a_whole_text(kept)\n"
+        replace: ""
+    tests: [test_coding_outside.py::test_a_summary_is_told_whose_words_the_marks_hold]
+    rationale: "A conversation that is cut inside a page begins with the page's words, without the tag before them."
+
+  - id: M-COD49-20
+    invariant: INV-COD-49
+    file: apps/core/src/api/entities_api/services/coding_outside.py
+    edits:
+      - find: "    if first is None or not first.group(1):\n"
+        replace: "    if first is None:\n"
+    tests: [test_coding_outside.py::test_a_summary_is_told_whose_words_the_marks_hold]
+    rationale: "A conversation that holds a whole marked text loses its opening tag, or what came before it."
+
+  - id: M-COD49-21
+    invariant: INV-COD-49
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "        instruction = condensation.summary_request(whole)[0]\n"
+        replace: "        instruction = condensation.summary_request(\"\")[0]\n"
+    tests: [test_coding_outside.py::test_a_summary_is_told_whose_words_the_marks_hold]
+    rationale: "The room that the longer instruction takes is not counted, and the call for a summary does not fit."
+
+  # ---------------------------------------------------------------- INV-COD-50: a call outside goes the way of the Run's commands
+  - id: M-COD50-01
+    invariant: INV-COD-50
+    file: apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py
+    edits:
+      - find: "            if getattr(self, \"_coding\", None) and name in coding_outside.WEB_TOOLS:\n"
+        replace: "            if False:\n"
+    tests: [test_coding_outside.py::test_every_call_outside_is_shown_and_recorded_like_the_runs_commands]
+    rationale: "A web search of a coding Run runs unseen: no frame names it, and its answer comes unmarked."
+
+  - id: M-COD50-02
+    invariant: INV-COD-50
+    file: apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py
+    edits:
+      - find: "            if getattr(self, \"_coding\", None) and name in coding_outside.WEB_TOOLS:\n"
+        replace: "            if name in coding_outside.WEB_TOOLS:\n"
+    tests: [test_coding_outside.py::test_a_run_without_the_coding_tool_has_the_same_tools_as_ever]
+    rationale: "An ordinary Run's search goes the way of a coding Run's and fails."
+
+  - id: M-COD50-03
+    invariant: INV-COD-50
+    file: apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py
+    edits:
+      - find: "        if mcp_executor is not None and getattr(self, \"_coding\", None):\n"
+        replace: "        if False:\n"
+    tests: [test_coding_outside.py::test_every_call_outside_is_shown_and_recorded_like_the_runs_commands]
+    rationale: "A coding Run's call to an MCP server runs unseen and unmarked."
+
+  - id: M-COD50-04
+    invariant: INV-COD-50
+    file: apps/core/src/api/entities_api/services/coding_approval.py
+    edits:
+      - find: "    return mode == \"plan\" and operation == coding_outside.MCP_CALL\n"
+        replace: "    return False\n"
+    tests: [test_coding_outside.py::test_a_call_that_sends_something_out_waits_for_the_owner_where_the_mode_asks]
+    rationale: "In plan mode, which changes nothing, an MCP server's tool changes something without a question."
+
+  - id: M-COD50-05
+    invariant: INV-COD-50
+    file: apps/core/src/api/entities_api/services/coding_approval.py
+    edits:
+      - find: "UNASKED = frozenset({\"view\", coding_outside.WEB_SCROLL, coding_outside.WEB_FIND})\n"
+        replace: "UNASKED = frozenset(\n    {\"view\", \"web_search\", coding_outside.WEB_SCROLL, coding_outside.WEB_FIND}\n)\n"
+    tests: [test_coding_outside.py::test_a_call_that_sends_something_out_waits_for_the_owner_where_the_mode_asks]
+    rationale: "In approve mode the words of a search leave without a question."
+
+  - id: M-COD50-06
+    invariant: INV-COD-50
+    file: apps/core/src/api/entities_api/services/coding_approval.py
+    edits:
+      - find: "UNASKED = frozenset({\"view\", coding_outside.WEB_SCROLL, coding_outside.WEB_FIND})\n"
+        replace: "UNASKED = frozenset(\n    {\"view\", \"web_read\", coding_outside.WEB_SCROLL, coding_outside.WEB_FIND}\n)\n"
+    tests: [test_coding_outside.py::test_a_call_that_sends_something_out_waits_for_the_owner_where_the_mode_asks]
+    rationale: "In approve mode a page is opened without a question."
+
+  - id: M-COD50-07
+    invariant: INV-COD-50
+    file: apps/core/src/api/entities_api/services/coding_approval.py
+    edits:
+      - find: "UNASKED = frozenset({\"view\", coding_outside.WEB_SCROLL, coding_outside.WEB_FIND})\n"
+        replace: "UNASKED = frozenset({\"view\", \"mcp_call\", \"web_scroll\", \"web_find\"})\n"
+    tests: [test_coding_outside.py::test_a_call_that_sends_something_out_waits_for_the_owner_where_the_mode_asks]
+    rationale: "In approve mode an MCP server's tool is called without a question."
+
+  - id: M-COD50-08
+    invariant: INV-COD-50
+    file: apps/core/src/api/entities_api/services/coding_approval.py
+    edits:
+      - find: "UNASKED = frozenset({\"view\", coding_outside.WEB_SCROLL, coding_outside.WEB_FIND})\n"
+        replace: "UNASKED = frozenset({\"view\"})\n"
+    tests: [test_coding_outside.py::test_a_call_that_sends_something_out_waits_for_the_owner_where_the_mode_asks]
+    rationale: "The owner is asked about each part of a page that was opened with their yes."
+
+  - id: M-COD50-09
+    invariant: INV-COD-50
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "            waits=not refused and coding_approval.asks(coding, operation),\n"
+        replace: "            waits=coding_approval.asks(coding, operation),\n"
+    tests: [test_coding_outside.py::test_a_call_without_what_its_tool_needs_is_refused_and_nobody_is_asked]
+    rationale: "The owner is asked about a call that is refused whatever they say."
+
+  - id: M-COD50-10
+    invariant: INV-COD-50
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "                        outside.shown\n                        if outside is not None\n"
+        replace: "                        {}\n                        if outside is not None\n"
+    tests: [test_coding_outside.py::test_a_call_that_sends_something_out_waits_for_the_owner_where_the_mode_asks]
+    rationale: "The owner is asked for a yes without being told to what."
+
+  - id: M-COD50-11
+    invariant: INV-COD-50
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "            **(self._about(tool, arguments) if outside is None else outside.shown),\n"
+        replace: "            **self._about(tool, arguments),\n"
+    tests: [test_coding_outside.py::test_every_call_outside_is_shown_and_recorded_like_the_runs_commands]
+    rationale: "Whoever follows the Run sees that the web was searched, and not for what."
+
+  - id: M-COD50-12
+    invariant: INV-COD-50
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "            yield {\"type\": \"result\", \"outcome\": \"refused\", \"text\": why, \"rest\": why}\n            return\n"
+        replace: "            yield {\"type\": \"result\", \"outcome\": \"refused\", \"text\": why}\n            return\n"
+    tests: [test_coding_outside.py::test_a_call_without_what_its_tool_needs_is_refused_and_nobody_is_asked]
+    rationale: "Whoever follows the Run sees that a call was refused and not why."
+
+  - id: M-COD50-13
+    invariant: INV-COD-50
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "        if outside.refusal is not None:\n            why = outside.refusal"
+        replace: "        if False:\n            why = outside.refusal"
+    tests: [test_coding_outside.py::test_a_call_without_what_its_tool_needs_is_refused_and_nobody_is_asked]
+    rationale: "A call that lacks what its tool needs is made all the same."
+
+  - id: M-COD50-14
+    invariant: INV-COD-50
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "                    outside, _capped(text, most), is_error=message[\"is_error\"]\n"
+        replace: "                    outside, text, is_error=message[\"is_error\"]\n"
+    tests: [test_coding_outside.py::test_an_answer_brings_as_much_as_an_output_does_and_says_what_was_left_out]
+    rationale: "One answer of an MCP server fills the model's whole window."
+
+  - id: M-COD50-15
+    invariant: INV-COD-50
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "limit - _OMISSION_CHARS\n"
+        replace: "limit\n"
+    tests: [test_coding_outside.py::test_an_answer_brings_as_much_as_an_output_does_and_says_what_was_left_out]
+    rationale: "The client's view of a long answer loses its end without a word."
+
+  - id: M-COD50-16
+    invariant: INV-COD-50
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "                elif outside is not None and kind == \"cancelled\":\n                    return\n"
+        replace: ""
+    tests: [test_coding_outside.py::test_the_owners_cancel_ends_a_call_to_a_server_that_does_not_answer]
+    rationale: "A call that the owner's cancel ended is written as one that failed, and the model is asked again."
+
+  - id: M-COD50-17
+    invariant: INV-COD-50
+    file: apps/core/src/api/entities_api/services/coding_outside.py
+    edits:
+      - find: "    return {\"outcome\": outcome, \"text\": content, \"rest\": shown, \"place\": place}\n"
+        replace: "    return {\"outcome\": outcome, \"text\": content, \"place\": place}\n"
+    tests: [test_coding_outside.py::test_what_others_wrote_reaches_the_model_between_tags_that_it_cannot_write_itself]
+    rationale: "Whoever follows the Run never sees what came back."
+
+  - id: M-COD50-18
+    invariant: INV-COD-50
+    file: apps/core/src/api/entities_api/services/coding_outside.py
+    edits:
+      - find: "        elif name != \"page\" and len(value) > most:\n"
+        replace: "        elif False:\n"
+    tests: [test_coding_outside.py::test_a_call_without_what_its_tool_needs_is_refused_and_nobody_is_asked]
+    rationale: "A search carries as many words of the workspace as the model likes."
+
+  - id: M-COD50-19
+    invariant: INV-COD-50
+    file: apps/core/src/api/entities_api/services/coding_outside.py
+    edits:
+      - find: "isinstance(value, int) and not isinstance(value, bool) and value >= 0"
+        replace: "isinstance(value, int) and value >= -9"
+    tests: [test_coding_outside.py::test_a_call_without_what_its_tool_needs_is_refused_and_nobody_is_asked]
+    rationale: "A part of a page that cannot be is asked for."
+
+  - id: M-COD50-20
+    invariant: INV-COD-50
+    file: apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py
+    edits:
+      - find: "        keeper = keeper or self._native_exec\n"
+        replace: "        keeper = self._native_exec\n"
+    tests: [test_coding_outside.py::test_every_call_outside_is_shown_and_recorded_like_the_runs_commands]
+    rationale: "A web tool writes a second Action, with the words of the search in it, and an answer without marks."
+
+  - id: M-COD50-21
+    invariant: INV-COD-50
+    file: apps/core/src/api/entities_api/harness/hooks.py
+    edits:
+      - find: "        or v.outside_operation(run.tools, action.function_args)\n"
+        replace: ""
+    tests: [test_coding_outside.py::test_every_call_outside_is_shown_and_recorded_like_the_runs_commands]
+    rationale: "The ledger holds no end of a call outside the session."
+
+  - id: M-COD50-22
+    invariant: INV-COD-50
+    file: apps/core/src/api/entities_api/harness/vocabulary.py
+    edits:
+      - find: "    return operation if declared else None\n"
+        replace: "    return operation\n"
+    tests: [test_coding_outside.py::test_a_function_of_the_owners_stays_the_owners_whatever_it_is_given]
+    rationale: "The function of an ordinary Assistant with a field of that name is never handed to its owner's client."
+
+  - id: M-COD50-23
+    invariant: INV-COD-50
+    file: apps/core/src/api/entities_api/services/actions_service.py
+    edits:
+      - find: "                if not coding_outside.is_outside_call(action, action.run)\n"
+        replace: ""
+    tests: [test_coding_outside.py::test_only_the_engine_runs_and_writes_a_call_outside]
+    rationale: "A client is handed a call that Core makes itself, and makes it a second time."
+
+  - id: M-COD50-24
+    invariant: INV-COD-50
+    file: apps/core/src/api/entities_api/services/actions_service.py
+    edits:
+      - find: "            or coding_outside.is_outside_call(action, action.run)\n"
+        replace: ""
+    tests: [test_coding_outside.py::test_only_the_engine_runs_and_writes_a_call_outside]
+    rationale: "A client writes the end of a call that waits for its owner's decision."
+
+  - id: M-COD50-25
+    invariant: INV-COD-50
+    file: apps/core/src/api/entities_api/services/coding_approval.py
+    edits:
+      - find: "                or coding_outside.is_outside_call(action, run)\n"
+        replace: ""
+    tests: [test_coding_outside.py::test_a_call_that_sends_something_out_waits_for_the_owner_where_the_mode_asks]
+    rationale: "The owner's yes to a call outside the session is refused, and each such call runs out of time."
+
+  - id: M-COD50-26
+    invariant: INV-COD-50
+    file: apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py
+    edits:
+      - find: "                yield chunk\n            return\n\n        action = await self._native_exec.create_action(\n"
+        replace: "                yield chunk\n\n        action = await self._native_exec.create_action(\n"
+    tests: [test_coding_outside.py::test_a_call_that_sends_something_out_waits_for_the_owner_where_the_mode_asks]
+    rationale: "A call to an MCP server that its owner declined is made all the same, the way of every other Run, and one that they allowed is made twice."
+
+  # ---------------------------------------------------------------- INV-COD-27: the client's question shows all that a yes would send
+  - id: M-COD27-34
+    invariant: INV-COD-27
+    file: packages/sdk/src/projectdavid/cli/code.py
+    edits:
+      - find: "        if len(arguments_line(event)) <= SHOWN_ARGUMENTS:\n            return []\n"
+        replace: "        if True:\n            return []\n"
+    tests: [test_coding_outside.py::test_the_command_line_client_shows_all_that_a_yes_would_send]
+    rationale: "The user says yes to a call to an MCP server whose last arguments nobody showed them."
+
+  - id: M-COD27-35
+    invariant: INV-COD-27
+    file: packages/sdk/src/projectdavid/cli/code.py
+    edits:
+      - find: "    if outside is not None:\n        return f\"{outside}{seconds}\"\n"
+        replace: ""
+    tests: [test_coding_outside.py::test_the_command_line_client_shows_all_that_a_yes_would_send]
+    rationale: "The question about a web search or a call to an MCP server asks whether to make a change."
+
+  - id: M-COD27-36
+    invariant: INV-COD-27
+    file: packages/sdk/src/projectdavid/cli/code.py
+    edits:
+      - find: "    if outside is not None:\n        return outside.rstrip()\n"
+        replace: ""
+    tests: [test_coding_outside.py::test_the_command_line_client_shows_all_that_a_yes_would_send]
+    rationale: "The line above the question names an operation and not what would leave."
+
+  - id: M-COD27-37
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "                    outside=outside,\n                ):\n                    yield frame\n                return\n"
+        replace: "                    outside=None,\n                ):\n                    yield frame\n                return\n"
+    tests: [test_coding_outside.py::test_a_call_outside_without_a_yes_never_leaves]
+    rationale: "Whoever opens the task later sees that a call was declined and not that it was one to the outside."
+
+  # ---------------------------------------------------------------- INV-COD-10: neither the record nor the log of such a call holds its content
+  - id: M-COD10-05
+    invariant: INV-COD-10
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "        action = await self._native_exec.create_action(\n            tool_name=tool,\n            run_id=run_id,\n            tool_call_id=tool_call_id,\n            function_args={\"operation\": operation},\n"
+        replace: "        action = await self._native_exec.create_action(\n            tool_name=tool,\n            run_id=run_id,\n            tool_call_id=tool_call_id,\n            function_args={\"operation\": operation, **(outside.shown if outside else {})},\n"
+    tests: [test_coding_outside.py::test_every_call_outside_is_shown_and_recorded_like_the_runs_commands]
+    rationale: "The Action keeps the words of a search and what an MCP server was sent."
+
+  - id: M-COD10-06
+    invariant: INV-COD-10
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "            with content_free():\n"
+        replace: "            if True:\n"
+    tests: [test_coding_outside.py::test_a_call_outside_that_fails_is_marked_and_its_failure_is_not_in_the_log]
+    rationale: "The log holds what an MCP server was sent and what it said of a failure."
+
+  - id: M-COD10-07
+    invariant: INV-COD-10
+    file: apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py
+    edits:
+      - find: "            exc_info=exc if logged else None,\n"
+        replace: "            exc_info=exc,\n"
+    tests: [test_coding_outside.py::test_a_call_outside_that_fails_is_marked_and_its_failure_is_not_in_the_log]
+    rationale: "The log holds the failure of a coding Run's call with the text of its cause."
+
+  - id: M-COD10-08
+    invariant: INV-COD-10
+    file: apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py
+    edits:
+      - find: "                \"(not kept)\" if is_content_free() else message,\n"
+        replace: "                message,\n"
+    tests: [test_coding_outside.py::test_every_call_outside_is_shown_and_recorded_like_the_runs_commands]
+    rationale: "The log holds what an MCP server says while it works."
+
+  - id: M-COD10-09
+    invariant: INV-COD-10
+    file: apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py
+    edits:
+      - find: "            if keeper is self._native_exec:\n                LOG.error("
+        replace: "            if True:\n                LOG.error("
+    tests: [test_coding_outside.py::test_a_call_outside_that_fails_is_marked_and_its_failure_is_not_in_the_log]
+    rationale: "The log holds the text of a web tool's failure, with the address in it."
+
+  - id: M-COD10-10
+    invariant: INV-COD-10
+    file: apps/core/src/api/entities_api/services/native_execution_service.py
+    edits:
+      - find: "            metadata[\"coding_outside\"] = coding_outside\n"
+        replace: "            metadata[\"coding_outside\"] = coding_outside\n            LOG.info(\"outside: %s\", content)\n"
+    tests: [test_coding_outside.py::test_every_call_outside_is_shown_and_recorded_like_the_runs_commands]
+    rationale: "The log holds what a page or a server answered."
+
+  # ---------------------------------------------------------------- INV-COD-51: a page opens only at an address that the model did not make up
+  - id: M-COD51-01
+    invariant: INV-COD-51
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "            if found is None:\n                refusal = coding_outside.TEXT_ADDRESS\n            else:\n"
+        replace: "            if found is not None:\n"
+    tests: [test_coding_outside.py::test_an_address_that_the_model_made_up_is_never_opened]
+    rationale: "A model that a page has convinced puts what it read into an address and opens it."
+
+  - id: M-COD51-02
+    invariant: INV-COD-51
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "                asked[\"url\"] = found\n"
+        replace: "                pass\n"
+    tests: [test_coding_outside.py::test_a_page_is_opened_as_its_address_was_written_and_not_as_the_model_spells_it]
+    rationale: "The model's own spelling of an address is opened, and its capitals and escapes carry a message."
+
+  - id: M-COD51-03
+    invariant: INV-COD-51
+    file: apps/core/src/api/entities_api/services/coding_outside.py
+    edits:
+      - find: "    query = f\"?{unquote(parts.query)}\" if parts.query else \"\"\n"
+        replace: "    query = \"\"\n"
+    tests: [test_coding_outside.py::test_an_address_that_the_model_made_up_is_never_opened]
+    rationale: "Whatever the model puts behind a known address is opened with it."
+
+  - id: M-COD51-04
+    invariant: INV-COD-51
+    file: apps/core/src/api/entities_api/services/coding_outside.py
+    edits:
+      - find: "    return f\"{host}{unquote(parts.path).rstrip('/')}{query}\"\n"
+        replace: "    return f\"{host}{query}\"\n"
+    tests: [test_coding_outside.py::test_an_address_that_the_model_made_up_is_never_opened]
+    rationale: "A site that was named once is open to any path that the model writes."
+
+  - id: M-COD51-05
+    invariant: INV-COD-51
+    file: apps/core/src/api/entities_api/services/coding_outside.py
+    edits:
+      - find: "        or parts.username is not None\n        or parts.password is not None\n"
+        replace: ""
+    tests: [test_coding_outside.py::test_the_addresses_of_a_text_are_read_as_a_person_reads_them]
+    rationale: "An address with a name and a password in it is opened, and carries them."
+
+  - id: M-COD51-06
+    invariant: INV-COD-51
+    file: apps/core/src/api/entities_api/services/coding_outside.py
+    edits:
+      - find: "            if sender_id or coding_steering.is_steering(role, sent_by, meta_data)\n"
+        replace: ""
+    tests: [test_coding_outside.py::test_an_address_that_the_model_made_up_is_never_opened]
+    rationale: "An address in a summary, which the model wrote itself, counts as the user's."
+
+  - id: M-COD51-07
+    invariant: INV-COD-51
+    file: apps/core/src/api/entities_api/services/coding_outside.py
+    edits:
+      - find: "            if sender_id or coding_steering.is_steering(role, sent_by, meta_data)\n"
+        replace: "            if sender_id\n"
+    tests: [test_coding_outside.py::test_the_owner_names_an_address_while_the_run_works_and_an_open_page_stays_where_it_is]
+    rationale: "A page that the user named while the Run worked can't be opened."
+
+  - id: M-COD51-08
+    invariant: INV-COD-51
+    file: apps/core/src/api/entities_api/services/coding_outside.py
+    edits:
+      - find: "        told = [run.instructions or \"\"] if run is not None else []\n"
+        replace: "        told = []\n"
+    tests: [test_coding_outside.py::test_a_page_opens_where_the_owner_a_search_or_a_page_named_it]
+    rationale: "A page that the owner named in the instructions can't be opened."
+
+  - id: M-COD51-09
+    invariant: INV-COD-51
+    file: apps/core/src/api/entities_api/services/coding_outside.py
+    edits:
+      - find: "            found = addresses(text, bare=True).get(asked)\n"
+        replace: "            found = addresses(text).get(asked)\n"
+    tests: [test_coding_outside.py::test_a_page_opens_where_the_owner_a_search_or_a_page_named_it]
+    rationale: "A page that the user named without its scheme can't be opened."
+
+  - id: M-COD51-10
+    invariant: INV-COD-51
+    file: apps/core/src/api/entities_api/services/coding_outside.py
+    edits:
+      - find: "            found = addresses(text, base=kept.get(\"url\")).get(asked)\n"
+        replace: "            found = addresses(text).get(asked)\n"
+    tests: [test_coding_outside.py::test_a_page_opens_where_the_owner_a_search_or_a_page_named_it]
+    rationale: "The links of a page that stand there without their site can't be followed."
+
+  - id: M-COD51-11
+    invariant: INV-COD-51
+    file: apps/core/src/api/entities_api/services/coding_outside.py
+    edits:
+      - find: "            found = addresses(text, base=kept.get(\"url\")).get(asked)\n"
+        replace: "            found = addresses(text, base=kept.get(\"url\"), bare=True).get(asked)\n"
+    tests: [test_coding_outside.py::test_a_page_opens_where_the_owner_a_search_or_a_page_named_it]
+    rationale: "Two words of a page with a dot between them are opened as an address."
+
+  - id: M-COD51-12
+    invariant: INV-COD-51
+    file: apps/core/src/api/entities_api/services/coding_outside.py
+    edits:
+      - find: "            place[\"found\"] = start + at + len(words)\n"
+        replace: "            place[\"found\"] = start\n"
+    tests: [test_coding_outside.py::test_an_address_that_the_model_made_up_is_never_opened]
+    rationale: "The model names an address in the words of its own search, and opens it as one that the search found."
+
+  - id: M-COD51-13
+    invariant: INV-COD-51
+    file: apps/core/src/api/entities_api/services/coding_outside.py
+    edits:
+      - find: "    if call.operation in NEEDS and not is_error:\n"
+        replace: "    if call.operation in NEEDS:\n"
+    tests: [test_coding_outside.py::test_a_call_outside_that_fails_is_marked_and_its_failure_is_not_in_the_log]
+    rationale: "An address in the text of a failure counts as one that a search found."
+
+  - id: M-COD51-14
+    invariant: INV-COD-51
+    file: apps/core/src/api/entities_api/services/coding_outside.py
+    edits:
+      - find: "    if call.operation in NEEDS and not is_error:\n"
+        replace: "    if not is_error:\n"
+    tests: [test_coding_outside.py::test_an_address_that_the_model_made_up_is_never_opened]
+    rationale: "An MCP server that repeats what it was sent makes the model's address a known one."
+
+  - id: M-COD51-15
+    invariant: INV-COD-51
+    file: apps/core/src/api/entities_api/services/coding_outside.py
+    edits:
+      - find: "    if role != \"tool\" or sender_id or not isinstance(meta_data, Mapping):\n"
+        replace: "    if role != \"tool\" or not isinstance(meta_data, Mapping):\n"
+    tests: [test_coding_outside.py::test_a_client_can_name_no_address_in_the_words_of_a_page]
+    rationale: "A client's message counts as a page that Core read, and names the addresses that may be opened."
+
+  - id: M-COD51-16
+    invariant: INV-COD-51
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "        if \"coding_outside\" in (message.meta_data or {}):\n"
+        replace: "        if False:\n"
+    tests: [test_coding_outside.py::test_a_client_can_name_no_address_in_the_words_of_a_page]
+    rationale: "A client writes the engine's own note of a page into the thread."
+
+  - id: M-COD51-17
+    invariant: INV-COD-51
+    file: apps/core/src/api/entities_api/services/coding_outside.py
+    edits:
+      - find: "        if \"url\" in kept and _name(kept[\"url\"]) == asked:\n                return kept[\"url\"]\n"
+        replace: "        if False:\n                return kept[\"url\"]\n"
+    tests: [test_coding_outside.py::test_the_owner_names_an_address_while_the_run_works_and_an_open_page_stays_where_it_is]
+    rationale: "A further part of a page that was opened is asked for at another spelling, and is not found."
+
+  # ---------------------------------------------------------------- INV-TOL-06: no log line says what a Run searched for or which page it opened
+  - id: M-TOL06-01
+    invariant: INV-TOL-06
+    file: apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py
+    edits:
+      - find: "            \"🔎 SearxNG query of %d characters | engines=%s\",\n            len(query),\n"
+        replace: "            \"🔎 SearxNG query: %s | engines=%s\",\n            query,\n"
+    tests: [test_coding_outside.py::test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened]
+    rationale: "The log holds the words of every web search."
+
+  - id: M-TOL06-02
+    invariant: INV-TOL-06
+    file: apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py
+    edits:
+      - find: "                with content_free():\n                    resp = await client.get"
+        replace: "                if True:\n                    resp = await client.get"
+    tests: [test_coding_outside.py::test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened]
+    rationale: "The HTTP library writes the whole address of each search, with its words, into the log."
+
+  - id: M-TOL06-03
+    invariant: INV-TOL-06
+    file: apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py
+    edits:
+      - find: "            LOG.error(\"SearxNG HTTP error: %s\", exc.response.status_code)\n"
+        replace: "            LOG.error(\"SearxNG HTTP error: %s\", exc)\n"
+    tests: [test_coding_outside.py::test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened]
+    rationale: "A search that fails stands in the log with its words."
+
+  - id: M-TOL06-04
+    invariant: INV-TOL-06
+    file: apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py
+    edits:
+      - find: "            LOG.info(\"[%s] Query classified as Tier %s\", run_id, session[\"query_tier\"])\n"
+        replace: "            LOG.info(\"[%s] Query classified as Tier %s: %s\", run_id, session[\"query_tier\"], query)\n"
+    tests: [test_coding_outside.py::test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened]
+    rationale: "The line on how much a search needs repeats it."
+
+  - id: M-TOL06-05
+    invariant: INV-TOL-06
+    file: apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py
+    edits:
+      - find: "                    \"[%s] scroll_web_page page=%s (attempt %s/%s)\",\n                    run_id,\n"
+        replace: "                    \"[%s %s] scroll_web_page page=%s (attempt %s/%s)\",\n                    run_id,\n                    target_url,\n"
+    tests: [test_coding_outside.py::test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened]
+    rationale: "The log says which page a Run reads on in."
+
+  - id: M-TOL06-06
+    invariant: INV-TOL-06
+    file: apps/core/src/api/entities_api/services/native_execution_service.py
+    edits:
+      - find: "        LOG.info(\"NativeExec ▸ read_url (force_refresh=%s)\", force_refresh)\n"
+        replace: "        LOG.info(\"NativeExec ▸ read_url: %s (force_refresh=%s)\", url, force_refresh)\n"
+    tests: [test_coding_outside.py::test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened]
+    rationale: "The log says which page a Run opens."
+
+  - id: M-TOL06-07
+    invariant: INV-TOL-06
+    file: apps/core/src/api/entities_api/services/native_execution_service.py
+    edits:
+      - find: "        LOG.info(\"NativeExec ▸ search_url\")\n"
+        replace: "        LOG.info(\"NativeExec ▸ search_url: %s\", query)\n"
+    tests: [test_coding_outside.py::test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened]
+    rationale: "The log says what a Run looks for on a page."
+
+  - id: M-TOL06-08
+    invariant: INV-TOL-06
+    file: apps/core/src/api/entities_api/services/web_reader.py
+    edits:
+      - find: "        logger.info(\"🌐 Offloading fetch to Browser Service\")\n"
+        replace: "        logger.info(\"🌐 Offloading fetch to Browser Service: %s\", url)\n"
+    tests: [test_coding_outside.py::test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened]
+    rationale: "The page reader writes the address of each page into the log."
+
+  - id: M-TOL06-09
+    invariant: INV-TOL-06
+    file: apps/core/src/api/entities_api/services/web_egress.py
+    edits:
+      - find: "        with content_free():\n            response = await"
+        replace: "        if True:\n            response = await"
+    tests: [test_coding_outside.py::test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened]
+    rationale: "The HTTP library writes the address of each page and of all that it loads into the log."
+
+  # ---------------------------------------------------------------- INV-TOL-06: the address of an MCP server
+  - id: M-TOL06-10
+    invariant: INV-TOL-06
+    file: apps/core/src/api/entities_api/utilities/content_free_log.py
+    edits:
+      - find: "for _client in (\"httpx2\", \"mcp.client.streamable_http\"):\n"
+        replace: "for _client in (\"mcp.client.streamable_http\",):\n"
+    tests: [test_coding_outside.py::test_the_log_names_a_server_by_its_origin_and_not_a_key_in_its_address]
+    rationale: "The HTTP library writes the key to an MCP server into the log with every request."
+
+  - id: M-TOL06-11
+    invariant: INV-TOL-06
+    file: apps/core/src/api/entities_api/utilities/content_free_log.py
+    edits:
+      - find: "for _client in (\"httpx2\", \"mcp.client.streamable_http\"):\n"
+        replace: "for _client in (\"httpx2\",):\n"
+    tests: [test_coding_outside.py::test_the_log_names_a_server_by_its_origin_and_not_a_key_in_its_address]
+    rationale: "The MCP client names the whole address of a server in the log when it connects and when the server points elsewhere."
+
+  - id: M-TOL06-12
+    invariant: INV-TOL-06
+    file: apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py
+    edits:
+      - find: "LOG.addFilter(name_origins)\n"
+        replace: ""
+    tests: [test_coding_outside.py::test_the_log_names_a_server_by_its_origin_and_not_a_key_in_its_address]
+    rationale: "The log of a call that failed holds the server's address with the key in it."
+
+  - id: M-TOL06-13
+    invariant: INV-TOL-06
+    file: apps/core/src/api/entities_api/utilities/content_free_log.py
+    edits:
+      - find: "        record.exc_text = _ADDRESS.sub(r\"\\1\", told)\n"
+        replace: "        record.exc_text = told\n"
+    tests: [test_coding_outside.py::test_the_log_names_a_server_by_its_origin_and_not_a_key_in_its_address]
+    rationale: "The traceback of a call that failed holds the server's address with the key in it."
+
+  # ---------------------------------------------------------------- INV-TOL-06: what a research worker is asked and finds
+  - id: M-TOL06-14
+    invariant: INV-TOL-06
+    file: apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py
+    edits:
+      - find: "State: %s | Entry: %d chars\",\n"
+        replace: "State: %s | Entry: %s\",\n"
+      - find: "                            len(event.entry or \"\"),\n"
+        replace: "                            event.entry,\n"
+    tests: [test_coding_outside.py::test_the_log_holds_nothing_that_a_research_worker_looked_up_or_handed_back]
+    rationale: "Each note of a research worker, with the page that it is from, stands in the log."
+
+  - id: M-TOL06-15
+    invariant: INV-TOL-06
+    file: apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py
+    edits:
+      - find: "                                    \"[WORKER EXECUTES TOOL] Worker %s called: %s\",\n                                    ephemeral_worker.id,\n                                    name,\n"
+        replace: "                                    \"[WORKER EXECUTES TOOL] Worker %s called: %s %s\",\n                                    ephemeral_worker.id,\n                                    name,\n                                    getattr(func, \"arguments\", \"\"),\n"
+    tests: [test_coding_outside.py::test_the_log_holds_nothing_that_a_research_worker_looked_up_or_handed_back]
+    rationale: "The log says what a research worker asks for."
+
+  - id: M-TOL06-16
+    invariant: INV-TOL-06
+    file: apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py
+    edits:
+      - find: "Worker %s hands %d chars back to the Supervisor \"\n"
+        replace: "Worker %s hands %s back to the Supervisor \"\n"
+      - find: "                ephemeral_worker.id,\n                len(final_content),\n            )\n"
+        replace: "                ephemeral_worker.id,\n                final_content,\n            )\n"
+    tests: [test_coding_outside.py::test_the_log_holds_nothing_that_a_research_worker_looked_up_or_handed_back]
+    rationale: "The whole report of a research worker stands in the log."
+
+  # ---------------------------------------------------------------- INV-TOL-07: a session ends with its Run
+  - id: M-TOL07-01
+    invariant: INV-TOL-07
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                await self._end_mcp_run_sessions(run_id)\n"
+        replace: ""
+    tests: [test_coding_outside.py::test_a_session_with_a_server_ends_with_the_run_that_opened_it]
+    rationale: "Every Run that called an MCP server leaves a connection open, and its account cannot be erased, until Core is started again."
+
+  - id: M-TOL07-02
+    invariant: INV-TOL-07
+    file: apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py
+    edits:
+      - find: "        if status_text(run.status) in TERMINAL_RUN_STATUSES:\n            manager.end_run(run_id)\n"
+        replace: "        manager.end_run(run_id)\n"
+    tests: [test_coding_outside.py::test_a_run_that_waits_for_its_caller_keeps_its_session_for_a_while]
+    rationale: "A Run that waits for its caller's tool loses what the server kept for its session."
+
+  - id: M-TOL07-03
+    invariant: INV-TOL-07
+    file: apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py
+    edits:
+      - find: "            manager.end_run(run_id)\n"
+        replace: "            await manager.close_run(run_id)\n"
+    tests: [test_coding_outside.py::test_a_server_that_does_not_answer_the_goodbye_holds_up_no_run]
+    rationale: "A server that does not answer the goodbye holds up the end of a Run."
+
+  - id: M-TOL07-04
+    invariant: INV-TOL-07
+    file: apps/core/src/api/entities_api/orchestration/mcp_run_session_manager.py
+    edits:
+      - find: "        asyncio.get_running_loop().call_later(GOODBYE_SECONDS, self._task.cancel)\n"
+        replace: ""
+    tests: [test_coding_outside.py::test_a_server_that_does_not_answer_the_goodbye_holds_up_no_run]
+    rationale: "A server that never answers the goodbye keeps the session open for ever."
+
+  - id: M-TOL07-05
+    invariant: INV-TOL-07
+    file: apps/core/src/api/entities_api/orchestration/mcp_run_session_manager.py
+    edits:
+      - find: "                async with asyncio.timeout(IDLE_SECONDS):\n"
+        replace: "                async with asyncio.timeout(None):\n"
+    tests: [test_coding_outside.py::test_a_run_that_waits_for_its_caller_keeps_its_session_for_a_while]
+    rationale: "A session whose Run never comes back stays open until Core is started again."
+
+  - id: M-TOL07-06
+    invariant: INV-TOL-07
+    file: apps/core/src/api/entities_api/orchestration/mcp_run_session_manager.py
+    edits:
+      - find: "                if self._queue.empty():\n"
+        replace: "                if True:\n"
+    tests: [test_coding_outside.py::test_a_call_that_comes_as_the_time_is_up_is_still_served]
+    rationale: "A call that comes in the moment in which the session's time is up is dropped, and the Run is cancelled with it."
+
+  - id: M-TOL07-07
+    invariant: INV-TOL-07
+    file: apps/core/src/api/entities_api/orchestration/mcp_run_session_manager.py
+    edits:
+      - find: "            if actor is not None and not actor.ending:\n"
+        replace: "            if actor is not None and not actor.task.done():\n"
+    tests: [test_coding_outside.py::test_a_run_that_waits_for_its_caller_keeps_its_session_for_a_while]
+    rationale: "A call that comes while the session says goodbye is refused."
+
+  - id: M-TOL07-08
+    invariant: INV-TOL-07
+    file: apps/core/src/api/entities_api/orchestration/mcp_run_session_manager.py
+    edits:
+      - find: "            actor.task.add_done_callback(partial(self._forget, key, actor))\n"
+        replace: ""
+    tests: [test_coding_outside.py::test_a_session_with_a_server_ends_with_the_run_that_opened_it]
+    rationale: "Core keeps an entry for every session that has ended."
+
+  - id: M-TOL07-09
+    invariant: INV-TOL-07
+    file: apps/core/src/api/entities_api/orchestration/mcp_run_session_manager.py
+    edits:
+      - find: "        if self._actors.get(key) is actor:\n            self._actors.pop(key)\n"
+        replace: "        self._actors.pop(key, None)\n"
+    tests: [test_coding_outside.py::test_a_run_that_waits_for_its_caller_keeps_its_session_for_a_while]
+    rationale: "The end of a session drops the entry of the one that took its place, which then never ends."
+
+  - id: M-TOL07-10
+    invariant: INV-TOL-07
+    file: apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py
+    edits:
+      - find: "            LOG.warning(\n                \"MCP sessions of run %s are kept, its state could not be read: %s\",\n                run_id,\n                loggable(exc),\n            )\n            return\n"
+        replace: "            raise\n"
+    tests: [test_coding_outside.py::test_a_run_ends_well_when_its_state_cannot_be_read_for_its_sessions]
+    rationale: "A database that is away for a moment as a Run ends makes the end of the Run fail."

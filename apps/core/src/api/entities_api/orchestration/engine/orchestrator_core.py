@@ -1786,6 +1786,8 @@ class OrchestratorCore(
                 if self._coding and harness is not None:
                     await self._discard_steering(harness, run_id)
 
+                await self._end_mcp_run_sessions(run_id)
+
                 # Stop renewing the lease. The Run's ledger attempt was ended by whoever moved
                 # the Run to a terminal status, and a handoff released it.
                 if harness is not None:

@@ -417,7 +417,7 @@ mutants:
     invariant: INV-COD-44
     file: apps/core/src/api/entities_api/services/coding_together.py
     edits:
-      - find: "    if tool not in coding_tool.CODING_TOOL_NAMES or coding_approval.needs_approval(\n        coding, tool, arguments\n    ):\n"
+      - find: "    if tool not in coding_tool.CODING_TOOL_NAMES or coding_approval.asks(\n        coding, coding_tool.operation(tool, arguments)\n    ):\n"
         replace: "    if tool not in coding_tool.CODING_TOOL_NAMES:\n"
     tests: [test_coding_together.py::test_a_command_that_waits_for_its_owner_is_never_in_a_group]
     rationale: "A command that waits for its owner's yes runs with the calls beside it."

@@ -20,13 +20,30 @@ showed WebRTC's UDP bypassing the proxy and the routes, so an init script remove
 request of a window the page opens is refused. PI-06 is enforced,
 proved by 10 test functions in all and guarded by 12 new required mutants (22 in the context).
 
+Convergence, 2026-12-23: the web tools had written what a Run searched for and which pages it opened into
+Core's log, and the MCP client's HTTP library the whole address of a server with each request to it (GAP-118,
+medium). INV-TOL-06 is new: `utilities/content_free_log.py` holds back what the libraries write while a search
+or a page is fetched and cuts the address of an MCP server down to its origin (`name_origins`, a filter on the
+loggers of the two libraries and of Core's MCP client), and Core's own lines name the Run, the tool and numbers,
+also where they had held the notes and the whole report of a research worker (`mixins/delegation_mixin.py`).
+
+The same day, when the whole platform had run and its connections were counted: a Run's session with an MCP
+server had outlived the Run, unless that failed or was cancelled during a call (GAP-120, medium). INV-TOL-07 is
+new. The engine ends a Run's sessions in the last step of its work, once the Run stands in the store as ended,
+in the part that also runs to its end when the client has gone (INV-HRN-08, GAP-121). A session ends by itself after an
+hour without a call, says goodbye within 30 seconds or is cut off, and is forgotten once it has ended, so that a
+later call opens a new one. Not taken: closing the session after each answer of the engine, because a Run that
+waits for its caller would lose what the server keeps for it; and leaving such sessions out of the count that an
+erasure waits for, because a server could then still be asked in the name of an erased account.
+
 ## Technical Context
 
 **Language/Version**: Python 3.12 for the suite; Core runs on Python 3.11 and 3.12
 
 **Primary Dependencies**: `outbound_network_policy.py` (`public_address`, `origin`,
 `resolve_mcp_destination`), `mcp_registration_service.py`, `orchestration/mcp_outbound_transport.py`
-(an HTTP transport that pins the resolved address), `web_reader.py` (`UniversalWebReader`, a
+(an HTTP transport that pins the resolved address), `orchestration/mcp_run_session_manager.py` (one task per
+owner, Run and server that holds the session), `web_reader.py` (`UniversalWebReader`, a
 headless browser over CDP), `web_egress.py` (`PinnedWebEgress`, the read's only network path,
 with `resolve_public_destination`), `favicon_resolver.py`; router `mcp_router.py`; schemas
 `mcp_schemas.py`
@@ -52,7 +69,7 @@ change `apps/core` only where the maintainer approves (T007, 2026-12-11); strict
 a real socket or resolves a real name
 
 **Scale/Scope**: 3 aggregates (one a value object, one a session), 6 invariants (5 aggregate,
-1 process), 1 gap
+1 process), 1 gap at baseline; 8 invariants and 3 gaps, all closed, since 2026-12-23
 
 ## Constitution Check
 
@@ -62,13 +79,13 @@ v1.0.0.*
 | Principle | Today | Evidence |
 |---|---|---|
 | I Tenant isolation | Passes | INV-TOL-03 enforced |
-| II Erasure fenced and durable | Not owned here | erasure deletes the account's registrations and credentials and refuses to remove another tenant's registration ([002](../002-identity-access/spec.md)) |
+| II Erasure fenced and durable | Not owned here | erasure deletes the account's registrations and credentials and refuses to remove another tenant's registration ([002](../002-identity-access/spec.md)); a session with an MCP server counts as active work of its account and ends with its Run, so it holds up no erasure (INV-TOL-07) |
 | III Aggregates own their invariants | Passes | identity and destination rules live in the registration service and the policy |
 | IV Evidence append-only and verifiable | Not applicable | no evidence records |
-| V Secrets never leave, errors say nothing | Passes | credentialed endpoints are rejected (INV-TOL-02); MCP secrets live in encrypted credentials ([007](../007-inference-accounting/spec.md)) |
+| V Secrets never leave, errors say nothing | Passes | credentialed endpoints are rejected (INV-TOL-02); MCP secrets live in encrypted credentials ([007](../007-inference-accounting/spec.md)); the log names a server by its origin, whatever its owner put behind it (INV-TOL-06) |
 | VI Outbound access policy-gated | Passes | MCP traffic, favicons and, since GAP-04 (critical) was closed on 2026-12-11, every request of a web read pass the policy |
 | VII One published language | Passes | no finding in this context |
-| VIII Invariants are executable | Passes | 6 of 6 invariants proved, 22 of 22 mutants killed (M-TOL-11 to M-TOL-22 guard the web reader) |
+| VIII Invariants are executable | Passes | 8 of 8 invariants proved, 50 of 50 mutants killed (M-TOL-11 to M-TOL-22 guard the web reader, M-TOL06-01 to M-TOL06-16 the log, M-TOL07-01 to M-TOL07-10 the sessions) |
 
 The baseline may fail principle VI here because it describes existing behaviour; the failure is
 a gap with a task in [tasks.md](tasks.md).
@@ -100,12 +117,17 @@ apps/core/src/api/entities_api/
 ├── services/mcp_registration_service.py     # _normalize_url, _identity_key, _owned_registration
 ├── services/web_reader.py                   # UniversalWebReader (GAP-04, closed)
 ├── services/web_egress.py                   # PinnedWebEgress: the web read's only network path
+├── utilities/content_free_log.py            # INV-TOL-06: the libraries' lines held back or cut to an origin, a failure named by its class (T020)
 ├── services/favicon_resolver.py             # already policy-gated
 ├── orchestration/mcp_outbound_transport.py  # pinned MCP sessions
+├── orchestration/mcp_run_session_manager.py # INV-TOL-07: a Run's sessions with MCP servers, which end with it (T021)
+├── orchestration/mixins/consumer_tool_handlers_mixin.py  # _end_mcp_run_sessions, called by engine/orchestrator_core.py (T021)
 └── routers/mcp_router.py
 packages/orm/src/projectdavid_orm/projectdavid_orm/models.py   # McpServerRegistration
 tests/invariants/test_tooling.py             # the proofs (new)
+tests/invariants/test_coding_outside.py      # T020, T021 (INV-TOL-06, INV-TOL-07), over the platform's real web tools and MCP client
 tests/invariants/mutation/kill_list.yaml     # M-TOL-01 to M-TOL-10 (new), M-TOL-11 to M-TOL-22 (convergence)
+tests/invariants/mutation/kill_list_outside.yaml  # M-TOL06-01 to -16, M-TOL07-01 to -10 (T020, T021)
 apps/core/tests/unit/test_web_egress.py      # Core unit tests for PinnedWebEgress (T007)
 apps/core/tests/unit/test_web_reader_egress.py   # Core unit tests for the reader's routing (T007)
 apps/core/src/api/entities_api/cache/web_cache.py  # page cache key web_session:v3: (T007)

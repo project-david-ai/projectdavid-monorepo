@@ -205,6 +205,21 @@ not told that text before (`coding_guide`, `{"file": "AGENTS.md", "text": <what 
 engine's: a client's message that carries it is refused with 422, and a row with a sender brings none.
 It goes with its message, so it is deleted with the thread and with the owner's erasure.
 
+What a coding Run asked outside its session stands in the thread as its model reads it: between two tags,
+with the words that others wrote it (tasks T142). Beside such a tool message the engine keeps
+`coding_outside`, which holds none of those words, and of the call only an address:
+
+| Field | Meaning |
+|---|---|
+| `operation` | `web_search`, `web_read`, `web_scroll`, `web_find` or `mcp_call` |
+| `server`, `name` | for `mcp_call`: the server and its tool as the owner and the server call them |
+| `start`, `chars` | where in the message the text of others begins and how long it is, in characters, so that a person can be shown it alone; missing when nothing came back |
+| `url` | when a call about a page brought something: the address at which the page was opened, spelled as it was found |
+| `found` | when a web tool brought something: from where on the text can name an address for a later page. That is behind the words that the model asked with, where the answer repeats them |
+
+The key is the engine's like `coding_guide`: a client's message that carries it is refused with 422, and a
+row with a sender brings none.
+
 Rules: INV-COD-12 (the system message, the thread's first user message, the Run's own request and
 whole tool exchanges always stay; nothing stored is edited), INV-COD-35 (the words beside a call go
 back to the model with it), INV-COD-38 (the newest result ends with the steps that are left, from the
@@ -277,6 +292,13 @@ the rows. Rules: INV-COD-29; the proxy's side is INV-COD-30.
   that the Run changed. Core judges it (`services/coding_check.py`) and answers the model and the owner in
   words of its own; only whether the check passed goes into a record
   ([contracts/work-check.md](contracts/work-check.md)).
+- **OutsideCall** (tasks T141 to T143): what a coding Run asks of the platform's web tools or of an MCP
+  server, checked before anybody is shown it or asked about it: the operation, what the call names (`query`,
+  at most 400 characters; `url`, at most 2,048, one that the owner, a search or a page named, spelled as it
+  stood there; `page`; or `server`, `name` and `arguments`), whose words its answer will hold, and the
+  refusal when it is not to be made. It reads nothing from the sandbox and sends it nothing. Its answer is a
+  marked text and the place of others' words in it
+  ([contracts/coding-tools.md](contracts/coding-tools.md), section 13).
 - **EnvironmentImage**: a name, a prepared read-only root filesystem, the guest path where the
   workspace is mounted (default `/workspace`) and what the toolset contains. Only the operator's
   allow-list (`CODING_ENVIRONMENTS`) names them; nothing is pulled at run time.
@@ -318,7 +340,7 @@ the rows. Rules: INV-COD-29; the proxy's side is INV-COD-30.
   token and its expiry. Never stored, logged or sent anywhere else (INV-COD-23).
 - **ToolCallOutcome**: `ok` (a command's non-zero exit code is still `ok`: it is the command's
   result), `refused` (a fixed text: outside the workspace, plan mode, not unique, a fifth command in
-  the background, and so on),
+  the background, a page at an address that the model made up, and so on),
   `running` (returned while its command goes on), `failed` (the session failed; fixed text) and
   `unknown` (the worker was lost; closed by the harness, INV-HRN-09).
 - **CompletionRequest** (in `accounting`): the validated and normalised route request: model,
@@ -371,8 +393,9 @@ T116, `reply_cut_off` (each an `agent_run_failed` of spec 014 with that code), a
 of `command`, `input`, `reset`,
 `view`, `create`, `str_replace`, `insert`, `undo_edit`, and since T119, for the platform's own two calls
 before a Run may end, `plan` (the Action `coding.check`: what there is to check) and `check` (a `terminal`
-call that runs the project's tests, whose exit code is 0 when the check passed and 1 when it did not). No
-event holds a command, a path, file
+call that runs the project's tests, whose exit code is 0 when the check passed and 1 when it did not), and
+since T141, for what a Run asks outside its session, `web_search`, `web_read`, `web_scroll`, `web_find` and
+`mcp_call`, which have no exit code. No event holds a command, a path, file
 content, output, a summary's text, an error text, a host name or the name of a repository or a
 branch; the proxy's log lines (phase 2b) hold the host but never a path, a query, a header value or
 a body, and the git proxy's (phase 2c) the repository's id and the commit ids but never a token, a
@@ -396,7 +419,9 @@ path, a name or a body. In phase 2c `coding_session_opened` also holds `git` and
   whose outcome is `declined` or `expired`. Since T126 to T128 a call and a call that waits say what the
   model says that it is for and which command in the background it is about, and a result says which
   commands run there and how one ended, whether the session is new, and which file of the repository the
-  model was given, by its name and size. Since T079 a turn boundary that took in the owner's
+  model was given, by its name and size. Since T141 a call that asks outside the session sends the same
+  frames, with its words, its address and page, or the server, the tool and all the arguments of a call to
+  an MCP server. Since T079 a turn boundary that took in the owner's
   messages sends `coding_steering` with their ids (`status: taken`), and a Run that ended before it
   took some in names them the same way (`status: left`). Closing the stream
   cancels the Run, as for every Run (research E31); a client that comes back reads the tool

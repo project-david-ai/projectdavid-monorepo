@@ -2,7 +2,9 @@
 
 A Run whose snapshot declares ``{"type": "coding", "mode": "approve"}`` is offered build mode's
 tools and works in a build session, and each of its calls but a ``view`` waits for its owner's
-decision before it runs (INV-COD-27):
+decision before it runs (INV-COD-27). So does each web search, each page that it opens and each call
+to an MCP server, whose tools can change things that no mode of the session holds back: they wait in
+plan mode too (``asks``, INV-COD-50).
 
 1. the engine records the call's Action as waiting (``result.approval`` is ``required``), marks
    the Run as waiting for its client, tells the client with a ``coding_approval`` frame that
@@ -30,7 +32,7 @@ from src.api.entities_api.db.isolation import read_committed
 from src.api.entities_api.harness import recorder
 from src.api.entities_api.harness import vocabulary as v
 from src.api.entities_api.models.models import Action, Run
-from src.api.entities_api.services import coding_tool
+from src.api.entities_api.services import coding_outside, coding_tool
 from src.api.entities_api.services.erasure_state import require_mutable_user
 
 APPROVE = coding_tool.APPROVE
@@ -56,15 +58,18 @@ TEXT_NOT_FOUND = "Action not found."
 TEXT_NOT_WAITING = "This call does not wait for a decision."
 
 
-def needs_approval(
-    coding: Optional[Mapping[str, Any]], tool: str, arguments: Mapping[str, Any]
-) -> bool:
-    """Whether a call of a Run with the declaration ``coding`` waits for its owner's yes."""
-    return (
-        bool(coding)
-        and coding.get("mode") == APPROVE
-        and coding_tool.operation(tool, arguments) != "view"
-    )
+#: What changes nothing and sends nothing out: a file that is viewed, and the pages that a web page
+#: was already loaded in.
+UNASKED = frozenset({"view", coding_outside.WEB_SCROLL, coding_outside.WEB_FIND})
+
+
+def asks(coding: Optional[Mapping[str, Any]], operation: Any) -> bool:
+    """Whether a call with this operation waits for the yes of the owner of a Run with the
+    declaration ``coding``."""
+    mode = coding.get("mode") if coding else None
+    if mode == APPROVE:
+        return operation not in UNASKED
+    return mode == "plan" and operation == coding_outside.MCP_CALL
 
 
 def approval_seconds(environ: Mapping[str, str] | None = None) -> int:
@@ -121,8 +126,9 @@ def _locked(db: Any, action_id: str) -> tuple[Any, Any]:
 def decide(action_id: str, user_id: str, decision: str) -> dict[str, str]:
     """The owner's decision on a call that waits (the decision route).
 
-    404 unless the Action exists and its Run is the caller's; 409 unless the Run declares
-    approve mode, has not ended, and the Action is an open coding call that waits. An owner
+    404 unless the Action exists and its Run is the caller's; 409 unless the Run declares a
+    mode that asks about such a call, has not ended, and the Action is an open call of the coding
+    tool, or one outside the session, that waits. An owner
     under erasure decides nothing (principle II). Locks: the User, then the Run, then the Action.
     """
     outcome = DECISIONS[decision]
@@ -133,12 +139,15 @@ def decide(action_id: str, user_id: str, decision: str) -> dict[str, str]:
         if run is None or action is None or run.user_id != user_id:
             raise HTTPException(status_code=404, detail=TEXT_NOT_FOUND)
         coding = coding_tool.run_declaration(run)
+        stored = action.function_args if isinstance(action.function_args, dict) else {}
         if (
-            coding is None
-            or coding.get("mode") != APPROVE
+            not asks(coding, stored.get("operation"))
             or recorder.status_text(run.status) in v.TERMINAL_RUN_STATUSES
             or action.run_id != run.id
-            or action.tool_name not in coding_tool.CODING_TOOL_NAMES
+            or not (
+                action.tool_name in coding_tool.CODING_TOOL_NAMES
+                or coding_outside.is_outside_call(action, run)
+            )
             or recorder.status_text(action.status) in v.TERMINAL_ACTION_STATUSES
             or state(action) != REQUIRED
         ):
@@ -149,7 +158,7 @@ def decide(action_id: str, user_id: str, decision: str) -> dict[str, str]:
         epoch = recorder.active_epoch(db, run)
         if epoch is not None:
             details: dict[str, Any] = {
-                "tool_name": action.tool_name,
+                "tool_name": recorder.clean_text(action.tool_name),
                 "outcome": outcome,
             }
             if result.get("operation") in v.CODING_OPERATIONS:

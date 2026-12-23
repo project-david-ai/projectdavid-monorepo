@@ -753,6 +753,11 @@ class SynchronousInferenceStream:
                 return None
             return value
 
+        def outside() -> dict:
+            """What a call asks outside of the session: the web, or an MCP server."""
+            texts = ("query", "url", "server", "name", "arguments")
+            return {**{key: text(key) for key in texts}, "page": number("page")}
+
         if c_type == "coding_call":
             return CodingCallEvent(
                 run_id=run_id,
@@ -765,6 +770,7 @@ class SynchronousInferenceStream:
                 note=text("note"),
                 background=chunk.get("background") is True,
                 background_id=number("background_id"),
+                **outside(),
             )
         if c_type == "coding_output":
             return CodingOutputEvent(
@@ -794,6 +800,7 @@ class SynchronousInferenceStream:
                 note=text("note"),
                 background=chunk.get("background") is True,
                 background_id=number("background_id"),
+                **outside(),
             )
         if c_type == "coding_stream":
             return CodingStreamEvent(

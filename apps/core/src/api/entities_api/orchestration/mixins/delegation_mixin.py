@@ -748,11 +748,13 @@ class DelegationMixin:
 
                     #  INTERCEPT: ScratchpadEvent
                     if isinstance(event, ScratchpadEvent):
+                        # What a worker writes down, asks and hands back names the pages that
+                        # it read: these lines hold numbers in its place (INV-TOL-06).
                         LOG.critical(
-                            " [WORKER SCRATCHPAD EVENT] Action: %s | State: %s | Entry: %s",
+                            " [WORKER SCRATCHPAD EVENT] Action: %s | State: %s | Entry: %d chars",
                             event.operation,
                             event.state,
-                            event.entry,
+                            len(event.entry or ""),
                         )
 
                         payload = {
@@ -876,12 +878,10 @@ class DelegationMixin:
                             func = getattr(tc, "function", None)
                             if func:
                                 name = getattr(func, "name", "unknown")
-                                args = getattr(func, "arguments", "")
                                 LOG.critical(
-                                    "[WORKER EXECUTES TOOL] Worker %s called: %s | Args: %s",
+                                    "[WORKER EXECUTES TOOL] Worker %s called: %s",
                                     ephemeral_worker.id,
                                     name,
-                                    args,
                                 )
                         continue
                     passed_guard2 += 1
@@ -994,13 +994,10 @@ class DelegationMixin:
                 )
 
             LOG.critical(
-                "\n================ WORKER FINAL RETURN PAYLOAD ================\n"
-                "Worker ID: %s\n"
-                "Content handed back to Supervisor via `delegate_research_task`:\n"
-                "%s\n"
-                "==============================================================\n",
+                "[WORKER FINAL RETURN PAYLOAD] Worker %s hands %d chars back to the Supervisor "
+                "via `delegate_research_task`.",
                 ephemeral_worker.id,
-                final_content,
+                len(final_content),
             )
 
             await self.submit_tool_output(

@@ -2677,8 +2677,8 @@ mutants:
     invariant: INV-COD-27
     file: apps/core/src/api/entities_api/services/coding_approval.py
     edits:
-      - find: "        and coding.get(\"mode\") == APPROVE\n"
-        replace: "        and coding.get(\"mode\") == \"never\"\n"
+      - find: "    if mode == APPROVE:\n        return operation not in UNASKED\n"
+        replace: "    if mode == \"never\":\n        return operation not in UNASKED\n"
     tests: [test_coding_agent.py::test_an_approve_mode_call_waits_for_its_owners_yes_and_then_runs_as_in_build_mode]
     rationale: "No call of an approve-mode Run waits for its owner: each is sent to its session without a yes, and only Core's admission stands between it and the sandbox."
 
@@ -2686,8 +2686,8 @@ mutants:
     invariant: INV-COD-27
     file: apps/core/src/api/entities_api/services/coding_approval.py
     edits:
-      - find: "        and coding_tool.operation(tool, arguments) != \"view\"\n"
-        replace: "        and True\n"
+      - find: "UNASKED = frozenset({\"view\", coding_outside.WEB_SCROLL, coding_outside.WEB_FIND})\n"
+        replace: "UNASKED = frozenset({coding_outside.WEB_SCROLL, coding_outside.WEB_FIND})\n"
     tests: [test_coding_agent.py::test_an_approve_mode_call_waits_for_its_owners_yes_and_then_runs_as_in_build_mode]
     rationale: "A view waits for its owner's yes like a change, so reading a file needs a decision."
 
@@ -2759,8 +2759,8 @@ mutants:
     invariant: INV-COD-27
     file: apps/core/src/api/entities_api/services/coding_approval.py
     edits:
-      - find: "            or coding.get(\"mode\") != APPROVE\n"
-        replace: "            or False\n"
+      - find: "            not asks(coding, stored.get(\"operation\"))\n            or recorder"
+        replace: "            False\n            or recorder"
     tests: [test_coding_agent.py::test_only_the_runs_owner_decides_a_waiting_call_once_and_the_ledger_keeps_it]
     rationale: "A call of a Run that is not in approve mode, whose Action says it waits, is approved through the decision route."
 
@@ -2779,7 +2779,7 @@ mutants:
     invariant: INV-COD-27
     file: apps/core/src/api/entities_api/services/coding_approval.py
     edits:
-      - find: "            or action.tool_name not in coding_tool.CODING_TOOL_NAMES\n"
+      - find: "            or not (\n                action.tool_name in coding_tool.CODING_TOOL_NAMES\n                or coding_outside.is_outside_call(action, run)\n            )\n"
         replace: ""
     tests: [test_coding_agent.py::test_only_the_runs_owner_decides_a_waiting_call_once_and_the_ledger_keeps_it]
     rationale: "An Action that is not a coding call, whose result a client wrote, is decided through the coding call's route."

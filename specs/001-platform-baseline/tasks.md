@@ -857,3 +857,14 @@ GAP-97 to GAP-100 are registered and closed; none but GAP-53 is encoded as an ex
 are killed (281 of them new). The counts are 202 invariants in 17 contexts, 2466 invariant test cases, 3411 without
 the mutants (156 of them on MySQL), 6031 collected, 2620 mutants and 113 gaps (1 open, 112 closed). Whether a real
 model solves more tasks, or ends sooner, is not measured here.
+
+## Phase 60: what a coding Run asks outside its session, what the log says of it, and sessions that end (no amendment)
+
+- [X] T165 MEDIUM [US4] Send a coding Run's web searches, pages and calls to MCP servers the way of its commands: GAP-119 (medium; INV-COD-49, INV-COD-50 and INV-COD-51, new invariants; 016: T141 to T144, T146). An owner may switch these tools on for an Assistant that declares the coding tool; each call is now shown with all that it asks, asked about in approve mode (a server's tool in plan mode too) and recorded by its operation; what comes back reaches the model marked as others' words; a page opens only at an address that the owner, a search or a page that was read named. INV-COD-10 and INV-COD-27 are restated. Tests: 21 functions of 44 cases in the new `test_coding_outside.py`, over the platform's real web tools, page reader and MCP client, and 4 of 7 cases in the SDK's own; 74 required mutants (M-COD49-01 to -21, M-COD50-01 to -26, M-COD51-01 to -17, M-COD10-05 to -10, M-COD27-34 to -37) in the new `kill_list_outside.yaml`, and the finds of 9 older ones follow the code. The SDK's events, command line client and editor mode show the new fields. No setting, table, column, route or compose file changes [done 2026-12-23]
+- [X] T166 MEDIUM [US4] Keep what a Run searched the web for, which pages it opened and the key in the address of an MCP server out of Core's log, and end a Run's sessions with MCP servers when the Run ends, both for every Run: GAP-118 (medium; INV-TOL-06, a new invariant; 009: T020; 016: T145) and GAP-120 (medium; INV-TOL-07, a new invariant; 009: T021), the second found when the whole platform had run and its open connections were counted. 8 test functions of 19 cases in `test_coding_outside.py`; 26 required mutants (M-TOL06-01 to -16, M-TOL07-01 to -10) [done 2026-12-23]
+
+**Checkpoint (2026-12-23, what a Run asks outside its session)**: INV-COD-49 to INV-COD-51, INV-TOL-06 and
+INV-TOL-07 are added and enforced; GAP-118 to GAP-120 are registered and closed; none but GAP-53 is encoded as
+an expected failure; 2720 of 2720 mutants are killed (100 of them new). The counts are 207 invariants in 17
+contexts, 2529 invariant test cases, 3498 without the mutants (156 of them on MySQL), 6218 collected, 2720
+mutants and 116 gaps (1 open, 115 closed).

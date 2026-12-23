@@ -11,6 +11,8 @@ run at the same time, `kill_list_downloads.yaml` what its session may
 send while it downloads, `kill_list_gateway.yaml` the outbound gateway's, `kill_list_limits.yaml`
 what a deployment offers and bounds for coding and the shipped policy's ceilings, `kill_list_model_calls.yaml` the calls that a coding Run makes to its
 model, one after another, `kill_list_mysql.yaml` the faults that only a MySQL server shows,
+`kill_list_outside.yaml` what a coding Run asks outside its session, what the log says of any Run's
+searches and servers, and the sessions with MCP servers,
 `kill_list_prompt_cache.yaml` what a provider's prompt cache can serve, whom, and how it is counted,
 `kill_list_reply_ends.yaml` how a model's reply ended and what a coding Run does then,
 `kill_list_review.yaml` the eight minor points of an independent review and what a second reading
@@ -23,7 +25,7 @@ mutants to that context's own list, `specs/016-coding-agent/contracts/mutation-k
 
 ```bash
 python -m pytest -m "not mutation"   # invariants, gaps, registry (about 12 min on 4 cores)
-python -m pytest                     # plus the 2620 required mutants (about 80 min on 4 cores)
+python -m pytest                     # plus the 2720 required mutants (about 80 min on 4 cores)
 ```
 
 The tests with the marker `mysql` let two requests meet, step by step, on a MySQL server

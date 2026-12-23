@@ -775,6 +775,38 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
     the first request before anything is held, and the Run fails as an internal error, though the window
     of a million tokens is nearly empty. A chat does the same, and the routes answer 502 (T139). The check came with
     the vision models, before the coding agent: a token is at least a byte, so it bounds what a call can cost.
+- **E84** (2026-12-23, read in the code at 52b531c) A coding Run could already ask outside its session, and
+  nobody saw it. An owner can switch the platform's web tools on for an Assistant that declares the coding
+  tool, and give it the tools of an MCP server. The gate lets them through and they work. But they went the
+  way of every other Run. No `coding_call` named such a call: a web tool said in `web_status` frames that it
+  was busy, a server's tool said nothing. Approve mode asked before a command and an edit and not before
+  these, though the tool of a server can merge, comment or send. And the Action of a call to a server held
+  all its arguments, where a coding call's holds its operation (INV-COD-10).
+  `git show 52b531c:$C/orchestration/mixins/coding_mixin.py | grep -ci 'web_search\|mcp'` (0);
+  `git show 52b531c:$C/orchestration/mixins/consumer_tool_handlers_mixin.py | grep -n 'function_args'`.
+- **E85** (2026-12-23, in the same code) Nothing said whose words came back. The text of a page, a search's
+  results and a server's answer stood in the thread as the result of a tool, like the output of a command.
+  A page can write what it likes there: the header with which the page reader begins, a line that seems to
+  end the result, words in the user's name, characters that no reader sees. A summary of a long
+  conversation was written by a model that read all of it as one text.
+  `git show 52b531c:$C/orchestration/mcp_tool_executor.py | grep -n 'content='`.
+- **E86** (2026-12-23, in the same code) An address was a way out. `read_web_page` opened every public
+  address that the model wrote. The outbound policy asks where a request goes (PI-06) and not what stands in
+  it, so a text that convinced the model could have it open a page of its author's with a piece of the
+  workspace in the address, some thousand characters at a time, from a session that has no network at all.
+  `git show 52b531c:$C/services/web_reader.py | grep -n -A3 'async def read'`.
+- **E87** (2026-12-23, in the same code, for every Run and not only a coding one) Core's log held what a Run
+  searched the web for, three times over, and each page that it opened, with the words that it looked for there. Beside
+  Core's own lines the HTTP library writes one for each request, with its whole address. The MCP client's does
+  the same, and some servers take their key in it.
+  `git show 52b531c:$C/services/native_execution_service.py | grep -n 'LOG.info(f"NativeExec'`;
+  `git show 52b531c:$C/orchestration/mixins/web_search_mixin.py | grep -n 'SearxNG query\|classified as'`.
+- **E88** (2026-12-23, in the same code) What else a coding Run's Assistant can have. The code interpreter
+  runs in a sandbox of its own without a network and without the workspace, and a file search reads the
+  owner's stores inside the platform: neither sends anything out, and neither is named in a coding frame.
+  Deep research makes the Run a supervisor of workers with their own threads, whose reports come back as
+  the results of a tool. An explorer's Assistant declares the coding tool in plan mode and nothing else.
+  `git show 52b531c:$C/services/coding_explore.py | grep -n 'tools=\['`.
 
 ## 3. Outside facts (read 2026-12-17)
 
@@ -1292,6 +1324,30 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
     instructions which a rules file held in characters that no reader sees, among them zero-width joiners and
     marks that turn the direction of a text
     (https://www.scworld.com/news/how-ai-coding-assistants-could-be-compromised-via-rules-file).
+
+- **O51** (read 2026-12-23) What others do about E84 to E86.
+  - *Addresses.* Claude's web fetch tool opens only what somebody else named: "Claude can only fetch URLs
+    that have previously appeared in the conversation: URLs in user messages, URLs in client-side tool
+    results, and URLs from previous web search or web fetch results". The answers of code execution, of its
+    MCP connector and of its tool search name none, and of client-side results the page warns that they count
+    "even when they echo text that Claude produced". It goes on: "there is still residual risk that you should
+    carefully consider"
+    ([web fetch tool](https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-fetch-tool)).
+  - *Questions.* Claude Code asks: "In Manual mode, most tools that make network requests require user approval
+    by default". A page is read by "a separate model call", and the agent gets that call's answer; and "no
+    system is completely immune to all attacks" ([security](https://code.claude.com/docs/en/security)). The
+    OpenHands SDK 1.73.1 holds every call of every tool, an MCP server's too, against one policy, which
+    asks by the risk that the model or an analyzer names; its default asks nobody
+    (`openhands/sdk/security/confirmation_policy.py`, `openhands/sdk/conversation/state.py`). The MCP
+    specification wants a person who can refuse a call, and says that a client must not trust what a tool
+    says of itself, such as that it only reads, unless it trusts the server (its page on tools was not
+    reachable; known from a search's summary of
+    https://modelcontextprotocol.io/specification/2025-06-18/server/tools).
+  - *Marks.* Microsoft's authors call it spotlighting: a text is changed so that the model keeps seeing where
+    it came from. With GPT models of 2024 the share of attacks that worked fell from above 50% to below 2%
+    (https://arxiv.org/abs/2403.14720). A year later authors of several laboratories broke twelve defences
+    of many kinds, most of them in more than 90% of their tries, with attacks made for each of them
+    (https://arxiv.org/abs/2510.09023). Both are known from their abstracts; the papers were not reachable.
 
 ## 4. Decisions
 
@@ -2783,6 +2839,57 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   - *Core's own bound stays, and whoever meets it is told (T139).* How much Core sends a vision model decides what
     one call can cost, so raising it is a decision of its own. A coding Run is measured in the unit of the bound,
     in which the two cannot disagree. The list names it in a field beside the window: the window is the model's own.
+- **D120 One way for all that a coding Run asks (T141, 2026-12-23).** A search, a page and a server's tool go
+  through the call that a command goes through: a frame before it, the owner's yes, an Action with the
+  facts, a frame with the end (E84). The tools stay what they are, with their gate, their outbound policy,
+  their session with a server and their bill: the call hands them a place to leave their answer, in place
+  of the thread, and takes it on from there. So there is one place that shows, asks and records, and no
+  second loop. *What waits.* In approve mode all that sends something out does; to read on in a page that is
+  open sends nothing. In plan mode a server's tool waits too: the mode promises that nothing changes, the
+  session's mount keeps that promise for the workspace, and nothing keeps it for a server.
+
+  Alternatives: refusing a server's tools in plan mode (looking into an issue tracker is a good reason to
+  plan with one); asking by what a tool says of itself (O51: it is the server's word); asking in build mode
+  too (its owner chose not to be asked, and a question that comes always is answered always); a switch of
+  its own in the declaration (two switches for one thing, and an Assistant that has one of them on would stop
+  working). Rule: INV-COD-50.
+- **D121 The marks are part of the message (T142, 2026-12-23).** What came back is stored between its tags, so no
+  reader of the thread can lose them: a later Run, a condensation, a worker of another model. The id is made
+  for each answer, because a text that knew it could write the end of itself. The tags stand around the text
+  and not in it: a coding model copies what it reads, and a text with a sign in place of every space, as one
+  kind of marking wants it (O51), would put that sign into its code. What a person is shown is the text alone,
+  by a place that the engine keeps beside the message and that no client writes.
+
+  The marks are a help and no wall, and the texts say so to the model, to the owner and in the rule. What
+  the Run may do is decided where nobody reads a text (R24).
+
+  Alternatives: a second model that reads the page and gives a summary, as Claude Code does (a call more for
+  each page, on the owner's bill, and exact code and versions get lost in it); a filter that looks for
+  attacks (O51: broken like the others, and a guide on this very subject would be refused); a message of its
+  own role (providers know none for it). Rule: INV-COD-49.
+- **D122 A page opens where somebody else named it (T143, 2026-12-23).** The rule of O51, one step narrower: what
+  the session's commands print does not count, because the model writes the commands. Nor does the model's
+  spelling: the page is opened as it was written where it was found, because the capitals of a host name,
+  escapes and a fragment are room enough for a message. What counts is read from the thread each time, by
+  who wrote a message, and not kept in a list of its own that two workers would have to share. A search that
+  repeats the words that it was asked names no address with them.
+
+  Alternatives: a list of hosts, as the session's network has (nobody knows the documentation's hosts before
+  the task, and an owner would allow all of them); letting every address through and bounding its length (a
+  few hundred characters are a key); no page reader at all in a coding Run (what a search shows is too short
+  to work from). Rule: INV-COD-51.
+- **D123 A client shows what a yes would send (T144, 2026-12-23).** The SDK's events carry the words, the address,
+  the server, its tool and its arguments. The command line client and the editor mode say them in their line
+  and their question, a server's arguments in full when they do not fit into the line. Neither gives its own
+  Assistants such tools: that is not decided here. An older client shows a call without words and asks its
+  old question, so a deployment updates its clients with Core.
+- **D124 The log says that a call was made, not what it was about (T145, 2026-12-23).** For every Run, because a
+  search says more about its user than most of what the log holds. The lines keep the Run, the tool and
+  numbers, which is what an operator looks for. The HTTP library's own line is held back while such a
+  request runs, and not switched off: for the platform's other requests it is of use. An MCP server is named by
+  its origin, which says which server did not answer, and not by the address, in which its owner can have put a
+  key. A research worker's notes and its report name the pages that they are from, so their lines say how long
+  they are. Rule: INV-TOL-06.
 
 ## 5. Relation to each bounded context
 
@@ -2996,6 +3103,10 @@ Decided by the maintainer on 2026-12-23:
   cache, and the host of Qwen3 Coder Next keeps no prompts, so every call pays for all of it
   ([prompt caching](../007-inference-accounting/contracts/prompt-caching.md), section 3). Core refuses
   no model for it: the examples of a coding Run name Ergo 1.0, and a caller may name another.
+- **M24** Web search and MCP servers for a coding Run (tasks T141 to T146). An owner may give them to an
+  Assistant that declares the coding tool; both are off until the owner does. Whoever follows the Run sees
+  each call, live and later, and what comes back is marked as others' words. What the marks cannot do is
+  written down (R24).
 
 ## 8. Risks
 
@@ -3140,6 +3251,21 @@ Decided by the maintainer on 2026-12-23:
   check and counts its bytes, the size is the operator's and is off by default. What remains: an
   answer that is stale for up to an hour; the container's size, which the operator sets from the
   setting; and the registries' view of the platform's addresses across owners.
+- **R24 Private code, others' words and a way out in one Run (T141).** An owner who gives a coding Assistant
+  the web tools or an MCP server puts the three together: the model reads the owner's code, reads what
+  strangers wrote, and can send something out. A text that convinces the model can use all that the Run may
+  do. Mitigations: none of these tools is on until the owner switches it on; the marks (D121); addresses that
+  the model cannot make up (D122) and searches of at most 400 characters; the owner's yes in approve mode
+  before anything leaves, with all of it to read; a push to the session's own branch alone; no log of what
+  was asked. What remains in build mode, where nobody is asked: code in the words of a search; a few bits in the
+  choice of a known page; bad work on the session's branch, which a workflow for every branch runs (R17); and
+  whatever the credential of an attached server allows, a write to the git host too, past the git proxy.
+  No admission of the sandbox stands behind the engine's wait for such a call, as it does for a command. The
+  descriptions of a server's tools reach the model unmarked, a summary retells in words of its own, and the
+  reports of deep research carry no mark. Nor does what comes another way: a page that a command prints, or a
+  file, one that the model wrote itself among them, so a text that convinced it once can stand in the workspace
+  for the next Run until the owner sees it in the diff. The advice for an owner stands in
+  [coding-tools.md](contracts/coding-tools.md), section 13.
 
 ## 9. Alternatives considered
 

@@ -155,6 +155,40 @@ def test_a_call_says_what_it_is_for_and_what_it_does_in_the_background(stream):
     assert (waits.note, waits.background, waits.background_id) == (None, False, 2)
 
 
+def test_a_call_outside_of_the_session_says_what_it_asks_for(stream):
+    asked = {
+        "query": "stable sort",
+        "url": "https://docs.example/sort",
+        "page": 0,
+        "server": "Tracker",
+        "name": "create_issue",
+        "arguments": '{\n  "title": "Sort is slow"\n}',
+    }
+    for kind in ("coding_call", "coding_approval"):
+        event = stream._map_chunk_to_event(
+            {"type": kind, "tool": "read_web_page", "operation": "web_read", **asked}
+        )
+        assert {key: getattr(event, key) for key in asked} == asked
+        assert event.to_dict()["url"] == asked["url"]
+        assert (event.command, event.path, event.background) == (None, None, False)
+
+        odd = stream._map_chunk_to_event(
+            {"type": kind, "query": 7, "url": ["u"], "page": "1", "arguments": {}}
+        )
+        assert [getattr(odd, key) for key in asked] == [None] * len(asked)
+        assert str(odd) == ""
+
+        # a call in its own words, in one of them
+        words = [
+            ({"command": "", "url": "u"}, ""),
+            ({"query": "q", "url": "u"}, "q"),
+            ({"url": "u"}, "u"),
+            ({"name": "create_issue", "server": "Tracker"}, "create_issue"),
+        ]
+        for fields, text in words:
+            assert str(stream._map_chunk_to_event({"type": kind, **fields})) == text
+
+
 def test_a_result_tells_of_the_background_of_the_session_and_of_the_repositorys_file(
     stream,
 ):

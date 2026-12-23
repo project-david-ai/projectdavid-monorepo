@@ -147,9 +147,13 @@ def action_status_changed(
             "turn": int(action.turn_index or 0),
         },
     )
-    if action.tool_name in v.CODING_TOOL_NAMES and epoch_id is not None:
-        # The engine's own write of a coding call's end (spec 016, INV-COD-10): its facts,
-        # never its content, in the same transaction.
+    if epoch_id is not None and (
+        action.tool_name in v.CODING_TOOL_NAMES
+        or v.outside_operation(run.tools, action.function_args)
+    ):
+        # The engine's own write of the end of a coding call, or of a coding Run's call outside
+        # its session (spec 016, INV-COD-10): its facts, never its content, in the same
+        # transaction.
         recorder.record(
             db,
             epoch.id,
@@ -223,7 +227,10 @@ def coding_push_facts(action: Action) -> List[dict]:
 def coding_call_facts(action: Action) -> dict:
     """The facts of a coding call that the ledger keeps, checked one by one."""
     facts = action.result if isinstance(action.result, dict) else {}
-    details: dict = {"tool_name": action.tool_name, "turn": int(action.turn_index or 0)}
+    details: dict = {
+        "tool_name": recorder.clean_text(action.tool_name),
+        "turn": int(action.turn_index or 0),
+    }
     if facts.get("operation") in v.CODING_OPERATIONS:
         details["operation"] = facts["operation"]
     details["outcome"] = (

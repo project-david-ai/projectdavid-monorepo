@@ -633,8 +633,8 @@ mutants:
     invariant: INV-COD-47
     file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
     edits:
-      - find: "                    seconds=coding_approval.approval_seconds(),\n                    **self._about(tool, arguments),\n"
-        replace: "                    seconds=coding_approval.approval_seconds(),\n"
+      - find: "                            **self._about(tool, arguments),\n                            **self._proposed(tool, arguments, limit),\n"
+        replace: "                            **self._proposed(tool, arguments, limit),\n"
     tests: [test_coding_terminal.py::test_who_approves_a_call_sees_its_note_and_that_it_is_for_the_background]
     rationale: "Who approves a call sees neither its note nor that it starts a command in the background."
 
@@ -828,8 +828,8 @@ mutants:
     invariant: INV-COD-48
     file: apps/core/src/api/entities_api/services/coding_guide.py
     edits:
-      - find: "    return _TAG.sub(\"&lt;\", re.sub(r\"\\n{3,}\", \"\\n\\n\", seen)).strip()\n"
-        replace: "    return re.sub(r\"\\n{3,}\", \"\\n\\n\", seen).strip()\n"
+      - find: "    return _TAG.sub(\"&lt;\", re.sub(r\"\\n{3,}\", \"\\n\\n\", readable(text))).strip()\n"
+        replace: "    return re.sub(r\"\\n{3,}\", \"\\n\\n\", readable(text)).strip()\n"
     tests: [test_coding_guide.py::test_the_model_is_sent_what_a_person_who_reads_the_file_sees]
     rationale: "The text ends itself and goes on as if the platform were speaking."
 

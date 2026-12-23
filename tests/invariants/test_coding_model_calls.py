@@ -201,7 +201,9 @@ def _play(
     condensing._store(db, bundle, "user", TASK)
     db.commit()
     key = ApiKeyService(db).create_key(bundle.owner.id)[0]
-    seen = SimpleNamespace(bundle=bundle, calls=[], waited=[], slept=[], on_wait=None)
+    seen = SimpleNamespace(
+        bundle=bundle, calls=[], waited=[], slept=[], on_wait=None, on_text=None
+    )
 
     def endpoint(request):
         body = json.loads(request.content)
@@ -240,8 +242,8 @@ def _play(
     monkeypatch.setattr(worker, "_message_cache", history)
     router = importlib.import_module("src.api.entities_api.routers.inference_router")
 
-    async def go():
-        response = await router.completions(
+    async def request():
+        return await router.completions(
             router.StatefulCompletionRequest(
                 model=bundle.model,
                 thread_id=bundle.thread.id,
@@ -253,9 +255,16 @@ def _play(
             redis=SharedRedis(),
             project_api_key=key,
         )
-        return "".join([text async for text in response.body_iterator])
 
-    seen.go = lambda: asyncio.run(go())
+    async def go():
+        said = []
+        async for text in (await request()).body_iterator:
+            said.append(text)
+            if seen.on_text is not None:
+                seen.on_text(text)
+        return "".join(said)
+
+    seen.request, seen.go = request, lambda: asyncio.run(go())
     return seen
 
 

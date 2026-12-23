@@ -34,6 +34,7 @@ from src.api.entities_api.services import (
     coding_egress,
     coding_explore,
     coding_git,
+    coding_outside,
 )
 from src.api.entities_api.utilities.trust_store import trust_store
 
@@ -799,13 +800,17 @@ def steps_rule(budget: int) -> str:
     )
 
 
-def extend_system_message(content: str, coding: Mapping[str, Any]) -> str:
+def extend_system_message(
+    content: str, coding: Mapping[str, Any], *, servers: bool = False
+) -> str:
     """A system message with the coding tool's definitions and its instruction block.
 
     The builders end the message with ``tools:`` and a JSON list on one line (the workers that
     call tools natively take the list from there). The two definitions (and ``explore`` for a
     Run that declares explorers, tasks T081) join that list, in place of any entry with the same
-    names, and the instruction block goes before it.
+    names, and the instruction block goes before it. The block says what comes from outside the
+    session where the list has the platform's web tools, or where the Run has tools of MCP
+    ``servers`` (INV-COD-49).
     """
     marker = "tools:\n"
     at = content.rfind(marker)
@@ -830,6 +835,7 @@ def extend_system_message(content: str, coding: Mapping[str, Any]) -> str:
                 and tool["function"].get("name") in names
             )
         ]
+    tools, web = coding_outside.web_definitions(tools)
     tools.extend(
         tool_definitions(
             coding.get("mode", "plan"),
@@ -837,7 +843,10 @@ def extend_system_message(content: str, coding: Mapping[str, Any]) -> str:
             explorers=explorers,
         )
     )
-    block = instructions(coding)
+    outside = coding_outside.instruction_line(
+        coding.get("mode"), web=web, servers=servers
+    )
+    block = "\n".join(filter(None, [instructions(coding), outside]))
     head = head.rstrip()
     heading = "### AVAILABLE TOOLS"
     if head.endswith(heading):

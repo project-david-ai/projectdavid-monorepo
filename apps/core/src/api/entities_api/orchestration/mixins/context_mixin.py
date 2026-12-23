@@ -908,7 +908,9 @@ class ContextMixin:
                 system_msg = {
                     **system_msg,
                     "content": coding_tool.extend_system_message(
-                        system_msg.get("content") or "", coding
+                        system_msg.get("content") or "",
+                        coding,
+                        servers=bool(self.__dict__.get("_mcp_tool_executors")),
                     ),
                 }
 

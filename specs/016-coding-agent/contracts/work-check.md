@@ -15,7 +15,9 @@ The first reply of the model without a tool call would end its Run. In `build` a
 engine keeps that reply back and decides in this order:
 
 1. **Did the Run do more than view files?** Its Actions say it: a call of the coding tool other than a
-   `view`, unless it was refused, declined or not decided in time. Without one the Run ends as before.
+   `view`, unless it was refused, declined or not decided in time. Without one the Run ends as before. A web
+   search, a page and a call to an MCP server work outside the session and change no file of it, so they do
+   not count ([coding-tools.md](coding-tools.md), section 13).
 2. **What is there to check?** An Action of the platform's own, `coding.check`, asks the session what the Run
    changed and which commands run the project's tests. It runs nothing of the project. When nothing
    changed, the Run ends as before. When only documents changed (Markdown, text, pictures, a licence and

@@ -311,10 +311,11 @@ class CondensationMixin:
         middle, _tail, boundary = split
         run_id = getattr(self, "_active_run_id", None)
         max_tokens = self._condensation_summary_tokens(config)
-        instruction = condensation.summary_request("")[0]
+        whole = conversation.transcript(middle)
+        instruction = condensation.summary_request(whole)[0]
         measure = conversation.measure
         transcript = condensation.clip_transcript(
-            conversation.transcript(middle),
+            whole,
             condensation.input_budget(window, max_tokens, measure.most)
             - measure.of(instruction),
             measure,

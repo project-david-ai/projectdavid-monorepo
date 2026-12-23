@@ -12,7 +12,7 @@ pip install -r /tmp/core-reqs.txt pytest pyyaml
 
 cd tests/invariants
 python -m pytest -m "not mutation"     # invariants, gaps and registry checks (about 12 min on 4 cores)
-python -m pytest                       # everything, including the 2620 required mutants (about 80 min on 4 cores)
+python -m pytest                       # everything, including the 2720 required mutants (about 80 min on 4 cores)
 ```
 
 The tests that let two requests meet on MySQL (marker `mysql`, and 14 of the mutants) are skipped
@@ -64,7 +64,8 @@ invisible, mutate both layers in one mutant.
    `mutation/kill_list_downloads.yaml`, for the tools of a long task,
    `mutation/kill_list_tools.yaml`, for the check of a coding Run's work,
    `mutation/kill_list_check.yaml`, for calls that run at the same time,
-   `mutation/kill_list_together.yaml`, for the outbound gateway's,
+   `mutation/kill_list_together.yaml`, for web searches, pages and MCP servers,
+   `mutation/kill_list_outside.yaml`, for the outbound gateway's,
    `mutation/kill_list_gateway.yaml`, for what a prompt cache can serve,
    `mutation/kill_list_prompt_cache.yaml`, for how a model's reply ended,
    `mutation/kill_list_reply_ends.yaml`, for what an independent reading of released code found,

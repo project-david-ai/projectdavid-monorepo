@@ -7,7 +7,11 @@ import uuid
 from contextlib import aclosing
 from typing import AsyncGenerator, Dict, List, Optional, Union
 
-from src.api.entities_api.services import coding_explore, coding_together
+from src.api.entities_api.services import (
+    coding_explore,
+    coding_outside,
+    coding_together,
+)
 from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.tool_authority import (
     CODING_TOOL_NAMES,
@@ -496,9 +500,25 @@ class ToolRoutingMixin:
             self._tools_called.append(name)
 
             # ----------------------------------------------------------
+            # A coding Run's call to the web goes the way of its other calls
+            # (spec 016, INV-COD-49 to 51)
+            # ----------------------------------------------------------
+            if getattr(self, "_coding", None) and name in coding_outside.WEB_TOOLS:
+                async for chunk in self.handle_web_call(
+                    name,
+                    thread_id=thread_id,
+                    run_id=run_id,
+                    assistant_id=assistant_id,
+                    arguments_dict=args,
+                    tool_call_id=current_call_id,
+                    decision=decision,
+                ):
+                    yield chunk
+
+            # ----------------------------------------------------------
             # Platform tools — explicit routing
             # ----------------------------------------------------------
-            if name == "code_interpreter":
+            elif name == "code_interpreter":
                 async for chunk in self.handle_code_interpreter_action(
                     thread_id=thread_id,
                     run_id=run_id,

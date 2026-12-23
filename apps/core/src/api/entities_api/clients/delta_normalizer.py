@@ -173,8 +173,8 @@ class DeltaNormalizer:
                     )
                 else:
                     LOG.warning(
-                        "Rust: failed to extract JSON from xml buffer. payload: %s",
-                        ev["content"],
+                        "Rust: failed to extract JSON from xml buffer of %d characters.",
+                        len(ev["content"]),
                     )
             else:
                 events_out.append(ev)

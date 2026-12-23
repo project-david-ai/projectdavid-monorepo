@@ -75,15 +75,18 @@ INV-COD-40 restated, GAP-102 registered and closed, no amendment; the end of a R
 away: GAP-121 registered and closed with INV-HRN-08 restated, no amendment; what a coding Run's word was
 worth: INV-COD-41 to INV-COD-43, GAP-97 registered and closed with INV-COD-38 restated, constitution v6.3.0;
 reads of one reply that run together: INV-COD-44, GAP-98 registered and closed, GAP-99 and GAP-100 registered
-and closed with INV-COD-07 and INV-COD-41 restated, no amendment) |
+and closed with INV-COD-07 and INV-COD-41 restated, no amendment;
+what a coding Run asks outside its session, what the log says of it, and sessions that end: INV-COD-49
+to INV-COD-51, INV-TOL-06 and INV-TOL-07, GAP-118 to GAP-120 registered and closed with INV-COD-10 and
+INV-COD-27 restated, no amendment) |
 **Constitution**: v6.3.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (202 invariants, 113 gaps: 1 open, 112 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` (207 invariants, 116 gaps: 1 open, 115 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 2620 of 2620 required mutants of those guards are killed by the suite. The
+enforced in code, and 2720 of 2720 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -126,9 +129,10 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   on which a coding Run's model never saw what its commands had answered (GAP-96), a command-line
   client whose settings were not held to its user's (GAP-108), and the Llama models' worker, which lost
   the calls that came as data and completed the Run (GAP-117).
-- **62 medium** and **22 low**, all closed but one medium, GAP-53, open by decision since
+- **65 medium** and **22 low**, all closed but one medium, GAP-53, open by decision since
   2026-12-19: the legacy truncation of every Run that is not a coding Run leaves out the task
-  first and may cut through a tool exchange (GAP-80 to GAP-94, GAP-97 to GAP-100, GAP-102, GAP-109 to GAP-116 and GAP-121 on 2026-12-23, GAP-72 and
+  first and may cut through a tool exchange (GAP-80 to GAP-94, GAP-97 to GAP-100, GAP-102, GAP-109 to GAP-116 and GAP-118 to
+  GAP-121 on 2026-12-23, GAP-72 and
   GAP-75 to GAP-79 on 2026-12-22, GAP-68 to GAP-71 on 2026-12-21, GAP-57 to GAP-64 on 2026-12-20, GAP-51 and GAP-55 on 2026-12-19, GAP-46, GAP-47 and GAP-50 on
   2026-12-18, GAP-45 on
   2026-12-17,
@@ -351,8 +355,14 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
 - **1 found when the command-line client ran a task that ends as not verified on the complete stack, closed**
   (2026-12-23): the SDK's event for a failed Run said "None" where Core had said why (GAP-100, low, coding
   context).
+- **3 found when web searches, pages and MCP servers joined what a coding Run shows and asks, all closed**
+  (2026-12-23): such a call was neither shown nor asked about (GAP-119, medium, coding context); Core's
+  log held what Runs searched for and opened, what research workers handed back, and the whole address of
+  MCP servers (GAP-118, medium); and a Run's session with an MCP server outlived the Run, which showed
+  when the connections were counted that a run of the whole stack had left (GAP-120, medium; tooling
+  context).
 
-All 113 gaps are registered: 112 are closed, and GAP-53 is open by decision, encoded as a strict
+All 116 gaps are registered: 115 are closed, and GAP-53 is open by decision, encoded as a strict
 expected failure. GAP-21 to GAP-24, all of the sandbox context,
 were first left open on purpose (the story that asked for the work forbade replacing production
 before acceptance, and each of them changes what operators run today); on 2026-12-14 the
@@ -362,7 +372,7 @@ what a deployer must do about it is in
 [../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md). A gap
 that is registered and not yet fixed is encoded as a strict expected failure
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated. The 112 closed ones keep their entries
+catalogue is updated. The 115 closed ones keep their entries
 (`status: closed`, resolution, regression tests), and required mutants that reopen them are
 killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
 release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
@@ -455,6 +465,9 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-94 | medium | closed 2026-12-23 | X | INV-COD-40 | A command that was silent for 30 seconds held up the terminal, also when it had ended |
 | GAP-97 | medium | closed 2026-12-23 | X | INV-COD-41, INV-COD-42, INV-COD-43 | A coding Run ended as completed on its model's word |
 | GAP-102 | medium | closed 2026-12-23 | V | INV-COD-27 | The command-line client asked for a yes without showing the command that it would run |
+| GAP-118 | medium | closed 2026-12-23 | V | INV-TOL-06 | Core's log held what Runs searched for and opened, and the whole address of MCP servers |
+| GAP-119 | medium | closed 2026-12-23 | X, XI | INV-COD-49, INV-COD-50, INV-COD-51 | What a coding Run asked outside its session was neither shown nor asked about |
+| GAP-120 | medium | closed 2026-12-23 | II, III | INV-TOL-07 | The session that a Run opened with an MCP server outlived the Run |
 | GAP-109 | medium | closed 2026-12-23 | III, X | INV-INF-09, INV-COD-39, INV-COD-36 | A GPT-OSS reply that ended inside of its reasoning was charged and answered with an error |
 | GAP-110 | medium | closed 2026-12-23 | X | INV-COD-13 | On Ergo no summary could be made of a long coding task |
 | GAP-111 | medium | closed 2026-12-23 | III, X | INV-COD-13, INV-COD-37 | A summary that could not be made was asked for, and paid, at every later step |
@@ -3311,6 +3324,86 @@ on.
   `test_web_status_event.py::test_a_failed_run_says_why_whoever_ended_its_stream`.
 - **Guard**: M-COD41-43.
 
+## What a coding Run asked outside its session, what the log said of it, and sessions that stayed open (closed on 2026-12-23)
+
+Found when web search and MCP servers were to become tools of the coding agent: the code was read for what
+happens when an owner switches them on beside the coding tool today. The whole platform then ran with them, its
+log was read and the connections that were left were counted, which showed the second half of GAP-118 and
+GAP-120.
+
+### GAP-119: what a coding Run asked outside its session was neither shown nor asked about (closed)
+
+- **Where it was**: `mixins/tool_routing_mixin.py::process_tool_calls`, which sent a coding Run's web searches,
+  pages and calls to an MCP server the way of every other Run, and `services/coding_approval.py`, which asked
+  about the coding tool's own calls alone.
+- **Impact**: only an Assistant that declares the coding tool and whose owner had also switched on web access or
+  attached an MCP server. No `coding_call` named such a call, so a client that follows the Run did not show it,
+  while it worked or later. Approve mode did not ask, although the tool of a server can merge, comment or send,
+  with the credential that the owner gave it. What came back reached a model that reads private code, and may
+  push it, without a word on who wrote it. And a page was opened at whatever public address the model wrote, so a
+  text that convinced it could have it send a piece of the workspace out inside an address. No such case is
+  known.
+- **Resolution**: these calls go the way of the Run's commands: shown with all that they ask, asked about where
+  the mode asks, recorded by their operation, answered by the engine alone (INV-COD-50). What comes back reaches
+  the model between marks, as the words of others who give it no orders (INV-COD-49), and a page opens only at an
+  address that the owner, a search or a page that was read named (INV-COD-51). INV-COD-10 and INV-COD-27 are
+  restated.
+- **Regression tests**: `test_coding_outside.py::test_every_call_outside_is_shown_and_recorded_like_the_runs_commands`,
+  `::test_a_call_that_sends_something_out_waits_for_the_owner_where_the_mode_asks`,
+  `::test_what_others_wrote_reaches_the_model_between_tags_that_it_cannot_write_itself` and
+  `::test_an_address_that_the_model_made_up_is_never_opened`.
+- **Guard**: M-COD49-01 to M-COD49-21, M-COD50-01 to M-COD50-26, M-COD51-01 to M-COD51-17, M-COD10-05 to
+  M-COD10-10 and M-COD27-34 to M-COD27-37.
+- **What it does not do**: the marks stop no text that convinces the model. What an agent can then do that reads
+  the web and may push, and what an owner decides who gives it these tools, stands in its contract
+  (specs/016-coding-agent/contracts/coding-tools.md, section 13). The web tools and MCP servers stay off until an
+  owner switches them on.
+- **For an owner**: until a version with it is installed, leave web access and MCP servers off for an Assistant
+  that declares the coding tool.
+
+### GAP-118: Core's log held what Runs searched for and opened, and the whole address of MCP servers (closed)
+
+- **Where it was**: `mixins/web_search_mixin.py`, `services/web_reader.py` and `services/native_execution_service.py`,
+  whose lines named the words of a search and the address of a page; `mixins/delegation_mixin.py`, which wrote
+  each note of a research worker and its whole report, with the pages that they are from; `httpx`, which writes
+  a line for each request with its whole address; and `httpx2` and the MCP client, which do the same for each
+  request to an MCP server.
+- **Impact**: every Run that uses the web tools or an MCP server. Whoever reads the log of a deployment could read
+  what its users searched for, which pages they opened and what they looked for there. Some MCP servers take their
+  key in the address: it stood in the log with each request, and whoever read it there could use the server as
+  its owner. The log is the operator's own; nothing of it went to another owner or left the deployment.
+- **Resolution**: the lines name the Run, the tool and numbers, also of what a research worker noted and handed
+  back; a failure is named by its class; what the libraries write is held back while a search or a page is
+  fetched; and an MCP server is named by its origin. INV-TOL-06 is new, for every Run.
+- **Regression tests**: `test_coding_outside.py::test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened`,
+  `::test_the_log_holds_nothing_that_a_research_worker_looked_up_or_handed_back`
+  and `::test_the_log_names_a_server_by_its_origin_and_not_a_key_in_its_address`.
+- **Guard**: M-TOL06-01 to M-TOL06-16.
+- **For an operator**: lines that an older version wrote stay in the log until it is deleted. An owner whose key
+  stood in the address of a server gives the server a new one. A server that takes its key as a bearer token is
+  better registered with it as its credential, which the platform keeps encrypted.
+
+### GAP-120: the session that a Run opened with an MCP server outlived the Run (closed)
+
+- **Where it was**: `mcp_run_session_manager.py::McpRunSessionManager` and
+  `mixins/consumer_tool_handlers_mixin.py::finalize_conversation`, which closed a Run's session when a call failed
+  or was cancelled, and not when the Run completed.
+- **Impact**: every completed Run that had called a tool of an MCP server, in a chat as in a coding task. A task and
+  a connection stayed open until Core was started again. Except for a coding Run, the account of the Run counted
+  as active for as long, and an erasure waits for active work: a request to erase such an account was refused
+  with 409 time after time, after its keys had been revoked, and its data stayed until the next start of Core.
+  After that the same request went through.
+- **Resolution**: the engine ends a Run's sessions once the Run has ended, also when the client has gone; a Run
+  that waits for its caller keeps them for an hour without a call; the goodbye takes 30 seconds at most and holds
+  up nobody. INV-TOL-07 is new.
+- **Regression tests**: `test_coding_outside.py::test_a_session_with_a_server_ends_with_the_run_that_opened_it`,
+  `::test_a_server_that_does_not_answer_the_goodbye_holds_up_no_run`,
+  `::test_a_run_that_waits_for_its_caller_keeps_its_session_for_a_while` and
+  `::test_a_run_ends_well_when_its_state_cannot_be_read_for_its_sessions`.
+- **Guard**: M-TOL07-01 to M-TOL07-10.
+- **For an operator**: an erasure that was refused with 409 goes through after Core has been started again, which an
+  update does. Ask for it once more then.
+
 ## Other observations (not invariant violations)
 
 - `api_key_router` is included twice in `routers/__init__.py` (lines 45 and 47): duplicate
@@ -3466,8 +3559,8 @@ on.
 
 ## What was verified and what was not
 
-- **Verified offline**: 2466 invariant test cases against the real production code (202 invariants,
-  17 contexts), 2620 required mutants (all killed), registry checks for catalogue, markers, kill
+- **Verified offline**: 2529 invariant test cases against the real production code (207 invariants,
+  17 contexts), 2720 required mutants (all killed), registry checks for catalogue, markers, kill
   list, closed gaps and rendered contracts. 156 of the cases and 14 of the mutants need a MySQL server
   on the same machine: about 13 minutes and 2 minutes. The other tests take about 2 to 13 minutes on 4 cores
   (688 seconds as an unprivileged user for the 2335 after the writers of one Run on a MySQL server

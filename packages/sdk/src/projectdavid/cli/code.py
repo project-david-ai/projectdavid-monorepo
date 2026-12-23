@@ -113,6 +113,8 @@ INSTRUCTIONS = (
 WORKSPACE = "/workspace"
 #: The lines of a proposed change that approve mode shows before it asks (tasks T045).
 SHOWN_LINES = 40
+#: The arguments of a call to an MCP server that its line shows; a question shows the rest.
+SHOWN_ARGUMENTS = 200
 TEXT_ONE_MODE = "Choose one of --approve and --plan."
 TEXT_START = (
     f"start this command as `{PROG}`, the program that pip installs with the SDK."
@@ -1049,11 +1051,39 @@ class Commands:
         return self._numbered.get(number, "a command")
 
 
+def arguments_line(event: Union[CodingCallEvent, CodingApprovalEvent]) -> str:
+    """The arguments of a call to an MCP server on one line. They are JSON text, which has no line
+    break inside of a value, so nothing but its layout is lost."""
+    return " ".join(line.strip() for line in (event.arguments or "").split("\n"))
+
+
+def outside_line(event: Union[CodingCallEvent, CodingApprovalEvent]) -> Optional[str]:
+    """The line of a call outside of the session (tasks T144): what it searches for, the page it
+    opens or reads in, or the server's tool and what it is given. None for any other call.
+    """
+    url, query = event.url or "", event.query or ""
+    if event.operation == "web_search":
+        return f"[web search] {query}"
+    if event.operation == "web_read":
+        return f"[web page] {url}"
+    if event.operation == "web_scroll":
+        return f"[web page, part {(event.page or 0) + 1}] {url}"
+    if event.operation == "web_find":
+        return f"[web page, looking for: {query}] {url}"
+    if event.operation == "mcp_call":
+        given = _cut(arguments_line(event), SHOWN_ARGUMENTS)
+        return f"[MCP server {event.server or '?'}] {event.name or '?'} {given}"
+    return None
+
+
 def call_line(
     event: Union[CodingCallEvent, CodingExploreEvent], commands: Commands
 ) -> str:
-    """The line that shows a call: its command or what it types, in the background or not, or
-    the operation and its file."""
+    """The line that shows a call: its command or what it types, in the background or not, the
+    operation and its file, or what it asks outside of the session."""
+    outside = outside_line(event) if isinstance(event, CodingCallEvent) else None
+    if outside is not None:
+        return outside.rstrip()
     if event.tool != "terminal":
         return f"[{event.operation or event.tool or '?'}] {event.path or ''}".rstrip()
     where, end = ("[in the background] " if event.background else ""), "terminal reset"
@@ -1163,10 +1193,16 @@ def _marked(text: Optional[str], mark: str, limit: int) -> List[str]:
 
 
 def approval_lines(event: CodingApprovalEvent, limit: int = SHOWN_LINES) -> List[str]:
-    """What a file_editor call that waits would change (approve mode), for the user to judge.
+    """What a file_editor call that waits would change (approve mode), for the user to judge, or
+    what a call to an MCP server would send there.
 
-    A terminal call shows its command already, on its call's line; a view never waits.
+    A terminal call shows its command already, on its call's line, and so does a web search, a
+    page and a call to an MCP server with few arguments; a view never waits.
     """
+    if event.operation == "mcp_call":
+        if len(arguments_line(event)) <= SHOWN_ARGUMENTS:
+            return []
+        return _marked(event.arguments, " ", limit)
     if event.tool == "terminal":
         return []
     if event.operation == "create":
@@ -1184,6 +1220,13 @@ def approval_lines(event: CodingApprovalEvent, limit: int = SHOWN_LINES) -> List
 def approval_question(event: CodingApprovalEvent) -> str:
     """What the user is asked about a call that waits, in the word for what it would do."""
     seconds = f" ({event.seconds} s to answer)" if event.seconds else ""
+    outside = {
+        "web_search": "Search for it?",
+        "web_read": "Open it?",
+        "mcp_call": "Make this call?",
+    }.get(event.operation)
+    if outside is not None:
+        return f"{outside}{seconds}"
     if event.tool != "terminal":
         return f"Make this change?{seconds}"
     does = "Run"
@@ -1317,7 +1360,9 @@ class Terminal:
             if shown:
                 self.line(shown)
         elif isinstance(event, WebStatusEvent) and event.status == "failed":
-            self.note(f"error: {event.message}")
+            # A web tool's own word on a call: the call's result says how it ended.
+            if event.tool_call_id is None:
+                self.note(f"error: {event.message}")
 
     def _result(self, event: CodingResultEvent) -> None:
         self.pushes.extend(event.pushes)
@@ -1840,6 +1885,13 @@ class CodeCommand:
         it declines the call, so that the Run, which goes on once the call is declined, finds it
         at its next step (steering, tasks T079).
         """
+        if not self.ui.interactive:
+            # Approve mode needs a terminal, but a call to an MCP server waits in plan mode too.
+            agent.decide(str(event.action_id), False)
+            self.ui.note(
+                "Nobody can be asked without a terminal: the call did not run."
+            )
+            return
         if steering is not None:
             steering.flush()
         answer = self.ui.ask(approval_question(event))

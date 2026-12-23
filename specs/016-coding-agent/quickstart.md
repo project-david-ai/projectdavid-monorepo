@@ -203,6 +203,32 @@ command in the background (`event.background`), or wait for, type into or stop o
 T127): show it beside what the call does, never in its place
 ([contracts/clients-and-self-hosting.md](contracts/clients-and-self-hosting.md), section 3).
 
+A coding Assistant can also search the web, read pages and use the tools of an MCP server, when its owner
+switches that on as for any other Assistant (tasks T141 to T146). Its stream then shows each such call like a
+command, and in approve mode each search, page and call to a server waits for a yes. In plan mode a call to a
+server waits too:
+
+```python
+assistant = client.assistants.create_assistant(
+    name="coder",
+    model=model,
+    tools=[{"type": "coding", "mode": "approve"}],
+    agent_mode=True,
+    web_access=True,
+)
+# client.mcp.create_server and client.mcp.attach_assistant_tools add a server's tools, as for any Assistant
+
+for event in stream.stream_events(model=model):
+    if isinstance(event, CodingApprovalEvent):
+        # an operation of "web_search", "web_read" or "mcp_call" brings what it would send:
+        asked = event.query or event.url or f"{event.server}: {event.name} {event.arguments}"
+```
+
+What comes back is marked for the model as the words of others, who give it no orders. That does not stop a
+text that convinces it. An agent with these tools reads your code, reads what strangers wrote and can send
+something out, and a server acts with the credential that you gave it. Before you switch one on beside build
+mode, read [contracts/coding-tools.md](contracts/coding-tools.md), section 13.
+
 To tell the agent something while it works, in any mode (tasks T079), send the Run a message; the
 agent reads it after its current step, and the stream says when:
 
