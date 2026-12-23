@@ -33,7 +33,7 @@ mutants:
 | [004-agent-configuration](../004-agent-configuration/spec.md) | Agent configuration | INV-AGT-01 to INV-AGT-05 | none (GAP-26 closed) |
 | [005-run-execution](../005-run-execution/spec.md) | Run execution | INV-RUN-01 to INV-RUN-10, PI-01, PI-12, PI-13, PI-17, PI-19 | GAP-53 (open by decision; GAP-13, GAP-19, GAP-46, GAP-47, GAP-51, GAP-76, GAP-87, GAP-91 and GAP-93 closed) |
 | [006-execution-ledger](../006-execution-ledger/spec.md) | Execution ledger | INV-LED-01 to INV-LED-08, PI-05, PI-07, PI-22 | none (GAP-17 and GAP-73 to GAP-75 closed) |
-| [007-inference-accounting](../007-inference-accounting/spec.md) | Inference accounting and credentials | INV-INF-01 to INV-INF-18, PI-03, PI-04, PI-09 | none (GAP-52, GAP-54, GAP-70, GAP-88, GAP-90, GAP-109 and GAP-112 closed) |
+| [007-inference-accounting](../007-inference-accounting/spec.md) | Inference accounting and credentials | INV-INF-01 to INV-INF-18, PI-03, PI-04, PI-09 | none (GAP-52, GAP-54, GAP-70, GAP-88, GAP-90, GAP-109, GAP-112 and GAP-114 closed) |
 | [008-knowledge](../008-knowledge/spec.md) | Knowledge | INV-KNW-01 to INV-KNW-05, PI-08, PI-10 | none (GAP-06, GAP-07 and GAP-14 closed) |
 | [009-tool-integration](../009-tool-integration/spec.md) | Tool integration and outbound network | INV-TOL-01 to INV-TOL-05, PI-06 | none (GAP-04 closed; GAP-60 closed under PI-06 and INV-GWY-06) |
 | [010-training](../010-training/spec.md) | Training | INV-TRN-01 to INV-TRN-03 | none (GAP-45 closed) |

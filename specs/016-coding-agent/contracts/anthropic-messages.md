@@ -133,8 +133,9 @@ anything in section 2's second list was named.
    reasoning to text, or back, closes one block and opens the next.
 3. When the model's turn ends, each call whole, in the order of the provider's indexes:
    `content_block_start` with the `tool_use` block (`input` `{}`), one `input_json_delta` with all
-   of its input, and `content_block_stop`. A call whose input is not a JSON object, or nests deeper
-   than Core can read, fails the reply (section 6); a call left unfinished by `max_tokens` is left out, and the stop reason says so.
+   of its input, and `content_block_stop`. A call whose input is not a JSON object, nests deeper than
+   a request may or holds a number that JSON cannot carry fails the reply (section 6); a call left
+   unfinished by `max_tokens` is left out, and the stop reason says so.
 4. Only after the final usage and, for a managed model, settlement: `message_delta`, with the
    `stop_reason` and the whole usage, and `message_stop`.
 
@@ -164,8 +165,9 @@ Every refusal is Anthropic's error object, with the request's id:
 The statuses are those of chat-completions.md, section 7, and the message is its fixed text, with
 the field it names first (`<parameter>: <text>`); an unknown field's text is
 `Extra inputs are not permitted`. A body gets such an answer whatever JSON it holds: a list or an
-object where a word belongs is refused by its field's name, and a body that is not a JSON object
-or nests deeper than Core can read names no field (tasks T101, GAP-70). An input longer than the model's window is 400
+object where a word belongs is refused by its field's name, and a body that is not a JSON object,
+nests more than 200 lists and objects inside each other or holds a number that JSON cannot carry
+names no field (tasks T101, GAP-70; T137, GAP-114). An input longer than the model's window is 400
 `invalid_request_error` with the message `prompt is too long: the messages and max_tokens exceed
 the model's context window`, on which Claude Code compacts its conversation and goes on (research
 O37). No provider text, exception text, host, key or other tenant's identifier is ever part of an

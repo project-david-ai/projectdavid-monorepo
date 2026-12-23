@@ -941,13 +941,15 @@ invariants:
       call as on the route's; every other failure keeps it for reconciliation. A reply that its
       budget cut off, or of which the provider withheld the rest, is
       handed over as far as it came with its finish reason, also when it ended inside of the reasoning
-      that a model writes into its text. A caller who leaves never cuts the call short: it runs to its
+      that a model writes into its text, and a reply is written whatever text it holds: what UTF-8
+      cannot carry goes out escaped. A caller who leaves never cuts the call short: it runs to its
       end like any other (INV-INF-14) and keeps the owner's in-flight slot until then.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/openai_compat_service.py::managed_events
       - apps/core/src/api/entities_api/services/openai_compat_service.py::CompletionProducer
       - apps/core/src/api/entities_api/routers/openai_compat_router.py::chat_completions
+      - apps/core/src/api/entities_api/routers/openai_compat_router.py::JSONReply
       - apps/core/src/api/entities_api/clients/unified_async_client.py::_stream_chat_completion
       - apps/core/src/api/entities_api/clients/unified_async_client.py::_confirmed_rejection
       - apps/core/src/api/entities_api/clients/bedrock_gpt_oss_stream.py::ReasoningPrefix
@@ -973,8 +975,9 @@ invariants:
       as `stop` for a model that does not honour it), naming it, before anything is spent; it
       names in a header every parameter it accepts without applying; every error is an OpenAI
       error object with a fixed text, whatever JSON the body holds (a list or an object where one
-      word belongs is refused by its name, a body that is not a JSON object or is nested deeper than
-      one can be read as a whole), and no text of a provider or a local server and no internal
+      word belongs is refused by its name; a body that is not a JSON object, that nests more than 200
+      lists and objects inside each other or that holds a number which JSON cannot carry, such as `NaN`
+      or `1e999`, as a whole), and no text of a provider or a local server and no internal
       detail reaches the caller.
     status: enforced
     code:
@@ -985,6 +988,7 @@ invariants:
       - apps/core/src/api/entities_api/services/openai_compat_service.py::local_events
       - apps/core/src/api/entities_api/services/openai_compat_service.py::_one_of
       - apps/core/src/api/entities_api/services/openai_compat_service.py::_json_object
+      - apps/core/src/api/entities_api/services/openai_compat_service.py::read_json
   - id: INV-INF-12
     kind: aggregate
     context: accounting
@@ -6773,3 +6777,32 @@ gaps:
     regression_tests:
       - test_coding_agent.py::test_the_owners_cancel_stops_a_run_while_it_explores
       - test_coding_agent.py::test_explorers_go_on_when_their_runs_state_cannot_be_read
+  - id: GAP-114
+    severity: medium
+    status: closed
+    title: A completion of the compatible routes was paid for and then answered with a plain 500
+    invariants: [INV-INF-09, INV-INF-11, INV-INF-16]
+    observed:
+      - apps/core/src/api/entities_api/routers/openai_compat_router.py::create_response
+      - apps/core/src/api/entities_api/services/openai_compat_service.py::_json_object
+    impact: >-
+      A reply that is not streamed is written after the call is settled, and three things could keep it
+      from being written. The model's text held half of a surrogate pair, as when a budget cuts an emoji
+      in two (all three dialects). The request held a number that Python reads and JSON does not have
+      (`NaN`, `1e999`), or was nested nearly as deep as Python can read, and the reply repeated it (the
+      Responses API). Or the model wrote such a number into a call (the Messages API). The caller got a
+      plain 500, had paid, and paid again for each new try.
+    remediation: >-
+      Refuse before the call what a reply could not repeat, and write whatever a model can say.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-23 (spec 007 T023, spec 016 T137). The three dialects read a body with one reader,
+      which refuses numbers that JSON cannot carry and more than 200 levels before anything is spent. One
+      writer for all their replies and errors escapes what UTF-8 has no bytes for, as the streams did
+      already. A call whose input holds such a number fails the reply in the dialect's own words, like
+      any other input that is not JSON.
+    regression_tests:
+      - test_openai_compat.py::test_what_no_reply_could_repeat_is_refused_before_anything_is_spent
+      - test_openai_compat.py::test_a_reply_that_was_paid_for_is_written_whatever_text_it_holds
+      - test_openai_compat.py::test_an_error_that_names_a_place_is_written_whatever_the_place_is_called
+      - test_openai_compat.py::test_the_callers_messages_reach_the_model_in_order_and_its_calls_come_back_whole

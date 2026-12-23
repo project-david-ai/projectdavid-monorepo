@@ -410,6 +410,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-111 | medium | closed 2026-12-23 | III, X | INV-COD-13, INV-COD-37 | A summary that could not be made was asked for, and paid, at every later step |
 | GAP-112 | medium | closed 2026-12-23 | III | INV-INF-09 | Credit stayed held for calls that the provider had turned away or never received |
 | GAP-113 | medium | closed 2026-12-23 | X | INV-COD-28 | A Run that its owner cancelled while it explored went on until its explorers had ended |
+| GAP-114 | medium | closed 2026-12-23 | III | INV-INF-09, INV-INF-11, INV-INF-16 | A completion of the compatible routes was paid for and then answered with a plain 500 |
 | GAP-12 | low | closed 2026-12-12 | III | INV-CNV-01 | The detailed thread read never reports the owner |
 | GAP-34 | low | closed 2026-12-16 | I | INV-AUT-06 | Updating an Assistant read back another tenant's vector store |
 | GAP-35 | low | closed 2026-12-16 | V | INV-AUT-07 | The sandbox ticket signer had a default secret |
@@ -3067,6 +3068,23 @@ they doubted, and named the sentence of the contract that each finding breaks.
 - **Regression tests**: `test_coding_agent.py::test_the_owners_cancel_stops_a_run_while_it_explores` and
   `::test_explorers_go_on_when_their_runs_state_cannot_be_read`.
 - **Guard**: M-COD28-98 to M-COD28-101.
+
+### GAP-114: a completion of the compatible routes was paid for and then answered with a plain 500 (closed)
+
+- **Where it was**: `routers/openai_compat_router.py` and `routers/anthropic_compat_router.py`, which wrote a
+  reply that is not streamed as strict UTF-8 and strict JSON, after the settlement; and `_json_object`, which
+  took a request that no reply could repeat.
+- **Impact**: half of an emoji in the model's text, as a budget may leave it, ended the reply in all three
+  dialects. In the Responses API, which repeats its request's metadata, tools and instructions, a number that
+  JSON cannot carry (`NaN`, `1e999`) or a value nested nearly as deep as Python can read did the same. The caller
+  had paid, had nothing, and paid again for each new try.
+- **Resolution**: one reader for the three dialects refuses such a request before anything is spent (more than
+  200 levels, or such a number), and one writer escapes what UTF-8 has no bytes for, as the streams did already.
+  INV-INF-09 and INV-INF-11 are restated.
+- **Regression tests**: `test_what_no_reply_could_repeat_is_refused_before_anything_is_spent`,
+  `test_a_reply_that_was_paid_for_is_written_whatever_text_it_holds` and
+  `test_an_error_that_names_a_place_is_written_whatever_the_place_is_called` in `test_openai_compat.py`.
+- **Guard**: M-INF09-19 to M-INF09-23, M-INF11-12 to M-INF11-19; M-INF11-11 and M-INF16-39 restated.
 
 ## Other observations (not invariant violations)
 

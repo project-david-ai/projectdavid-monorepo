@@ -329,14 +329,15 @@ mark_stands or served_and_stored or every_managed_model"`.
   it refuses, or an input longer than the model's window), one that it turned away (HTTP 429) and one that
   found no connection MUST release their hold at once, and any other failure MUST keep it for
   reconciliation; a reply that was cut off or withheld in part MUST be handed
-  over as far as it came, with its finish reason, wherever it ended; a caller who leaves MUST NOT cut the
-  call short, and
+  over as far as it came, with its finish reason, wherever it ended, and written whatever text it
+  holds; a caller who leaves MUST NOT cut the call short, and
   the call MUST keep the owner's in-flight slot until it ends. Invariant: INV-INF-09.
 - **FR-013** (route statelessness): The route MUST create no Thread, Message, Run or Action, MUST
   execute no tool, and MUST NOT store or log any text of the request or the reply.
   Invariant: INV-INF-10.
 - **FR-014** (route parameters and errors): The route MUST refuse unknown parameters and
-  parameters it cannot honour for the model (such as `stop`), naming them; MUST name the
+  parameters it cannot honour for the model (such as `stop`), naming them, and a body that no reply
+  could repeat (nested deeper than 200 levels, or with a number that JSON cannot carry); MUST name the
   parameters it accepts without applying; and MUST answer every error with an OpenAI error object
   with a fixed text. Invariant: INV-INF-11.
 - **FR-015** (route limits): The body size, the message and tool counts, the completion budget and

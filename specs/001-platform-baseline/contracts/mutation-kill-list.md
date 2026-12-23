@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 2189 mutants. The 1083 of the context `coding` stand in [its own contract](../../../specs/016-coding-agent/contracts/invariants.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 2202 mutants. The 1083 of the context `coding` stand in [its own contract](../../../specs/016-coding-agent/contracts/invariants.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1125,3 +1125,16 @@ The list has 2189 mutants. The 1083 of the context `coding` stand in [its own co
 | M-INF09-16 | INV-INF-09 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | A call whose answer was lost on the way gives its hold back, although the provider may charge it. | `test_a_call_that_was_not_served_gives_its_hold_back_at_once` |
 | M-INF09-17 | INV-INF-09 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | A call that waited for a connection in vain keeps its hold. | `test_a_call_that_was_not_served_gives_its_hold_back_at_once` |
 | M-INF09-18 | INV-INF-09 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | A caller whom a busy provider turned away is told that the request is invalid. | `test_a_call_that_was_not_served_gives_its_hold_back_at_once` |
+| M-INF11-12 | INV-INF-11 | `apps/core/src/api/entities_api/services/openai_compat_service.py` | A number beyond a double's range is taken, and the reply that repeats it cannot be written. | `test_what_no_reply_could_repeat_is_refused_before_anything_is_spent` |
+| M-INF11-13 | INV-INF-11 | `apps/core/src/api/entities_api/services/openai_compat_service.py` | `1e999` is read as infinity, which no reply can repeat. | `test_what_no_reply_could_repeat_is_refused_before_anything_is_spent` |
+| M-INF11-14 | INV-INF-11 | `apps/core/src/api/entities_api/services/openai_compat_service.py` | `NaN` and `Infinity`, which are no JSON, are taken as numbers. | `test_what_no_reply_could_repeat_is_refused_before_anything_is_spent` |
+| M-INF11-15 | INV-INF-11 | `apps/core/src/api/entities_api/services/openai_compat_service.py` | A body nested deeper than the contract says is taken. | `test_what_no_reply_could_repeat_is_refused_before_anything_is_spent` |
+| M-INF11-16 | INV-INF-11 | `apps/core/src/api/entities_api/services/openai_compat_service.py` | A body that is nested as deep as the contract allows is refused. | `test_what_no_reply_could_repeat_is_refused_before_anything_is_spent` |
+| M-INF11-17 | INV-INF-11 | `apps/core/src/api/entities_api/services/openai_compat_service.py` | What is nested inside of a list is not counted: a tool's schema of any depth is taken. | `test_what_no_reply_could_repeat_is_refused_before_anything_is_spent` |
+| M-INF11-18 | INV-INF-11 | `apps/core/src/api/entities_api/routers/openai_compat_router.py` | A refusal that names a field with half of a surrogate pair in its name is a plain 500. | `test_an_error_that_names_a_place_is_written_whatever_the_place_is_called` |
+| M-INF11-19 | INV-INF-11 | `apps/core/src/api/entities_api/routers/anthropic_compat_router.py` | The Messages API answers a plain 500 where it means to name a field. | `test_an_error_that_names_a_place_is_written_whatever_the_place_is_called[messages]` |
+| M-INF09-19 | INV-INF-09 | `apps/core/src/api/entities_api/routers/openai_compat_router.py` | A reply whose budget cut an emoji in two is paid for and answered with a plain 500. | `test_a_reply_that_was_paid_for_is_written_whatever_text_it_holds` |
+| M-INF09-20 | INV-INF-09 | `apps/core/src/api/entities_api/routers/openai_compat_router.py` | Half of a surrogate pair reaches the caller as a question mark, unlike in a stream. | `test_a_reply_that_was_paid_for_is_written_whatever_text_it_holds` |
+| M-INF09-21 | INV-INF-09 | `apps/core/src/api/entities_api/routers/openai_compat_router.py` | A paid reply of Chat Completions cannot be written. | `test_a_reply_that_was_paid_for_is_written_whatever_text_it_holds[chat]` |
+| M-INF09-22 | INV-INF-09 | `apps/core/src/api/entities_api/routers/openai_compat_router.py` | A paid reply of the Responses API cannot be written. | `test_a_reply_that_was_paid_for_is_written_whatever_text_it_holds[responses]` |
+| M-INF09-23 | INV-INF-09 | `apps/core/src/api/entities_api/routers/anthropic_compat_router.py` | A paid reply of the Messages API cannot be written. | `test_a_reply_that_was_paid_for_is_written_whatever_text_it_holds[messages]` |

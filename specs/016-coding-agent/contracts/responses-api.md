@@ -112,7 +112,8 @@ call to a model of the `local` source and gives its slot back, as in chat-comple
 - the request's own values: `instructions`, `max_output_tokens`, `metadata`, `parallel_tool_calls`,
   `reasoning.effort`, `tool_choice` and `tools`; and the route's fixed ones: `store` `false`,
   `background` `false`, `previous_response_id` null, `truncation` `disabled`, `text.format` text,
-  `reasoning.summary`, `temperature`, `top_p` and `user` null.
+  `reasoning.summary`, `temperature`, `top_p` and `user` null. A request whose values a reply could not
+  repeat is refused before the call (chat-completions.md, section 7; tasks T137, GAP-114).
 
 Headers: `X-Request-Id`, and `X-ProjectDavid-Ignored-Params` when anything in section 2's second
 list was sent.

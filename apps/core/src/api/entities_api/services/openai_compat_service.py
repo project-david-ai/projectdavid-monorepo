@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import os
 import re
 import secrets
@@ -364,11 +365,46 @@ def _one_of(value: Any, names) -> bool:
     return isinstance(value, str) and value in names
 
 
-def _json_object(body: bytes) -> dict:
-    """The request body as the JSON object that it must be, nested no deeper than can be read."""
+# How many lists and objects a JSON text may hold inside each other: far more than a tool's schema
+# needs, and well inside of what Python can write back, wherever it is asked to.
+MAX_NESTING = 200
+
+
+def _number(text: str) -> float:
+    """A number of a JSON text. `NaN`, `Infinity` and one beyond a double's range (`1e999`) are
+    none: a provider could not read them, and no reply could repeat them."""
+    value = float(text)
+    if not math.isfinite(value):
+        raise ValueError("Not a number that JSON can hold.")
+    return value
+
+
+def read_json(text) -> Any:
+    """A JSON value that can be written again as it was read, or ValueError."""
     try:
-        data = json.loads(body)
-    except (ValueError, RecursionError):
+        value = json.loads(text, parse_float=_number, parse_constant=_number)
+    except RecursionError:
+        raise ValueError("Nested too deep.") from None
+    level = [value] if isinstance(value, (dict, list)) else []
+    for _ in range(MAX_NESTING):
+        # what the lists and objects of this level hold of further ones
+        level = [
+            inner
+            for outer in level
+            for inner in (outer.values() if isinstance(outer, dict) else outer)
+            if isinstance(inner, (dict, list))
+        ]
+        if not level:
+            return value
+    raise ValueError("Nested too deep.")
+
+
+def _json_object(body: bytes) -> dict:
+    """The request body as the JSON object that it must be. What a reply could not repeat is
+    refused here, before anything is spent (INV-INF-11)."""
+    try:
+        data = read_json(body)
+    except ValueError:
         raise invalid(None) from None
     if not isinstance(data, dict):
         raise invalid(None)

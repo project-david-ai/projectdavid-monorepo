@@ -245,8 +245,8 @@ mutants:
     invariant: INV-INF-14
     file: apps/core/src/api/entities_api/routers/openai_compat_router.py
     edits:
-      - find: "    finally:\n        producer.abandon()\n        line.emit()\n    # Sent only now: after the provider's final usage and, for a managed model, settlement.\n    return JSONResponse(reply.body(), headers=headers)\n"
-        replace: "    finally:\n        line.emit()\n    # Sent only now: after the provider's final usage and, for a managed model, settlement.\n    return JSONResponse(reply.body(), headers=headers)\n"
+      - find: "    finally:\n        producer.abandon()\n        line.emit()\n    # Sent only now: after the provider's final usage and, for a managed model, settlement.\n    return JSONReply(reply.body(), headers=headers)\n"
+        replace: "    finally:\n        line.emit()\n    # Sent only now: after the provider's final usage and, for a managed model, settlement.\n    return JSONReply(reply.body(), headers=headers)\n"
     tests:
       - test_openai_compat.py::test_a_caller_who_leaves_a_whole_reply_ends_a_local_call_and_gives_its_slot_back
       - test_openai_compat.py::test_a_cancelled_request_for_a_whole_reply_gives_its_local_call_up_and_logs_once
@@ -942,8 +942,8 @@ mutants:
     invariant: INV-INF-11
     file: apps/core/src/api/entities_api/services/openai_compat_service.py
     edits:
-      - find: "    except (ValueError, RecursionError):\n"
-        replace: "    except ValueError:\n"
+      - find: "    except RecursionError:\n        raise ValueError(\"Nested too deep.\") from None\n"
+        replace: "    except KeyError:\n        raise\n"
     tests: [test_openai_compat.py::test_a_body_with_any_json_anywhere_gets_the_dialects_refusal_and_never_a_plain_500]
     rationale: A body that is nested deeper than JSON can be read answers a plain 500.
 
@@ -960,8 +960,8 @@ mutants:
     invariant: INV-INF-16
     file: apps/core/src/api/entities_api/services/anthropic_messages_service.py
     edits:
-      - find: "            except (ValueError, RecursionError):\n"
-        replace: "            except ValueError:\n"
+      - find: "                value = read_json(arguments) if arguments.strip() else {}\n"
+        replace: "                value = json.loads(arguments) if arguments.strip() else {}\n"
     tests: [test_openai_compat.py::test_the_callers_messages_reach_the_model_in_order_and_its_calls_come_back_whole]
     rationale: A call whose input a model nested deeper than JSON can be read ends a streamed Messages reply without a word and answers a whole one with a plain 500.
 

@@ -341,6 +341,8 @@ always said; an editor that starts `python -m projectdavid.cli.code` starts `pro
 
 - [X] T136 MEDIUM [US9] End a Run that is cancelled while it explores (GAP-113; research E83, D119; FR-055, FR-056; INV-COD-28 restated; contracts/coding-tools.md, section 10): the call waited for its explorers and for nothing else, so they went on to call their model for an owner who had stopped the Run [done 2026-12-23: `orchestration/mixins/coding_mixin.py::_still_exploring`, `services/coding_explore.py`; 2 new test functions (3 cases) in `test_coding_agent.py`; M-COD28-98 to -101 in `kill_list_second_reading.yaml`] (001: T164)
 
+- [X] T137 MEDIUM [US2] Never let a completion be paid for and end in a plain 500 (GAP-114; research E83, D119; INV-INF-09 and INV-INF-11 of 007 restated; contracts/chat-completions.md, section 7, responses-api.md, section 4, anthropic-messages.md, sections 5 and 6): half of an emoji in the model's text kept a reply that is not streamed from being written, in all three dialects, and so did a number that JSON cannot carry, or very deep nesting, in what a Responses reply repeats of its request [done 2026-12-23: `services/openai_compat_service.py::read_json`, `routers/openai_compat_router.py::JSONReply`; 3 new test functions (9 cases) in `test_openai_compat.py`; M-INF09-19 to -23 and M-INF11-12 to -19 in `kill_list_second_reading.yaml`, M-INF11-11 and M-INF16-39 restated] (007: T023; 001: T164)
+
 
 ## Dependencies
 

@@ -322,3 +322,120 @@ mutants:
         replace: "        try:\n            await self._native_exec.assert_execution_active(run_id)\n        except ValueError as exc:\n"
     tests: ["test_coding_agent.py::test_explorers_go_on_when_their_runs_state_cannot_be_read"]
     rationale: "A database that is away for a moment ends the call and what its explorers have found."
+
+  - id: M-INF11-12
+    invariant: INV-INF-11
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "    if not math.isfinite(value):\n"
+        replace: "    if math.isnan(value):\n"
+    tests: ["test_openai_compat.py::test_what_no_reply_could_repeat_is_refused_before_anything_is_spent"]
+    rationale: "A number beyond a double's range is taken, and the reply that repeats it cannot be written."
+
+  - id: M-INF11-13
+    invariant: INV-INF-11
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "parse_float=_number, parse_constant=_number"
+        replace: "parse_constant=_number"
+    tests: ["test_openai_compat.py::test_what_no_reply_could_repeat_is_refused_before_anything_is_spent"]
+    rationale: "`1e999` is read as infinity, which no reply can repeat."
+
+  - id: M-INF11-14
+    invariant: INV-INF-11
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "parse_float=_number, parse_constant=_number"
+        replace: "parse_float=_number"
+    tests: ["test_openai_compat.py::test_what_no_reply_could_repeat_is_refused_before_anything_is_spent"]
+    rationale: "`NaN` and `Infinity`, which are no JSON, are taken as numbers."
+
+  - id: M-INF11-15
+    invariant: INV-INF-11
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "    for _ in range(MAX_NESTING):\n"
+        replace: "    for _ in range(MAX_NESTING + 1):\n"
+    tests: ["test_openai_compat.py::test_what_no_reply_could_repeat_is_refused_before_anything_is_spent"]
+    rationale: "A body nested deeper than the contract says is taken."
+
+  - id: M-INF11-16
+    invariant: INV-INF-11
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "    for _ in range(MAX_NESTING):\n"
+        replace: "    for _ in range(MAX_NESTING - 1):\n"
+    tests: ["test_openai_compat.py::test_what_no_reply_could_repeat_is_refused_before_anything_is_spent"]
+    rationale: "A body that is nested as deep as the contract allows is refused."
+
+  - id: M-INF11-17
+    invariant: INV-INF-11
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "            if isinstance(inner, (dict, list))\n"
+        replace: "            if isinstance(inner, dict)\n"
+    tests: ["test_openai_compat.py::test_what_no_reply_could_repeat_is_refused_before_anything_is_spent"]
+    rationale: "What is nested inside of a list is not counted: a tool's schema of any depth is taken."
+
+  - id: M-INF11-18
+    invariant: INV-INF-11
+    file: apps/core/src/api/entities_api/routers/openai_compat_router.py
+    edits:
+      - find: "def _error(error: CompatError, headers: dict) -> JSONReply:\n    return JSONReply(\n"
+        replace: "def _error(error: CompatError, headers: dict) -> JSONReply:\n    return JSONResponse(\n"
+    tests: ["test_openai_compat.py::test_an_error_that_names_a_place_is_written_whatever_the_place_is_called"]
+    rationale: "A refusal that names a field with half of a surrogate pair in its name is a plain 500."
+
+  - id: M-INF11-19
+    invariant: INV-INF-11
+    file: apps/core/src/api/entities_api/routers/anthropic_compat_router.py
+    edits:
+      - find: "    return JSONReply(\n        status_code=error.status,\n"
+        replace: "    from fastapi.responses import JSONResponse\n\n    return JSONResponse(\n        status_code=error.status,\n"
+    tests: ["test_openai_compat.py::test_an_error_that_names_a_place_is_written_whatever_the_place_is_called[messages]"]
+    rationale: "The Messages API answers a plain 500 where it means to name a field."
+
+  - id: M-INF09-19
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/routers/openai_compat_router.py
+    edits:
+      - find: "text.encode(\"utf-8\", \"backslashreplace\")"
+        replace: "text.encode(\"utf-8\")"
+    tests: ["test_openai_compat.py::test_a_reply_that_was_paid_for_is_written_whatever_text_it_holds"]
+    rationale: "A reply whose budget cut an emoji in two is paid for and answered with a plain 500."
+
+  - id: M-INF09-20
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/routers/openai_compat_router.py
+    edits:
+      - find: "text.encode(\"utf-8\", \"backslashreplace\")"
+        replace: "text.encode(\"utf-8\", \"replace\")"
+    tests: ["test_openai_compat.py::test_a_reply_that_was_paid_for_is_written_whatever_text_it_holds"]
+    rationale: "Half of a surrogate pair reaches the caller as a question mark, unlike in a stream."
+
+  - id: M-INF09-21
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/routers/openai_compat_router.py
+    edits:
+      - find: "    return JSONReply(reply.body(completion_id, created, entry.id), headers=headers)\n"
+        replace: "    return JSONResponse(reply.body(completion_id, created, entry.id), headers=headers)\n"
+    tests: ["test_openai_compat.py::test_a_reply_that_was_paid_for_is_written_whatever_text_it_holds[chat]"]
+    rationale: "A paid reply of Chat Completions cannot be written."
+
+  - id: M-INF09-22
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/routers/openai_compat_router.py
+    edits:
+      - find: "    return JSONReply(reply.body(), headers=headers)\n"
+        replace: "    return JSONResponse(reply.body(), headers=headers)\n"
+    tests: ["test_openai_compat.py::test_a_reply_that_was_paid_for_is_written_whatever_text_it_holds[responses]"]
+    rationale: "A paid reply of the Responses API cannot be written."
+
+  - id: M-INF09-23
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/routers/anthropic_compat_router.py
+    edits:
+      - find: "    return JSONReply(reply.body(), headers=headers)\n"
+        replace: "    from fastapi.responses import JSONResponse\n\n    return JSONResponse(reply.body(), headers=headers)\n"
+    tests: ["test_openai_compat.py::test_a_reply_that_was_paid_for_is_written_whatever_text_it_holds[messages]"]
+    rationale: "A paid reply of the Messages API cannot be written."

@@ -35,6 +35,7 @@ from src.api.entities_api.services.openai_compat_service import (
     invalid,
     max_messages,
     max_tools,
+    read_json,
     unknown,
     unsupported,
     upstream_error,
@@ -728,8 +729,8 @@ class MessageReply:
         for _, call in sorted(self.calls.items()):
             arguments = call["arguments"]
             try:
-                value = json.loads(arguments) if arguments.strip() else {}
-            except (ValueError, RecursionError):
+                value = read_json(arguments) if arguments.strip() else {}
+            except ValueError:
                 value = None
             if not isinstance(value, dict):
                 if self.finish == "length":

@@ -682,6 +682,9 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
     both read on 2026-12-23). Neither page says of a 503 that nothing was served.
   - A Run that is cancelled while two explorers work: the call goes on to the explorers' time limit, and each
     of them may call its model until then (T136).
+  - A Responses request with `1e999`, or with half of a surrogate pair, in its `metadata`: one call admitted and
+    settled, and a plain 500 (T137). The same half in the text of the model does it in all three dialects; the
+    streams, which escape it, are not touched. Metadata nested 960 deep is read and cannot be written back.
 
 ## 3. Outside facts (read 2026-12-17)
 
@@ -2510,6 +2513,10 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   - *A cancel ends what the Run started (T136).* Its explorers are Runs of their own, which a cancel of the
     Run does not name. The call that waits for them asks after the Run each second, like the wait for an
     approval, instead of teaching the cancel route what a coding call may have started.
+  - *A reply is written, or its request is refused (T137).* What a caller sends is refused before the call when
+    no reply could repeat it, in every dialect, though only the Responses API repeats anything: a provider could
+    not read it either. 200 levels are far beyond any tool's schema and leave room for the calls that write the
+    reply. What a model says is not refused: UTF-8 has no bytes for half of a pair, JSON has an escape for it.
 
 ## 5. Relation to each bounded context
 

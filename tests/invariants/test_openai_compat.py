@@ -2898,9 +2898,14 @@ def test_the_callers_messages_reach_the_model_in_order_and_its_calls_come_back_w
     assert events[-2]["delta"]["stop_reason"] == "tool_use"
     assert events[-1] == {"type": "message_stop"}
 
-    # A call whose input is not a JSON object, or is nested deeper than one can be read, is
-    # never made up: the reply fails instead.
-    for written in ('{"command": ', '{"command": ' + "[" * 5000 + "]" * 5000 + "}"):
+    # A call whose input is not a JSON object, is nested deeper than one can be read, or holds a
+    # number that JSON cannot carry, is never made up: the reply fails instead.
+    for written in (
+        '{"command": ',
+        '{"command": ' + "[" * 5000 + "]" * 5000 + "}",
+        '{"timeout": 1e999}',
+        '{"timeout": NaN}',
+    ):
         world.provider.frames = _calls_reply(("Bash", written))
         assert _message(world, tools=CLAUDE_CODE_TOOLS).status_code == 502
         broken = _response_events(_message(world, tools=CLAUDE_CODE_TOOLS, stream=True))
@@ -3816,4 +3821,119 @@ def test_a_body_with_any_json_anywhere_gets_the_dialects_refusal_and_never_a_pla
         for body in (deep, b"\xff\xfe{", b'{"model": ', b"[]", b"1"):
             answer = client.post(route, content=body, headers=headers)
             _names_the_place(answer, route, None)
+    assert _spent(world) == (0, 0, 0, 0, 0)
+
+
+# A tool of each dialect whose schema is the text put for ``%s``.
+SCHEMA_IN_A_TOOL = {
+    "/v1/chat/completions": '{"type": "function", "function": {"name": "look", "parameters": %s}}',
+    "/v1/responses": '{"type": "function", "name": "look", "parameters": %s}',
+    MESSAGES: '{"name": "look", "input_schema": %s}',
+}
+
+
+def _written(route, fields, name, text):
+    """A request body as text, with a field whose JSON is written by hand."""
+    body = json.dumps({"model": MANAGED, **fields})
+    if name == "tools":
+        text = "[" + SCHEMA_IN_A_TOOL[route].replace("%s", text) + "]"
+    return (body[:-1] + f', "{name}": {text}}}').encode()
+
+
+def _nested(levels):
+    """So many objects inside each other."""
+    return '{"a": ' * levels + "1" + "}" * levels
+
+
+def _room(route):
+    """How many levels a body of 200 leaves to its metadata and to a tool's schema."""
+    return ("metadata", 199), ("tools", 196 if route == "/v1/chat/completions" else 197)
+
+
+@pytest.mark.invariant("INV-INF-11", "INV-INF-15", "INV-INF-16")
+@pytest.mark.parametrize("route, fields", WHOLE_REPLIES)
+def test_what_no_reply_could_repeat_is_refused_before_anything_is_spent(
+    claude, route, fields
+):
+    """A Responses reply repeats the metadata, the tools and the instructions of its request. One
+    whose request held a number that JSON cannot carry, or was nested nearly as deep as Python can
+    read, was paid for and answered with a plain 500."""
+    world = claude
+    headers = {**_auth(world.key), "Content-Type": "application/json"}
+    with _client() as client:
+        for number in ("1e999", "-1e999", "NaN", "Infinity", "-Infinity"):
+            for name in ("metadata", "tools"):
+                body = _written(route, fields, name, f'{{"most": {number}}}')
+                _names_the_place(client.post(route, content=body, headers=headers), route, None)
+        for name, levels in (*_room(route), ("metadata", 940)):
+            body = _written(route, fields, name, _nested(levels + 1))
+            _names_the_place(client.post(route, content=body, headers=headers), route, None)
+    assert _spent(world) == (0, 0, 0, 0, 0)
+
+    # What is nested just less deep is served, whole and streamed, and repeated as it was sent.
+    with _client() as client:
+        for stream in (False, True):
+            sent = {**fields, "stream": stream}
+            for name, levels in _room(route):
+                body = _written(route, sent, name, _nested(levels))
+                answer = client.post(route, content=body, headers=headers)
+                assert answer.status_code == 200, (name, stream, answer.text[:300])
+                if route == "/v1/responses":
+                    reply = _response_events(answer)[-1]["response"] if stream else answer.json()
+                    assert reply[name] == json.loads(body)[name]
+    assert _spent(world) == (4, 4, 4, 0, 4)
+
+
+@pytest.mark.invariant("INV-INF-09", "INV-INF-11")
+@pytest.mark.parametrize("route, fields", WHOLE_REPLIES)
+def test_a_reply_that_was_paid_for_is_written_whatever_text_it_holds(claude, route, fields):
+    """Half of a surrogate pair, which a model writes when its budget cuts an emoji in two and a
+    request may hold as well, has no bytes in UTF-8: a reply that was not streamed ended in a plain
+    500 after it was paid for."""
+    world = claude
+    half = "\ud83d"
+    world.provider.frames = Provider.reply("Caf\u00e9 ", half)
+    asked = dict(fields)
+    if route == "/v1/responses":
+        asked.update(instructions=f"Be {half}", metadata={half: half})
+    with _client() as client:
+        whole = client.post(route, json={"model": MANAGED, **asked}, headers=_auth(world.key))
+        streamed = client.post(
+            route, json={"model": MANAGED, "stream": True, **asked}, headers=_auth(world.key)
+        )
+    assert (whole.status_code, streamed.status_code) == (200, 200), whole.text[:300]
+    assert _spent(world) == (2, 2, 2, 0, 2)
+    reply = whole.json()
+    if route == "/v1/chat/completions":
+        said = reply["choices"][0]["message"]["content"]
+    elif route == "/v1/responses":
+        said = reply["output"][0]["content"][0]["text"]
+        assert (reply["instructions"], reply["metadata"]) == (f"Be {half}", {half: half})
+    else:
+        said = reply["content"][0]["text"]
+    assert said == f"Caf\u00e9 {half}"
+    # Everything that UTF-8 can carry goes out as it is.
+    assert "Caf\u00e9".encode() in whole.content
+
+
+@pytest.mark.invariant("INV-INF-11")
+@pytest.mark.parametrize("route, fields", WHOLE_REPLIES)
+def test_an_error_that_names_a_place_is_written_whatever_the_place_is_called(
+    claude, route, fields
+):
+    world = claude
+    half = "\ud83d"
+    with _client() as client:
+        unknown, nowhere = (
+            client.post(
+                route, json={"model": MANAGED, **fields, **change}, headers=_auth(world.key)
+            )
+            for change in ({half: 1}, {"model": half})
+        )
+    assert (unknown.status_code, nowhere.status_code) == (400, 404), unknown.text[:300]
+    error = unknown.json()["error"]
+    if route == MESSAGES:
+        assert error["message"] == f"{half}: Extra inputs are not permitted"
+    else:
+        assert (error["code"], error["param"]) == ("unknown_parameter", half)
     assert _spent(world) == (0, 0, 0, 0, 0)
