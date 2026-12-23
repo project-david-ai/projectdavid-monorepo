@@ -48,7 +48,8 @@ added INV-INF-15 to accounting on 2026-12-19 (016: T048), and its Anthropic Mess
 INV-INF-16 on 2026-12-20 (016: T076). Prompt caching added a rule to each of three contexts on
 2026-12-23 (016: T114): INV-RUN-08 to runs, INV-CNV-10 to conversation and INV-INF-18 to accounting.
 The form in which a model is asked for its calls added INV-RUN-09 to runs the same day (005: T058), and how
-a model's reply ended INV-COD-39 to this context and INV-RUN-10 to runs (016: T116, 005: T059).
+a model's reply ended INV-COD-39 to this context and INV-RUN-10 to runs (016: T116, 005: T059). What Core's
+log may hold of a run added INV-RUN-11 (005: T062).
 
 The outbound gateway's context (`gateway`, [017](../017-outbound-gateway/spec.md)) entered the
 catalogue and this map on 2026-12-20 (017: T016): INV-GWY-01 to INV-GWY-06, with INV-ARC-04 of

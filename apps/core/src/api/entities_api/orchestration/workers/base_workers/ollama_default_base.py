@@ -284,11 +284,7 @@ class OllamaDefaultBaseWorker(
                 research_worker=research_worker_setting,
                 junior_engineer=junior_engineer_setting,
             )
-            LOG.info(
-                "RAW_CTX_DUMP (%d messages):\n%s",
-                len(ctx),
-                json.dumps(ctx, indent=2, ensure_ascii=False),
-            )
+            LOG.info("Inference context: %d messages", len(ctx))
 
             yield json.dumps({"type": "status", "status": "started", "run_id": run_id})
 
@@ -349,9 +345,7 @@ class OllamaDefaultBaseWorker(
                 try:
                     self._decision_payload = json.loads(decision_buffer.strip())
                 except Exception:
-                    LOG.warning(
-                        "Failed to parse decision buffer: %s...", decision_buffer[:50]
-                    )
+                    LOG.warning("Failed to parse decision buffer")
 
             # ── Extract tool calls ────────────────────────────────────────
             tool_calls_batch = self.parse_and_set_function_calls(

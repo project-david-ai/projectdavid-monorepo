@@ -695,9 +695,7 @@ class VLLMDefaultBaseWorker(
                 try:
                     self._decision_payload = json.loads(decision_buffer.strip())
                 except Exception:
-                    LOG.warning(
-                        "Failed to parse decision buffer: %s...", decision_buffer[:50]
-                    )
+                    LOG.warning("Failed to parse decision buffer")
 
             tool_calls_batch = self.parse_and_set_function_calls(
                 accumulated, assistant_reply

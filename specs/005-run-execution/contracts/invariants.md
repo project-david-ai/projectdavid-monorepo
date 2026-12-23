@@ -11,11 +11,11 @@ Aggregates: Run.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 10 | 0 | 0 | 10 |
+| aggregate | 11 | 0 | 0 | 11 |
 | process | 4 | 1 | 0 | 5 |
-| **all** | 14 | 1 | 0 | 15 |
+| **all** | 15 | 1 | 0 | 16 |
 
-63 test functions prove them, 1 open gap touches them (10 closed) and 177 mutants are required to be killed.
+67 test functions prove them, 1 open gap touches them (11 closed) and 191 mutants are required to be killed.
 
 ## Verify
 
@@ -114,6 +114,15 @@ A Run whose call to its model failed is never completed. A worker of the engine 
 - Closed gaps: GAP-93 (medium)
 - Mutants: M-RUN10-01, M-RUN10-02, M-RUN10-03, M-RUN10-04, M-RUN10-05, M-RUN10-06, M-RUN10-07, M-RUN10-08, M-RUN10-09, M-RUN10-10, M-RUN10-11, M-RUN10-12, M-RUN10-13, M-RUN10-14, M-RUN10-15, M-RUN10-16, M-RUN10-17, M-RUN10-18, M-RUN10-19, M-RUN10-20, M-RUN10-21, M-RUN10-22, M-RUN10-23, M-RUN10-24
 
+### INV-RUN-11: aggregate Run, enforced
+
+Core's log does not hold what is said in a Run, a chat or a coding task, on any worker of the engine: not what the Run's model is sent, not what it says, thinks, decides or calls, also where Core cannot read that, nor what its commands and its code are and print, nor the ticket that opens their room. A line names the Run, the model, the tool, sizes and what failed. What a model's server says of its own failure is written shortened and without known secrets, and goes nowhere else (INV-RUN-10). What a Run searches for and opens is INV-TOL-06's.
+
+- Code: `apps/core/src/api/entities_api/orchestration/workers/base_workers/ollama_default_base.py::OllamaDefaultBaseWorker`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/service_now_base.py::ServiceNowBaseWorker`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py::VLLMDefaultBaseWorker`, `apps/core/src/api/entities_api/clients/delta_normalizer.py::DeltaNormalizer`, `apps/core/src/api/entities_api/clients/ollama_client.py::stream_ollama_raw`, `apps/core/src/api/entities_api/orchestration/mixins/code_interpreter_mixin.py::CodeInterpreterMixin`, `apps/core/src/api/entities_api/platform_tools/handlers/code_interpreter/code_execution_client.py::CodeExecutionClient`, `apps/core/src/api/entities_api/platform_tools/handlers/computer/shell_command_client.py::ShellClient`
+- Tests: `test_coding_reply_ends.py::test_the_log_holds_nothing_of_a_chat`, `test_coding_reply_ends.py::test_the_log_holds_nothing_of_what_a_run_says_or_is_told`, `test_coding_reply_ends.py::test_the_log_holds_nothing_of_what_a_runs_commands_are_and_print`, `test_coding_reply_ends.py::test_the_log_holds_nothing_of_what_the_interpreter_says_of_a_failure`
+- Closed gaps: GAP-122 (medium)
+- Mutants: M-RUN11-01, M-RUN11-02, M-RUN11-03, M-RUN11-04, M-RUN11-05, M-RUN11-06, M-RUN11-07, M-RUN11-08, M-RUN11-09, M-RUN11-10, M-RUN11-11, M-RUN11-12, M-RUN11-13, M-RUN11-14
+
 ### PI-01: process across identity, runs, enforced
 
 Run admission takes the account quarantine fence before any other check (lock order user, receipt, thread), so an account under erasure cannot start work.
@@ -198,6 +207,7 @@ Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-ba
 | GAP-91 | medium | INV-RUN-09, PI-13 | A Run on Ergo could be completed with nothing done | Closed 2026-12-23 (spec 005 T058), found when five tasks of a public benchmark were run on Ergo. The workers that read calls from the text are told what they were told before. | `test_run_completion.py::test_a_coding_model_that_calls_as_it_is_told_gets_its_call_done`, `test_run_completion.py::test_no_managed_model_is_told_to_write_its_calls_as_text`, `test_run_completion.py::test_the_managed_families_are_told_the_same_of_a_task`, `test_run_completion.py::test_a_managed_model_that_only_thinks_is_asked_once_more` |
 | GAP-93 | medium | INV-RUN-10 | A Run whose model call had failed was completed | Closed 2026-12-23 (spec 005 T059, spec 016 T116). Such a Run fails in the fixed words that a managed model's always did, and a coding Run asks again first. Runs that were stored as completed before stay so. | `test_coding_reply_ends.py::test_a_run_whose_model_call_failed_is_never_completed`, `test_coding_reply_ends.py::test_a_refusal_ends_a_coding_run_at_once`, `test_coding_reply_ends.py::test_a_run_without_the_key_of_its_provider_is_never_completed`, `test_coding_reply_ends.py::test_every_worker_asks_the_engine_what_its_turn_was_and_raises_what_fails` |
 | GAP-117 | high | INV-RUN-09 | On Llama models a call that came as data was lost, and the Run was completed after its first reply | Closed 2026-12-23 (spec 005 T061), found when the whole stack ran one coding task on every kind of model. The worker takes the calls that come as data, reads the text where none did, and hands a coding Run's cut-off call to the engine (INV-COD-11). Every worker that offers its tools as data is played with both forms of a call now; they had been played with calls written as text alone. | `test_run_completion.py::test_a_worker_that_offers_its_tools_as_data_takes_the_calls_that_come_as_data` |
+| GAP-122 | medium | INV-RUN-11 | Core's log held every conversation with two kinds of model, and what the tools for code ran | Closed 2026-12-23 (spec 005 T062), found in Core's log after the whole stack had run one task on every kind of model. The lines name the number of messages and the size of a call, a command or an output, and of what the sandbox says of a failure its own words, before what it quotes. The rule for the workers' log calls among Core's own tests, which had read six workers, reads all of them. | `test_coding_reply_ends.py::test_the_log_holds_nothing_of_what_a_run_says_or_is_told`, `test_coding_reply_ends.py::test_the_log_holds_nothing_of_a_chat`, `test_coding_reply_ends.py::test_the_log_holds_nothing_of_what_a_runs_commands_are_and_print`, `test_coding_reply_ends.py::test_the_log_holds_nothing_of_what_the_interpreter_says_of_a_failure` |
 
 ## Required mutants
 
@@ -354,6 +364,20 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-RUN10-22 | INV-RUN-10 | `apps/core/src/api/entities_api/clients/ollama_client.py` | What the Ollama server wrote about its failure travels on in the exception, and a passing fault is not known as one. | `test_the_ollama_client_hands_over_how_a_reply_ended` |
 | M-RUN10-23 | INV-RUN-10 | `apps/core/src/api/entities_api/clients/call_faults.py` | A request that an operator's own server refuses is sent again and again. | `test_a_refusal_ends_a_coding_run_at_once[vllm]`, `test_the_vllm_client_hands_over_how_a_reply_ended` |
 | M-RUN10-24 | INV-RUN-10 | `apps/core/src/api/entities_api/clients/call_faults.py` | An operator's own server that is away for a moment ends the Run. | `test_the_vllm_client_hands_over_how_a_reply_ended`, `test_the_ollama_client_hands_over_how_a_reply_ended` |
+| M-RUN11-01 | INV-RUN-11 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/ollama_default_base.py` | Every call to a model on Ollama writes the whole conversation into the log. | `test_the_log_holds_nothing_of_a_chat[ollama]`, `test_the_log_holds_nothing_of_what_a_run_says_or_is_told[ollama]` |
+| M-RUN11-02 | INV-RUN-11 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/service_now_base.py` | Every call to a model of ServiceNow's writes the whole conversation into the log. | `test_the_log_holds_nothing_of_a_chat[servicenow]`, `test_the_log_holds_nothing_of_what_a_run_says_or_is_told[servicenow]` |
+| M-RUN11-03 | INV-RUN-11 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/ollama_default_base.py` | The start of a decision record that Ollama's worker could not read stands in the log. | `test_the_log_holds_nothing_of_a_chat[ollama]`, `test_the_log_holds_nothing_of_what_a_run_says_or_is_told[ollama]` |
+| M-RUN11-04 | INV-RUN-11 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py` | The start of a decision record that vLLM's worker could not read stands in the log. | `test_the_log_holds_nothing_of_what_a_run_says_or_is_told[vllm]` |
+| M-RUN11-05 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/delta_normalizer.py` | A call whose JSON is broken stands in the log, with the command or the file that it would have written. | `test_the_log_holds_nothing_of_what_a_run_says_or_is_told[vllm]` |
+| M-RUN11-06 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/ollama_client.py` | A line of the stream that is no JSON stands in the log, with what the model said in it. | `test_the_log_holds_nothing_of_what_a_run_says_or_is_told[ollama]` |
+| M-RUN11-07 | INV-RUN-11 | `apps/core/src/api/entities_api/platform_tools/handlers/computer/shell_command_client.py` | The ticket that opens the computer's room stands in the log. | `test_the_log_holds_nothing_of_what_a_runs_commands_are_and_print` |
+| M-RUN11-08 | INV-RUN-11 | `apps/core/src/api/entities_api/platform_tools/handlers/computer/shell_command_client.py` | What the computer's commands print stands in the log. | `test_the_log_holds_nothing_of_what_a_runs_commands_are_and_print` |
+| M-RUN11-09 | INV-RUN-11 | `apps/core/src/api/entities_api/platform_tools/handlers/computer/shell_command_client.py` | A message that the computer's client does not know stands in the log as a whole. | `test_the_log_holds_nothing_of_what_a_runs_commands_are_and_print` |
+| M-RUN11-10 | INV-RUN-11 | `apps/core/src/api/entities_api/platform_tools/handlers/computer/shell_command_client.py` | Each command that the computer runs stands in the log. | `test_the_log_holds_nothing_of_what_a_runs_commands_are_and_print` |
+| M-RUN11-11 | INV-RUN-11 | `apps/core/src/api/entities_api/platform_tools/handlers/computer/shell_command_client.py` | A command whose connection broke stands in the log. | `test_the_log_holds_nothing_of_what_a_runs_commands_are_and_print` |
+| M-RUN11-12 | INV-RUN-11 | `apps/core/src/api/entities_api/platform_tools/handlers/code_interpreter/code_execution_client.py` | What the sandbox quotes of the code that it refused stands in the log. | `test_the_log_holds_nothing_of_what_a_runs_commands_are_and_print` |
+| M-RUN11-13 | INV-RUN-11 | `apps/core/src/api/entities_api/orchestration/mixins/code_interpreter_mixin.py` | What the interpreter's code printed as its error stands in the log. | `test_the_log_holds_nothing_of_what_the_interpreter_says_of_a_failure` |
+| M-RUN11-14 | INV-RUN-11 | `apps/core/src/api/entities_api/orchestration/mixins/code_interpreter_mixin.py` | What the sandbox quotes of a code that it refused stands in the log, written by the engine. | `test_the_log_holds_nothing_of_what_the_interpreter_says_of_a_failure` |
 | M-PI13-26 | PI-13 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/gpt_oss_base.py` | The GPT-OSS worker saves the thoughts of a turn that said nothing as the agent's message. | `test_only_a_whole_reply_ends_a_coding_run[gpt_oss]` |
 | M-PI13-27 | PI-13 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/gpt_oss_base.py` | The GPT-OSS worker completes the Run at the end of such a turn, and the engine's next try finds it ended. | `test_only_a_whole_reply_ends_a_coding_run[gpt_oss]` |
 | M-PI13-28 | PI-13 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/gpt_oss_base.py` | The GPT-OSS worker tells the client that the Run is complete at the end of such a turn. | `test_only_a_whole_reply_ends_a_coding_run[gpt_oss]` |

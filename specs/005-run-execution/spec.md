@@ -17,11 +17,11 @@ and access ([002](../002-identity-access/spec.md)), threads from Conversation
 ([004](../004-agent-configuration/spec.md)); it publishes the run status language that the
 execution ledger ([006](../006-execution-ledger/spec.md)), accounting
 ([007](../007-inference-accounting/spec.md)) and the SDK ([012](../012-client-sdk/spec.md))
-follow. Its rules are the invariants `INV-RUN-01` to `INV-RUN-10` and the process invariants
+follow. Its rules are the invariants `INV-RUN-01` to `INV-RUN-11` and the process invariants
 `PI-01`, `PI-12`, `PI-13`, `PI-17` and `PI-19` in [contracts/invariants.md](contracts/invariants.md),
 proved by tests in `tests/invariants/test_runs.py`, for INV-RUN-08
 `tests/invariants/test_prompt_cache.py`, for INV-RUN-09 and PI-13
-`tests/invariants/test_run_completion.py`, for INV-RUN-10 and PI-13 on every worker
+`tests/invariants/test_run_completion.py`, for INV-RUN-10, INV-RUN-11 and PI-13 on every worker
 `tests/invariants/test_coding_reply_ends.py`, for PI-17 `tests/invariants/test_tool_history.py` and for PI-19
 `tests/invariants/test_coding_condensation.py`, where the open gap `GAP-53` is a strict expected
 failure.
@@ -335,6 +335,27 @@ as_text or text_protocol"`.
    data, **Then** the call is carried out, and a call that the model wrote into its text is too where none
    came as data (INV-RUN-09; GAP-117 closed 2026-12-23).
 
+### User Story 10 - What is said in a run is not in the log (Priority: P2)
+
+Whoever runs a deployment reads Core's log to find out what failed. What people ask their assistants there,
+what the models answer and what their tools do is not the operator's to read. So a line of the log names the
+run, the model, the tool and how much there was of it, and not one word of the conversation.
+
+**Why this priority**: a log is kept, copied and searched by people and programs that were never let into a
+conversation, and long after its owner has deleted it.
+
+**Independent Test**: `cd tests/invariants && python -m pytest test_coding_reply_ends.py -k log_holds`.
+
+**Acceptance Scenarios**:
+
+1. **Given** a run on any worker of the engine, **When** its model thinks, answers, writes a decision record
+   or a call, also one that Core cannot read, **Then** no line of the log holds the task, a thought, a word of
+   a reply, a call or a result, and the lines name the run (INV-RUN-11; GAP-122 closed 2026-12-23).
+2. **Given** a chat, **Then** the same holds (INV-RUN-11).
+3. **Given** the computer tool or the code interpreter, **Then** the log holds neither the commands and the code
+   nor what they print, nor the ticket of the room, and still says that something failed and what the sandbox
+   calls it (INV-RUN-11).
+
 ### Edge Cases
 
 - Concurrent admissions on one thread: admission locks the user row, the erasure receipt, then
@@ -462,6 +483,12 @@ as_text or text_protocol"`.
   [016](../016-coding-agent/spec.md)). Nothing that a server or a connection said of the failure may be
   stored as the model's reply or sent to a client. Before a worker saves anything of a turn it MUST ask the
   engine what the turn was. Invariant: INV-RUN-10.
+- **FR-016** (what is said in a run is not in the log): No line of Core's log may hold what a run's model is
+  sent or what it says, thinks, decides or calls, also where Core cannot read that, nor the commands and the code
+  that its tools run, what those print, or the ticket of their room, on whichever worker and whether the run is a
+  chat or a coding task. A line MUST name the run where it speaks of one, and MAY name the model, the tool, sizes
+  and what failed. What a model's server says of its own failure MAY be written, shortened and without known
+  secrets. Invariant: INV-RUN-11.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -506,7 +533,10 @@ Full model: [data-model.md](data-model.md).
   restated for all workers; its regression tests and 45 required mutants guard it. GAP-117 (high: on the
   Llama models of Together and Hyperbolic a call that came as data was lost, and the run was completed after
   its first reply) was found when the whole stack ran one coding task on every kind of model, and closed the
-  same day with INV-RUN-09 restated; its regression test and 5 required mutants guard it.
+  same day with INV-RUN-09 restated; its regression test and 5 required mutants guard it. GAP-122 (medium: two
+  workers wrote every conversation into Core's log, and a call that could not be read, the computer's commands
+  and the interpreter's errors stood there too) was found in the log of the same runs and closed that day with
+  INV-RUN-11, which is new; its regression tests and 14 required mutants guard it.
 - **SC-004**: The run status vocabulary is identical across runs, the ledger, the reconciler and
   the SDK (INV-ARC-02 in [001](../001-platform-baseline/spec.md), PI-11 in
   [012](../012-client-sdk/spec.md)).

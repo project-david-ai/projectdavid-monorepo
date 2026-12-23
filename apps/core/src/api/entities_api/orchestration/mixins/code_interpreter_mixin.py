@@ -236,7 +236,8 @@ class CodeInterpreterMixin:
                                 execution_had_error = True
                                 # Log internally; do NOT forward raw error to consumer
                                 LOG.warning(
-                                    f"CodeInterpreter ▸ Sandbox stderr: {clean_content[:200]}"
+                                    "CodeInterpreter ▸ Sandbox stderr of %d characters",
+                                    len(clean_content),
                                 )
                             else:
                                 # Only forward clean stdout/output to consumer
@@ -275,7 +276,11 @@ class CodeInterpreterMixin:
                         # A server error frame is authoritative, unlike stdout text.
                         saw_sandbox_error = True
                         execution_had_error = True
-                        LOG.error(f"CodeInterpreter ▸ Sandbox error chunk: {content}")
+                        # what follows the colon can quote the code
+                        LOG.error(
+                            "CodeInterpreter ▸ Sandbox error chunk: %s",
+                            str(content).partition(":")[0],
+                        )
                         hot_code_buffer.append(f"[Code Exec Error] {content}")
                         yield self._code_status(
                             "Code execution encountered an error — attempting recovery...",

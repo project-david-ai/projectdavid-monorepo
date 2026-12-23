@@ -868,3 +868,12 @@ INV-TOL-07 are added and enforced; GAP-118 to GAP-120 are registered and closed;
 an expected failure; 2720 of 2720 mutants are killed (100 of them new). The counts are 207 invariants in 17
 contexts, 2529 invariant test cases, 3498 without the mutants (156 of them on MySQL), 6218 collected, 2720
 mutants and 116 gaps (1 open, 115 closed).
+
+## Phase 61: what Core's log holds of a Run (no amendment)
+
+- [X] T169 MEDIUM [US4] Keep what is said in a Run out of Core's log, on every worker: GAP-122 (medium; INV-RUN-11, a new invariant; 005: T062), found when the log was read after the whole platform had run one task on every kind of model. 4 test functions of 20 cases in `test_coding_reply_ends.py`, and Core's own test of the workers' log calls reads every worker; 14 required mutants (M-RUN11-01 to M-RUN11-14) [done 2026-12-23]
+
+**Checkpoint (2026-12-23, what the log holds of a Run)**: INV-RUN-11 is added and enforced; GAP-122 is registered
+and closed; none but GAP-53 is encoded as an expected failure; 2734 of 2734 mutants are killed (14 of them new).
+The counts are 208 invariants in 17 contexts, 2549 invariant test cases, 3522 without the mutants (156 of them on
+MySQL), 6256 collected, 2734 mutants and 117 gaps (1 open, 116 closed).

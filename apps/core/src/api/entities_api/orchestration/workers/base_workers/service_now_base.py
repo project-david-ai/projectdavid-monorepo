@@ -173,10 +173,7 @@ class ServiceNowBaseWorker(
 
             client = self._get_client_instance(api_key=api_key)
 
-            # --- [DEBUG] RAW CONTEXT DUMP ---
-            LOG.info(
-                f"\nRAW_CTX_DUMP:\n{json.dumps(ctx, indent=2, ensure_ascii=False)}"
-            )
+            LOG.info("Inference context: %d messages", len(ctx))
 
             raw_stream = client.stream_chat_completion(
                 messages=ctx,

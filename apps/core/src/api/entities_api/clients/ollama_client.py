@@ -260,7 +260,11 @@ async def stream_ollama_raw(
                 try:
                     chunk = json.loads(raw_line)
                 except json.JSONDecodeError as exc:
-                    LOG.warning("Ollama: malformed JSON line (%s): %r", exc, raw_line)
+                    LOG.warning(
+                        "Ollama: malformed JSON line of %d characters (%s)",
+                        len(raw_line),
+                        exc,
+                    )
                     # DeltaNormalizer's mark of a frame that could not be read.
                     yield {"_projectdavid_sse_malformed": True}
                     continue

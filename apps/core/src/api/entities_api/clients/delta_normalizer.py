@@ -840,9 +840,8 @@ class DeltaNormalizer:
                                     }
                                 else:
                                     LOG.warning(
-                                        "Failed to extract valid JSON from XML buffer. "
-                                        "Payload: %s",
-                                        xml_tool_buffer,
+                                        "Failed to extract JSON from xml buffer of %d characters.",
+                                        len(xml_tool_buffer),
                                     )
                                 xml_tool_buffer = ""
                             continue

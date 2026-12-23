@@ -274,3 +274,10 @@ beside the engine and keeps neither rule yet.
 
 **Checkpoint (2026-12-23, calls as data)**: this context has 15 invariants, 63 test functions and 177
 required mutants, and one open gap (GAP-53).
+
+## Phase 22: What is said in a run is not in the log
+
+- [X] T062 MEDIUM [US10] GAP-122: Core's log held what was said in a run. After the whole stack had run one task on every kind of model its log was read, as for GAP-118 of [009](../009-tool-integration/tasks.md): the workers for Ollama and for ServiceNow's models wrote the whole conversation into it at every call to their model, a chat's as well. A search through every log call of Core then found a call whose JSON was broken (`delta_normalizer.py`), a line of Ollama's stream that was no JSON, the start of a decision record (Ollama and vLLM), the commands of the computer tool, what they print and the address of its room with the ticket, and what the interpreter's code printed as an error or the sandbox quotes of a code that it refuses. The lines name the run, the number of messages and sizes now. Catalogue INV-RUN-11, prove it in `tests/invariants/test_coding_reply_ends.py` (4 test functions of 20 cases: one run on each of 16 kinds of worker with a thought, a reply, a call, its result, a decision record that is none and two calls that cannot be read; a chat on the two workers; and the clients of the two tools with the sandbox's end played), of which 15 fail on the code before; let Core's own test of the workers' log calls read every worker, where it had a list of six; and require M-RUN11-01 to M-RUN11-14, per FR-016 [done 2026-12-23: the two workers and `vllm_raw_worker.py`, `clients/` (`delta_normalizer.py`, `ollama_client.py`), `orchestration/mixins/code_interpreter_mixin.py` and the clients of the computer and the interpreter under `platform_tools/handlers/`; no route, field or setting is added or changed] (001: T169)
+
+**Checkpoint (2026-12-23, what the log holds)**: this context has 16 invariants, 67 test functions and 191
+required mutants, and one open gap (GAP-53).

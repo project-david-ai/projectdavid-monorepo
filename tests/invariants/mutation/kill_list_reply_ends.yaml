@@ -2,9 +2,10 @@
 # does then (spec 016 phase 15, spec 005; GAP-92, GAP-93, GAP-96): a reply that was cut off before it
 # called a tool is asked for again and its model is told why (INV-COD-39); an answer that is only a
 # part of one is no answer, whoever reads its calls (INV-COD-36); a call to the model that failed never
-# leaves a completed Run (INV-RUN-10); a model is sent the results of the calls that its worker keeps
-# as text (INV-COD-12); and what else is made of a reply is made of a whole one (INV-COD-13,
-# INV-COD-28, PI-13). Same schema as kill_list.yaml, whose header describes it.
+# leaves a completed Run (INV-RUN-10), and Core's log holds nothing of what is said in one (INV-RUN-11);
+# a model is sent the results of the calls that its worker keeps as text (INV-COD-12); and what else is
+# made of a reply is made of a whole one (INV-COD-13, INV-COD-28, PI-13). Same schema as kill_list.yaml,
+# whose header describes it.
 version: 1
 mutants:
   # ---------------------------------------------------------------- INV-COD-39: a reply that was cut off before it called a tool
@@ -608,6 +609,150 @@ mutants:
       - test_coding_reply_ends.py::test_the_vllm_client_hands_over_how_a_reply_ended
       - test_coding_reply_ends.py::test_the_ollama_client_hands_over_how_a_reply_ended
     rationale: "An operator's own server that is away for a moment ends the Run."
+
+  # ---------------------------------------------------------------- INV-RUN-11: what the log holds of a Run
+  - id: M-RUN11-01
+    invariant: INV-RUN-11
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/ollama_default_base.py
+    edits:
+      - find: "            LOG.info(\"Inference context: %d messages\", len(ctx))\n"
+        replace: "            LOG.info(\"Inference context: %s\", json.dumps(ctx))\n"
+    tests:
+      - "test_coding_reply_ends.py::test_the_log_holds_nothing_of_a_chat[ollama]"
+      - "test_coding_reply_ends.py::test_the_log_holds_nothing_of_what_a_run_says_or_is_told[ollama]"
+    rationale: "Every call to a model on Ollama writes the whole conversation into the log."
+
+  - id: M-RUN11-02
+    invariant: INV-RUN-11
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/service_now_base.py
+    edits:
+      - find: "            LOG.info(\"Inference context: %d messages\", len(ctx))\n"
+        replace: "            LOG.info(\"Inference context: %s\", json.dumps(ctx))\n"
+    tests:
+      - "test_coding_reply_ends.py::test_the_log_holds_nothing_of_a_chat[servicenow]"
+      - "test_coding_reply_ends.py::test_the_log_holds_nothing_of_what_a_run_says_or_is_told[servicenow]"
+    rationale: "Every call to a model of ServiceNow's writes the whole conversation into the log."
+
+  - id: M-RUN11-03
+    invariant: INV-RUN-11
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/ollama_default_base.py
+    edits:
+      - find: "                    LOG.warning(\"Failed to parse decision buffer\")\n"
+        replace: "                    LOG.warning(\"Failed to parse decision buffer: %s\", decision_buffer[:50])\n"
+    tests:
+      - "test_coding_reply_ends.py::test_the_log_holds_nothing_of_a_chat[ollama]"
+      - "test_coding_reply_ends.py::test_the_log_holds_nothing_of_what_a_run_says_or_is_told[ollama]"
+    rationale: "The start of a decision record that Ollama's worker could not read stands in the log."
+
+  - id: M-RUN11-04
+    invariant: INV-RUN-11
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py
+    edits:
+      - find: "                    LOG.warning(\"Failed to parse decision buffer\")\n"
+        replace: "                    LOG.warning(\"Failed to parse decision buffer: %s\", decision_buffer[:50])\n"
+    tests:
+      - "test_coding_reply_ends.py::test_the_log_holds_nothing_of_what_a_run_says_or_is_told[vllm]"
+    rationale: "The start of a decision record that vLLM's worker could not read stands in the log."
+
+  - id: M-RUN11-05
+    invariant: INV-RUN-11
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "                                        len(xml_tool_buffer),\n"
+        replace: "                                        len(LOG.info(xml_tool_buffer) or xml_tool_buffer),\n"
+    tests:
+      - "test_coding_reply_ends.py::test_the_log_holds_nothing_of_what_a_run_says_or_is_told[vllm]"
+    rationale: "A call whose JSON is broken stands in the log, with the command or the file that it would have written."
+
+  - id: M-RUN11-06
+    invariant: INV-RUN-11
+    file: apps/core/src/api/entities_api/clients/ollama_client.py
+    edits:
+      - find: "                        len(raw_line),\n"
+        replace: "                        len(LOG.info(raw_line) or raw_line),\n"
+    tests:
+      - "test_coding_reply_ends.py::test_the_log_holds_nothing_of_what_a_run_says_or_is_told[ollama]"
+    rationale: "A line of the stream that is no JSON stands in the log, with what the model said in it."
+
+  - id: M-RUN11-07
+    invariant: INV-RUN-11
+    file: apps/core/src/api/entities_api/platform_tools/handlers/computer/shell_command_client.py
+    edits:
+      - find: "        logger.info(\"Connecting to room '%s' at %s\", self.room, self.endpoint)\n"
+        replace: "        logger.info(\"Connecting: %s\", conn_str)\n"
+    tests:
+      - test_coding_reply_ends.py::test_the_log_holds_nothing_of_what_a_runs_commands_are_and_print
+    rationale: "The ticket that opens the computer's room stands in the log."
+
+  - id: M-RUN11-08
+    invariant: INV-RUN-11
+    file: apps/core/src/api/entities_api/platform_tools/handlers/computer/shell_command_client.py
+    edits:
+      - find: "                    logger.debug(\"Output chunk of %d characters\", len(content))\n"
+        replace: "                    logger.debug(\"Output chunk: %s\", content.rstrip())\n"
+    tests:
+      - test_coding_reply_ends.py::test_the_log_holds_nothing_of_what_a_runs_commands_are_and_print
+    rationale: "What the computer's commands print stands in the log."
+
+  - id: M-RUN11-09
+    invariant: INV-RUN-11
+    file: apps/core/src/api/entities_api/platform_tools/handlers/computer/shell_command_client.py
+    edits:
+      - find: "                logger.debug(\"Unrecognised message type '%s'\", msg_type)\n"
+        replace: "                logger.debug(\"Unrecognised message type '%s': %s\", msg_type, data)\n"
+    tests:
+      - test_coding_reply_ends.py::test_the_log_holds_nothing_of_what_a_runs_commands_are_and_print
+    rationale: "A message that the computer's client does not know stands in the log as a whole."
+
+  - id: M-RUN11-10
+    invariant: INV-RUN-11
+    file: apps/core/src/api/entities_api/platform_tools/handlers/computer/shell_command_client.py
+    edits:
+      - find: "                \"Sending command %d/%d of %d characters\",\n                idx + 1,\n                len(commands),\n                len(cmd),\n"
+        replace: "                \"Sending command %d/%d: %s\",\n                idx + 1,\n                len(commands),\n                cmd,\n"
+    tests:
+      - test_coding_reply_ends.py::test_the_log_holds_nothing_of_what_a_runs_commands_are_and_print
+    rationale: "Each command that the computer runs stands in the log."
+
+  - id: M-RUN11-11
+    invariant: INV-RUN-11
+    file: apps/core/src/api/entities_api/platform_tools/handlers/computer/shell_command_client.py
+    edits:
+      - find: "                    \"Error while receiving output for command %d/%d: %s\",\n                    idx + 1,\n                    len(commands),\n                    exc,\n"
+        replace: "                    \"Error while receiving output for command '%s': %s\",\n                    cmd,\n                    exc,\n"
+    tests:
+      - test_coding_reply_ends.py::test_the_log_holds_nothing_of_what_a_runs_commands_are_and_print
+    rationale: "A command whose connection broke stands in the log."
+
+  - id: M-RUN11-12
+    invariant: INV-RUN-11
+    file: apps/core/src/api/entities_api/platform_tools/handlers/code_interpreter/code_execution_client.py
+    edits:
+      - find: "                        \"Execution Error: %s\", error.partition(\":\")[0]\n"
+        replace: "                        \"Execution Error: %s\", error\n"
+    tests:
+      - test_coding_reply_ends.py::test_the_log_holds_nothing_of_what_a_runs_commands_are_and_print
+    rationale: "What the sandbox quotes of the code that it refused stands in the log."
+
+  - id: M-RUN11-13
+    invariant: INV-RUN-11
+    file: apps/core/src/api/entities_api/orchestration/mixins/code_interpreter_mixin.py
+    edits:
+      - find: "                                    len(clean_content),\n"
+        replace: "                                    len(LOG.info(clean_content) or clean_content),\n"
+    tests:
+      - test_coding_reply_ends.py::test_the_log_holds_nothing_of_what_the_interpreter_says_of_a_failure
+    rationale: "What the interpreter's code printed as its error stands in the log."
+
+  - id: M-RUN11-14
+    invariant: INV-RUN-11
+    file: apps/core/src/api/entities_api/orchestration/mixins/code_interpreter_mixin.py
+    edits:
+      - find: "                            str(content).partition(\":\")[0],\n"
+        replace: "                            str(content),\n"
+    tests:
+      - test_coding_reply_ends.py::test_the_log_holds_nothing_of_what_the_interpreter_says_of_a_failure
+    rationale: "What the sandbox quotes of a code that it refused stands in the log, written by the engine."
 
   # ---------------------------------------------------------------- INV-COD-12: calls that a worker keeps as text, and their results
   - id: M-COD12-19

@@ -611,6 +611,27 @@ invariants:
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/ollama_default_base.py::OllamaDefaultBaseWorker
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/service_now_base.py::ServiceNowBaseWorker
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py::VLLMDefaultBaseWorker
+  - id: INV-RUN-11
+    kind: aggregate
+    context: runs
+    aggregate: Run
+    rule: >-
+      Core's log does not hold what is said in a Run, a chat or a coding task, on any worker of the
+      engine: not what the Run's model is sent, not what it says, thinks, decides or calls, also where
+      Core cannot read that, nor what its commands and its code are and print, nor the ticket that opens
+      their room. A line names the Run, the model, the tool, sizes and what failed. What a model's server
+      says of its own failure is written shortened and without known secrets, and goes nowhere else
+      (INV-RUN-10). What a Run searches for and opens is INV-TOL-06's.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/ollama_default_base.py::OllamaDefaultBaseWorker
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/service_now_base.py::ServiceNowBaseWorker
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py::VLLMDefaultBaseWorker
+      - apps/core/src/api/entities_api/clients/delta_normalizer.py::DeltaNormalizer
+      - apps/core/src/api/entities_api/clients/ollama_client.py::stream_ollama_raw
+      - apps/core/src/api/entities_api/orchestration/mixins/code_interpreter_mixin.py::CodeInterpreterMixin
+      - apps/core/src/api/entities_api/platform_tools/handlers/code_interpreter/code_execution_client.py::CodeExecutionClient
+      - apps/core/src/api/entities_api/platform_tools/handlers/computer/shell_command_client.py::ShellClient
   - id: PI-01
     kind: process
     context: runs
@@ -7544,3 +7565,36 @@ gaps:
     regression_tests:
       - test_coding_agent.py::test_a_client_that_goes_away_cuts_none_of_a_runs_last_steps_short
       - test_coding_agent.py::test_what_is_being_created_as_the_stream_closes_is_removed_all_the_same
+
+  - id: GAP-122
+    severity: medium
+    status: closed
+    title: Core's log held every conversation with two kinds of model, and what the tools for code ran
+    invariants: [INV-RUN-11]
+    observed:
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/ollama_default_base.py::OllamaDefaultBaseWorker
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/service_now_base.py::ServiceNowBaseWorker
+      - apps/core/src/api/entities_api/clients/delta_normalizer.py::DeltaNormalizer
+      - apps/core/src/api/entities_api/platform_tools/handlers/computer/shell_command_client.py::ShellClient
+      - apps/core/src/api/entities_api/orchestration/mixins/code_interpreter_mixin.py::CodeInterpreterMixin
+    impact: >-
+      The workers for Ollama and for ServiceNow's models wrote the whole conversation into the log at every
+      call to their model, a chat's as a coding task's: the instructions, what was asked, each reply and each
+      result. A call whose JSON was broken stood there whole, and the start of a decision record that
+      Ollama's or vLLM's worker could not read. The computer tool wrote each of its commands and the address
+      of its room with the ticket that opens it, and the code interpreter what its code printed as an error.
+      Whoever reads the log of a deployment could read what its users say and do. The log is the operator's
+      own, and nothing of it went to another owner or left the deployment.
+    remediation: >-
+      Let these lines name the Run, the tool and sizes, and read what the whole log of a Run holds in a test.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-23 (spec 005 T062), found in Core's log after the whole stack had run one task on every
+      kind of model. The lines name the number of messages and the size of a call, a command or an output, and
+      of what the sandbox says of a failure its own words, before what it quotes. The rule for the workers' log
+      calls among Core's own tests, which had read six workers, reads all of them.
+    regression_tests:
+      - test_coding_reply_ends.py::test_the_log_holds_nothing_of_what_a_run_says_or_is_told
+      - test_coding_reply_ends.py::test_the_log_holds_nothing_of_a_chat
+      - test_coding_reply_ends.py::test_the_log_holds_nothing_of_what_a_runs_commands_are_and_print
+      - test_coding_reply_ends.py::test_the_log_holds_nothing_of_what_the_interpreter_says_of_a_failure

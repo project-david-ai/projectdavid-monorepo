@@ -24,6 +24,7 @@ import ast
 import asyncio
 import importlib
 import json
+import logging
 import sys
 import types
 import uuid
@@ -89,7 +90,7 @@ def said(text=None, *, thinks=None, finish="stop", done=True, **more):
     """One answer of the server. ``more``: ``status`` (an HTTP error), ``raises`` (no answer),
     ``broken`` (what ends the stream), ``garbage`` (a frame that is no JSON) and ``error`` (one
     that reports a failure)."""
-    fields = dict(status=200, raises=None, broken=None, garbage=False, error=None)
+    fields = dict(status=200, raises=None, broken=None, garbage="", error=None)
     return SimpleNamespace(
         **{**fields, **more}, text=text, thinks=thinks, finish=finish, done=done
     )
@@ -145,7 +146,7 @@ def _frames(path, answer, calls_are_data=False):
         lines = [{"choices": [{"index": 0, "text": text, "finish_reason": None}]}]
         end = [{"choices": [{"index": 0, "text": "", "finish_reason": answer.finish}]}]
     rendered = [json.dumps(line) for line in lines]
-    rendered += ["{no JSON"] if answer.garbage else []
+    rendered += ["{" + answer.garbage] if answer.garbage else []
     rendered += [json.dumps({"error": answer.error})] if answer.error else []
     if path.endswith("/api/chat"):
         rendered += [json.dumps(line) for line in end] if answer.done else []
@@ -294,7 +295,7 @@ BROKEN = {
     "the request was dropped": said(TALK, finish="abort"),
     "no reason and no end": said(TALK, finish=None, done=False),
     "a call and no end": said(shell("echo never"), finish=None, done=False),
-    "a frame that is no JSON": said(shell("echo never"), garbage=True),
+    "a frame that is no JSON": said(shell("echo never"), garbage="no JSON"),
     "a frame that reports an error": said(
         shell("echo never"), finish=None, error={"message": "h-31", "code": 500}
     ),
@@ -933,7 +934,7 @@ def test_the_vllm_client_hands_over_how_a_reply_ended(monkeypatch, reader):
         # a stream with its end and no reason ended as streams do
         assert (end["type"], end["reason"]) == ("provider_finish", reason or "stop")
     assert ask(said("Hello", finish=None, done=False))[-1]["reason"] is None
-    assert ask(said("Hello", garbage=True))[-1]["reason"] == "malformed_sse"
+    assert ask(said("Hello", garbage="no JSON"))[-1]["reason"] == "malformed_sse"
     for error in ({"message": "h-31"}, {"object": "error", "message": "h-31"}):
         frame = {"error": error} if "object" not in error else error
         body = f"data: {json.dumps(frame)}\n\ndata: [DONE]\n\n"
@@ -963,7 +964,7 @@ def test_the_ollama_client_hands_over_how_a_reply_ended(monkeypatch):
 
     for reason in ("stop", "length"):
         assert ask(said("Hello", finish=reason))[-1]["reason"] == reason
-    assert ask(said("Hello", garbage=True))[-1]["reason"] == "malformed_sse"
+    assert ask(said("Hello", garbage="no JSON"))[-1]["reason"] == "malformed_sse"
     for status, passes in ((503, True), (400, False)):
         with pytest.raises(RuntimeError) as failed:
             ask(said("h-31 has no memory left", status=status))
@@ -1015,3 +1016,165 @@ def test_the_platforms_own_model_server_says_why_its_engine_ended_a_reply(
     choices = [json.loads(frame)["choices"][0] for frame in frames]
     assert "".join(choice["text"] for choice in choices) == "Hello"
     assert [choice["finish_reason"] for choice in choices] == [None, None, reason]
+
+
+# --- INV-RUN-11: what the log holds of a Run ------------------------------------------------------
+
+#: What is said in a Run, from either side. The command's result repeats the command.
+THOUGHT, WORDS = "perhaps the total begins at one", "I look for the start of the sum"
+COMMAND, DECIDED = "grep -n start-of-total cart.py", "neither JSON nor a decision"
+UNREAD, LAST = "echo half-a-call", "The sum began one too high"
+SAID = [TASK, THOUGHT, WORDS, COMMAND, "output of", DECIDED, UNREAD, LAST]
+
+
+def _logged(caplog, capsys):
+    """All that Core's log says: its lines with their tracebacks, and what is printed beside it."""
+    printed = capsys.readouterr()
+    lines = [logging.Formatter().format(record) for record in caplog.records]
+    return "\n".join([*lines, printed.out, printed.err])
+
+
+@pytest.mark.invariant("INV-RUN-11", "INV-COD-10")
+@pytest.mark.parametrize("kind", sorted(MODELS))
+def test_the_log_holds_nothing_of_what_a_run_says_or_is_told(
+    db, make, monkeypatch, caplog, capsys, kind
+):
+    """GAP-122: two workers wrote the whole conversation into the log with every call, and some a
+    part of a call or of a decision that they could not read."""
+    caplog.set_level(logging.DEBUG)
+    unread = shell(UNREAD).replace("}}</fc>", "}</fc>")
+    script = [
+        said(f"{WORDS} {shell(COMMAND)}", thinks=THOUGHT),
+        said(f"<decision>{DECIDED}</decision>{shell('ls')}"),
+        said(shell("ls"), garbage=UNREAD),
+        said(f"{WORDS} {unread}"),
+    ]
+    seen = play(db, make, monkeypatch, kind, script)
+
+    assert seen.ran[0] == COMMAND and TASK in _text(seen.calls[-1])
+    logged = _logged(caplog, capsys)
+    assert seen.bundle.run.id in logged
+    assert [words for words in SAID if words in logged] == []
+
+
+@pytest.mark.invariant("INV-RUN-11")
+@pytest.mark.parametrize("kind", ["ollama", "servicenow"])
+def test_the_log_holds_nothing_of_a_chat(db, make, monkeypatch, caplog, capsys, kind):
+    """The two workers that wrote each conversation did so for a chat as well."""
+    caplog.set_level(logging.DEBUG)
+    script = [said(f"<decision>{DECIDED}</decision>{LAST}", thinks=THOUGHT)]
+    chat = play(db, make, monkeypatch, kind, script, coding=False)
+
+    assert chat.run.status == "completed" and TASK in _text(chat.calls[0])
+    logged = _logged(caplog, capsys)
+    assert chat.bundle.run.id in logged
+    assert [words for words in SAID if words in logged] == []
+
+
+class _Socket:
+    """The sandbox's end of a WebSocket: what it answers, in order, and then it is gone."""
+
+    subprotocol = "projectdavid.code.v2"
+
+    def __init__(self, frames):
+        self.frames, self.sent = [json.dumps(frame) for frame in frames], []
+
+    async def send(self, text):
+        self.sent.append(json.loads(text))
+
+    async def recv(self):
+        if not self.frames:
+            raise ConnectionError("the sandbox is gone")
+        return self.frames.pop(0)
+
+    async def close(self):
+        pass
+
+
+@pytest.mark.invariant("INV-RUN-11")
+def test_the_log_holds_nothing_of_what_a_runs_commands_are_and_print(
+    monkeypatch, caplog, capsys
+):
+    """The computer's shell and the code interpreter: their code, what it prints, what the sandbox
+    quotes of it, and the ticket that opens the room."""
+    handlers = "src.api.entities_api.platform_tools.handlers"
+    computer = importlib.import_module(f"{handlers}.computer.shell_command_client")
+    interpreter = importlib.import_module(
+        f"{handlers}.code_interpreter.code_execution_client"
+    )
+    caplog.set_level(logging.DEBUG)
+    quoted = f"Syntax Error during validation:\n{COMMAND}"
+    rooms = [
+        _Socket([{"type": "shell_output", "content": LAST}, {"type": "x", "said": LAST}]),
+        _Socket([{"type": "stdout", "content": LAST}, {"error": quoted}]),
+    ]
+
+    async def connect(address, **_kwargs):
+        assert "ticket-1" in address
+        return rooms.pop(0)
+
+    monkeypatch.setattr(computer.websockets, "connect", connect)
+    monkeypatch.setattr(interpreter.websockets, "connect", connect)
+
+    async def go():
+        told = []
+        with pytest.raises(ConnectionError):  # when it asks for the files
+            async for text in computer.run_commands([COMMAND], "room", "ticket-1"):
+                told.append(text)
+        async with interpreter.CodeExecutionClient("ticket-1") as client:
+            with pytest.raises(ConnectionError):
+                async for text in client.execute_code(COMMAND):
+                    told.append(json.loads(text)["content"])
+        return told
+
+    assert asyncio.run(go()) == [LAST, "\n[Connection Error]\n", LAST, quoted]
+    logged = _logged(caplog, capsys)
+    assert "Syntax Error during validation" in logged  # the sandbox's own words are there
+    assert [words for words in (*SAID, "ticket-1") if words in logged] == []
+
+
+@pytest.mark.invariant("INV-RUN-11")
+def test_the_log_holds_nothing_of_what_the_interpreter_says_of_a_failure(
+    monkeypatch, caplog, capsys
+):
+    mixin = importlib.import_module(
+        "src.api.entities_api.orchestration.mixins.code_interpreter_mixin"
+    )
+    caplog.set_level(logging.DEBUG)
+    quoted = f"Syntax Error during validation:\n{COMMAND}"
+    frames = [
+        {"type": "stderr", "content": LAST},
+        {"type": "error", "content": quoted},
+        {"type": "status", "content": "complete"},
+    ]
+    answered = {}
+
+    async def done(*args, **kwargs):
+        answered.update(kwargs)
+        return SimpleNamespace(id="action_1")
+
+    async def at_once(function, *args):
+        return function(*args)
+
+    service = mixin.CodeInterpreterMixin()
+    service._native_exec = SimpleNamespace(
+        create_action=done, submit_tool_output=done, update_action_status=done
+    )
+    service.code_execution_client = SimpleNamespace(
+        stream_output=lambda code, token: map(json.dumps, frames)
+    )
+    monkeypatch.setenv("SANDBOX_AUTH_SECRET", agent.SECRET)
+    monkeypatch.setattr(mixin, "run_tracked_sync", at_once)
+
+    async def go():
+        call = service.handle_code_interpreter_action(
+            "thread_1", "run_1", "asst_1", {"code": COMMAND}, tool_call_id="call_1"
+        )
+        return [json.loads(frame) async for frame in call]
+
+    assert asyncio.run(go())
+    # the model is told what the sandbox said, and the log only that something failed
+    assert LAST in answered["content"] and quoted in answered["content"]
+    logged = _logged(caplog, capsys)
+    assert "Sandbox stderr" in logged and "Syntax Error during validation" in logged
+    assert [words for words in SAID if words in logged] == []

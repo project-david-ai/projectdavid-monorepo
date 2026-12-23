@@ -75,6 +75,9 @@ What the code enforces:
   own text is in the log alone. Until then six workers (vLLM, Ollama, Hermes, Llama, and the text protocols
   of DeepSeek and the default worker) sent an error frame of their own and returned, which the engine read
   as a finished turn.
+- What is said in a run lives in its thread's messages and in its actions, never in Core's log (INV-RUN-11;
+  GAP-122 closed 2026-12-23). A worker writes how many messages it sends, a reader of calls how long the one was
+  that it could not read, and the computer's and the interpreter's clients the size of a command and of an output.
 - A run's tool exchanges (the call turns of the assistant and the `tool` messages with their
   results) reach the model however its prompt is written. Where Core writes it as text itself (the
   vLLM worker, and the local source of the OpenAI-compatible route in

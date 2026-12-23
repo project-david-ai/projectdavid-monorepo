@@ -78,15 +78,16 @@ reads of one reply that run together: INV-COD-44, GAP-98 registered and closed, 
 and closed with INV-COD-07 and INV-COD-41 restated, no amendment;
 what a coding Run asks outside its session, what the log says of it, and sessions that end: INV-COD-49
 to INV-COD-51, INV-TOL-06 and INV-TOL-07, GAP-118 to GAP-120 registered and closed with INV-COD-10 and
-INV-COD-27 restated, no amendment) |
+INV-COD-27 restated, no amendment; what Core's log holds of a Run: INV-RUN-11, GAP-122 registered and
+closed, no amendment) |
 **Constitution**: v6.3.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (207 invariants, 116 gaps: 1 open, 115 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` (208 invariants, 117 gaps: 1 open, 116 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 2720 of 2720 required mutants of those guards are killed by the suite. The
+enforced in code, and 2734 of 2734 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -129,10 +130,10 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   on which a coding Run's model never saw what its commands had answered (GAP-96), a command-line
   client whose settings were not held to its user's (GAP-108), and the Llama models' worker, which lost
   the calls that came as data and completed the Run (GAP-117).
-- **65 medium** and **22 low**, all closed but one medium, GAP-53, open by decision since
+- **66 medium** and **22 low**, all closed but one medium, GAP-53, open by decision since
   2026-12-19: the legacy truncation of every Run that is not a coding Run leaves out the task
   first and may cut through a tool exchange (GAP-80 to GAP-94, GAP-97 to GAP-100, GAP-102, GAP-109 to GAP-116 and GAP-118 to
-  GAP-121 on 2026-12-23, GAP-72 and
+  GAP-122 on 2026-12-23, GAP-72 and
   GAP-75 to GAP-79 on 2026-12-22, GAP-68 to GAP-71 on 2026-12-21, GAP-57 to GAP-64 on 2026-12-20, GAP-51 and GAP-55 on 2026-12-19, GAP-46, GAP-47 and GAP-50 on
   2026-12-18, GAP-45 on
   2026-12-17,
@@ -361,8 +362,11 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   MCP servers (GAP-118, medium); and a Run's session with an MCP server outlived the Run, which showed
   when the connections were counted that a run of the whole stack had left (GAP-120, medium; tooling
   context).
+- **1 found when Core's log was then read for every kind of model, closed** (2026-12-23): two workers wrote
+  every conversation into it, and a call that could not be read, the computer's commands and what the
+  interpreter's code printed as an error stood there too (GAP-122, medium, run execution context).
 
-All 116 gaps are registered: 115 are closed, and GAP-53 is open by decision, encoded as a strict
+All 117 gaps are registered: 116 are closed, and GAP-53 is open by decision, encoded as a strict
 expected failure. GAP-21 to GAP-24, all of the sandbox context,
 were first left open on purpose (the story that asked for the work forbade replacing production
 before acceptance, and each of them changes what operators run today); on 2026-12-14 the
@@ -372,7 +376,7 @@ what a deployer must do about it is in
 [../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md). A gap
 that is registered and not yet fixed is encoded as a strict expected failure
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated. The 115 closed ones keep their entries
+catalogue is updated. The 116 closed ones keep their entries
 (`status: closed`, resolution, regression tests), and required mutants that reopen them are
 killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
 release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
@@ -477,6 +481,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-115 | medium | closed 2026-12-23 | VII | INV-INF-11 | Chat Completions refused its own reply when a client sent it back with its reasoning |
 | GAP-116 | medium | closed 2026-12-23 | III, V | INV-COD-12, INV-COD-13, INV-INF-12 | What Core itself does not send a vision model ended as an internal error or a failure of its provider |
 | GAP-121 | medium | closed 2026-12-23 | III, X | INV-HRN-08, INV-COD-28, PI-20 | When the client of a coding Run went away, the last steps of the Run were cut short |
+| GAP-122 | medium | closed 2026-12-23 | V | INV-RUN-11 | Core's log held every conversation with two kinds of model, and what the tools for code ran |
 | GAP-117 | high | closed 2026-12-23 | III | INV-RUN-09 | On Llama models a call that came as data was lost, and the Run was completed after its first reply |
 | GAP-12 | low | closed 2026-12-12 | III | INV-CNV-01 | The detailed thread read never reports the owner |
 | GAP-34 | low | closed 2026-12-16 | I | INV-AUT-06 | Updating an Assistant read back another tenant's vector store |
@@ -3404,6 +3409,35 @@ GAP-120.
 - **For an operator**: an erasure that was refused with 409 goes through after Core has been started again, which an
   update does. Ask for it once more then.
 
+## Core's log held what was said in a Run (closed on 2026-12-23)
+
+Found when the log of the whole stack was read after one task on every kind of model, as for GAP-118.
+
+### GAP-122: Core's log held every conversation with two kinds of model, and what the tools for code ran (closed)
+
+- **Where it was**: `workers/base_workers/ollama_default_base.py` and `service_now_base.py`, which wrote the whole
+  context into the log before each call to their model, a help for debugging that had stayed; the first and
+  `vllm_raw_worker.py`, which wrote the start of a decision record that they could not read;
+  `clients/delta_normalizer.py`, which wrote a call whose JSON was broken, and `clients/ollama_client.py`, which
+  wrote a line that was no JSON; `computer/shell_command_client.py`, which wrote each command and the address of
+  the computer's room with its ticket; and `code_interpreter_mixin.py` with `code_execution_client.py`, which
+  wrote what the code printed as an error and what the sandbox quotes of a code that it refuses.
+- **Impact**: every Run, a chat too, on a model behind Ollama and on ServiceNow's models at Together; every Run with
+  the computer tool or the code interpreter; and a call that a model wrote wrongly, on each worker that reads its
+  calls from the text. Whoever reads the log of a deployment could read what its users say and do. The log is the
+  operator's own; nothing of it went to another owner or left the deployment.
+- **Resolution**: the lines name the Run, the number of messages and the size of a call, a command or an output. Of
+  what the sandbox says of a failure the log keeps its fixed words, up to the colon behind which it quotes the code.
+  INV-RUN-11 is new, for every Run. What stays is what a model's server says of its own failure, shortened and
+  without known secrets, which an operator needs to repair it.
+- **Regression tests**: `test_coding_reply_ends.py::test_the_log_holds_nothing_of_what_a_run_says_or_is_told`, on
+  16 kinds of worker, `::test_the_log_holds_nothing_of_a_chat`,
+  `::test_the_log_holds_nothing_of_what_a_runs_commands_are_and_print` and
+  `::test_the_log_holds_nothing_of_what_the_interpreter_says_of_a_failure`. Core's own test of the workers' log
+  calls had read six workers and reads all of them (`test_inference_log_hardening.py`).
+- **Guard**: M-RUN11-01 to M-RUN11-14.
+- **For an operator**: lines that an older version wrote stay in the log until it is deleted.
+
 ## Other observations (not invariant violations)
 
 - `api_key_router` is included twice in `routers/__init__.py` (lines 45 and 47): duplicate
@@ -3559,8 +3593,8 @@ GAP-120.
 
 ## What was verified and what was not
 
-- **Verified offline**: 2529 invariant test cases against the real production code (207 invariants,
-  17 contexts), 2720 required mutants (all killed), registry checks for catalogue, markers, kill
+- **Verified offline**: 2549 invariant test cases against the real production code (208 invariants,
+  17 contexts), 2734 required mutants (all killed), registry checks for catalogue, markers, kill
   list, closed gaps and rendered contracts. 156 of the cases and 14 of the mutants need a MySQL server
   on the same machine: about 13 minutes and 2 minutes. The other tests take about 2 to 13 minutes on 4 cores
   (688 seconds as an unprivileged user for the 2335 after the writers of one Run on a MySQL server
