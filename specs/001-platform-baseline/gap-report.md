@@ -3108,15 +3108,16 @@ real client and engine.
 - **Resolution**: what waits for a yes is sent and shown whole, every line of it, and the question says how long it is.
   What nobody would see is written out, a long blank stretch is named, and the call is written beside its question
   where the transcript goes to a file. The editor mode names such characters beside a diff. A call with a text of more
-  than 30,000 characters is asked about by nobody and not run, and the model is told to do it in parts. INV-COD-27 is
-  restated.
+  than 30,000 characters is asked about by nobody and not run, and the model is told to do it in parts; both clients
+  show their user why. INV-COD-27 is restated.
 - **Regression tests**:
   `test_coding_agent.py::test_an_owner_is_shown_all_of_a_call_or_is_not_asked_and_nothing_runs`,
   `test_coding_outside.py::test_a_call_to_a_server_is_shown_whole_or_nobody_is_asked_and_it_never_leaves`,
-  `test_coding_terminal.py::test_the_command_line_client_leaves_nothing_of_a_call_out_and_hides_nothing_in_it` and
-  `test_coding_check.py::test_the_owner_who_approves_the_tests_is_shown_every_command_of_them`, and nine in the
+  `test_coding_terminal.py::test_the_command_line_client_leaves_nothing_of_a_call_out_and_hides_nothing_in_it`,
+  `test_coding_terminal.py::test_the_command_line_client_says_why_nobody_was_asked_about_a_call` and
+  `test_coding_check.py::test_the_owner_who_approves_the_tests_is_shown_every_command_of_them`, and eleven in the
   package's own `test_code_cli.py` and `test_code_acp.py`.
-- **Guard**: M-COD27-38 to M-COD27-54, M-COD50-27.
+- **Guard**: M-COD27-38 to M-COD27-54, M-COD27-74, M-COD50-27.
 - **For a user**: until a version with it is installed, answer n to a question beneath `... more lines`; the model is
   told so and can write the file in parts.
 

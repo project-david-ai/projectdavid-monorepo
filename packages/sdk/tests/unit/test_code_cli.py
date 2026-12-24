@@ -32,6 +32,7 @@ from projectdavid import (
     CodingApprovalEvent,
     CodingCallEvent,
     CodingExploreEvent,
+    CodingOutputEvent,
     CodingResultEvent,
     CodingSteeringEvent,
     CodingStreamEvent,
@@ -670,6 +671,33 @@ def test_the_transcript_says_what_a_call_is_for_and_what_runs_in_the_background(
         "[terminal reset]",
         "[background 4: a command] [stop]",
         "[background 4 ended: a command]",
+    ]
+
+
+def test_a_call_that_the_platform_refused_says_why_and_a_files_view_stays_the_models():
+    def played(action_id, operation, answer, outcome):
+        about = {"run_id": "run_1", "action_id": action_id}
+        return [
+            CodingCallEvent(
+                tool="file_editor", operation=operation, path="/workspace/a", **about
+            ),
+            CodingOutputEvent(content=answer, **about),
+            CodingResultEvent(outcome=outcome, **about),
+        ]
+
+    why = "The file already exists; use str_replace or insert to change it."
+    assert _shown(
+        *played("act_1", "view", "     1\tThe first line", "ok"),
+        *played("act_2", "create", why, "refused"),
+        # the user's own answer needs no reason
+        *played("act_3", "create", "The user declined this call.", "declined"),
+    ) == [
+        "[view] /workspace/a",
+        "[create] /workspace/a",
+        why,
+        "[refused]",
+        "[create] /workspace/a",
+        "[declined]",
     ]
 
 

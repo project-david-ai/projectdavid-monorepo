@@ -1321,6 +1321,8 @@ class Terminal:
         self.pushes: List[Dict[str, Optional[str]]] = []
         self._fresh = True
         self._tools: Dict[str, str] = {}
+        #: By Action, the last answer of a call that is no command, until its result is known.
+        self._answers: Dict[str, str] = {}
         self._commands = Commands()
         #: The lines read by ``listen``'s thread, and whether the input has ended.
         self._lines: Optional["queue.Queue[str]"] = None
@@ -1411,6 +1413,8 @@ class Terminal:
             # A file's view is the model's to read; the terminal shows commands' output.
             if self._tools.get(event.action_id or "", "terminal") == "terminal":
                 self.write(event.content)
+            else:
+                self._answers[event.action_id or ""] = event.content
         elif isinstance(event, CodingEditEvent):
             if event.diff:
                 self.line(event.diff.rstrip("\n"))
@@ -1435,6 +1439,10 @@ class Terminal:
     def _result(self, event: CodingResultEvent) -> None:
         self.pushes.extend(event.pushes)
         self._commands.number(event)
+        answer = self._answers.pop(event.action_id or "", "")
+        if answer and event.outcome == "refused":
+            # The user did not refuse it: the platform's own words say why it was not run.
+            self.line(answer)
         facts = result_facts(event, self._commands)
         if facts:
             self.line("[" + "] [".join(facts) + "]")

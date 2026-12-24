@@ -3123,8 +3123,9 @@ invariants:
       how long it waits, and Core's admission refuses the call whatever the engine does. A client of
       this repository that asks its user shows all that a yes would do: every line, also where the
       transcript goes elsewhere, and written out or by name what nobody would see in it. A call with a
-      text that is too long to be shown whole is neither asked about nor run, and the model is told to
-      make it smaller; the platform's own run of the project's tests (INV-COD-41), whose command no
+      text that is too long to be shown whole is neither asked about nor run, the model is told to
+      make it smaller, and the client shows those words to the owner; the platform's own run of the
+      project's tests (INV-COD-41), whose command no
       model can shorten, is asked about at any length. Only the owner of the call's Run decides, once,
       while the call waits and the Run has not ended, and an owner under erasure decides nothing;
       another tenant is told what a missing call tells; the decision is kept on the call's Action and
@@ -8005,6 +8006,7 @@ gaps:
       - test_coding_agent.py::test_an_owner_is_shown_all_of_a_call_or_is_not_asked_and_nothing_runs
       - test_coding_outside.py::test_a_call_to_a_server_is_shown_whole_or_nobody_is_asked_and_it_never_leaves
       - test_coding_terminal.py::test_the_command_line_client_leaves_nothing_of_a_call_out_and_hides_nothing_in_it
+      - test_coding_terminal.py::test_the_command_line_client_says_why_nobody_was_asked_about_a_call
       - test_coding_check.py::test_the_owner_who_approves_the_tests_is_shown_every_command_of_them
 
   - id: GAP-128

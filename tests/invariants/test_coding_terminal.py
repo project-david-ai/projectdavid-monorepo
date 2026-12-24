@@ -26,6 +26,7 @@ from projectdavid.clients.synchronous_inference_wrapper import (
 from projectdavid_orm import Action
 
 from src.api.entities_api.services import (
+    coding_approval,
     coding_condensation,
     coding_explore,
     coding_tool,
@@ -844,6 +845,26 @@ def _client(db, make, sandbox, monkeypatch, tool, arguments):  # noqa: F811
         client.show(event)
     assert client.ask_about(events[-1]) == "y"
     return out.getvalue(), err.getvalue()
+
+
+@pytest.mark.invariant("INV-COD-27")
+def test_the_command_line_client_says_why_nobody_was_asked_about_a_call(
+    db, make, sandbox, no_pause, monkeypatch  # noqa: F811
+):
+    double = sandbox()
+    path = "/workspace/a"
+    long = {"command": "create", "path": path, "file_text": "x" * 30_001}
+    script = [("call", "file_editor", long), ("answer",)]
+    frames, run, waiting = _approve_play(
+        db, _bundle(db, make, mode="approve"), script, lambda frame: "approve", monkeypatch
+    )
+    assert waiting == [] and double.calls == []
+    stream, out = SynchronousInferenceStream(None), io.StringIO()
+    client = code.Terminal(out, io.StringIO(), io.StringIO(), interactive=True)
+    for frame in frames:
+        if frame["type"].startswith("coding_"):
+            client.show(stream._map_coding(frame["type"], frame))
+    assert out.getvalue() == f"[create] {path}\n{coding_approval.TEXT_TOO_LONG}\n[refused]\n"
 
 
 #: More than fits on a screen, behind blank lines that would push it off one, and at its end a line

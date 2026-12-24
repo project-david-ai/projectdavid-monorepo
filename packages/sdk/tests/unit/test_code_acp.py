@@ -1019,6 +1019,55 @@ def test_a_call_for_the_background_names_its_command_and_a_note_is_its_own_field
     assert said == "[background 1 ended: npm start, exit 3]"
 
 
+def test_a_call_that_the_platform_refused_says_why_and_a_files_view_stays_the_models(
+    repo, deployment, agent
+):
+    def played(action_id, answer, outcome, **about):
+        frame = {"action_id": f"act_{action_id}"}
+        return [
+            {"type": "coding_call", "mode": "plan", **frame, **about},
+            {"type": "coding_output", "content": answer, **frame},
+            {"type": "coding_result", "outcome": outcome, **frame},
+        ]
+
+    path = {"tool": "file_editor", "path": "/workspace/README.md"}
+    asked = {"server": "Tracker", "name": "create_issue", "arguments": "{}"}
+    deployment.frames = [
+        *played("v", "     1\tThe first line", "ok", operation="view", **path),
+        *played("c", "Plan mode reads only.", "refused", operation="create", **path),
+        *played(
+            "m",
+            "It is too long.",
+            "refused",
+            tool="mcp_a1b2c3d4_create_issue",
+            operation="mcp_call",
+            **asked,
+        ),
+    ]
+    editor = Editor()
+
+    async def scenario():
+        async with agent.connected(editor, "--plan") as conn:
+            started = await conn.new_session(cwd=str(repo), mcp_servers=[])
+            await conn.prompt(
+                session_id=started.session_id, prompt=[TextContentBlock(text="go")]
+            )
+
+    run(scenario)
+
+    ended = {name: editor.progress(f"act_{name}") for name in "vcm"}
+    shown = {
+        name: (last.status, [part.content.text for part in last.content or []])
+        for name, (last,) in ended.items()
+    }
+    assert shown == {
+        "v": ("completed", []),
+        "c": ("failed", ["```\nPlan mode reads only.\n```"]),
+        # what the call would have asked stays above the reason
+        "m": ("failed", ["```json\n{}\n```", "```\nIt is too long.\n```"]),
+    }
+
+
 def test_a_call_outside_of_the_session_names_what_it_asks_and_the_editor_is_asked(
     repo, deployment, agent
 ):

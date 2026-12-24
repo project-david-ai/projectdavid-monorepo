@@ -274,7 +274,10 @@ class _Call:
     call_id: str
     tool: str
     output: str = ""
-    #: What the call would change, shown while it waited for the user (approve mode).
+    #: The last answer of a call that is no command, until its result is known.
+    answer: str = ""
+    #: What the call would do, as the editor shows it: from its start for a call to an MCP server,
+    #: else from when it waited for the user (approve mode).
     proposed: List[Union[FileEditToolCallContent, ContentToolCallContent]] = field(
         default_factory=list
     )
@@ -552,6 +555,8 @@ class CodingAcpAgent:
                         content=[_shown(_fenced(call.output))],
                     ),
                 )
+            elif call is not None:
+                call.answer = event.content
         elif isinstance(event, CodingEditEvent):
             call = self._call_of(session, event.action_id)
             if call is not None and event.diff:
@@ -596,6 +601,7 @@ class CodingAcpAgent:
             )
             if event.arguments:
                 content = [_shown(_fenced(exact(event.arguments), "json"))]
+                session.calls[call_id].proposed = [*content]
         elif event.tool == "terminal":
             kind = "execute"
             where = "the terminal"
@@ -671,6 +677,10 @@ class CodingAcpAgent:
         elif event.outcome in NOT_RUN:
             # The change stays shown, under the fact that it was not made.
             content = call.proposed + [_shown("[" + "] [".join(facts) + "]")]
+        elif event.outcome == "refused" and call.answer:
+            # The user did not refuse it: the platform's own words say why it was not run.
+            content = call.proposed + [_shown(_fenced(call.answer))]
+        call.answer = ""
         await self._update(
             session,
             ToolCallProgress(

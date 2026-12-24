@@ -922,7 +922,9 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   at the start of a command pushed its first line off the screen above the question, U+200B, U+200E, U+200F, U+061C
   and U+2028 reached the question as they were, and so did letters that are drawn as nothing (U+3164). Where the
   transcript went to a file, the question stood on the screen with nothing of its call. FR-077 and FR-081 had asked
-  for all of it, and section 7 of the contract had allowed the cut.
+  for all of it, and section 7 of the contract had allowed the cut. Played again after the repair, a change that
+  was too long to be asked about ended for the client's user as `[refused]` and nothing else: neither the command
+  line client nor the editor mode showed why a change to a file, or a call outside the session, was refused.
 - **E107** (2026-12-23, a second independent reading, played on Core's engine with the sandbox's own service) A yes
   could run a command in another folder than its owner had seen. An approval waits up to 600 s by default, and up to
   an hour where the operator says so; a session closes after 600 s without a call; and a call that waits is none. An
