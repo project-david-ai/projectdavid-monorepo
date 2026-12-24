@@ -539,15 +539,16 @@ invariants:
     aggregate: Run
     rule: >-
       What a Run sends its model grows at its end, so that a prompt cache can serve the next call
-      from this one. The clock at the head of the system message says the same in every call of a
-      Run: the time when the Run began, or the present when the Run is taken up again an hour or
+      from this one. The clock, the last line of the system message, says the same in every call of
+      a Run: the time when the Run began, or the present when the Run is taken up again an hour or
       more after that. Where the model's host may serve the start of a prompt again (INV-INF-18)
       the clock names the hour alone, so the Runs of a chat within one hour go on from one another
       as well, and a history that no longer fits is cut by whole quarters of its budget, so its
       start stays where it is until a quarter has been added again; such a cut leaves out nothing
       of the newest request or the newest tool exchange that a cut to fit would have kept, and
       begins with no result whose call is gone. On every other host the clock names the second and
-      the history is cut to fit, as before.
+      the history is cut to fit, as before. Kimi's worker says in a line of its own at which second
+      its Run began, so a Kimi chat's next Run goes on from the instructions and tools.
     status: enforced
     code:
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
@@ -3535,7 +3536,7 @@ invariants:
       sandbox's question to Core), and the shared context checks a server as strictly as one that
       httpx makes for a client of its own. Each call's context begins with all that the call before
       it was sent, so a prompt cache can serve it, until the context is condensed (INV-COD-13): the
-      clock at the head of the system message stands still (INV-RUN-08), each line that named
+      clock of the system message stands still (INV-RUN-08), each line that named
       the steps left stays where it was (INV-COD-38), and so does each message that said why a reply
       did not end the Run (INV-COD-39).
     status: enforced

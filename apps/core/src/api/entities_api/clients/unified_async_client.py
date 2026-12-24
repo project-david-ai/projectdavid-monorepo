@@ -17,7 +17,12 @@ from src.api.entities_api.clients.inference_accounting_context import (
 )
 from src.api.entities_api.services.request_activity import request_activity
 
-from .bedrock_models import MODELS, permits_qwen_vl_commissioning, valid_stop
+from .bedrock_models import (
+    MODELS,
+    permits_qwen_vl_commissioning,
+    valid_prompt_cache_options,
+    valid_stop,
+)
 from .bedrock_runtime_config import BedrockRuntimeConfig, is_bedrock_runtime_url
 from .call_faults import ProviderFault, billing_step, is_passing_status, server_words
 from .inference_usage import ChatCompletionFinalUsageMeter, InferenceAttemptMeter
@@ -359,8 +364,16 @@ class AsyncUnifiedInferenceClient:
                     "tool_choice",
                     "stream_options",
                     "stop",
+                    "prompt_cache_options",
                 }
                 or ("stop" in kwargs and not (spec.stop and valid_stop(kwargs["stop"])))
+                or (
+                    "prompt_cache_options" in kwargs
+                    and not (
+                        spec.prompt_caching
+                        and valid_prompt_cache_options(kwargs["prompt_cache_options"])
+                    )
+                )
                 or not isinstance(kwargs.get("max_completion_tokens"), int)
                 or isinstance(kwargs.get("max_completion_tokens"), bool)
                 or not 1 <= kwargs["max_completion_tokens"] <= spec.completion_cap
@@ -377,7 +390,13 @@ class AsyncUnifiedInferenceClient:
             # Validate the final context, including native tools, before any
             # durable claim, wallet admission or provider request.
             if spec.vision:
-                messages = prepare_managed_vision_request(messages, tools)
+                messages = prepare_managed_vision_request(
+                    messages,
+                    tools,
+                    allow_prompt_cache_breakpoint=(
+                        spec.prompt_caching and "prompt_cache_options" in kwargs
+                    ),
+                )
             elif any(isinstance(m.get("content"), list) for m in messages):
                 raise ValueError("This managed model supports text input only")
             kwargs["stream_options"] = {"include_usage": True}

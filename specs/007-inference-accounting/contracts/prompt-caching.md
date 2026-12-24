@@ -97,14 +97,20 @@ turns a cache on is noticed at the first such call and not charged wrongly.
 
 | What | Rule | Hosts |
 |---|---|---|
-| The clock at the head of the system message | one time for all the calls of a Run: when the Run began, or the present when the Run is taken up again an hour or more after that (a Run that waited for its client, say) | all |
-| What the clock says | the hour alone (`2026-06-01, between 09:00 and 10:00 UTC`), because each message of a chat is a Run of its own and would otherwise begin with another second | `prompt_reuse` |
+| The clock, the last line of the system message | one time for all the calls of a Run: when the Run began, or the present when the Run is taken up again an hour or more after that (a Run that waited for its client, say) | all |
+| What the clock says | the hour alone (`2026-06-01, between 09:00 and 10:00 UTC`), because each message of a chat is a Run of its own and would otherwise end its system message with another second | `prompt_reuse`, but Kimi (below) |
 | | the second, as before | all others |
 | A history over its budget | cut by whole quarters of the budget, so the start stays until a quarter has been added again; nothing of the newest request or the newest tool exchange that a cut to fit would have kept is left out, and the first message kept is never a result whose call is gone | `prompt_reuse` |
 | | cut to fit at each call, as before | all others |
 | The history that Redis holds | at most 200 messages; the oldest 50 go at once when there would be more | all |
 | A coding Run's line of steps left | stays at the end of the result that first showed it ([016](../../016-coding-agent/contracts/coding-tools.md), section 6) | all |
 | What a coding Run's model is told of a reply that was cut off | stands behind the whole of the call before, and stays there in the Run's later calls (the same section) | all |
+
+Core 1.85.0 put the clock behind the instructions and the tools, so that a clock that moves changes
+nothing before it. Kimi's worker, as that release built it, says in its place when its Run started, to the
+second (`Run started at: ...`): the calls of a Run go on from one another, and a chat's next Run goes on
+from the instructions and tools. With `BEDROCK_KIMI_EXPLICIT_PROMPT_CACHE=true` (off by default) a Kimi
+request also names a cache point after the instructions; the owner's mark (section 5) stands before it.
 
 The managed vision models (Kimi, Qwen3 VL) are never cut: their context is whole, and a request that does
 not fit is refused before it is admitted.
@@ -134,8 +140,8 @@ the remedy that AWS describes for tenants in one account:
 - The mark is the first 64 bits of a SHA-256 digest of the owner's id under a fixed prefix. It is the
   same in every request of the owner and tells the provider nobody's id. It is no secret and proves
   nothing: a caller who writes another owner's mark sends it behind their own.
-- It stands at the head of the system message (made when the request has none) and at the head of the
-  first tool's description. Which of the two a model's template prints first is not documented for every
+- It stands at the head of the system message (made when the request has none; in the first of its parts
+  where it has parts) and at the head of the first tool's description. Which of the two a model's template prints first is not documented for every
   model, and no text of a caller may come before both.
 - One place adds it, `prompt_cache.mark_request`, called by the managed transport
   (`AsyncUnifiedInferenceClient`) before the request is checked against the model's window and before
@@ -170,7 +176,8 @@ call's price, and the calls that follow are served again.
 
 - The first call of a conversation, and the first after its entry has gone (after 30 minutes or more
   without use).
-- The next hour, for the first call of the next Run (a Run keeps its clock).
+- The next hour, for the first call of the next Run (a Run keeps its clock); for Kimi every next Run, for
+  the history alone (section 4).
 - A cut of the history: by a quarter of the budget, or by 50 messages of the list in Redis.
 - A thread of more than 200 messages: the first call of each Run is sent the end of the thread that Redis
   holds, and its later calls the whole thread as far as the budget goes, so the second call begins anew.
@@ -190,9 +197,9 @@ call's price, and the calls that follow are served again.
 
 ## 8. Not built
 
-- **Explicit cache points** (`prompt_cache_options`, `prompt_cache_breakpoint`). Ergo and Kimi document
-  them. On Ergo they are taken on the system message and the tools only, so an agent's growing loop needs
-  the implicit mode all the same, and one request has one mode. They could let the first call of a new
+- **Explicit cache points for Ergo** (`prompt_cache_options`, `prompt_cache_breakpoint`; Kimi's are in
+  section 4). On Ergo they are taken on the system message and the tools only, so an agent's growing loop
+  needs the implicit mode all the same, and one request has one mode. They could let the first call of a new
   chat read the instructions of the owner's other chats. That is a small part of a long Run's cost, and it
   has to be measured against a live host first.
 - **A mark for a deployment's own model servers.** A server that the operator runs (vLLM, Ollama) may

@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3182 mutants. The 1971 of the context `coding` stand in [a list of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3184 mutants. The 1971 of the context `coding` stand in [a list of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1029,6 +1029,8 @@ The list has 3182 mutants. The 1971 of the context `coding` stand in [a list of 
 | M-INF18-18 | INV-INF-18 | `apps/core/src/api/entities_api/services/anthropic_messages_service.py` | The Messages API says that nothing was stored, and its counts no longer add up to the prompt. | `test_what_a_host_served_and_stored_is_settled_and_shown_apart[ergo]` |
 | M-INF18-19 | INV-INF-18 | `apps/core/src/api/entities_api/services/anthropic_messages_service.py` | What was stored is counted twice, so a client that adds the counts takes its context for fuller than it is. | `test_what_a_host_served_and_stored_is_settled_and_shown_apart[kimi]` |
 | M-INF18-20 | INV-INF-18 | `apps/core/src/api/entities_api/clients/bedrock_models.py` | A model that nobody has looked at is taken to have a prompt cache. | `test_every_managed_model_says_what_its_host_does` |
+| M-INF18-21 | INV-INF-18 | `apps/core/src/api/entities_api/clients/prompt_cache.py` | In a list of parts the owner's mark stands behind the words, which two owners may share. | `test_the_mark_stands_first_and_changes_nothing_else` |
+| M-INF18-22 | INV-INF-18 | `apps/core/src/api/entities_api/clients/prompt_cache.py` | The mark is a part of its own, one more than the caller made. | `test_the_mark_stands_first_and_changes_nothing_else` |
 | M-RUN10-01 | INV-RUN-10 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/deepseek_base.py` | The DeepSeek worker tells the client of a failure itself and ends as if the model had answered: the engine completes the Run. | `test_a_run_whose_model_call_failed_is_never_completed[deepseek-the server is away]` |
 | M-RUN10-02 | INV-RUN-10 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py` | The default worker tells the client of a failure itself and ends as if the model had answered: the engine completes the Run. | `test_a_run_whose_model_call_failed_is_never_completed[default-the server is away]` |
 | M-RUN10-03 | INV-RUN-10 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/gpt_oss_base.py` | The GPT-OSS worker tells the client of a failure itself and ends as if the model had answered: the engine completes the Run. | `test_a_run_whose_model_call_failed_is_never_completed[gpt_oss-the server is away]` |

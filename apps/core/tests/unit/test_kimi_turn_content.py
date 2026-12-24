@@ -103,6 +103,9 @@ def worker(
         parse_and_set_function_calls=Mock(return_value=[]),
     )
     w._normalize_byok_top_p = QwenBaseWorker._normalize_byok_top_p.__get__(w)
+    w._apply_managed_prompt_cache = QwenBaseWorker._apply_managed_prompt_cache.__get__(
+        w
+    )
     w._flag_empty_turn = QwenBaseWorker._flag_empty_turn.__get__(w)
     w._judge_turn = QwenBaseWorker._judge_turn.__get__(w)
     w._completion_budget = QwenBaseWorker._completion_budget.__get__(w)

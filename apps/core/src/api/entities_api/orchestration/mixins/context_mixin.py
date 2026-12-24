@@ -58,11 +58,17 @@ class ContextMixin:
         """Whether this Run's model has a host that may serve the start of a prompt again."""
         return may_reuse_prompts(getattr(self, "_inference_model", None))
 
+    def _runtime_timestamp(self) -> str:
+        """The line with the clock, the last of every system message: what follows a clock that
+        moves can be served by no prompt cache. A worker that says the time elsewhere gives an
+        empty line."""
+        return f"Today's date and time: {self._today()}"
+
     def _today(self) -> str:
-        """The clock at the head of every system message.
+        """The clock of every system message.
 
         It stands still at the time when the Run began, or when it was taken up again after a
-        long wait. A clock that moves changes the first line of every context, and then no
+        long wait. A clock that moves changes every context from its line on, and then no
         prompt cache, a provider's or that of a deployment's own model server, can serve
         anything that follows it (INV-RUN-08).
 
@@ -336,7 +342,6 @@ class ContextMixin:
     ) -> Dict:
         cache = self.get_assistant_cache()
         cfg = await cache.retrieve(assistant_id)
-        today = self._today()
 
         raw_tools_list = list(cfg.get("tools") or [])
 
@@ -373,17 +378,17 @@ class ContextMixin:
         )
 
         content_blocks = [
-            f"Today's date and time: {today}",
+            "### OPERATIONAL PROTOCOLS",
+            platform_instructions,
             "### ASSISTANT INSTRUCTIONS",
             (
                 run_instructions
                 if run_instructions is not None
                 else cfg.get("instructions", "")
             ),
-            "### OPERATIONAL PROTOCOLS",
-            platform_instructions,
             "### AVAILABLE TOOLS",
-            f"tools:\n{json.dumps(final_tools)}",
+            f"tools:\n{json.dumps(final_tools, sort_keys=True)}",
+            self._runtime_timestamp(),
         ]
 
         return {
@@ -403,7 +408,6 @@ class ContextMixin:
     ) -> Dict:
         cache = self.get_assistant_cache()
         cfg = await cache.retrieve(assistant_id)
-        today = self._today()
 
         raw_tools_list = list(cfg.get("tools") or [])
 
@@ -454,17 +458,17 @@ class ContextMixin:
         )
 
         content_blocks = [
-            f"Today's date and time: {today}",
+            "### OPERATIONAL PROTOCOLS",
+            platform_instructions,
             "### ASSISTANT INSTRUCTIONS",
             (
                 run_instructions
                 if run_instructions is not None
                 else cfg.get("instructions", "")
             ),
-            "### OPERATIONAL PROTOCOLS",
-            platform_instructions,
             "" if native_tool_protocol else "### AVAILABLE TOOLS",
-            f"tools:\n{json.dumps(final_tools)}",
+            f"tools:\n{json.dumps(final_tools, sort_keys=True)}",
+            self._runtime_timestamp(),
         ]
 
         return {
@@ -484,7 +488,6 @@ class ContextMixin:
     ) -> Dict:
         cache = self.get_assistant_cache()
         cfg = await cache.retrieve(assistant_id)
-        today = self._today()
 
         raw_tools_list = list(cfg.get("tools") or [])
 
@@ -541,17 +544,17 @@ class ContextMixin:
         ]
 
         content_blocks = [
-            f"Today's date and time: {today}",
+            "### OPERATIONAL PROTOCOLS",
+            platform_instructions,
             "### ASSISTANT INSTRUCTIONS",
             (
                 run_instructions
                 if run_instructions is not None
                 else cfg.get("instructions", "")
             ),
-            "### OPERATIONAL PROTOCOLS",
-            platform_instructions,
             "" if native_tool_protocol else "### AVAILABLE TOOLS",
-            f"tools:\n{json.dumps(final_tools)}",
+            f"tools:\n{json.dumps(final_tools, sort_keys=True)}",
+            self._runtime_timestamp(),
         ]
 
         return {
@@ -570,7 +573,6 @@ class ContextMixin:
     ) -> Dict:
         cache = self.get_assistant_cache()
         cfg = await cache.retrieve(assistant_id)
-        today = self._today()
 
         raw_tools_list = list(cfg.get("tools") or [])
 
@@ -602,17 +604,17 @@ class ContextMixin:
         )
 
         content_blocks = [
-            f"Today's date and time: {today}",
+            "### OPERATIONAL PROTOCOLS",
+            platform_instructions,
             "### ASSISTANT INSTRUCTIONS",
             (
                 run_instructions
                 if run_instructions is not None
                 else cfg.get("instructions", "")
             ),
-            "### OPERATIONAL PROTOCOLS",
-            platform_instructions,
             "### AVAILABLE TOOLS",
-            f"tools:\n{json.dumps(final_tools)}",
+            f"tools:\n{json.dumps(final_tools, sort_keys=True)}",
+            self._runtime_timestamp(),
         ]
 
         return {
@@ -631,7 +633,6 @@ class ContextMixin:
     ) -> Dict:
         cache = self.get_assistant_cache()
         cfg = await cache.retrieve(assistant_id)
-        today = self._today()
 
         raw_tools_list = list(cfg.get("tools") or [])
 
@@ -657,17 +658,17 @@ class ContextMixin:
         )
 
         content_blocks = [
-            f"Today's date and time: {today}",
+            "### OPERATIONAL PROTOCOLS",
+            platform_instructions,
             "### ASSISTANT INSTRUCTIONS",
             (
                 run_instructions
                 if run_instructions is not None
                 else cfg.get("instructions", "")
             ),
-            "### OPERATIONAL PROTOCOLS",
-            platform_instructions,
             "### AVAILABLE TOOLS",
-            f"tools:\n{json.dumps(final_tools)}",
+            f"tools:\n{json.dumps(final_tools, sort_keys=True)}",
+            self._runtime_timestamp(),
         ]
 
         return {
@@ -685,7 +686,6 @@ class ContextMixin:
     ) -> Dict:
         cache = self.get_assistant_cache()
         cfg = await cache.retrieve(assistant_id)
-        today = self._today()
 
         raw_tools_list = list(cfg.get("tools") or [])
 
@@ -722,17 +722,17 @@ class ContextMixin:
         )
 
         content_blocks = [
-            f"Today's date and time: {today}",
+            "### OPERATIONAL PROTOCOLS",
+            platform_instructions,
             "### ASSISTANT INSTRUCTIONS",
             (
                 run_instructions
                 if run_instructions is not None
                 else cfg.get("instructions", "")
             ),
-            "### OPERATIONAL PROTOCOLS",
-            platform_instructions,
             "### AVAILABLE TOOLS",
-            f"tools:\n{json.dumps(final_tools)}",
+            f"tools:\n{json.dumps(final_tools, sort_keys=True)}",
+            self._runtime_timestamp(),
         ]
 
         return {
@@ -969,7 +969,7 @@ class ContextMixin:
         else:
             msgs = [{k: v for k, v in m.items() if k != "attachments"} for m in msgs]
 
-        # 4. Filter system messages, prepend fresh system msg, normalize  ← UNCHANGED
+        # 4. Filter system messages, prepend fresh system msg, normalize
         msgs = [m for m in msgs if m.get("role") != "system"]
         full_context = [system_msg] + msgs
         if (

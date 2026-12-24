@@ -161,6 +161,10 @@ class QwenBaseWorker(
     def _managed_request_options(self, model, max_tokens):
         raise RuntimeError("Managed inference unavailable.")
 
+    def _apply_managed_prompt_cache(self, ctx, request_options, *, run):
+        """Provider-specific context policy after native tool extraction."""
+        return ctx
+
     def _normalize_byok_top_p(self, model, top_p):
         """Provider-specific sampling hook; default preserves the request."""
         return top_p
@@ -494,6 +498,7 @@ class QwenBaseWorker(
 
             if self.MANAGED_BEDROCK:
                 request_options = self._managed_request_options(model, _max_tokens)
+                ctx = self._apply_managed_prompt_cache(ctx, request_options, run=run)
             else:
                 request_options = {
                     **({"max_tokens": _max_tokens} if _max_tokens is not None else {}),

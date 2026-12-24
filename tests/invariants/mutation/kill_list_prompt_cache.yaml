@@ -465,7 +465,26 @@ mutants:
     tests: [test_prompt_cache.py::test_every_managed_model_says_what_its_host_does]
     rationale: "A model that nobody has looked at is taken to have a prompt cache."
 
+  - id: M-INF18-21
+    invariant: INV-INF-18
+    file: apps/core/src/api/entities_api/clients/prompt_cache.py
+    edits:
+      - find: "                {**first, \"text\": f\"{mark}\\n\\n{first.get('text') or ''}\"},\n"
+        replace: "                {**first, \"text\": f\"{first.get('text') or ''}\\n\\n{mark}\"},\n"
+    tests: [test_prompt_cache.py::test_the_mark_stands_first_and_changes_nothing_else]
+    rationale: "In a list of parts the owner's mark stands behind the words, which two owners may share."
+
+  - id: M-INF18-22
+    invariant: INV-INF-18
+    file: apps/core/src/api/entities_api/clients/prompt_cache.py
+    edits:
+      - find: "        if isinstance(first, dict) and first.get(\"type\") == \"text\":\n"
+        replace: "        if False:\n"
+    tests: [test_prompt_cache.py::test_the_mark_stands_first_and_changes_nothing_else]
+    rationale: "The mark is a part of its own, one more than the caller made."
+
   # ---------------------------------------------------------------- INV-COD-38: each line stays where it was shown
+
   - id: M-COD38-17
     invariant: INV-COD-38
     file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py

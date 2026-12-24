@@ -29,8 +29,18 @@ def owner_mark(owner_user_id: str) -> str:
 
 
 def _marked_text(mark: str, content: Any) -> Any:
-    """``content`` (a text, or a list of parts) with the mark before everything else."""
+    """``content`` (a text, or a list of parts) with the mark before everything else.
+
+    Where the first part is a text, the mark goes into it: a part may end what a host keeps (an
+    explicit cache point), and the number of parts stays as the caller made it.
+    """
     if isinstance(content, list):
+        first = content[0] if content else None
+        if isinstance(first, dict) and first.get("type") == "text":
+            return [
+                {**first, "text": f"{mark}\n\n{first.get('text') or ''}"},
+                *content[1:],
+            ]
         return [{"type": "text", "text": mark}, *content]
     return f"{mark}\n\n{content}" if content else mark
 

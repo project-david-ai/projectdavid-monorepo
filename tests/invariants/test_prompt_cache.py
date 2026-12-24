@@ -290,12 +290,19 @@ def test_each_run_of_a_chat_goes_on_from_all_that_the_one_before_was_sent(
         for earlier, later in zip(chat.calls, chat.calls[1:])
     ]
     # The second call of the second Run always does. A Run does where the host may serve it, until
-    # an hour ends; a host without a prompt cache has the clock of each Run to the second.
+    # an hour ends; a host without a prompt cache has the clock of each Run to the second, and so
+    # has Kimi, whose worker says the start of its Run in a line of its own
     assert goes_on == (
-        [False, True, False, False] if family == "qwen" else [True, True, True, False]
+        [False, True, False, False]
+        if family in ("qwen", "kimi")
+        else [True, True, True, False]
     )
-    # and the clock is all that ever changes: what was said is said again in the same words
+    # and the clock, the last line of the system message, is all that ever changes: a host can
+    # serve the instructions and tools again, and what was said is said again in the same words
     for earlier, later in zip(chat.calls, chat.calls[1:]):
+        before, after = (c["messages"][0]["content"].rsplit("\n\n", 1) for c in (earlier, later))
+        assert before[0] == after[0] and earlier["tools"] == later["tools"]
+        assert before[1].startswith(("Today's date and time: ", "Run started at: "))
         said = _spoken(earlier)
         assert _spoken(later)[: len(said)] == said
 
@@ -322,12 +329,16 @@ def test_a_run_that_waited_for_its_client_goes_on_from_its_last_call(
     assert chat.status() == "completed"
     asked, again, next_day, answered = chat.calls
     assert _begins_with(again, asked) and _begins_with(answered, next_day)
-    assert not _begins_with(next_day, again)
     assert _spoken(next_day)[: len(_spoken(again))] == _spoken(again)
     assert [m["role"] for m in _spoken(answered)] == [
         "user",
         *["assistant", "tool"] * 3,
     ]
+    if family == "kimi":  # Kimi's worker says when the Run started, not what day it is
+        assert _begins_with(next_day, again)
+        assert "Run started at: 2026-06-01" in next_day["messages"][0]["content"]
+        return
+    assert not _begins_with(next_day, again)
     assert "time: 2026-06-01" in again["messages"][0]["content"]
     assert "time: 2026-06-02" in next_day["messages"][0]["content"]
 
@@ -662,7 +673,7 @@ def test_no_two_owners_requests_begin_alike_where_a_prompt_is_served_again(
             # at the head of the messages and of the tools: no template puts anything of the
             # caller's before both of them
             assert call["messages"][0]["role"] == "system"
-            assert call["messages"][0]["content"].startswith(f"{mark}\n\nToday's date")
+            assert call["messages"][0]["content"].startswith(f"{mark}\n\n### ")
             function = call["tools"][0]["function"]
             assert list(function)[:2] == ["name", "description"]
             assert function["description"].startswith(mark)
@@ -671,6 +682,27 @@ def test_no_two_owners_requests_begin_alike_where_a_prompt_is_served_again(
     # every request of an owner has the same one, and without it the owners' requests are alike
     assert texts[0] == texts[1]
     assert texts[0].replace(marks[0], "") == texts[2].replace(marks[2], "")
+
+
+@pytest.mark.invariant("INV-INF-18")
+def test_a_request_with_an_explicit_cache_point_has_the_mark_before_it(
+    db, make, managed, monkeypatch
+):
+    """Kimi may be asked to keep the prompt up to a point that Core names, after the
+    instructions. The mark stands in that part, so what such a host keeps is the owner's."""
+    monkeypatch.setenv("BEDROCK_KIMI_EXPLICIT_PROMPT_CACHE", "true")
+    owner = make.user()
+    chat = _Chat(db, make, monkeypatch, managed, "kimi", owner=owner)
+    chat.post("My name is Ada.")
+    (call,) = chat.run([whole("Hello Ada.")], at=MORNING)
+    mark = prompt_cache.owner_mark(owner.id)
+
+    assert call["prompt_cache_options"] == {"mode": "explicit", "ttl": "30m"}
+    stable, started = call["messages"][0]["content"]
+    assert stable["prompt_cache_breakpoint"] == {"mode": "explicit"}
+    assert stable["text"].startswith(f"{mark}\n\n### ")
+    assert started["text"].startswith("Run started at: ")
+    assert call["tools"][0]["function"]["description"].startswith(mark)
 
 
 @pytest.mark.invariant("INV-INF-18")
@@ -777,8 +809,24 @@ def test_the_mark_stands_first_and_changes_nothing_else():
         system = {"role": "system", "content": content, "name": "s"}
         assert marked([system, user]) == ([{**system, "content": begins}, user], None)
         assert system["content"] == content
-    messages, _ = marked([{"role": "system", "content": parts}, user])
-    assert messages[0]["content"] == [{"type": "text", "text": mark}, *parts]
+    # parts keep their number, for a part may end what a host keeps: the mark goes into the first
+    # text, and stands alone where the first part is none
+    more = [*parts, {"type": "text", "text": "Run started at: then"}]
+    point = {**parts[0], "prompt_cache_breakpoint": {"mode": "explicit"}}
+    picture = {"type": "image_url", "image_url": {"url": "data:,"}}
+    for content, begins in (
+        (parts, [{"type": "text", "text": f"{mark}\n\nBe brief."}]),
+        (
+            [point, more[1]],
+            [{**point, "text": f"{mark}\n\nBe brief."}, more[1]],
+        ),
+        ([picture, *parts], [{"type": "text", "text": mark}, picture, *parts]),
+        ([], [{"type": "text", "text": mark}]),
+    ):
+        kept_parts = copy.deepcopy(content)
+        messages, _ = marked([{"role": "system", "content": content}, user])
+        assert messages[0]["content"] == begins
+        assert content == kept_parts
     for without in ([user], []):
         assert marked(without) == (
             [{"role": "system", "content": mark}, *without],
