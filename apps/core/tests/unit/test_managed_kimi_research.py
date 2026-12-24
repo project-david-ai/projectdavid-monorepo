@@ -729,18 +729,9 @@ def test_ergo_appends_successful_native_tool_results(case, monkeypatch):
     case.model = ERGO
     start = datetime(2026, 12, 31, 23, 59, 58, tzinfo=timezone.utc)
 
-    class Clock(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return start.astimezone(tz)
-
     def reply(run_id, turn):
         return ("read_web_page", {"url": URLS[turn]}) if turn < 2 else "Done"
 
-    monkeypatch.setattr(
-        "src.api.entities_api.orchestration.workers.base_workers.ergo_base.datetime",
-        Clock,
-    )
     monkeypatch.setattr(
         orchestrator_core, "time", SimpleNamespace(time=start.timestamp)
     )
@@ -785,6 +776,21 @@ def test_ergo_appends_successful_native_tool_results(case, monkeypatch):
     assert {aid for action, _, aid in case.billing if action == "settle"} == {
         row.attempt_id for row in attempts
     }
+
+
+def test_ergo_tells_its_model_the_time_at_which_the_run_began(case, monkeypatch):
+    """One clock per Run (INV-RUN-08). A worker with a clock of its own would change the system
+    message between two turns of a Run when the hour turns, and the host's prompt cache would
+    then serve nothing that follows it."""
+    case.model = ERGO
+    begun = datetime(2020, 1, 1, 10, 30, tzinfo=timezone.utc)
+    monkeypatch.setattr(orchestrator_core, "time", SimpleNamespace(time=begun.timestamp))
+    monkeypatch.setattr(case, "reply", lambda run_id, turn: "Done")
+    response = asyncio.run(case.start(assistant=dict(max_tokens=2048)))
+    assert response.status_code == 200
+    (body,) = case.turns[case.root.id]
+    told = "Today's date and time: 2020-01-01, between 10:00 and 11:00 UTC"
+    assert told in body["messages"][0]["content"]
 
 
 @pytest.mark.parametrize("model", [MANAGED_QWEN, QWEN])

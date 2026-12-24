@@ -7,7 +7,6 @@ import os
 import uuid
 from abc import ABC, abstractmethod
 from contextlib import aclosing
-from datetime import datetime, timezone
 from typing import Any, AsyncGenerator, Dict, Optional, Union
 
 from projectdavid import StreamEvent
@@ -480,9 +479,3 @@ class ErgoBaseWorker(
 
         finally:
             stop_event.set()
-
-    def _runtime_timestamp(self) -> str:
-        """Keep the automatic prompt cache prefix stable within each UTC hour."""
-        return datetime.now(timezone.utc).strftime(
-            "Today's date and time: %Y-%m-%d %H:00 UTC (hour precision)"
-        )
