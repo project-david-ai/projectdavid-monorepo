@@ -793,6 +793,36 @@ def test_ergo_tells_its_model_the_time_at_which_the_run_began(case, monkeypatch)
     assert told in body["messages"][0]["content"]
 
 
+@pytest.mark.parametrize("model", [ERGO, KIMI], ids=["ergo", "kimi"])
+@pytest.mark.parametrize(
+    "sent, told, not_told",
+    [
+        ("", "ASSISTANT-RULE", "RUN-RULE"),
+        (" \n", "ASSISTANT-RULE", "RUN-RULE"),
+        (None, "ASSISTANT-RULE", "RUN-RULE"),
+        ("RUN-RULE", "RUN-RULE", "ASSISTANT-RULE"),
+    ],
+    ids=["empty", "blank", "omitted", "given"],
+)
+def test_a_runs_instructions_replace_its_assistants_only_when_given(
+    case, monkeypatch, model, sent, told, not_told
+):
+    """A client with no instructions for a Run may send "", as the released SDKs do."""
+    original = runs_service.RunService.create_run
+
+    def create(self, run_data, **kwargs):
+        run_data.instructions = sent
+        return original(self, run_data, **kwargs)
+
+    monkeypatch.setattr(runs_service.RunService, "create_run", create)
+    monkeypatch.setattr(case, "reply", lambda run_id, turn: "Done")
+    case.model = model
+    assistant = dict(instructions="ASSISTANT-RULE", max_tokens=2048)
+    assert asyncio.run(case.start(assistant=assistant)).status_code == 200
+    system = str(case.turns[case.root.id][0]["messages"][0]["content"])
+    assert told in system and not_told not in system
+
+
 @pytest.mark.parametrize("model", [MANAGED_QWEN, QWEN])
 def test_other_routes_keep_wall_clock(case, monkeypatch, model):
     case.model = model

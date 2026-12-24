@@ -762,6 +762,11 @@ class ContextMixin:
         native_research_tool_protocol: bool = False,
     ) -> List[Dict]:
 
+        # A blank instruction is none: a client that has none may send "" (the released SDKs
+        # do), and the Assistant's instructions then stand.
+        if not (run_instructions or "").strip():
+            run_instructions = None
+
         # 1. Build the system message. The resolved role and durable Run
         # turn determine whether this is the reserved synthesis turn.
         self._research_output_role = (
