@@ -455,7 +455,13 @@ outcome only (INV-COD-10). A command that was not run is `refused` since tasks T
   HTTP 408, 409, 425, 429 or 5xx, an error in the stream, a billing service that is away, or an answer
   that is no whole turn: no end; no finish reason in the middle of something; a finish reason that denies
   its calls, or that says that a part was withheld (`content_filter`) or that the provider gave up
-  (`error`, `abort`, `insufficient_system_resource`); a frame that cannot be read. While nothing of an answer has
+  (`error`, `abort`, `insufficient_system_resource`); a frame that cannot be read. Servers have further words
+  for these ends, in small letters or capitals (tasks T165, research E112, D132): `content_filtered`,
+  `guardrail_intervened`, `refusal`, `safety` and `sensitive` for a part withheld; `timeout`, `network_error`,
+  `malformed_model_output` and `malformed_tool_use` for one that was given up; and, for a reply that was cut off,
+  `max_tokens`, `max_output_tokens`, `model_length` and `model_context_window_exceeded`. A model that declined in
+  the protocol's `refusal` field and said nothing else has withheld its reply. Any other word ends a whole
+  reply, and the log line `PROVIDER_FINISH` names it. While nothing of an answer has
   come it waits 1, 5 and 20 seconds before the first, second and third further try in a row. An answer has begun
   with its first frame that is not itself the report of an error. After one that had begun, whatever ended it (the
   settlement of a whole one that failed as well), the Run waits one second and asks for one more reply in a row, as

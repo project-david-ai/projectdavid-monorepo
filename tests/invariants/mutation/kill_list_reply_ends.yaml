@@ -641,7 +641,7 @@ mutants:
     invariant: INV-COD-36
     file: apps/core/src/api/entities_api/clients/call_faults.py
     edits:
-      - find: "        None,\n"
+      - find: "    None,\n"
         replace: ""
     tests:
       - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[default]"
@@ -651,7 +651,7 @@ mutants:
     invariant: INV-COD-36
     file: apps/core/src/api/entities_api/clients/call_faults.py
     edits:
-      - find: "        \"abort\",\n"
+      - find: "    \"abort\",\n"
         replace: ""
     tests:
       - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[default]"
@@ -671,7 +671,7 @@ mutants:
     invariant: INV-COD-36
     file: apps/core/src/api/entities_api/clients/call_faults.py
     edits:
-      - find: "        \"error\",\n"
+      - find: "    \"error\",\n"
         replace: ""
     tests:
       - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[default]"
@@ -681,7 +681,7 @@ mutants:
     invariant: INV-COD-36
     file: apps/core/src/api/entities_api/clients/call_faults.py
     edits:
-      - find: "        \"insufficient_system_resource\",\n"
+      - find: "    \"insufficient_system_resource\",\n"
         replace: ""
     tests:
       - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[default]"
@@ -691,7 +691,7 @@ mutants:
     invariant: INV-COD-36
     file: apps/core/src/api/entities_api/clients/call_faults.py
     edits:
-      - find: "        \"malformed_sse\",\n"
+      - find: "    \"malformed_sse\",\n"
         replace: ""
     tests:
       - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[default]"

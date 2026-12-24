@@ -1417,12 +1417,18 @@ NO_WORD = {
     "it calls a tool": whole(None, LS),
     "it calls one beside its words": whole("All is done, I look once more.", LS),
 }
+DECLINES = _delta({"refusal": "I can not help with that."})
 #: What may come there of a reply that is none, and what the Run says of it.
 NO_REPLY = {
     "it says nothing": (whole(None), "EMPTY_REPLY"),
     "its reply is cut off": (whole("I have done", finish="length"), "REPLY_CUT_OFF"),
     "its reply breaks off": (BROKEN["the connection breaks off"], "REPLY_BROKEN"),
+    "its limit has another name": (whole("I", finish="MAX_TOKENS"), "REPLY_CUT_OFF"),
     "its reply is held back": (whole("I", finish="content_filter"), "REPLY_WITHHELD"),
+    "it declines in a field of its own": (
+        lambda body: _answer([DECLINES, _delta({}, "stop"), _usage(body)]),
+        "REPLY_WITHHELD",
+    ),
     "its provider is away": (BROKEN["the provider is away"], "MODEL_AWAY"),
 }
 

@@ -24,22 +24,41 @@ from typing import Any, AsyncIterable, Iterator, Optional
 
 import httpx
 
+#: Those ends of a stream that say of an answer that it, or a part of it, was held back.
+WITHHELD = frozenset(
+    {
+        "content_filter",
+        "content_filtered",
+        "guardrail_intervened",
+        "refusal",
+        "safety",
+        "sensitive",
+    }
+)
 #: What the end of a stream says of an answer that is no whole one: nothing at all, or that a part
 #: of it was withheld, that the provider failed or gave up on the way, or that one of its frames
 #: could not be read (``malformed_sse``, the normaliser's own word). An answer that reached its limit
 #: of output tokens (``length``) is not among them: its model can be told, and does better then.
-BROKEN_OFF = frozenset(
+BROKEN_OFF = WITHHELD | {
+    None,
+    "abort",
+    "error",
+    "insufficient_system_resource",
+    "malformed_model_output",
+    "malformed_sse",
+    "malformed_tool_use",
+    "network_error",
+    "timeout",
+}
+#: What servers write in the place of ``length``.
+_LIMITS = frozenset(
     {
-        None,
-        "abort",
-        "content_filter",
-        "error",
-        "insufficient_system_resource",
-        "malformed_sse",
+        "max_output_tokens",
+        "max_tokens",
+        "model_context_window_exceeded",
+        "model_length",
     }
 )
-#: Those of them that a provider writes when it held the reply, or a part of it, back.
-WITHHELD = frozenset({"content_filter"})
 
 #: Where a secret stands in what a server says: behind the name of one.
 _SECRETS = (
@@ -116,6 +135,16 @@ class AnswerFrames:
         # A frame that reports a failure is no part of an answer.
         self.began = self.began or not (isinstance(frame, dict) and frame.get("error"))
         return frame
+
+
+def finish_word(said: Any) -> Optional[str]:
+    """Core's word for the end of a reply, whatever protocol or spelling its server has for it.
+
+    A word that nobody knows stays what it is and ends a whole reply: else a server with a word of
+    its own for that could not serve a coding Run at all. The log names it (``PROVIDER_FINISH``).
+    """
+    word = str(said)[:80].lower() if said else None
+    return "length" if word in _LIMITS else word
 
 
 def broke_off(finish_reason: Optional[str]) -> bool:

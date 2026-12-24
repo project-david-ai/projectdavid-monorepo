@@ -315,3 +315,85 @@ mutants:
         replace: "                self._last_step = bool(self._coding) and turn_count >= max_turns\n"
     tests: ["test_agent_harness.py::test_every_way_an_agent_run_fails_is_an_explicit_status_with_a_reason_code[script1-kwargs1-The model finished its turn without an answer or a tool call. Try again, or choose another model.-empty_reply]"]
     rationale: "An agent Run whose last turn is empty names its budget instead."
+
+  # ---------------------------------------------------------------- the words that servers have for an end
+  - id: M-COD39-66
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/clients/call_faults.py
+    edits:
+      - find: "        \"max_tokens\",\n"
+        replace: ""
+    tests: ["test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[default]"]
+    rationale: "A reply that its server calls cut off by another word completes the Run with its first half."
+
+  - id: M-COD36-68
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/clients/call_faults.py
+    edits:
+      - find: "    word = str(said)[:80].lower() if said else None\n"
+        replace: "    word = str(said)[:80] if said else None\n"
+    tests: ["test_coding_reply_ends.py::test_the_end_of_a_reply_is_known_by_every_word_for_it[a part of one]"]
+    rationale: "A server that writes the reason in capitals has half a reply taken for a whole one."
+
+  - id: M-COD36-69
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/clients/call_faults.py
+    edits:
+      - find: "    word = str(said)[:80].lower() if said else None\n"
+        replace: "    word = str(said).lower() if said else None\n"
+    tests: ["test_coding_reply_ends.py::test_the_end_of_a_reply_is_known_by_every_word_for_it[stop]"]
+    rationale: "What a server writes in the place of a reason stands in the log at any length."
+
+  - id: M-COD36-70
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/clients/call_faults.py
+    edits:
+      - find: "    \"timeout\",\n"
+        replace: ""
+    tests: ["test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[vllm]"]
+    rationale: "A reply that its server gave up for its time completes the Run, or a call in it is run."
+
+  - id: M-COD36-71
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/clients/call_faults.py
+    edits:
+      - find: "        \"guardrail_intervened\",\n"
+        replace: ""
+    tests: ["test_coding_reply_ends.py::test_the_end_of_a_reply_is_known_by_every_word_for_it[held back]"]
+    rationale: "A reply of which a part was withheld passes for a whole one where its server has another word."
+
+  - id: M-COD36-72
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/clients/call_faults.py
+    edits:
+      - find: "    return \"length\" if word in _LIMITS else word\n"
+        replace: "    return \"length\" if word in _LIMITS else word if word in BROKEN_OFF | {\"stop\", \"tool_calls\", \"length\"} else \"error\"\n"
+    tests: ["test_coding_reply_ends.py::test_the_end_of_a_reply_is_known_by_every_word_for_it[a word that nobody knows]"]
+    rationale: "A server with a word of its own for a normal end can not serve a coding Run at all."
+
+  - id: M-COD36-73
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "            declined\n            and cut_off_calls\n"
+        replace: "            declined\n"
+    tests: ["test_coding_reply_ends.py::test_a_model_that_declines_in_the_field_for_it_has_not_said_that_it_is_done"]
+    rationale: "A chat whose model declines in the field for it ends in another way than before."
+
+  - id: M-COD36-74
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "            and not (words or pending_tool_calls or begun)\n"
+        replace: ""
+    tests: ["test_coding_reply_ends.py::test_a_model_that_declines_in_the_field_for_it_has_not_said_that_it_is_done"]
+    rationale: "A reply with words or a call is thrown away because something stands in a second field."
+
+  - id: M-COD36-75
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "                declined = declined or bool(delta.get(\"refusal\"))\n"
+        replace: ""
+    tests: ["test_coding_model_calls.py::test_a_last_step_without_a_reply_says_what_went_wrong[it declines in a field of its own]"]
+    rationale: "A model that declined is said to have said nothing, so its owner does not learn what to change."

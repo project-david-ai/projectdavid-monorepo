@@ -286,6 +286,7 @@ CUT_OFF = {
     "cut off in its thoughts": said(thinks=TALK, finish="length"),
     "cut off before a word": said(finish="length"),
     "cut off in a call": said("I look. " + shell("echo never")[:-12], finish="length"),
+    "cut off, by another word": said(TALK, finish="MAX_TOKENS"),
 }
 #: The same with a call that came whole.
 CUT_OFF_BEHIND_A_CALL = {
@@ -297,6 +298,7 @@ BROKEN = {
     "the provider gave up": said(shell("echo never"), finish="error"),
     "the provider ran out": said(TALK, finish="insufficient_system_resource"),
     "the request was dropped": said(TALK, finish="abort"),
+    "the server ran out of time": said(shell("echo never"), finish="timeout"),
     "no reason and no end": said(TALK, finish=None, done=False),
     "a call and no end": said(shell("echo never"), finish=None, done=False),
     "a frame that is no JSON": said(shell("echo never"), garbage="no JSON"),
@@ -797,8 +799,8 @@ def test_a_call_that_a_managed_model_makes_and_writes_down_too_is_run_once(
     assert model_calls._ran(seen) == ["ls"]
 
 
-def _read(*deltas, finish="tool_calls"):
-    """What the stream normaliser says at the end of a reply, and the calls that it hands on."""
+def _events(*deltas, finish="tool_calls", **options):
+    """What the stream normaliser hands on of a reply, and what it says at the end of it."""
     steps = [({"delta": delta, "finish_reason": None}) for delta in deltas]
     steps.append({"delta": {}, "finish_reason": finish})
 
@@ -807,12 +809,82 @@ def _read(*deltas, finish="tool_calls"):
             yield {"choices": [{"index": 0, **step}]}
 
     async def go():
-        return [e async for e in DeltaNormalizer.async_iter_deltas(frames(), "run_1")]
+        read = DeltaNormalizer.async_iter_deltas(frames(), "run_1", **options)
+        return [event async for event in read]
 
     *events, end = asyncio.run(go())
     assert end["type"] == "provider_finish"
-    calls = [event["content"] for event in events if event["type"] == "tool_call"]
-    return end.get("calls"), len(calls)
+    return events, end
+
+
+def _read(*deltas, finish="tool_calls"):
+    """How many calls the reply began, as its end says, and how many are handed on."""
+    events, end = _events(*deltas, finish=finish)
+    return end.get("calls"), len([e for e in events if e["type"] == "tool_call"])
+
+
+#: What servers write for the end of a reply where others write one of Core's words, and what is
+#: raised for a reply that ended so: None for one that is whole or was cut off at its limit.
+ENDS = {
+    "stop": (None, ["stop", "STOP"]),
+    "tool_calls": (None, ["tool_calls"]),
+    "length": (
+        None,
+        ["length", "LENGTH", "max_tokens", "MAX_TOKENS", "max_output_tokens"]
+        + ["model_length", "model_context_window_exceeded"],
+    ),
+    "a part of one": (
+        "BrokenAnswer",
+        ["abort", "error", "insufficient_system_resource", "network_error", "timeout"]
+        + ["Timeout", "malformed_model_output", "malformed_tool_use"],
+    ),
+    "held back": (
+        "WithheldAnswer",
+        ["content_filter", "CONTENT_FILTER", "content_filtered", "guardrail_intervened"]
+        + ["refusal", "safety", "sensitive"],
+    ),
+    # a server whose word for a whole reply nobody here knows can still serve a coding Run
+    "a word that nobody knows": (None, ["eos", "a word that nobody knows"]),
+}
+
+
+@pytest.mark.invariant("INV-COD-36", "INV-COD-39")
+@pytest.mark.parametrize("means", ENDS)
+def test_the_end_of_a_reply_is_known_by_every_word_for_it(means):
+    """A reply that ended with `max_tokens` or `timeout` was taken for a whole one, and the half of
+    a reply completed its Run."""
+    raised, words = ENDS[means]
+    for word in words:
+        end = _events({"content": "Half of"}, finish=word)[1]["reason"]
+        assert call_faults.broke_off(end) is (raised is not None), word
+        if raised:
+            assert type(call_faults.not_whole(end)).__name__ == raised, word
+        elif means != "a word that nobody knows":
+            assert end == means, word
+    # a server's word goes to the log no longer than any other thing that it says
+    assert len(call_faults.finish_word("w" * 500)) == 80
+    assert call_faults.finish_word(None) is None is call_faults.finish_word("")
+
+
+@pytest.mark.invariant("INV-COD-36", "INV-COD-39")
+def test_a_model_that_declines_in_the_field_for_it_has_not_said_that_it_is_done():
+    """Some protocols have a field of its own for that, beside a finish reason like any other."""
+    declines = {"refusal": "I can not help with that."}
+
+    def end(*deltas, finish="stop", **options):
+        return _events(*deltas, finish=finish, **options)[1]["reason"]
+
+    assert end(declines, cut_off_calls=True) == "refusal"
+    assert end({"content": ""}, declines, cut_off_calls=True) == "refusal"
+    # words or a call beside it are a reply, an empty field says nothing, and a limit stays one
+    assert end(declines, {"content": "I can not."}, cut_off_calls=True) == "stop"
+    call_made = _part(0, "ls", '{"a": 1}')
+    assert end(declines, call_made, finish="tool_calls", cut_off_calls=True) == "tool_calls"
+    assert end(declines, call_made, cut_off_calls=True) == "stop"
+    assert end({"refusal": None}, {"refusal": ""}, cut_off_calls=True) == "stop"
+    assert end(declines, finish="length", cut_off_calls=True) == "length"
+    # every Run but a coding Run ends with such a reply as before
+    assert end(declines) == "stop"
 
 
 def _part(index, name=None, arguments=""):

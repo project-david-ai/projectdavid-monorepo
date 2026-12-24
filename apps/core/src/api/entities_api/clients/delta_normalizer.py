@@ -14,6 +14,7 @@ from src.api.entities_api.clients.call_faults import (
     BrokenAnswer,
     ProviderFault,
     UnreadCall,
+    finish_word,
     not_whole,
     server_words,
 )
@@ -437,7 +438,9 @@ class DeltaNormalizer:
         with strict native tool calls refuses such a reply for every other Run.
 
         ``provider_finish`` also names the number of ``calls`` that the reply began, if any. A
-        call that cannot be read appears nowhere else, so the engine compares (INV-COD-39).
+        call that cannot be read appears nowhere else, so the engine compares (INV-COD-39). Its
+        ``reason`` is Core's word (``finish_word``), and ``refusal`` where a coding Run's model
+        declined in the field that a protocol has for it and said nothing else.
         """
         # Structured transports have already parsed model control tokens.
         strict_native_tool_calls = strict_native_tool_calls or native_only
@@ -449,6 +452,7 @@ class DeltaNormalizer:
         last_finish_reason = None
         sse_done = False
         malformed_frame = False
+        declined = False
         begun = _CallsBegun()
         words = []
 
@@ -522,6 +526,7 @@ class DeltaNormalizer:
                     delta = {"content": getattr(token, "response", "")}
                 if getattr(token, "done", False):
                     finish_reason = getattr(token, "done_reason", "stop")
+            finish_reason = finish_word(finish_reason)
 
             # 1. Native API fields (reasoning, tool_calls)
             if native_only and (
@@ -542,6 +547,7 @@ class DeltaNormalizer:
                         r_content = alias
                 t_calls = delta.get("tool_calls")
                 seg = delta.get("content", "")
+                declined = declined or bool(delta.get("refusal"))
             else:
                 r_content = getattr(delta, "reasoning_content", None) or getattr(
                     delta, "thinking", None
@@ -1175,6 +1181,13 @@ class DeltaNormalizer:
                     complete = False
                 if complete:
                     effective_finish_reason = "tool_calls"
+        if (
+            declined
+            and cut_off_calls
+            and effective_finish_reason == "stop"
+            and not (words or pending_tool_calls or begun)
+        ):
+            effective_finish_reason = "refusal"
 
         # A coding Run's reply that its completion budget cut off is handed over as far as it
         # came. Its native calls go to the engine, which answers each with the cut-off rule's
