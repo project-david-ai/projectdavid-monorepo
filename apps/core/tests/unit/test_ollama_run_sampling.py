@@ -15,7 +15,7 @@ import httpx
 import pytest
 
 from src.api.entities_api.clients import ollama_client
-from src.api.entities_api.orchestration.workers.base_workers.ollama_default_base import (
+from src.api.entities_api.orchestration.workers.base_workers.DEPRECATED_ollama_default_base import (
     OllamaDefaultBaseWorker,
 )
 from src.api.entities_api.utilities.safe_errors import STREAM_FAILED
