@@ -6872,8 +6872,8 @@ mutants:
     invariant: INV-INF-09
     file: apps/core/src/api/entities_api/clients/unified_async_client.py
     edits:
-      - find: "            if bridge is not None:\n                receipt = await bridge.admit(\n"
-        replace: "            if False:\n                receipt = await bridge.admit(\n"
+      - find: "            if bridge is not None:\n                with billing_step():\n                    receipt = await bridge.admit(\n"
+        replace: "            if False:\n                with billing_step():\n                    receipt = await bridge.admit(\n"
     tests: [test_openai_compat.py::test_insufficient_credit_is_402_and_the_provider_is_never_called, test_openai_compat.py::test_a_completion_is_one_accounted_attempt_and_its_body_follows_settlement]
     rationale: The managed model is called without the billing service's admission, so an account without credit still spends the provider's tokens.
 

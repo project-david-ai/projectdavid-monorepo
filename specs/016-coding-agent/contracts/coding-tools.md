@@ -417,9 +417,9 @@ outcome only (INV-COD-10). A command that was not run is `refused` since tasks T
   for. The thread never holds it: the engine keeps the step and the reason (`cut_off`) beside the calls of
   the next reply that has some, and makes the message again from them, so it stands there in the Run's
   later calls. A later Run of the thread is not told of it. Every such reply is a turn of the budget and
-  one of no use (next rule). When it is the second in a row the Run fails with `The model reached its limit
-  of output tokens before it finished a reply or a tool call, and asking it again did not help. Allow it
-  more output tokens, ask for less at once, or choose another model.` and the reason code `reply_cut_off`. Between a cut-off reply and the
+  one of no use (next rule). When it is the second in a row, or comes at the last step, the Run fails with `The
+  model reached its limit of output tokens before it finished a reply or a tool call, and no further try was
+  left. Allow it more output tokens, ask for less at once, or choose another model.` and the reason code `reply_cut_off`. Between a cut-off reply and the
   next one with calls the reason is in the worker's memory alone: a Run that another worker takes over
   just then is asked again without the message. A reply whose stream ended without a finish reason and
   left nothing open is a whole one, because some servers name none. Every other Run ends with a cut-off
@@ -429,8 +429,8 @@ outcome only (INV-COD-10). A command that was not run is `refused` since tasks T
   in words alone, so it must not end the task, and the model must not take the call for done. Such a reply is
   treated as one that was cut off before it called a tool: nothing of it is stored, none of its other calls is
   run, and the model is asked again at once and told, in the second message of section 5, how to write the
-  call; the reason is stored as `unread_call`. When it is the second reply in a row that is of no use the Run
-  fails with the words and the reason code of a reply that did not arrive whole (below). The reader of the
+  call; the reason is stored as `unread_call`. When it is the second reply in a row that is of no use, or comes at
+  the last step, the Run fails with the words and the reason code of a reply that did not arrive whole (below). The reader of the
   stream counts the calls that a reply began, each once, however often it came, and names their number in its
   last frame (`provider_finish`, `calls`); the engine compares it with the calls that the worker found. The
   forms that Core knows and does not read are those of Kimi, DeepSeek, GPT-OSS, Llama, Mistral and Qwen Coder
@@ -445,22 +445,30 @@ outcome only (INV-COD-10). A command that was not run is `refused` since tasks T
   that was cut off (with a call in it or without), one with a call that cannot be read and one that says
   nothing and calls nothing (PI-13). After
   one of them the Run asks for one more, and when that one is of no use either, whatever is wrong with each,
-  it fails with the words and the reason code of the last one: `reply_broken`, `reply_cut_off` or
-  `empty_reply`. A call that failed in between, before anything of an answer had come, changes nothing in
+  it fails with the words and the reason code of the last one: `reply_broken`, `reply_withheld`,
+  `reply_cut_off` or `empty_reply`. A call that failed in between, before anything of an answer had come, changes nothing in
   this count. A reply that is of use begins it anew, one that the check before the end sends back
-  (INV-COD-41) as well.
+  (INV-COD-41) as well. At its last step a Run has no try left: it asks for nothing more, and it fails with the
+  words for what happened there.
 - **A call to the model that fails (INV-COD-36, tasks T109, T116 and T149, research D98).** A coding Run asks
   its model again when the reason may be gone at the next call: a connection that failed or broke off,
   HTTP 408, 409, 425, 429 or 5xx, an error in the stream, a billing service that is away, or an answer
   that is no whole turn: no end; no finish reason in the middle of something; a finish reason that denies
   its calls, or that says that a part was withheld (`content_filter`) or that the provider gave up
   (`error`, `abort`, `insufficient_system_resource`); a frame that cannot be read. While nothing of an answer has
-  come it waits 1, 5 and 20 seconds before the first, second and third further try in a row; then the Run fails
-  as before. An answer has begun with its first frame that is not
-  itself the report of an error. After one that had begun, whatever ended it (the settlement of a whole one
-  that failed as well), the Run waits one second and asks for one more reply in a row, as the rule above
-  says; then it fails with `The model's reply did not arrive whole or could not be read, and asking it again
-  did not help. Try the task again, or choose another model.` and the reason code `reply_broken`. Nothing of the answer that broke off is stored or executed, a whole call in it neither;
+  come it waits 1, 5 and 20 seconds before the first, second and third further try in a row. An answer has begun
+  with its first frame that is not itself the report of an error. After one that had begun, whatever ended it (the
+  settlement of a whole one that failed as well), the Run waits one second and asks for one more reply in a row, as
+  the rule above says. With no try left it fails and says what its last call met (tasks T164, research E111, D131):
+
+  | What the last call met | `last_error` and the error frame | Reason code |
+  |---|---|---|
+  | a reply that broke off or is no whole turn | `The model's reply did not arrive whole or could not be read, and no further try was left. Try the task again, or choose another model.` | `reply_broken` |
+  | a reply of which the provider says that it withheld a part | `The model's provider withheld its reply or a part of it, and no further try was left. Word the task in another way, or choose another model.` | `reply_withheld` |
+  | no reply | `The model's service did not answer or was too busy, and no further try was left. Try the task again later, or choose another model.` | `model_away` |
+  | the platform's own billing service, before a reply or behind a whole one | `The platform's billing service did not answer, and no further try was left. The cause is neither the model nor the task. Try the task again later.` | `billing_away` |
+
+  Nothing of the answer that broke off is stored or executed, a whole call in it neither;
   each try is a turn of the Run's budget and, on a managed model, an attempt with its own admission; the
   owner's cancel ends the wait. The client sees what the answer had streamed, a blank line behind it where
   that had words, and then the next answer's text, and no error. A refusal (no credit, a refused
@@ -501,8 +509,8 @@ outcome only (INV-COD-10). A command that was not run is `refused` since tasks T
   it. The request itself is like the ones before it: one that offers the tools and allows no call is read
   otherwise by the host, and nothing of it would come from a prompt cache. What a model calls there all the same
   is not run, because its result would reach nobody and nothing would look at what it did: each call gets the
-  fixed text above. The Run then fails with the words for a budget that is used up, and so does one whose last
-  reply is empty or cut off. This holds too where the project's tests pass what is there. They show that it works;
+  fixed text above. The Run then fails with the words for a budget that is used up. One whose last step brought no
+  whole reply fails with the words for what went wrong: more steps would not have helped it. This holds too where the project's tests pass what is there. They show that it works;
   that nothing is missing is for the model to say, and one that still calls a tool has not said it.
 - **A Run that changes nothing for many steps (INV-COD-38, tasks T121, research D109).** In `build` and
   `approve` mode the newest result ends with one more line when twelve steps in a row have shown no change of a

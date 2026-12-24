@@ -411,8 +411,11 @@ LOST = {
         UNREADABLE["a line break in a command"],
         "REPLY_BROKEN",
     ),
+    "held back": (BROKEN["a part was withheld"], "REPLY_WITHHELD"),
     "empty": (EMPTY["only thoughts"], "EMPTY_REPLY"),
 }
+#: The same, and a server that gives no reply.
+AT_LAST = {**LOST, "away": (BROKEN["the server is away"], "MODEL_AWAY")}
 
 
 def _ended_after_its_last_reply(db, seen, script, reason):
@@ -454,6 +457,35 @@ def test_every_worker_leaves_it_to_the_engine_how_often_it_asks(db, make, monkey
     seen = play(db, make, monkeypatch, kind, script)
     _ended_after_its_last_reply(db, seen, script, LOST[last][1])
     assert seen.ran == [] and [m.role for m in seen.thread] == ["user"]
+
+
+@pytest.mark.invariant("INV-COD-36")
+@pytest.mark.parametrize("kind", WORKERS)
+def test_a_server_that_stays_away_is_named_as_the_cause(db, make, monkeypatch, kind):
+    script = [BROKEN["there is no server"], BROKEN["the server is away"]] * 2
+    seen = play(db, make, monkeypatch, kind, script)
+    _ended_after_its_last_reply(db, seen, script, "MODEL_AWAY")
+    assert seen.waited == sum(orchestrator_core.CALL_FAULT_WAITS)
+
+
+@pytest.mark.invariant("INV-COD-36", "INV-COD-38", "INV-COD-39", "PI-13")
+@pytest.mark.parametrize(
+    "kind, last",
+    [
+        *(("default", last) for last in sorted(AT_LAST)),
+        *((kind, last) for kind in WORKERS if kind != "default" for last in ("away", "cut off")),
+    ],
+)
+def test_what_went_wrong_at_the_last_step_is_what_the_run_says(
+    db, make, monkeypatch, kind, last
+):
+    """The Run named its budget, whatever had happened. There is no step for another try, so none is
+    made and nothing is waited for."""
+    answer, reason = AT_LAST[last]
+    script = [said(shell("ls")), answer]
+    seen = play(db, make, monkeypatch, kind, script, steps=2)
+    _ended_after_its_last_reply(db, seen, script, reason)
+    assert (seen.ran, seen.waited) == (["ls"], 0)
 
 
 @pytest.mark.invariant("INV-COD-39", "INV-COD-36")
@@ -993,7 +1025,7 @@ def test_the_budget_ends_a_run_whose_replies_are_cut_off(
     seen = model_calls._play(db, make, monkeypatch, managed, script, steps=4)
     seen.go()
     run = model_calls._run(db, seen)
-    assert (run.status, run.error) == ("failed", "Maximum conversation turns exceeded")
+    assert (run.status, run.error) == ("failed", safe_errors.REPLY_CUT_OFF)
     assert len(seen.calls) == 4
     told = seen.calls[2]["messages"][-1]["content"]
     assert told == f"{NOTICE}\n{model_calls._left(2, 4)}"

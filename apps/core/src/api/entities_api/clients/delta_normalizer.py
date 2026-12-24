@@ -14,6 +14,7 @@ from src.api.entities_api.clients.call_faults import (
     BrokenAnswer,
     ProviderFault,
     UnreadCall,
+    not_whole,
     server_words,
 )
 
@@ -1188,7 +1189,7 @@ class DeltaNormalizer:
                 raise BrokenAnswer("Incomplete native inference stream")
             if not cut_off:
                 if effective_finish_reason not in {"stop", "tool_calls"}:
-                    raise BrokenAnswer("Native inference ended without a complete turn")
+                    raise not_whole(effective_finish_reason)
                 if bool(pending_tool_calls) != (
                     effective_finish_reason == "tool_calls"
                 ):

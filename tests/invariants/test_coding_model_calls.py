@@ -484,6 +484,15 @@ def test_a_coding_run_asks_its_model_again_when_an_answer_breaks_off(
     assert 3 <= managed.billing.count("settle") <= 4
 
 
+def _failed_for(db, seen, reason):
+    """The Run failed with the words of ``reason``, and its record has the same reason."""
+    run = _run(db, seen)
+    assert (run.status, run.error) == ("failed", getattr(safe_errors, reason))
+    ended = (vocabulary.RUN_ENDED["failed"],)
+    (event,) = condensing._events(db, seen.bundle.thread.id, ended)
+    assert event.details["reason_code"] == reason.lower()
+
+
 @pytest.mark.invariant("INV-COD-36")
 def test_a_coding_run_ends_when_asking_again_does_not_help(
     db, make, managed, monkeypatch
@@ -499,13 +508,12 @@ def test_a_coding_run_ends_when_asking_again_does_not_help(
 
     said = seen.go()
 
-    run = _run(db, seen)
-    assert (run.status, run.error) == ("failed", safe_errors.RUN_FAILED)
+    _failed_for(db, seen, "MODEL_AWAY")
     assert len(seen.calls) == len(script)
     assert len(seen.waited) == 2 * (waits[0] + sum(waits))
     assert list(waits) == sorted(waits) and waits[0] >= 1 and len(waits) == 3
     assert _ran(seen) == ["ls"]
-    assert safe_errors.STREAM_FAILED in said and "h-31" not in said
+    assert safe_errors.MODEL_AWAY in said and "h-31" not in said
 
 
 @pytest.mark.invariant("INV-COD-36")
@@ -520,16 +528,12 @@ def test_the_owner_pays_for_one_more_answer_that_breaks_off_in_a_row(
 
     said = seen.go()
 
-    run = _run(db, seen)
-    assert (run.status, run.error) == ("failed", safe_errors.REPLY_BROKEN), said
+    _failed_for(db, seen, "REPLY_BROKEN")
     assert len(seen.calls) == len(script) and _ran(seen) == ["ls"]
     # one second after the answer that broke off, then what a provider that is away is given
     assert len(seen.waited) == waits[0] + waits[0] + waits[1]
     assert f'"type": "error", "content": "{safe_errors.REPLY_BROKEN}"' in said
     assert "h-31" not in said
-    ended = (vocabulary.RUN_ENDED["failed"],)
-    (event,) = condensing._events(db, seen.bundle.thread.id, ended)
-    assert event.details["reason_code"] == "reply_broken"
 
 
 @pytest.mark.invariant("INV-COD-39", "INV-COD-36")
@@ -700,15 +704,13 @@ def test_a_billing_service_that_is_away_for_a_moment_ends_no_coding_run(
 
 
 @pytest.mark.invariant("INV-COD-36")
-@pytest.mark.parametrize(
-    "action, tries, asked, text",
-    [("admit", 4, 0, "RUN_FAILED"), ("settle", 2, 2, "REPLY_BROKEN")],
-)
+@pytest.mark.parametrize("action, tries, asked", [("admit", 4, 0), ("settle", 2, 2)])
 def test_a_billing_service_that_stays_away_ends_a_coding_run(
-    db, make, managed, monkeypatch, action, tries, asked, text
+    db, make, managed, monkeypatch, action, tries, asked
 ):
     """Without its admission nothing is asked of the provider. An answer whose settlement failed was
-    given and may still be charged, so there is one more of those and no third."""
+    given and may still be charged, so there is one more of those and no third. Its owner is told
+    whose fault it was: another model would not help."""
     seen = _play(db, make, monkeypatch, managed, [whole(LOOK, LS)] * 5)
     post, failed = managed.billing.post, []
 
@@ -721,9 +723,33 @@ def test_a_billing_service_that_stays_away_ends_a_coding_run(
     monkeypatch.setattr(managed.billing, "post", away)
     said = seen.go()
 
-    run = _run(db, seen)
-    assert (run.status, run.error) == ("failed", getattr(safe_errors, text)), said
+    _failed_for(db, seen, "BILLING_AWAY")
     assert (len(set(failed)), len(seen.calls), _ran(seen)) == (tries, asked, [])
+    assert safe_errors.BILLING_AWAY in said
+
+
+@pytest.mark.invariant("INV-COD-36", "INV-COD-38")
+@pytest.mark.parametrize("action, asked", [("admit", 1), ("settle", 2)])
+def test_a_billing_service_that_fails_at_the_last_step_is_named(
+    db, make, managed, monkeypatch, action, asked
+):
+    """The Run has no step for another try, so nothing is bought again."""
+    script = [whole(LOOK, LS), whole("All is done.")]
+    seen = _play(db, make, monkeypatch, managed, script, steps=2)
+    post, asked_for = managed.billing.post, []
+
+    async def away_at_last(what, body):
+        asked_for.append(what)
+        if what == action and asked_for.count(what) == 2:
+            raise call_faults.ProviderFault("Managed billing unavailable.")
+        return await post(what, body)
+
+    monkeypatch.setattr(managed.billing, "post", away_at_last)
+    seen.go()
+
+    _failed_for(db, seen, "BILLING_AWAY")
+    assert (len(seen.calls), seen.waited, _ran(seen)) == (asked, [], ["ls"])
+    assert asked_for.count("admit") == 2
 
 
 @pytest.mark.invariant("INV-COD-36")
@@ -807,7 +833,9 @@ def test_every_answer_that_the_stream_reader_refuses_may_be_asked_for_again():
     assert len(raised) >= 17
     # an error that the stream reports is an answer that broke off once a part of one had come
     either = "BrokenAnswer if answer.began else ProviderFault"
-    assert set(raised) == {"BrokenAnswer", either}
+    assert set(raised) == {"BrokenAnswer", "not_whole", either}
+    for reason in (*call_faults.BROKEN_OFF, "a word that nobody knows"):
+        assert isinstance(call_faults.not_whole(reason), call_faults.BrokenAnswer)
 
 
 @pytest.mark.invariant("INV-COD-36")
@@ -1388,8 +1416,14 @@ def test_the_owners_budget_ends_a_coding_run(db, make, managed, monkeypatch, fam
 NO_WORD = {
     "it calls a tool": whole(None, LS),
     "it calls one beside its words": whole("All is done, I look once more.", LS),
-    "it says nothing": whole(None),
-    "its reply is cut off": whole("I have done the first", finish="length"),
+}
+#: What may come there of a reply that is none, and what the Run says of it.
+NO_REPLY = {
+    "it says nothing": (whole(None), "EMPTY_REPLY"),
+    "its reply is cut off": (whole("I have done", finish="length"), "REPLY_CUT_OFF"),
+    "its reply breaks off": (BROKEN["the connection breaks off"], "REPLY_BROKEN"),
+    "its reply is held back": (whole("I", finish="content_filter"), "REPLY_WITHHELD"),
+    "its provider is away": (BROKEN["the provider is away"], "MODEL_AWAY"),
 }
 
 
@@ -1408,6 +1442,24 @@ def test_work_that_no_reply_calls_done_ends_for_its_steps(
     run = _run(db, seen)
     assert (run.status, run.error) == ("failed", "Maximum conversation turns exceeded")
     assert len(seen.calls) == 3 and _ran(seen) == ["ls", "cat cart.py"]
+
+
+@pytest.mark.invariant("INV-COD-36", "INV-COD-38", "INV-COD-39", "PI-13")
+@pytest.mark.parametrize("what", sorted(NO_REPLY))
+def test_a_last_step_without_a_reply_says_what_went_wrong(
+    db, make, managed, monkeypatch, what
+):
+    """It named the budget, so an owner raised that and met the same fault again."""
+    answer, reason = NO_REPLY[what]
+    script = [whole(LOOK, LS), whole(FOUND, CAT), answer]
+    seen = _play(db, make, monkeypatch, managed, script, steps=3)
+
+    said = seen.go()
+
+    _failed_for(db, seen, reason)
+    assert f'"type": "error", "content": "{getattr(safe_errors, reason)}"' in said
+    assert (len(seen.calls), seen.waited) == (3, [])
+    assert _ran(seen) == ["ls", "cat cart.py"]
 
 
 @pytest.mark.invariant("INV-COD-41", "INV-COD-37")

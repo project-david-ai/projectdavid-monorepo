@@ -131,7 +131,7 @@ chat is deliberately unchanged), and that an MCP server cannot be asked whether 
   `RUN_ALREADY_EXECUTING`, `RUN_SUPERSEDED`, `ACTION_OUTCOME_UNKNOWN`) and nine reason codes
   (`empty_reply`, `internal_error`, `max_turns`, `worker_lost`, `run_failed`, `cancelled`,
   `expired`, `lease_expired`, `outcome_unknown`; the coding agent added `context_exhausted`,
-  `reply_cut_off`, `reply_broken` and `unverified`). The ledger refuses a detail that is not on its
+  `reply_cut_off`, `reply_broken`, `reply_withheld`, `model_away`, `billing_away` and `unverified`). The ledger refuses a detail that is not on its
   allow-list, so a harness event cannot carry a prompt, an argument, an output or an error text
   (INV-HRN-10; INV-ARC-03's scan covers the new code).
 - **D11. Nothing schedules the recovery program.** `daemons/agent_run_recovery.py` lists by

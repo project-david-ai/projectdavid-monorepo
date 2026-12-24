@@ -192,9 +192,9 @@ prompt, and the ledger and the billing count a finished run.
    the run, or hands the call to its tool, exactly as it did before (PI-13).
 3. **Given** an empty turn, **When** the engine sees it, **Then** it asks the model once more;
    **Given** the second turn answers, **Then** the run completes with that answer; **Given** the
-   second turn is empty too, **Then** the run is `failed`, its `last_error` and the error frame
-   of its stream hold the fixed words (`EMPTY_REPLY`), and it is never `completed` (PI-13;
-   GAP-19 closed 2026-12-13).
+   second turn is empty too, or the empty one was the last that the run had, **Then** the run is `failed`, its
+   `last_error` and the error frame of its stream hold the fixed words (`EMPTY_REPLY`), and it is never `completed`
+   (PI-13; GAP-19 closed 2026-12-13).
 4. **Given** an empty turn after a tool round, **Then** it earns a second try of its own;
    **Given** two empty turns in a row after a tool round, **Then** the run fails (PI-13).
 5. **Given** a research role, **Then** the research branch of the engine judges its output and

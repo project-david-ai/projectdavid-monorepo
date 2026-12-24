@@ -66,7 +66,8 @@ What the code enforces:
   are not text) saves nothing to the thread or its history, writes no status and sends no
   `complete` frame. The engine then asks the model once more (`LOST_REPLY_RETRIES`, a turn of the
   same run, so it counts against `max_turns`) and fails the run with `EMPTY_REPLY` when that turn
-  is empty too; a turn that gave something earns the next empty one its own second try. A research
+  is empty too, or when an empty one was the last that the run had; a turn that gave something earns the next
+  empty one its own second try. A research
   role is judged by the research branch of the engine instead (PI-13; GAP-19 closed 2026-12-13, on every
   worker since 2026-12-23).
 - A run whose call to its model failed is `failed`, never `completed` (INV-RUN-10; GAP-93 closed

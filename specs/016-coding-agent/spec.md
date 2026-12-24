@@ -1074,7 +1074,9 @@ Phase 2 (coding tools):
   reply in a row: after an answer that had begun the Run MUST ask for one more, MUST count it together with
   the replies that are of no use for another reason (cut off, FR-020 and FR-069; with a call that cannot be
   read, FR-084; empty, PI-13), whatever
-  failed in between, and MUST fail in words that say so when that one is of no use either. A refusal MUST
+  failed in between, and MUST fail when that one is of no use either. A Run that has no try left, or no step, MUST
+  say what its last call met: a reply that did not arrive whole or was held back, a model's service that did not
+  answer, or a fault of the platform's own billing service (T164). A refusal MUST
   end the Run at once. This holds whoever serves the
   model. Contract:
   contracts/coding-tools.md, section 6. Invariant: INV-COD-36.

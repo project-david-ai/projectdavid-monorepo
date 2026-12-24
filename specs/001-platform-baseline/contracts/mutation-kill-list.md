@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3063 mutants. The 1853 of the context `coding` stand in [a list of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3072 mutants. The 1861 of the context `coding` stand in [a list of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1178,6 +1178,7 @@ The list has 3063 mutants. The 1853 of the context `coding` stand in [a list of 
 | M-RUN12-03 | INV-RUN-12 | `apps/core/src/api/entities_api/services/coding_frames.py` | One Run that does not end takes the time of the whole stop, and the container is killed with the others. | `test_the_api_stops_within_the_time_that_a_container_is_given` |
 | M-RUN12-04 | INV-RUN-12 | `apps/core/src/api/entities_api/services/request_activity.py` | Nobody knows which requests are open, so a stop waits for none. | `test_a_stop_of_core_lets_every_open_reply_end_its_run[coding]` |
 | M-RUN12-05 | INV-RUN-12 | `apps/core/src/api/entities_api/services/request_activity.py` | One request that never ends holds the stop up until the container is killed. | `test_a_stop_of_core_does_not_wait_for_ever` |
+| M-PI13-47 | PI-13 | `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py` | An agent Run whose last turn is empty names its budget instead. | `test_every_way_an_agent_run_fails_is_an_explicit_status_with_a_reason_code[script1-kwargs1-The model finished its turn without an answer or a tool call. Try again, or choose another model.-empty_reply]` |
 | M-SDK01-01 | INV-SDK-01 | `packages/sdk/src/projectdavid_code/__init__.py` | The command starts as any program does that imports the SDK. | `test_a_key_without_an_address_goes_to_the_default_one`, `test_what_the_user_did_not_set_is_asked_for_and_never_taken_from_a_file` |
 | M-SDK01-02 | INV-SDK-01 | `packages/sdk/src/projectdavid_code/__init__.py` | The reading is turned off once the SDK is imported, when the file has been read. | `test_a_key_without_an_address_goes_to_the_default_one`, `test_the_command_speaks_to_the_platform_that_its_user_named` |
 | M-SDK01-03 | INV-SDK-01 | `packages/sdk/src/projectdavid_code/__init__.py` | The start imports the SDK at the top of its module, as modules usually do. | `test_a_key_without_an_address_goes_to_the_default_one`, `test_the_command_speaks_to_the_platform_that_its_user_named` |

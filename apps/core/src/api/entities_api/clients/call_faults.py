@@ -5,7 +5,8 @@ throw away the work of all the calls before it. The clients raise these classes 
 passes: the provider or the billing service was away or busy, the connection broke, or the
 answer that came is not a whole turn. The engine then asks the Run's model again
 (``OrchestratorCore._wait_before_asking_again``): up to three more times while nothing of an answer
-has come, and once more after one that began, because that one is paid for (``AnswerFrames``).
+has come, and once more after one that began, because that one is paid for (``AnswerFrames``). With no
+try left the Run says what failed, so the classes tell apart whose fault it was.
 
 Everything else keeps ending the Run at once, because a second call would meet it again or must
 not be made: a refusal (no credit, a request that the provider confirmed invalid, a context that
@@ -18,7 +19,8 @@ Each class keeps the type and the text that its place always raised, so a caller
 from __future__ import annotations
 
 import re
-from typing import Any, AsyncIterable, Optional
+from contextlib import contextmanager
+from typing import Any, AsyncIterable, Iterator, Optional
 
 import httpx
 
@@ -36,7 +38,8 @@ BROKEN_OFF = frozenset(
         "malformed_sse",
     }
 )
-
+#: Those of them that a provider writes when it held the reply, or a part of it, back.
+WITHHELD = frozenset({"content_filter"})
 
 #: Where a secret stands in what a server says: behind the name of one.
 _SECRETS = (
@@ -71,9 +74,18 @@ class ProviderFault(PassingFault, RuntimeError):
     """The provider, the billing service or the way to one of them failed the call."""
 
 
+class BillingFault(ProviderFault):
+    """It was the platform's own billing service: it did not admit a call, or did not take the
+    settlement of a whole answer. Neither the model nor its provider is the cause."""
+
+
 class BrokenAnswer(PassingFault, ValueError):
     """The provider answered, and what came is not a whole turn that can be used. Whoever pays for
     the Run's calls pays for this one as well."""
+
+
+class WithheldAnswer(BrokenAnswer):
+    """The provider says that it held the answer, or a part of it, back."""
 
 
 class UnreadCall(BrokenAnswer):
@@ -109,6 +121,28 @@ class AnswerFrames:
 def broke_off(finish_reason: Optional[str]) -> bool:
     """Whether a reply that ended with this finish reason is only a part of one."""
     return finish_reason in BROKEN_OFF
+
+
+def not_whole(finish_reason: Optional[str]) -> BrokenAnswer:
+    """What is raised for a reply whose finish reason says that it is no whole one."""
+    kind = WithheldAnswer if finish_reason in WITHHELD else BrokenAnswer
+    return kind(f"The model's answer broke off ({finish_reason})")
+
+
+@contextmanager
+def billing_step() -> Iterator[None]:
+    """A step of a call that the platform's own billing service has to take: its fault is told from
+    one of the provider."""
+    try:
+        yield
+    except ProviderFault as fault:
+        raise BillingFault(str(fault)) from fault
+
+
+def billing_failed(fault: BaseException) -> bool:
+    """Whether the platform's billing service is why the call failed, before an answer or behind a
+    whole one."""
+    return isinstance(fault, BillingFault) or isinstance(fault.__cause__, BillingFault)
 
 
 def is_passing_status(status_code: int) -> bool:

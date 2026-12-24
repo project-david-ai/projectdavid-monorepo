@@ -701,8 +701,8 @@ mutants:
     invariant: INV-COD-36
     file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
     edits:
-      - find: "                raise BrokenAnswer(f\"The model's answer broke off ({reason})\")\n"
-        replace: "                raise RuntimeError(f\"The model's answer broke off ({reason})\")\n"
+      - find: "                raise not_whole(reason)\n"
+        replace: "                raise RuntimeError(str(not_whole(reason)))\n"
     tests:
       - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[default]"
     rationale: "An answer that broke off on a worker that reads its calls from the text ends the Run."

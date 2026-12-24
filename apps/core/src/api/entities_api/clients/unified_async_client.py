@@ -19,7 +19,7 @@ from src.api.entities_api.services.request_activity import request_activity
 
 from .bedrock_models import MODELS, permits_qwen_vl_commissioning, valid_stop
 from .bedrock_runtime_config import BedrockRuntimeConfig, is_bedrock_runtime_url
-from .call_faults import ProviderFault, is_passing_status, server_words
+from .call_faults import ProviderFault, billing_step, is_passing_status, server_words
 from .inference_usage import ChatCompletionFinalUsageMeter, InferenceAttemptMeter
 from .managed_billing_bridge import ManagedBillingBridge
 from .managed_vision import prepare_managed_vision_request
@@ -431,12 +431,13 @@ class AsyncUnifiedInferenceClient:
                 # observed before sending anything to the provider.
                 await checkpoint()
             if bridge is not None:
-                receipt = await bridge.admit(
-                    accounting_scope.identity,
-                    usage_meter.attempt_id,
-                    model,
-                    payload["max_completion_tokens"],
-                )
+                with billing_step():
+                    receipt = await bridge.admit(
+                        accounting_scope.identity,
+                        usage_meter.attempt_id,
+                        model,
+                        payload["max_completion_tokens"],
+                    )
                 # Cancellation after a committed hold must not dispatch.
                 await checkpoint()
             # Context manager ensures request cleanup, but keeps connection open in pool
@@ -599,7 +600,8 @@ class AsyncUnifiedInferenceClient:
                 )
             ):
                 raise RuntimeError("Managed billing reconciliation required.")
-            await bridge.settle(accounting_scope.identity, receipt)
+            with billing_step():
+                await bridge.settle(accounting_scope.identity, receipt)
 
         # Do not deliver a terminal transport marker before durable finalization
         # and, for managed inference, acknowledged wallet settlement.

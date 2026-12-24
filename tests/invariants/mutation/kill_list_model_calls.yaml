@@ -247,7 +247,7 @@ mutants:
     invariant: INV-COD-36
     file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
     edits:
-      - find: "        if not self._coding or not is_passing(fault):\n            return None\n"
+      - find: "        if not self._coding or self._last_step or not is_passing(fault):\n            return None\n"
         replace: "        return None\n"
     tests: [test_coding_model_calls.py::test_a_coding_run_asks_its_model_again_when_an_answer_breaks_off]
     rationale: "One answer that broke off ends the Run and throws away the work of every call before it."
@@ -256,8 +256,8 @@ mutants:
     invariant: INV-COD-36
     file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
     edits:
-      - find: "        if not self._coding or not is_passing(fault):\n"
-        replace: "        if not is_passing(fault):\n"
+      - find: "        if not self._coding or self._last_step or not is_passing(fault):\n"
+        replace: "        if self._last_step or not is_passing(fault):\n"
     tests: [test_coding_model_calls.py::test_only_a_coding_run_asks_again_and_never_after_a_fault_of_our_own]
     rationale: "An ordinary Agent Mode Run asks again, although nobody decided that for it."
 
@@ -265,8 +265,8 @@ mutants:
     invariant: INV-COD-36
     file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
     edits:
-      - find: "        if not self._coding or not is_passing(fault):\n"
-        replace: "        if not self._coding:\n"
+      - find: "        if not self._coding or self._last_step or not is_passing(fault):\n"
+        replace: "        if not self._coding or self._last_step:\n"
     tests: [test_coding_model_calls.py::test_a_refusal_is_not_asked_again]
     rationale: "A refusal is asked again, so an owner without credit waits half a minute to hear it."
 
@@ -343,7 +343,7 @@ mutants:
     invariant: INV-COD-36
     file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
     edits:
-      - find: "                    if self._coding and isinstance(stream_exc, BrokenAnswer):\n                        raise SafeError(REPLY_BROKEN) from stream_exc\n\n"
+      - find: "                    if self._coding and is_passing(stream_exc):\n                        raise SafeError(_what_failed(stream_exc)) from stream_exc\n\n"
         replace: ""
     tests: [test_coding_model_calls.py::test_the_owner_pays_for_one_more_answer_that_breaks_off_in_a_row]
     rationale: "The owner reads that something failed inside, and not that the model's reply did not arrive whole."

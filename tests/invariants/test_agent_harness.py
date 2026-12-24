@@ -913,11 +913,12 @@ def _ended(db, run_id):
     return ended[0]
 
 
-@pytest.mark.invariant("INV-HRN-05")
+@pytest.mark.invariant("INV-HRN-05", "PI-13")
 @pytest.mark.parametrize(
     "script, kwargs, text, reason",
     [
         (["empty", "empty"], {}, safe_errors.EMPTY_REPLY, "empty_reply"),
+        (["empty"], {"max_turns": 1}, safe_errors.EMPTY_REPLY, "empty_reply"),
         (["boom"], {}, safe_errors.RUN_FAILED, "internal_error"),
         (
             ["tool", "tool", "tool"],

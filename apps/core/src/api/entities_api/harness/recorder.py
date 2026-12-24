@@ -169,6 +169,12 @@ def failure_code(last_error: Optional[str]) -> str:
         return v.REASON_REPLY_CUT_OFF
     if text == safe_errors.REPLY_BROKEN:
         return v.REASON_REPLY_BROKEN
+    if text == safe_errors.REPLY_WITHHELD:
+        return v.REASON_REPLY_WITHHELD
+    if text == safe_errors.MODEL_AWAY:
+        return v.REASON_MODEL_AWAY
+    if text == safe_errors.BILLING_AWAY:
+        return v.REASON_BILLING_AWAY
     if text == safe_errors.RUN_FAILED:
         return v.REASON_INTERNAL_ERROR
     if text == safe_errors.RUN_STALLED:

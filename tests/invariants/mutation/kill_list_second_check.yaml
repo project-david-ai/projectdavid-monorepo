@@ -241,3 +241,77 @@ mutants:
         replace: "            _, still = await asyncio.wait(waits, timeout=None)\n"
     tests: [test_coding_agent.py::test_a_stop_of_core_does_not_wait_for_ever]
     rationale: "One request that never ends holds the stop up until the container is killed."
+
+  # ---------------------------------------------------------------- INV-COD-36: what the last call met
+  - id: M-COD36-60
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "        if self._last_step or self._lost_replies >= LOST_REPLY_RETRIES:\n"
+        replace: "        if self._lost_replies >= LOST_REPLY_RETRIES:\n"
+    tests: ["test_coding_reply_ends.py::test_what_went_wrong_at_the_last_step_is_what_the_run_says[default-cut off]"]
+    rationale: "A reply that was cut off at the last step tells its owner to raise the number of steps."
+  - id: M-COD36-61
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "        if not self._coding or self._last_step or not is_passing(fault):\n"
+        replace: "        if not self._coding or not is_passing(fault):\n"
+    tests: ["test_coding_reply_ends.py::test_what_went_wrong_at_the_last_step_is_what_the_run_says[default-away]"]
+    rationale: "A model's service that is away at the last step is waited for in vain, and the budget is named."
+  - id: M-COD36-62
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "    if billing_failed(fault):\n        return BILLING_AWAY\n"
+        replace: ""
+    tests: ["test_coding_model_calls.py::test_a_billing_service_that_stays_away_ends_a_coding_run[admit-4-0]"]
+    rationale: "A fault of the platform's own billing service is told as one of the model's service."
+  - id: M-COD36-63
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/clients/call_faults.py
+    edits:
+      - find: "    return isinstance(fault, BillingFault) or isinstance(fault.__cause__, BillingFault)\n"
+        replace: "    return isinstance(fault, BillingFault)\n"
+    tests: ["test_coding_model_calls.py::test_a_billing_service_that_stays_away_ends_a_coding_run[settle-2-2]"]
+    rationale: "A whole reply that was not settled is told as one that did not arrive whole."
+  - id: M-COD36-64
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/harness/recorder.py
+    edits:
+      - find: "    if text == safe_errors.MODEL_AWAY:\n        return v.REASON_MODEL_AWAY\n"
+        replace: ""
+    tests: ["test_coding_reply_ends.py::test_what_went_wrong_at_the_last_step_is_what_the_run_says[default-away]"]
+    rationale: "The Run's record says that it failed, and not of what."
+  - id: M-COD36-65
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/clients/call_faults.py
+    edits:
+      - find: "    kind = WithheldAnswer if finish_reason in WITHHELD else BrokenAnswer\n"
+        replace: "    kind = BrokenAnswer\n"
+    tests: ["test_coding_reply_ends.py::test_what_went_wrong_at_the_last_step_is_what_the_run_says[default-held back]"]
+    rationale: "Nobody learns that a provider's filter is why the task ended."
+  - id: M-COD36-66
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "                    raise not_whole(effective_finish_reason)\n"
+        replace: "                    raise BrokenAnswer(\"Native inference ended without a complete turn\")\n"
+    tests: ["test_coding_model_calls.py::test_a_last_step_without_a_reply_says_what_went_wrong[its reply is held back]"]
+    rationale: "On a managed model nobody learns that its provider's filter is why the task ended."
+  - id: M-COD36-67
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "    return REPLY_BROKEN if isinstance(fault, BrokenAnswer) else MODEL_AWAY\n"
+        replace: "    return REPLY_BROKEN\n"
+    tests: ["test_coding_model_calls.py::test_a_coding_run_ends_when_asking_again_does_not_help"]
+    rationale: "A service that gave no reply is told as one whose reply broke off."
+  - id: M-PI13-47
+    invariant: PI-13
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                self._last_step = turn_count >= max_turns\n"
+        replace: "                self._last_step = bool(self._coding) and turn_count >= max_turns\n"
+    tests: ["test_agent_harness.py::test_every_way_an_agent_run_fails_is_an_explicit_status_with_a_reason_code[script1-kwargs1-The model finished its turn without an answer or a tool call. Try again, or choose another model.-empty_reply]"]
+    rationale: "An agent Run whose last turn is empty names its budget instead."

@@ -921,6 +921,12 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   larger than the limit was imported while its sandbox held 1,665 MiB; now it is refused after four seconds with
   1,275 MiB at the most. A session has no limit of its address space (E43), so nothing else held either. Both are so
   in every release with coding sessions.
+- **E111** (2026-12-23, an independent reading of the whole change, played with the real engine and transport) A Run's
+  last words named the wrong cause in three places. A reply that was cut off, empty or broken at the last step, or no
+  reply there, ended as `Maximum conversation turns exceeded`, so an owner would raise the budget and meet the same
+  again. A model's service that stayed away ended as an internal error. And a whole reply that the platform's own
+  billing service did not settle, twice in a row, ended as `The model's reply did not arrive whole ... choose another
+  model`, though the model had done nothing wrong.
 
 ## 3. Outside facts (read 2026-12-17)
 
@@ -3579,6 +3585,13 @@ Decided by the maintainer on 2026-12-23:
   tokens, but it is a long-lived secret that the platform would store for each owner, scoped by the
   owner (often wider than one repository), and its expiry is the owner's choice. Left for the hosts
   other than GitHub (D58).
+- **D131 A Run without a try left says what its last call met (T164, 2026-12-23).** The cause of the last fault is what
+  an owner can act on, and it is the same wherever the Run stood, so the last step has no words of its own but for a
+  model that still calls a tool there. The classes of `call_faults.py` tell a fault of the billing service from one of
+  the provider where the call is made, because the client gives both to the engine as a fault that passes. Such a
+  Run buys nothing again at its last step. That a whole reply whose settlement failed is asked for once more in the
+  middle of a Run is as before (D125): to keep it and settle it later would change what is settled when
+  (INV-INF-09), and that is open.
 - **Deploy keys over SSH**: one key per repository, write access to every branch and tag, no expiry,
   and git over SSH, which the platform does not offer. Rejected.
 - **Core pushes on the owner's command** (an export to a branch, made through the host's API from

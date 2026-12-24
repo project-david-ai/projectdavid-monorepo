@@ -397,7 +397,9 @@ New reason codes: for `coding_session_closed`, `run_ended`, `attempt_superseded`
 T116, `reply_cut_off` (each an `agent_run_failed` of spec 014 with that code), and since tasks T119
 `unverified`, for a Run whose work the project's own tests do not bear out (INV-COD-42), and since tasks T149
 `reply_broken`, for a Run whose last reply did not arrive whole (INV-COD-36) or held a call that could not be
-read (INV-COD-39). `operation` is one
+read (INV-COD-39), and since tasks T164 `reply_withheld`, `model_away` and `billing_away`, for a Run whose last call
+met a provider that held the reply back, a model's service that gave none, or a fault of the platform's own
+billing service (INV-COD-36). `operation` is one
 of `command`, `input`, `reset`,
 `view`, `create`, `str_replace`, `insert`, `undo_edit`, and since T119, for the platform's own two calls
 before a Run may end, `plan` (the Action `coding.check`: what there is to check) and `check` (a `terminal`

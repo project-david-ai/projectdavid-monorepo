@@ -59,8 +59,11 @@ from src.api.entities_api.cache.assistant_cache import AssistantCache
 from src.api.entities_api.clients.call_faults import (
     BrokenAnswer,
     UnreadCall,
+    WithheldAnswer,
+    billing_failed,
     broke_off,
     is_passing,
+    not_whole,
 )
 from src.api.entities_api.clients.inference_accounting_context import (
     bind_accounting_harness,
@@ -109,9 +112,12 @@ from src.api.entities_api.services import coding_together, coding_tool
 from src.api.entities_api.services.request_activity import run_tracked_sync
 from src.api.entities_api.utilities.assistant_manager import AssistantManager
 from src.api.entities_api.utilities.safe_errors import (
+    BILLING_AWAY,
     EMPTY_REPLY,
+    MODEL_AWAY,
     REPLY_BROKEN,
     REPLY_CUT_OFF,
+    REPLY_WITHHELD,
     RUN_ALREADY_EXECUTING,
     RUN_FAILED,
     RUN_SUPERSEDED,
@@ -156,6 +162,16 @@ class StreamState:
     decision_buffer: str = ""
     plan_buffer: str = ""
     current_block: str | None = None
+
+
+def _what_failed(fault: Exception) -> str:
+    """The fixed words for a coding Run whose model's last call failed with ``fault``, one that another
+    call might not have met."""
+    if billing_failed(fault):
+        return BILLING_AWAY
+    if isinstance(fault, WithheldAnswer):
+        return REPLY_WITHHELD
+    return REPLY_BROKEN if isinstance(fault, BrokenAnswer) else MODEL_AWAY
 
 
 def _holds_words(chunk: Any) -> bool:
@@ -745,7 +761,7 @@ class OrchestratorCore(
         if getattr(self, "_coding", None):
             reason = getattr(self, "_provider_finish_reason", None)
             if broke_off(reason):
-                raise BrokenAnswer(f"The model's answer broke off ({reason})")
+                raise not_whole(reason)
             if reason == "length":
                 if not tool_calls_batch:
                     self._goes_on = coding_tool.CUT_OFF
@@ -770,9 +786,9 @@ class OrchestratorCore(
 
         Whoever pays for the Run's calls pays for such a reply too, and so for at most one further
         one in a row, whatever was wrong with each and whatever failed in between: only a reply
-        that is of use begins the count anew.
+        that is of use begins the count anew. Behind the last step there is none for another reply.
         """
-        if self._lost_replies >= LOST_REPLY_RETRIES:
+        if self._last_step or self._lost_replies >= LOST_REPLY_RETRIES:
             return False
         self._lost_replies += 1
         return True
@@ -783,10 +799,11 @@ class OrchestratorCore(
 
         A task is many calls, one after another, so one answer that broke off must not end the
         work of all the calls before it (INV-COD-36). Only a fault that the next call may not
-        meet is asked again (``clients/call_faults.py``), and only so many times in a row: a
-        refusal, a cancel, a wrong setting and a fault of our own end the Run as they always did.
+        meet is asked again (``clients/call_faults.py``), only so many times in a row and only while
+        the Run has steps: a refusal, a cancel, a wrong setting and a fault of our own end the Run as
+        they always did.
         """
-        if not self._coding or not is_passing(fault):
+        if not self._coding or self._last_step or not is_passing(fault):
             return None
         if isinstance(fault, BrokenAnswer):
             if not self._ask_for_another_reply():
@@ -946,6 +963,7 @@ class OrchestratorCore(
         self._empty_turn = False
         self._goes_on = None
         self._call_faults = self._lost_replies = 0
+        self._last_step = False
         # The time that the model is told, one for all the calls that follow (INV-RUN-08).
         self._run_clock = None
         # The coding tool's declaration from the Run's own snapshot (spec 016); set below,
@@ -1078,6 +1096,7 @@ class OrchestratorCore(
                 await self._native_exec.assert_execution_active(run_id)
                 self._research_synthesis_retry_pending = False
                 turn_count += 1
+                self._last_step = turn_count >= max_turns
                 self._research_turn_number = turn_count
                 if self._coding:
                     # Kept beside the calls that this turn makes (INV-COD-38).
@@ -1248,8 +1267,8 @@ class OrchestratorCore(
                         await self._pause(run_id, wait)
                         continue
 
-                    if self._coding and isinstance(stream_exc, BrokenAnswer):
-                        raise SafeError(REPLY_BROKEN) from stream_exc
+                    if self._coding and is_passing(stream_exc):
+                        raise SafeError(_what_failed(stream_exc)) from stream_exc
 
                     authored = public_text(stream_exc, "")
                     await fail_run(self._native_exec, run_id, authored or RUN_FAILED)
