@@ -882,7 +882,12 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   passed: broken again in the same file, where the state of the thread's beginning stood in and had the failure too;
   set back to that beginning beside an edited document, where nothing seemed changed; and with a test of the Run
   before weakened or removed, since only the thread's first tests ran in their earlier version. Three of the twelve
-  changes of E73, seen by a reader as holes: what the files held is therefore kept, and not only told.
+  changes of E73, seen by a reader as holes: what the files held is therefore kept, and not only told. (5) A file
+  was a document by the beginning of its name, whatever its ending, so a Run that changed only `authors.py` ran no
+  test. The same in the other direction for new code in a folder called `build` or `env`, which counted as a tool's.
+  (6) A right test in `test/new.js`, where mocha and Node's own runner look for tests, was called none, and its Run
+  could complete only with an untrue reason. The same held for the names that a project gives its tests in pytest's
+  `python_files`, and for a specification below `specs/`, which counted as a file of the tests.
 - **E104** (2026-12-23, read by a second independent check of this spec, then played with the real engine, the
   real managed transport and ledger, and a scripted model and sandbox) The newest exchange was sent as it is
   stored, and the results of one reply can be larger than the whole budget. A session caps an answer at 30,000

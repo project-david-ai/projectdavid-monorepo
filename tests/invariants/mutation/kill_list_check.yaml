@@ -362,8 +362,8 @@ mutants:
     invariant: INV-COD-41
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "        if part in MADE or part.endswith(\".egg-info\"):\n"
-        replace: "        if False:\n"
+      - find: "    return name in MADE or name.endswith(\".egg-info\")\n"
+        replace: "    return False\n"
     tests: [test_coding_check.py::test_what_is_no_change_of_code_needs_no_test]
     rationale: "What a tool leaves behind is work of the Run, so that a Run that only ran tests has to prove a change."
 
@@ -380,8 +380,8 @@ mutants:
     invariant: INV-COD-41
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "        and not READ_BY_TOOLS.search(path)\n"
-        replace: ""
+      - find: "    written = WRITTEN.search(path) and not READ_BY_TOOLS.search(path)\n"
+        replace: "    written = WRITTEN.search(path)\n"
     tests: [test_coding_check.py::test_what_is_no_change_of_code_needs_no_test]
     rationale: "A change of requirements.txt counts as a document, and runs no test."
 
@@ -798,7 +798,7 @@ mutants:
     invariant: INV-COD-43
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "        back = [path for path in self.work.back if not is_test(path)]\n"
+      - find: "        back = [path for path in self.work.back if not self.work.is_test(path)]\n"
         replace: "        back = self.work.back\n"
     tests: [test_coding_check.py::test_a_new_test_that_passes_without_the_change_shows_nothing]
     rationale: "The new tests are taken away with the change, and their absence counts as their failure."
@@ -2444,8 +2444,8 @@ mutants:
     invariant: INV-COD-43
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "        back = [path for path in self.work.back if not is_test(path)]\n"
-        replace: "        back = [path for path in sorted(self.work.changed) if not is_test(path)]\n"
+      - find: "        back = [path for path in self.work.back if not self.work.is_test(path)]\n"
+        replace: "        back = [p for p in sorted(self.work.changed) if not self.work.is_test(p)]\n"
     tests:
       - test_coding_check.py::test_what_the_next_run_changes_is_held_against_the_state_that_it_found
     rationale: "A new test of what the Run before had built shows the change of this one."
@@ -2772,7 +2772,7 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "            if not made_by_tools(path, self.known):\n                try:\n                    info"
+      - find: "            if not made_by_tools(self.root, path, self.known):\n                try:\n                    info"
         replace: "            if True:\n                try:\n                    info"
     tests:
       - test_coding_check.py::test_a_state_of_the_work_keeps_its_name_until_something_changes_that_tests_can_read
@@ -3375,3 +3375,174 @@ mutants:
     tests:
       - test_coding_check.py::test_what_the_next_run_changes_is_held_against_the_state_that_it_found
     rationale: "Every task's owner is told that nothing is kept."
+
+  - id: M-COD41-100
+    invariant: INV-COD-41
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "    r\"(?:\\.(?:md|markdown|rst|txt|adoc|org))?$\"\n"
+        replace: "    r\"[^/]*$\"\n"
+    tests:
+      - test_coding_check.py::test_a_document_is_known_by_all_of_its_name
+    rationale: "A Run that changes only app/authors.py completes without a test."
+
+  - id: M-COD41-101
+    invariant: INV-COD-41
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "(?-i:LICEN[CS]E|COPYING|README)[-_.](?-i:[A-Z0-9])"
+        replace: "(?:LICEN[CS]E|COPYING|README)[-_.](?:[A-Z0-9])"
+    tests:
+      - test_coding_check.py::test_a_document_is_known_by_all_of_its_name
+    rationale: "A program bin/license-check is a document."
+
+  - id: M-COD41-102
+    invariant: INV-COD-41
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "|^(?!docs?/|documentation/)(?:.*/)?(?:templates?|"
+        replace: "|^(?:.*/)?(?:templates?|"
+    tests:
+      - test_coding_check.py::test_a_document_is_known_by_all_of_its_name
+    rationale: "Documents about data have to prove themselves by a test."
+
+  - id: M-COD41-103
+    invariant: INV-COD-41
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "(?:.*/)?(?:templates?|prompts?|fixtures?|data|locales?|i18n\"\n"
+        replace: "(?:.*/)?(?:templates?|fixtures?|data|locales?|i18n\"\n"
+    tests:
+      - test_coding_check.py::test_a_document_is_known_by_all_of_its_name
+    rationale: "The prompt that a program sends is changed without any test."
+
+  - id: M-COD41-104
+    invariant: INV-COD-41
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "    if name in BUILT:\n        return any(os.path.exists(os.path.join(at, file)) for file in BUILDS)\n"
+        replace: "    if name in BUILT:\n        return True\n"
+    tests:
+      - test_coding_check.py::test_a_folder_of_the_projects_code_may_have_the_name_that_a_tool_gives
+    rationale: "New code in src/build/ is no work of the Run, and runs no test."
+
+  - id: M-COD41-105
+    invariant: INV-COD-41
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "    if name in BUILT:\n        return any(os.path.exists(os.path.join(at, file)) for file in BUILDS)\n"
+        replace: "    if name in BUILT:\n        return False\n"
+    tests:
+      - test_coding_check.py::test_a_folder_of_the_projects_code_may_have_the_name_that_a_tool_gives
+    rationale: "What a bundler has written has to prove itself by a test."
+
+  - id: M-COD41-106
+    invariant: INV-COD-41
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        return os.path.exists(os.path.join(at, name, \"pyvenv.cfg\"))\n"
+        replace: "        return True\n"
+    tests:
+      - test_coding_check.py::test_a_folder_of_the_projects_code_may_have_the_name_that_a_tool_gives
+    rationale: "New code in env/ is no work of the Run."
+
+  - id: M-COD41-107
+    invariant: INV-COD-41
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        if folder not in known and for_tools(root, folder):\n"
+        replace: "        if for_tools(root, folder):\n"
+    tests:
+      - test_coding_check.py::test_a_folder_of_the_projects_code_may_have_the_name_that_a_tool_gives
+    rationale: "A project that keeps files in dist/ has their change overlooked."
+
+  - id: M-COD43-28
+    invariant: INV-COD-43
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        or PLAIN.search(path)\n        or IN_TESTS"
+        replace: "        or IN_TESTS"
+    tests:
+      - test_coding_check.py::test_a_file_below_test_holds_tests_where_the_runner_takes_it
+    rationale: "A right test in test/new.js is none, and its Run cannot complete with a true word."
+
+  - id: M-COD43-29
+    invariant: INV-COD-43
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        plain = PLAIN.search(path) and PLAIN_RUNNER.search(said)\n"
+        replace: "        plain = PLAIN.search(path)\n"
+    tests:
+      - test_coding_check.py::test_a_file_below_test_holds_tests_where_the_runner_takes_it
+    rationale: "A file that jest never runs counts as the test of the change."
+
+  - id: M-COD43-30
+    invariant: INV-COD-43
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "(?:fixtures?|helpers?|support|mocks?|stubs?|data|assets|types)_*/\"\n    r\"|"
+        replace: "(?:helpers?|support|mocks?|stubs?|data|assets|types)_*/\"\n    r\"|"
+    tests:
+      - test_coding_check.py::test_a_file_below_test_holds_tests_where_the_runner_takes_it
+    rationale: "What the tests read beside them counts as a test of the change."
+
+  - id: M-COD43-31
+    invariant: INV-COD-43
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        return [\"test-*.js\", \"test-*.cjs\", \"test-*.mjs\"]\n"
+        replace: "        return []\n"
+    tests:
+      - test_coding_check.py::test_a_file_below_test_holds_tests_where_the_runner_takes_it
+    rationale: "Node's own runner takes a file that the platform calls no test."
+
+  - id: M-COD43-32
+    invariant: INV-COD-43
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        named = any(fnmatch.fnmatch(name, pattern) for pattern in self.names)\n"
+        replace: "        named = False\n"
+    tests:
+      - test_coding_check.py::test_a_test_may_have_the_name_that_the_project_gives_its_tests
+    rationale: "A test under the name that the project's settings give its tests is none."
+
+  - id: M-COD43-33
+    invariant: INV-COD-43
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "    if re.search(r\"\\bunittest\\b\", suite.command):\n        return [\"test*.py\"]\n"
+        replace: ""
+    tests:
+      - test_coding_check.py::test_a_test_may_have_the_name_that_the_project_gives_its_tests
+    rationale: "A test in testadd.py, which Python's own runner finds, is none."
+
+  - id: M-COD43-34
+    invariant: INV-COD-43
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        return holds_tests(path) or any(suite.takes(path) for suite in self.suites)\n"
+        replace: "        return holds_tests(path)\n"
+    tests:
+      - test_coding_check.py::test_a_test_may_have_the_name_that_the_project_gives_its_tests
+      - test_coding_check.py::test_a_file_below_test_holds_tests_where_the_runner_takes_it
+    rationale: "Only the usual names count, whatever the project's runner takes."
+
+  - id: M-COD43-35
+    invariant: INV-COD-43
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            r\"^\\s*python_files\\s*=(.*(?:\\n[ \\t]+\\S.*)*)\",\n"
+        replace: "            r\"^\\s*python_files\\s*=(.*)\",\n"
+    tests:
+      - test_coding_check.py::test_a_test_may_have_the_name_that_the_project_gives_its_tests
+    rationale: "Of names on lines of their own none is read."
+
+  - id: M-COD41-108
+    invariant: INV-COD-41
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        IN_TESTS.search(path)\n        and not re.search(r\"(?:^|/)specs?/\", path)\n"
+        replace: "        IN_TESTS.search(path)\n"
+    tests:
+      - test_coding_check.py::test_a_document_is_known_by_all_of_its_name
+    rationale: "A Run that writes a specification has to prove it by a test."

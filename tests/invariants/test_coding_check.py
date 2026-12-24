@@ -1515,6 +1515,99 @@ def test_what_is_no_change_of_code_needs_no_test(project):
         assert facts["documents"] is False, name
 
 
+#: What a project may hold under names that documents have, and what is a document.
+CODE = """
+app/authors.py src/changes.py lib/license.go src/NoticeBoard.tsx app/readme_parser.py src/copying.c
+app/authors_controller.rb bin/license-check bin/readme_check prompts/system.md templates/mail.txt
+src/main/resources/words.txt requirements/base.txt constraints.txt runtime.txt tests/README.md
+spec/fixtures/case.md specs/016-agent/check.py
+"""
+TEXTS = """
+README LICENSE LICENSE-MIT LICENSE-APACHE-2.0 LICENSE_BSD3 LICENSE.md COPYING.LESSER CHANGES.rst
+changelog AUTHORS.txt README.pt-BR.md data/README.md docs/data/tables.md docs/logo.png data/map.png
+notes.txt .github/ISSUE_TEMPLATE/bug.md specs/016-agent/spec.md
+"""
+
+
+@pytest.mark.invariant("INV-COD-41")
+@pytest.mark.parametrize("path", [*CODE.split(), *TEXTS.split()])
+def test_a_document_is_known_by_all_of_its_name(guest, path):
+    """Code that is taken for one would end a Run as completed without any test."""
+    assert guest["is_document"](path) is (path in TEXTS.split())
+
+
+@pytest.mark.invariant("INV-COD-41")
+@pytest.mark.parametrize(
+    "files, counts",
+    [
+        ({"src/build/plan.py": "x"}, True),
+        ({"packages/target/a.js": "x", "packages/package.json": None}, True),
+        ({"build/plan.py": "x"}, True),
+        ({"env/settings.py": "x"}, True),
+        ({"venv/lib/x.py": "x"}, False),
+        ({"env/lib/x.py": "x", "env/pyvenv.cfg": "x"}, False),
+        ({"web/dist/a.js": "x"}, False),  # beside web/package.json
+        ({"old/dist/b.js": "x"}, True),  # the thread began with files there
+        ({"src/pkg.egg-info/PKG-INFO": "x"}, False),
+    ],
+)
+def test_a_folder_of_the_projects_code_may_have_the_name_that_a_tool_gives(
+    project, files, counts
+):
+    """What tools write is no work of the Run: by a name that nobody else gives, or by its place."""
+    start = {**PROJECT, "web/package.json": "{}", "old/dist/a.js": "x"}
+    start["old/package.json"] = "{}"
+    facts = project({p: t for p, t in files.items() if t}, start).check("plan")
+    assert facts["touched"] is counts and bool(facts["changed"]) is counts
+
+
+@pytest.mark.invariant("INV-COD-41", "INV-COD-43")
+@pytest.mark.parametrize(
+    "script, more, runs",
+    [
+        ("mocha", {}, True),
+        ("node --test", {}, True),
+        ("node --test && echo done", {}, True),
+        ("jest", {}, False),
+        ("vitest run", {}, False),
+        ("jest", {"jest.config.js": "testMatch: ['**/test/**/*.js']"}, True),
+        ("node test/run.js", {}, True),
+    ],
+)
+def test_a_file_below_test_holds_tests_where_the_runner_takes_it(
+    project, script, more, runs
+):
+    package = json.dumps({"scripts": {"test": script}})
+    start = {"package.json": package, "a.js": "x", "test/a.js": "x", **more}
+    work = {"a.js": "y", "test/unit/b.js": "x", "test/fixtures/c.js": "x"}
+    facts = project(work, start).check("plan")
+    named = ["test/unit/b.js"]
+    assert (facts["tests"], facts["stray"]) == ((named, []) if runs else ([], named))
+    # one that is gone was one, and so was its name for Node's own runner
+    facts = project({"test/a.js": None}, start, "gone").check("plan")
+    assert facts["gone"] == ["test/a.js"]
+    facts = project({"src/test-a.mjs": "x"}, start, "beside").check("plan")
+    assert facts["tests"] == ["src/test-a.mjs"] * ("--test" in script)
+
+
+@pytest.mark.invariant("INV-COD-43")
+def test_a_test_may_have_the_name_that_the_project_gives_its_tests(project):
+    """By the settings of pytest, or by the wider names that Python's own runner looks for."""
+    named = "[pytest]\npythonpath = .\npython_files =\n    test_*.py\n    *_checks.py\n"
+    start = {**PROJECT, "pytest.ini": named}
+    work = {"calc.py": FIXED, "tests/add_checks.py": NEW_TEST}
+    facts = project(work, start).check()
+    assert facts["tests"] == ["tests/add_checks.py"]
+    assert _only(facts)["added"]["fail_before"] is True and _passes(facts).passed
+    shown = "import unittest\n\nimport calc\n\n\nclass Add(unittest.TestCase):\n"
+    shown += "    def test_add(self):\n        self.assertEqual(calc.add(3, 1), 4)\n"
+    work = {"calc.py": FIXED, "tests/testadd.py": shown}
+    command = "python -m unittest discover -s tests"
+    facts = project(work, name="unittest").check(command=command)
+    assert facts["tests"] == ["tests/testadd.py"]
+    assert _only(facts)["added"]["fail_before"] is True
+
+
 @pytest.mark.invariant("INV-COD-42")
 def test_a_run_answers_for_the_work_that_no_check_has_passed_and_knows_its_own_part(
     project,

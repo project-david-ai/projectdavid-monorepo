@@ -26,6 +26,8 @@ import base64
 import csv
 import ctypes
 import errno
+import fnmatch
+import functools
 import hashlib
 import json
 import os
@@ -41,18 +43,33 @@ import time
 
 #: Directories that tools write, never a person: they are no change unless the thread began with them.
 MADE = frozenset(
-    "node_modules .venv venv env __pycache__ .pytest_cache .mypy_cache .ruff_cache .tox .nox .eggs "
-    "build dist target out coverage htmlcov .coverage .gradle .next .nuxt .turbo .cache .idea "
-    ".vscode .parcel-cache .nyc_output .hypothesis .ipynb_checkpoints vendor/bundle".split()
+    "node_modules .venv venv __pycache__ .pytest_cache .mypy_cache .ruff_cache .tox .nox .eggs "
+    "htmlcov .coverage .gradle .next .nuxt .turbo .cache .idea .vscode .parcel-cache .nyc_output "
+    ".hypothesis .ipynb_checkpoints".split()
 )
-#: Files that say something and run nothing. Those that tools read are no documents.
-DOCUMENTS = re.compile(
-    r"\.(?:md|markdown|mdx|rst|txt|adoc|org|pdf|png|jpe?g|gif|svg|ico|webp)$"
-    r"|(?:^|/)(?:LICEN[CS]E|COPYING|NOTICE|AUTHORS|CONTRIBUTORS|CHANGELOG|CHANGES|README)[^/]*$",
+#: People give these names to folders of their code as well. What a tool has built stands beside the
+#: file that says what it builds; and an environment of Python's has a file of its own.
+BUILT = frozenset("build dist target out coverage".split())
+BUILDS = (
+    "package.json pyproject.toml setup.py Cargo.toml pom.xml build.gradle build.gradle.kts "
+    "CMakeLists.txt".split()
+)
+#: Files that say something and run nothing: by a name that has no ending or a text's, or by the
+#: ending. Those that tools read are no documents, nor is a text in a folder that programs read.
+NAMED = re.compile(
+    r"(?:^|/)(?:LICEN[CS]E|COPYING|NOTICE|AUTHORS|CONTRIBUTORS|CHANGELOG|CHANGES|README)"
+    r"(?:\.(?:md|markdown|rst|txt|adoc|org))?$"
+    r"|(?:^|/)(?-i:LICEN[CS]E|COPYING|README)[-_.](?-i:[A-Z0-9])[\w-]*(?:\.\d+)*$",
     re.I,
 )
+WRITTEN = re.compile(
+    r"\.(?:md|markdown|mdx|rst|txt|adoc|org|pdf|png|jpe?g|gif|svg|ico|webp)$", re.I
+)
 READ_BY_TOOLS = re.compile(
-    r"(?:^|/)(?:(?:.*requirements|constraints).*\.txt|CMakeLists\.txt)$", re.I
+    r"(?:^|/)(?:(?:.*requirements|constraints).*\.txt|CMakeLists\.txt|runtime\.txt)$"
+    r"|^(?!docs?/|documentation/)(?:.*/)?(?:templates?|prompts?|fixtures?|data|locales?|i18n"
+    r"|resources?|_*snapshots?_*)/.*\.(?:md|markdown|mdx|rst|txt|adoc|org)$",
+    re.I,
 )
 IN_TESTS = re.compile(r"(?:^|/)(?:tests?|__tests__|specs?|testing|e2e)/", re.I)
 #: A file that holds tests, by the names that the test runners look for.
@@ -61,6 +78,16 @@ TEST_FILE = re.compile(
     r"|[^/]*[._-](?:test|spec)\.[cm]?[jt]sx?|(?:test|spec)\.[cm]?[jt]sx?|[^/]*_test\.(?:go|exs|rb|dart)"
     r"|test_[^/]*\.rb|[^/]*_spec\.rb|[^/]*(?:Tests?|IT|Spec)\.(?:java|kt|groovy|scala|php|cs|fs))$"
     r"|(?:^|/)__tests__/[^/]+\.[cm]?[jt]sx?$|(?:^|/)tests/[^/]+\.rs$"
+)
+#: Of all that stands below ``test/`` mocha, ava and Node's own runner take each file for tests, the
+#: other runners none. What usually stands beside the tests there holds none.
+PLAIN = re.compile(
+    r"^(?!(?:.*/)?(?:_*(?:fixtures?|helpers?|support|mocks?|stubs?|data|assets|types)_*/"
+    r"|[^/]*\.(?:d|config)\.|(?:setup|helpers?|fixtures?|mocks?|test-utils?)\.))"
+    r"(?:.*/)?tests?/.*\.[cm]?[jt]sx?$"
+)
+PLAIN_RUNNER = re.compile(
+    r"\b(?:mocha|ava)\b|\bnode\b.*--test\b|\btest(?:Match|Regex)\b|\binclude\b"
 )
 #: Code of languages that have no names for their test files: there a directory of tests says it.
 NAMELESS = re.compile(
@@ -181,6 +208,13 @@ REPORTER = re.compile(
 )
 NODE_SETTINGS = re.compile(r"(?:jest|vitest)\.config\.\w+|\.mocharc(?:\.\w+)?")
 #: How pytest is called, also through a program that gives it its environment.
+PYTEST_SETTINGS = (
+    "pytest.ini",
+    ".pytest.ini",
+    "pyproject.toml",
+    "tox.ini",
+    "setup.cfg",
+)
 PYTEST_CALL = re.compile(
     r"(?:(?:env|(?:uv|poetry|pipenv|pdm|hatch) run|coverage run -m|python3? -m|\w+=[^\s;&|<>$`]*) +)*"
     r"pytest(?![\w.-])"
@@ -351,16 +385,25 @@ def read(root, path, limit=1 << 20):
         return ""
 
 
-def made_by_tools(path, known=()):
+@functools.lru_cache(maxsize=None)
+def for_tools(root, folder):
+    """Whether tools write that directory: by its name, or by the file beside it or in it."""
+    at, name = os.path.split(os.path.join(root, folder))
+    if name == "env":
+        return os.path.exists(os.path.join(at, name, "pyvenv.cfg"))
+    if name in BUILT:
+        return any(os.path.exists(os.path.join(at, file)) for file in BUILDS)
+    return name in MADE or name.endswith(".egg-info")
+
+
+def made_by_tools(root, path, known=()):
     """Below a directory that tools write, unless the thread began with that directory."""
-    parts = path.split("/")
-    for index, part in enumerate(parts[:-1]):
-        if part in MADE or part.endswith(".egg-info"):
-            if "/".join(parts[: index + 1]) not in known:
-                return True
-    return parts[-1] in (".coverage", ".DS_Store") or parts[-1].endswith(
-        (".pyc", ".pyo")
-    )
+    folders, name = path.split("/")[:-1], os.path.basename(path)
+    for end in range(1, len(folders) + 1):
+        folder = "/".join(folders[:end])
+        if folder not in known and for_tools(root, folder):
+            return True
+    return name in (".coverage", ".DS_Store") or name.endswith((".pyc", ".pyo"))
 
 
 def walk(root, known=None):
@@ -377,7 +420,7 @@ def walk(root, known=None):
                         continue
                     if not entry.is_dir(follow_symlinks=False):
                         found.append(path)
-                    elif known is None or not made_by_tools(path + "/x", known):
+                    elif known is None or not made_by_tools(root, path + "/x", known):
                         stack.append(path + "/")
         except OSError:
             continue
@@ -427,6 +470,7 @@ class Work:
 
     def __init__(self, config):
         self.root, self.start = config["workspace"], config["start"]
+        self.suites = ()  # the commands that run the project's tests
         self.old = set(walk(self.start))
         self.known = known = set()
         for path in self.old:
@@ -449,7 +493,7 @@ class Work:
                 self.changed[path] = now or ""
         files = not_ignored(config)
         for path in walk(self.root, known) if files is None else files:
-            if path not in self.old and not made_by_tools(path, known):
+            if path not in self.old and not made_by_tools(self.root, path, known):
                 now = content(os.path.join(self.root, path))
                 if now is not None:
                     self.changed[path] = now
@@ -531,13 +575,22 @@ class Work:
         """
         ignored = []
         for path in sorted(set(walk(self.root, self.known)) - self.files):
-            if not made_by_tools(path, self.known):
+            if not made_by_tools(self.root, path, self.known):
                 try:
                     info = os.lstat(os.path.join(self.root, path))
                 except OSError:
                     continue
                 ignored.append([path, info.st_size, info.st_mtime_ns])
         return digest(json.dumps([self.proved, ignored], sort_keys=True).encode())
+
+    def holds_tests(self, path):
+        """Whether it is a file of tests: by its name or its place, or for one of the commands."""
+        return holds_tests(path) or any(suite.takes(path) for suite in self.suites)
+
+    def is_test(self, path):
+        """Whether it is one of the project's tests or stands beside them."""
+        beside = IN_TESTS.search(path) or path.endswith("conftest.py")
+        return bool(beside) or self.holds_tests(path)
 
     def tests(self):
         """The files of the Run's change that hold tests."""
@@ -550,7 +603,7 @@ class Work:
             for path in self.mine
             if path in self.files
             and (
-                holds_tests(path)
+                self.holds_tests(path)
                 or path.endswith(".rs")
                 and inside(read(self.root, path)) > inside(self.was(path))
             )
@@ -567,24 +620,22 @@ class Work:
         ]
 
 
-def is_test(path):
-    return bool(TEST_FILE.search(path) or IN_TESTS.search(path)) or path.endswith(
-        "conftest.py"
-    )
-
-
 def holds_tests(path):
-    """A file of tests: by its name, or in a language without such names by where it stands."""
+    """A file of tests: by its name, or by where it stands."""
     return bool(
-        TEST_FILE.search(path) or IN_TESTS.search(path) and NAMELESS.search(path)
+        TEST_FILE.search(path)
+        or PLAIN.search(path)
+        or IN_TESTS.search(path)
+        and NAMELESS.search(path)
     )
 
 
 def is_document(path):
-    return (
-        bool(DOCUMENTS.search(path))
-        and not READ_BY_TOOLS.search(path)
-        and not IN_TESTS.search(path)
+    written = WRITTEN.search(path) and not READ_BY_TOOLS.search(path)
+    return bool(NAMED.search(path) or written) and not (
+        # texts below ``specs/`` are what a project is specified in
+        IN_TESTS.search(path)
+        and not re.search(r"(?:^|/)specs?/", path)
     )
 
 
@@ -644,6 +695,7 @@ class Suite:
         self.script = ""  # what the project has behind that command, where it says so
         self.declared = "start"  # or "run" (this Run wrote it), "owner"
         self.changed = False  # this Run gave the project another command
+        self.names = ()  # under which its runner finds tests beside the usual ones
         self.own = None  # what the tests that this Run wrote showed on its work
 
     @property
@@ -670,6 +722,14 @@ class Suite:
             else self.command
         )
 
+    def takes(self, path):
+        """Whether its runner takes a file of that name for tests."""
+        said = "{} {}".format(self.command, self.script)
+        plain = PLAIN.search(path) and PLAIN_RUNNER.search(said)
+        name = os.path.basename(path)
+        named = any(fnmatch.fnmatch(name, pattern) for pattern in self.names)
+        return self.holds(path) and bool(TEST_FILE.search(path) or plain or named)
+
     def tests(self, paths):
         """The files of ``paths`` that hold tests of this command, if it can run single files."""
         if self.kind == "other":
@@ -678,10 +738,9 @@ class Suite:
         return [
             path
             for path in sorted(paths)
-            if self.holds(path)
-            and TEST_FILE.search(path)
-            and path.endswith(".py") == python
+            if path.endswith(".py") == python
             and (python or re.search(r"\.[cm]?[jt]sx?$", path))
+            and self.takes(path)
         ]
 
     def runs(self, path):
@@ -719,7 +778,7 @@ class Suite:
         """The tests of a project where pytest is not installed may still be Python's own kind."""
         apart = self.at + "tests/__init__.py" not in files
         apart = apart and any(path.startswith(self.at + "tests/") for path in files)
-        self.kind = "unittest"
+        self.kind, self.names = "unittest", ["test*.py"]
         self.command = "python -m unittest discover -v" + (" -s tests" if apart else "")
 
     def program(self):
@@ -864,7 +923,7 @@ def find_suites(root, files):
         folders, key=lambda name: (name.count("/") + bool(name), name)
     ):
         at = folder + "/" if folder else ""
-        if made_by_tools(at + "x"):
+        if made_by_tools(root, at + "x"):
             continue
         here = [python_suite(root, at, files), node_suite(root, at, files)]
         here += [
@@ -878,7 +937,10 @@ def find_suites(root, files):
             ):
                 found.append(suite)
     tests = [
-        path for path in files if TEST_FILE.search(path) and not made_by_tools(path)
+        path
+        for path in files
+        if (TEST_FILE.search(path) or PLAIN.search(path))
+        and not made_by_tools(root, path)
     ]
     if not found:
         documented = documented_suite(root, files)
@@ -891,6 +953,23 @@ def find_suites(root, files):
     return found[:SUITES]
 
 
+def names_of(root, suite):
+    """The names under which the runner of a suite finds tests beside the usual ones."""
+    if re.search(r"\bunittest\b", suite.command):
+        return ["test*.py"]
+    if re.search(r"\bnode\b.*--test\b", suite.command + " " + suite.script):
+        return ["test-*.js", "test-*.cjs", "test-*.mjs"]
+    for name in PYTEST_SETTINGS if suite.language != "node" else ():
+        said = re.search(
+            r"^\s*python_files\s*=(.*(?:\n[ \t]+\S.*)*)",
+            read(root, suite.at + name),
+            re.M,
+        )
+        if said:
+            return re.findall(r"[\w*?.-]+\.py", said.group(1))
+    return []
+
+
 def suites_of(config, work):
     """The commands that this check runs: the owner's own, or the starting state's before those that
     this Run wrote. The first are those of the code that it changed."""
@@ -898,7 +977,7 @@ def suites_of(config, work):
     if own:
         kind = "pytest" if PYTEST_CALL.match(own) else "other"
         suite = Suite("any", "", kind, own, "")
-        suite.declared = "owner"
+        suite.declared, suite.names = "owner", names_of(work.start, suite)
         return [suite]
     now = find_suites(work.root, work.files)
     suites = find_suites(work.start, work.old)
@@ -913,6 +992,10 @@ def suites_of(config, work):
         ):
             suite.declared = "run"
             suites.append(suite)
+    for suite in suites:
+        suite.names = names_of(
+            work.root if suite.declared == "run" else work.start, suite
+        )
     suites.sort(key=lambda suite: not suite.concerned(work.mine))
     return suites[:SUITES]
 
@@ -1589,7 +1672,7 @@ class Check:
         else:
             title = re.split(r"::| > | \u203a ", re.sub(r"\[.*", "", name))[-1]
         word = re.compile(r"(?<!\w)" + re.escape(title) + r"(?!\w)")
-        files = files or [path for path in self.work.mine if holds_tests(path)]
+        files = files or list(filter(self.work.holds_tests, self.work.mine))
         now = any(word.search(read(self.work.root, path, LARGE)) for path in files)
         return now and not any(
             word.search(self.work.was(path, LARGE)) for path in files
@@ -1799,7 +1882,9 @@ class Check:
         report["config"] = [path for path in work.config_changed() if suite.holds(path)]
         mine = [path for path in work.mine if suite.holds(path)]
         added = suite.tests(path for path in mine if path in work.files)
-        others = [path for path in mine if not is_test(path) and not is_document(path)]
+        others = [
+            path for path in mine if not work.is_test(path) and not is_document(path)
+        ]
         others = [path for path in related(work, suite, others) if path not in added]
         near, room = None, NEAR_SECONDS
         if added:
@@ -1864,7 +1949,7 @@ class Check:
     def on_the_start(self, suite, added, now):
         """The new and changed tests on the starting code: one that shows the change was seen to
         fail there and to pass ``now``."""
-        back = [path for path in self.work.back if not is_test(path)]
+        back = [path for path in self.work.back if not self.work.is_test(path)]
         room = self.runner.left(KEPT_SECONDS)
         if not back or now.seconds > room:
             return {"files": added, "fail_before": None}
@@ -2008,7 +2093,7 @@ def patched_packages(env):
 def facts(work, suites):
     mine, tests = work.mine, work.tests()
     run = [path for path in tests if any(suite.runs(path) for suite in suites)]
-    gone = [path for path in mine if holds_tests(path) and path not in work.files]
+    gone = [path for path in mine if work.holds_tests(path) and path not in work.files]
     return {
         "touched": work.touched,
         "own": work.own,
@@ -2029,7 +2114,7 @@ def run_check(config):
     if config["action"] == "state":
         state = work.state()
         return {"state": state, "held": work.contents() if state else {}}
-    suites = suites_of(config, work)
+    suites = work.suites = suites_of(config, work)
     told = facts(work, suites)
     if (
         config["action"] == "plan"

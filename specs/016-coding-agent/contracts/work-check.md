@@ -23,9 +23,16 @@ engine keeps that reply back and decides in this order:
    change no file of it, so they do not count ([coding-tools.md](coding-tools.md), section 13).
 2. **What is there to check?** An Action of the platform's own, `coding.check`, asks the session what was
    changed and which commands run the project's tests. It runs nothing of the project. When nothing
-   changed, the Run ends as before. When only documents changed (Markdown, text, pictures, a licence and
-   the like, outside a directory of tests), it ends as before too, with a line that says so. When the
-   session does not answer, it is asked once more, and the Run then ends as not verified.
+   changed, the Run ends as before. When only documents changed, it ends as before too, with a line that says
+   so. When the session does not answer, it is asked once more, and the Run then ends as not verified.
+
+   A *document* is known by all of its name, for what counts as one is tested by nobody: Markdown and other
+   text, pictures, and a licence, a change log and the like without an ending of their own. `changes.py` is
+   code. No document is a text that tools read (`requirements.txt`, `CMakeLists.txt`), one in a folder whose
+   texts a program reads (`prompts/`, `templates/`, `locales/`, `data/` and more, outside `docs/`), and any file
+   in a directory of tests. What tools write is *no change*: folders that only they name (`node_modules`,
+   `.venv`), and those that people name as well (`build`, `dist`, `target`, `out`, `coverage`) where they stand
+   beside the file that says what is built. A folder that the thread began with is the project's own.
 3. **The tests.** A `terminal` call of the platform runs them (section 3). It stands in the thread and in the
    client's stream like any other call, with a note that says what it is for, and its Action has the operation
    `check`.
@@ -71,7 +78,9 @@ and times; caches, installed packages and what else tools write are left out). T
 passed keeps that name. When a reply comes and the work still has it, no test runs again, whatever was called in
 between, and the Run completes with what that check had shown. The next Run of the thread does the same: a Run
 whose steps were used up after a check that passed has failed, and its work has not. Another command of the
-owner's begins anew. A sandbox service of an older release gives no name, and then the tests run again.
+owner's begins anew. A sandbox service of an older release gives no name, and then the tests run again. A pass of
+which the result says that only a part of the tests ran stands as well: in the same time the same tests would get no
+further, and what did not run is told with each reply that stands on it.
 
 **The check comes in time.** A model that never says that it is done would have its work looked at by nobody, and
 one that says so with its last step could put nothing right. So the platform checks the work of its own accord,
@@ -112,6 +121,13 @@ The first of these that gives a command counts:
 
 A project may have several commands, at most twelve; all of them run, first those of the languages that the
 Run changed. Where pytest is not installed, Python's own runner takes its place.
+
+**Which files hold tests** is a matter of the runner. The usual names count for all of them (`test_*.py`,
+`*.test.js`, `*_test.go` and so on), and beside them those that a project's runner takes: every script below
+`test/` for mocha, ava, Node's own runner and one that names its files in its settings, `test-*.js` for Node's
+own, `test*.py` for Python's own, and what `python_files` says for pytest. What usually stands beside tests there
+(`fixtures/`, `helpers/`, `support/`, `setup.js`) holds none. A new test that no command of the project runs is told
+to the model as such, with the names.
 
 ## 3. What runs
 

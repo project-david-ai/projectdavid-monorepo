@@ -3644,7 +3644,8 @@ invariants:
       a call of the Run did more than view a file, or when an earlier Run of the thread did and none
       has ended as completed since, and asks the sandbox what was changed and which commands run the
       project's tests: an Action `coding.check`, which runs nothing of the project. When nothing
-      changed, or only documents, the Run ends as it always did. Otherwise the engine itself makes
+      changed, or only documents, the Run ends as it always did; a document is known by all of its
+      name and what tools wrote by its place, so that no code passes for either. Otherwise the engine itself makes
       the call that runs the tests. Its command is the one that the Assistant's owner named
       (`test_command`), else what the project declares, in the state that the thread began with
       before anything that the Run wrote; no word and no argument of the model is part of it, and a
