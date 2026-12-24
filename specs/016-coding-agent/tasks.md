@@ -465,6 +465,8 @@ A Run ends one paid call sooner when a summary and the reply behind it are both 
 - [X] T178 MEDIUM [US4] Hold the scripts and rules behind the test command, and `pytest.toml` (research E116; FR-092; INV-COD-42; contracts/work-check.md, section 3) [done 2026-12-24]
 - [X] T179 MEDIUM [US4] Say which test modules could not be loaded, and call such a check one in part (research E116; FR-093; INV-COD-41; contracts/work-check.md, sections 3 and 4) [done 2026-12-24]
 - [X] T180 MEDIUM [US4] Count one more failure than before as new where tests share a title (research E116; FR-094; INV-COD-42; contracts/work-check.md, section 3) [done 2026-12-24]
+- [X] T181 MEDIUM [US4] Change the name of a passed state with a file's rights and with the installed packages (research E116; FR-095; INV-COD-42; contracts/work-check.md, section 1) [done 2026-12-24]
+- [X] T182 LOW [US4] Take no try for a check ahead that was declined or lost (research E116; FR-096; INV-COD-41; contracts/work-check.md, section 1) [done 2026-12-24]
 
 ## Dependencies
 

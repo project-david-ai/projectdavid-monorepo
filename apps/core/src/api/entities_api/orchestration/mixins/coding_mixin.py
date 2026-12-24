@@ -477,6 +477,7 @@ class CodingMixin:
         outside: Optional[coding_outside.Call] = None,
         refusal: Optional[str] = None,
         asked: Optional[Mapping[str, Any]] = None,
+        noted: Optional[Mapping[str, Any]] = None,
     ) -> AsyncGenerator[str, None]:
         """One call as its Action, its frames and its answer.
 
@@ -485,7 +486,7 @@ class CodingMixin:
         (INV-COD-50), and one with a ``refusal`` is answered with that text and asks nobody. The
         platform's own run of the project's tests (INV-COD-41) gives ``conclude`` beside ``ask``,
         which makes of the result what the model reads, and ``asked``, what a question for a yes to
-        it says besides.
+        it says besides. ``noted`` is what its Action keeps beside the operation, from the start on.
         """
         harness = self._native_exec.harness
         # A worker ends a turn with calls by leaving the Run waiting for their answers
@@ -503,7 +504,7 @@ class CodingMixin:
             tool_name=tool,
             run_id=run_id,
             tool_call_id=tool_call_id,
-            function_args={"operation": operation},
+            function_args={"operation": operation, **(noted or {})},
             decision=decision,
         )
         action_id = getattr(action, "id", None)

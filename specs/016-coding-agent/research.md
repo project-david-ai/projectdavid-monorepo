@@ -1007,7 +1007,9 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   that a `.gitignore` leaves out of the download. Honest work was refused where Node's reporter prints no totals, and
   where a folder with its own tests was removed or renamed, which no reason could put right. Passed as well: a
   script or rule behind the test command emptied, a `pytest.toml` that leaves a failing test out, a test module
-  that never loads, and a new failure under the title of an old one.
+  that never loads, and a new failure under the title of an old one. Still open from before: a passed state kept its
+  name when a file's rights or the installed packages changed, and a check ahead that ended with no result cost the
+  model a try.
 - **E118** (2026-12-24, the third independent check, played with the sandbox's own service and helper) A yes for
   `rm -r ./*`, written while `cd build && ...` still ran, ran in a new shell at the top of the workspace: the
   running command went on in the background, and the shell that took its place began where that command began.

@@ -3817,8 +3817,8 @@ invariants:
       `.gitignore` leaves out, which run with the tests and are in no download, a command that the Run itself declared, what
       it changed of what the tests run with, and installed packages that it patched, which both states share. The
       guest gives each state of the work a name, a digest of what is changed, of what it is compared
-      with and of the ignored files that a test could read, so it stays the same only until something
-      changes. The guest's answer is data: only typed facts with bounds leave the sandbox, and the
+      with, of the ignored files that a test could read, of which files may be run and of the
+      installed packages, so it stays the same only until something changes. The guest's answer is data: only typed facts with bounds leave the sandbox, and the
       Run's records keep whether the check passed and that name, never a test's name, a command or
       output (INV-COD-10).
     status: enforced

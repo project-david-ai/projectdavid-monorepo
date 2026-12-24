@@ -191,13 +191,14 @@ def _after_calls(db: Any, run_id: str, found: Past) -> Past:
         operation = arguments.get("operation") if isinstance(arguments, dict) else None
         facts = result if isinstance(result, dict) else {}
         if operation == RUN:
-            found = _after(found, facts)
+            found = _after(found, facts, arguments.get("ahead") is True)
         elif operation != "view" and facts.get("outcome") not in NEVER_RAN:
             found = replace(found, worked=True, stands="", since=True)
     return found
 
 
-def _after(found: Past, result: Mapping[str, Any]) -> Past:
+def _after(found: Past, result: Mapping[str, Any], ahead: bool = False) -> Past:
+    """One check's result added to what was before it; ``ahead``: no reply had asked for it."""
     kept = result.get("check")
     kept = kept if isinstance(kept, dict) else {}
     error, passed = kept.get("error"), kept.get("passed") is True
@@ -208,6 +209,7 @@ def _after(found: Past, result: Mapping[str, Any]) -> Past:
         returned=found.returned
         + (
             not passed
+            and not ahead
             and kept.get("ahead") is not True
             and kept.get("again") is not True
         ),

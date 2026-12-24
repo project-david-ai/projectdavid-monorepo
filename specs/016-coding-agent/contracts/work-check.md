@@ -73,8 +73,9 @@ approval and counts as a try. That holds from one Run to the next too. A check t
 under which files changed, is made again.
 
 **What has passed is not tested again while it is the same.** The session gives a state of the work a name: a
-digest of what is changed, of what it is compared with, and of the files that the repository ignores (their sizes
-and times; caches, installed packages and what else tools write are left out). The Action of a check that has
+digest of what is changed, of what it is compared with, of the files that the repository ignores (their sizes and
+times), of which files may be run, and of the packages that are installed in the workspace, as their installers note
+them down (caches and what else tools write are left out). The Action of a check that has
 passed keeps that name. When a reply comes and the work still has it, no test runs again, whatever was called in
 between, and the Run completes with what that check had shown. The next Run of the thread does the same: a Run
 whose steps were used up after a check that passed has failed, and its work has not. Another command of the
@@ -86,7 +87,8 @@ further, and what did not run is told with each reply that stands on it.
 one that says so with its last step could put nothing right. So the platform checks the work of its own accord,
 once, when the last quarter of a Run's steps begins: behind the results of that turn, as a call like that of any
 other check. The model reads what is missing and that it should reply once that is put right, or that the check
-has passed and that it may reply now. No reply has asked for this check, so it takes none of the five tries.
+has passed and that it may reply now. No reply has asked for this check, so it takes none of the five tries, also
+where its owner says no to it or it ends with no result.
 Where the Run has changed nothing itself by then, or only documents, it is made behind the next calls that show a
 change of a file. It is left out where its answer would be of no use: in a Run of fewer than eight steps and in
 one whose work was checked before.

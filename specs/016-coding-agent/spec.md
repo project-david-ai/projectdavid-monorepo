@@ -1598,6 +1598,10 @@ Clients and self-hosted deployments (contract: contracts/clients-and-self-hostin
   MUST be called one in part.
 - **FR-094** (shared titles; task T180): Where a runner names failed tests by titles that others share, one more
   failure than on the starting state MUST count as new.
+- **FR-095** (the name of a state; task T181): The name of a state that passed MUST change when a file may be run
+  that could not be, or no more, and when the packages installed in the workspace change.
+- **FR-096** (tries; task T182): A check that no reply asked for MUST take none of the tries, also where its owner
+  declined it or it ended with no result.
 
 ### Key Entities *(include if feature involves data)*
 

@@ -510,8 +510,8 @@ mutants:
     invariant: INV-COD-10
     file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
     edits:
-      - find: "        action = await self._native_exec.create_action(\n            tool_name=tool,\n            run_id=run_id,\n            tool_call_id=tool_call_id,\n            function_args={\"operation\": operation},\n"
-        replace: "        action = await self._native_exec.create_action(\n            tool_name=tool,\n            run_id=run_id,\n            tool_call_id=tool_call_id,\n            function_args={\"operation\": operation, **(outside.shown if outside else {})},\n"
+      - find: "        action = await self._native_exec.create_action(\n            tool_name=tool,\n            run_id=run_id,\n            tool_call_id=tool_call_id,\n            function_args={\"operation\": operation, **(noted or {})},\n"
+        replace: "        action = await self._native_exec.create_action(\n            tool_name=tool,\n            run_id=run_id,\n            tool_call_id=tool_call_id,\n            function_args={\"operation\": operation, **(noted or {}), **(outside.shown if outside else {})},\n"
     tests: [test_coding_outside.py::test_every_call_outside_is_shown_and_recorded_like_the_runs_commands]
     rationale: "The Action keeps the words of a search and what an MCP server was sent."
 

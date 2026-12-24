@@ -114,7 +114,7 @@ mutants:
     invariant: INV-COD-41
     file: apps/core/src/api/entities_api/services/coding_check.py
     edits:
-      - find: "        + (\n            not passed\n            and kept.get(\"ahead\") is not True\n            and kept.get(\"again\") is not True\n        ),\n"
+      - find: "        + (\n            not passed\n            and not ahead\n            and kept.get(\"ahead\") is not True\n            and kept.get(\"again\") is not True\n        ),\n"
         replace: "        + (kept.get(\"passed\") is False),\n"
     tests: [test_coding_check.py::test_a_worker_that_is_lost_during_the_check_leaves_no_result_and_the_next_one_checks_again]
     rationale: "A check that was lost with its worker is not counted, so workers that are lost one after the other check without an end."
@@ -2751,7 +2751,7 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "                ignored.append([path, info.st_size, info.st_mtime_ns])\n"
+      - find: "                ignored.append([path, info.st_size, info.st_mtime_ns, info.st_mode])\n"
         replace: ""
     tests:
       - test_coding_check.py::test_a_state_of_the_work_keeps_its_name_until_something_changes_that_tests_can_read
@@ -4580,3 +4580,54 @@ mutants:
     tests:
       - test_coding_check.py::test_a_failure_of_a_shared_title_that_comes_and_goes_is_no_new_one
     rationale: "A failure that comes and goes under a shared title is held against the work."
+
+  - id: M-COD42-264
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "                if stat.S_IMODE(mode) != 0o644:\n"
+        replace: "                if False:\n"
+    tests:
+      - test_coding_check.py::test_a_state_of_the_work_keeps_its_name_until_something_changes_that_tests_can_read
+    rationale: "A file that may no longer be run keeps the name of the state that passed."
+
+  - id: M-COD42-265
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        said = [self.proved, ignored, modes, installed(self.root)]\n"
+        replace: "        said = [self.proved, ignored, modes]\n"
+    tests:
+      - test_coding_check.py::test_a_state_of_the_work_keeps_its_name_until_something_changes_that_tests_can_read
+    rationale: "Installing other packages keeps the name of the state that passed."
+
+  - id: M-COD42-266
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "                found.append([path, sorted(listed)])\n"
+        replace: "                pass\n"
+    tests:
+      - test_coding_check.py::test_a_state_of_the_work_keeps_its_name_until_something_changes_that_tests_can_read
+    rationale: "Packages that a Python environment of the workspace gained keep the name."
+
+  - id: M-COD41-149
+    invariant: INV-COD-41
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py
+    edits:
+      - find: "            noted={\"ahead\": True} if reply is None else None,\n"
+        replace: "            noted=None,\n"
+    tests:
+      - test_coding_check.py::test_the_owner_who_approves_commands_is_asked_for_the_check_ahead_too
+    rationale: "A no to the check ahead takes one of the model's tries."
+
+  - id: M-COD41-150
+    invariant: INV-COD-41
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "            and not ahead\n"
+        replace: ""
+    tests:
+      - test_coding_check.py::test_a_check_ahead_that_was_lost_takes_no_try
+      - test_coding_check.py::test_the_owner_who_approves_commands_is_asked_for_the_check_ahead_too
+    rationale: "A check ahead that was lost or declined takes a try."

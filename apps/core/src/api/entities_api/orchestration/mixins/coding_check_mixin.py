@@ -370,6 +370,8 @@ class CodingCheckMixin:
             conclude=conclude,
             # what a "no" does: none to the early run changes anything, one to the last fails the Run
             asked={"check": "early" if reply is None else "final"},
+            # also where it ends with no result, a no or a lost worker, it takes no try
+            noted={"ahead": True} if reply is None else None,
         ):
             yield frame
 

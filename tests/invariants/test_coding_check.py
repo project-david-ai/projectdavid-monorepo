@@ -2443,6 +2443,29 @@ def test_a_state_of_the_work_keeps_its_name_until_something_changes_that_tests_c
         before = mark()
         _write(work.tree, {path: text})
         assert mark() != before, path
+    # nor is a file the same when it may be run, or no more
+    before = mark()
+    os.chmod(work.tree / "calc.py", 0o755)
+    assert mark() != before
+    os.chmod(work.tree / "calc.py", 0o644)
+    assert mark() == before
+    # what installers note down of the packages changes the name, the packages' own files do not
+    for path in (
+        "node_modules/.package-lock.json",
+        "web/node_modules/.yarn-integrity",
+        ".venv/lib/python3.13/site-packages/rates-1.0.dist-info/RECORD",
+    ):
+        before = mark()
+        if path.startswith(".venv"):
+            _write(work.tree, {".venv/pyvenv.cfg": ""})
+            before = mark()
+        _write(work.tree, {path: "1"})
+        assert mark() != before, path
+    before = mark()
+    _write(
+        work.tree, {".venv/lib/python3.13/site-packages/rates/__init__.py": "x = 2\n"}
+    )
+    assert mark() == before
 
 
 @pytest.mark.invariant("INV-COD-41", "INV-COD-42")
@@ -3605,6 +3628,20 @@ def test_the_owner_who_approves_commands_is_asked_for_the_check_ahead_too(
     # the question says which of the two it is, so that a client can say what a no does
     assert which == [None] * 6 + ["early", None, "final"]
     assert _asked(double) == ["plan", "plan", "run"]
+    # and the no to the check ahead took none of the tries that the reply has
+    assert coding_check.past(run.id).returned == 0
+
+
+@pytest.mark.invariant("INV-COD-41", "PI-16")
+def test_a_check_ahead_that_was_lost_takes_no_try(db, make, sandbox, no_pause):
+    sandbox(check=_checks(GOOD_WORK))
+    bundle = _of(STEPS, db, make)
+    _stored(db, make, bundle.run, "command", {"outcome": "ok"}, 1)
+    lost = _stored(db, make, bundle.run, "check", {}, 2)
+    lost.function_args = {"operation": "check", "ahead": True}
+    db.commit()
+    known = coding_check.past(bundle.run.id)
+    assert (known.checked, known.returned) == (True, 0)
 
 
 NOTHING = _found(touched=False, tests=[], changed=0)

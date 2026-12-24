@@ -23,6 +23,7 @@ Only the standard library, and nothing newer than Python 3.8.
 """
 
 import base64
+import contextlib
 import csv
 import ctypes
 import errno
@@ -492,6 +493,39 @@ def walk(root, known=None):
     return found
 
 
+#: What the installers of Node's packages write when they have installed.
+INSTALLED = (".package-lock.json", ".yarn-integrity", ".modules.yaml")
+
+
+def installed(root):
+    """What says which packages are installed in the workspace, without reading what tools write:
+    what Node's installers note down, and the packages that a Python environment lists.
+    """
+    found, stack = [], [""]
+    while stack:
+        here = stack.pop()
+        try:
+            with os.scandir(os.path.join(root, here)) as entries:
+                folders = [e.name for e in entries if e.is_dir(follow_symlinks=False)]
+        except OSError:
+            continue
+        for name in folders:
+            path = here + name
+            real = os.path.join(root, path)
+            if name == "node_modules":
+                for note in INSTALLED:
+                    if os.path.isfile(os.path.join(real, note)):
+                        info = os.lstat(os.path.join(real, note))
+                        found.append([path, note, info.st_size, info.st_mtime_ns])
+            elif name == "site-packages":
+                listed = [n for n in os.listdir(real) if n.endswith(".dist-info")]
+                found.append([path, sorted(listed)])
+            elif not for_tools(root, path) or os.path.isfile(real + "/pyvenv.cfg"):
+                if name != ".git":
+                    stack.append(path + "/")
+    return sorted(found)
+
+
 def not_ignored(config):
     """The files of the workspace that its ``.gitignore`` files do not leave out, or None."""
     empty = os.path.join(config["scratch"], "empty.git")
@@ -660,8 +694,16 @@ class Work:
                     info = os.lstat(os.path.join(self.root, path))
                 except OSError:
                     continue
-                ignored.append([path, info.st_size, info.st_mtime_ns])
-        return digest(json.dumps([self.proved, ignored], sort_keys=True).encode())
+                ignored.append([path, info.st_size, info.st_mtime_ns, info.st_mode])
+        # a file that may no longer be run, or may be now, is another one for what runs it
+        modes = []
+        for path in sorted(self.files):
+            with contextlib.suppress(OSError):
+                mode = os.lstat(os.path.join(self.root, path)).st_mode
+                if stat.S_IMODE(mode) != 0o644:
+                    modes.append([path, mode])
+        said = [self.proved, ignored, modes, installed(self.root)]
+        return digest(json.dumps(said, sort_keys=True).encode())
 
     def took_away(self, suite):
         """Whether this work took all the tests of a command, with or without their folder."""
