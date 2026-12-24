@@ -82,6 +82,7 @@ TOKEN_SCOPE = "coding"  # nosec B105 - a scope name, not a secret
 
 # Fixed texts (contracts/coding-tools.md, sections 1, 5 and 6).
 TEXT_NEEDS_AGENT_MODE = "The coding tool needs Agent Mode."
+TEXT_NO_RESEARCH = "An Assistant with the coding tool cannot have deep research too: switch one of them off."
 TEXT_MODE = "The coding tool needs a mode: plan, build or approve."
 TEXT_ENVIRONMENT = (
     "The coding tool names an environment that this deployment does not have."
@@ -230,6 +231,7 @@ def declaration_refusal(
     agent_mode: Any,
     environ: Mapping[str, str] | None = None,
     owner_id: Any = None,
+    deep_research: Any = False,
 ) -> Optional[str]:
     """The fixed text that refuses a declaration the rules do not allow (422 at the
     Assistant's routes), or None when ``tools`` may be stored. ``owner_id`` is the owner
@@ -273,6 +275,9 @@ def declaration_refusal(
         return TEXT_NAME_TAKEN
     if not is_agent_mode(agent_mode):
         return TEXT_NEEDS_AGENT_MODE
+    # Deep research hands work to workers of its own, which the tool's rules do not reach.
+    if deep_research:
+        return TEXT_NO_RESEARCH
     return None
 
 

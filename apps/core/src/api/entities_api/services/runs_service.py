@@ -293,6 +293,12 @@ class RunService:
                 if tools_override is not None
                 else (assistant.tool_configs or [])
             )
+            # One stored before the two were refused together starts no Run with both.
+            research = getattr(assistant, "deep_research", False)
+            if research and coding_tool.coding_entries(effective_tools):
+                raise HTTPException(
+                    status_code=422, detail=coding_tool.TEXT_NO_RESEARCH
+                )
 
             # Resolve tool resources using the same precedence.
             # None means inherit; {} explicitly clears resources.

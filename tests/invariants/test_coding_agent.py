@@ -581,6 +581,66 @@ def test_no_run_request_switches_the_tool_on_or_changes_it(db, make):
     assert coding_tool.run_declaration(db.get(Run, left_out.id)) is None
 
 
+@pytest.mark.invariant("INV-COD-01")
+def test_the_tool_and_deep_research_are_never_together(db, make, monkeypatch):
+    """Deep research hands work to workers of its own, which the tool's rules do not reach."""
+    from projectdavid_orm import Assistant
+
+    from src.api.entities_api.routers.assistants_router import (
+        create_assistant,
+        update_assistant,
+    )
+    from src.api.entities_api.services.runs_service import RunService
+
+    monkeypatch.delenv("CODING_ENVIRONMENTS", raising=False)
+    refused = (422, coding_tool.TEXT_NO_RESEARCH)
+    both = dict(tools=[DECLARED], agent_mode=True, deep_research=True)
+    assert coding_tool.declaration_refusal(
+        [DECLARED], agent_mode=True, deep_research=True
+    ) == (coding_tool.TEXT_NO_RESEARCH)
+    assert not coding_tool.declaration_refusal(
+        [_function("get_weather")], agent_mode=True, deep_research=True
+    )
+    owner = make.user()
+    caller = principal(owner.id)
+    body = validator.AssistantCreate(name="coder", model="model-x", **both)
+    assert answer(create_assistant, body, auth_key=caller) == refused
+
+    coder, researcher = (
+        create_assistant(
+            validator.AssistantCreate(name=name, model="model-x", **fields),
+            auth_key=caller,
+        )
+        for name, fields in (
+            ("coder", dict(tools=[DECLARED], agent_mode=True)),
+            ("researcher", dict(agent_mode=True, deep_research=True)),
+        )
+    )
+    for assistant, change in (
+        (coder, {"deep_research": True}),
+        (researcher, {"tools": [DECLARED]}),
+    ):
+        update = validator.AssistantUpdate(**change)
+        assert (
+            answer(update_assistant, assistant.id, update, auth_key=caller) == refused
+        )
+
+    # one that was stored with both before starts no Run with them; without the tool it may
+    stored = db.get(Assistant, coder.id)
+    stored.deep_research = True
+    db.commit()
+    body = validator.RunCreate(
+        id="run_both",
+        assistant_id=coder.id,
+        thread_id=make.thread(owner).id,
+        created_at=0,
+        expires_at=int(time.time()) + 10,
+        instructions="",
+    )
+    assert answer(RunService().create_run, body, user_id=owner.id) == refused
+    assert db.query(Run).count() == 0
+
+
 class _AssistantConfig:
     """The cached Assistant config the context builders read."""
 
