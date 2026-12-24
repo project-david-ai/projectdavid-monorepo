@@ -63,6 +63,50 @@ pdavid --mode up
 
 On first run this will generate a `.env` file with unique cryptographically secure secrets, prompt for optional values, pull all required Docker images, and start the full stack in detached mode.
 
+### Storage for Core and native ingestion
+
+For a new Core development install, run `pdavid --environment dev --mode up`
+in a dedicated empty runtime directory with the usual licence available.
+The launcher generates database credentials, the database URL and the bundled
+Samba settings together. Do not create a one-line `.env` to select storage.
+For a filesystem installation use `--environment sovereign`. Subsequent
+starts can omit the option. An explicit profile must match the existing backend.
+The option only selects storage. Portal billing and provider setup remain separate.
+
+Select one write backend in the runtime directory's `.env`. The canonical Compose
+file lives in `packages/platform`. Keep its packaged copy byte-identical.
+
+| Runtime | STORAGE_BACKEND | Required configuration |
+| --- | --- | --- |
+| Project David development | `samba` | Existing SMB server, share, username and password |
+| Project David hosted production | `s3` | `STORAGE_S3_BUCKET`, `STORAGE_S3_REGION` and access from both services |
+| Standalone filesystem | `local` | Same data directory mounted at `/app/shared_data` for both services, read-only for ingestion |
+
+Fresh standalone bootstrap writes `local`. Before upgrading an existing deployment,
+set the intended backend explicitly. The new Compose template requires it even
+for Compose inspection. The launcher checks the merged API and worker settings
+before starting. An existing worker needs operator approval for a new host mount.
+Check the worker image supports the selected backend and every historical backend.
+Changing the write backend does not migrate or relabel existing records. Preserve
+the original paths, access and credentials for reads. Keep S3 credentials outside
+Compose and use the existing production role. Production uses its own release
+procedure and must validate its deployed Compose files separately.
+
+### File search billing in development
+
+Use the existing `pdavid provision-billing` command with `--platform-tools` and
+`--portal-dir <checkout>` to include file search in the generated billing config.
+This requires the operator's existing `credentials/platform-tool-bridge-secret`
+and `credentials/platform-tool-bridge-policy.json` in the Core runtime. The
+policy stays on the Portal side. The command can create initial managed and
+vector secrets for a new installation. Preserve all existing credentials.
+
+From Portal's `apps/frontend`, run `python deploy/dev_compose.py --check-only`
+before starting. Verify the Stripe, managed, vector and tool mounts. Compare
+effective images, networks, mounts and settings against the running services
+before retiring any overrides. Retain the previous launch configuration and images
+for rollback. Reverting a write setting cannot undo uploads made in the interim.
+
 To start with local GPU inference via Ollama:
 
 ```bash
