@@ -159,6 +159,7 @@ class ServiceNowBaseWorker(
             ctx = await self._set_up_context_window(
                 assistant_id,
                 thread_id,
+                run_instructions=run.instructions,
                 trunk=True,
                 force_refresh=force_refresh,
                 agent_mode=agent_mode_setting,

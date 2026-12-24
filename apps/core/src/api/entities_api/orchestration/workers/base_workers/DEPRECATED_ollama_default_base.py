@@ -229,8 +229,10 @@ class OllamaDefaultBaseWorker(
             # ── Capture run user ID and metadata ─────────────────────────
             # The endpoint is the operator's (OLLAMA_BASE_URL); it is never read from the
             # request or from the Run's metadata, which the caller writes (INV-AUT-05).
+            run_instructions = None
             try:
                 run = await self._native_exec.retrieve_run(run_id)
+                run_instructions = run.instructions
                 self._run_user_id = run.user_id
 
                 meta = run.meta_data or {}
@@ -274,6 +276,11 @@ class OllamaDefaultBaseWorker(
             ctx = await self._set_up_context_window(
                 assistant_id=self.assistant_id,
                 thread_id=thread_id,
+                run_instructions=(
+                    run_instructions
+                    if self.assistant_id == _original_assistant_id
+                    else None
+                ),
                 trunk=True,
                 force_refresh=force_refresh,
                 agent_mode=agent_mode_setting,
