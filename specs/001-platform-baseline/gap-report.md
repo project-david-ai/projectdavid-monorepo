@@ -96,13 +96,13 @@ stand beside the coding tool: GAP-136 and GAP-137 registered and closed with INV
 what a yes is for within a session: GAP-140 registered and closed with INV-COD-27 restated, INV-COD-46 restated, no
 amendment) |
 **Constitution**: v7.0.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (209 invariants, 132 gaps: 1 open, 131 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (210 invariants, 132 gaps: 1 open, 131 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 3238 of 3238 required mutants of those guards are killed by the suite. The
+enforced in code, and 3313 of 3313 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -3900,8 +3900,8 @@ Found by an independent reading of the whole change that asked what becomes of t
 
 ## What was verified and what was not
 
-- **Verified offline**: 3256 invariant test cases against the real production code (209 invariants,
-  17 contexts), 3238 required mutants (all killed), registry checks for catalogue, markers, kill
+- **Verified offline**: 3345 invariant test cases against the real production code (210 invariants,
+  17 contexts), 3313 required mutants (all killed), registry checks for catalogue, markers, kill
   list, closed gaps and rendered contracts. 156 of the cases and 14 of the mutants need a MySQL server
   on the same machine: about 13 minutes and 2 minutes. The other tests take about 2 to 13 minutes on 4 cores
   (688 seconds as an unprivileged user for the 2335 after the writers of one Run on a MySQL server
