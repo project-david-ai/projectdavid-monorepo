@@ -67,6 +67,9 @@ REASON_CONTEXT_EXHAUSTED = "context_exhausted"
 # A coding Run that changed its workspace, and whose change the project's own tests do not bear out
 # (spec 016, INV-COD-42).
 REASON_UNVERIFIED = "unverified"
+# A coding Run whose change the platform could not check: the project's tests did not start, or
+# nobody heard how they did, also at the second try. It says nothing of the work.
+REASON_CHECK_UNAVAILABLE = "check_unavailable"
 
 # The coding tool (spec 016, data-model.md "Proposed ledger vocabulary"). A coding Action's facts
 # are recorded in the transaction that gives it its terminal status; a session's opening and

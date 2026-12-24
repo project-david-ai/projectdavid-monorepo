@@ -798,6 +798,7 @@ class SynchronousInferenceStream:
                 new_str=text("new_str"),
                 insert_line=number("insert_line"),
                 note=text("note"),
+                check=text("check"),
                 background=chunk.get("background") is True,
                 background_id=number("background_id"),
                 **outside(),

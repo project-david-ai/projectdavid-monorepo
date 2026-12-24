@@ -33,6 +33,10 @@ RUN = coding_tool.CHECK
 #: that changed nothing itself, which its owner may only have asked something.
 RETURNS = 5
 RETURNS_IDLE = 1
+#: How often the platform runs the tests for one end of a Run when it got no answer or could not
+#: start them, which no reply of the model's changes, and how long it waits before the next try.
+TRIES = 2
+WAIT_SECONDS = 5
 #: The outcomes of a call that was not carried out. A call whose outcome nobody knows counts as one
 #: that may have changed the workspace.
 NEVER_RAN = ("refused", "declined", "expired")
@@ -44,6 +48,19 @@ COMMENT = "  # the platform checks the work"
 #: too: a model writes its next calls the way the ones before them stand in its context.
 NOTE = "Check that the work passes the project's tests"
 SHOWN = 5
+
+#: How much of the project's tests a passed check saw, as the client reads it in the frame that ends
+#: the Run and in the check's record: all of those that ran, each counted and none left out; only a
+#: part of them; none that was counted, for the command only ended well; or none, because only
+#: documentation changed.
+ALL, PART, UNCOUNTED, DOCUMENTATION = "all", "part", "uncounted", "documentation"
+#: What stands first in the line below the reply of a Run whose check passed.
+FIRST_WORDS = {
+    ALL: "Checked by the platform",
+    PART: "Checked in part by the platform",
+    UNCOUNTED: "Run by the platform",
+    DOCUMENTATION: "Checked by the platform",
+}
 
 #: The results of tests that would come out the same until something is done.
 STANDING = (
@@ -95,6 +112,8 @@ class Past:
     checked: bool = False
     #: Which state of the work the last check saw, if it passed.
     passed: str = ""
+    #: How much of the tests that check saw.
+    level: str = ALL
 
 
 def past(run_id: str) -> Past:
@@ -113,6 +132,7 @@ def past(run_id: str) -> Past:
             found = Past(
                 stands=left.stands if same else "",
                 passed=left.passed if same else "",
+                level=left.level if same else ALL,
                 from_run=found.from_run or (earlier.id if left.worked else None),
             )
         return _after_calls(db, run_id, found)
@@ -178,12 +198,19 @@ def _after(found: Past, result: Mapping[str, Any]) -> Past:
     error, passed = kept.get("error"), kept.get("passed") is True
     return replace(
         found,
-        # one that the platform made ahead of the end takes no try from the Run
-        returned=found.returned + (not passed and kept.get("ahead") is not True),
+        # one that the platform made ahead of the end takes no try from the Run, nor does one that
+        # it repeats for a fault of its own
+        returned=found.returned
+        + (
+            not passed
+            and kept.get("ahead") is not True
+            and kept.get("again") is not True
+        ),
         ended=kept.get("ended") is True,
         stands=error if error in STANDING else "",
         checked=True,
         passed=str(kept.get("mark") or "") if passed else "",
+        level=str(kept.get("checked") or ALL) if passed else ALL,
     )
 
 
@@ -228,6 +255,11 @@ class Verdict:
     kept: Optional[Dict[str, Any]] = None
     #: A new attempt of the model changes nothing: the owner said no, or the check cannot run.
     final: bool = False
+    #: How much of the tests a passed check saw.
+    checked: str = ALL
+    #: A fault of the platform's own cut the check short: another try of it may show the result,
+    #: and nothing that the model does would.
+    platform: bool = False
 
     @property
     def passed(self) -> bool:
@@ -285,10 +317,15 @@ class Verdict:
     def line(self, own: bool = True) -> str:
         """What stands below the reply that ends the Run, for the owner."""
         if self.passed:
-            return f"Checked by the platform: {self.told}"
+            return f"{FIRST_WORDS[self.checked]}: {self.told}"
         facts = ["" if own else EARLIER_WORK, *(p.fact for p in self.problems)]
         said = " ".join(filter(None, [*facts, self.told]))
         return f"Not verified by the platform: {said}"
+
+
+def again(verdict: Verdict) -> str:
+    """What the model reads of a try that the platform's own fault cut short and that it repeats."""
+    return f"{verdict.problems[0].fact} The platform runs them once more: nothing is to be done."
 
 
 def standing(found: Past, given: Mapping[str, bool]) -> Optional[Verdict]:
@@ -347,8 +384,13 @@ def judge(facts: Any, given: Mapping[str, bool], ended: bool = False) -> Verdict
         problems = [NOTHING_RAN]
     # for the next check: why this one did not pass, or which state of the work has passed
     kept = {"error": problems[0].error} if problems else {}
-    if not problems and facts.get("mark"):
-        kept = {"mark": facts["mark"]}
+    checked = ALL
+    if not problems:
+        checked = _how_much(facts, suites)
+        # the record says it where the check did not see all: a client takes none for all
+        kept = {} if checked == ALL else {"checked": checked}
+        if facts.get("mark"):
+            kept["mark"] = facts["mark"]
     said = {problem.fact for problem in problems}
     told = [text for text in _told(facts, suites, given, ended) if text not in said]
     return Verdict(
@@ -356,7 +398,30 @@ def judge(facts: Any, given: Mapping[str, bool], ended: bool = False) -> Verdict
         told=" ".join(told),
         output=str(facts.get("output") or "").strip(),
         kept={"passed": not problems, **kept},
+        checked=checked,
     )
+
+
+def _seen(suite: Mapping[str, Any]) -> str:
+    """How much of one command's tests a passed check saw; nothing for a command that had none
+    to run."""
+    whole = suite.get("whole")
+    if _believed(suite):
+        return UNCOUNTED
+    if _counted(whole) and whole.get("complete"):
+        earlier = suite.get("replaced") or {}
+        unseen = suite.get("unseen_count") or earlier.get("complete") is False
+        return PART if unseen else ALL
+    ran = whole is not None or suite.get("near") or suite.get("before")
+    return PART if ran or suite.get("left_out") else ""
+
+
+def _how_much(facts: Mapping[str, Any], suites: List[Mapping[str, Any]]) -> str:
+    """How much of the project's tests a passed check saw."""
+    seen = {_seen(suite) for suite in suites} - {""}
+    if facts.get("more"):
+        seen.add(PART)
+    return seen.pop() if len(seen) == 1 else PART
 
 
 def _names(names: Iterable[Any], count: int = 0) -> str:
@@ -708,8 +773,21 @@ def _told(
 
 #: What an earlier check showed, where only its result is known.
 PASSED = "all of the project's tests that ran had passed on this state of the work."
+ENDED_WELL = (
+    "the project's test command had ended well on this state of the work, without saying how many "
+    "tests ran."
+)
+
+
+def earlier(level: str) -> str:
+    """What is told of an earlier check whose result alone is known."""
+    return ENDED_WELL if level == UNCOUNTED else PASSED
+
+
 #: Only files changed that say something and run nothing.
-DOCUMENTS = Verdict(told="only documentation changed, so no tests were run.")
+DOCUMENTS = Verdict(
+    told="only documentation changed, so no tests were run.", checked=DOCUMENTATION
+)
 CANNOT_RUN = Verdict(
     problems=(
         Problem(
@@ -720,6 +798,7 @@ CANNOT_RUN = Verdict(
     ),
     kept={"passed": False},
     final=True,
+    platform=True,
 )
 #: The tests ran, and nobody heard how they did: that is a fault of the platform's or the end of a
 #: session, and says nothing of the work nor of what its tests need.
@@ -733,6 +812,7 @@ NO_RESULT = Verdict(
         ),
     ),
     kept={"passed": False},
+    platform=True,
 )
 SESSION_ENDED = Verdict(
     problems=(

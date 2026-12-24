@@ -453,6 +453,8 @@ class CodingApprovalEvent(StreamEvent):
     nobody decided in time, is not run: its ``CodingResultEvent`` says ``declined`` or
     ``expired``. ``note``, ``background`` and ``background_id`` are those of the call. A Run in
     plan mode asks too before a call to an MCP server, whose tools can change things there.
+    ``check`` marks the platform's own run of the tests: ``early``, while the Run has steps left,
+    where a no changes nothing, or ``final``, without whose yes the Run cannot end as checked.
     """
 
     action_id: Optional[str] = None
@@ -474,6 +476,7 @@ class CodingApprovalEvent(StreamEvent):
     server: Optional[str] = None
     name: Optional[str] = None
     arguments: Optional[str] = None
+    check: Optional[str] = None
 
     def __str__(self):
         return _call_text(self)

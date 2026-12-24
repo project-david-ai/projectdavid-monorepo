@@ -27,6 +27,7 @@ the model reads what is missing while it can still do it.
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import functools
 import json
 import uuid
@@ -93,24 +94,37 @@ class CodingCheckMixin:
         elif plan.get("documents"):
             verdict = coding_check.DOCUMENTS
         elif plan.get("touched") and coding_check.proven(past, plan):
-            told = self._coding.get("told") or coding_check.PASSED
-            verdict = coding_check.Verdict(told=told)
+            told = self._coding.get("told") or coding_check.earlier(past.level)
+            level = self._coding.get("checked") or past.level
+            verdict = coding_check.Verdict(told=told, checked=level)
         elif plan.get("touched"):
             verdicts: List[coding_check.Verdict] = []
-            async with contextlib.aclosing(
-                self._run_tests(
-                    plan,
-                    reply,
-                    given,
-                    past,
-                    verdicts,
-                    thread_id=thread_id,
-                    run_id=run_id,
-                )
-            ) as frames:
-                async for frame in frames:
-                    yield frame
+            for attempt in range(coding_check.TRIES):
+                if attempt:
+                    # A fault of the platform's own: the tests run once more, and the model is not
+                    # asked. The reply's words stand beside the first call already.
+                    await self._pause(run_id, coding_check.WAIT_SECONDS)
+                    verdicts.clear()
+                async with contextlib.aclosing(
+                    self._run_tests(
+                        plan,
+                        "" if attempt else reply,
+                        given,
+                        past,
+                        verdicts,
+                        thread_id=thread_id,
+                        run_id=run_id,
+                        repeats=attempt + 1 < coding_check.TRIES,
+                    )
+                ) as frames:
+                    async for frame in frames:
+                        yield frame
+                if not (verdicts and verdicts[0].platform):
+                    break
             verdict = verdicts[0] if verdicts else coding_check.NOT_APPROVED
+            if verdict.platform:
+                # nothing that the model does would change that: the Run ends
+                verdict = dataclasses.replace(verdict, final=True)
 
         if verdict is not None and not verdict.passed:
             LOG.warning(
@@ -147,7 +161,11 @@ class CodingCheckMixin:
         await self._native_exec.update_run_status(run_id, StatusEnum.completed.value)
         for event in self._take_web_media_events():
             yield event
-        yield json.dumps({"type": "status", "status": "complete", "run_id": run_id})
+        # how much of the tests the platform saw, for a client that shows it (INV-COD-41)
+        checked = {} if verdict is None else {"checked": verdict.checked}
+        yield json.dumps(
+            {"type": "status", "status": "complete", "run_id": run_id, **checked}
+        )
 
     async def _check_ahead(
         self,
@@ -255,10 +273,12 @@ class CodingCheckMixin:
         *,
         thread_id: str,
         run_id: str,
+        repeats: bool = False,
     ) -> AsyncGenerator[str, None]:
         """Run the project's tests as a call of the platform; its verdict goes into ``verdicts``,
         which stays empty when the owner did not say yes to it. Without a ``reply`` nobody has asked
-        for this check (``_check_ahead``)."""
+        for this check (``_check_ahead``). With ``repeats`` the platform runs them again when a fault
+        of its own cut this run short."""
         stands = coding_check.standing(past, given)
         # Without a command, or with a result that stands, there is nothing to run and nothing to
         # approve: the plan is the result.
@@ -280,24 +300,28 @@ class CodingCheckMixin:
             verdicts.append(verdict)
             if verdict.passed:
                 self._coding["told"] = verdict.told
+                self._coding["checked"] = verdict.checked
             ahead = reply is None
+            again = repeats and verdict.platform
+            if again:
+                text = coding_check.again(verdict)
+            elif ahead:
+                text = verdict.ahead()
+            else:
+                own = plan.get("own") is not False
+                text = verdict.answer(past.returned + 1, own)
             return (
                 {
                     **result,
                     **plan["opened"],
-                    "text": (
-                        verdict.ahead()
-                        if ahead
-                        else verdict.answer(
-                            past.returned + 1, plan.get("own") is not False
-                        )
-                    ),
+                    "text": text,
                     "exit_code": 0 if verdict.passed else 1,
                 },
                 {
                     "check": {
                         **(verdict.kept or {}),
                         **({"ahead": True} if ahead else {}),
+                        **({"again": True} if again else {}),
                     }
                 },
             )
@@ -329,6 +353,8 @@ class CodingCheckMixin:
                 else functools.partial(_nothing_to_run, plan)
             ),
             conclude=conclude,
+            # what a "no" does: none to the early run changes anything, one to the last fails the Run
+            asked={"check": "early" if reply is None else "final"},
         ):
             yield frame
 
