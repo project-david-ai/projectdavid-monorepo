@@ -918,6 +918,6 @@ collected, 2943 mutants and 120 gaps (1 open, 119 closed).
 enforced; INV-COD-03, INV-COD-12, INV-COD-13, INV-COD-16, INV-COD-27, INV-COD-28, INV-COD-36, INV-COD-38,
 INV-COD-39, INV-COD-41, INV-COD-42, INV-COD-44, INV-COD-46, INV-COD-49, INV-COD-50, INV-HRN-05, INV-RUN-11,
 INV-SBX-06, PI-13 and PI-21 are restated; GAP-124, GAP-126, GAP-131, GAP-132, GAP-127 and GAP-128 are
-registered and closed; none but GAP-53 is encoded as an expected failure; 3184 of 3184 mutants are killed (240
-of them new). The counts are 209 invariants in 17 contexts, 3195 invariant test cases, 4208 without the mutants (156
-of them on MySQL), 7392 collected, 3184 mutants and 126 gaps (1 open, 125 closed).
+registered and closed; none but GAP-53 is encoded as an expected failure; 3188 of 3188 mutants are killed (240
+of them new). The counts are 209 invariants in 17 contexts, 3196 invariant test cases, 4209 without the mutants (156
+of them on MySQL), 7397 collected, 3188 mutants and 126 gaps (1 open, 125 closed).
