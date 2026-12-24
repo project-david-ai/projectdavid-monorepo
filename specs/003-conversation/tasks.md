@@ -129,3 +129,10 @@ mutants killed; no gap open.
 
 **Checkpoint (2026-12-23)**: 10 invariants proved by 25 test functions and 36 of 36 conversation
 mutants killed; no gap open.
+
+## Phase 12: A reply and a fault of the store that passes
+
+- [X] T031 HIGH [US3] A reply that the engine could not write was lost, though the model had been paid for it: one dropped connection or a restarting database was enough. The write is made again, at most twice more (after 0.5 and 2 seconds), under the same id, so that a write of which only the answer was lost is not made a second time; a fault that lasts, or any other, is reported as before and nothing of the reply is released. A caller over HTTP is told at once. Catalogue INV-CNV-11, proved by 4 test functions of 8 cases in `tests/invariants/test_conversation.py` and 1 on a whole Run in `test_coding_model_calls.py`, with the required mutants M-CNV-31 to M-CNV-35 [done in `apps/core`, 2026-12-24]
+
+**Checkpoint (2026-12-24)**: 11 invariants proved by 30 test functions and 41 of 41 conversation
+mutants killed; no gap open.

@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 183 | 0 | 0 | 183 |
+| aggregate | 184 | 0 | 0 | 184 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 4 | 0 | 0 | 4 |
-| **all** | 208 | 1 | 0 | 209 |
+| **all** | 209 | 1 | 0 | 210 |
 
-1307 test functions prove them, 131 gaps are registered (1 open, 130 closed) and 3231 mutants are required to be killed.
+1312 test functions prove them, 131 gaps are registered (1 open, 130 closed) and 3236 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -231,10 +231,18 @@ A thread has at most one scratchpad, created and read only by the thread owner.
 
 The history that Redis holds of a thread is the thread's own, whole or its end. A read that finds none loads the thread from the database and stores it; a message that is written while none is held is left to that read and never begins a history, so a list that expired does not come back with one message, which a model would be sent as the whole conversation. The list holds at most two hundred messages, and the oldest fifty go at once when there would be more (INV-RUN-08).
 
-- Code: `apps/core/src/api/entities_api/cache/message_cache.py::MessageCache`, `apps/core/src/api/entities_api/cache/message_cache.py::_kept`, `apps/core/src/api/entities_api/routers/messages_router.py::_push_to_redis`
+- Code: `apps/core/src/api/entities_api/cache/message_cache.py::MessageCache`
 - Tests: `test_prompt_cache.py::test_a_conversation_is_whole_again_after_a_pause`, `test_prompt_cache.py::test_a_long_history_is_the_threads_end_and_begins_at_the_same_message_for_a_while`, `test_prompt_cache.py::test_no_message_begins_a_history_and_every_one_goes_on_with_it`
 - Closed gaps: GAP-89 (medium)
 - Mutants: M-CNV10-01 to M-CNV10-06
+
+### INV-CNV-11: aggregate Thread, enforced
+
+A reply that the engine writes is not lost to a fault of the database that passes (a connection that dropped, a server that restarts): it is written again, at most twice more, under the same id, so that a write of which only the answer was lost is not made a second time. Any other fault, and one that lasts, is reported as it was: the reply is not stored and nothing of it is released. A caller over HTTP is told at once and tries again itself.
+
+- Code: `apps/core/src/api/entities_api/services/message_service.py::save_assistant_message_chunk`, `apps/core/src/api/entities_api/services/message_service.py::_write_reply`, `apps/core/src/api/entities_api/services/message_service.py::_passes`, `apps/core/src/api/entities_api/cache/message_cache.py::_kept`, `apps/core/src/api/entities_api/routers/messages_router.py::_push_to_redis`
+- Tests: `test_coding_model_calls.py::test_a_reply_outlasts_a_short_fault_of_the_store`, `test_conversation.py::test_a_caller_over_http_is_told_at_once`, `test_conversation.py::test_a_reply_is_stored_once_through_a_fault_that_passes`, `test_conversation.py::test_a_reply_is_stored_when_the_first_read_meets_a_dead_connection`, `test_conversation.py::test_a_reply_that_cannot_be_stored_is_given_up`
+- Mutants: M-CNV-31 to M-CNV-35
 
 ## Agent configuration (`agent`)
 

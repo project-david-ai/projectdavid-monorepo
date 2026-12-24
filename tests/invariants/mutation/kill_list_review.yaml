@@ -550,8 +550,8 @@ mutants:
     invariant: INV-HRN-08
     file: apps/core/src/api/entities_api/services/message_service.py
     edits:
-      - find: "            except HarnessFenced:\n                db.rollback()\n                raise\n            except Exception:\n                db.rollback()\n                raise HTTPException(status_code=500, detail=\"Failed to save message\")\n"
-        replace: "            except Exception:\n                db.rollback()\n                raise HTTPException(status_code=500, detail=\"Failed to save message\")\n"
+      - find: "            except HarnessFenced:\n                db.rollback()\n                raise\n            except Exception as exc:\n"
+        replace: "            except Exception as exc:\n"
     tests: [test_agent_harness.py::test_a_worker_that_was_taken_over_can_no_longer_write_the_thread]
     rationale: The refusal of a late reply is turned into an internal error, so the engine cannot tell that it was superseded.
 

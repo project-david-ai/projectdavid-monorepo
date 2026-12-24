@@ -790,6 +790,51 @@ mutants:
     tests: [test_conversation.py::test_the_create_route_answers_a_refused_participant_list_with_its_refusal]
     rationale: The create route turns the service's refusal of an unknown participant into a 500 again, so a client cannot tell its own mistake from a server fault.
 
+  - id: M-CNV-31
+    invariant: INV-CNV-11
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "        for wait in (*(() if user_id is not None else _SAVE_WAITS), None):\n"
+        replace: "        for wait in (None,):\n"
+    tests: [test_conversation.py::test_a_reply_is_stored_once_through_a_fault_that_passes, test_conversation.py::test_a_reply_is_stored_when_the_first_read_meets_a_dead_connection, test_coding_model_calls.py::test_a_reply_outlasts_a_short_fault_of_the_store]
+    rationale: One dropped connection loses a reply that the model was paid for, and fails the Run.
+
+  - id: M-CNV-32
+    invariant: INV-CNV-11
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "            elif (stored := db.get(Message, reply[\"id\"])) is not None:\n"
+        replace: "            elif (stored := None) is not None:\n"
+    tests: [test_conversation.py::test_a_reply_is_stored_once_through_a_fault_that_passes]
+    rationale: A write of which only the answer was lost is made again, meets its own row and is reported as a failure.
+
+  - id: M-CNV-33
+    invariant: INV-CNV-11
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "                id=reply[\"id\"],\n"
+        replace: "                id=UtilsInterface.IdentifierService.generate_message_id(),\n"
+    tests: [test_conversation.py::test_a_reply_is_stored_once_through_a_fault_that_passes]
+    rationale: Each try has an id of its own, so a write whose answer was lost is stored twice.
+
+  - id: M-CNV-34
+    invariant: INV-CNV-11
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "    return isinstance(exc, DBAPIError) and (\n        exc.connection_invalidated\n        or isinstance(exc, (OperationalError, InterfaceError))\n    )\n"
+        replace: "    return isinstance(exc, DBAPIError)\n"
+    tests: [test_conversation.py::test_a_reply_that_cannot_be_stored_is_given_up]
+    rationale: A fault of its own, which every try meets alike, is tried again and keeps the Run waiting.
+
+  - id: M-CNV-35
+    invariant: INV-CNV-11
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "        for wait in (*(() if user_id is not None else _SAVE_WAITS), None):\n"
+        replace: "        for wait in (*_SAVE_WAITS, None):\n"
+    tests: [test_conversation.py::test_a_caller_over_http_is_told_at_once]
+    rationale: A caller over HTTP is held on the server's loop while the store is away.
+
   # ---------------------------------------------------------------- agent configuration
   - id: M-AGT-01
     invariant: INV-AGT-01

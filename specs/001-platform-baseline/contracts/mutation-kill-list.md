@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3231 mutants. The 2014 of the context `coding` stand in [a list of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3236 mutants. The 2014 of the context `coding` stand in [a list of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -100,6 +100,11 @@ The list has 3231 mutants. The 2014 of the context `coding` stand in [a list of 
 | M-CNV-27 | INV-CNV-01 | `apps/core/src/api/entities_api/services/threads_service.py` | An update writes every field it carries onto the thread row, so a field added to the update schema later can reassign the owner. | `test_an_update_applies_only_the_fields_of_the_update_schema` |
 | M-CNV-28 | INV-CNV-07 | `apps/core/src/api/entities_api/services/message_service.py` | A tool output submitted over HTTP is stored without an author, so no caller answers for it and erasure cannot find it by sender. | `test_a_tool_output_is_attributed_to_the_authenticated_principal` |
 | M-CNV-29 | INV-CNV-01 | `apps/core/src/api/entities_api/routers/threads_router.py` | The create route turns the service's refusal of an unknown participant into a 500 again, so a client cannot tell its own mistake from a server fault. | `test_the_create_route_answers_a_refused_participant_list_with_its_refusal` |
+| M-CNV-31 | INV-CNV-11 | `apps/core/src/api/entities_api/services/message_service.py` | One dropped connection loses a reply that the model was paid for, and fails the Run. | `test_a_reply_is_stored_once_through_a_fault_that_passes`, `test_a_reply_is_stored_when_the_first_read_meets_a_dead_connection`, `test_a_reply_outlasts_a_short_fault_of_the_store` |
+| M-CNV-32 | INV-CNV-11 | `apps/core/src/api/entities_api/services/message_service.py` | A write of which only the answer was lost is made again, meets its own row and is reported as a failure. | `test_a_reply_is_stored_once_through_a_fault_that_passes` |
+| M-CNV-33 | INV-CNV-11 | `apps/core/src/api/entities_api/services/message_service.py` | Each try has an id of its own, so a write whose answer was lost is stored twice. | `test_a_reply_is_stored_once_through_a_fault_that_passes` |
+| M-CNV-34 | INV-CNV-11 | `apps/core/src/api/entities_api/services/message_service.py` | A fault of its own, which every try meets alike, is tried again and keeps the Run waiting. | `test_a_reply_that_cannot_be_stored_is_given_up` |
+| M-CNV-35 | INV-CNV-11 | `apps/core/src/api/entities_api/services/message_service.py` | A caller over HTTP is held on the server's loop while the store is away. | `test_a_caller_over_http_is_told_at_once` |
 | M-AGT-01 | INV-AGT-01 | `apps/core/src/api/entities_api/services/assistants_service.py` | Users an assistant is shared with may change or delete it. | `test_only_the_owner_reads_changes_shares_or_deletes_an_assistant` |
 | M-AGT-02 | INV-AGT-02 | `apps/core/src/api/entities_api/services/assistants_service.py` | The protected playground assistant becomes manageable through ordinary user APIs. | `test_a_protected_assistant_is_reachable_only_by_its_owners_protected_key` |
 | M-AGT-03 | INV-AGT-03 | `apps/core/src/api/entities_api/services/assistants_service.py` | A user may claim an id in the reserved playground namespace. | `test_assistant_ids_are_unique_and_the_playground_namespace_is_reserved` |

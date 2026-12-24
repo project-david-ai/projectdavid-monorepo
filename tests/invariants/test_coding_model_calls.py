@@ -795,6 +795,43 @@ def test_a_reply_that_cannot_be_stored_is_not_bought_again(
     assert "All is done." in said
 
 
+@pytest.mark.invariant("INV-CNV-11")
+def test_a_reply_outlasts_a_short_fault_of_the_store(db, make, managed, monkeypatch):
+    """The Run goes on as if nothing had happened: its answer is stored once and shown, and the
+    model is not asked again."""
+    from src.api.entities_api.services import message_service
+
+    script = [whole(LOOK, LS), whole("All is done.")]
+    seen = _play(db, make, monkeypatch, managed, script, steps=9)
+    real, lost = message_service.SessionLocal, []
+
+    def session():
+        opened = real()
+        commit = opened.commit
+
+        def faltering():
+            done = [
+                row for row in opened.new if str(row.content).startswith("All is done.")
+            ]
+            if done and not lost:
+                lost.append(1)
+                raise OperationalError("COMMIT", {}, Exception("the connection was lost"))
+            commit()
+
+        opened.commit = faltering
+        return opened
+
+    monkeypatch.setattr(message_service, "SessionLocal", session)
+    monkeypatch.setattr(message_service, "_SAVE_WAITS", (0, 0))
+    said = seen.go()
+    kept = [
+        row for row in _thread(db, seen) if row.content.startswith("All is done.")
+    ]
+
+    assert (_run(db, seen).status, lost, len(kept)) == ("completed", [1], 1), said
+    assert (len(seen.calls), "All is done." in said) == (2, True)
+
+
 @pytest.mark.invariant("INV-COD-36")
 def test_the_billing_client_says_which_failures_pass(monkeypatch, tmp_path):
     from src.api.entities_api.clients.managed_billing_bridge import (

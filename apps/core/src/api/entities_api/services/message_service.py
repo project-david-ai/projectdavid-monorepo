@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 from fastapi import HTTPException
 from projectdavid_common import UtilsInterface, ValidationInterface
 from projectdavid_orm import File
+from sqlalchemy.exc import DBAPIError, InterfaceError, OperationalError
 
 from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.harness import hooks as harness_hooks
@@ -24,6 +25,18 @@ if TYPE_CHECKING:
 
 validator = ValidationInterface()
 logging_utility = LoggingUtility()
+
+# How long the engine waits before it writes a reply again after a fault of the database that
+# passes (INV-CNV-11).
+_SAVE_WAITS = (0.5, 2.0)
+
+
+def _passes(exc: Exception) -> bool:
+    """A fault of the database that the next try may not meet."""
+    return isinstance(exc, DBAPIError) and (
+        exc.connection_invalidated
+        or isinstance(exc, (OperationalError, InterfaceError))
+    )
 
 
 class MessageService:
@@ -882,6 +895,11 @@ class MessageService:
         """``note``: what a coding Run's model wrote beside the calls that ``content`` holds, and
         which turn of the Run it was (INV-COD-35, INV-COD-38, ``coding_condensation.turn_note``);
         kept in the message's metadata, which only the engine can reach here.
+
+        What the engine saves (no ``user_id``) is a reply that a model was paid for. After a fault
+        of the database that passes it is written again, at most twice, under the same id, so that
+        a write of which only the answer was lost is not made a second time (INV-CNV-11). A caller
+        over HTTP is told at once.
         """
         if bind_generated_artifacts and (
             not run_id or user_id is not None or role != "assistant"
@@ -891,6 +909,56 @@ class MessageService:
             )
         if note and (not run_id or user_id is not None or role != "assistant"):
             raise ValueError("A turn's note is internal assistant output only")
+        reply = {
+            "id": UtilsInterface.IdentifierService.generate_message_id(),
+            "text": None,  # taken from the chunks once
+        }
+        for wait in (*(() if user_id is not None else _SAVE_WAITS), None):
+            try:
+                return self._write_reply(
+                    reply,
+                    wait is not None,
+                    thread_id,
+                    content,
+                    role,
+                    assistant_id,
+                    sender_id,
+                    is_last_chunk,
+                    user_id=user_id,
+                    is_protected_key=is_protected_key,
+                    web_media_run_id=web_media_run_id,
+                    run_id=run_id,
+                    harness_epoch_id=harness_epoch_id,
+                    bind_generated_artifacts=bind_generated_artifacts,
+                    note=note,
+                )
+            except DBAPIError as exc:
+                if wait is None or not _passes(exc):
+                    raise
+                logging_utility.warning("A reply could not be written; trying again")
+                time.sleep(wait)
+
+    def _write_reply(
+        self,
+        reply: Dict[str, Any],
+        again: bool,
+        thread_id: str,
+        content: str,
+        role: str,
+        assistant_id: str,
+        sender_id: str,
+        is_last_chunk: bool,
+        *,
+        user_id: Optional[str],
+        is_protected_key: bool,
+        web_media_run_id: Optional[str],
+        run_id: Optional[str],
+        harness_epoch_id: Optional[str],
+        bind_generated_artifacts: bool,
+        note: Optional[Dict[str, Any]],
+    ) -> Optional[validator.MessageRead]:
+        """One try of ``save_assistant_message_chunk``. ``again``: another try follows a fault
+        that passes, so the fault is left to the caller."""
         with SessionLocal() as db:
             if user_id is not None:
                 self._assert_thread_owner(db, thread_id, user_id)
@@ -922,14 +990,21 @@ class MessageService:
                         "Web media Run does not match assistant output Run"
                     )
 
-            # Keep concurrent internal Runs from sharing a thread-only buffer.
-            buffer_key = (thread_id, run_id) if run_id is not None else thread_id
-            self.message_chunks.setdefault(buffer_key, []).append(content)
+            if reply["text"] is None:
+                # Keep concurrent internal Runs from sharing a thread-only buffer.
+                buffer_key = (thread_id, run_id) if run_id is not None else thread_id
+                self.message_chunks.setdefault(buffer_key, []).append(content)
 
-            if not is_last_chunk:
-                return None
+                if not is_last_chunk:
+                    return None
 
-            complete_message = "".join(self.message_chunks.pop(buffer_key, []))
+                reply["text"] = "".join(self.message_chunks.pop(buffer_key, []))
+            elif (stored := db.get(Message, reply["id"])) is not None:
+                # The write before had arrived; only its answer was lost.
+                return validator.MessageRead.model_validate(
+                    self._prepare_for_read(stored)
+                )
+            complete_message = reply["text"]
             metadata = {}
             if web_media_run_id is not None:
                 if user_id is not None or role != "assistant":
@@ -944,7 +1019,7 @@ class MessageService:
 
                 metadata = {**metadata, NOTE_KEY: note}
             db_message = Message(
-                id=UtilsInterface.IdentifierService.generate_message_id(),
+                id=reply["id"],
                 assistant_id=assistant_id,
                 attachments=[],
                 completed_at=int(time.time()),
@@ -973,8 +1048,10 @@ class MessageService:
             except HarnessFenced:
                 db.rollback()
                 raise
-            except Exception:
+            except Exception as exc:
                 db.rollback()
+                if again and _passes(exc):
+                    raise
                 raise HTTPException(status_code=500, detail="Failed to save message")
 
             return validator.MessageRead.model_validate(

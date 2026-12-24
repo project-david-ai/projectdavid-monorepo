@@ -393,6 +393,21 @@ invariants:
     status: enforced
     code:
       - apps/core/src/api/entities_api/cache/message_cache.py::MessageCache
+  - id: INV-CNV-11
+    kind: aggregate
+    context: conversation
+    aggregate: Thread
+    rule: >-
+      A reply that the engine writes is not lost to a fault of the database that passes (a
+      connection that dropped, a server that restarts): it is written again, at most twice more,
+      under the same id, so that a write of which only the answer was lost is not made a second
+      time. Any other fault, and one that lasts, is reported as it was: the reply is not stored
+      and nothing of it is released. A caller over HTTP is told at once and tries again itself.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/message_service.py::save_assistant_message_chunk
+      - apps/core/src/api/entities_api/services/message_service.py::_write_reply
+      - apps/core/src/api/entities_api/services/message_service.py::_passes
       - apps/core/src/api/entities_api/cache/message_cache.py::_kept
       - apps/core/src/api/entities_api/routers/messages_router.py::_push_to_redis
   # ------------------------------------------------------------------ agent

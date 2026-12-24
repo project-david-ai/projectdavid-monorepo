@@ -13,9 +13,10 @@
 The Conversation context owns threads, their messages and participants, and the scratchpad a
 thread can carry. It takes the authenticated owner from Identity and access
 ([002](../002-identity-access/spec.md)) and supplies threads to Run execution
-([005](../005-run-execution/spec.md)). Its rules are the invariants `INV-CNV-01` to `INV-CNV-10`
+([005](../005-run-execution/spec.md)). Its rules are the invariants `INV-CNV-01` to `INV-CNV-11`
 in [contracts/invariants.md](contracts/invariants.md), each proved by tests in
-`tests/invariants/test_conversation.py`, and INV-CNV-10 in `tests/invariants/test_prompt_cache.py`.
+`tests/invariants/test_conversation.py`, INV-CNV-10 in `tests/invariants/test_prompt_cache.py` and
+INV-CNV-11 also in `tests/invariants/test_coding_model_calls.py`.
 Where the code does not keep a rule, the rule still stands and the shortfall is a registered gap.
 
 ## User Scenarios & Testing *(mandatory)*
@@ -216,6 +217,11 @@ that thread's owner.
   at most two hundred messages and lose its oldest fifty at a time, so that the contexts made from it go
   on beginning alike ([005](../005-run-execution/spec.md), INV-RUN-08). Invariant: INV-CNV-10 (enforced
   since GAP-89 was closed).
+- **FR-011** (a reply outlasts a short fault): A reply that the engine writes MUST NOT be lost to a
+  fault of the database that passes: it MUST be written again, at most twice more, under the same id,
+  so that a write of which only the answer was lost is not made a second time. A fault that lasts, and
+  any other, MUST be reported, and nothing of the reply is released then. A caller over HTTP is told at
+  once. Invariant: INV-CNV-11.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -230,11 +236,12 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 10 conversation invariants are proved by at least one test (25 test functions, 2 of
+- **SC-001**: All 11 conversation invariants are proved by at least one test (30 test functions, 2 of
   them on a MySQL server); checked by `test_registry.py`.
 - **SC-002**: All required conversation mutants are killed (11 at baseline, 14 since GAP-01
   was closed, 22 since the other four gaps were, 29 since the side findings of the second
-  convergence pass were fixed, 30 since GAP-78 was closed, 36 since GAP-89 was closed); checked by
+  convergence pass were fixed, 30 since GAP-78 was closed, 36 since GAP-89 was closed, 41 with
+  INV-CNV-11); checked by
   `python mutation/run_kill_list.py --context conversation`.
 - **SC-003**: After remediation, the 5 gaps of the baseline (GAP-01 critical, GAP-02 and GAP-03
   high, GAP-11 medium, GAP-12 low) are closed, each detected by its strict expected failure

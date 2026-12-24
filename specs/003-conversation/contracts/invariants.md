@@ -11,16 +11,16 @@ Aggregates: Thread, Scratchpad.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 10 | 0 | 0 | 10 |
-| **all** | 10 | 0 | 0 | 10 |
+| aggregate | 11 | 0 | 0 | 11 |
+| **all** | 11 | 0 | 0 | 11 |
 
-25 test functions prove them, 0 open gaps touch them (7 closed) and 36 mutants are required to be killed.
+30 test functions prove them, 0 open gaps touch them (7 closed) and 41 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_conversation.py test_mysql_meetings.py test_prompt_cache.py
+python -m pytest test_coding_model_calls.py test_conversation.py test_mysql_meetings.py test_prompt_cache.py
 python mutation/run_kill_list.py --context conversation
 python -m pytest test_registry.py
 ```
@@ -109,10 +109,18 @@ A thread has at most one scratchpad, created and read only by the thread owner.
 
 The history that Redis holds of a thread is the thread's own, whole or its end. A read that finds none loads the thread from the database and stores it; a message that is written while none is held is left to that read and never begins a history, so a list that expired does not come back with one message, which a model would be sent as the whole conversation. The list holds at most two hundred messages, and the oldest fifty go at once when there would be more (INV-RUN-08).
 
-- Code: `apps/core/src/api/entities_api/cache/message_cache.py::MessageCache`, `apps/core/src/api/entities_api/cache/message_cache.py::_kept`, `apps/core/src/api/entities_api/routers/messages_router.py::_push_to_redis`
+- Code: `apps/core/src/api/entities_api/cache/message_cache.py::MessageCache`
 - Tests: `test_prompt_cache.py::test_a_conversation_is_whole_again_after_a_pause`, `test_prompt_cache.py::test_a_long_history_is_the_threads_end_and_begins_at_the_same_message_for_a_while`, `test_prompt_cache.py::test_no_message_begins_a_history_and_every_one_goes_on_with_it`
 - Closed gaps: GAP-89 (medium)
 - Mutants: M-CNV10-01 to M-CNV10-06
+
+### INV-CNV-11: aggregate Thread, enforced
+
+A reply that the engine writes is not lost to a fault of the database that passes (a connection that dropped, a server that restarts): it is written again, at most twice more, under the same id, so that a write of which only the answer was lost is not made a second time. Any other fault, and one that lasts, is reported as it was: the reply is not stored and nothing of it is released. A caller over HTTP is told at once and tries again itself.
+
+- Code: `apps/core/src/api/entities_api/services/message_service.py::save_assistant_message_chunk`, `apps/core/src/api/entities_api/services/message_service.py::_write_reply`, `apps/core/src/api/entities_api/services/message_service.py::_passes`, `apps/core/src/api/entities_api/cache/message_cache.py::_kept`, `apps/core/src/api/entities_api/routers/messages_router.py::_push_to_redis`
+- Tests: `test_coding_model_calls.py::test_a_reply_outlasts_a_short_fault_of_the_store`, `test_conversation.py::test_a_caller_over_http_is_told_at_once`, `test_conversation.py::test_a_reply_is_stored_once_through_a_fault_that_passes`, `test_conversation.py::test_a_reply_is_stored_when_the_first_read_meets_a_dead_connection`, `test_conversation.py::test_a_reply_that_cannot_be_stored_is_given_up`
+- Mutants: M-CNV-31 to M-CNV-35
 
 ## Process invariants owned by other contexts
 
@@ -177,6 +185,11 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-CNV-27 | INV-CNV-01 | `apps/core/src/api/entities_api/services/threads_service.py` | An update writes every field it carries onto the thread row, so a field added to the update schema later can reassign the owner. | `test_an_update_applies_only_the_fields_of_the_update_schema` |
 | M-CNV-28 | INV-CNV-07 | `apps/core/src/api/entities_api/services/message_service.py` | A tool output submitted over HTTP is stored without an author, so no caller answers for it and erasure cannot find it by sender. | `test_a_tool_output_is_attributed_to_the_authenticated_principal` |
 | M-CNV-29 | INV-CNV-01 | `apps/core/src/api/entities_api/routers/threads_router.py` | The create route turns the service's refusal of an unknown participant into a 500 again, so a client cannot tell its own mistake from a server fault. | `test_the_create_route_answers_a_refused_participant_list_with_its_refusal` |
+| M-CNV-31 | INV-CNV-11 | `apps/core/src/api/entities_api/services/message_service.py` | One dropped connection loses a reply that the model was paid for, and fails the Run. | `test_a_reply_is_stored_once_through_a_fault_that_passes`, `test_a_reply_is_stored_when_the_first_read_meets_a_dead_connection`, `test_a_reply_outlasts_a_short_fault_of_the_store` |
+| M-CNV-32 | INV-CNV-11 | `apps/core/src/api/entities_api/services/message_service.py` | A write of which only the answer was lost is made again, meets its own row and is reported as a failure. | `test_a_reply_is_stored_once_through_a_fault_that_passes` |
+| M-CNV-33 | INV-CNV-11 | `apps/core/src/api/entities_api/services/message_service.py` | Each try has an id of its own, so a write whose answer was lost is stored twice. | `test_a_reply_is_stored_once_through_a_fault_that_passes` |
+| M-CNV-34 | INV-CNV-11 | `apps/core/src/api/entities_api/services/message_service.py` | A fault of its own, which every try meets alike, is tried again and keeps the Run waiting. | `test_a_reply_that_cannot_be_stored_is_given_up` |
+| M-CNV-35 | INV-CNV-11 | `apps/core/src/api/entities_api/services/message_service.py` | A caller over HTTP is held on the server's loop while the store is away. | `test_a_caller_over_http_is_told_at_once` |
 | M-CNV-30 | INV-CNV-01 | `apps/core/src/api/entities_api/services/threads_service.py` | The second of two requests to delete a thread finds its rows gone half way and answers 500. | `test_the_deletion_of_a_thread_meets[the same request]` |
 | M-CNV10-01 | INV-CNV-10 | `apps/core/src/api/entities_api/cache/message_cache.py` | A reply or a result that comes after the history expired is taken for the whole conversation (GAP-89). | `test_no_message_begins_a_history_and_every_one_goes_on_with_it` |
 | M-CNV10-02 | INV-CNV-10 | `apps/core/src/api/entities_api/cache/message_cache.py` | A caller that awaits begins an expired history with its one message. | `test_no_message_begins_a_history_and_every_one_goes_on_with_it` |
