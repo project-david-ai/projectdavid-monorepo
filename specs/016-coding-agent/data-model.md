@@ -286,13 +286,15 @@ the rows. Rules: INV-COD-29; the proxy's side is INV-COD-30.
   calls are refused (contracts/coding-tools.md, section 10).
 - **WorkCheck** (tasks T118, T119): what the sandbox found out about a Run's work, bounded and cleaned by
   the service before Core reads it: whether anything changed, only documents, or tests too; the commands and
-  where they came from; for each stage the exit code, whether it ended in time and the counts of the runner;
+  where they came from, and whether their runner always says how many tests ran; for each stage the exit code,
+  whether it ended in time and the counts of the runner;
   the names of tests that fail now and did not before, that failed before too, that failed only once, that
   the Run removed or that fail in their earlier version; settings of the test runner and installed packages
   that the Run changed; and a name for the state of the work, a digest of 16 characters that holds nothing of
   it (`mark`). Core judges it (`services/coding_check.py`) and answers the model and the owner in
   words of its own. The Action of the check keeps whether it passed (`passed`), the fixed text that stands
-  (`error`) or the name of the state that has passed (`mark`), whether the session ended (`ended`) and whether no
+  (`error`) or the name of the state that has passed (`mark`), whether the tests brought the session to a limit
+  (`ended`) and whether no
   reply had asked for the check (`ahead`); no other record keeps more than whether it passed
   ([contracts/work-check.md](contracts/work-check.md)).
 - **OutsideCall** (tasks T141 to T143): what a coding Run asks of the platform's web tools or of an MCP

@@ -137,6 +137,7 @@ def _suite(value: dict[str, Any]) -> dict[str, Any]:
         "directory": _text(value.get("directory")),
         "source": _text(value.get("source")),
         "declared": declared if declared in ("start", "owner") else "run",
+        "counts": value.get("counts") is True,
         "left_out": value.get("left_out") is True,
         "concerned": value.get("concerned") is True,
         "config": _names(value.get("config")),

@@ -866,6 +866,27 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   its model reads, so the request no longer begins like the one before it: nothing came from the cache, where all
   but a few tokens had. And the reply was one sentence, again and again, until its limit. So the step that was to
   bring a Run to its reply cost more than any before it and brought none.
+  *A second independent reading of the check*, by a reader who had built none of it and who tried, with small
+  projects in the real sandbox, to get unproven work accepted and proven work refused. Seven ways were found, all
+  of them before a release. (1) A runner that ended well without a word was believed, whatever had ended it: the
+  code under test, or a program that stood in the runner's place. (2) An answer that the service lost was read as a
+  session that ended at its memory limit, and from then on no check of the Run ran a whole suite. (3) Behind another
+  command, such as `make test`, the program did not read pytest's own summary: one test that had failed before was
+  then enough to refuse any work. Found beside these, by the test of the repair: a test file that did not load with
+  all the others, and did by itself, was a new failure in each Run of its project, for the program asked for a test
+  of the file's name and none has it.
+- **E104** (2026-12-23, read by a second independent check of this spec, then played with the real engine, the
+  real managed transport and ledger, and a scripted model and sandbox) The newest exchange was sent as it is
+  stored, and the results of one reply can be larger than the whole budget. A session caps an answer at 30,000
+  characters. Four such files, viewed in one reply, are 41,000 tokens by the estimate, and one of 30,000
+  Cyrillic letters is 60,000 where a request is measured in bytes; the budget of a managed vision model is
+  42,666, and that of a deployment's own model whose window nobody named 27,648. The Run failed with
+  `context_exhausted` before its next call, and so did every later Run of the thread, whatever its owner wrote,
+  because the exchange was still the thread's newest. The own model did the same in the released version
+  (measured at `core-v1.84.0`); the vision models have their smaller budget since T139. GPT-OSS 20B would need
+  eleven such results in one reply. Two more ways led to the same end: a command of 120,000 characters that
+  the model had written itself, and a long talk without a tool behind the thread's last exchange, because
+  all that follows that exchange counted as the end that stays.
 - **E108** (2026-12-23, played on the sandbox's own service and helper) A group of reads and a slow command
   could cost the session. While a command of an earlier call still ran in the terminal, the calls of a group ran
   one after another, but the service gives a group the time of its longest call and thirty seconds more, because
@@ -879,19 +900,6 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   there, in the form of the text protocol or in one of its own, had its Run completed, with the command never run
   and nobody told: 20 of 20 cases, four families in five forms.
   `git show 5251584:apps/core/src/api/entities_api/clients/delta_normalizer.py | sed -n '668,682p'`.
-
-- **E104** (2026-12-23, read by a second independent check of this spec, then played with the real engine, the
-  real managed transport and ledger, and a scripted model and sandbox) The newest exchange was sent as it is
-  stored, and the results of one reply can be larger than the whole budget. A session caps an answer at 30,000
-  characters. Four such files, viewed in one reply, are 41,000 tokens by the estimate, and one of 30,000
-  Cyrillic letters is 60,000 where a request is measured in bytes; the budget of a managed vision model is
-  42,666, and that of a deployment's own model whose window nobody named 27,648. The Run failed with
-  `context_exhausted` before its next call, and so did every later Run of the thread, whatever its owner wrote,
-  because the exchange was still the thread's newest. The own model did the same in the released version
-  (measured at `core-v1.84.0`); the vision models have their smaller budget since T139. GPT-OSS 20B would need
-  eleven such results in one reply. Two more ways led to the same end: a command of 120,000 characters that
-  the model had written itself, and a long talk without a tool behind the thread's last exchange, because
-  all that follows that exchange counted as the end that stays.
 
 ## 3. Outside facts (read 2026-12-17)
 
@@ -2775,7 +2783,8 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   it, in either direction (E73). A test shows something when its runner said how it did; one that did not run is
   neither passed nor failed. So a new test counts when it was seen to pass on the work and to fail on the
   starting code, a failure is new when that test was seen without it there, and a repeated run excuses what
-  passed in it. Where the runner says nothing, because it breaks off as a whole, the files are run in halves
+  passed in it. An exit code of 0 is not a runner's word (E103): one that always names a number and did not was
+  ended by something else. Where the runner says nothing, because it breaks off as a whole, the files are run in halves
   until those that it can run have run; at most twenty such breaks, since each costs a start. *Memory*: the service
   ends a session that holds too much, and all that was installed in it is gone. The program stops the tests before
   that and runs them in parts, each of at most half as many files as the one that was too much. *Time*: the tests

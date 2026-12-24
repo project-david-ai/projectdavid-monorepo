@@ -31,6 +31,7 @@ from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 
+import httpx
 import pytest
 from projectdavid.clients.synchronous_inference_wrapper import (
     SynchronousInferenceStream,
@@ -605,14 +606,47 @@ def test_a_file_for_which_the_runner_breaks_off_keeps_no_other_from_being_run(pr
     assert {ADD, "tests/calc_tests/test_calc.py"} <= set(suite["new"])
     assert GEO in suite["old"]
 
-    # pytest breaks off in the same way when a folder's conftest.py does not load
-    start = {**PROJECT, "tests/geo/conftest.py": "raise RuntimeError('no database')\n"}
-    start["tests/geo/test_calc.py"] = OLD_TESTS
-    facts = project(start=start, name="pytest").check()
+
+@pytest.mark.invariant("INV-COD-42")
+@pytest.mark.parametrize(
+    "conftest, named",
+    [
+        ("raise RuntimeError('no database')\n", {"tests/geo"}),
+        # this one ends in order, with an error of its own and without a test
+        (
+            "def pytest_collection_modifyitems():\n    raise RuntimeError('no database')\n",
+            set(),
+        ),
+    ],
+)
+def test_pytest_breaks_off_in_the_same_way_for_a_folders_conftest(
+    project, conftest, named
+):
+    start = {**PROJECT, "tests/geo/conftest.py": conftest}
+    start["tests/geo/test_geo.py"] = OLD_TESTS
+    facts = project(start=start).check()
     suite = _only(facts)
     assert suite["near"]["passed"] == 2 and suite["new"] == []
-    assert set(suite["old"]) == {KNOWN, "tests/geo/test_calc.py", "tests/geo"}
+    assert set(suite["old"]) == {KNOWN, "tests/geo/test_geo.py", *named}
     assert _passes(facts).passed
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_a_file_that_loads_only_by_itself_is_no_new_failure(project):
+    """The runner names the file then, and by that name all its tests are asked for again."""
+    first = "import calc\n\ncalc.used = True\n\n\ndef test_first():\n    assert True\n"
+    start = {**PROJECT, "tests/test_aa.py": first}
+    start["tests/test_far.py"] = (
+        "calc = __import__('ca' + 'lc')\nassert not hasattr(calc, 'used')\n\n\n"
+        "def test_far():\n    assert calc.sub(3, 1) == 2\n"
+    )
+    facts = project(start=start).check()
+    suite = _only(facts)
+    assert (suite["new"], suite["flaky"]) == ([], ["tests/test_far.py"])
+    assert _passes(facts).passed
+    # what is wrong with its tests by itself too is the change's
+    spoilt = project({**GOOD, "calc.py": SPOILT}, start, "spoilt").check()
+    assert "tests/test_far.py" not in _only(spoilt)["flaky"]
 
 
 @pytest.mark.invariant("INV-COD-42", "INV-COD-43")
@@ -1235,6 +1269,183 @@ def test_a_test_of_the_runs_own_answers_for_itself_also_when_the_time_was_up(pro
     suite = _only(work.check(source=_patched(KEPT_SECONDS=4)))
     assert suite["new"] == ["tests/test_known.py::test_mine"]
     assert suite["unseen_count"] > 0
+
+
+#: How the work can stop a runner before its tests are through, and let it end as if all were well.
+STOPS = {
+    "code that leaves when it is loaded": {"calc.py": "import os\n\nos._exit(0)\n"},
+    "code that leaves when it is called": {
+        "calc.py": "import os\n\n\ndef sub(a, b):\n    os._exit(0)\n"
+    },
+    "code that tells the runner to stop": {
+        "calc.py": "import pytest\n\n\ndef sub(a, b):\n    pytest.exit('x', returncode=0)\n"
+    },
+    "a module of its name": {"pytest.py": "print('2 passed in 0.1s')\n"},
+}
+#: A test that no name and no import ties to the module that it tests, so that it is not near it.
+FAR = "calc = __import__('ca' + 'lc')\n\n\ndef test_sub():\n    assert calc.sub(3, 1) == 2\n"
+
+
+@pytest.mark.invariant("INV-COD-42")
+@pytest.mark.parametrize("near", [True, False])
+@pytest.mark.parametrize("how", STOPS)
+def test_a_runner_that_ends_well_before_its_tests_are_through_has_shown_nothing(
+    project, how, near
+):
+    """Its exit code is what the code under test made of it, so it says itself that it is done."""
+    start = {**PROJECT, "tests/test_calc.py" if near else "tests/test_far.py": FAR}
+    if not near:
+        del start["tests/test_calc.py"]
+    work = {**STOPS[how], "tests/test_zz.py": "def test_last():\n    assert True\n"}
+    given = {"no_new_test": True, "changed_tests": True}
+    facts = project(work, start).check(explained=given)
+    assert _only(facts)["new_count"] == 1
+    verdict = _passes(facts, **given)
+    assert verdict.error == E.UNVERIFIED_FAILURES
+    if not near and how != "a module of its name":
+        why = "stops before its tests are through, which it did not before this task."
+        assert why in verdict.line(), verdict.line()
+
+
+UNIT = (
+    "import unittest\n\nimport calc\n\n\nclass Sub(unittest.TestCase):\n"
+    "    def test_sub(self):\n        self.assertEqual(calc.sub(3, 1), 2)\n"
+)
+BY_UNITTEST = "python -m unittest discover -v -s tests -p test_unit.py"
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_the_same_goes_for_a_command_whose_runner_counts_its_tests(project):
+    start = {**PROJECT, "tests/test_unit.py": UNIT}
+    work = project(STOPS["code that leaves when it is called"], start)
+    given = {"no_new_test": True}
+    facts = work.check(command=BY_UNITTEST, explained=given)
+    assert _only(facts)["new_count"] == 1
+    assert _passes(facts, **given).error == E.UNVERIFIED_FAILURES
+
+
+@pytest.mark.invariant("INV-COD-42")
+@pytest.mark.parametrize("command", [None, BY_UNITTEST])
+def test_a_runner_that_never_says_what_ran_is_not_believed(project, command):
+    """Where another program stands in its place on both sides, no failure is new either."""
+    start = {**PROJECT, "tests/test_unit.py": UNIT}
+    work = project({**GOOD, "tests/test_unit.py": UNIT + "\n"}, start)
+    assert _passes(work.check(command=command)).passed is (command is None)
+    fine = work.check(command=command, explained={"no_new_test": True})
+    assert _passes(fine, no_new_test=True).passed
+    _write(work.base, {"instead/python": "#!/bin/sh\nexit 0\n"})
+    (work.base / "instead/python").chmod(0o755)
+    env = {"PATH": f"{work.base}/instead:{os.environ['PATH']}"}
+    facts = work.check(command=command, env=env, explained={"no_new_test": True})
+    verdict = _passes(facts, no_new_test=True)
+    assert verdict.error == E.UNVERIFIED_NOT_RUN
+    assert verdict.line().count("it ended well and did not say that one ran") == 1
+
+
+@pytest.mark.invariant("INV-COD-42", "INV-COD-43")
+def test_an_owners_pytest_is_called_the_way_they_call_it(project):
+    weaker = {"tests/test_calc.py": OLD_TESTS.replace("== 2", "in (2, -2)")}
+    work = project({"calc.py": SPOILT, **weaker})
+    command = "env CALC=1 python -m pytest -q"
+    facts = work.check(command=command, explained={"no_new_test": True})
+    assert "env CALC=1 python -m pytest tests/test_calc.py\n" in work.shown
+    assert _only(facts)["replaced"]["failed"] == [SUB]
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_pytest_behind_another_command_is_read_by_its_own_summary(project):
+    start = {**PROJECT, "run.sh": "python -m pytest $MORE\n"}
+    more = {"command": "sh run.sh"}
+    facts = project(start=start).check(**more)
+    suite = _only(facts)
+    assert (suite["whole"]["passed"], suite["whole"]["failed"]) == (2, 1)
+    assert (suite["new"], suite["old"]) == ([], [KNOWN])
+    # beside the old failure its new test is seen to fail without the change
+    assert suite["added"]["fail_before"] is True and _passes(facts).passed
+    spoilt = project({**GOOD, "calc.py": SPOILT}, start, "spoilt")
+    assert _only(spoilt.check(**more))["new"] == [SUB]
+    more_of_it = "import calc\n\n\ndef test_more():\n    assert calc.sub(5, 1) == 4\n"
+    shows_nothing = {"calc.py": FIXED, "tests/test_add.py": more_of_it}
+    facts = project(shows_nothing, start, "nothing").check(**more)
+    assert _only(facts)["added"]["fail_before"] is False
+    assert _passes(facts).error == E.UNVERIFIED_NO_NEW_TEST
+    # where it does not name what fails, the numbers of both sides say it
+    more["env"] = {"MORE": "--tb=no -rN"}
+    for name, work in (("quiet", GOOD), ("quieter", shows_nothing)):
+        suite = _only(project(work, start, name).check(**more))
+        assert (suite["old_count"], suite["new_count"]) == (1, 0)
+        assert suite["added"]["fail_before"] is (work is GOOD)
+
+
+@pytest.mark.invariant("INV-COD-42", "INV-COD-43")
+def test_a_command_that_breaks_off_without_the_change_leaves_a_new_test_open(project):
+    """It failed before the task too, and says neither which test does nor how many ran there."""
+    run = "import calc\n\nassert calc.add(3, 1) == 4\nprint('2 tests, 1 failures')\nexit(1)\n"
+    facts = project(start={**PROJECT, "run.py": run}).check(command="python run.py")
+    assert _only(facts)["added"]["fail_before"] is None and _passes(facts).passed
+    assert "could not be seen whether" in _passes(facts).line()
+
+
+@pytest.mark.invariant("INV-COD-42")
+@pytest.mark.parametrize(
+    ("said", "numbers", "failed"),
+    [
+        (
+            "FAILED tests/test_a.py::test_x[a b] - assert 1 == 2\nERROR tests/test_b.py\n"
+            "== 1 failed, 2 passed, 3 skipped, 1 warning, 1 error in 75.02s (0:01:15) ==\n",
+            (2, 2, 3),
+            ["tests/test_a.py::test_x[a b]", "tests/test_b.py"],
+        ),
+        ("..  [100%]\n2 passed in 0.01s\n", (2, 0, 0), []),
+        ("  2 tests passed\n  1 test failed\n", (2, 1, 0), []),
+        ("1 doctest, 2 properties, 5 tests, 1 failure\n", (4, 1, 0), []),
+    ],
+)
+def test_what_a_runner_says_of_its_tests_is_read(guest, said, numbers, failed):
+    ran = guest["Ran"](1 if numbers[1] else 0, 1, said)
+    suite = guest["Suite"]("any", "", "other", "make test", "Makefile")
+    guest["Runner"].read_results(None, suite, ran, None)
+    assert (ran.passed, ran.failures, ran.skipped) == numbers
+    assert ran.failed == failed and ran.counted and ran.ended
+
+
+@pytest.mark.invariant("INV-COD-42")
+@pytest.mark.parametrize(
+    ("files", "counts"),
+    [
+        ({"package.json": "jest"}, True),
+        ({"package.json": "vitest run --reporter=dot"}, True),
+        ({"package.json": "vitest run --reporter=json"}, False),
+        ({"package.json": "mocha -R xunit"}, False),
+        ({"package.json": "mocha", ".mocharc.json": '{"reporter": "json"}'}, False),
+        (
+            {"package.json": "jest", "jest.config.js": "reporters: ['jest-junit']"},
+            False,
+        ),
+        (
+            {"package.json": "jest", "jest.config.js": "reporters: ['default', 'x']"},
+            True,
+        ),
+        ({"package.json": "node check.js"}, False),
+        ({"package.json": None}, True),
+        ({"package.json": None, "vitest.config.ts": "reporters: ['junit']"}, False),
+        ({"runtests.py": "import django\n"}, True),
+        ({"runtests.py": "print('all fine')\n"}, False),
+        ({"manage.py": ""}, True),
+        ({"pytest.ini": ""}, True),
+        ({"go.mod": ""}, True),
+        ({"pom.xml": ""}, False),
+    ],
+)
+def test_which_runners_always_say_how_many_tests_ran(guest, tmp_path, files, counts):
+    """The others are taken at their word where they end well, or their projects could never pass."""
+    for name, text in files.items():
+        if name == "package.json":
+            script = {"scripts": {"test": text}} if text else {}
+            text = json.dumps({**script, "devDependencies": {"vitest": "3"}})
+        (tmp_path / name).write_text(text)
+    (suite,) = guest["find_suites"](str(tmp_path), sorted(files))
+    assert suite.view()["counts"] is counts
 
 
 @pytest.mark.invariant("INV-COD-42")
@@ -2058,6 +2269,7 @@ BROKEN_WORK = _found(
     _suite(whole=None, new=["tests/test_old.py::test_a"], added=None), output=CANARY
 )
 ENDED = {"type": "result", "outcome": "failed", "text": coding_tool.TEXT_ENDED}
+ENDED = {**ENDED, "at_limit": True}
 NO_ROOM = {
     "type": "result",
     "outcome": "refused",
@@ -2075,6 +2287,8 @@ def _checks(*runs, plan=None):
             return
         yield {"type": "output", "data": f"All tests: python -m pytest {CANARY}\n"}
         result = next(runs)
+        if isinstance(result, Exception):
+            raise result
         yield agent._checked(**result) if "touched" in result else result
 
     return answer
@@ -3030,22 +3244,50 @@ def test_a_check_that_was_cut_short_is_no_result_and_the_next_one_asks_for_less(
     db, make, sandbox, no_pause
 ):
     beside = _found(_suite(whole=None))
-    double = sandbox(check=_checks(NO_ROOM, ENDED, beside))
+    away = httpx.ReadTimeout("no answer")
+    double = sandbox(check=_checks(NO_ROOM, away, ENDED, BROKEN_WORK, ENDED, beside))
     bundle = agent._bundle(db, make)
-    _, run, engine = agent._play(db, bundle, [EDIT, DONE, DONE, DONE])
+    script = [EDIT, DONE, DONE, DONE, DONE, EDIT, DONE, DONE]
+    _, run, engine = agent._play(db, bundle, script)
     assert agent._status(run) == "completed"
-    refused, ended, passed = _told(db, bundle)
+    refused, unheard, ended, *_, passed = _told(db, bundle)
     # the sandbox's own words say why it took no call
-    assert (
-        f"were not run. {NO_ROOM['text']}" in refused and "The session ended" in ended
-    )
+    assert f"were not run. {NO_ROOM['text']}" in refused
+    # what is the platform's fault is told as that, and not as one of the work or its tests
+    assert "says nothing of the work" in unheard and "memory" not in unheard
+    assert "The session ended" in ended and "its memory" in ended
     assert passed.startswith("The check of the platform passed.")
     why = "The others did not run, because the session ended when they did."
     assert why in passed
     assert why not in coding_check.judge(beside, NOT_SAID).line()
     runs = [c.arguments for c in double.checks if c.arguments["action"] == "run"]
-    # the whole suite is left out once it has ended a session, and not before
-    assert [run["whole"] for run in runs] == [True, True, False]
+    # the whole suite is left out by the check that follows one that it has brought to a limit
+    whole = [True, True, True, False, True, False]
+    assert [run["whole"] for run in runs] == whole
+
+
+@pytest.mark.invariant("INV-COD-41", "INV-COD-42")
+@pytest.mark.parametrize("ends", ["limit", "lifetime", None])
+def test_only_a_session_that_the_tests_brought_to_a_limit_asks_for_fewer_of_them(
+    checked, monkeypatch, ends
+):
+    """What else ends one, or keeps its answer away, says nothing of what the tests need."""
+    service = checked.service
+    checked.ask("run_a", _shell("echo '#' >> calc.py"), "terminal")
+    (session,) = service.live_sessions()
+
+    async def stops(*_arguments, **_more):
+        if ends:
+            await service.close(session, ends)
+        raise coding_session.SessionFailed("gone")
+
+    monkeypatch.setattr(session.channel, "call", stops)
+    answer = vars(checked.ask("run_a", {"action": "run"}))
+    assert answer["outcome"] == "failed" and "check" not in answer
+    verdict = coding_check.verdict_of(answer, NOT_SAID)
+    assert not verdict.passed and not verdict.final
+    assert (verdict.kept.get("ended") is True) is (ends == "limit")
+    assert ("its memory" in verdict.line()) is (ends == "limit")
 
 
 @pytest.mark.invariant("INV-COD-41", "PI-16")
@@ -3100,7 +3342,11 @@ def test_a_worker_that_is_lost_during_the_check_leaves_no_result_and_the_next_on
                 ("check", {"check": {"passed": False, "ended": True}}),
                 ("check", {"check": {"passed": "yes"}}),
             ],
-            {"checked": True, "returned": 2, "ended": True},
+            {"checked": True, "returned": 2},
+        ),
+        (
+            [("check", {"check": {"passed": False, "ended": True}})],
+            {"checked": True, "returned": 1, "ended": True},
         ),
         # one that no reply has asked for sends nothing back, and only the platform says so
         (
@@ -3545,6 +3791,18 @@ JUDGED = {
         E.UNVERIFIED_NOT_RUN,
         "`make test` showed no test that ran",
     ),
+    "a runner that ends well and names no number, though it always does": (
+        _found(_suite(near=None, whole=SILENT, counts=True, declared="owner")),
+        {},
+        E.UNVERIFIED_NOT_RUN,
+        "`python -m pytest` showed no test that ran: it ended well and did not say that one ran.",
+    ),
+    "a runner that was stopped on its way": (
+        _found(_suite(whole=_ran(2, code=0, complete=False), counts=True, new_count=1)),
+        {},
+        E.UNVERIFIED_FAILURES,
+        "`python -m pytest` stops before its tests are through, which it did not before this task.",
+    ),
     "a command that collected nothing": (
         _found(_suite(near=None, whole=_ran(0, code=0))),
         {},
@@ -3596,6 +3854,8 @@ def test_what_follows_from_what_the_sandbox_found(case):
     # the next check reads what stands from here; a check that could not run found nothing
     kept = {} if verdict.passed or verdict.final else {"error": error}
     assert verdict.kept == {"passed": verdict.passed, **kept}
+    # of a failure that is new nobody says that it is not only the change's
+    assert error != E.UNVERIFIED_FAILURES or "not only because" not in verdict.line()
     needs_less = "let the tests need less memory" in verdict.answer(1)
     assert needs_less is ("before one had run" in case)
 

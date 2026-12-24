@@ -81,7 +81,8 @@ class Past:
     worked: bool = False
     #: How often the check has sent the Run back to its work.
     returned: int = 0
-    #: The session ended while the whole suite ran: the next check leaves it out.
+    #: The tests of the last check brought the session to a limit: the next one leaves the whole
+    #: suites out.
     ended: bool = False
     #: Why the last check did not pass, when nothing was done since then that can change it.
     stands: str = ""
@@ -176,7 +177,7 @@ def _after(found: Past, result: Mapping[str, Any]) -> Past:
         found,
         # one that the platform made ahead of the end takes no try from the Run
         returned=found.returned + (not passed and kept.get("ahead") is not True),
-        ended=found.ended or kept.get("ended") is True,
+        ended=kept.get("ended") is True,
         stands=error if error in STANDING else "",
         checked=True,
         passed=str(kept.get("mark") or "") if passed else "",
@@ -309,12 +310,12 @@ def proven(found: Past, plan: Mapping[str, Any]) -> bool:
 def verdict_of(
     result: Mapping[str, Any], given: Mapping[str, bool], ended: bool = False
 ) -> Verdict:
-    """What follows from the session's answer to the run of the tests; ``ended`` when an earlier
-    one ended the session, so that this one left the whole suites out."""
+    """What follows from the session's answer to the run of the tests; ``ended`` when the one
+    before it ended the session, so that this one left the whole suites out."""
     if result.get("outcome") == "refused":
         return _refused(result)
     if "check" not in result:
-        return SESSION_ENDED
+        return SESSION_ENDED if result.get("at_limit") is True else NO_RESULT
     return judge(result["check"], given, ended)
 
 
@@ -345,9 +346,11 @@ def judge(facts: Any, given: Mapping[str, bool], ended: bool = False) -> Verdict
     kept = {"error": problems[0].error} if problems else {}
     if not problems and facts.get("mark"):
         kept = {"mark": facts["mark"]}
+    said = {problem.fact for problem in problems}
+    told = [text for text in _told(facts, suites, given, ended) if text not in said]
     return Verdict(
         problems=tuple(problems),
-        told=" ".join(_told(facts, suites, given, ended)),
+        told=" ".join(told),
         output=str(facts.get("output") or "").strip(),
         kept={"passed": not problems, **kept},
     )
@@ -383,17 +386,25 @@ def _counted(ran: Any) -> bool:
     )
 
 
-def _showed(suite: Mapping[str, Any]) -> bool:
-    """Whether the command showed tests that ran. One that says nothing of them and ends well is
-    believed when the project had it before the Run, or its owner named it."""
+def _believed(suite: Mapping[str, Any]) -> bool:
+    """Whether a command that ends well and says nothing of its tests is taken at its word: when
+    the project had it before the Run, or its owner named it, but no runner that always says how
+    many ran (``counts``). That one was stopped before it could."""
     whole = suite.get("whole")
-    silent = (
+    return (
         isinstance(whole, Mapping)
         and whole.get("counted") is not True
         and whole.get("code") == 0
         and suite.get("declared") != "run"
+        and suite.get("counts") is not True
     )
-    return silent or _counted(whole) or _counted(suite.get("near"))
+
+
+def _showed(suite: Mapping[str, Any]) -> bool:
+    """Whether the command showed tests that ran."""
+    return (
+        _believed(suite) or _counted(suite.get("whole")) or _counted(suite.get("near"))
+    )
 
 
 def _moved(facts: Mapping[str, Any]) -> List[Problem]:
@@ -417,7 +428,12 @@ def _new_failures(suite: Mapping[str, Any]) -> List[Problem]:
         fact = f"{_tests(count)} {verb} did not before this task: {_names(suite['new'], count)}."
     else:
         code = _last(suite).get("code")
-        fact = f"{_shown(suite)} ends with exit code {code}, which it did not before this task."
+        how = (
+            f"ends with exit code {code}"
+            if code
+            else "stops before its tests are through"
+        )
+        fact = f"{_shown(suite)} {how}, which it did not before this task."
     if suite.get("config") and not _counted(suite.get("whole")):
         fact += f" It ran with the earlier version of {_names(suite['config'])}."
     return [
@@ -473,6 +489,8 @@ def _how_it_ended(suite: Mapping[str, Any]) -> str:
         return f" until {NO_MEMORY}"
     if ran.get("code") is None:
         return " until its time was up"
+    if ran["code"] == 0:
+        return ": it ended well and did not say that one ran"
     ended = f": it ended with exit code {ran['code']}"
     if suite.get("unseen_count"):
         return ended
@@ -554,7 +572,7 @@ def _numbers(ran: Mapping[str, Any]) -> str:
 def _suite_told(suite: Mapping[str, Any], ended: bool = False) -> str:
     name, whole, near = _shown(suite), suite.get("whole"), suite.get("near")
     if isinstance(whole, Mapping):
-        if whole.get("code") == 0 and not _counted(whole):
+        if _believed(suite):
             return f"{name} ended well, without saying how many tests ran."
         if not _counted(whole):
             beside = (
@@ -562,6 +580,8 @@ def _suite_told(suite: Mapping[str, Any], ended: bool = False) -> str:
                 if _counted(near)
                 else ""
             )
+            if suite.get("new_count"):  # what is new about it is said already
+                return beside.strip()
             return f"{name} showed no test that ran{_how_it_ended(suite)}.{beside}"
         parts = whole.get("parts") or 1
         said = f"{name}: {_numbers(whole)}"
@@ -662,11 +682,25 @@ CANNOT_RUN = Verdict(
     kept={"passed": False},
     final=True,
 )
+#: The tests ran, and nobody heard how they did: that is a fault of the platform's or the end of a
+#: session, and says nothing of the work nor of what its tests need.
+NO_RESULT = Verdict(
+    problems=(
+        Problem(
+            safe_errors.UNVERIFIED_UNAVAILABLE,
+            "The platform got no answer from the session that ran the project's tests, which says "
+            "nothing of the work.",
+            "If the session is new, install again what the tests need.",
+        ),
+    ),
+    kept={"passed": False},
+)
 SESSION_ENDED = Verdict(
     problems=(
         Problem(
             safe_errors.UNVERIFIED_ENDED,
-            "The session ended while the project's tests ran, most likely at its memory limit.",
+            "The session ended while the project's tests ran, at one of its limits, most likely "
+            "that of its memory.",
             "What was installed in it is gone: install again what the tests need. Next time only "
             "the tests near the change run.",
         ),

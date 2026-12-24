@@ -1032,10 +1032,19 @@ class CodingService:
         return float(min(max(asked, 1), self.settings.max_call_timeout_seconds))
 
     async def _failed(self, session: CodingSession, operation: str) -> dict[str, Any]:
-        """The guest did not answer: its session is over, and so is the call."""
-        ended = session.closed_reason is not None
-        await self.close(session, session.closed_reason or "sandbox_error")
-        return refused(TEXT_ENDED if ended else TEXT_UNAVAILABLE, operation, "failed")
+        """The guest did not answer: its session is over, and so is the call. A check says whether
+        its tests brought the session to a limit: the next one leaves the whole suites out then.
+        """
+        reason = session.closed_reason
+        await self.close(session, reason or "sandbox_error")
+        answer = refused(
+            TEXT_ENDED if reason else TEXT_UNAVAILABLE, operation, "failed"
+        )
+        return (
+            {**answer, "at_limit": reason == "limit"}
+            if operation == "check"
+            else answer
+        )
 
     async def _network_fact(
         self, session: CodingSession, request: Mapping[str, Any]

@@ -3634,7 +3634,7 @@ invariants:
       change where the Run had changed nothing itself by then, or only documents; and not in a Run
       of fewer than eight steps. A command that the model left running keeps no work from its check:
       it goes on beside the tests. When the work does not pass
-      in those times, or when the tests cannot be started, are
+      in those times, or when the tests cannot be started, show no test that ran, are
       not approved or do not exist, the Run ends as failed with a fixed text that begins with "Not
       verified" and the reason code `unverified`, and the SDK hands that text to who reads the
       stream; the Run's last reply is kept with what was found below it. The check takes no step of
@@ -3679,7 +3679,9 @@ invariants:
       states are asked for one and the same choice of tests, and more than once. What was not seen
       is no evidence: a failure of which nobody saw how that test does there is told and held
       against nobody, and where a test runner breaks off as a whole because of one file, the others
-      run apart from it and that file counts as a test that fails. Tests that together need more
+      run apart from it and that file counts as a test that fails. Neither is an exit code: a runner
+      that always says how many tests ran has shown none when it ends well without that number, or
+      was told to stop on its way. Tests that together need more
       memory than the session has are stopped before the service ends the session, and run in parts.
       Tests that the Run changed or removed also run in their earlier version, and one of these that
       fails now keeps the Run from completing until the reply gives the reason, which the owner is

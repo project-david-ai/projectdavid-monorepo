@@ -133,8 +133,10 @@ together, and up to 240 more for the failures of a whole suite. A suite that run
 what ran, and the result says so. Where pytest runs them, the whole suites print no details of what fails: with
 thousands of old failures these take longer than the tests. A failure that is new is looked at again by itself,
 and that run prints them. Everything ends before the service gives the check up. The session's own
-limits (memory, processor time, lifetime) hold as for any command. When the session ends during the whole
-suites, the next check leaves them out and says so.
+limits (memory, processor time, lifetime) hold as for any command. When the tests bring the session to its limit
+of memory or of disk, the next check leaves the whole suites out and says so. A session that ended for another
+reason, or an answer of the sandbox that never came, says nothing of the tests: the next check asks for all of
+them.
 
 **What was not seen is no evidence**, neither for the work nor against it:
 
@@ -150,13 +152,25 @@ suites, the next check leaves them out and says so.
   file for which it breaks off alone counts as a test that fails. When it does so without the change too, that is
   told. A whole suite whose runner dies on its way is told as one of which the rest did not run, and it is a new
   failure when it came to its end on the starting state.
+- An exit code of 0 is no test. The known runners always say how many tests ran, and so does a command of any
+  other kind whose text names one of them. One that ends well without that number was stopped before it could: it
+  has shown nothing, and where it did so only with the change, that is a new failure. pytest is asked for more: a
+  part of the program in it says that it came to its end by itself, and was not told to stop. Only a command of
+  which nobody knows the runner, or for whose runner the project has named a reporter without totals, is taken at
+  its word, when the project had it before the Run or its owner named it, and the result says that it did not say
+  how many tests ran.
 
 **One and the same choice of tests.** What a test shows can hang on chance, and on the tests that run before it:
 some fail whenever they are the first to run. So a failure is the change's only when one choice of tests fails with
 the change and passes without it, and each side is asked again before it counts. A test that passes by itself on the
 work, or that fails by itself on the starting state only now and then, is told as one that comes and goes. Where it
 always fails there by itself, only the choice in which it had passed can tell: that choice runs once more with the
-change, and the test counts when it fails there too. A look that took longer than 30 seconds is not repeated.
+change, and the test counts when it fails there too. A look that took longer than 30 seconds is not repeated. Where
+the runner names a file, a class or a folder that failed as a whole, all tests that it holds are asked for.
+
+A command that runs no single files (a `Makefile`, a script) is judged by the names and the numbers that the runner
+behind it prints, those of pytest too. Its new tests run with it on the starting state, also beside old failures:
+one that shows the change is named there and not on the work, or, where no test is named, there are more failures.
 
 **The session's memory.** The service ends a session that holds more memory than it may, and what was installed in it
 is gone. The program therefore counts what the session holds while the tests run, and stops them when they have taken
@@ -180,11 +194,11 @@ into the workspace meanwhile makes the result worthless: the model is told to st
 | no test was added or changed, or none of them was seen to fail without the change and to pass with it, no test that the project had did so either, and the reply gives no reason | `Not verified: no test shows the change, and the reply does not say why.` |
 | the earlier version of a changed or removed test fails, and the reply gives no reason | `Not verified: tests that this task changed fail in their earlier version, and the reply does not say why.` |
 | the project declares no command, and the Run declared none | `Not verified: no way to run tests was found in this project.` |
-| the command does not start, or no test ran | `Not verified: the project's tests could not be run.` |
+| the command does not start, or none showed a test that ran | `Not verified: the project's tests could not be run.` |
 | files changed under the tests | `Not verified: files changed while the project's tests ran.` |
 | the session ended | `Not verified: the coding session ended while the project's tests ran.` |
 | the owner did not approve the run of the tests (approve mode) | `Not verified: the run of the project's tests was not approved.` |
-| the sandbox cannot run the check | `Not verified: the platform could not run the project's tests in this session.` |
+| the sandbox cannot run the check, or nobody heard what it found | `Not verified: the platform could not run the project's tests in this session.` |
 
 - **It passes.** The reply is stored with one line of the platform below it, and the Run completes:
   `Checked by the platform:` and what ran, how many tests passed, and everything that the owner should know
@@ -194,7 +208,9 @@ into the workspace meanwhile makes the result worthless: the model is told to st
   on, at most five times and within the Run's steps, or once when the Run changed nothing itself (section 1).
   Then the Run ends as `failed` with the text of the first
   fact; its last reply is stored with a line that begins with `Not verified by the platform:`.
-- **The last two rows** end the Run at once: another try of the model would change nothing.
+- **A refusal, and a sandbox that cannot run the check**, end the Run at once: another try of the model would change
+  nothing. After an answer that was only lost the Run goes on, and the model reads that this says nothing of its
+  work.
 
 The status is `failed` because the Run model has no other for work that ended without its proof. The reason
 code of the ledger's `agent_run_failed` is `unverified`, so that these Runs can be told from others.

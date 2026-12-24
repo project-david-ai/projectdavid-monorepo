@@ -126,12 +126,20 @@ COUNTS = tuple(
         r"^(?:#|\u2139) pass (?P<passed>\d+)$",  # node --test and TAP
         r"^(?:#|\u2139) fail (?P<failed>\d+)$",
         r"^(?:#|\u2139) (?:skipped|todo) (?P<skipped>\d+)$",
+        r"^\s*(?P<passed>\d+) tests? passed$",  # ava
+        r"^\s*(?P<failed>\d+) tests? failed$",
+        # pytest, where the platform's own plugin is not in it
+        r"^(?:=+ )?(?:\d+ \w+, )*(?P<passed>\d+) passed(?:, \d+ \w+)* in \d[\d.]*s\b",
+        r"^(?:=+ )?(?:\d+ \w+, )*(?P<failed>\d+) failed(?:, \d+ \w+)* in \d[\d.]*s\b",
+        r"^(?:=+ )?(?:\d+ \w+, )*(?P<failed>\d+) errors?(?:, \d+ \w+)* in \d[\d.]*s\b",
+        r"^(?:=+ )?(?:\d+ \w+, )*(?P<skipped>\d+) skipped(?:, \d+ \w+)* in \d[\d.]*s\b",
         r"^\s*(?P<passed>\d+) pass$",  # bun
         r"^\s*(?P<failed>\d+) fail$",
         r"^test result: \w+\. (?P<passed>\d+) passed; (?P<failed>\d+) failed; (?P<skipped>\d+) ig",
         r"^(?P<passed>ok)\s+\S+\s+(?:[\d.]+s|\(cached\))",  # go: its packages
         r"^(?P<failed>FAIL)\s+\S+\s+[\d.]+s",
-        r"^(?P<ran>\d+) (?:examples?|tests?|runs?)(?:, \d+ assertions)?, (?P<failed>\d+) failures?",
+        r"^(?:\d+ \w+, )*(?P<ran>\d+) (?:examples?|tests?|runs?)(?:, \d+ assertions)?"
+        r", (?P<failed>\d+) failures?",
         r"^OK \((?P<ran>\d+) tests?, ",  # phpunit
         r"^Tests: (?P<ran>\d+), Assertions: \d+",
         r"^(?:\[\w+\] )?Tests run: (?P<ran>\d+), Failures: (?P<failed>\d+), Errors: (?P<failed2>\d+)"
@@ -151,11 +159,29 @@ FAILED_NAMES = re.compile(
     r"|^\s*not ok \d+ -? ?(?P<tap>\S[^#\n]*)"
     r"|^\s*\u2716 (?!failing tests:$)(?P<spec>\S.*?)(?: \([\d.]+ms\))?$"
     r"|^\s*--- FAIL: (?P<go>\S+)|^test (?P<rust>\S+) \.\.\. FAILED|^rspec (?P<rspec>\S+)"
-    r"|^\(fail\) (?P<bun>.+?)(?: \[[\d.]+ms\])?$",
+    r"|^\(fail\) (?P<bun>.+?)(?: \[[\d.]+ms\])?$"
+    r"|^(?:FAILED|ERROR) (?P<pytest>\S+\.py(?:::\S.*?)?)(?: - .*)?$",
     re.M,
 )
 NODE_RUNNER = re.compile(
     r"\b(?:jest|vitest|mocha|ava)\b|\bnode\b.*--test\b|\breact-scripts test\b"
+)
+#: Runners that always say how many tests ran, in words that ``COUNTS`` knows. One that ends well
+#: and says nothing was stopped on its way: by the code that it tests, or by one in its place.
+COUNTING = re.compile(
+    r"\b(?:pytest|unittest|nose2|django|manage\.py test|go test|cargo test|rspec|phpunit)\b|"
+    + NODE_RUNNER.pattern
+)
+#: Node's runners say it unless the project names another reporter, in the command or in a file.
+REPORTER = re.compile(
+    r"(?:--reporters?[ =]|\s-R[ =]?|\breporters?\b[\"']?\s*:)\W*(?!(?:spec|dot|nyan|min|list|progress"
+    r"|landing|verbose|default|basic|tree|mochawesome)\b)\w"
+)
+NODE_SETTINGS = re.compile(r"(?:jest|vitest)\.config\.\w+|\.mocharc(?:\.\w+)?")
+#: How pytest is called, also through a program that gives it its environment.
+PYTEST_CALL = re.compile(
+    r"(?:(?:env|(?:uv|poetry|pipenv|pdm|hatch) run|coverage run -m|python3? -m|\w+=[^\s;&|<>$`]*) +)*"
+    r"pytest(?![\w.-])"
 )
 
 DEPTH = 3  # how deep below the root a package of its own is looked for
@@ -190,6 +216,7 @@ NEW_USER, NEW_MOUNTS, NEW_PIDS = 0x10000000, 0x00020000, 0x20000000
 #: takes itself out of the environment, for a project's tests may start pytest themselves.
 PLUGIN = """
 import json, os, re, time
+import pytest
 _path = os.environ.pop("PD_CHECK_RESULTS", None)
 _only = os.environ.get("PD_CHECK_ONLY")
 os.environ.pop("PYTEST_ADDOPTS", None)
@@ -217,11 +244,16 @@ def pytest_collection_modifyitems(config, items):
             names = set(json.load(handle))
         asked, others = [], []
         for item in items:
+            # by its own name, or that of what holds it: a class, a file or a folder
             name = re.sub("0x[0-9a-fA-F]+", "0x", item.nodeid)
-            whole = name.split("::")[0] + "::*"
-            (asked if name in names or whole in names else others).append(item)
+            held = [name[: end.start()] for end in re.finditer("::|/", name)]
+            held += [at + "/__init__.py" for at in held] + [name]
+            (asked if names.intersection(held) else others).append(item)
         config.hook.pytest_deselected(items=others)
         items[:] = asked
+def pytest_keyboard_interrupt(excinfo):
+    _say(stopped=True)
+@pytest.hookimpl(tryfirst=True)
 def pytest_sessionfinish(session, exitstatus):
     _say(finished=int(exitstatus))
 """
@@ -532,9 +564,16 @@ class Suite:
         self.language, self.kind = language, kind
         self.at = at  # ends with a slash, or is empty
         self.command, self.source = command, source
+        self.script = ""  # what the project has behind that command, where it says so
         self.declared = "start"  # or "run" (this Run wrote it), "owner"
         self.changed = False  # this Run gave the project another command
         self.own = None  # what the tests that this Run wrote showed on its work
+
+    @property
+    def counts(self):
+        """Whether its runner says how many tests ran, whenever it comes to its end."""
+        said = "{} {}".format(self.command, self.script)
+        return COUNTING.search(said) is not None and REPORTER.search(said) is None
 
     def holds(self, path):
         return path.startswith(self.at)
@@ -581,14 +620,23 @@ class Suite:
         names = [
             name[len(self.at) :] if name.startswith(self.at) else name for name in names
         ]
-        if self.kind in ("pytest", "unittest"):
-            command = "python -m " + self.kind
+        if self.kind == "unittest":
+            command = "python -m unittest"
+        elif self.kind == "pytest":
+            command = self.pytest("-m pytest")
         elif self.kind == "labels":
             command, names = self.command, [self.label(name) for name in names]
         else:
             command = self.command + (" --" if self.command.startswith("npm ") else "")
         command += " " + " ".join(shlex.quote(name) for name in names)
         return command if len(command) < LONGEST else self.command
+
+    def pytest(self, asked):
+        """Python with ``asked``, in the environment that the command gives its pytest."""
+        call = PYTEST_CALL.match(self.command).group(0)
+        return re.sub(r"(?:coverage run -m |python3? -m )?pytest$", "", call) + (
+            "python " + asked
+        )
 
     def without_pytest(self, files):
         """The tests of a project where pytest is not installed may still be Python's own kind."""
@@ -597,17 +645,17 @@ class Suite:
         self.kind = "unittest"
         self.command = "python -m unittest discover -v" + (" -s tests" if apart else "")
 
-    def script(self):
+    def program(self):
         return re.search(r"\S+\.py", self.command).group(0)
 
     def beside(self):
         """The directory of the runner, from which Django's runners name their tests."""
-        base = os.path.normpath(self.at + os.path.dirname(self.script()))
+        base = os.path.normpath(self.at + os.path.dirname(self.program()))
         return "" if base == "." else base + "/"
 
     def label(self, name):
         """How Django's runners name the tests of a file or a folder."""
-        base = os.path.dirname(self.script())
+        base = os.path.dirname(self.program())
         name = name[len(base) + 1 :] if base and name.startswith(base + "/") else name
         return (name[:-3] if name.endswith(".py") else name).replace("/", ".")
 
@@ -630,6 +678,7 @@ class Suite:
             "directory": self.at.rstrip("/"),
             "source": self.source,
             "declared": self.declared,
+            "counts": self.counts,
         }
 
 
@@ -646,7 +695,9 @@ def python_suite(root, at, files):
             return Suite("python", at, "pytest", "python -m pytest", at + name)
     for name in ("runtests.py", "tests/runtests.py"):
         if at + name in files:
-            return Suite("python", at, "labels", "python " + name + " -v 2", at + name)
+            suite = Suite("python", at, "labels", "python " + name + " -v 2", at + name)
+            suite.script = read(root, at + name)
+            return suite
     if at + "manage.py" in files:
         return Suite(
             "python", at, "labels", "python manage.py test -v 2", at + "manage.py"
@@ -660,6 +711,13 @@ def node_suite(root, at, files):
     package = parsed(read(root, at + "package.json"))
     script = scripts_of(package).get("test")
     source = at + "package.json"
+    named = [name for name in ("jest", "mocha") if name in package]
+    settings = [json.dumps({name: package[name]}) for name in named]
+    settings += [
+        read(root, path)
+        for path in files
+        if path.startswith(at) and NODE_SETTINGS.fullmatch(path[len(at) :])
+    ]
     if isinstance(script, str) and script.strip() and "no test specified" not in script:
         manager = "npm"
         for lock, name in (
@@ -670,7 +728,9 @@ def node_suite(root, at, files):
             if (at + lock in files or lock in files) and shutil.which(name.split()[0]):
                 manager = name
         kind = "node" if NODE_RUNNER.search(script.split("&&")[-1]) else "other"
-        return Suite("node", at, kind, manager + " test", source)
+        suite = Suite("node", at, kind, manager + " test", source)
+        suite.script = "\n".join([script, *settings])
+        return suite
     used = {}
     for field in ("dependencies", "devDependencies"):
         used.update(package[field] if isinstance(package.get(field), dict) else {})
@@ -680,7 +740,9 @@ def node_suite(root, at, files):
         ("mocha", "mocha"),
     ):
         if name in used:
-            return Suite("node", at, "node", "npx --no-install " + command, source)
+            suite = Suite("node", at, "node", "npx --no-install " + command, source)
+            suite.script = "\n".join(settings)
+            return suite
     return None
 
 
@@ -704,10 +766,8 @@ def documented_suite(root, files):
             for part in [line] + re.findall(r"`([^`]+)`", line):
                 if KNOWN_COMMAND.fullmatch(part.strip()):
                     command = part.strip()
-                    pytest = re.search(r"\bpytest\b", command) is not None
-                    return Suite(
-                        "any", "", "pytest" if pytest else "other", command, name
-                    )
+                    kind = "pytest" if PYTEST_CALL.match(command) else "other"
+                    return Suite("any", "", kind, command, name)
     for name in ("Makefile", "makefile", "GNUmakefile"):
         target = (
             re.search(r"^(test|check)\s*:(?!=)", read(root, name), re.M)
@@ -759,13 +819,8 @@ def suites_of(config, work):
     this Run wrote. The first are those of the code that it changed."""
     own = config.get("command")
     if own:
-        suite = Suite(
-            "any",
-            "",
-            "pytest" if re.match(r"(?:python3? -m )?pytest\b", own) else "other",
-            own,
-            "",
-        )
+        kind = "pytest" if PYTEST_CALL.match(own) else "other"
+        suite = Suite("any", "", kind, own, "")
         suite.declared = "owner"
         return [suite]
     now = find_suites(work.root, work.files)
@@ -1028,12 +1083,8 @@ class Runner:
         self.until = now + config["seconds"] - END_SECONDS
 
     def has_pytest(self, suite):
-        return (
-            self.stage(
-                suite, "python -c 'import pytest'", self.left(30), (), (), self.env
-            ).code
-            == 0
-        )
+        command = suite.pytest("-c 'import pytest'")
+        return self.stage(suite, command, self.left(30), (), (), self.env).code == 0
 
     def left(self, most=None):
         """Seconds that a stage beside the whole suite may take."""
@@ -1242,9 +1293,10 @@ class Runner:
     def read_results(self, suite, ran, results):
         """What ran and what failed: from the plugin for pytest, else from the runner's words."""
         if results is not None:
-            did, began = {}, {}
+            did, began, said = {}, {}, set()
             for line in read("/", results, 64 << 20).splitlines():
                 fact = parsed(line)
+                said.update(fact)
                 name = str(fact.get("id"))
                 if "loaded" in fact:
                     ran.seen.add(same(suite.at + name))
@@ -1274,10 +1326,11 @@ class Runner:
             ran.passed = sum(1 for how in did.values() if how == "passed")
             ran.skipped = sum(1 for how in did.values() if how == "skipped")
             ran.counted = bool(did)
-            # 1: tests failed, and then it named one; 5: there was none to run
-            ran.ended = ran.code in (0, 5) or ran.code == 1 and bool(ran.failed or did)
-            if did or ran.ended:
-                return
+            # 1: tests failed, and then it named one; 5: there was none to run. Only the plugin says
+            # that it came to its end: code can end the process, with any exit code, or take its place.
+            whole = "finished" in said and "stopped" not in said
+            ran.ended = whole and (ran.code in (0, 5) or ran.code == 1 and bool(did))
+            return
         numbers = {}
         for pattern in COUNTS:
             for match in pattern.finditer(ran.output):
@@ -1288,7 +1341,7 @@ class Runner:
                         numbers[name] = numbers.get(name, 0) + (
                             int(value) if value.isdigit() else 1
                         )
-        ran.ended = ran.code == 0 or ran.complete and ran.counted
+        ran.ended = ran.complete and ran.counted or ran.code == 0 and not suite.counts
         if not ran.counted and suite.kind in ("labels", "unittest"):
             # without its last words it still said how each test did, as it went
             for unit, of, how in UNIT_LINE.findall(ran.output):
@@ -1366,11 +1419,6 @@ def above(suite, name):
     return held
 
 
-def asked(ran, names):
-    """These tests for the plugin; of a file for which the runner broke off, all that it holds."""
-    return [name + "::*" if name in ran.silent else name for name in names if name]
-
-
 def whole_too(ran, before):
     """Whether a command that failed without the name of a test is an "old" failure, by what
     ``before`` showed of the starting state, or an "unseen" one; else it is new."""
@@ -1378,7 +1426,7 @@ def whole_too(ran, before):
         return "unseen"
     if before.tests and not ran.tests or before.ended and ran.broke:
         return "new"  # there it ran tests, or came to its end
-    if before.code or before.failures:
+    if before.code or before.failures or before.broke:
         return "old"
     return "new" if before.complete else "unseen"
 
@@ -1498,7 +1546,7 @@ class Check:
         apart = ran.silent.difference(self.work.old, self.folders)
         there = {*self.work.old, *self.folders, *apart}
         there = [path for path in files if path in there]
-        choice = asked(ran, names)
+        choice = [name for name in names if name]
         if single and there:
             back = [path for path in back if path not in apart]
             before = runner.each(
@@ -1530,7 +1578,7 @@ class Check:
                     back,
                     say_so=say_so,
                     whole=room > KEPT_SECONDS,
-                    tests=() if nameless else asked(ran, names),
+                    tests=() if nameless else names,
                 )
             if not single:
                 old, unseen = (
@@ -1561,7 +1609,7 @@ class Check:
                     name: {how} for name, how in self.shown(suite, again, named).items()
                 }
             passed = {name for name in named if "passed" in did[name]}
-            if again.code == 0 and not (nameless and single):
+            if again.code == 0 and again.ended and not (nameless and single):
                 passed.add(None)
             report["flaky"] += [name for name in failed if name in passed]
             failed = [name for name in failed if name not in passed]
@@ -1614,7 +1662,7 @@ class Check:
             back,
             configuration,
             say_so,
-            asked(ran, names),
+            names,
             ran.silent,
         )
 
@@ -1747,13 +1795,13 @@ class Check:
         else:
             ran = now  # none of them runs on the work
         shows = "passed" in self.shown(suite, now, ran.failed).values()
-        if not ran.failed and not ran.exact and (ran.code or ran.failures):
-            # it does not name what fails there: is all well now?
-            shows = now.code == 0
+        named = ran.exact or ran.failed or not (ran.code or ran.failures)
+        if not named:  # what fails there: is all well now, or less wrong?
+            shows = now.code == 0 or ran.failures > now.failures
         if not shows and now.failed:
             self.excerpt("The output of the tests of this task", now.output, 3000)
-        # only the time is an excuse for what was not seen
-        known = shows or ran.complete and now.complete
+        # the time is an excuse for what was not seen, and so is a command that says nothing at all
+        known = shows or ran.complete and now.complete and (named or ran.counted)
         return {"files": added, "fail_before": shows if known else None}
 
     def old_versions(self, suite, files, report):
@@ -1775,7 +1823,7 @@ class Check:
                 files,
                 runner.left(KEPT_SECONDS),
                 work.back,
-                tests=asked(ran, failed),
+                tests=failed,
                 alone=ran.silent,
             )
             old, unseen = self.there_too(suite, failed, before)
@@ -1830,9 +1878,9 @@ class Check:
         # its failures are looked at twice: on the starting state, and once more
         looks = time.monotonic() + 2 * KEPT_SECONDS
         runner.other_until = max(runner.other_until, looks)
-        if ran.failed or ran.failures or ran.code:
+        if ran.failed or ran.failures or ran.code or ran.broke:
             self.sort_failures(suite, ran, report, configuration, whole=True)
-        elif suite.kind == "other" and ran.complete:
+        if suite.kind == "other" and ran.complete and not report["new"]:
             # its tests cannot be asked for by file
             tests = [path for path in self.work.tests() if suite.runs(path)]
             if tests:
