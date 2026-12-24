@@ -921,12 +921,13 @@ collected, 2943 mutants and 120 gaps (1 open, 119 closed).
 - [X] T192 MEDIUM [US4] Refuse the coding tool together with deep research: GAP-137 (medium; INV-COD-01 restated; 016: T171). 1 test function [done 2026-12-24]
 - [X] T196 MEDIUM [US4] Run an approved command in no shell that took its shell's place unsaid: GAP-140 (medium; INV-COD-27 restated; 016: T183). 7 test functions of 10 cases in `test_coding_terminal.py` and `test_coding_agent.py`, and 6 cases more of another; 10 required mutants (M-COD27-80 to -89), and one older one follows the engine [done 2026-12-24]
 - [X] T197 LOW [US4] Let the platform's check set one command more aside than the background holds, and never a second: INV-COD-46 restated, no gap, for background commands are in no release (016: T184). 1 test function in `test_coding_terminal.py`; 3 required mutants (M-COD46-60 to -62), and one older one follows the check [done 2026-12-24]
+- [X] T198 MEDIUM [US4] Join dev's change by which a Run holds instructions only when its request gave them: Ergo keeps the one clock of its Run (INV-RUN-08), blank instructions count as none, and a Run may open the addresses named in the instructions its model is told (INV-COD-51). 1 test function in `test_coding_outside.py` and 2 in Core's own suite; 1 required mutant (M-COD51-18), and M-COD51-08 follows the change [done 2026-12-24]
 
 **Checkpoint (2026-12-23, what an independent reading of the whole change found)**: INV-RUN-12 and INV-CNV-11
 are added and enforced; INV-COD-01, INV-COD-03, INV-COD-12, INV-COD-13, INV-COD-15, INV-COD-16, INV-COD-27, INV-COD-28,
 INV-COD-36, INV-COD-37, INV-COD-38, INV-COD-39, INV-COD-41, INV-COD-42, INV-COD-44, INV-COD-46, INV-COD-49,
 INV-COD-50, INV-HRN-05, INV-INF-09, INV-INF-14, INV-INF-15, INV-INF-16, INV-RUN-08, INV-RUN-11, INV-SBX-06,
 PI-13 and PI-21 are restated; GAP-124, GAP-126, GAP-131, GAP-132, GAP-127, GAP-128, GAP-133, GAP-134, GAP-135,
-GAP-136, GAP-137 and GAP-140 are registered and closed; none but GAP-53 is encoded as an expected failure; 3313 of 3313
-mutants are killed (296 of them new). The counts are 210 invariants in 17 contexts, 3345 invariant test cases, 4362
-without the mutants (156 of them on MySQL), 7675 collected, 3313 mutants and 132 gaps (1 open, 131 closed).
+GAP-136, GAP-137 and GAP-140 are registered and closed; none but GAP-53 is encoded as an expected failure; 3314 of 3314
+mutants are killed (372 of them new). The counts are 210 invariants in 17 contexts, 3348 invariant test cases, 4365
+without the mutants (156 of them on MySQL), 7679 collected, 3314 mutants and 132 gaps (1 open, 131 closed).
