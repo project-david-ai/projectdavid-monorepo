@@ -4,7 +4,7 @@ Reverse-engineered from `packages/orm` (the shared persistence model), `packages
 published request and response language), `apps/core` (the services that enforce the rules) and
 `packages/sdk` (the main client). Invariant ids refer to
 [contracts/invariants.md](contracts/invariants.md); the catalogue behind it is
-`tests/invariants/invariants.yaml`. Each context's own spec holds its detailed data model
+`tests/invariants/invariants.yaml` (its gaps in `gaps.yaml`). Each context's own spec holds its detailed data model
 (`specs/0NN-<context>/data-model.md`); this file keeps the map and the flows between contexts.
 
 ## Context map

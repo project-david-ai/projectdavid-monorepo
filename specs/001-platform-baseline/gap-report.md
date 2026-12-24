@@ -89,14 +89,14 @@ GAP-132 registered and closed, no amendment; when a coding Run pays for a summar
 closed with INV-COD-12, INV-COD-13 and INV-COD-36 restated, no amendment; a second independent reading of the coding agent: GAP-127 registered and closed with INV-COD-27
 restated, no amendment), 2026-12-24 (the same reading: GAP-128 registered and closed with INV-COD-27 restated,
 no amendment) |
-**Constitution**: v6.3.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (209 invariants, 126 gaps: 1 open, 125 closed)
+**Constitution**: v6.3.1 |
+**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (209 invariants, 126 gaps: 1 open, 125 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 3116 of 3116 required mutants of those guards are killed by the suite. The
+enforced in code, and 3182 of 3182 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -409,7 +409,7 @@ what a deployer must do about it is in
 [../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md). A gap
 that is registered and not yet fixed is encoded as a strict expected failure
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated. The 123 closed ones keep their entries
+catalogue is updated. The 125 closed ones keep their entries
 (`status: closed`, resolution, regression tests), and required mutants that reopen them are
 killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
 release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
@@ -3876,8 +3876,8 @@ Found by an independent reading of the whole change that asked what becomes of t
 
 ## What was verified and what was not
 
-- **Verified offline**: 3096 invariant test cases against the real production code (209 invariants,
-  17 contexts), 3116 required mutants (all killed), registry checks for catalogue, markers, kill
+- **Verified offline**: 3194 invariant test cases against the real production code (209 invariants,
+  17 contexts), 3182 required mutants (all killed), registry checks for catalogue, markers, kill
   list, closed gaps and rendered contracts. 156 of the cases and 14 of the mutants need a MySQL server
   on the same machine: about 13 minutes and 2 minutes. The other tests take about 2 to 13 minutes on 4 cores
   (688 seconds as an unprivileged user for the 2335 after the writers of one Run on a MySQL server

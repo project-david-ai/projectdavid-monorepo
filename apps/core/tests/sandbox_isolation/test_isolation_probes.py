@@ -6,7 +6,7 @@ inside the sandbox image). ``none`` and ``firejail`` are the unsafe,
 development-only runtimes, selectable only with an acknowledgement
 (``SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE``); what each is known to leave open
 carries a strict xfail naming the property. They are not open gaps (GAP-21 to
-GAP-24 are closed in ``tests/invariants/invariants.yaml``): they document what the
+GAP-24 are closed in ``tests/invariants/gaps.yaml``): they document what the
 acknowledgement means, and if someone changes a runtime so that a probe passes,
 the test turns into an unexpected pass and fails, so the declared flags below
 have to change with it.

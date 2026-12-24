@@ -1,4 +1,18 @@
 <!--
+Sync Impact Report (6.3.1)
+- Version change: 6.3.0 -> 6.3.1 (PATCH: a clarification of where the catalogue is kept; no principle,
+  invariant or process changes).
+- The catalogue's gaps move from tests/invariants/invariants.yaml to tests/invariants/gaps.yaml beside it,
+  because with them the first file passed the 500 KB that the repository's pre-commit check allows. The two
+  are read as one book, and the rendered contracts are made from both.
+- Sections changed: Domain model and invariant catalogue names both files. All principles are unchanged.
+- Templates: plan, spec and tasks templates need no change.
+- Dependent documents: the suite's README, and the plan, research, quickstart, data model and gap report of
+  001 name the second file. The rendered register of closed gaps moves from contracts/invariants.md of 001
+  to contracts/closed-gaps.md beside it, for the same size.
+-->
+
+<!--
 Sync Impact Report (6.3.0)
 - Version change: 6.2.0 -> 6.3.0 (MINOR: principle X gains a requirement; nothing is weakened or removed).
   It takes effect when the pull request that carries it merges: the check of a coding Run's work (spec
@@ -885,8 +899,8 @@ Invariants: INV-AUT-01 to 22.
 - The domain model (bounded contexts, aggregates, value objects, process invariants) is
   `specs/001-platform-baseline/data-model.md` (the context map and the flows between contexts)
   together with the data model in each bounded context's own spec. The catalogue
-  `tests/invariants/invariants.yaml` is the single source of truth for invariant ids, rules,
-  status and gaps; the human-readable contracts (the whole catalogue in
+  `tests/invariants/invariants.yaml`, with its gaps in `gaps.yaml` beside it, is the single source
+  of truth for invariant ids, rules, status and gaps; the human-readable contracts (the whole catalogue in
   `specs/001-platform-baseline/contracts/invariants.md`, each context's slice in its spec) are
   generated from it.
 - Every bounded context has its own spec under `specs/`, named in the catalogue; a new context
@@ -936,4 +950,4 @@ reject a pull request that makes a catalogued invariant unprovable, deletes a ga
 fixing the gap, or leaves a required mutant alive. Exceptions are recorded as gaps, never as
 silent omissions.
 
-**Version**: 6.3.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-23
+**Version**: 6.3.1 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-24

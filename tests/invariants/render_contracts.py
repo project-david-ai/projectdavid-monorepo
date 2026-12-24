@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Render the invariant catalogue and the kill list into the Spec Kit contracts.
 
-Writes, from ``invariants.yaml``, ``mutation/kill_list*.yaml`` and the suite's markers:
+Writes, from ``invariants.yaml``, ``gaps.yaml``, ``mutation/kill_list*.yaml`` and the suite's markers:
 
 * ``specs/001-platform-baseline/contracts/invariants.md``: the whole catalogue;
+* ``specs/001-platform-baseline/contracts/closed-gaps.md``: the gaps that are closed, of all
+  contexts (a file of their own: with them the catalogue's passed 500 KB);
 * ``specs/001-platform-baseline/contracts/mutation-kill-list.md``: the kill list, but for the
   mutants of the contexts that have a list of their own (``LISTED_AT_HOME``), each in its
   ``<spec>/contracts/mutation-kill-list.md``;
@@ -199,7 +201,7 @@ def render_invariants(catalogue: dict, mutants: list[dict], index: Index) -> str
     gaps = {gap["id"]: gap for gap in catalogue["gaps"]}
     by_invariant = _by_invariant(mutants)
 
-    out = [HEADER.format(source="invariants.yaml")]
+    out = [HEADER.format(source="invariants.yaml and gaps.yaml")]
     out.append("# Domain invariants\n")
     out.append(
         "The non-negotiable rules of the platform's domain model, reverse-engineered from the code "
@@ -253,8 +255,25 @@ def render_invariants(catalogue: dict, mutants: list[dict], index: Index) -> str
     )
     out.extend(_gap_table(_open(catalogue["gaps"])))
     if closed:
-        out.append("\n### Closed gaps\n")
-        out.extend(_closed_gap_table(closed))
+        out.append(
+            f"\nThe {len(closed)} closed gaps, how each was resolved and what proves it: "
+            "[closed-gaps.md](closed-gaps.md)."
+        )
+    return "\n".join(out).rstrip() + "\n"
+
+
+def render_closed_gaps(catalogue: dict) -> str:
+    """The closed gaps of all contexts, out of the catalogue's own file, which they took past the
+    500 KB that the repository's pre-commit check allows."""
+    out = [HEADER.format(source="gaps.yaml")]
+    out.append("# Closed gaps\n")
+    out.append(
+        "Gaps that the code no longer has. Each keeps its id and its record: its former expected "
+        "failure is an ordinary regression test, and a required mutant reopens it. Open gaps and "
+        "the rules themselves: [invariants.md](invariants.md); details and evidence: "
+        "[gap-report.md](../gap-report.md).\n"
+    )
+    out.extend(_closed_gap_table(_closed(catalogue["gaps"])))
     return "\n".join(out).rstrip() + "\n"
 
 
@@ -282,7 +301,7 @@ def render_context(key: str, catalogue: dict, mutants: list[dict], index: Index)
     modules = sorted({node.split("::")[0] for node in proofs})
     baseline = BASELINE
 
-    out = [HEADER.format(source="invariants.yaml")]
+    out = [HEADER.format(source="invariants.yaml and gaps.yaml")]
     out.append(f"# Invariants: {context['name']}\n")
     out.append(
         f"The non-negotiable rules of the `{key}` bounded context: its slice of the domain "
@@ -456,6 +475,7 @@ def render() -> dict[str, str]:
         str(BASELINE / "contracts" / "mutation-kill-list.md"): render_kill_list(
             catalogue, mutants
         ),
+        str(BASELINE / "contracts" / "closed-gaps.md"): render_closed_gaps(catalogue),
     }
     for key, context in catalogue["contexts"].items():
         spec = PurePosixPath(context["spec"])

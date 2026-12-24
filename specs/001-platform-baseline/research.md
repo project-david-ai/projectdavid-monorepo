@@ -62,8 +62,8 @@
 
 ### D4. Single source of truth for the catalogue
 
-- **Decision**: `tests/invariants/invariants.yaml` holds ids, rules, status, code locations and
-  gaps; `contracts/invariants.md` and `contracts/mutation-kill-list.md` are generated; the
+- **Decision**: `tests/invariants/invariants.yaml` holds ids, rules, status and code locations,
+  and `gaps.yaml` beside it the gaps; `contracts/invariants.md` and `contracts/mutation-kill-list.md` are generated; the
   registry test fails when they are stale, when a status disagrees with the tests, when a code
   location no longer exists, or when an enforced invariant lacks a mutant.
 - **Rationale**: documents and tests drift apart unless one is generated from the other.

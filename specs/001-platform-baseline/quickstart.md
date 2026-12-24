@@ -12,7 +12,7 @@ pip install -r /tmp/core-reqs.txt pytest pyyaml
 
 cd tests/invariants
 python -m pytest -m "not mutation"     # invariants, gaps and registry checks (about 12 min on 4 cores)
-python -m pytest                       # everything, including the 3116 required mutants (about 80 min on 4 cores)
+python -m pytest                       # everything, including the 3182 required mutants (about 80 min on 4 cores)
 ```
 
 The tests that let two requests meet on MySQL (marker `mysql`, and 14 of the mutants) are skipped
@@ -38,7 +38,7 @@ decision since 2026-12-19 until the maintainer decides whether ordinary Runs ado
 condensation of coding Runs (see [005](../005-run-execution/tasks.md) and
 [016](../016-coding-agent/research.md), M11); every other gap is closed. A gap that is registered
 and not yet fixed is a strict expected failure; an `XPASS(strict)` failure means that a gap was fixed: update the invariant's
-`status` and the gap entry in `invariants.yaml`, then re-render the contracts.
+`status` in `invariants.yaml` and the gap entry in `gaps.yaml`, then re-render the contracts.
 
 ## Work with the kill list
 
@@ -56,7 +56,7 @@ invisible, mutate both layers in one mutant.
 
 ## Change an invariant
 
-1. Edit `invariants.yaml` (rule, status, code locations, gaps).
+1. Edit `invariants.yaml` (rule, status, code locations) and `gaps.yaml` (the gaps).
 2. Add or change the tests; mark them `@pytest.mark.invariant("INV-...")`, and gap tests with
    `@gap("GAP-..", "...")` from `invariant_support`.
 3. Add a mutant to `mutation/kill_list.yaml` (or, for the coding agent's context,
@@ -86,7 +86,7 @@ When a fix makes a gap's strict expected failures report `XPASS(strict)`:
 
 1. Remove the `@gap(...)` marker from those tests; they stay as the gap's regression tests.
 2. In `invariants.yaml`, set the invariant's `status` (usually `enforced`) and drop the gap from
-   its `gaps` list; on the gap, set `status: closed`, `encoded_by: []`, a `resolution` and the
+   its `gaps` list; on the gap, in `gaps.yaml`, set `status: closed`, `encoded_by: []`, a `resolution` and the
    `regression_tests`. The gap stays registered and in `gap-report.md`.
 3. Add at least one required mutant that reopens the gap and maps to its regression tests
    (`test_registry.py` checks this), then run the steps of "Change an invariant" from step 4.
