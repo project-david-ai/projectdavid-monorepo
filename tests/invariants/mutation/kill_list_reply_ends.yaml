@@ -1535,3 +1535,12 @@ mutants:
     tests:
       - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[vllm]"
     rationale: "The vLLM worker tells the client that the Run is complete at the end of such a turn."
+
+  - id: M-COD36-77
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "        if malformed_frame and (\n            effective_finish_reason is None\n            or not (\n                broke_off(effective_finish_reason)\n                or effective_finish_reason == \"length\"\n            )\n        ):\n"
+        replace: "        if malformed_frame and effective_finish_reason in (None, \"stop\", \"tool_calls\"):\n"
+    tests: [test_coding_reply_ends.py::test_the_vllm_client_hands_over_how_a_reply_ended]
+    rationale: A reply with a piece missing is taken for whole where its server has a word of its own for the end.

@@ -15,7 +15,7 @@ Aggregates: Run.
 | process | 4 | 1 | 0 | 5 |
 | **all** | 16 | 1 | 0 | 17 |
 
-76 test functions prove them, 1 open gap touches them (12 closed) and 210 mutants are required to be killed.
+77 test functions prove them, 1 open gap touches them (12 closed) and 210 mutants are required to be killed.
 
 ## Verify
 
@@ -128,7 +128,7 @@ Core's log does not hold what is said in a Run, a chat or a coding task, on any 
 A stop of the API in order, as at a release or a restart, leaves no Run behind that it was serving, a chat's or a coding task's. The server gives the requests that are open some seconds to end by themselves and cancels the rest, Core cancels the coding Runs that keep running without a request (PI-21), and it waits until each of them has ended its Run: as `cancelled`, with its Actions answered and its record written, as after its owner's cancel, so that the thread takes the next Run. The wait has a limit, and both together are shorter than the ten seconds after which a container is killed. What a process leaves that is killed or lost is not this rule's.
 
 - Code: `apps/core/src/api/entities_api/services/coding_frames.py::stop_all`, `apps/core/src/api/entities_api/services/coding_frames.py::STOP_SECONDS`, `apps/core/src/api/entities_api/services/request_activity.py::RequestActivityRegistry`, `apps/core/src/api/entities_api/services/request_activity.py::RequestActivityMiddleware`, `apps/core/src/api/entities_api/app.py::create_app`, `apps/core/docker/api/supervisord.conf`
-- Tests: `test_coding_agent.py::test_a_stop_of_core_does_not_wait_for_ever`, `test_coding_agent.py::test_a_stop_of_core_lets_every_open_reply_end_its_run`, `test_coding_agent.py::test_the_api_stops_within_the_time_that_a_container_is_given`
+- Tests: `test_coding_agent.py::test_a_stop_of_core_does_not_wait_for_ever`, `test_coding_agent.py::test_a_stop_of_core_lets_every_open_reply_end_its_run`, `test_coding_agent.py::test_the_api_stops_within_the_time_that_a_container_is_given`, `test_coding_agent.py::test_the_development_example_stops_within_the_same_time`
 - Closed gaps: GAP-132 (high)
 - Mutants: M-RUN12-01 to M-RUN12-05
 

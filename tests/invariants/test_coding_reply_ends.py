@@ -1380,6 +1380,16 @@ def test_the_vllm_client_hands_over_how_a_reply_ended(monkeypatch, reader):
         assert (end["type"], end["reason"]) == ("provider_finish", reason or "stop")
     assert ask(said("Hello", finish=None, done=False))[-1]["reason"] is None
     assert ask(said("Hello", garbage="no JSON"))[-1]["reason"] == "malformed_sse"
+    # A frame that cannot be read leaves no whole reply, whatever word its server has for the
+    # end; a reply that ran into its limit, or that says it broke off, keeps its word.
+    for word, told in (
+        ("eos", "malformed_sse"),
+        ("end_turn", "malformed_sse"),
+        ("length", "length"),
+        ("abort", "abort"),
+    ):
+        answer = said("Hello", finish=word, garbage="no JSON")
+        assert ask(answer)[-1]["reason"] == told, word
     for error in ({"message": "h-31"}, {"object": "error", "message": "h-31"}):
         frame = {"error": error} if "object" not in error else error
         body = f"data: {json.dumps(frame)}\n\ndata: [DONE]\n\n"

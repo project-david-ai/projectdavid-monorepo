@@ -14,6 +14,7 @@ from src.api.entities_api.clients.call_faults import (
     BrokenAnswer,
     ProviderFault,
     UnreadCall,
+    broke_off,
     finish_word,
     not_whole,
     server_words,
@@ -1204,7 +1205,16 @@ class DeltaNormalizer:
         # normalizer has no incomplete protocol state. Never override length,
         # content_filter, error, or another explicit finish reason.
         effective_finish_reason = last_finish_reason
-        if malformed_frame and effective_finish_reason in (None, "stop", "tool_calls"):
+        # A reply with a frame that cannot be read is no whole one, whatever word for its end
+        # its server has; one that already says it is none keeps its word, and so does
+        # ``length``, which its model can be told of.
+        if malformed_frame and (
+            effective_finish_reason is None
+            or not (
+                broke_off(effective_finish_reason)
+                or effective_finish_reason == "length"
+            )
+        ):
             effective_finish_reason = "malformed_sse"
         elif (
             sse_done

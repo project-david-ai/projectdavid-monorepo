@@ -69,6 +69,9 @@ from src.api.entities_api.utilities import safe_errors
 
 from invariant_support import COMPOSE_SOURCES, SharedRedis, answer, principal
 
+#: The checkout itself, for the files that the copied trees of a mutant run do not hold.
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
 validator = ValidationInterface()
 
 SECRET = "coding-suite-secret-0123456789abcdef"
@@ -3038,6 +3041,15 @@ def test_the_api_stops_within_the_time_that_a_container_is_given(code_root):
     assert limit is not None, "without a limit the server waits for every open reply"
     assert int(limit[1]) + coding_frames.STOP_SECONDS <= 8
     assert int(api.get("stopwaitsecs", "10")) == 10
+
+
+@pytest.mark.invariant("INV-RUN-12")
+def test_the_development_example_stops_within_the_same_time():
+    """It starts the server itself, so it has to give the limit itself."""
+    example = REPO_ROOT / "apps/core/docker-compose.dev.example.yml"
+    api = yaml.safe_load(example.read_text(encoding="utf-8"))["services"]["api"]
+    command = api["command"]
+    assert command[command.index("--timeout-graceful-shutdown") + 1] == "4"
 
 
 async def _frames(*texts):
