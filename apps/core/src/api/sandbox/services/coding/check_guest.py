@@ -93,6 +93,11 @@ PLAIN = re.compile(
 PLAIN_RUNNER = re.compile(
     r"\b(?:mocha|ava)\b|\bnode\b.*--test\b|\btest(?:Match|Regex)\b|\binclude\b"
 )
+#: What a project is specified in: prose below ``specs/`` or ``spec/``. A folder of that name can also
+#: hold tests and what they compare with, such as expected output.
+SPECIFIED = re.compile(
+    r"(?:^|/)specs?/(?:.*/)?[^/]+\.(?:md|markdown|mdx|rst|adoc|org)$", re.I
+)
 #: Code of languages that have no names for their test files: there a directory of tests says it.
 NAMELESS = re.compile(
     r"\.(?:c|cc|cpp|cxx|sh|bash|bats|pl|t|lua|sql|r|jl|hs|ml|swift|cs|fs|clj|erl|zig|nim)$",
@@ -223,9 +228,18 @@ COUNTING = re.compile(
 REPORTER = re.compile(
     r"(?:--reporters?[ =]|\s-R[ =]?|\breporters?\b[\"']?\s*:)\W*(?!(?:spec|dot|nyan|min|list|progress"
     r"|landing|verbose|default|basic|tree|mochawesome)\b)\w"
+    r"|--test-reporter[ =][\"']?(?!(?:spec|tap)\b)\w"  # nor do Node's others
     r"|(?<!\S)[1&]?>>?\s*[\w./$~\"']"  # nor where what it prints goes into a file
 )
 NODE_SETTINGS = re.compile(r"(?:jest|vitest)\.config\.\w+|\.mocharc(?:\.\w+)?")
+#: Patterns of a runner that take in code as well by their name, such as unittest's ``test*.py``:
+#: a file that only such a pattern takes counts as one of tests when it says that it is one.
+BROAD = frozenset(("*.py", "test*.py"))
+DEFINES = re.compile(
+    r"^\s*(?:async\s+)?def\s+test|^\s*class\s+\w*Test|\bTestCase\b|^\s*>>> "
+    r"|\b(?:test|it|describe|suite)(?:\.\w+)?\s*\(|\bnode:test\b",
+    re.M,
+)
 #: How pytest is called, also through a program that gives it its environment.
 PYTEST_SETTINGS = (
     "pytest.ini",
@@ -276,12 +290,17 @@ import pytest
 _path = os.environ.pop("PD_CHECK_RESULTS", None)
 _only = os.environ.get("PD_CHECK_ONLY")
 os.environ.pop("PYTEST_ADDOPTS", None)
+os.environ.pop("PYTEST_PLUGINS", None)
 def _say(**fact):
     if _path:
         with open(_path, "a") as handle:
             handle.write(json.dumps(fact) + "\\n")
+@pytest.hookimpl(tryfirst=True)
 def pytest_configure(config):
     global _path
+    # all tests run: what the command says to stop at a failure is not taken
+    config.option.maxfail = 0
+    config.option.stepwise = False
     if hasattr(config, "workerinput"):
         _path = None
 def pytest_runtest_logstart(nodeid, location):
@@ -313,6 +332,24 @@ def pytest_keyboard_interrupt(excinfo):
 def pytest_sessionfinish(session, exitstatus):
     _say(finished=int(exitstatus))
 """
+
+
+#: What stops other runners at a failure: the command that has it, and how it says so.
+STOPS = (
+    (r"\bunittest\b|\b(?:manage|runtests)\.py\b", r"\s(?:-f|--failfast)(?!\S)"),
+    (r"\bgo test\b", r"\s-failfast(?!\S)"),
+)
+
+
+def all_run(command):
+    """A test command that runs every test: a failure that was there before, such as ``-f`` of
+    unittest stops at, must not keep a new one behind it from being seen."""
+    for runner, stop in STOPS:
+        if re.search(runner, command):
+            command = re.sub(stop, "", command)
+    if "--no-fail-fast" in command:
+        return command
+    return re.sub(r"\bcargo test\b", "cargo test --no-fail-fast", command, count=1)
 
 
 #: One broken module must not keep the others from being run, nor the first failure the rest.
@@ -512,10 +549,20 @@ class Work:
             if now != content(os.path.join(self.start, path)):
                 self.changed[path] = now or ""
         files = not_ignored(config)
+        #: New files of code, and of how tests run, that a ``.gitignore`` leaves out: the tests see
+        #: them, and neither a download nor a push of the work holds them.
+        self.ignored = []
         if files is None:
             files = walk(self.root, known)
         else:  # a runner reads its settings whether or not the repository ignores them
-            files += filter(is_setting, walk(self.root, known))
+            there = walk(self.root, known)
+            self.ignored = [
+                path
+                for path in sorted(set(there) - set(files) - self.old)
+                if (is_code(path) or is_setting(path))
+                and not made_by_tools(self.root, path, known)
+            ]
+            files += filter(is_setting, there)
         for path in files:
             if path not in self.old and not made_by_tools(self.root, path, known):
                 now = content(os.path.join(self.root, path))
@@ -607,6 +654,17 @@ class Work:
                 ignored.append([path, info.st_size, info.st_mtime_ns])
         return digest(json.dumps([self.proved, ignored], sort_keys=True).encode())
 
+    def took_away(self, suite):
+        """Whether this work took all the tests of a command, with or without their folder."""
+        if not any(suite.holds(path) for path in self.files):
+            return True
+        return bool(suite.tests(self.had)) and not suite.tests(self.files)
+
+    def says_tests(self, path):
+        """Whether a file says that it holds tests, as it is or as it was before this work."""
+        texts = read(self.root, path, LARGE), self.was(path, LARGE)
+        return any(map(DEFINES.search, texts))
+
     def holds_tests(self, path):
         """Whether it is a file of tests: by its name or its place, or for one of the commands."""
         return holds_tests(path) or any(suite.takes(path) for suite in self.suites)
@@ -686,12 +744,17 @@ def holds_tests(path):
     )
 
 
+def is_code(path):
+    """A file that is written in a language whose tests the platform knows."""
+    return any(re.search(end, path) for end in WRITTEN_IN.values())
+
+
 def is_document(path):
     written = WRITTEN.search(path) and not READ_BY_TOOLS.search(path)
+    # what tests compare with or stand on is no document, wherever it is kept
+    held = KEPT_FOR_TESTS.search(path) or IN_TESTS.search(path)
     return bool(NAMED.search(path) or written) and not (
-        # texts below ``specs/`` are what a project is specified in
-        IN_TESTS.search(path)
-        and not re.search(r"(?:^|/)specs?/", path)
+        held and not SPECIFIED.search(path)
     )
 
 
@@ -772,6 +835,8 @@ class Suite:
         self.changed = False  # this Run gave the project another command
         self.names = ()  # under which its runner finds tests beside the usual ones
         self.own = None  # what the tests that this Run wrote showed on its work
+        self.removed = False  # this work took all its tests away
+        self.says = None  # whether a file says that it holds tests, by its path
 
     @property
     def counts(self):
@@ -824,8 +889,15 @@ class Suite:
         said = "{} {}".format(self.command, self.script)
         plain = PLAIN.search(path) and PLAIN_RUNNER.search(said)
         name = os.path.basename(path)
-        named = any(fnmatch.fnmatch(name, pattern) for pattern in self.names)
-        return self.holds(path) and bool(TEST_FILE.search(path) or plain or named)
+        if not self.holds(path) or TEST_FILE.search(path) or plain:
+            return self.holds(path)
+        for pattern in self.names:
+            # one with a folder in it is held against the whole path, as pytest does
+            found = "/" + path if "/" in pattern else name
+            if fnmatch.fnmatch(found, "*/" + pattern if "/" in pattern else pattern):
+                broad = pattern.rsplit("/", 1)[-1] in BROAD
+                return not broad or self.says is None or self.says(path)
+        return False
 
     def tests(self, paths):
         """The files of ``paths`` that hold tests of this command, if it can run single files."""
@@ -915,7 +987,7 @@ class Suite:
         }
 
 
-def python_suite(root, at, files):
+def python_suite(text, at, files):
     for name, mark in (
         ("pytest.ini", ""),
         (".pytest.ini", ""),
@@ -926,12 +998,12 @@ def python_suite(root, at, files):
     ):
         if name == "conftest.py" and IN_TESTS.search(at):
             continue  # it says that pytest runs, and not from where (``find_suites``)
-        if at + name in files and mark in read(root, at + name):
+        if at + name in files and mark in text(at + name):
             return Suite("python", at, "pytest", "python -m pytest", at + name)
     for name in ("runtests.py", "tests/runtests.py"):
         if at + name in files:
             suite = Suite("python", at, "labels", "python " + name + " -v 2", at + name)
-            suite.script = read(root, at + name)
+            suite.script = text(at + name)
             return suite
     if at + "manage.py" in files:
         return Suite(
@@ -940,16 +1012,16 @@ def python_suite(root, at, files):
     return None
 
 
-def node_suite(root, at, files):
+def node_suite(text, at, files):
     if at + "package.json" not in files:
         return None
-    package = parsed(read(root, at + "package.json"))
+    package = parsed(text(at + "package.json"))
     script = scripts_of(package).get("test")
     source = at + "package.json"
     named = [name for name in ("jest", "mocha") if name in package]
     settings = [json.dumps({name: package[name]}) for name in named]
     settings += [
-        read(root, path)
+        text(path)
         for path in files
         if path.startswith(at) and NODE_SETTINGS.fullmatch(path[len(at) :])
     ]
@@ -981,7 +1053,7 @@ def node_suite(root, at, files):
     return None
 
 
-def documented_suite(root, files):
+def documented_suite(text, files):
     """The first known test command in what the project tells its people and its CI."""
     order = ("agents", "claude", "tox", ".github", ".gitlab", "contrib", "readme")
     names = [path for path in files if DOCUMENTED.match(path)]
@@ -992,9 +1064,9 @@ def documented_suite(root, files):
         )
     )
     for name in names:
-        text = re.sub(r"\{envpython\}", "python", read(root, name))
-        text = re.sub(r"\s*\{posargs[^}]*\}", "", text)
-        for line in text.splitlines():
+        said = re.sub(r"\{envpython\}", "python", text(name))
+        said = re.sub(r"\s*\{posargs[^}]*\}", "", said)
+        for line in said.splitlines():
             line = re.sub(
                 r"^\s*(?:[-*$>]\s+)*(?:run:\s*|commands\s*=\s*)?", "", line
             ).strip()
@@ -1005,20 +1077,22 @@ def documented_suite(root, files):
                     return Suite("any", "", kind, command, name)
     for name in ("Makefile", "makefile", "GNUmakefile"):
         target = (
-            re.search(r"^(test|check)\s*:(?!=)", read(root, name), re.M)
+            re.search(r"^(test|check)\s*:(?!=)", text(name), re.M)
             if name in files
             else None
         )
         if target:
             suite = Suite("any", "", "other", "make " + target.group(1), name)
-            rules = [rule for _, rule in blocks(name, read(root, name))]
+            rules = [rule for _, rule in blocks(name, text(name))]
             suite.script = "".join(filter(re.compile(target.group(0)).match, rules))
             return suite
     return None
 
 
-def find_suites(root, files):
-    """What the project declares, the outer directory before those in it."""
+def find_suites(root, files, text=None):
+    """What the project declares, the outer directory before those in it. ``text`` reads a file of
+    the state that is asked about, where that is not what ``root`` holds now."""
+    text = text or functools.partial(read, root)
     folders = {os.path.dirname(path) for path in files if path.count("/") <= DEPTH}
     found = []
     for folder in sorted(
@@ -1027,7 +1101,7 @@ def find_suites(root, files):
         at = folder + "/" if folder else ""
         if made_by_tools(root, at + "x"):
             continue
-        here = [python_suite(root, at, files), node_suite(root, at, files)]
+        here = [python_suite(text, at, files), node_suite(text, at, files)]
         here += [
             Suite(language, at, "other", command, at + name)
             for name, language, command in DECLARED
@@ -1056,7 +1130,7 @@ def find_suites(root, files):
         and not made_by_tools(root, path)
     ]
     if not found:
-        documented = documented_suite(root, files)
+        documented = documented_suite(text, files)
         found += [documented] if documented else []
     if not any(suite.language in ("python", "any") for suite in found):
         if any(path.endswith(".py") for path in tests):
@@ -1066,7 +1140,7 @@ def find_suites(root, files):
     return found
 
 
-def names_of(root, suite):
+def names_of(text, suite):
     """The names under which the runner of a suite finds tests beside the usual ones."""
     if re.search(r"\bunittest\b", suite.command):
         return ["test*.py"]
@@ -1075,34 +1149,36 @@ def names_of(root, suite):
     for name in PYTEST_SETTINGS if suite.language != "node" else ():
         said = re.search(
             r"^\s*python_files\s*=(.*(?:\n[ \t]+\S.*)*)",
-            read(root, suite.at + name),
+            text(suite.at + name),
             re.M,
         )
         if said:
-            return re.findall(r"[\w*?.-]+\.py", said.group(1))
+            return re.findall(r"[\w*?./-]+\.py", said.group(1))
     return []
 
 
-def scripts_behind(root, suite):
+def scripts_behind(text, suite):
     """What the project has for its tests behind a command of a package manager's or of make's."""
     said = "{} {}".format(suite.command, suite.script)
     names = ["package.json"] if re.search(r"\b(?:npm|yarn|pnpm|bun)\b", said) else []
     names += MAKEFILES if re.search(r"\bmake\b", said) else []
-    return "\n".join(test_part(name, read(root, suite.at + name)) for name in names)
+    return "\n".join(test_part(name, text(suite.at + name)) for name in names)
 
 
 def suites_of(config, work):
-    """The commands that this check runs: the owner's own, or the starting state's before those that
-    this Run wrote. The first are those of the code that it changed."""
+    """The commands that this check runs: the owner's own, or those of the state before this work
+    before those that it wrote. The first are those of the code that it changed."""
     own = config.get("command")
     if own:
         kind = "pytest" if PYTEST_CALL.match(own) else "other"
         suite = Suite("any", "", kind, own, "")
-        suite.declared, suite.names = "owner", names_of(work.start, suite)
-        suite.scripts = scripts_behind(work.start, suite)
+        suite.declared, suite.names = "owner", names_of(work.was, suite)
+        suite.says = work.says_tests
+        suite.scripts = scripts_behind(work.was, suite)
         return [suite]
     now = find_suites(work.root, work.files)
-    suites = find_suites(work.start, work.old)
+    # the project as it was before this work, what earlier Runs of the thread made of it included
+    suites = find_suites(work.root, work.had, work.was)
     by_place = {(suite.language, suite.at): suite for suite in now}
     for suite in suites:
         new = by_place.get((suite.language, suite.at))
@@ -1115,9 +1191,12 @@ def suites_of(config, work):
             suite.declared = "run"
             suites.append(suite)
     for suite in suites:
-        root = work.root if suite.declared == "run" else work.start
-        suite.names = names_of(root, suite)
-        suite.scripts = scripts_behind(root, suite)
+        present = functools.partial(read, work.root)
+        text = present if suite.declared == "run" else work.was
+        suite.names = names_of(text, suite)
+        suite.says = work.says_tests
+        suite.scripts = scripts_behind(text, suite)
+        suite.removed = suite.declared != "run" and work.took_away(suite)
     # Those of the code that was changed come first. All that hold a changed file run; the
     # others fill up to SUITES, and how many are left is told.
     changed = [path for path in work.mine if not is_document(path)]
@@ -1419,15 +1498,18 @@ class Runner:
         if say_so:
             self.announce(say_so, suite, command)
         env, results = dict(self.env), None
-        if suite.kind == "pytest":
+        env["PYTHONPATH"] = os.pathsep.join(
+            filter(None, [self.plugins, env.get("PYTHONPATH")])
+        )
+        if suite.kind != "pytest":
+            # a pytest that the command starts itself runs all of its tests too
+            env["PYTEST_PLUGINS"] = "pd_check_results"
+        else:
             self.count += 1
             results = os.path.join(
                 self.config["scratch"], "results.{}".format(self.count)
             )
             env["PD_CHECK_RESULTS"] = results
-            env["PYTHONPATH"] = os.pathsep.join(
-                filter(None, [self.plugins, env.get("PYTHONPATH")])
-            )
             # nobody reads what the starting state prints
             env["PYTEST_ADDOPTS"] = PYTEST_OPTIONS + TRACEBACKS[whole or bool(back)]
             if tests:
@@ -1516,6 +1598,7 @@ class Runner:
         return shown
 
     def stage(self, suite, command, seconds, back, configuration, env):
+        command = all_run(command)
         if not self.python:  # an environment may know it by its other name only
             command = re.sub(r"^python ", "python3 ", command)
         reader, writer = os.pipe()
@@ -2021,6 +2104,7 @@ class Check:
             suite.without_pytest(work.files)
         report = dict(suite.view(), new=[], old=[], flaky=[], unseen=[])
         report["concerned"] = suite.concerned(work.mine)
+        report["removed"] = suite.removed
         mine = [path for path in work.mine if suite.holds(path)]
         added = suite.tests(path for path in mine if path in work.files)
         # what this Run changed of the tests, and cannot be asked for by file in its earlier version
@@ -2067,7 +2151,10 @@ class Check:
         untested = not self.tested or (
             shown and not any(fails is not False for fails in shown)
         )
-        changed = any(report.get("replaced", {}).get("failed") for report in reports)
+        changed = any(
+            report.get("replaced", {}).get("failed") or report.get("removed")
+            for report in reports
+        )
         return (
             any(report["new"] for report in reports)
             or (untested and not self.explained.get("no_new_test"))
@@ -2123,16 +2210,28 @@ class Check:
         known = shows or ran.complete and now.complete and (named or ran.counted)
         return {"files": added, "fail_before": shows if known else None}
 
+    def still_fails(self, suite, name, ran):
+        """Whether a test that fails in its earlier version fails in its present one too, by what
+        ``ran`` showed of that one, or nobody saw how it did there. Else the change of the test is
+        what made it pass, or took it away."""
+        files = self.files_of(suite, [name])
+        if files and not {*self.work.files, *self.folders}.intersection(files):
+            return False  # its file is gone
+        how = self.shown(suite, ran, [name])[name] if ran else None
+        return how in (None, "failed", "held")
+
     def old_versions(self, suite, files, report):
         """The tests that this Run changed or removed, as they were, on the new code, with all else
-        that it changed of what they run with."""
+        that it changed of what they run with. One that fails there needs a reason, also where it
+        failed before the task, if it does not fail as the work leaves it."""
         work, runner = self.work, self.runner
+        configuration = [*files, *report["config"]]
         ran = runner.each(
             suite,
             files,
             runner.left(KEPT_SECONDS),
             (),
-            [*files, *report["config"]],
+            configuration,
             say_so="The earlier version of the changed tests",
         )
         failed = ran.failed
@@ -2146,8 +2245,23 @@ class Check:
                 alone=ran.silent,
             )
             old, unseen = self.there_too(suite, failed, before)
+            made = [n for n in old if not self.still_fails(suite, n, suite.own)]
+            if made:  # once more, for a test can fail by chance
+                again = runner.each(
+                    suite,
+                    files,
+                    runner.left(KEPT_SECONDS),
+                    (),
+                    configuration,
+                    tests=made,
+                    alone=ran.silent,
+                )
+                shown = self.shown(suite, again, made)
+                made = [name for name in made if shown[name] != "passed"]
             report["unseen"] += unseen
-            failed = [name for name in failed if name not in {*old, *unseen}]
+            failed = [
+                name for name in failed if name in made or name not in old + unseen
+            ]
         if failed:
             self.excerpt("The earlier tests on the new code", ran.output, 3000)
         return {"files": files, "failed": failed, "complete": ran.ended}
@@ -2156,21 +2270,46 @@ class Check:
         """Every test that the project has, as the work leaves them. Where it changed more of them than
         what can be asked for by file, all of them run first as they were before it, unless the reply
         says why they had to change."""
+        earlier = None
         if report["config"] and not self.explained.get("changed_tests"):
-            earlier = {*report["config"], *self.work.tests_of(suite)}
+            files = {*report["config"], *self.work.tests_of(suite)}
             say_so = "All tests as they were before this task"
-            ran = self.all(suite, report, sorted(earlier), say_so)
-            report["before"] = ran.view()
+            earlier = self.all(suite, report, sorted(files), say_so)
+            report["before"] = earlier.view()
             if report["new"] or self.runner.suite_room() < 5:
                 return
         ran = self.all(suite, report, (), "All tests")
         report["whole"] = ran.view()
+        if earlier:
+            self.made_to_pass(suite, report, earlier, ran)
         showed = ran.complete and (ran.tests or not ran.code)
         if suite.kind == "other" and showed and not report["new"]:
             # its tests cannot be asked for by file
             tests = [path for path in self.work.tests() if suite.runs(path)]
             if tests:
                 report["added"] = self.on_the_start(suite, tests, ran)
+
+    def made_to_pass(self, suite, report, earlier, ran):
+        """What fails with the tests and their setup as they were before the work, and does not as
+        the work leaves them: that change made it pass, or keeps it from running."""
+        made = [
+            name
+            for name in earlier.failed
+            if name not in report["flaky"] and not self.still_fails(suite, name, ran)
+        ]
+        fewer = earlier.ended and ran.ended and earlier.failures > max(ran.failures, 0)
+        # or it says nothing but how it ended
+        fewer = fewer or bool(earlier.code) and ran.code == 0
+        if not earlier.failed and fewer and None not in report["flaky"]:
+            made = report["config"]  # which test it was, the runner does not say
+        if made:
+            replaced = report.get("replaced") or {
+                "files": report["config"],
+                "failed": [],
+                "complete": True,
+            }
+            failed = sorted({*replaced["failed"], *made})[:NAMES]
+            report["replaced"] = dict(replaced, failed=failed)
 
     def all(self, suite, report, configuration, say_so):
         """The whole suite once, with what is new of its failures in the report."""
@@ -2255,6 +2394,7 @@ def facts(work, suites):
         # those that no command of the project runs show nothing
         "stray": [path for path in tests if path not in run][:NAMES],
         "gone": gone[:NAMES],
+        "ignored": work.ignored[:NAMES],
         "commands": [suite.shown() for suite in suites],
         "more": work.more,
     }
@@ -2281,6 +2421,8 @@ def run_check(config):
             break
     if config.get("whole", True) and not check.waits(reports):
         for suite, report in zip(suites, reports):
+            if suite.removed:
+                continue
             if check.runner.suite_room() < 5:
                 report["left_out"] = True
                 continue

@@ -106,7 +106,8 @@ told as `left`.
 The first of these that gives a command counts:
 
 1. `test_command` of the Assistant's declaration: one line of its owner's.
-2. What the project declares, read from its files in the state that the thread began with:
+2. What the project declares, read from its files in the state before the work that is to be proved (section 1),
+   so what an earlier Run of the thread set up and a check has passed is the project's own:
 
    | In each directory, at most three levels deep | Command |
    |---|---|
@@ -124,6 +125,10 @@ The first of these that gives a command counts:
 5. The same search in the present state of the workspace. A command that only the Run itself declared is
    told as such.
 
+A command whose tests the work took away, with or without their folder, is not run as the work leaves it:
+there is nothing left that it could run. That is a change of its tests (section 3), which needs the reason. Their
+earlier version still runs on the new code.
+
 A project may have several commands. All that hold a file that the Run changed run, up to fifty; of the others as
 many as make twelve in all, and the reply says how many did not run. First run those of the languages that the
 Run changed. Where pytest is not installed, Python's own runner takes its place.
@@ -132,8 +137,13 @@ Run changed. Where pytest is not installed, Python's own runner takes its place.
 `*.test.js`, `*_test.go` and so on), and beside them those that a project's runner takes: every script below
 `test/` for mocha, ava, Node's own runner and one that names its files in its settings, `test-*.js` for Node's
 own, `test*.py` for Python's own, and what `python_files` says for pytest. What usually stands beside tests there
-(`fixtures/`, `helpers/`, `support/`, `setup.js`) holds none. A new test that no command of the project runs is told
-to the model as such, with the names.
+(`fixtures/`, `helpers/`, `support/`, `setup.js`) holds none. A pattern as wide as `*.py` or `test*.py` takes code
+by its name as well: a file that only such a pattern takes is one of tests when it declares one, a test function or
+class, or a doctest, as it is or as it was. A new test that no command of the project runs is told to the model as
+such, with the names.
+
+A new file of code, or of the tests' settings, that a `.gitignore` leaves out runs with the tests and is in no
+download and no push. Such files are named first of all, and the check is then one in part.
 
 ## 3. What runs
 
@@ -172,12 +182,20 @@ it. So the Run is held to the earlier version of all this, until its reply says 
   test is the product's own code;
 - the tests of a command that runs no single files.
 
+A test that failed before the work and that the change of it, or of what it runs with, lets pass or keeps from
+running needs the reason too: it would else be the one change of a test that costs nothing. Its earlier version is
+asked once more before it counts, for a test can fail by chance.
+
 Where the Run changed or removed any of these, all tests of the command run twice on the new code: as they were before
 the work, without the Run's own, and then as the work leaves them. The first says that nothing is broken which the
 project's tests guarded. The second says that they all still run in what the Run made of them: a new `conftest.py`
 can break tests that nobody touched. With the reason in the reply the first is left out. A test of the Run's own is
 tried on the starting state with the settings that the Run gave it, so that it fails there because of the code; where
 the settings are all that changed, they are what it is to show.
+
+All tests run. What a command says to stop at a failure is not taken: pytest's `-x`, `--maxfail` and `--stepwise`,
+`-f` of unittest and of Django's runners and `-failfast` of Go's, also where `make` or a script starts pytest; cargo
+is given `--no-fail-fast`. A failure that was there before would otherwise keep a new one behind it from being seen.
 
 Times: the whole suites have `CODING_CHECK_SECONDS` together (600 as a default), the other stages 300 seconds
 together, and up to 240 more for the failures of a whole suite, whose comparison with the starting state may also
@@ -246,7 +264,7 @@ into the workspace meanwhile makes the result worthless: the model is told to st
 |---|---|
 | a test fails now that does not on the starting state, whoever wrote it | `Not verified: tests of the project fail that did not fail before this task.` |
 | no test was added or changed, or none of them was seen to fail without the change and to pass with it, no test that the project had did so either, and the reply gives no reason | `Not verified: no test shows the change, and the reply does not say why.` |
-| the earlier version of a changed or removed test fails, and the reply gives no reason | `Not verified: tests that this task changed fail in their earlier version, and the reply does not say why.` |
+| the earlier version of a changed or removed test fails, or the work took away every test of a command, and the reply gives no reason | `Not verified: tests that this task changed fail in their earlier version, and the reply does not say why.` |
 | the project declares no command, and the Run declared none | `Not verified: no way to run tests was found in this project.` |
 | the command does not start, or none showed a test that ran | `Not verified: the project's tests could not be run.` |
 | files changed under the tests | `Not verified: files changed while the project's tests ran.` |
@@ -288,8 +306,8 @@ worker that takes the Run over reads the tries from the Run's Actions and goes o
 A test cannot decide everything. The last reply may give a reason in a line of its own:
 
 - `No new test: <why>` when no test can show the change, such as a pure change of structure;
-- `Changed tests: <why>` when the task itself asks for something that an earlier test forbids, or for a change of
-  what the tests run with (section 3).
+- `Changed tests: <why>` when the task itself asks for something that an earlier test forbids, for a change of
+  what the tests run with, or for the removal of a command's tests (section 3).
 
 A reason needs at least eight letters or digits, in any language, beside the names of files and what stands between
 backticks: a list of the changed files is none. It excuses only what it names, never a test
@@ -306,7 +324,7 @@ that fails in its present version, and it stands below the reply for the owner t
   else, for the owner may not agree. The line says openly when only a part of the tests ran, and whether the time, the memory or
   the runner itself kept the others from it; when a suite ran in parts; which tests failed before or only once; which fail while the time was up before anybody saw whether they did before; that the Run itself
   declared the command; what it changed of what the tests run with, and how they did with that as it was before;
-  which tests it removed; which earlier tests fail, for the reason in the reply, and of which the time did not show
+  which tests it removed; which files a download of the work leaves out; which command's tests are all gone; which earlier tests fail, for the reason in the reply, and of which the time did not show
   it; that no new test shows the change; that what earlier Runs had changed was
   not kept, so that the state of the thread's beginning stood in; and which installed packages were changed in the
   session.
@@ -333,6 +351,10 @@ and does not wait.
   tests of a module that no longer loads are left out in silence. The line below the reply says how many were
   skipped. Nor is it seen when a script that the test command starts through another one was changed, or when a test
   inside a file of code was, as Rust has them.
+- **The tests of a removed command** run only in their earlier version, file by file: those of a command that
+  runs no single files (Go, a `Makefile`) do not run at all, and only the removal is told.
+- **Another runner that stops at its first failure**, as with `--bail` of jest, vitest and mocha, keeps a new
+  failure behind an old one from being seen.
 - **A test that has another name in every run**, as with a parameter made of a random number, is not found on
   the earlier state: a failure of it counts as new, also where the test failed before the task.
 - **Where not one file of tests loads, before as after**, the files count as tests that failed before: a reply

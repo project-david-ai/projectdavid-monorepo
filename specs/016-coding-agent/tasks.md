@@ -454,6 +454,15 @@ reason code changes. A Run whose task is short makes its summaries when it did b
 fewer, and masks the outputs of the last ten steps sooner. `CODING_KEEP_RECENT_EXCHANGES` holds while there is room.
 A Run ends one paid call sooner when a summary and the reply behind it are both cut off.
 
+## Phase 25: what a third independent reading found of the check (built on 2026-12-24)
+
+- [X] T172 HIGH [US4] Ask for the reason where a change lets a test that failed before pass, or keeps it from running (research E116; FR-086; INV-COD-42 restated; contracts/work-check.md, section 3) [done 2026-12-24]
+- [X] T173 HIGH [US4] Take the test command, its settings and its scripts from the state before the work, not from the thread's beginning (research E116; FR-087; INV-COD-41 restated; contracts/work-check.md, section 2) [done 2026-12-24]
+- [X] T174 HIGH [US4] Hold what tests compare with, also below a folder `spec` (research E116; FR-088; INV-COD-41; contracts/work-check.md, section 3) [done 2026-12-24]
+- [X] T175 HIGH [US4] Run every test of a command: take away what stops a runner at a failure, and ask no reporter of Node's for totals that it does not print (research E116; FR-089; INV-COD-42; contracts/work-check.md, section 3) [done 2026-12-24]
+- [X] T176 HIGH [US4] Do not run a command whose tests the work took away, and ask for the reason (research E116; FR-090; INV-COD-42; contracts/work-check.md, sections 2, 4 and 5) [done 2026-12-24]
+- [X] T177 MEDIUM [US4] Count a file that a wide name pattern takes as a test only when it declares one, and name the files that a `.gitignore` leaves out (research E116; FR-091; INV-COD-41, INV-COD-43; contracts/work-check.md, section 3) [done 2026-12-24]
+
 ## Dependencies
 
 - Phase 1 depends on nothing and can start at once. Phase 2a needs spec 014 (merged) and uses spec

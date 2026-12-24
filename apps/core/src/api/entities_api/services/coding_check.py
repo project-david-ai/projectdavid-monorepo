@@ -406,7 +406,9 @@ def judge(facts: Any, given: Mapping[str, bool], ended: bool = False) -> Verdict
         *(() if given.get("changed_tests") else _earlier_tests(suites)),
         *(() if given.get("no_new_test") else _no_test_of_its_own(facts, suites)),
     ]
-    if not problems and not any(_showed(suite) for suite in suites):
+    if not problems and not any(
+        _showed(suite) or suite.get("removed") for suite in suites
+    ):  # where a command's tests are gone, the reason for that is what there is
         problems = [NOTHING_RAN]
     # for the next check: why this one did not pass, or which state of the work has passed
     kept = {"error": problems[0].error} if problems else {}
@@ -445,7 +447,7 @@ def _seen(suite: Mapping[str, Any]) -> str:
 def _how_much(facts: Mapping[str, Any], suites: List[Mapping[str, Any]]) -> str:
     """How much of the project's tests a passed check saw."""
     seen = {_seen(suite) for suite in suites} - {""}
-    if facts.get("more"):
+    if facts.get("more") or facts.get("ignored"):
         seen.add(PART)
     return seen.pop() if len(seen) == 1 else PART
 
@@ -596,16 +598,25 @@ def _earlier_tests(suites: List[Mapping[str, Any]]) -> List[Problem]:
     problems = []
     for suite in suites:
         failed = (suite.get("replaced") or {}).get("failed") or []
-        if failed:
-            problems.append(
-                Problem(
-                    safe_errors.UNVERIFIED_CHANGED_TESTS,
-                    f"The earlier version of tests that this task changed or removed fails now: "
-                    f"{_names(failed)}.",
-                    "If the task asks for the new behaviour, say why in your reply, in a line "
-                    "`Changed tests: <why>`. If it does not, make the earlier tests pass.",
-                )
+        if not failed and not suite.get("removed"):
+            continue
+        fact = (
+            "The earlier version of tests that this task changed or removed fails now: "
+            f"{_names(failed)}."
+        )
+        advice = (
+            "If the task asks for the new behaviour, say why in your reply, in a line "
+            "`Changed tests: <why>`. If it does not, make the earlier tests pass."
+        )
+        if suite.get("removed"):
+            fact = f"This task removed every test of {_shown(suite)}."
+            if failed:
+                fact += f" Run as they were, these fail now: {_names(failed)}."
+            advice = (
+                "If the task asks for that, say why in your reply, in a line "
+                "`Changed tests: <why>`. If it does not, restore them."
             )
+        problems.append(Problem(safe_errors.UNVERIFIED_CHANGED_TESTS, fact, advice))
     return problems
 
 
@@ -732,7 +743,11 @@ def _unseen_told(suite: Mapping[str, Any], count: int) -> str:
 def _for_a_reason(suite: Mapping[str, Any], given: Mapping[str, bool]) -> Iterable[str]:
     """The changes of tests that stand only on what the reply says about them."""
     failed = (suite.get("replaced") or {}).get("failed")
-    if failed:
+    if suite.get("removed"):
+        yield (
+            f"This task removed every test of {_shown(suite)}, for the reason in the reply."
+        )
+    elif failed:
         yield (
             "Tests that this task changed fail in their earlier version, for the reason in the "
             f"reply: {_names(failed)}."
@@ -749,6 +764,11 @@ def _told(
 ) -> Iterable[str]:
     """What ran and what the owner should know of it, in short sentences."""
     reasoned = given.get("changed_tests")
+    if facts.get("ignored"):  # first: what the owner downloads is not what was checked
+        yield (
+            "A download of this work leaves out these files, which `.gitignore` covers: "
+            f"{_names(facts['ignored'])}."
+        )
     if reasoned:  # first, for the owner may not agree with the reason
         for suite in suites:
             yield from _for_a_reason(suite, given)

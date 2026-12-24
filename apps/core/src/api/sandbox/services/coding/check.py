@@ -161,6 +161,7 @@ def _suite(value: dict[str, Any]) -> dict[str, Any]:
         "counts": value.get("counts") is True,
         "left_out": value.get("left_out") is True,
         "concerned": value.get("concerned") is True,
+        "removed": value.get("removed") is True,
         "config": _names(value.get("config")),
         "near": _ran(value.get("near")),
         "before": _ran(value.get("before")),
@@ -211,6 +212,7 @@ def clean(facts: Any) -> dict[str, Any]:
         "tests": _names(facts.get("tests")),
         "stray": _names(facts.get("stray")),
         "gone": _names(facts.get("gone")),
+        "ignored": _names(facts.get("ignored")),
         "commands": [
             _text(command, _COMMAND)
             for command in (facts.get("commands") or [])[:_NAMES]

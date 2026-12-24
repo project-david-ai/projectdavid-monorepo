@@ -1576,6 +1576,22 @@ Clients and self-hosted deployments (contract: contracts/clients-and-self-hostin
   something run out before a check has passed its work as it then is, the reply's end MUST say that it is not
   verified, and why. Where the reply gives a reason for changed tests, those changes MUST be told before all else
   below the reply.
+- **FR-086** (a failing test; task T172): A test that failed before the work and that a change of it, or of what
+  it runs with, lets pass or keeps from running MUST need the reason for changed tests, like any other change of an
+  earlier test.
+- **FR-087** (what a thread set up; task T173): The test command, its settings and its scripts MUST be taken from
+  the state before the work that is to be proved, so that what an earlier Run of the thread set up is held like the
+  project's own.
+- **FR-088** (what tests compare with; task T174): A file that tests compare with or stand on MUST NOT count as a
+  document, wherever it is kept; below `specs/` and `spec/` only prose does.
+- **FR-089** (every test; task T175): The run of all tests MUST run each of them: what stops a runner at its first
+  failure MUST NOT be taken, and a reporter that prints no totals MUST NOT be asked for them.
+- **FR-090** (removed tests; task T176): A command whose tests the work took away MUST NOT be run as the work
+  leaves it. The removal MUST need the reason, and the earlier version of its tests MUST still run where they can be
+  asked for by file.
+- **FR-091** (code by its name; task T177): A name pattern as wide as `*.py` MUST make a test of a file only when
+  the file declares one, and new files that a `.gitignore` leaves out MUST be named to the owner, with the check
+  called one in part.
 
 ### Key Entities *(include if feature involves data)*
 

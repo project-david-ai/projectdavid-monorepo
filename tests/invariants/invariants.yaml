@@ -3711,10 +3711,11 @@ invariants:
       has ended as completed since, and asks the sandbox what was changed and which commands run the
       project's tests: an Action `coding.check`, which runs nothing of the project. When nothing
       changed, or only documents, the Run ends as it always did; a document is known by all of its
-      name and what tools wrote by its place, so that no code passes for either. Otherwise the engine itself makes
+      name and what tools wrote by its place, so that no code passes for either, and what tests compare
+      with is none wherever it is kept. Otherwise the engine itself makes
       the call that runs the tests. Its command is the one that the Assistant's owner named
-      (`test_command`), else what the project declares, in the state that the thread began with
-      before anything that the Run wrote; no word and no argument of the model is part of it, and a
+      (`test_command`), else what the project declares, in the state before the work that is to be
+      proved, and after that in the present one; no word and no argument of the model is part of it, and a
       model's call of the name `coding.check` is refused. The call stands in the thread, in the
       client's stream and among the Run's Actions like any other, in approve mode it needs its
       owner's yes, and its exit code says what came of the check. Work that does not pass goes back
@@ -3737,7 +3738,8 @@ invariants:
       the model is not asked; where that fails too the Run ends at once, with the reason code
       `check_unavailable`. Below the reply of a Run that completes stands what the check saw and how
       much: `Checked by the platform` where all tests that ran were counted and none was left out,
-      `Checked in part by the platform` where only a part ran or a failure could not be judged, and
+      `Checked in part by the platform` where only a part ran, a failure could not be judged or a
+      download of the work leaves out files that ran with the tests, and
       `Run by the platform` where the command ended well and counted none; the frame that ends the
       Run says the same in `checked`. The client of the stream
       reads that reply once, also where a worker holds a reply's words back until its turn ends. The
@@ -3792,7 +3794,11 @@ invariants:
       memory than the session has are stopped before the service ends the session, and run in parts.
       Tests that the Run changed or removed also run in their earlier version, and one of these that
       fails now keeps the Run from completing until the reply gives the reason, which the owner is
-      shown. What they run with is held to its earlier version in the same way: the settings of the
+      shown. That holds also for one that failed before the task, unless it fails as the work leaves
+      it: a change that lets such a test pass, or keeps it from running, needs the reason too. A
+      command whose tests the work took away, with or without their folder, is not run as the work
+      leaves it, and its removal needs the reason. Every test is run: what a command says to stop at
+      a first failure is not taken. What they run with is held to its earlier version in the same way: the settings of the
       runner, those that are new too, what stands beside the tests, and the command's own script.
       Where the Run changed any of it, all tests run with that as it was, and as the work leaves
       them. A list of files is no reason. A
@@ -3805,7 +3811,8 @@ invariants:
       root has already, for nothing is made in a root for a session; a root without one is refused
       when the service starts. When the workspace changed under the tests the result does not count.
       The whole suites have a time of their own (`CODING_CHECK_SECONDS`, 600 seconds as a default);
-      what did not run in it is said openly, and so are a command that the Run itself declared, what
+      what did not run in it is said openly, and so are new files of code or of test settings that a
+      `.gitignore` leaves out, which run with the tests and are in no download, a command that the Run itself declared, what
       it changed of what the tests run with, and installed packages that it patched, which both states share. The
       guest gives each state of the work a name, a digest of what is changed, of what it is compared
       with and of the ignored files that a test could read, so it stays the same only until something
@@ -3834,7 +3841,8 @@ invariants:
     context: coding
     aggregate: WorkspaceSession
     rule: >-
-      Work that changed more than documents has a test of its own. A test that the Run added or
+      Work that changed more than documents has a test of its own. A pattern as wide as `*.py`
+      takes a file of code as a test only when the file declares one. A test that the Run added or
       changed runs with a command of the project, is seen to pass, and fails on the code of the
       starting state; one that passes there too, that fails with the change as well, that could not
       be run or that no command of the project runs counts as none. A test that the project had

@@ -1000,6 +1000,12 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   `Checked by the platform` of a command that ended well and counted no test, and of a run of which only a part had
   run. A check that the platform itself could not carry out went back to the model as work to be put right: it took
   one of the Run's tries and a paid call, and the Run ended with the same words as one whose work failed.
+- **E116** (2026-12-24, a third independent check, played with the real program) Work passed the check though it
+  should not have: a failing test rewritten to what the code does; settings that an earlier Run of the thread had
+  made, narrowed by a later one; expected output below `spec/`, `testdata/` or `__fixtures__/`; a command that stops
+  at its first failure, behind which a new one was never run; a name pattern that took code as a test; and new code
+  that a `.gitignore` leaves out of the download. Honest work was refused where Node's reporter prints no totals, and
+  where a folder with its own tests was removed or renamed, which no reason could put right.
 - **E118** (2026-12-24, the third independent check, played with the sandbox's own service and helper) A yes for
   `rm -r ./*`, written while `cd build && ...` still ran, ran in a new shell at the top of the workspace: the
   running command went on in the background, and the shell that took its place began where that command began.
