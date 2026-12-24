@@ -358,7 +358,7 @@ def known(run_id: str, thread_id: str, address: str) -> Optional[str]:
     spelling used, because the ways of writing one address are enough to carry a message.
     """
     from src.api.entities_api.db.database import SessionLocal
-    from src.api.entities_api.models.models import Message, Run
+    from src.api.entities_api.models.models import Assistant, Message, Run
     from src.api.entities_api.services import coding_steering
 
     asked = _name(address)
@@ -381,7 +381,13 @@ def known(run_id: str, thread_id: str, address: str) -> Optional[str]:
                 return kept["url"]
 
         run = db.get(Run, run_id)
-        told = [run.instructions or ""] if run is not None else []
+        told = []
+        if run is not None:
+            said = run.instructions
+            if not (said or "").strip():  # none of its own: the model is told its Assistant's
+                assistant = db.get(Assistant, run.assistant_id)
+                said = assistant.instructions if assistant is not None else None
+            told = [said or ""]
         told += [
             content or ""
             for role, sender_id, sent_by, meta_data, content in in_thread.filter(

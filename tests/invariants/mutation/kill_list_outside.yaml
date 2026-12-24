@@ -628,8 +628,8 @@ mutants:
     invariant: INV-COD-51
     file: apps/core/src/api/entities_api/services/coding_outside.py
     edits:
-      - find: "        told = [run.instructions or \"\"] if run is not None else []\n"
-        replace: "        told = []\n"
+      - find: "            told = [said or \"\"]\n"
+        replace: "            told = []\n"
     tests: [test_coding_outside.py::test_a_page_opens_where_the_owner_a_search_or_a_page_named_it]
     rationale: "A page that the owner named in the instructions can't be opened."
 
@@ -713,6 +713,15 @@ mutants:
         replace: "        if False:\n                return kept[\"url\"]\n"
     tests: [test_coding_outside.py::test_the_owner_names_an_address_while_the_run_works_and_an_open_page_stays_where_it_is]
     rationale: "A further part of a page that was opened is asked for at another spelling, and is not found."
+
+  - id: M-COD51-18
+    invariant: INV-COD-51
+    file: apps/core/src/api/entities_api/services/coding_outside.py
+    edits:
+      - find: "                assistant = db.get(Assistant, run.assistant_id)\n"
+        replace: "                assistant = None\n"
+    tests: [test_coding_outside.py::test_a_run_without_instructions_of_its_own_takes_the_addresses_of_its_assistants]
+    rationale: "A page that the Assistant's instructions name can't be opened by a Run that was given none of its own."
 
   # ---------------------------------------------------------------- INV-TOL-06: no log line says what a Run searched for or which page it opened
   - id: M-TOL06-01

@@ -1737,6 +1737,27 @@ def test_a_client_can_name_no_address_in_the_words_of_a_page(db, make, route):
 
 
 @pytest.mark.invariant("INV-COD-51")
+@pytest.mark.parametrize("own", [None, "", " "], ids=["none", "empty", "blank"])
+def test_a_run_without_instructions_of_its_own_takes_the_addresses_of_its_assistants(
+    db, make, own
+):
+    """What the model is told names an address: the Run's instructions where it was given
+    some, and else its Assistant's."""
+    owner = make.user()
+    thread, assistant = make.thread(owner), make.assistant(owner)
+    run = make.run(owner, thread, assistant)
+    named, given = "https://assistant.example/a", "https://run.example/b"
+    assistant.instructions, run.instructions = f"Read {named} first.", own
+    db.commit()
+    assert coding_outside.known(run.id, thread.id, named) == named
+    # instructions that the Run was given replace them, here as in what its model is told
+    run.instructions = f"Read {given} first."
+    db.commit()
+    assert coding_outside.known(run.id, thread.id, given) == given
+    assert coding_outside.known(run.id, thread.id, named) is None
+
+
+@pytest.mark.invariant("INV-COD-51")
 @pytest.mark.parametrize(
     "text, base, found",
     [

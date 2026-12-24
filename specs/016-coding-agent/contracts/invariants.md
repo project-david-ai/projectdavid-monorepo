@@ -15,7 +15,7 @@ Aggregates: CodingWorkspace, WorkspaceSession, ContextCondensation, GitAccountLi
 | process | 3 | 0 | 0 | 3 |
 | **all** | 54 | 0 | 0 | 54 |
 
-786 test functions prove them, 0 open gaps touch them (49 closed) and 2091 mutants are required to be killed.
+787 test functions prove them, 0 open gaps touch them (49 closed) and 2092 mutants are required to be killed.
 
 ## Verify
 
@@ -466,9 +466,9 @@ What a coding Run asks outside its session goes the way of its commands: a web s
 A coding Run opens a web page only at an address that its model did not make up: one that the Run's instructions or a message of its owner name, that a web search of the thread found, or that a page read there has as a link. It is opened as it was written there, not as the model spells it, and a page that is open is read on where it was opened. What a command printed or a file holds, what an MCP server answered, what a failure says, what a summary retells and the words that a search itself was asked name no address, and no message of a client passes for a page or a search. Any other address is refused in fixed words before anybody is asked about it. So nothing that the model has read leaves inside an address that it puts together.
 
 - Code: `apps/core/src/api/entities_api/services/coding_outside.py::known`, `apps/core/src/api/entities_api/services/coding_outside.py::addresses`, `apps/core/src/api/entities_api/services/coding_outside.py::stored`, `apps/core/src/api/entities_api/services/coding_outside.py::answered`, `apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::handle_web_call`, `apps/core/src/api/entities_api/services/message_service.py::_reject_reserved_metadata`
-- Tests: `test_coding_outside.py::test_a_call_outside_that_fails_is_marked_and_its_failure_is_not_in_the_log`, `test_coding_outside.py::test_a_client_can_name_no_address_in_the_words_of_a_page`, `test_coding_outside.py::test_a_page_is_opened_as_its_address_was_written_and_not_as_the_model_spells_it`, `test_coding_outside.py::test_a_page_opens_where_the_owner_a_search_or_a_page_named_it`, `test_coding_outside.py::test_an_address_that_the_model_made_up_is_never_opened`, `test_coding_outside.py::test_an_address_without_its_scheme_is_the_owners_alone_to_write`, `test_coding_outside.py::test_the_addresses_of_a_text_are_read_as_a_person_reads_them`, `test_coding_outside.py::test_the_owner_names_an_address_while_the_run_works_and_an_open_page_stays_where_it_is`
+- Tests: `test_coding_outside.py::test_a_call_outside_that_fails_is_marked_and_its_failure_is_not_in_the_log`, `test_coding_outside.py::test_a_client_can_name_no_address_in_the_words_of_a_page`, `test_coding_outside.py::test_a_page_is_opened_as_its_address_was_written_and_not_as_the_model_spells_it`, `test_coding_outside.py::test_a_page_opens_where_the_owner_a_search_or_a_page_named_it`, `test_coding_outside.py::test_a_run_without_instructions_of_its_own_takes_the_addresses_of_its_assistants`, `test_coding_outside.py::test_an_address_that_the_model_made_up_is_never_opened`, `test_coding_outside.py::test_an_address_without_its_scheme_is_the_owners_alone_to_write`, `test_coding_outside.py::test_the_addresses_of_a_text_are_read_as_a_person_reads_them`, `test_coding_outside.py::test_the_owner_names_an_address_while_the_run_works_and_an_open_page_stays_where_it_is`
 - Closed gaps: GAP-119 (medium)
-- Mutants: M-COD51-01 to M-COD51-17
+- Mutants: M-COD51-01 to M-COD51-18
 
 ### PI-16: process across coding, harness, sandbox, enforced
 
@@ -566,4 +566,4 @@ No open gap: the code upholds every invariant of this context.
 
 ## Required mutants
 
-The 2091 of this context have a list of their own: [mutation-kill-list.md](mutation-kill-list.md).
+The 2092 of this context have a list of their own: [mutation-kill-list.md](mutation-kill-list.md).
