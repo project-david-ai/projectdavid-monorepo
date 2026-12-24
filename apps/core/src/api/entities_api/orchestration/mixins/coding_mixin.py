@@ -139,6 +139,11 @@ def _capped(text: str, limit: int) -> str:
     return f"{text[:head]}\n[... {omitted:,} characters omitted ...]\n{text[-tail:]}"
 
 
+async def _refused(why: str) -> AsyncGenerator[Dict[str, Any], None]:
+    """The answer to a call that is not made: for the model, and for whoever follows the Run."""
+    yield {"type": "result", "outcome": "refused", "text": why, "rest": why}
+
+
 class _Budget:
     """What one call may still show a client of its output (INV-COD-18)."""
 
@@ -342,7 +347,11 @@ class CodingMixin:
             " ".join(coding_outside.clean(name).split())
             for name in (executor.server_name, executor.tool.remote_name)
         )
-        limit = coding_tool.max_output_chars()
+        asked = coding_outside.written(call.arguments)
+        if not coding_approval.asks(
+            getattr(self, "_coding", None), coding_outside.MCP_CALL
+        ):  # nobody decides by what they are shown of it
+            asked = _capped(asked, coding_tool.max_output_chars())
 
         async def answer(action: Any) -> AsyncGenerator[Dict[str, Any], None]:
             with content_free():
@@ -371,7 +380,7 @@ class CodingMixin:
                 shown={
                     "server": server,
                     "name": tool,
-                    "arguments": _capped(coding_outside.written(call.arguments), limit),
+                    "arguments": asked,
                 },
                 source=coding_outside.MCP_SOURCE.format(server=server),
                 answer=answer,
@@ -415,8 +424,14 @@ class CodingMixin:
             )
             return
 
-        # Nobody is asked about a call that is not made.
-        refused = outside is not None and outside.refusal is not None
+        # Nobody is asked about a call that is not made, and none is made that its owner would have
+        # to be asked about without being shown all of it.
+        refusal = outside.refusal if outside is not None else None
+        waits = refusal is None and coding_approval.asks(coding, operation)
+        if waits and coding_approval.too_long(
+            self._proposed(tool, arguments) if outside is None else outside.shown
+        ):
+            waits, refusal = False, coding_approval.TEXT_TOO_LONG
         async for chunk in self._run_coding_call(
             tool,
             arguments,
@@ -425,9 +440,10 @@ class CodingMixin:
             run_id=run_id,
             assistant_id=assistant_id,
             tool_call_id=tool_call_id,
-            waits=not refused and coding_approval.asks(coding, operation),
+            waits=waits,
             decision=decision,
             outside=outside,
+            refusal=refusal,
         ):
             yield chunk
 
@@ -446,13 +462,15 @@ class CodingMixin:
         ask: Optional[Callable[[Optional[str]], AsyncGenerator]] = None,
         conclude: Optional[_Conclude] = None,
         outside: Optional[coding_outside.Call] = None,
+        refusal: Optional[str] = None,
     ) -> AsyncGenerator[str, None]:
         """One call as its Action, its frames and its answer.
 
         A model's call asks the session for what its arguments say, and one with ``outside`` asks
-        elsewhere (INV-COD-50). The platform's own run of the project's tests (INV-COD-41) gives
-        ``ask``, which gets the Action's id and gives the session's messages, and ``conclude``,
-        which makes of the result what the model reads.
+        elsewhere (INV-COD-50); one with a ``refusal`` is answered with that text and asks nobody.
+        The platform's own run of the project's tests (INV-COD-41) gives ``ask``, which gets the
+        Action's id and gives the session's messages, and ``conclude``, which makes of the result
+        what the model reads.
         """
         harness = self._native_exec.harness
         # A worker ends a turn with calls by leaving the Run waiting for their answers
@@ -476,7 +494,7 @@ class CodingMixin:
         action_id = getattr(action, "id", None)
         limit = coding_tool.max_output_chars()
         yield self._coding_call_frame(
-            run_id, action_id, tool, operation, arguments, outside
+            run_id, action_id, tool, operation, arguments, outside, whole=waits
         )
 
         if waits:
@@ -499,7 +517,7 @@ class CodingMixin:
                         if outside is not None
                         else {
                             **self._about(tool, arguments),
-                            **self._proposed(tool, arguments, limit),
+                            **self._proposed(tool, arguments),
                         }
                     ),
                 )
@@ -523,7 +541,9 @@ class CodingMixin:
                     yield frame
                 return
 
-        if outside is not None:
+        if refusal is not None:
+            messages = _refused(refusal)
+        elif outside is not None:
             messages = self._outside_answer(outside, action, limit)
         else:
             ask = ask or functools.partial(
@@ -657,9 +677,17 @@ class CodingMixin:
         operation: str,
         arguments: Mapping[str, Any],
         outside: Optional[coding_outside.Call] = None,
+        *,
+        whole: bool = False,
     ) -> str:
         """The frame that names a call to the client, with its command or its path, or with what a
-        call outside the session asks."""
+        call outside the session asks: ``whole`` where its owner decides on it."""
+
+        def text(name: str, limit: int) -> str:
+            value = arguments.get(name)
+            value = value if isinstance(value, str) else ""
+            return value if whole else _capped(value, limit)
+
         fields: Dict[str, Any] = {
             "tool": tool,
             "operation": operation,
@@ -667,14 +695,9 @@ class CodingMixin:
             **(self._about(tool, arguments) if outside is None else outside.shown),
         }
         if tool == coding_tool.TERMINAL:
-            command = arguments.get("command")
-            fields["command"] = _capped(
-                command if isinstance(command, str) else "",
-                coding_tool.max_output_chars(),
-            )
+            fields["command"] = text("command", coding_tool.max_output_chars())
         elif outside is None:
-            path = arguments.get("path")
-            fields["path"] = _capped(path if isinstance(path, str) else "", 4096)
+            fields["path"] = text("path", 4096)
         return self._coding_frame("coding_call", run_id, action_id, **fields)
 
     @staticmethod
@@ -857,10 +880,6 @@ class CodingMixin:
         """What a call outside the session brings, in the shape in which the sandbox answers."""
         if not getattr(action, "id", None):
             raise ValueError("The call has no Action.")
-        if outside.refusal is not None:
-            why = outside.refusal  # for the model, and for whoever follows the Run
-            yield {"type": "result", "outcome": "refused", "text": why, "rest": why}
-            return
         started = time.monotonic()
         async for message in outside.answer(action):
             if message["type"] != "result":
@@ -1149,30 +1168,25 @@ class CodingMixin:
             )
 
     @staticmethod
-    def _proposed(
-        tool: str, arguments: Mapping[str, Any], limit: int
-    ) -> Dict[str, Any]:
+    def _proposed(tool: str, arguments: Mapping[str, Any]) -> Dict[str, Any]:
         """What an approve-mode call would do, for its owner's eyes only (INV-COD-18).
 
         The command or the typed input of a terminal call; the path of a file_editor call and
-        the text that it would write or replace, each capped like a call's output.
+        the text that it would write or replace. Whole: a text that is cut here is one that runs
+        without having been shown (``coding_approval.too_long``).
         """
         if tool == coding_tool.TERMINAL:
             command = arguments.get("command")
-            return {
-                "command": _capped(command if isinstance(command, str) else "", limit)
-            }
+            return {"command": command if isinstance(command, str) else ""}
         path = arguments.get("path")
-        proposed: Dict[str, Any] = {
-            "path": _capped(path if isinstance(path, str) else "", 4096)
-        }
+        proposed: Dict[str, Any] = {"path": path if isinstance(path, str) else ""}
         for key in _PROPOSED:
             value = arguments.get(key)
             if key == "insert_line":
                 if isinstance(value, int) and not isinstance(value, bool):
                     proposed[key] = value
             elif isinstance(value, str):
-                proposed[key] = _capped(value, limit)
+                proposed[key] = value
         return proposed
 
     async def _coding_decision(self, run_id: str, action_id: str) -> str:

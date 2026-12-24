@@ -3118,10 +3118,14 @@ invariants:
       A Run whose snapshot declares the coding tool in approve mode is offered build mode's tools and
       works in a build session, and each of its calls but a view runs only after its owner said yes:
       until then the call's Action is marked as waiting, the Run waits for its client, the owner's
-      stream is told what the call would do, whether it is about a command in the background and which
-      (INV-COD-46), what the model says that it is for (INV-COD-47) and for how long it waits, and
-      Core's admission refuses the call whatever the engine does. A client of this repository that
-      asks its user shows all that a yes would do. Only the owner of the call's Run decides, once,
+      stream is told all that the call would do, no text of it cut, whether it is about a command in
+      the background and which (INV-COD-46), what the model says that it is for (INV-COD-47) and for
+      how long it waits, and Core's admission refuses the call whatever the engine does. A client of
+      this repository that asks its user shows all that a yes would do: every line, also where the
+      transcript goes elsewhere, and written out or by name what nobody would see in it. A call with a
+      text that is too long to be shown whole is neither asked about nor run, and the model is told to
+      make it smaller; the platform's own run of the project's tests (INV-COD-41), whose command no
+      model can shorten, is asked about at any length. Only the owner of the call's Run decides, once,
       while the call waits and the Run has not ended, and an owner under erasure decides nothing; another tenant is told what a missing call tells; the decision is kept on the
       call's Action and recorded in the Run's ledger with the call's tool and operation and nothing of
       its content. Which calls outside the session wait for the same yes, and in which mode, says
@@ -3138,15 +3142,19 @@ invariants:
       - apps/core/src/api/entities_api/services/coding_approval.py::decide
       - apps/core/src/api/entities_api/services/coding_approval.py::close_wait
       - apps/core/src/api/entities_api/services/coding_approval.py::approval_seconds
+      - apps/core/src/api/entities_api/services/coding_approval.py::too_long
       - apps/core/src/api/entities_api/services/coding_tool.py::session_mode
       - apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_handle_coding_call
+      - apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_proposed
       - apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_coding_decision
       - apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_not_run
       - apps/core/src/api/entities_api/routers/actions_router.py::decide_coding_call
       - apps/core/src/api/entities_api/routers/sandbox_auth_router.py::_admit_coding_call
       - apps/core/src/api/entities_api/services/actions_service.py::ActionService
       - packages/sdk/src/projectdavid/cli/code.py::call_line
+      - packages/sdk/src/projectdavid/cli/code.py::exact
       - packages/sdk/src/projectdavid/cli/code.py::approval_question
+      - packages/sdk/src/projectdavid/cli/code.py::ask_about
   - id: INV-COD-28
     kind: aggregate
     context: coding
@@ -4007,8 +4015,8 @@ invariants:
       that it opens, reads on in or looks something up on, and a call of an MCP server's tool, which
       its Assistant has only when the owner switched them on. Whoever follows the Run is shown each
       call before it is made, with all that it asks (the words, the address and the part of the page,
-      the server, its tool and the arguments), then what came back, at most as much as an output may
-      be, and how it ended. In approve mode a search, a page that is opened and a call to an MCP
+      the server, its tool and the arguments, whole where they wait for a yes and else as far as an
+      output may be long), then what came back, at most as much as an output may be, and how it ended. In approve mode a search, a page that is opened and a call to an MCP
       server wait for the owner's yes, and in plan mode a call to an MCP server does, because its tool
       can change something that no mode of the session holds back; reading on in a page that is open
       asks nobody (INV-COD-27). A call that lacks what its tool needs, or that asks for more than
@@ -7959,3 +7967,35 @@ gaps:
       - test_coding_agent.py::test_a_stop_of_core_lets_every_open_reply_end_its_run
       - test_coding_agent.py::test_a_stop_of_core_does_not_wait_for_ever
       - test_coding_agent.py::test_the_api_stops_within_the_time_that_a_container_is_given
+
+  - id: GAP-127
+    severity: medium
+    status: closed
+    title: An owner was asked for a yes to a long call and was not shown all of it
+    invariants: [INV-COD-27]
+    observed:
+      - packages/sdk/src/projectdavid/cli/code.py::approval_lines
+      - apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_proposed
+    impact: >-
+      In approve mode the command-line client showed 40 lines of a new file and of each side of an edit
+      before its question, then how many more there were, and a yes wrote all of them into the session's
+      workspace. Core itself cut each text of a waiting call at 30,000 characters, head and tail kept, so
+      every client was sent a part of a longer one. Characters that are drawn as nothing, and blank lines
+      that push a text off the screen, reached the question as they were, and where the transcript went to a
+      file the question stood without its call. So an owner could allow a line that they had not seen, and
+      the model that wrote it can follow what others wrote. What runs, runs in the session's sandbox, and
+      the user's own files changed only after the yes to the diff at the end of the Run.
+    remediation: >-
+      Send and show what waits for a yes whole, write out what nobody would see, and neither ask about nor
+      run a call that is too long for that.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-23 (spec 016 T157, spec 012 T022): found by a second independent reading of the
+      specifications against the code. The change reaches deployments with the next release of Core and users
+      with the next release of the SDK. Until then, answer n to a question beneath "... more lines": the
+      model is told so and can write the file in parts.
+    regression_tests:
+      - test_coding_agent.py::test_an_owner_is_shown_all_of_a_call_or_is_not_asked_and_nothing_runs
+      - test_coding_outside.py::test_a_call_to_a_server_is_shown_whole_or_nobody_is_asked_and_it_never_leaves
+      - test_coding_terminal.py::test_the_command_line_client_leaves_nothing_of_a_call_out_and_hides_nothing_in_it
+      - test_coding_check.py::test_the_owner_who_approves_the_tests_is_shown_every_command_of_them

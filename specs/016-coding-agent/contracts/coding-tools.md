@@ -374,6 +374,7 @@ the session's own `/tmp`, where long outputs are kept (section 3); nothing else 
 | a `terminal` call without a `command` that has neither a `background_id` nor `reset`; a `timeout` that is no number, or not a finite one; a `background` that is not `true` or `false`; a `background_id` that is no whole number or below 0 | `A parameter that this command needs is missing or not valid.` |
 | a cut-off tool call (section 6) | `Your last reply was cut off before its tool call was complete. Make the change in smaller steps.` |
 | a call at the last step of a Run (section 6) | `Not run: the steps of this task are used up.` |
+| a call that would wait for its owner's yes and holds a text of more than 30,000 characters (section 7) | `This call was not run, and the user was not asked about it: before they say yes they are shown all of a call, and one with a text of more than 30,000 characters is too long for that. Do it in smaller calls, for example create a long file with its first part and insert the rest.` |
 | a call to the web without the words, the address or the part of the page that its tool needs, or with an address of more than 2,048 characters (section 13) | `A parameter that this tool needs is missing or not valid.` |
 | a web search, or words to look up on a page, of more than 400 characters (section 13) | `A search takes at most 400 characters.` |
 | an address that neither the owner nor a search nor a page named (section 13) | `This page was not opened: its address came neither from the user nor from a web search or a page that you read. Search for what you need, or read a page that links to it.` |
@@ -588,7 +589,13 @@ server, the last in plan mode too (INV-COD-50, section 13):
    shell, have an empty `command`, so a client says what the call does from `operation` (`command`,
    `input`, `reset`) and these two. A `file_editor` call carries `path` and, as the call has them, `file_text`, `old_str`, `new_str`
    and `insert_line`. A call outside the session carries what it would send: `query`, `url`, or `server`,
-   `name` and `arguments` (section 13). Each text is capped like a call's output; none is stored or logged.
+   `name` and `arguments` (section 13). None of these texts is stored or logged.
+
+   Both frames hold each text whole, at any setting of `CODING_MAX_OUTPUT_CHARS`, because a yes runs the
+   whole call (T157, research E106). A call with a text of more than 30,000 characters is more than a client
+   can be asked to show: nobody is asked about it, it is not run (`refused`), and the model is told to do it
+   in smaller calls (section 5). The platform's own run of the project's tests (`operation` `check`) is asked
+   about at any length, since no model could make its command shorter.
 2. The owner decides, once, while the call waits:
 
    ```http
@@ -979,7 +986,9 @@ mode of the session holds anything back, and a tool that says of itself that it 
 of it. The web search of a coding Run finds pages and no pictures or films.
 
 **1. The way of the call (INV-COD-50).** Each call is an Action, a `coding_call` frame before it is made,
-the owner's yes where the table says so (section 7), then what came back and a `coding_result`:
+the owner's yes where the table says so (section 7), then what came back and a `coding_result`. Arguments that
+wait for a yes are shown whole, or nobody is asked and nothing is sent; those that wait for nobody are shown
+as far as an output may be long:
 
 ```json
 {"type": "coding_call", "run_id": "...", "action_id": "...", "tool": "perform_web_search",

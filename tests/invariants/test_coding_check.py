@@ -3486,6 +3486,25 @@ def test_a_check_that_cannot_run_or_that_its_owner_declines_never_completes_a_ru
     assert run.last_error == safe_errors.UNVERIFIED_NOT_APPROVED
 
 
+@pytest.mark.invariant("INV-COD-41", "INV-COD-27")
+def test_the_owner_who_approves_the_tests_is_shown_every_command_of_them(
+    db, make, sandbox, no_pause, monkeypatch
+):
+    """No model can make the platform's own command shorter, so it is asked about at any length."""
+    monkeypatch.setenv("CODING_MAX_OUTPUT_CHARS", "200")
+    many = [f"python -m pytest {n} ".ljust(1000, "x") for n in range(50)]
+    double = sandbox(check=_checks(GOOD_WORK, plan=_found(commands=many)))
+    bundle = agent._bundle(db, make, mode="approve")
+    frames, run, waiting = agent._approve_play(
+        db, bundle, [EDIT, DONE], lambda frame: "approve", monkeypatch
+    )
+    assert agent._status(run) == "completed" and _asked(double) == ["plan", "run"]
+    call = [f for f in frames if f["type"] == "coding_call"][-1]
+    asked = waiting[-1].frame
+    assert asked["command"] == call["command"] and len(asked["command"]) > 50_000
+    assert all(command in asked["command"] for command in many)
+
+
 @pytest.mark.invariant("INV-COD-43", "INV-COD-41")
 def test_a_reason_in_the_reply_reaches_the_check_and_is_told_to_the_owner(
     db, make, sandbox, no_pause

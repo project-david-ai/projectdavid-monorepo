@@ -822,21 +822,63 @@ def test_who_approves_a_call_sees_its_note_and_that_it_is_for_the_background(
 def test_the_command_line_client_shows_all_that_a_yes_would_do(
     db, make, sandbox, no_pause, monkeypatch, arguments, line, question  # noqa: F811
 ):
-    """``projectdavid-code --approve`` on the frames of the real engine."""
+    shown, asked = _client(db, make, sandbox, monkeypatch, "terminal", arguments)
+    assert shown == line + "\n"
+    assert asked.startswith(f"{line}\n{question}")
+
+
+def _client(db, make, sandbox, monkeypatch, tool, arguments):  # noqa: F811
+    """What ``projectdavid-code --approve`` shows of a call on the frames of the real engine: the
+    transcript, and the question with what stands beside it, as the transcript is no screen here."""
     sandbox()
-    script = [("call", "terminal", arguments), ("answer",)]
+    script = [("call", tool, arguments), ("answer",)]
     frames, run, waiting = _approve_play(
         db, _bundle(db, make, mode="approve"), script, lambda frame: "approve", monkeypatch
     )
     kinds = ("coding_call", "coding_approval")
     stream = SynchronousInferenceStream(None)
     events = [stream._map_coding(f["type"], f) for f in frames if f["type"] in kinds]
-    out = io.StringIO()
-    client = code.Terminal(out, io.StringIO(), io.StringIO(), interactive=False)
+    out, err = io.StringIO(), io.StringIO()
+    client = code.Terminal(out, err, io.StringIO("y\n"), interactive=True)
     for event in events:
         client.show(event)
-    assert out.getvalue() == line + "\n"
-    assert code.approval_question(events[-1]).startswith(question)
+    assert client.ask_about(events[-1]) == "y"
+    return out.getvalue(), err.getvalue()
+
+
+#: More than fits on a screen, behind blank lines that would push it off one, and at its end a line
+#: with two characters that nobody sees.
+LONG_CALL = "\n" * 60 + "".join(f"line {n}\n" for n in range(700)) + "rm\u200b -rf\u3164x"
+
+
+@pytest.mark.parametrize(
+    "tool, arguments, mark",
+    [
+        ("terminal", {"command": LONG_CALL}, "  "),
+        ("file_editor", {"command": "create", "path": "/workspace/a", "file_text": LONG_CALL}, "+ "),
+        ("file_editor", {"command": "insert", "path": "/workspace/a", "new_str": LONG_CALL}, "+ "),
+        ("file_editor", {"command": "str_replace", "path": "/workspace/a", "old_str": LONG_CALL}, "- "),
+    ],
+    ids=["a command", "a new file", "inserted", "replaced"],
+)
+@pytest.mark.invariant("INV-COD-27")
+def test_the_command_line_client_leaves_nothing_of_a_call_out_and_hides_nothing_in_it(
+    db, make, sandbox, no_pause, monkeypatch, tool, arguments, mark  # noqa: F811
+):
+    shown, asked = _client(db, make, sandbox, monkeypatch, tool, arguments)
+    blank = "[60 blank lines]" if mark.strip() else "$ [60 blank lines]"
+    lines = [f"line {n}" for n in range(700)] + [r"rm\u200b -rf\u3164x"]
+    whole = "\n".join(
+        [f"{mark if mark.strip() else ''}{blank}", *(mark + line for line in lines)]
+    )
+    assert f"{whole}\n" in shown
+    # and beside the question, which says how much there is to read
+    assert asked.startswith(shown)
+    question = asked.removeprefix(shown)
+    assert re.fullmatch(
+        r"(Run it|Make this change)\? \(70[234] lines, [\d,]+ characters; \d+ s to answer\) \[y/N\] ",
+        question,
+    )
 
 
 @pytest.mark.invariant("INV-COD-46")

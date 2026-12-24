@@ -244,3 +244,8 @@ Full model: [data-model.md](data-model.md).
   did. No method and no status is added, and PI-11 is unchanged. An older SDK shows such a call by its
   function's name alone and asks its old question, so a deployment whose owners use these tools updates
   its clients with Core.
+- All of a call that waits (016 T157, 2026-12-23): the texts of a `CodingApprovalEvent` are whole. The CLI and
+  the ACP mode show every line of them before they ask, where the CLI had shown 40 of each text; the CLI says in
+  its question how many there are, writes out what nobody would see in them, and writes the call beside its
+  question where the transcript goes to a file or a program. No method, field or status is added, and PI-11 is
+  unchanged.

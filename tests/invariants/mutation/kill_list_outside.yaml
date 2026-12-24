@@ -274,8 +274,8 @@ mutants:
     invariant: INV-COD-50
     file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
     edits:
-      - find: "            waits=not refused and coding_approval.asks(coding, operation),\n"
-        replace: "            waits=coding_approval.asks(coding, operation),\n"
+      - find: "        waits = refusal is None and coding_approval.asks(coding, operation)\n"
+        replace: "        waits = coding_approval.asks(coding, operation)\n"
     tests: [test_coding_outside.py::test_a_call_without_what_its_tool_needs_is_refused_and_nobody_is_asked]
     rationale: "The owner is asked about a call that is refused whatever they say."
 
@@ -301,8 +301,8 @@ mutants:
     invariant: INV-COD-50
     file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
     edits:
-      - find: "            yield {\"type\": \"result\", \"outcome\": \"refused\", \"text\": why, \"rest\": why}\n            return\n"
-        replace: "            yield {\"type\": \"result\", \"outcome\": \"refused\", \"text\": why}\n            return\n"
+      - find: "    yield {\"type\": \"result\", \"outcome\": \"refused\", \"text\": why, \"rest\": why}\n"
+        replace: "    yield {\"type\": \"result\", \"outcome\": \"refused\", \"text\": why}\n"
     tests: [test_coding_outside.py::test_a_call_without_what_its_tool_needs_is_refused_and_nobody_is_asked]
     rationale: "Whoever follows the Run sees that a call was refused and not why."
 
@@ -310,8 +310,8 @@ mutants:
     invariant: INV-COD-50
     file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
     edits:
-      - find: "        if outside.refusal is not None:\n            why = outside.refusal"
-        replace: "        if False:\n            why = outside.refusal"
+      - find: "        if refusal is not None:\n            messages = _refused(refusal)\n"
+        replace: "        if False:\n            messages = _refused(refusal)\n"
     tests: [test_coding_outside.py::test_a_call_without_what_its_tool_needs_is_refused_and_nobody_is_asked]
     rationale: "A call that lacks what its tool needs is made all the same."
 
@@ -468,6 +468,42 @@ mutants:
         replace: "                    outside=None,\n                ):\n                    yield frame\n                return\n"
     tests: [test_coding_outside.py::test_a_call_outside_without_a_yes_never_leaves]
     rationale: "Whoever opens the task later sees that a call was declined and not that it was one to the outside."
+
+  - id: M-COD27-45
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "        if not coding_approval.asks(\n            getattr(self, \"_coding\", None), coding_outside.MCP_CALL\n        ):"
+        replace: "        if True:"
+    tests: [test_coding_outside.py::test_a_call_to_a_server_is_shown_whole_or_nobody_is_asked_and_it_never_leaves]
+    rationale: "The question holds the head and the tail of what an MCP server is given, and a yes sends its middle too."
+
+  - id: M-COD27-46
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "            self._proposed(tool, arguments) if outside is None else outside.shown\n        ):\n"
+        replace: "            self._proposed(tool, arguments) if outside is None else {}\n        ):\n"
+    tests: [test_coding_outside.py::test_a_call_to_a_server_is_shown_whole_or_nobody_is_asked_and_it_never_leaves]
+    rationale: "The owner is asked about a call to an MCP server that is longer than a client shows."
+
+  - id: M-COD50-27
+    invariant: INV-COD-50
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "            asked = _capped(asked, coding_tool.max_output_chars())\n"
+        replace: "            pass\n"
+    tests: [test_coding_outside.py::test_a_call_to_a_server_is_shown_whole_or_nobody_is_asked_and_it_never_leaves]
+    rationale: "What an MCP server is given goes into the stream of a Run at any length, though nobody decides on it."
+
+  - id: M-COD27-47
+    invariant: INV-COD-27
+    file: packages/sdk/src/projectdavid/cli/code.py
+    edits:
+      - find: "        return _marked(event.arguments, \" \")\n"
+        replace: "        return _marked(event.arguments, \" \")[:40]\n"
+    tests: [test_coding_outside.py::test_the_command_line_client_shows_all_that_a_yes_would_send]
+    rationale: "projectdavid-code --approve asks about a call to an MCP server and leaves out what follows its first 40 lines."
 
   # ---------------------------------------------------------------- INV-COD-10: neither the record nor the log of such a call holds its content
   - id: M-COD10-05

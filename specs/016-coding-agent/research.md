@@ -912,6 +912,15 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   apart from replies, so a summary, a reply, a summary and a reply that were all cut off were four paid calls
   in a row, and nothing of them was kept. A summary was asked for in at most 1,500 words also where the model
   may write 2,048 tokens, its reasoning among them, as on the Kimi models: one of that length cannot be whole.
+- **E106** (2026-12-23, a second independent reading, played on the command line client and on the real engine) An
+  owner was asked for a yes and not shown all that it would run. `projectdavid-code --approve` wrote 40 lines of a
+  new file, of each side of an edit and of the arguments of an MCP server's tool, then `... 21 more lines`, and a
+  yes ran the rest too: a file whose line 61 starts a program was shown without that line. Core cut each text of a
+  waiting call in its middle at 30,000 characters, with a mark in the text and none in the frame. Sixty blank lines
+  at the start of a command pushed its first line off the screen above the question, U+200B, U+200E, U+200F, U+061C
+  and U+2028 reached the question as they were, and so did letters that are drawn as nothing (U+3164). Where the
+  transcript went to a file, the question stood on the screen with nothing of its call. FR-077 and FR-081 had asked
+  for all of it, and section 7 of the contract had allowed the cut.
 - **E108** (2026-12-23, played on the sandbox's own service and helper) A group of reads and a slow command
   could cost the session. While a command of an earlier call still ran in the terminal, the calls of a group ran
   one after another, but the service gives a group the time of its longest call and thirty seconds more, because
@@ -2232,7 +2241,7 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   stays in the attempt that made the call: the engine marks the Action as waiting (`pending`,
   `result.approval` `required`), writes the Run `action_required` (it waits for its client, D84),
   sends the owner's stream a `coding_approval` frame with what the call would do (the command, or
-  the path and the text to write or replace, each capped like a call's output and never stored),
+  the path and the text to write or replace, whole since T157 and never stored),
   and reads the decision every half second, at most `CODING_APPROVAL_SECONDS` (600; 10 to 3600),
   checking each time that the Run is still active, so a cancelled Run or a closed stream (E31)
   stops the wait at once. The lease is renewed meanwhile, as during any long call; a worker lost
@@ -2964,6 +2973,18 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   owner ([clients-and-self-hosting.md](contracts/clients-and-self-hosting.md), section 3). Alternative: a
   text for each call from Core (every client would show the same words, and none could show them in its own
   way or language; the fields say all of it).
+  *Whole means every line (T157, E106).* The client had cut a long change and said how many lines were missing,
+  which tells a user that there is more and gives them no way to read it. It shows all of them now, and its
+  question says how many there are: a terminal scrolls back, a transcript in a file keeps them, and who does not
+  want to read that much answers n. What nobody would see is written out, because a yes is worth as much as its
+  giver can see. Core cuts nothing that waits for a yes. A frame has to end somewhere, so a text over 30,000
+  characters, the length that an output may have by default, is asked about by nobody and not run, and the model is
+  told to do it in parts, which it can. That limit, and that nothing runs on a yes for what was not shown, are a
+  choice of the build (2026-12-24), which the maintainer has not been asked about yet; another one changes a number
+  and a text. Alternatives: a field that says that a text was cut (the owner would be
+  asked all the same, about something that they cannot see); a pager (it takes the terminal away from the messages
+  that the user can send meanwhile, and there is none where the output goes to a file); summing a long text up (a
+  summary is not what the yes runs).
 - **D117 A request goes on for what it is, not for what it is not (T131, 2026-12-23).** INV-COD-16 says
   that a session's requests are downloads. The first build asked what must not pass, and a list of
   what must not pass is as whole as the knowledge of whoever writes it: every host names its headers

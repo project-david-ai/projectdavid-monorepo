@@ -716,8 +716,8 @@ mutants:
     invariant: INV-COD-47
     file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
     edits:
-      - find: "                            **self._about(tool, arguments),\n                            **self._proposed(tool, arguments, limit),\n"
-        replace: "                            **self._proposed(tool, arguments, limit),\n"
+      - find: "                            **self._about(tool, arguments),\n                            **self._proposed(tool, arguments),\n"
+        replace: "                            **self._proposed(tool, arguments),\n"
     tests: [test_coding_terminal.py::test_who_approves_a_call_sees_its_note_and_that_it_is_for_the_background]
     rationale: "Who approves a call sees neither its note nor that it starts a command in the background."
 
@@ -1006,3 +1006,66 @@ mutants:
         replace: "    elif event.operation == \"reset\" or not event.command:\n        does = \"Wait for\"\n"
     tests: [test_coding_terminal.py::test_the_command_line_client_shows_all_that_a_yes_would_do]
     rationale: "The question about a new shell with a command asks about the shell alone."
+
+  - id: M-COD27-48
+    invariant: INV-COD-27
+    file: packages/sdk/src/projectdavid/cli/code.py
+    edits:
+      - find: "    return [f\"{mark} {line}\".rstrip() for line in lines]\n"
+        replace: "    return [f\"{mark} {line}\".rstrip() for line in lines[:40]]\n"
+    tests: [test_coding_terminal.py::test_the_command_line_client_leaves_nothing_of_a_call_out_and_hides_nothing_in_it]
+    rationale: "projectdavid-code --approve asks about a new file and shows its first 40 lines."
+
+  - id: M-COD27-49
+    invariant: INV-COD-27
+    file: packages/sdk/src/projectdavid/cli/code.py
+    edits:
+      - find: "    written = _NOT_ASCII.sub(_written_out, text or \"\").split(\"\\n\")\n"
+        replace: "    written = (text or \"\").split(\"\\n\")\n"
+    tests: [test_coding_terminal.py::test_the_command_line_client_leaves_nothing_of_a_call_out_and_hides_nothing_in_it]
+    rationale: "A command holds characters that a terminal shows as nothing, so it does something else than its question says."
+
+  - id: M-COD27-50
+    invariant: INV-COD-27
+    file: packages/sdk/src/projectdavid/cli/code.py
+    edits:
+      - find: "    if char.isprintable() and not _UNSEEN.match(char):\n"
+        replace: "    if char.isprintable():\n"
+    tests: [test_coding_terminal.py::test_the_command_line_client_leaves_nothing_of_a_call_out_and_hides_nothing_in_it]
+    rationale: "A letter that is drawn as nothing counts as one that can be seen."
+
+  - id: M-COD27-51
+    invariant: INV-COD-27
+    file: packages/sdk/src/projectdavid/cli/code.py
+    edits:
+      - find: "        if blank and len(same) > SHOWN_BLANK_LINES:\n"
+        replace: "        if False:\n"
+    tests: [test_coding_terminal.py::test_the_command_line_client_leaves_nothing_of_a_call_out_and_hides_nothing_in_it]
+    rationale: "Sixty blank lines push the first line of a command off the screen on which its question stands."
+
+  - id: M-COD27-52
+    invariant: INV-COD-27
+    file: packages/sdk/src/projectdavid/cli/code.py
+    edits:
+      - find: "        if not self.followed:\n"
+        replace: "        if False:\n"
+    tests: [test_coding_terminal.py::test_the_command_line_client_leaves_nothing_of_a_call_out_and_hides_nothing_in_it]
+    rationale: "Where the transcript goes to a file, the question stands on the screen with nothing of its call."
+
+  - id: M-COD27-53
+    invariant: INV-COD-27
+    file: packages/sdk/src/projectdavid/cli/code.py
+    edits:
+      - find: "    if lines <= LONG_LINES and chars <= LONG_CHARS:\n"
+        replace: "    if True:\n"
+    tests: [test_coding_terminal.py::test_the_command_line_client_leaves_nothing_of_a_call_out_and_hides_nothing_in_it]
+    rationale: "The question about a call of 700 lines looks like one about a single line."
+
+  - id: M-COD27-54
+    invariant: INV-COD-27
+    file: packages/sdk/src/projectdavid/cli/code.py
+    edits:
+      - find: "    command = exact(event.command).rstrip().replace(\"\\n\", \"\\n  \")\n"
+        replace: "    command = exact(event.command).rstrip()\n"
+    tests: [test_coding_terminal.py::test_the_command_line_client_leaves_nothing_of_a_call_out_and_hides_nothing_in_it]
+    rationale: "A line of a command stands in the transcript like a call or a result of its own."

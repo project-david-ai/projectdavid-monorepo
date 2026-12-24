@@ -86,9 +86,10 @@ amendment; what one reply may take of a coding Run's context: GAP-124 registered
 INV-COD-13 and INV-COD-49 restated, no amendment; how often a sandbox's memory is looked at: GAP-131
 registered and closed with INV-SBX-06 and INV-COD-03 restated, no amendment; what a stop of Core leaves: INV-RUN-12,
 GAP-132 registered and closed, no amendment; when a coding Run pays for a summary: GAP-126 registered and
-closed with INV-COD-12, INV-COD-13 and INV-COD-36 restated, no amendment) |
+closed with INV-COD-12, INV-COD-13 and INV-COD-36 restated, no amendment; a second independent reading of the coding agent: GAP-127 registered and closed with INV-COD-27
+restated, no amendment) |
 **Constitution**: v6.3.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (209 invariants, 124 gaps: 1 open, 123 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` (209 invariants, 125 gaps: 1 open, 124 closed)
 
 ## Summary
 
@@ -140,10 +141,10 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   sent at once and then ended the Run and every later one of its thread (GAP-124), a stop of Core, which left
   every reply that was being written in progress and its thread without a next Run (GAP-132), and the Llama models'
   worker, which lost the calls that came as data and completed the Run (GAP-117).
-- **69 medium** and **22 low**, all closed but one medium, GAP-53, open by decision since
+- **70 medium** and **22 low**, all closed but one medium, GAP-53, open by decision since
   2026-12-19: the legacy truncation of every Run that is not a coding Run leaves out the task
   first and may cut through a tool exchange (GAP-126 on 2026-12-24, GAP-80 to GAP-94, GAP-97 to GAP-100, GAP-102, GAP-109 to GAP-116 and GAP-118 to
-  GAP-123 and GAP-125 on 2026-12-23, GAP-72 and
+  GAP-123, GAP-125 and GAP-127 on 2026-12-23, GAP-72 and
   GAP-75 to GAP-79 on 2026-12-22, GAP-68 to GAP-71 on 2026-12-21, GAP-57 to GAP-64 on 2026-12-20, GAP-51 and GAP-55 on 2026-12-19, GAP-46, GAP-47 and GAP-50 on
   2026-12-18, GAP-45 on
   2026-12-17,
@@ -393,8 +394,10 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   written stayed `in_progress`, and its thread took no further Run (GAP-132, high, run execution context).
 - **1 more found by that check, closed** (2026-12-24): a summary was paid for whenever a context was full, so beside
   a long task text at nearly every step (GAP-126, medium, coding context).
+- **1 found by a second independent reading of the coding agent, closed** (2026-12-23): an owner was asked for a
+  yes to a long call and was not shown all of it (GAP-127, medium, coding context).
 
-All 124 gaps are registered: 123 are closed, and GAP-53 is open by decision, encoded as a strict
+All 125 gaps are registered: 124 are closed, and GAP-53 is open by decision, encoded as a strict
 expected failure. GAP-21 to GAP-24, all of the sandbox context,
 were first left open on purpose (the story that asked for the work forbade replacing production
 before acceptance, and each of them changes what operators run today); on 2026-12-14 the
@@ -517,6 +520,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-131 | high | closed 2026-12-23 | IX | INV-SBX-06, INV-COD-03 | The memory limit was looked at too seldom in a coding session, and not at all while a workspace was filled |
 | GAP-132 | high | closed 2026-12-23 | III, X | INV-RUN-12 | A stop of Core left every reply that was being written in progress, and its thread took no further Run |
 | GAP-126 | medium | closed 2026-12-24 | X | INV-COD-13, INV-COD-36 | Beside a long task text a coding Run paid for a summary at nearly every step |
+| GAP-127 | medium | closed 2026-12-23 | X | INV-COD-27 | An owner was asked for a yes to a long call and was not shown all of it |
 | GAP-117 | high | closed 2026-12-23 | III | INV-RUN-09 | On Llama models a call that came as data was lost, and the Run was completed after its first reply |
 | GAP-12 | low | closed 2026-12-12 | III | INV-CNV-01 | The detailed thread read never reports the owner |
 | GAP-34 | low | closed 2026-12-16 | I | INV-AUT-06 | Updating an Assistant read back another tenant's vector store |
@@ -3082,6 +3086,36 @@ Found while the client was given the words for commands in the background.
 - **Guard**: M-COD27-32 and M-COD27-33.
 - **For a user**: until a version with it is installed, answer n to a question beneath `[terminal reset]`; the
   model is told so and can call again.
+
+## What an owner decides on (closed on 2026-12-23)
+
+Found by a second independent reading of the coding agent's specifications against its code, and played on the
+real client and engine.
+
+### GAP-127: an owner was asked for a yes to a long call and was not shown all of it (closed)
+
+- **Where it was**: `projectdavid-code --approve` (`cli/code.py::approval_lines`), which showed 40 lines of a new
+  file and of each side of an edit, and Core (`coding_mixin.py::_proposed`), which cut each text of a waiting call at
+  30,000 characters, head and tail kept, and sent every client the rest.
+- **Impact**: a yes runs the whole call. A user who allowed a file of 61 lines had not seen the last 21, whatever they
+  were; the client said how many were missing and had no way to show them. A command could begin with so many blank
+  lines that it stood above the screen, or hold characters that are drawn as nothing, and with `> run.log` the question
+  stood on the screen without its call. The model that writes such a call can follow what a file or a page says. All
+  of it ran in the session's sandbox, and the user's own files changed only after the yes to the diff at the end.
+- **Resolution**: what waits for a yes is sent and shown whole, every line of it, and the question says how long it is.
+  What nobody would see is written out, a long blank stretch is named, and the call is written beside its question
+  where the transcript goes to a file. The editor mode names such characters beside a diff. A call with a text of more
+  than 30,000 characters is asked about by nobody and not run, and the model is told to do it in parts. INV-COD-27 is
+  restated.
+- **Regression tests**:
+  `test_coding_agent.py::test_an_owner_is_shown_all_of_a_call_or_is_not_asked_and_nothing_runs`,
+  `test_coding_outside.py::test_a_call_to_a_server_is_shown_whole_or_nobody_is_asked_and_it_never_leaves`,
+  `test_coding_terminal.py::test_the_command_line_client_leaves_nothing_of_a_call_out_and_hides_nothing_in_it` and
+  `test_coding_check.py::test_the_owner_who_approves_the_tests_is_shown_every_command_of_them`, and nine in the
+  package's own `test_code_cli.py` and `test_code_acp.py`.
+- **Guard**: M-COD27-38 to M-COD27-54, M-COD50-27.
+- **For a user**: until a version with it is installed, answer n to a question beneath `... more lines`; the model is
+  told so and can write the file in parts.
 
 ## What the egress proxy asks of a request (closed on 2026-12-23)
 

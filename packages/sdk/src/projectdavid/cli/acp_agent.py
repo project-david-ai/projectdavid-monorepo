@@ -94,6 +94,8 @@ from projectdavid.cli.code import (
     _http_failure,
     apply_diff,
     declaration_of,
+    exact,
+    exact_line,
     explore_line,
     find_root,
     mode_of,
@@ -102,6 +104,7 @@ from projectdavid.cli.code import (
     result_facts,
     settle_apply,
     stream_note,
+    unseen,
     write_private,
 )
 from projectdavid.clients.workspaces_client import WorkspaceTooLarge
@@ -185,6 +188,9 @@ OUTSIDE_ANSWERS = {
     "mcp_call": ("Make the call", "Don't make it"),
 }
 
+#: Beside a change whose text holds characters that the editor may not show.
+TEXT_UNSEEN = "The change holds characters that nobody would see in it: {}."
+
 Update = Union[AgentMessageChunk, ToolCallStart, ToolCallProgress]
 PromptBlock = Union[
     TextContentBlock,
@@ -209,8 +215,9 @@ def _fenced(text: str, info: str = "") -> str:
     return f"{fence}{info}\n{text.rstrip(chr(10))}\n{fence}"
 
 
-def _code(text: str) -> str:
-    """``text`` as inline Markdown code."""
+def _code(text: Optional[str]) -> str:
+    """``text`` as inline Markdown code, with nothing in it that nobody would see."""
+    text = exact_line(text)
     longest = max((len(run) for run in re.findall(r"`+", text)), default=0)
     fence = "`" * (longest + 1)
     padded = f" {text} " if text.startswith("`") or text.endswith("`") else text
@@ -581,14 +588,14 @@ class CodingAcpAgent:
         if event.operation in OUTSIDE_CALLS:
             title, kind = OUTSIDE_CALLS[event.operation]
             title = title.format(
-                query=_code(event.query or ""),
-                url=_code(event.url or ""),
+                query=_code(event.query),
+                url=_code(event.url),
                 part=(event.page or 0) + 1,
-                name=_code(event.name or ""),
-                server=_code(event.server or ""),
+                name=_code(event.name),
+                server=_code(event.server),
             )
             if event.arguments:
-                content = [_shown(_fenced(event.arguments, "json"))]
+                content = [_shown(_fenced(exact(event.arguments), "json"))]
         elif event.tool == "terminal":
             kind = "execute"
             where = "the terminal"
@@ -598,11 +605,11 @@ class CodingAcpAgent:
                 title = f"Stop {where}" if event.background_id else "Reset the terminal"
                 title += f", then run {_code(event.command)}" if event.command else ""
             elif event.operation == "input":
-                title = f"Type {_code(event.command or '')} into {where}"
+                title = f"Type {_code(event.command)} into {where}"
             elif event.background_id:
                 title = f"Read {where}"
             else:
-                title = _code(event.command or "")
+                title = _code(event.command)
                 title += " in the background" if event.background else ""
         else:
             local = _local_path(session.root, event.path)
@@ -615,7 +622,7 @@ class CodingAcpAgent:
             verb, kind = EDITOR_CALLS.get(
                 event.operation, (event.operation or event.tool, "other")
             )
-            title = f"{verb} {shown}".rstrip()
+            title = f"{verb} {exact_line(shown)}".rstrip()
         raw_input = {
             key: value
             for key, value in (
@@ -781,20 +788,26 @@ class CodingAcpAgent:
     def _proposed(
         session: _Session, event: CodingApprovalEvent
     ) -> List[Union[FileEditToolCallContent, ContentToolCallContent]]:
-        """What a call that waits would do, as the tool call's content."""
+        """What a call that waits would do, as the tool call's content: all of it. What nobody would
+        see in it is written out, or named beside a change that the editor shows."""
         if event.operation in OUTSIDE_CALLS:
             asked = event.arguments or event.query or event.url or ""
             lang = "json" if event.arguments else ""
-            return [_shown(_fenced(asked, lang))] if asked else []
+            return [_shown(_fenced(exact(asked), lang))] if asked else []
         if event.tool == "terminal":
-            return [_shown(_fenced(event.command or "", "sh"))] if event.command else []
+            command = exact(event.command)
+            return [_shown(_fenced(command, "sh"))] if command else []
+        texts = (event.file_text, event.old_str, event.new_str)
+        hidden = unseen("".join(text or "" for text in texts))
+        beside = [_shown(TEXT_UNSEEN.format(hidden))] if hidden else []
         local = _local_path(session.root, event.path)
         path = str(local) if local is not None else (event.path or "")
         if event.operation == "create":
             return [
                 FileEditToolCallContent(
                     path=path, old_text=None, new_text=event.file_text or ""
-                )
+                ),
+                *beside,
             ]
         if event.operation == "str_replace":
             return [
@@ -802,13 +815,14 @@ class CodingAcpAgent:
                     path=path,
                     old_text=event.old_str or "",
                     new_text=event.new_str or "",
-                )
+                ),
+                *beside,
             ]
         if event.operation == "insert":
             where = (
                 f"after line {event.insert_line}" if event.insert_line else "at the top"
             )
-            return [_shown(f"Insert {where}:\n{_fenced(event.new_str or '')}")]
+            return [_shown(f"Insert {where}:\n{_fenced(exact(event.new_str))}")]
         if event.operation == "undo_edit":
             return [_shown("Undo the last edit of this file.")]
         return []

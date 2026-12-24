@@ -1408,6 +1408,92 @@ def test_a_call_that_is_declined_or_not_decided_in_time_never_runs(
     )
 
 
+#: A call for each text that an owner decides on, without that text.
+SHOWN_TEXTS = [
+    ("terminal", "command", {}),
+    ("file_editor", "path", {"command": "undo_edit"}),
+    ("file_editor", "file_text", {"command": "create", "path": "/workspace/a"}),
+    ("file_editor", "old_str", {"command": "str_replace", "path": "/workspace/a"}),
+    ("file_editor", "new_str", {"command": "insert", "path": "/workspace/a"}),
+]
+
+
+@pytest.mark.invariant("INV-COD-27")
+@pytest.mark.parametrize(
+    "tool, name, more", SHOWN_TEXTS, ids=[t[1] for t in SHOWN_TEXTS]
+)
+def test_an_owner_is_shown_all_of_a_call_or_is_not_asked_and_nothing_runs(
+    db, make, sandbox, no_pause, monkeypatch, tool, name, more
+):
+    """A yes runs the whole call, so none may hold a part that its owner was not shown."""
+    from src.api.entities_api.services import coding_approval
+
+    # what the operator lets an output take bounds nothing that an owner decides on
+    monkeypatch.setenv("CODING_MAX_OUTPUT_CHARS", "200")
+    double = sandbox()
+    bundle = _bundle(db, make, mode="approve")
+    middle = 30_000 // 2 - len(CONTENT_CANARY)
+    whole = f"{'a' * middle}{CONTENT_CANARY}".ljust(30_000, "b")
+    long, fits = ({**more, name: text} for text in (whole + "c", whole))
+    frames, run, waiting = _approve_play(
+        db,
+        bundle,
+        [("call", tool, long), ("call", tool, fits), ("answer",)],
+        lambda frame: "approve",
+        monkeypatch,
+    )
+
+    # the longer one was asked about by nobody and never reached the sandbox
+    (wait,), (ran,) = waiting, double.calls
+    assert (ran.tool, ran.arguments) == (tool, fits)
+    assert wait.frame["action_id"] == ran.claims["action_id"]
+    # the one that was asked about was shown whole, where the call is named as well
+    assert wait.frame[name] == whole
+    first, second = [f for f in _coding_frames(frames) if f["type"] == "coding_call"]
+    assert second["action_id"] == wait.frame["action_id"]
+    if name in second:
+        assert second[name] == whole and len(first[name]) < 5_000
+    # why it was not run is told to the model, with the way on, and to whoever follows the Run
+    told = [m.content for m in _tool_messages(db, bundle.thread.id)]
+    assert told[0] == coding_approval.TEXT_TOO_LONG != told[1]
+    assert "more than 30,000 characters" in told[0] and "smaller calls" in told[0]
+    call, output, result = [
+        f for f in _coding_frames(frames) if f["action_id"] == first["action_id"]
+    ]
+    assert (call["type"], output["type"]) == ("coding_call", "coding_output")
+    assert output["content"] == told[0][:200]
+    assert (result["type"], result["outcome"]) == ("coding_result", "refused")
+    action = db.get(Action, first["action_id"])
+    assert (action.status, action.result) == (
+        "completed",
+        {
+            "operation": wait.frame["operation"],
+            "outcome": "refused",
+            "output_chars": 0,
+            "truncated": False,
+            "duration_ms": 0,
+        },
+    )
+    assert _status(run) == "completed" and CONTENT_CANARY not in _stored(db)
+
+
+@pytest.mark.invariant("INV-COD-27")
+def test_a_long_call_runs_where_nobody_decides_on_it(
+    db, make, sandbox, no_pause, monkeypatch
+):
+    monkeypatch.setenv("CODING_MAX_OUTPUT_CHARS", "200")
+    double = sandbox()
+    calls = [(tool, {**more, name: "x" * 30_001}) for tool, name, more in SHOWN_TEXTS]
+    script = [*(("call", *call) for call in calls), ("answer",)]
+    frames, _, _ = _play(db, _bundle(db, make), script)
+    assert [(call.tool, call.arguments) for call in double.calls] == calls
+    # and what the stream shows of it has the bound of an output, or of a path
+    command, path, *_ = [f for f in _coding_frames(frames) if f["type"] == "coding_call"]
+    assert len(command["command"]) < 250 and len(path["path"]) < 4_200
+    assert "characters omitted" in command["command"]
+    assert "characters omitted" in path["path"]
+
+
 @pytest.mark.invariant("INV-COD-27")
 def test_a_run_cancelled_while_its_call_waits_stops_waiting_and_runs_nothing(
     db, make, sandbox, no_pause, monkeypatch

@@ -555,7 +555,7 @@ nothing changes on disk before the editor's permission (`packages/sdk/tests/unit
    allows them in the editor (contracts/clients-and-self-hosting.md, section 6).
 4. **Given** `--approve` in a terminal, or the `approve` session mode in the editor (tasks T045),
    **When** the agent wants to run a command or change a file in its sandbox, **Then** the developer
-   sees the command or the change first, and it runs only if the developer allows it.
+   sees the whole command or the whole change first, and it runs only if the developer allows it.
 5. **Given** a CLI session in a terminal (tasks T079), **When** the developer types a line while the
    agent works, **Then** the agent reads it at its next turn boundary, and a line that came too late
    is offered as the next prompt.
@@ -1027,8 +1027,9 @@ Phase 2 (coding tools):
   snapshot. Proposed invariant: INV-COD-09.
 - **FR-052** (approve mode; tasks T045, built on 2026-12-20): In approve mode each coding call but a
   view MUST run only after the owner of its Run approves it: until then the Run MUST wait for its
-  client, the owner's stream MUST show what the call would do (capped, never stored), and Core's
-  admission MUST refuse the call. Only the Run's owner MUST be able to decide, once, while the call
+  client, the owner's stream MUST show all that the call would do (never stored), and Core's
+  admission MUST refuse the call. A call that is too long to be shown whole MUST NOT be asked about or run,
+  and the model MUST be told so (T157). Only the Run's owner MUST be able to decide, once, while the call
   waits, and the decision MUST be recorded in the Run's ledger without the call's content. The
   wait MUST be bounded by the operator's setting and MUST stop when the Run ends; a call that is
   declined or not decided in time MUST NOT run, and the model MUST be told so in a fixed text.
@@ -1179,7 +1180,8 @@ Phase 2 (coding tools):
 - **FR-077** (what a call is for; tasks T127 and T129, built on 2026-12-23): Each tool MUST ask the model
   for a few words on what a call is for, before the call's other fields. A call without them MUST run as
   any other. A client MUST be given them beside what the call does and MUST NOT show them in its place;
-  above all, an owner who is asked for a yes MUST be shown everything that the call would run. No record
+  above all, an owner who is asked for a yes MUST be shown everything that the call would run: every line of
+  it, and by name what nobody would see in it (T157). No record
   of the platform's may hold them but the call itself in the thread. Contracts: contracts/coding-tools.md,
   sections 2 and 7; contracts/clients-and-self-hosting.md, sections 3, 5 and 6. Invariant: INV-COD-47.
 - **FR-078** (what the repository tells agents; tasks T128, built on 2026-12-23): A coding Run's model MUST

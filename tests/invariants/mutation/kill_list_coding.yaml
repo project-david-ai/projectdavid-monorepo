@@ -2884,7 +2884,7 @@ mutants:
     invariant: INV-COD-27
     file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
     edits:
-      - find: "                    **self._proposed(tool, arguments, limit),\n"
+      - find: "                    **self._proposed(tool, arguments),\n"
         replace: ""
     tests:
       - test_coding_agent.py::test_an_approve_mode_call_waits_for_its_owners_yes_and_then_runs_as_in_build_mode
@@ -2971,6 +2971,69 @@ mutants:
         replace: "    elif mode == \"never\":\n"
     tests: [test_coding_agent.py::test_approve_mode_offers_builds_tools_and_says_each_change_waits]
     rationale: "The model is not told that each change waits for the user's yes, and takes a declined call for a failure to retry."
+
+  - id: M-COD27-38
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "        if waits and coding_approval.too_long(\n"
+        replace: "        if False and coding_approval.too_long(\n"
+    tests: [test_coding_agent.py::test_an_owner_is_shown_all_of_a_call_or_is_not_asked_and_nothing_runs]
+    rationale: "The owner is asked about a call that is longer than a client shows, and a yes runs the part that nobody saw."
+
+  - id: M-COD27-39
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/services/coding_approval.py
+    edits:
+      - find: "        len(text) > MOST_CHARS for text in shown.values() if isinstance(text, str)\n"
+        replace: "        len(text) >= MOST_CHARS for text in shown.values() if isinstance(text, str)\n"
+    tests: [test_coding_agent.py::test_an_owner_is_shown_all_of_a_call_or_is_not_asked_and_nothing_runs]
+    rationale: "A call that can be shown whole is not made, and its owner never learns that they could have allowed it."
+
+  - id: M-COD27-40
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "            self._proposed(tool, arguments) if outside is None else outside.shown\n        ):\n"
+        replace: "            {} if outside is None else outside.shown\n        ):\n"
+    tests: [test_coding_agent.py::test_an_owner_is_shown_all_of_a_call_or_is_not_asked_and_nothing_runs]
+    rationale: "Only a call to an MCP server is measured before its owner is asked, and not a command or a file."
+
+  - id: M-COD27-41
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "            return {\"command\": command if isinstance(command, str) else \"\"}\n"
+        replace: "            command = command if isinstance(command, str) else \"\"\n            return {\"command\": _capped(command, coding_tool.max_output_chars())}\n"
+    tests: [test_coding_agent.py::test_an_owner_is_shown_all_of_a_call_or_is_not_asked_and_nothing_runs, test_coding_check.py::test_the_owner_who_approves_the_tests_is_shown_every_command_of_them]
+    rationale: "The question holds the head and the tail of a command, and a yes runs its middle too."
+
+  - id: M-COD27-42
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "                proposed[key] = value\n        return proposed\n"
+        replace: "                proposed[key] = _capped(value, coding_tool.max_output_chars())\n        return proposed\n"
+    tests: [test_coding_agent.py::test_an_owner_is_shown_all_of_a_call_or_is_not_asked_and_nothing_runs]
+    rationale: "The question holds the head and the tail of a new file, and a yes writes its middle too."
+
+  - id: M-COD27-43
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "            return value if whole else _capped(value, limit)\n"
+        replace: "            return _capped(value, limit)\n"
+    tests: [test_coding_agent.py::test_an_owner_is_shown_all_of_a_call_or_is_not_asked_and_nothing_runs, test_coding_check.py::test_the_owner_who_approves_the_tests_is_shown_every_command_of_them]
+    rationale: "The line that names a call beside its question holds a part of the command only."
+
+  - id: M-COD27-44
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "            return value if whole else _capped(value, limit)\n"
+        replace: "            return value\n"
+    tests: [test_coding_agent.py::test_a_long_call_runs_where_nobody_decides_on_it]
+    rationale: "A command of any length goes into the stream of a Run that asks nobody."
 
   - id: M-PI16-01
     invariant: PI-16

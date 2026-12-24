@@ -32,6 +32,7 @@ import asyncio
 import contextlib
 import hashlib
 import io
+import itertools
 import json
 import logging
 import os
@@ -111,10 +112,15 @@ INSTRUCTIONS = (
 
 #: The workspace's directory in Core's coding sessions (the default coding environment's).
 WORKSPACE = "/workspace"
-#: The lines of a proposed change that approve mode shows before it asks (tasks T045).
-SHOWN_LINES = 40
-#: The arguments of a call to an MCP server that its line shows; a question shows the rest.
+#: The arguments of a call to an MCP server that its line shows; a question shows all of them.
 SHOWN_ARGUMENTS = 200
+#: The blank lines in a row that a call shows, and the blanks in a row on a line: of more it says how
+#: many there are, because they can push what stands behind them, or above them, out of sight.
+SHOWN_BLANK_LINES = 3
+SHOWN_BLANKS = 80
+#: A question about a call of more lines or characters than these says how many it has.
+LONG_LINES = 20
+LONG_CHARS = 1500
 TEXT_ONE_MODE = "Choose one of --approve and --plan."
 TEXT_START = (
     f"start this command as `{PROG}`, the program that pip installs with the SDK."
@@ -1025,6 +1031,51 @@ def visible(text: str) -> str:
     )
 
 
+#: What is shown as nothing, or as a blank, though it counts as printable: the letters, marks and
+#: selectors that Unicode lets a program leave out, and the empty Braille pattern.
+_UNSEEN = re.compile(
+    r"[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\ufe00-\ufe0f\uffa0"
+    r"\U000e0100-\U000e01ef]"
+)
+_NOT_ASCII = re.compile(r"[^\t\n\x20-\x7e]")
+_BLANKS = re.compile(rf"[ \t]{{{SHOWN_BLANKS + 1},}}")
+
+
+def _written_out(found: "re.Match[str]") -> str:
+    char = found[0]
+    if char.isprintable() and not _UNSEEN.match(char):
+        return char
+    return char.encode("unicode_escape").decode("ascii")
+
+
+def exact(text: Optional[str]) -> str:
+    """``text`` as the user reads it who decides on a call: all of it (contracts/coding-tools.md, 7).
+
+    What nobody would see in it is written out (``\\u200b``, ``\\xa0``, ``\\r``), so that it cannot
+    say one thing and do another, and a long blank stretch is named instead of shown.
+    """
+    lines: List[str] = []
+    written = _NOT_ASCII.sub(_written_out, text or "").split("\n")
+    for blank, run in itertools.groupby(written, key=lambda line: not line.strip()):
+        same = list(run)
+        if blank and len(same) > SHOWN_BLANK_LINES:
+            same = [f"[{len(same)} blank lines]"]
+        lines += same
+    return _BLANKS.sub(lambda found: f"[{len(found[0])} blanks]", "\n".join(lines))
+
+
+def exact_line(text: Optional[str]) -> str:
+    """The same for a text that is shown on one line: a path, an address, a name."""
+    return exact(text).replace("\n", "\\n")
+
+
+def unseen(text: str) -> str:
+    """The characters of ``text`` that nobody would see in it, each written out once, for a client
+    that shows the text itself as it is."""
+    found = {_written_out(char) for char in _NOT_ASCII.finditer(text)}
+    return ", ".join(sorted(name for name in found if len(name) > 1))
+
+
 def _short(commit: Optional[str]) -> str:
     return commit[:12] if isinstance(commit, str) and commit else "-"
 
@@ -1038,7 +1089,8 @@ class Commands:
         self._numbered: Dict[Optional[int], str] = {}
 
     def add(self, event: CodingCallEvent) -> None:
-        self._of[event.action_id] = _cut(" ".join((event.command or "").split()), 60)
+        words = " ".join((event.command or "").split())
+        self._of[event.action_id] = _cut(exact_line(words), 60)
 
     def number(self, event: CodingResultEvent) -> None:
         for command in event.background:
@@ -1061,7 +1113,7 @@ def outside_line(event: Union[CodingCallEvent, CodingApprovalEvent]) -> Optional
     """The line of a call outside of the session (tasks T144): what it searches for, the page it
     opens or reads in, or the server's tool and what it is given. None for any other call.
     """
-    url, query = event.url or "", event.query or ""
+    url, query = exact_line(event.url), exact_line(event.query)
     if event.operation == "web_search":
         return f"[web search] {query}"
     if event.operation == "web_read":
@@ -1071,21 +1123,25 @@ def outside_line(event: Union[CodingCallEvent, CodingApprovalEvent]) -> Optional
     if event.operation == "web_find":
         return f"[web page, looking for: {query}] {url}"
     if event.operation == "mcp_call":
-        given = _cut(arguments_line(event), SHOWN_ARGUMENTS)
-        return f"[MCP server {event.server or '?'}] {event.name or '?'} {given}"
+        given = exact_line(_cut(arguments_line(event), SHOWN_ARGUMENTS))
+        server, name = exact_line(event.server), exact_line(event.name)
+        return f"[MCP server {server or '?'}] {name or '?'} {given}"
     return None
 
 
 def call_line(
-    event: Union[CodingCallEvent, CodingExploreEvent], commands: Commands
+    event: Union[CodingCallEvent, CodingApprovalEvent, CodingExploreEvent],
+    commands: Commands,
 ) -> str:
     """The line that shows a call: its command or what it types, in the background or not, the
-    operation and its file, or what it asks outside of the session."""
-    outside = outside_line(event) if isinstance(event, CodingCallEvent) else None
+    operation and its file, or what it asks outside of the session. The further lines of a command
+    stand under its first one, so that none of them passes for a line of its own."""
+    outside = None if isinstance(event, CodingExploreEvent) else outside_line(event)
     if outside is not None:
         return outside.rstrip()
     if event.tool != "terminal":
-        return f"[{event.operation or event.tool or '?'}] {event.path or ''}".rstrip()
+        path = exact_line(event.path)
+        return f"[{event.operation or event.tool or '?'}] {path}".rstrip()
     where, end = ("[in the background] " if event.background else ""), "terminal reset"
     if event.background_id:
         beside = f"background {event.background_id}: "
@@ -1098,7 +1154,8 @@ def call_line(
         # A new shell can be given its first command by the same call, and the user has to see it.
         where += " "
     mark = ">" if event.operation == "input" else "$"
-    return f"{where}{mark} {event.command or ''}".rstrip()
+    command = exact(event.command).rstrip().replace("\n", "\n  ")
+    return f"{where}{mark} {command}".rstrip()
 
 
 def result_facts(event: CodingResultEvent, commands: Commands) -> List[str]:
@@ -1184,15 +1241,13 @@ def explore_line(event: CodingExploreEvent) -> Optional[str]:
     return None
 
 
-def _marked(text: Optional[str], mark: str, limit: int) -> List[str]:
-    lines = (text or "").splitlines() or [""]
-    shown = [f"{mark} {line}".rstrip() for line in lines[:limit]]
-    if len(lines) > limit:
-        shown.append(f"  ... {len(lines) - limit} more lines")
-    return shown
+def _marked(text: Optional[str], mark: str) -> List[str]:
+    """Every line of a text that a yes would write, replace or send (FR-077), with its mark."""
+    lines = exact(text).removesuffix("\n").split("\n")
+    return [f"{mark} {line}".rstrip() for line in lines]
 
 
-def approval_lines(event: CodingApprovalEvent, limit: int = SHOWN_LINES) -> List[str]:
+def approval_lines(event: CodingApprovalEvent) -> List[str]:
     """What a file_editor call that waits would change (approve mode), for the user to judge, or
     what a call to an MCP server would send there.
 
@@ -1202,24 +1257,35 @@ def approval_lines(event: CodingApprovalEvent, limit: int = SHOWN_LINES) -> List
     if event.operation == "mcp_call":
         if len(arguments_line(event)) <= SHOWN_ARGUMENTS:
             return []
-        return _marked(event.arguments, " ", limit)
+        return _marked(event.arguments, " ")
     if event.tool == "terminal":
         return []
     if event.operation == "create":
-        return _marked(event.file_text, "+", limit)
+        return _marked(event.file_text, "+")
     if event.operation == "str_replace":
-        return _marked(event.old_str, "-", limit) + _marked(event.new_str, "+", limit)
+        return _marked(event.old_str, "-") + _marked(event.new_str, "+")
     if event.operation == "insert":
         where = f"after line {event.insert_line}" if event.insert_line else "at the top"
-        return [f"  ({where})"] + _marked(event.new_str, "+", limit)
+        return [f"  ({where})"] + _marked(event.new_str, "+")
     if event.operation == "undo_edit":
         return ["  (undo the last edit of this file)"]
     return []
 
 
+def _size(event: CodingApprovalEvent) -> str:
+    """How long the call is that a question is about, where it may be longer than the screen."""
+    shown = approval_lines(event) or exact(event.command).split("\n")
+    lines, chars = len(shown), sum(len(line) for line in shown)
+    if lines <= LONG_LINES and chars <= LONG_CHARS:
+        return ""
+    return f"{lines:,} line{'' if lines == 1 else 's'}, {chars:,} characters"
+
+
 def approval_question(event: CodingApprovalEvent) -> str:
     """What the user is asked about a call that waits, in the word for what it would do."""
-    seconds = f" ({event.seconds} s to answer)" if event.seconds else ""
+    facts = [_size(event), f"{event.seconds} s to answer" if event.seconds else ""]
+    about = "; ".join(fact for fact in facts if fact)
+    seconds = f" ({about})" if about else ""
     outside = {
         "web_search": "Search for it?",
         "web_read": "Open it?",
@@ -1250,6 +1316,8 @@ class Terminal:
         self.err = err
         self.stdin = stdin
         self.interactive = interactive
+        #: Whether the user reads the transcript where the questions are asked.
+        self.followed = bool(getattr(out, "isatty", lambda: False)())
         self.pushes: List[Dict[str, Optional[str]]] = []
         self._fresh = True
         self._tools: Dict[str, str] = {}
@@ -1378,6 +1446,14 @@ class Terminal:
         if not self.interactive:
             return None
         return self.ask(question).lower() in ("y", "yes")
+
+    def ask_about(self, event: CodingApprovalEvent) -> str:
+        """The user's answer about a call that waits, as typed. Where the transcript goes to a file
+        or a program, the call that it shows is shown with the question too."""
+        if not self.followed:
+            for line in [call_line(event, self._commands), *approval_lines(event)]:
+                self.note(line)
+        return self.ask(approval_question(event))
 
     def ask(self, question: str) -> str:
         """The user's answer to a yes-or-no question, as typed (empty once the input ended)."""
@@ -1894,7 +1970,7 @@ class CodeCommand:
             return
         if steering is not None:
             steering.flush()
-        answer = self.ui.ask(approval_question(event))
+        answer = self.ui.ask_about(event)
         approved = answer.lower() in ("y", "yes")
         if (
             steering is not None

@@ -446,8 +446,9 @@ class CodingApprovalEvent(StreamEvent):
 
     It follows the call's ``CodingCallEvent`` and carries what the call would do: the command
     (terminal), the path and the text that it would write or replace (file_editor), or what it
-    would ask outside of the session (the fields of ``CodingCallEvent``), each capped like a call's
-    output. The Run waits at most ``seconds``; decide with
+    would ask outside of the session (the fields of ``CodingCallEvent``). Each is whole, and a yes
+    runs all of it: a client shows every line, or says beside its question that it does not. The
+    Run waits at most ``seconds``; decide with
     ``client.actions.decide_coding_call(action_id, approve=...)``. A declined call, or one that
     nobody decided in time, is not run: its ``CodingResultEvent`` says ``declined`` or
     ``expired``. ``note``, ``background`` and ``background_id`` are those of the call. A Run in

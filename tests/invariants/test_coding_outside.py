@@ -730,9 +730,10 @@ def test_the_command_line_client_shows_all_that_a_yes_would_send(
 ):
     """``projectdavid-code --approve`` on the frames of the real engine."""
     _all_of_them(web)
-    title = "x" * 300 + " and the end of it"
+    title = "x" * 300 + " and\u200b the end of it"
+    given = {"title": title, "labels": [f"label {n}" for n in range(60)]}
     server = _Server(lambda arguments: TOLD)
-    script = [whole(None, call) for call in (SEARCH, OPEN, (ALIAS, {"title": title}))]
+    script = [whole(None, call) for call in (SEARCH, OPEN, (ALIAS, given))]
     seen = _play(
         db,
         make,
@@ -763,7 +764,47 @@ def test_the_command_line_client_shows_all_that_a_yes_would_send(
     ]
     (_, search), (_, page), (_, call) = shown
     assert search == f"[web search] {QUERY}\n" and page == f"[web page] {DOCS}\n"
-    assert call.startswith(f"[MCP server {SERVER}] {TOOL} ") and title in call
+    assert call.startswith(f"[MCP server {SERVER}] {TOOL} ")
+    assert title.replace("\u200b", "\\u200b") in call
+    # every line of what would be sent, however many they are
+    assert all(f'"label {n}"' in call for n in range(60))
+
+
+@pytest.mark.invariant("INV-COD-50", "INV-COD-27")
+@pytest.mark.parametrize("mode", ["approve", "plan", "build"])
+def test_a_call_to_a_server_is_shown_whole_or_nobody_is_asked_and_it_never_leaves(
+    db, make, managed, monkeypatch, web, mode
+):
+    monkeypatch.setenv("CODING_MAX_OUTPUT_CHARS", "200")
+    server = _Server(lambda arguments: TOLD)
+    most = "x" * (30_000 - len(coding_outside.written({"title": ""})))
+    script = [whole(None, (ALIAS, {"title": title})) for title in (most + "x", most)]
+    waited = []
+
+    def decide(frame):
+        waited.append(frame)
+        return "approve"
+
+    seen = _play(
+        db, make, monkeypatch, managed, script, mode=mode, server=server, decide=decide
+    )
+    _finished(db, seen)
+
+    long, fits = _frames(seen, "coding_call")
+    if mode == "build":  # nobody decides on it: what is shown of it has the usual bound
+        assert waited == [] and len(server.calls) == 2
+        assert all("characters omitted" in call["arguments"] for call in (long, fits))
+        return
+    assert server.calls == [(TOOL, {"title": most})]
+    (asked,) = waited
+    assert asked["action_id"] == fits["action_id"]
+    assert asked["arguments"] == coding_outside.written({"title": most})
+    assert fits["arguments"] == asked["arguments"]
+    refused, answered = _answers(db, seen)
+    assert refused.content == coding_approval.TEXT_TOO_LONG
+    assert _marked(answered.content)["text"] == TOLD
+    outcomes = [action.result["outcome"] for action in _actions(db, seen)]
+    assert outcomes == ["refused", "ok"]
 
 
 @pytest.mark.invariant("INV-COD-50")
