@@ -13,6 +13,6 @@ validators~=0.34.0
 
 sseclient-py
 # Local SDK and shared models
-projectdavid_common>=0.80.0
+projectdavid_common>=0.84.1
 -e .
 black
