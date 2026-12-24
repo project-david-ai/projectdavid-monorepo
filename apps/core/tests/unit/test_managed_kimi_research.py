@@ -83,6 +83,7 @@ from src.api.entities_api.services.scratchpad_resource_service import (
 from src.api.entities_api.utilities.assistant_manager import RESEARCH_MAX_TOKENS
 
 router = importlib.import_module("src.api.entities_api.routers.inference_router")
+ERGO = "bedrock/global.amazon.ergo-1.0"
 KIMI = "bedrock/global.moonshotai.kimi-k3.1"
 MANAGED_QWEN = "bedrock/qwen.qwen3-next-80b-a3b"
 QWEN = "together-ai/Qwen/Qwen3-32B"
@@ -300,7 +301,7 @@ class Scenario:
         payload = json.loads(request.content)
         assert scope.identity.requested_model == self.model
         assert scope.identity.owner_user_id == OWNER
-        if self.model in (KIMI, MANAGED_QWEN):
+        if self.model in (ERGO, KIMI, MANAGED_QWEN):
             assert request.headers["authorization"] == "Bearer synthetic-deployment"
             assert payload["model"] == self.model.split("/", 1)[1]
             assert payload["max_completion_tokens"] == 2048
@@ -337,7 +338,9 @@ class Scenario:
                 attempt_id=attempt,
                 model=self.model,
                 reserved_nanos="200",
-                price_version=("kimi-v1-" if self.model == KIMI else "aggregate-v1-")
+                price_version={ERGO: "ergo-v1-", KIMI: "kimi-v1-"}.get(
+                    self.model, "aggregate-v1-"
+                )
                 + "a" * 64,
             )
         assert action == "settle" and set(body) == {"core_user_id", "attempt_id"}
@@ -717,6 +720,66 @@ def test_kimi_coding_context(case, monkeypatch):
     }
 
 
+def test_ergo_appends_successful_native_tool_results(case, monkeypatch):
+    """Hold the clock fixed to isolate what tool dispatch and replay add to the POST."""
+    case.model = ERGO
+    start = datetime(2026, 12, 31, 23, 59, 58, tzinfo=timezone.utc)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return start.astimezone(tz)
+
+    def reply(run_id, turn):
+        return ("read_web_page", {"url": URLS[turn]}) if turn < 2 else "Done"
+
+    monkeypatch.setattr(context_mixin, "datetime", Clock)
+    monkeypatch.setattr(
+        orchestrator_core, "time", SimpleNamespace(time=start.timestamp)
+    )
+    monkeypatch.setattr(case, "reply", reply)
+    monkeypatch.setenv("BEDROCK_KIMI_EXPLICIT_PROMPT_CACHE", "true")
+    assistant = dict(
+        web_access=True, tools=[{"type": "web_search"}], max_tokens=2048, max_turns=6
+    )
+    response = asyncio.run(case.start(assistant=assistant))
+    assert response.status_code == 200
+    bodies = case.turns[case.root.id]
+    assert len(bodies) == 3
+    system, user = bodies[0]["messages"]
+    assert (system["role"], user["role"]) == ("system", "user")
+    assert "Today's date and time: 2026-12-31" in system["content"]
+    for body in bodies:
+        assert body["reasoning_effort"] == "medium"
+        assert "prompt_cache_options" not in body
+        assert "prompt_cache_breakpoint" not in json.dumps(body)
+
+    for turn, (before, after) in enumerate(zip(bodies, bodies[1:])):
+        # Preserve key order too, including the JSON arguments of earlier calls.
+        assert json.dumps(after["tools"]) == json.dumps(before["tools"])
+        *prefix, call, result = after["messages"]
+        assert json.dumps(prefix) == json.dumps(before["messages"])
+        assert (call["role"], result["role"]) == ("assistant", "tool")
+        (tool,) = call["tool_calls"]
+        assert tool["id"] == result["tool_call_id"] == f"call_reason_1_{turn}"
+        assert tool["function"]["name"] == "read_web_page"
+        assert json.loads(tool["function"]["arguments"]) == {"url": URLS[turn]}
+        assert FINDINGS[turn] in result["content"]
+
+    attempts = case.rows(InferenceUsageAttempt)
+    assert len(attempts) == 3
+    assert all(
+        row.owner_user_id == OWNER
+        and row.usage_is_final
+        and (row.cached_input_tokens, row.cache_write_input_tokens) == (20, 10)
+        for row in attempts
+    )
+    assert [action for action, _, _ in case.billing] == ["admit", "settle"] * 3
+    assert {aid for action, _, aid in case.billing if action == "settle"} == {
+        row.attempt_id for row in attempts
+    }
+
+
 @pytest.mark.parametrize("model", [MANAGED_QWEN, QWEN])
 def test_other_routes_keep_wall_clock(case, monkeypatch, model):
     case.model = model
@@ -939,6 +1002,7 @@ def test_accounting_failure_cannot_complete(case, monkeypatch, fault):
             assert [b[0] for b in case.billing] == ["admit"]
 
 
+@pytest.mark.parametrize("model", [KIMI, ERGO])
 @pytest.mark.parametrize(
     "fault,changes,status",
     [
@@ -949,7 +1013,8 @@ def test_accounting_failure_cannot_complete(case, monkeypatch, fault):
         (None, {"provider_key_id": "registered"}, 422),
     ],
 )
-def test_reject_before_admission(case, fault, changes, status):
+def test_reject_before_admission(case, model, fault, changes, status):
+    case.model = model
     case.fault = fault
     response = asyncio.run(case.start(**changes))
     assert response.status_code == status
