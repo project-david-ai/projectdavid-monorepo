@@ -3200,7 +3200,9 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
     results in an order that it did not write.
   - *Forms of a model's own.* Core does not read them, because the server that knows the model can, and tells the
     model again which form is asked for. Only a reply that ends with such a call counts: an agent works on the code
-    of agents too, and a summary may show a call and go on.
+    of agents too, and a summary may show a call and go on. A reply ends with a call when nothing but the call
+    follows its mark: its values, its tags, the marks of a code block, a name. More words, and the reply only
+    speaks of it, whatever it ends with.
 
   Alternatives: mending the JSON (what a command was to be is the model's to say, and a wrong guess is run); an
   answer that says what is wrong, as for a call with a bad argument (it must name the call it answers, and

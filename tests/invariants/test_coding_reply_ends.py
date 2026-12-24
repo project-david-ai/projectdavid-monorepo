@@ -693,6 +693,12 @@ FORMS = {
     "</parameter>\n</function>\n</tool_call>",
     "a tag that is never closed": f"{TALK} <tool_call>{BARE[:-2]}",
     "a tag that is never closed, and words": f"{TALK} <fc>{BARE} is what I ran.",
+    "shown, then made": f"A call like {BARE} is read now, as here:\n{BARE}",
+    "Qwen Coder without its outer tags": "<function=terminal>\n<parameter=command>\n"
+    "cd src && python -m pytest -q tests\n</parameter>\n</function>",
+    "DeepSeek, newer, a long command": '<｜DSML｜function_calls>\n<｜DSML｜invoke name="terminal">\n'
+    '<｜DSML｜parameter name="command" string="true">cd src && python -m pytest -q tests'
+    "</｜DSML｜parameter>\n</｜DSML｜invoke>\n</｜DSML｜function_calls>",
 }
 
 
@@ -729,6 +735,11 @@ SPEAK_OF_CALLS = {
     "names a form": "The reader knows [TOOL_CALLS] and <|python_tag|> now.",
     "shows a call and goes on": f"A call like {BARE} is read now.",
     "ends with other JSON": 'It prints this: {"name": "Ada", "total": 3}',
+    "shows a call and ends with code": f"The parser now accepts {BARE} as well. I changed the "
+    'table:\n\n```python\nCALLS = {\n    "terminal": run,\n}\n```',
+    "names a form and ends with a bracket": "Qwen writes <function=name> blocks; the reader "
+    "handles them now. [done]",
+    "shows a call, in Chinese": f"解析器现在接受 {BARE}。现在可以了[1]",
 }
 
 

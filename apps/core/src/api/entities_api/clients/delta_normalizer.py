@@ -68,6 +68,36 @@ _CALL_IN_THE_WORDS = re.compile(
     r"|<\|tool_call_argument_begin\|>|<\|channel\|>commentary[^{]*<\|message\|>\s*\{"
     r"|<｜tool▁call▁begin｜>|<｜DSML｜|<\|python_tag\|>|\[TOOL_CALLS\]|<function="
 )
+#: A call's parameters written as tags, with what they hold.
+_PARAMETER = re.compile(
+    r"<(?:｜DSML｜)?parameter\b[^<>]*>.*?</(?:｜DSML｜)?parameter>", re.DOTALL
+)
+#: The other marks that a call is written with: tags, special tokens, code fences.
+_CALL_MARKS = re.compile(r"```\w*|<[^<>]*>")
+#: A word. Chinese, Japanese and Korean stand without spaces, so each of their signs is one.
+_SIGNS = r"\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af"
+_WORD = re.compile(rf"[{_SIGNS}]|[^\s{_SIGNS}]+")
+
+
+def _beside_its_values(text: str) -> str:
+    """``text`` without what stands in braces or brackets. A value that never ends takes the rest."""
+    kept, depth, quoted, escaped = [], 0, False, False
+    for char in text:
+        if not depth:
+            if char in "{[":
+                depth = 1
+            else:
+                kept.append(char)
+        elif quoted:
+            quoted = escaped or char != '"'
+            escaped = not escaped and char == "\\"
+        elif char == '"':
+            quoted = True
+        elif char in "{[":
+            depth += 1
+        elif char in "}]":
+            depth -= 1
+    return "".join(kept)
 
 
 class _CallsBegun:
@@ -179,7 +209,21 @@ class DeltaNormalizer:
     def _ends_with_a_call(cls, text: str) -> bool:
         """Whether a reply's words end with a call. One that goes on behind it speaks of it."""
         text = text.rpartition(cls.TH_END)[2].strip().removesuffix(cls.MD_END).rstrip()
-        return text.endswith(("}", "]", ">")) and bool(_CALL_IN_THE_WORDS.search(text))
+        if not text.endswith(("}", "]", ">")):
+            return False
+        last = None
+        for last in _CALL_IN_THE_WORDS.finditer(text):
+            pass
+        if last is None:
+            return False
+        # GPT-OSS: the mark takes in the brace that opens the arguments
+        mark = last.group()
+        begins = last.start()
+        if mark.endswith("{") and not mark.startswith("{"):
+            begins = last.end() - 1
+        rest = _beside_its_values(_PARAMETER.sub(" ", text[begins:]))
+        # a function's name, and the word "function" before it, at most
+        return len(_WORD.findall(_CALL_MARKS.sub(" ", rest))) <= 2
 
     # ── Rust-accelerated buffer processor ────────────────────────────────────
     @classmethod

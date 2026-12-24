@@ -482,19 +482,18 @@ mutants:
     invariant: INV-COD-39
     file: apps/core/src/api/entities_api/clients/delta_normalizer.py
     edits:
-      - find: "        return text.endswith((\"}\", \"]\", \">\")) and bool(_CALL_IN_THE_WORDS.search(text))\n"
-        replace: "        return bool(_CALL_IN_THE_WORDS.search(text))\n"
+      - find: "        if not text.endswith((\"}\", \"]\", \">\")):\n"
+        replace: "        if not text:\n"
     tests:
-      - "test_coding_reply_ends.py::test_a_reply_that_only_speaks_of_calls_ends_its_run[shows a call and goes on]"
       - "test_coding_reply_ends.py::test_a_reply_that_only_speaks_of_calls_ends_its_run[names a form]"
-    rationale: "A reply that explains how a call is written is asked for again."
+    rationale: "A reply that names how a call is written is asked for again."
 
   - id: M-COD39-49
     invariant: INV-COD-39
     file: apps/core/src/api/entities_api/clients/delta_normalizer.py
     edits:
-      - find: "        return text.endswith((\"}\", \"]\", \">\")) and bool(_CALL_IN_THE_WORDS.search(text))\n"
-        replace: "        return text.endswith((\"}\", \"]\", \">\"))\n"
+      - find: "        if last is None:\n            return False\n"
+        replace: "        if last is None:\n            return True\n"
     tests:
       - "test_coding_reply_ends.py::test_a_reply_that_only_speaks_of_calls_ends_its_run[ends with other JSON]"
     rationale: "A last reply that ends with a piece of JSON is asked for again."
@@ -509,6 +508,68 @@ mutants:
       - "test_coding_reply_ends.py::test_a_call_in_a_form_that_nobody_reads_is_asked_for_again[Kimi]"
       - "test_coding_reply_ends.py::test_a_call_in_a_form_that_nobody_reads_is_asked_for_again[GPT-OSS]"
     rationale: "The calls that Kimi and GPT-OSS models write in their own form end the Run as done."
+
+  - id: M-COD39-71
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "        return len(_WORD.findall(_CALL_MARKS.sub(\" \", rest))) <= 2\n"
+        replace: "        return True\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_reply_that_only_speaks_of_calls_ends_its_run[shows a call and ends with code]"
+      - "test_coding_reply_ends.py::test_a_reply_that_only_speaks_of_calls_ends_its_run[names a form and ends with a bracket]"
+    rationale: "A final answer that shows a call, goes on and ends with a code block or a bracket is asked for again, and the finished task fails."
+
+  - id: M-COD39-72
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "        for last in _CALL_IN_THE_WORDS.finditer(text):\n            pass\n"
+        replace: "        for last in _CALL_IN_THE_WORDS.finditer(text):\n            break\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_call_in_a_form_that_nobody_reads_is_asked_for_again[shown, then made]"
+    rationale: "Only the first call in the words is judged, so one that is shown before it is made ends the Run as done."
+
+  - id: M-COD39-73
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "        rest = _beside_its_values(_PARAMETER.sub(\" \", text[begins:]))\n"
+        replace: "        rest = _PARAMETER.sub(\" \", text[begins:])\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_call_in_a_form_that_nobody_reads_is_asked_for_again[JSON behind words]"
+    rationale: "A call's own values are read as words that follow it, so a lost call ends the Run as done."
+
+  - id: M-COD39-74
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "        rest = _beside_its_values(_PARAMETER.sub(\" \", text[begins:]))\n"
+        replace: "        rest = _beside_its_values(text[begins:])\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_call_in_a_form_that_nobody_reads_is_asked_for_again[Qwen Coder without its outer tags]"
+      - "test_coding_reply_ends.py::test_a_call_in_a_form_that_nobody_reads_is_asked_for_again[DeepSeek, newer, a long command]"
+    rationale: "A call whose parameters are tags and hold more than a few words ends the Run as done."
+
+  - id: M-COD39-75
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "            begins = last.end() - 1\n"
+        replace: "            begins = last.start()\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_call_in_a_form_that_nobody_reads_is_asked_for_again[GPT-OSS]"
+    rationale: "GPT-OSS's mark of a call is read as words, so its lost call ends the Run as done."
+
+  - id: M-COD39-76
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "_WORD = re.compile(rf\"[{_SIGNS}]|[^\\s{_SIGNS}]+\")\n"
+        replace: "_WORD = re.compile(r\"\\S+\")\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_reply_that_only_speaks_of_calls_ends_its_run[shows a call, in Chinese]"
+    rationale: "A sentence that stands without spaces counts as one word, so a Chinese answer that shows a call fails its task."
 
   - id: M-COD39-51
     invariant: INV-COD-39
