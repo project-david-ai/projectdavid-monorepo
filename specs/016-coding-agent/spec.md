@@ -1335,9 +1335,11 @@ Phase 3 (condensation):
 
 - **FR-028** (what stays): The context of every model call of a coding Run MUST keep the system
   message, the thread's first user message, the Run's own request and every tool exchange whole, and
-  MUST fit both the model's window and what Core itself sends the model at once (task T139);
-  the thread MUST keep every stored message unchanged. Invariant: INV-COD-12 (catalogued with
-  phase 3).
+  MUST fit both the model's window and what Core itself sends the model at once (task T139). Results
+  that are more than the model can be sent at once MUST be shown to it shorter, in the same way in every
+  call, with a line that says what is missing and where it is, and MUST NOT end the Run or a later Run of
+  the thread (task T154); the thread MUST keep every stored message unchanged. Invariant: INV-COD-12
+  (catalogued with phase 3; restated by task T154).
 - **FR-029** (trust and cost): A summary MUST be used only if an engine ledger event records its
   message and digest; each summary call MUST be an accounted attempt of the Run's owner, MUST be possible
   on every managed model, and MUST NOT be repeated at every step when it fails; when nothing fits, the Run

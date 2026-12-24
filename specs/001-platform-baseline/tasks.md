@@ -903,8 +903,10 @@ collected, 2943 mutants and 120 gaps (1 open, 119 closed).
 
 - [X] T173 MEDIUM [US4] Ask a managed model again when it writes its call into its words: GAP-123 completed (INV-COD-39 restated; 016: T156). 3 test functions of 25 cases in `test_coding_reply_ends.py`; 3 required mutants (M-COD39-63 to -65), in a list of their own, `kill_list_second_check.yaml` [done 2026-12-23]
 - [X] T174 MEDIUM [US4] Hold the egress proxy's rules against the form of a request that its host is sent: GAP-107 completed (INV-COD-16 restated; 016: T160). One test function of 7 cases and 4 cases more of another in `test_coding_egress.py`; 4 required mutants (M-COD16-53 to -56) [done 2026-12-23]
+- [X] T175 HIGH [US4] Let the results of one reply be more than a coding Run's model can be sent at once: GAP-124 (high; INV-COD-12, INV-COD-13 and INV-COD-49 restated; 016: T154). A call is sent at most half of its budget of any one exchange, the longest results shorter and the same in every call, and what an earlier Run left never ends the next one. 10 test functions of 14 cases in the new `test_coding_context_room.py`, all of which fail on the state before; 22 required mutants (M-COD12-32 to -49, M-COD13-27, M-COD13-28, M-COD49-22, M-COD49-23) in the new `kill_list_context.yaml`, and 3 older ones follow the new lines [done 2026-12-23]
 
-**Checkpoint (2026-12-23, what an independent reading of the whole change found)**: INV-COD-16 and INV-COD-39 are restated; no gap
-is registered; none but GAP-53 is encoded as an expected failure; 2955 of 2955 mutants are killed (3 of them new). The
-counts are 208 invariants in 17 contexts, 2847 invariant test cases, 3836 without the mutants (156 of them on MySQL), 6791
-collected, 2955 mutants and 120 gaps (1 open, 119 closed).
+**Checkpoint (2026-12-23, what an independent reading of the whole change found)**: INV-COD-12, INV-COD-13,
+INV-COD-16, INV-COD-39, INV-COD-44, INV-COD-46 and INV-COD-49 are restated; GAP-124 is registered and closed;
+none but GAP-53 is encoded as an expected failure; 2977 of 2977 mutants are killed (34 of them new). The
+counts are 208 invariants in 17 contexts, 2861 invariant test cases, 3852 without the mutants (156 of them on MySQL),
+6829 collected, 2977 mutants and 121 gaps (1 open, 120 closed).

@@ -8,7 +8,8 @@ call here instead of to the legacy truncation. The rules and the reads are in
    by the estimate of what changed since, or the estimate alone (a new worker, a takeover, or a
    provider whose calls are not accounted);
 2. ends the Run before any call when the system message, the task, the request and the newest
-   exchange alone do not fit (``context_exhausted``, INV-COD-13);
+   exchange alone do not fit, its results as short as they may be (``context_exhausted``,
+   INV-COD-13);
 3. when the size passes ``CODING_CONDENSE_AT`` of the input budget, moves the mask boundary, makes
    a summary with one call to the Run's model, or leaves out the oldest whole exchanges, and
    records each step in the Run's ledger through the harness, in the transaction that makes it
@@ -150,23 +151,26 @@ class CondensationMixin:
             if owner
             else condensation.State()
         )
-        conversation = condensation.Conversation(items, state, measure)
         # What the provider counted corrects an estimate of tokens. Core's own limit counts bytes.
         delta = (
             await self._condensation_delta(owner, run_id) if measure.most is None else 0
+        )
+        conversation = condensation.Conversation(items, state, measure).within(
+            system, budget, delta
         )
 
         outcome = condensation.Outcome(budget=budget)
         size = conversation.size(system) + delta
         outcome.size_before = size
-        if conversation.minimal_size(system) > budget:
+        minimal = conversation.minimal_size(system) + max(delta, 0)
+        if minimal > budget:
             # Even the system message, the task, the request and the newest exchange do not
             # fit: no call is sent, and the engine ends the Run (INV-COD-13).
             LOG.warning(
                 "CONDENSATION ▸ [Run: %s] context exhausted: budget=%d minimal=%d",
                 run_id,
                 budget,
-                conversation.minimal_size(system),
+                minimal,
             )
             raise SafeError(condensation.TEXT_EXHAUSTED)
         if size > config.condense_at * budget:

@@ -525,8 +525,8 @@ mutants:
     invariant: INV-COD-12
     file: apps/core/src/api/entities_api/services/coding_condensation.py
     edits:
-      - find: "        return Conversation(self.items, state, self.measure)\n"
-        replace: "        return Conversation(self.items, state)\n"
+      - find: "        return Conversation(self.items, state, self.measure, self.most)\n"
+        replace: "        return Conversation(self.items, state, most=self.most)\n"
     tests: ["test_coding_model_calls.py::test_a_long_run_on_a_vision_model_stays_within_what_core_sends_it_at_once"]
     rationale: "Once a step has made room, the context is measured by its window again."
 

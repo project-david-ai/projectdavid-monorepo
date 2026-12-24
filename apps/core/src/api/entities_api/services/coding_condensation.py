@@ -17,12 +17,14 @@ instead, and only once its measured size passes a share of its input budget:
 
 What always stays (INV-COD-12): the system message, the thread's first user message, the Run's
 own request, what the repository tells agents (INV-COD-48), every tool exchange whole and the
-newest exchange. Nothing stored is edited or
+newest exchange of the Run. The results of one reply can be more than the model can be sent at once:
+what a call is sent of one exchange has a limit, and the longest results are shown shorter to stay
+within it, the same in every call (``Conversation.within``). Nothing stored is edited or
 deleted: condensation changes what a call sees, never the thread. An exchange that the thread
 does not hold whole (its Run was cancelled, or its worker was lost) is completed in what a call
 sees: see ``_answers_at_calls``. When the system message, the
-task, the request and the newest exchange alone do not fit, no call is made and the Run ends with
-the fixed text ``TEXT_EXHAUSTED`` and the reason code ``context_exhausted``.
+task, the request and the newest exchange alone do not fit even so, no call is made and the Run ends
+with the fixed text ``TEXT_EXHAUSTED`` and the reason code ``context_exhausted``.
 
 Core has no tokenizer for the models it serves. A size is the provider's reported prompt size of
 the Run's previous call corrected by the estimate of what changed since, or the estimate alone:
@@ -104,6 +106,16 @@ MASK_KEPT = (
     "[output of {tool} omitted: {chars} characters; the output was kept in {path}]"
 )
 _KEPT_IN = re.compile(r" is in (/tmp/pd-output/\d{1,9}\.txt)(?: \.\.\.)?\]")
+#: What a call is sent in place of the middle of a result that is too long for it, in the words in
+#: which the session says that it left something out of an answer.
+OMITTED = "\n[... {chars:,} characters omitted{where} ...]\n"
+_OMITTED = re.compile(
+    r"\n\[\.\.\. ([0-9][0-9,]{0,19}) characters omitted"
+    r"(; the (?:whole output|beginning of the output) is in /tmp/pd-output/\d{1,9}\.txt)?"
+    r" \.\.\.\]\n"
+)
+#: What the line says where no file of the session has the rest.
+ASK_FOR_LESS = "; ask for less at once to see them"
 MASK_ARGUMENT = "[omitted: {chars} characters]"
 #: The ``file_editor`` arguments that masking shortens when they are long.
 MASKED_ARGUMENTS = ("file_text", "old_str", "new_str")
@@ -134,6 +146,11 @@ DEFAULT_SUMMARY_MAX_TOKENS = 4_096
 #: What a model that reasons may write before its summary, on top of the summary's own budget: its
 #: host counts the reasoning as output too.
 SUMMARY_REASONING_TOKENS = 16_384
+#: The least that a call is sent of an exchange that has more, in tokens: with less than this of
+#: its results a model cannot work, so the Run ends instead.
+LEAST_EXCHANGE = 1_000
+#: Where a result would get less than this, the long texts of the calls make room first.
+LEAST_RESULT = 100
 #: How many calls for a summary may fail in a row before the context is cut to its target instead.
 SUMMARY_TRIES = 2
 DEFAULT_CONTEXT_WINDOW = 32_768
@@ -783,18 +800,24 @@ def _content_chars(content: Any) -> int:
     return len(json.dumps(content, ensure_ascii=False, default=str))
 
 
+def _masked_calls(payload: Mapping[str, Any]) -> Dict[str, Any]:
+    """The message of an exchange's calls, with their long texts as placeholders."""
+    if _tool_calls(payload):
+        calls = [_masked_call(call) for call in _tool_calls(payload)]
+        return {**payload, "tool_calls": calls}
+    if isinstance(payload.get("content"), str):
+        text = _TEXT_CALL.sub(_masked_text_call, payload["content"])
+        return {**payload, "content": text}
+    return dict(payload)
+
+
 def masked_unit(items: Sequence[Item], unit: Unit) -> List[Dict[str, Any]]:
     """A tool exchange in its masked form: the calls stay, so the exchange stays whole."""
     payloads = [dict(items[i].payload) for i in range(unit.start, unit.end)]
     if not unit.tool:
         return payloads
     names = _call_names(payloads[0])
-    if _tool_calls(payloads[0]):
-        payloads[0]["tool_calls"] = [_masked_call(c) for c in _tool_calls(payloads[0])]
-    elif isinstance(payloads[0].get("content"), str):
-        payloads[0]["content"] = _TEXT_CALL.sub(
-            _masked_text_call, payloads[0]["content"]
-        )
+    payloads[0] = _masked_calls(payloads[0])
     for payload in payloads[1:]:
         tool = names.get(payload.get("tool_call_id"), "the tool")
         content = payload.get("content")
@@ -803,6 +826,82 @@ def masked_unit(items: Sequence[Item], unit: Unit) -> List[Dict[str, Any]]:
             tool=tool, chars=_content_chars(content), path="".join(kept)
         )
     return _whole(payloads)
+
+
+def _shorter(text: str, keep: int) -> str:
+    """A result with ``keep`` of its characters, half of them its start and half its end, around a
+    line that says how many are missing and where all of them are. What the session left out of the
+    answer before is missing too, and the platform's words around others' stay whole.
+    """
+    start, stop = coding_outside.span(text)
+    head, tail = start + keep // 2, stop - (keep - keep // 2)
+    missing, where = 0, ASK_FOR_LESS
+    for line in _OMITTED.finditer(text, start, stop):
+        head, tail = min(head, line.start()), max(tail, line.end())
+        missing += int(line[1].replace(",", "")) - len(line[0])
+        where = line[2] or where
+    omitted = OMITTED.format(chars=missing + tail - head, where=where)
+    return f"{text[:head]}{omitted}{text[tail:]}"
+
+
+def _cut(item: Item, most: int, size: Callable[[Mapping[str, Any]], int]) -> Item:
+    """A result with as much of its start and its end as ``most`` holds."""
+    text = item.payload.get("content")
+    if not isinstance(text, str):
+        return item
+
+    def shown(keep: int) -> Item:
+        return replace(item, payload={**item.payload, "content": _shorter(text, keep)})
+
+    low, high = 0, len(text)
+    while high - low > 1:
+        keep = (low + high) // 2
+        if size(shown(keep).sent()) <= most:
+            low = keep
+        else:
+            high = keep
+    return shown(low)
+
+
+def _room_for_each(sizes: Sequence[int], room: int) -> int:
+    """The most that one of these may take for all of them to fit in ``room``: the shortest ones
+    are whole, and the others share evenly what these leave."""
+    for before, size in enumerate(sorted(sizes)):
+        share = room // (len(sizes) - before)
+        if size > share:
+            return share
+        room -= size
+    return max(sizes, default=0)
+
+
+def exchange_payloads(
+    items: Sequence[Item], most: int, size: Callable[[Mapping[str, Any]], int]
+) -> List[Dict[str, Any]]:
+    """What the model is sent for the items of one tool exchange that is not masked: at most
+    ``most`` of it, where that can be had.
+
+    Its results are shown shorter, the longest first. When the calls leave them no room, the long
+    texts that they gave ``file_editor`` are left out before, as masking leaves them out: a file that
+    was written is in the workspace, and what a command said is nowhere else in the conversation.
+    """
+    whole = Unit(0, len(items), True)
+    payloads = unit_payloads(items, whole)
+    taken = sum(size(payload) for payload in _as_sent(payloads))
+    if taken <= most:
+        return payloads
+    calls, results = items[0], items[1:]
+    sizes = [size(result.sent()) for result in results]
+    room = most - (taken - sum(sizes))
+    if room < LEAST_RESULT * len(results):
+        masked = replace(calls, payload=_masked_calls(calls.payload))
+        room += size(calls.sent()) - size(masked.sent())
+        calls = masked
+    each = _room_for_each(sizes, room)
+    shown = [
+        _cut(result, each, size) if taken > each else result
+        for result, taken in zip(results, sizes)
+    ]
+    return unit_payloads([calls, *shown], whole)
 
 
 def summary_payload(summary: Summary) -> Dict[str, Any]:
@@ -815,13 +914,19 @@ class Conversation:
     The context is the system message; then the head items (the thread's first user message and
     the Run's request) that a boundary covers; then the newest trusted summary; then every unit
     after the covered boundary, masked up to the mask boundary. A trusted summary is never shown
-    where it is stored, and a summary that no event records is an ordinary message.
+    where it is stored, and a summary that no event records is an ordinary message. Of a tool
+    exchange that is not masked a call is sent at most ``most`` (``within``; None: all of it).
     """
 
     def __init__(
-        self, items: Sequence[Item], state: State, measure: Measure = BY_WINDOW
+        self,
+        items: Sequence[Item],
+        state: State,
+        measure: Measure = BY_WINDOW,
+        most: Optional[int] = None,
     ) -> None:
         self.measure = measure
+        self.most = most
         self.items, stray = _answers_at_calls(items)
         self.position = {item.id: index for index, item in enumerate(self.items)}
         self.state = state
@@ -881,9 +986,17 @@ class Conversation:
     def _masked(self, unit: Unit, mask_at: int) -> bool:
         return unit.tool and unit.end - 1 <= mask_at
 
+    def _shown(self, items: Sequence[Item], unit: Unit) -> List[Dict[str, Any]]:
+        """What the model is sent for a unit that is not masked."""
+        if not unit.tool or self.most is None:
+            return unit_payloads(items, unit)
+        return exchange_payloads(
+            items[unit.start : unit.end], self.most, self.measure.of
+        )
+
     def _sent(self, unit: Unit, masked: bool) -> List[Dict[str, Any]]:
         """A unit as a call is sent it."""
-        show = masked_unit if masked else unit_payloads
+        show = masked_unit if masked else self._shown
         return _as_sent(show(self.items, unit))
 
     def unit_size(self, unit: Unit, masked: bool) -> int:
@@ -895,7 +1008,32 @@ class Conversation:
 
     def over(self, state: State) -> "Conversation":
         """The same conversation, measured alike, with other boundaries."""
-        return Conversation(self.items, state, self.measure)
+        return Conversation(self.items, state, self.measure, self.most)
+
+    def within(
+        self, system: Mapping[str, Any], budget: int, more: int = 0
+    ) -> "Conversation":
+        """The same conversation, with the most that a call is sent of one tool exchange.
+
+        It is half of the budget. Where the system message and the head items take so much that
+        this is more than two thirds of what they leave, it is a quarter, an eighth and so on. It
+        does not follow how full the context is, so a result that was made shorter reads the same in
+        every later call of the Run, and a prompt cache can serve it (INV-COD-37). Only when what
+        always stays would not fit in this call, with the ``more`` that the provider counted, is it
+        halved again.
+        """
+        left = budget - self.always_size(system)
+        most = budget // 2
+        while 3 * most > 2 * left and most // 2 >= LEAST_EXCHANGE:
+            most //= 2
+        shown = Conversation(self.items, self.state, self.measure, most)
+        while (
+            shown.minimal_size(system) + max(more, 0) > budget
+            and most // 2 >= LEAST_EXCHANGE
+        ):
+            most //= 2
+            shown = Conversation(self.items, self.state, self.measure, most)
+        return shown
 
     # -- the context -----------------------------------------------------------------------------
 
@@ -932,17 +1070,25 @@ class Conversation:
 
     @property
     def newest(self) -> List[Unit]:
-        """The end of the conversation that always stays whole: the newest tool exchange and
-        every unit after it, or the newest unit when the thread has no tool exchange."""
+        """The end of the conversation that always stays: the newest tool exchange of the Run and
+        every unit after it. Until the Run has one, its request and every unit after it: what came
+        before is an earlier Run's, however it ended."""
         for index in range(len(self.units) - 1, -1, -1):
-            if self.units[index].tool:
+            if self.units[index].tool or self.units[index].start == self.request:
                 return self.units[index:]
         return self.units[-1:]
 
-    def minimal_size(self, system: Mapping[str, Any]) -> int:
-        """The system message, the head items and the newest exchange, whole."""
+    def always_size(self, system: Mapping[str, Any]) -> int:
+        """The system message and the head items, which every call of a Run is sent alike."""
         size = self.measure.of
-        total = size(system) + sum(size(self.items[p].payload) for p in self.head)
+        return size(system) + sum(size(self.items[p].payload) for p in self.head)
+
+    def minimal_size(self, system: Mapping[str, Any]) -> int:
+        """What no step can leave out: the system message, the head items, the newest trusted
+        summary and the end that always stays."""
+        total = self.always_size(system)
+        if self.state.summary is not None:
+            total += self.measure.of(summary_payload(self.state.summary))
         for unit in self.newest:
             if not self._head_item(unit):
                 total += self.unit_size(unit, False)
@@ -1014,7 +1160,7 @@ class Conversation:
             payloads = (
                 masked_unit(self.items, unit)
                 if self._masked(unit, mask_at)
-                else unit_payloads(plain, unit)
+                else self._shown(plain, unit)
             )
             names = _call_names(payloads[0]) if unit.tool else {}
             for payload in payloads:

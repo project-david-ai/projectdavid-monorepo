@@ -880,6 +880,19 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   and nobody told: 20 of 20 cases, four families in five forms.
   `git show 5251584:apps/core/src/api/entities_api/clients/delta_normalizer.py | sed -n '668,682p'`.
 
+- **E104** (2026-12-23, read by a second independent check of this spec, then played with the real engine, the
+  real managed transport and ledger, and a scripted model and sandbox) The newest exchange was sent as it is
+  stored, and the results of one reply can be larger than the whole budget. A session caps an answer at 30,000
+  characters. Four such files, viewed in one reply, are 41,000 tokens by the estimate, and one of 30,000
+  Cyrillic letters is 60,000 where a request is measured in bytes; the budget of a managed vision model is
+  42,666, and that of a deployment's own model whose window nobody named 27,648. The Run failed with
+  `context_exhausted` before its next call, and so did every later Run of the thread, whatever its owner wrote,
+  because the exchange was still the thread's newest. The own model did the same in the released version
+  (measured at `core-v1.84.0`); the vision models have their smaller budget since T139. GPT-OSS 20B would need
+  eleven such results in one reply. Two more ways led to the same end: a command of 120,000 characters that
+  the model had written itself, and a long talk without a tool behind the thread's last exchange, because
+  all that follows that exchange counted as the end that stays.
+
 ## 3. Outside facts (read 2026-12-17)
 
 - **O1** OpenHands software agent SDK, MIT (`LICENSE` of
@@ -3065,6 +3078,28 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
 
   Alternatives: running it (what a host did not take for a call may be none, and a guess would be run); looking for
   the forms of the managed models only (which form a model falls into is not known beforehand).
+
+- **D128 What a call is sent of one exchange has a limit (T154, 2026-12-23).** The newest exchange has to stay,
+  because a model that is not shown a result asks for it again. All of it need not stay (E104).
+  - *Half of the budget, then a quarter.* The other half holds what came before, so a model that reads a large
+    result still knows what it was looking for. Where the task and the system message take much, the share is
+    smaller, or the next step would find no room.
+  - *The same in every call.* The limit follows what always stays, not how full the context is, and holds for
+    every exchange. If only the newest one were cut, or each call cut as much as it had to, the same result would read
+    differently in the next call, and the whole conversation behind it would be paid for as new (D103).
+  - *The longest first, start and end.* What a short command said beside a large file stays whole. Of a file the
+    beginning says most and of a command the end, so both stay, as the session itself does it, and one line says
+    how much is missing and where the whole of it is. The model can look there or ask for less at once.
+  - *Results before calls.* What a file was given stands in the workspace; what a command said stands nowhere else.
+    So the long texts of the calls make room only where the results would have none.
+  - *The end that stays begins with the Run.* What an earlier Run left is in the thread, and a summary or a
+    boundary can cover it. So a thread that could not go on goes on with its owner's next message.
+
+  Alternatives: a smaller cap in the session (it does not know the model, and one reply may hold many calls); to
+  leave the newest exchange out (the model would make the same calls again); to refuse the calls that
+  would not fit (they have run by then); a summary of the results (a paid call for what a line can say);
+  a limit for each result alone (it would cut a single long one while there is room). Rule: INV-COD-12,
+  restated.
 
 ## 5. Relation to each bounded context
 

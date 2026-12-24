@@ -229,6 +229,20 @@ def from_a_whole_text(conversation: str) -> str:
     return conversation[first.end() :]
 
 
+#: How a result begins that ``marked`` made.
+_OPENED = re.compile(rf'[^\n]+\n<{TAG} id="([0-9a-f]{{8}})">\n')
+
+
+def span(result: str) -> Tuple[int, int]:
+    """Where what others wrote begins and ends in a result: the platform's own words around it stay
+    whole when a call is sent less of it. All of a result that is not marked."""
+    opened = _OPENED.match(result)
+    closed = f'\n</{TAG} id="{opened[1]}">\n{FOOT}' if opened else ""
+    if opened and result.endswith(closed):
+        return opened.end(), len(result) - len(closed)
+    return 0, len(result)
+
+
 def beside(call: Call) -> Dict[str, Any]:
     """What is kept beside the answer to a call, whatever became of it: whoever opens the task later
     learns from it whose tool was called. What the call asked stands in its turn's own record.

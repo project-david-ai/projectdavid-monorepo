@@ -20,7 +20,8 @@
 # pre-commit check allows: this one, then `kill_list_*.yaml` in name order, each with the same
 # schema and a section of mutants (`kill_list_coding.yaml`: the coding agent's, spec 016 from
 # phase 2a; `kill_list_check.yaml`: the check of its work by the project's tests, and what it is told
-# while it works; `kill_list_together.yaml`: calls of one reply that run at the same time;
+# while it works; `kill_list_context.yaml`: what its context keeps where room is scarce, and what
+# making room may cost; `kill_list_together.yaml`: calls of one reply that run at the same time;
 # `kill_list_downloads.yaml`: what its session may send while it downloads;
 # `kill_list_gateway.yaml`: the outbound gateway's, spec 017; `kill_list_limits.yaml`:
 # what a deployment offers and bounds for coding, and the shipped policy's ceilings;

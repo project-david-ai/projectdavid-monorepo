@@ -1,0 +1,207 @@
+# Required mutation kill list, part of the coding agent's: what a call is sent of a thread where room
+# is scarce (INV-COD-12), and when the money for a summary is spent (INV-COD-13) (spec 016 T154 and
+# T155; GAP-124 and GAP-126). Same schema as kill_list.yaml, whose header describes it.
+version: 1
+mutants:
+  # ------------------------------------------- INV-COD-12: the results of one reply that are too many
+  - id: M-COD12-32
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "condensation.Conversation(items, state, measure).within(\n            system, budget, delta\n        )\n"
+        replace: "condensation.Conversation(items, state, measure)\n"
+    tests: [test_coding_context_room.py::test_a_reply_with_more_results_than_the_model_can_be_sent_ends_neither_run_nor_thread]
+    rationale: "Four long files in one reply end the Run, and each later one of its thread (GAP-124)."
+
+  - id: M-COD12-33
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "        most = budget // 2\n        while 3 * most"
+        replace: "        most = budget // 4\n        while 3 * most"
+    tests: [test_coding_context_room.py::test_the_longest_results_give_way_first_and_say_what_is_missing_and_where]
+    rationale: "The model reads half as much of a long result as there is room for."
+
+  - id: M-COD12-34
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "        while 3 * most > 2 * left and most // 2 >= LEAST_EXCHANGE:\n"
+        replace: "        while False and most // 2 >= LEAST_EXCHANGE:\n"
+    tests: [test_coding_context_room.py::test_what_an_exchange_may_take_follows_what_always_stays_and_not_what_comes_and_goes]
+    rationale: "Beside a long task text one reply takes all the room that is left."
+
+  - id: M-COD12-35
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "            shown.minimal_size(system) + max(more, 0) > budget\n            and most // 2 >= LEAST_EXCHANGE\n"
+        replace: "            False\n            and most // 2 >= LEAST_EXCHANGE\n"
+    tests: [test_coding_context_room.py::test_what_an_exchange_may_take_follows_what_always_stays_and_not_what_comes_and_goes]
+    rationale: "A long message that the owner sends while the Run works ends it."
+
+  - id: M-COD12-36
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "            shown.minimal_size(system) + max(more, 0) > budget\n"
+        replace: "            shown.minimal_size(system) > budget\n"
+    tests: [test_coding_context_room.py::test_what_an_exchange_may_take_follows_what_always_stays_and_not_what_comes_and_goes]
+    rationale: "What the provider counted beyond the estimate has no room, and the Run ends."
+
+  - id: M-COD12-37
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "            shown.minimal_size(system) + max(more, 0) > budget\n"
+        replace: "            shown.minimal_size(system) + more > budget\n"
+    tests: [test_coding_context_room.py::test_what_an_exchange_may_take_follows_what_always_stays_and_not_what_comes_and_goes]
+    rationale: "A provider that counted less than the estimate lets the estimate pass the budget, which ends the Run."
+
+  - id: M-COD12-38
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "        if self.state.summary is not None:\n            total += self.measure.of(summary_payload(self.state.summary))\n        for unit in self.newest:\n"
+        replace: "        for unit in self.newest:\n"
+    tests: [test_coding_context_room.py::test_what_an_exchange_may_take_follows_what_always_stays_and_not_what_comes_and_goes]
+    rationale: "The summary that every call is sent does not count, so a long reply behind it does not fit."
+
+  - id: M-COD12-39
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "LEAST_EXCHANGE = 1_000\n"
+        replace: "LEAST_EXCHANGE = 1\n"
+    tests: [test_coding_context_room.py::test_what_an_exchange_may_take_follows_what_always_stays_and_not_what_comes_and_goes]
+    rationale: "A Run goes on, and is paid for, with so little of its results that it can do nothing."
+
+  - id: M-COD12-40
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "        return Conversation(self.items, state, self.measure, self.most)\n"
+        replace: "        return Conversation(self.items, state, self.measure)\n"
+    tests: [test_coding_context_room.py::test_what_an_exchange_may_take_follows_what_always_stays_and_not_what_comes_and_goes]
+    rationale: "Once a step has made room, the results of one reply are sent whole again."
+
+  - id: M-COD12-41
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "        share = room // (len(sizes) - before)\n"
+        replace: "        share = room // len(sizes) + 0 * before\n"
+    tests: [test_coding_context_room.py::test_the_longest_results_give_way_first_and_say_what_is_missing_and_where]
+    rationale: "What the short results leave is not given to the long ones."
+
+  - id: M-COD12-42
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "        _cut(result, each, size) if taken > each else result\n"
+        replace: "        _cut(result, each, size) if taken > 500 else result\n"
+    tests: [test_coding_context_room.py::test_the_long_texts_of_the_calls_make_room_only_where_the_results_have_none,
+            test_coding_context_room.py::test_the_longest_results_give_way_first_and_say_what_is_missing_and_where]
+    rationale: "Results that would fit lose a part of their middle too."
+
+  - id: M-COD12-43
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "        if size(shown(keep).sent()) <= most:\n"
+        replace: "        if size(shown(keep).payload) <= most:\n"
+    tests: ["test_coding_context_room.py::test_the_longest_results_give_way_first_and_say_what_is_missing_and_where"]
+    rationale: "What the platform says behind a result is sent with it and is not counted."
+
+  - id: M-COD12-44
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "    head, tail = start + keep // 2, stop - (keep - keep // 2)\n"
+        replace: "    head, tail = start + keep, stop\n"
+    tests: [test_coding_context_room.py::test_the_longest_results_give_way_first_and_say_what_is_missing_and_where]
+    rationale: "The end of a result goes, and with it how the command ended."
+
+  - id: M-COD12-45
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "        missing += int(line[1].replace(\",\", \"\")) - len(line[0])\n"
+        replace: "        missing += 0\n"
+    tests: [test_coding_context_room.py::test_the_longest_results_give_way_first_and_say_what_is_missing_and_where]
+    rationale: "The model takes an output of 150,000 characters for one of 30,000."
+
+  - id: M-COD12-46
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "        where = line[2] or where\n"
+        replace: "        where = where\n"
+    tests: [test_coding_context_room.py::test_the_longest_results_give_way_first_and_say_what_is_missing_and_where]
+    rationale: "The model is not told any more that the session has the whole output in a file, and runs the command again."
+
+  - id: M-COD12-47
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "    if room < LEAST_RESULT * len(results):\n"
+        replace: "    if results:\n"
+    tests: [test_coding_context_room.py::test_the_long_texts_of_the_calls_make_room_only_where_the_results_have_none]
+    rationale: "A file that the model has just written is hidden from it where there is room for it."
+
+  - id: M-COD12-48
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "    if room < LEAST_RESULT * len(results):\n"
+        replace: "    if False:\n"
+    tests: [test_coding_context_room.py::test_the_long_texts_of_the_calls_make_room_only_where_the_results_have_none]
+    rationale: "Beside a long file that the model wrote nothing is left of what its commands said."
+
+  - id: M-COD12-49
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "            if self.units[index].tool or self.units[index].start == self.request:\n"
+        replace: "            if self.units[index].tool:\n"
+    tests: [test_coding_context_room.py::test_a_call_that_no_context_can_hold_ends_its_own_run_and_not_the_thread,
+            test_coding_context_room.py::test_a_long_talk_after_the_last_exchange_does_not_end_the_thread]
+    rationale: "What an earlier Run left has to fit in every later context, so one that does not ends the thread for good."
+
+  # ------------------------------------------------- INV-COD-49: others' words that are shown shorter
+  - id: M-COD49-22
+    invariant: INV-COD-49
+    file: apps/core/src/api/entities_api/services/coding_outside.py
+    edits:
+      - find: "    if opened and result.endswith(closed):\n        return opened.end(), len(result) - len(closed)\n"
+        replace: ""
+    tests: [test_coding_context_room.py::test_what_others_wrote_stays_between_its_tags_when_it_is_shown_shorter]
+    rationale: "A page that is shown shorter loses its closing tag and the words that it gives no orders."
+
+  - id: M-COD49-23
+    invariant: INV-COD-49
+    file: apps/core/src/api/entities_api/services/coding_outside.py
+    edits:
+      - find: "    if opened and result.endswith(closed):\n        return opened.end(), len(result) - len(closed)\n"
+        replace: "    if opened:\n        return opened.end(), len(result) - len(closed)\n"
+    tests: [test_coding_context_room.py::test_what_others_wrote_stays_between_its_tags_when_it_is_shown_shorter]
+    rationale: "A command's output that begins like a page of the web keeps an end that is not one."
+
+  # ------------------------------------------------------ INV-COD-13: the call that writes a summary
+  - id: M-COD13-27
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "                else self._shown(plain, unit)\n"
+        replace: "                else unit_payloads(plain, unit)\n"
+    tests: [test_coding_context_room.py::test_a_summary_is_written_from_what_the_calls_were_sent]
+    rationale: "The results of one reply are longer than the call for a summary may be, and its transcript loses the earlier summary."
+
+  - id: M-COD13-28
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "        minimal = conversation.minimal_size(system) + max(delta, 0)\n"
+        replace: "        minimal = conversation.minimal_size(system)\n"
+    tests: [test_coding_context_room.py::test_no_summary_is_paid_for_a_context_that_cannot_fit_with_it_either]
+    rationale: "A summary is paid for, and the Run ends all the same."

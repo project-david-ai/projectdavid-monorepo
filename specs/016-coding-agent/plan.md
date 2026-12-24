@@ -585,6 +585,7 @@ tests/invariants/test_coding_terminal.py     # T125 to T127 (INV-COD-45 to INV-C
 tests/invariants/test_coding_guide.py        # T128 (INV-COD-48)
 tests/invariants/test_coding_outside.py      # T141 to T145 (INV-COD-49 to INV-COD-51; INV-TOL-06 and INV-TOL-07 of 009), over the platform's real web tools, page reader and MCP client
 tests/invariants/test_coding_condensation.py # phase 3 (INV-COD-12, INV-COD-13, PI-19 with GAP-53, INV-INF-02 with GAP-54)
+tests/invariants/test_coding_context_room.py # T154 (INV-COD-12 and INV-COD-13 where room is scarce)
 tests/invariants/test_coding_egress.py       # phase 2b
 tests/invariants/test_coding_credentials.py  # T047 (INV-COD-29, INV-COD-30 and the restated rules)
 tests/invariants/test_coding_egress_cache.py # T083 (INV-COD-31 and the restated rules)

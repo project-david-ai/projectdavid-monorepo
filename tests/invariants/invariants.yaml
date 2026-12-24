@@ -2600,8 +2600,13 @@ invariants:
       once, has no larger budget than that, and its contexts are measured as that limit counts them.
       Every context that the Run sends keeps the system message, the task, the Run's own request and
       the newest text that the repository has for agents (INV-COD-48) in full, holds only whole tool
-      exchanges and keeps the newest exchange and what follows it as stored; its estimated size is
-      within the budget. An exchange that the thread does not hold whole is completed in what a call
+      exchanges and keeps the Run's newest exchange and what follows it, or its request and what
+      follows that until it has one; its estimated size is within the budget. Of any one exchange it
+      holds at most half of the budget, or a quarter, an eighth and so on where the system message and
+      the task leave little: the longest results are shown shorter, the same in every call of the Run,
+      with their start, their end and a line between them that says how much is missing and where it
+      is. The thread keeps them whole, and neither what one reply brought nor what an earlier Run
+      left ends a Run. An exchange that the thread does not hold whole is completed in what a call
       sees, never in the thread: each call has one answer, directly behind it and in the order of
       the calls, the first that came, wherever the thread holds it; a call that has none (its Run
       was cancelled, or its worker was lost) has the fixed words that its outcome is not known; and
@@ -2621,6 +2626,7 @@ invariants:
       - apps/core/src/api/entities_api/services/coding_condensation.py::input_budget
       - apps/core/src/api/entities_api/services/coding_condensation.py::Measure
       - apps/core/src/api/entities_api/services/coding_condensation.py::Conversation
+      - apps/core/src/api/entities_api/services/coding_condensation.py::exchange_payloads
       - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_condensed_coding_context
       - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_condense
       - apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_set_up_context_window
@@ -2648,9 +2654,10 @@ invariants:
       that broke off, is no summary. When two calls for one have failed in a row, the oldest
       exchanges are left out down to the size that a summary aims at, so that the next call for one
       comes only after the context has grown again. Each step is an event of the Run's attempt with
-      ids and sizes only. When the system message, the task, the request and the newest exchange do
-      not fit, no call is sent and the Run fails in fixed words with the reason code
-      `context_exhausted`, on every worker.
+      ids and sizes only. When the system message, the task, the request, the newest summary and the
+      newest exchange, its results as short as they may be, do not fit, no call is sent, not even one
+      for a summary, and the Run fails in fixed words with the reason code `context_exhausted`, on
+      every worker.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/coding_condensation.py::load_state
@@ -3915,8 +3922,8 @@ invariants:
       keeps beside it where the text stands and whose tool was called, for whoever opens the task
       later, and nobody but the engine writes that. The instruction block says once what the tags
       mean, to a Run that has such tools and to no other; a summary is told whose words stand between
-      them, and is given none without the tag before them. The answers of a Run without the coding
-      tool stay as they are. The marks tell the model whose words it reads. They hold back no text
+      them, and is given none without the tag before them. An answer that is shown shorter keeps both
+      tags and the lines around them. The answers of a Run without the coding tool stay as they are. The marks tell the model whose words it reads. They hold back no text
       that convinces it: what a Run may do is decided by its mode, its owner's yes, its network and
       git, where no text is read.
     status: enforced
@@ -3925,6 +3932,7 @@ invariants:
       - apps/core/src/api/entities_api/services/coding_outside.py::clean
       - apps/core/src/api/entities_api/services/coding_outside.py::answered
       - apps/core/src/api/entities_api/services/coding_outside.py::from_a_whole_text
+      - apps/core/src/api/entities_api/services/coding_outside.py::span
       - apps/core/src/api/entities_api/services/coding_outside.py::instruction_line
       - apps/core/src/api/entities_api/services/coding_tool.py::extend_system_message
       - apps/core/src/api/entities_api/services/coding_condensation.py::summary_request
@@ -7740,6 +7748,37 @@ gaps:
       - test_coding_reply_ends.py::test_a_call_in_a_form_that_nobody_reads_is_asked_for_again
       - test_coding_reply_ends.py::test_a_model_that_writes_its_call_where_data_is_due_is_asked_once_more
       - test_coding_reply_ends.py::test_a_managed_model_that_writes_its_call_into_its_words_is_asked_once_more
+
+  - id: GAP-124
+    severity: high
+    status: closed
+    title: "The results of one reply could end a coding Run and every later Run of its thread"
+    invariants: [INV-COD-12, INV-COD-13]
+    observed:
+      - apps/core/src/api/entities_api/services/coding_condensation.py::Conversation
+      - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_condensed_coding_context
+    impact: >-
+      The newest exchange of a thread was sent as it is stored, and its results could be larger than the
+      model's whole budget: four files of 30,000 characters viewed in one reply, or one of them in letters
+      that count six bytes each. The Run then failed with the words that the conversation no longer fits
+      the model's context, before its next call, and so did every later Run of that thread, whatever its
+      owner wrote. It was so with a deployment's own model whose window nobody named, and with the managed
+      vision models since their contexts are held to what Core sends them at once. A command of 120,000
+      characters and a long talk after the thread's last exchange did the same. The thread's workspace and
+      messages stayed as they were, and no call was paid for.
+    remediation: >-
+      Bound what a call is sent of one exchange, and let the end that always stays begin with the Run.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-23 (spec 016 T154). A call is sent at most half of its budget of any one exchange. The
+      longest results show their start and their end, the same in every call of the Run, and the thread keeps
+      them whole. What an earlier Run left is history for the next one. A thread that could not go on goes on
+      with its owner's next message once Core is upgraded.
+    regression_tests:
+      - test_coding_context_room.py::test_a_reply_with_more_results_than_the_model_can_be_sent_ends_neither_run_nor_thread
+      - test_coding_context_room.py::test_what_was_made_shorter_reads_the_same_until_the_context_is_condensed
+      - test_coding_context_room.py::test_a_call_that_no_context_can_hold_ends_its_own_run_and_not_the_thread
+      - test_coding_context_room.py::test_a_long_talk_after_the_last_exchange_does_not_end_the_thread
 
   - id: GAP-125
     severity: medium

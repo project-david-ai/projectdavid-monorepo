@@ -618,7 +618,7 @@ mutants:
     invariant: INV-COD-12
     file: apps/core/src/api/entities_api/services/coding_condensation.py
     edits:
-      - find: "                else unit_payloads(plain, unit)\n            )\n            names = _call_names"
+      - find: "                else self._shown(plain, unit)\n            )\n            names = _call_names"
         replace: "                else [self.items[i].payload for i in range(unit.start, unit.end)]\n            )\n            names = _call_names"
     tests: [test_coding_condensation.py::test_exchanges_without_an_answer_or_with_a_late_one_are_condensed_as_whole_ones]
     rationale: A summary is written from a call without the words that its outcome is not known.

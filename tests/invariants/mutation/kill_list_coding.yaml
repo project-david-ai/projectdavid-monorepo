@@ -3130,7 +3130,7 @@ mutants:
     invariant: INV-COD-13
     file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
     edits:
-      - find: "        if conversation.minimal_size(system) > budget:\n"
+      - find: "        if minimal > budget:\n"
         replace: "        if False:\n"
       - find: "        if cut is None:\n            LOG.warning(\n"
         replace: "        if cut is None:\n            return conversation, size\n            LOG.warning(\n"
