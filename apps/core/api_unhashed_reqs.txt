@@ -24,7 +24,7 @@ projectdavid>=1.124.0
 # <--Depends on projectdavid-orm
 projectdavid-services>=1.5.0,<2
 projectdavid-orm==1.26.0
-projectdavid-common==0.83.0
+projectdavid-common==0.84.1
 
 # web search tools
 html2text>=2024.2.26

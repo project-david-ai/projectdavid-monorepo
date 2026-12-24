@@ -1815,7 +1815,7 @@ invariants:
     status: enforced
     code:
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py::VLLMDefaultBaseWorker
-      - apps/core/src/api/entities_api/orchestration/workers/base_workers/ollama_default_base.py::OllamaDefaultBaseWorker
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_ollama_default_base.py::OllamaDefaultBaseWorker
   - id: INV-AUT-06
     kind: aggregate
     context: authority
@@ -2383,7 +2383,7 @@ invariants:
       - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_summarise
       - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_condensation_complete
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py::VLLMDefaultBaseWorker
-      - apps/core/src/api/entities_api/orchestration/workers/base_workers/ollama_default_base.py::OllamaDefaultBaseWorker
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_ollama_default_base.py::OllamaDefaultBaseWorker
       - apps/core/src/api/entities_api/services/message_service.py::_reject_reserved_metadata
       - apps/core/src/api/entities_api/harness/session.py::HarnessSession
       - apps/core/src/api/entities_api/harness/recorder.py::failure_code
@@ -3818,10 +3818,10 @@ gaps:
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/deepseek_base.py
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/hermes_type_default_base.py
-      - apps/core/src/api/entities_api/orchestration/workers/base_workers/llama_base.py
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_llama_base.py
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/nvidia_base.py
-      - apps/core/src/api/entities_api/orchestration/workers/base_workers/ollama_default_base.py
-      - apps/core/src/api/entities_api/orchestration/workers/base_workers/service_now_base.py
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_ollama_default_base.py
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_service_now_base.py
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py
       - apps/core/src/api/entities_api/orchestration/workers/deepseek/deepseek_chat_inference.py
       - apps/core/src/api/entities_api/platform_tools/handlers/computer/shell_command_client.py
@@ -4404,7 +4404,7 @@ gaps:
     invariants: [INV-AUT-05]
     observed:
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py::VLLMDefaultBaseWorker
-      - apps/core/src/api/entities_api/orchestration/workers/base_workers/ollama_default_base.py::OllamaDefaultBaseWorker
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_ollama_default_base.py::OllamaDefaultBaseWorker
     impact: >-
       The vLLM and Ollama workers took the inference endpoint from a name in the Run's metadata
       before they consulted the registry of endpoints or the configured server. Those two workers
@@ -4998,7 +4998,7 @@ gaps:
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
       - apps/core/src/api/entities_api/orchestration/mixins/streaming_mixin.py::_provider_deltas
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py::VLLMDefaultBaseWorker
-      - apps/core/src/api/entities_api/orchestration/workers/base_workers/ollama_default_base.py::OllamaDefaultBaseWorker
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_ollama_default_base.py::OllamaDefaultBaseWorker
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py::DefaultBaseWorker
     impact: >-
       The engine read a turn's finish reason only where ``_provider_deltas`` kept it. The
