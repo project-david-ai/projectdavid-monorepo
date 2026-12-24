@@ -696,6 +696,8 @@ FORMS = {
     "shown, then made": f"A call like {BARE} is read now, as here:\n{BARE}",
     "Qwen Coder without its outer tags": "<function=terminal>\n<parameter=command>\n"
     "cd src && python -m pytest -q tests\n</parameter>\n</function>",
+    "Llama, in Python": '<|python_tag|>brave_search.call(query="weather in Paris today")<|eom_id|>',
+    "a function with tags of its own": "<function=terminal><command>ls -la /tmp</command></function>",
     "DeepSeek, newer, a long command": '<｜DSML｜function_calls>\n<｜DSML｜invoke name="terminal">\n'
     '<｜DSML｜parameter name="command" string="true">cd src && python -m pytest -q tests'
     "</｜DSML｜parameter>\n</｜DSML｜invoke>\n</｜DSML｜function_calls>",

@@ -209,7 +209,9 @@ class DeltaNormalizer:
     @classmethod
     def _ends_with_a_call(cls, text: str) -> bool:
         """Whether a reply's words end with a call. One that goes on behind it speaks of it."""
-        text = text.rpartition(cls.TH_END)[2].strip().removesuffix(cls.MD_END).rstrip()
+        text = text.rpartition(cls.TH_END)[2].strip()
+        asks_for_its_result = text.endswith("<|eom_id|>")  # Llama's end of a call
+        text = text.removesuffix(cls.MD_END).rstrip()
         if not text.endswith(("}", "]", ">")):
             return False
         last = None
@@ -219,6 +221,11 @@ class DeltaNormalizer:
             return False
         # GPT-OSS: the mark takes in the brace that opens the arguments
         mark = last.group()
+        # ends that only a call has, whatever it holds
+        if asks_for_its_result and mark == "<|python_tag|>":
+            return True
+        if mark == "<function=" and text.endswith("</function>"):
+            return True
         begins = last.start()
         if mark.endswith("{") and not mark.startswith("{"):
             begins = last.end() - 1

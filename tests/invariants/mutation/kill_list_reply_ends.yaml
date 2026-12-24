@@ -571,6 +571,26 @@ mutants:
       - "test_coding_reply_ends.py::test_a_reply_that_only_speaks_of_calls_ends_its_run[shows a call, in Chinese]"
     rationale: "A sentence that stands without spaces counts as one word, so a Chinese answer that shows a call fails its task."
 
+  - id: M-COD39-77
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "        if asks_for_its_result and mark == \"<|python_tag|>\":\n            return True\n"
+        replace: ""
+    tests:
+      - "test_coding_reply_ends.py::test_a_call_in_a_form_that_nobody_reads_is_asked_for_again[Llama, in Python]"
+    rationale: "A Llama call written as Python ends the Run as done."
+
+  - id: M-COD39-78
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "        if mark == \"<function=\" and text.endswith(\"</function>\"):\n            return True\n"
+        replace: ""
+    tests:
+      - "test_coding_reply_ends.py::test_a_call_in_a_form_that_nobody_reads_is_asked_for_again[a function with tags of its own]"
+    rationale: "A call whose values are tags of their own ends the Run as done."
+
   - id: M-COD39-51
     invariant: INV-COD-39
     file: apps/core/src/api/entities_api/clients/delta_normalizer.py
