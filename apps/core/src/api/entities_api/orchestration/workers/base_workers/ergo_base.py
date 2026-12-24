@@ -7,6 +7,7 @@ import os
 import uuid
 from abc import ABC, abstractmethod
 from contextlib import aclosing
+from datetime import datetime, timezone
 from typing import Any, AsyncGenerator, Dict, Optional, Union
 
 from projectdavid import StreamEvent
@@ -263,8 +264,10 @@ class ErgoBaseWorker(
 
             # CAPTURE REAL USER ID
 
+            run_instructions = None
             try:
                 run = await self._native_exec.retrieve_run(run_id)
+                run_instructions = run.instructions
                 self._run_user_id = run.user_id
 
                 meta = run.meta_data or {}
@@ -309,6 +312,11 @@ class ErgoBaseWorker(
             ctx = await self._set_up_context_window(
                 assistant_id=self.assistant_id,
                 thread_id=thread_id,
+                run_instructions=(
+                    run_instructions
+                    if self.assistant_id == _original_assistant_id
+                    else None
+                ),
                 trunk=True,
                 force_refresh=force_refresh,
                 agent_mode=agent_mode_setting,
@@ -460,3 +468,9 @@ class ErgoBaseWorker(
 
         finally:
             stop_event.set()
+
+    def _runtime_timestamp(self) -> str:
+        """Keep the automatic prompt cache prefix stable within each UTC hour."""
+        return datetime.now(timezone.utc).strftime(
+            "Today's date and time: %Y-%m-%d %H:00 UTC (hour precision)"
+        )

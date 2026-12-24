@@ -733,7 +733,10 @@ def test_ergo_appends_successful_native_tool_results(case, monkeypatch):
     def reply(run_id, turn):
         return ("read_web_page", {"url": URLS[turn]}) if turn < 2 else "Done"
 
-    monkeypatch.setattr(context_mixin, "datetime", Clock)
+    monkeypatch.setattr(
+        "src.api.entities_api.orchestration.workers.base_workers.ergo_base.datetime",
+        Clock,
+    )
     monkeypatch.setattr(
         orchestrator_core, "time", SimpleNamespace(time=start.timestamp)
     )
