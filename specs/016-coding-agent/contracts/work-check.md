@@ -250,19 +250,29 @@ into the workspace meanwhile makes the result worthless: the model is told to st
 | the sandbox cannot run the check, or nobody heard what it found | `Not verified: the platform could not run the project's tests in this session.` |
 
 - **It passes.** The reply is stored with one line of the platform below it, and the Run completes:
-  `Checked by the platform:` and what ran, how many tests passed, and everything that the owner should know
-  (the list in section 6).
+  what ran, how many tests passed, and everything that the owner should know (the list in section 6). Its first
+  words say how much the check saw, and so does `checked` in the frame that ends the Run; the check's record keeps
+  it too where it is not `all`:
+
+  | First words | `checked` | When |
+  |---|---|---|
+  | `Checked by the platform:` | `all` | every command that had tests to run ran all of them and counted them |
+  | `Checked in part by the platform:` | `part` | the time or the memory ran out, only the tests near the change ran, a command was left out, a failure could not be judged, or one command counted no test beside others that did |
+  | `Run by the platform:` | `uncounted` | the command ended well and said of no test that it ran (section 3) |
+  | `Checked by the platform:` | `documentation` | only documentation changed, so no tests were run |
 - **It does not pass.** The model reads what was found as the answer of the call: each fact with what it can
   do about it, the output of the new failures (at most 20,000 characters), and which try this was. It goes
   on, at most five times and within the Run's steps, or once when the Run changed nothing itself (section 1).
   Then the Run ends as `failed` with the text of the first
   fact; its last reply is stored with a line that begins with `Not verified by the platform:`.
-- **A refusal, and a sandbox that cannot run the check**, end the Run at once: another try of the model would change
-  nothing. After an answer that was only lost the Run goes on, and the model reads that this says nothing of its
-  work.
+- **A refusal** goes back to the model like work that does not pass. **A sandbox that cannot run the check, and an
+  answer that was only lost**, are faults of the platform's: the tests are run once more, after five seconds and in
+  approve mode with another yes of the owner's, and the model is not asked and no try is taken. Where that fails too
+  the Run ends at once: nothing that the model could do would change it.
 
 The status is `failed` because the Run model has no other for work that ended without its proof. The reason
-code of the ledger's `agent_run_failed` is `unverified`, so that these Runs can be told from others.
+code of the ledger's `agent_run_failed` is `unverified`, so that these Runs can be told from others, and
+`check_unavailable` where the platform itself could not run the tests, which says nothing of the work.
 
 A check that was cut short (a lost worker, a session that ended) is no result, and it counts as one try, unless
 no reply had asked for it. A
@@ -294,6 +304,9 @@ that fails in its present version, and it stands below the reply for the owner t
   it; that no new test shows the change; that what earlier Runs had changed was
   not kept, so that the state of the thread's beginning stood in; and which installed packages were changed in the
   session.
+- **The owner too**, since tasks T170: what the model is told of each check, in the `told` of its `coding_result`,
+  without the command's output, which the stream has already. It is the text of the check's answer in the thread,
+  which the owner can read there.
 - **The records**: the Action and the ledger keep the operation, the outcome, the sizes and whether the check
   passed; the Action also which of the fixed texts of section 4 stands, or the name of the state that has
   passed, and whether the check came before the end. They hold no test's name, no command and no output

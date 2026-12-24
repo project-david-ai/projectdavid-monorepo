@@ -289,10 +289,12 @@ Exact names, no wildcard:
 | Python | `pypi.org`, `files.pythonhosted.org` |
 | JavaScript | `registry.npmjs.org`, `registry.yarnpkg.com` |
 | Rust | `crates.io`, `index.crates.io`, `static.crates.io` |
-| Go | `proxy.golang.org`, `sum.golang.org` |
 | Java | `repo.maven.apache.org`, `repo1.maven.org` |
 | Ruby | `rubygems.org`, `index.rubygems.org` |
 | Git hosts | `github.com`, `codeload.github.com`, `raw.githubusercontent.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com`, `gitlab.com`, `bitbucket.org` |
+
+Go's module proxy and checksum database are not on it (tasks T169, research D137): the owner or the operator who
+works with Go adds them by name.
 
 Left out on purpose: hosts and wildcards on which anyone can create a site or a bucket and read its
 access logs (cloud storage such as `*.amazonaws.com` and `*.googleapis.com`, which Claude Code's

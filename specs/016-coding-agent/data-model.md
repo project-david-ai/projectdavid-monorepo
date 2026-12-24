@@ -399,7 +399,8 @@ T116, `reply_cut_off` (each an `agent_run_failed` of spec 014 with that code), a
 `reply_broken`, for a Run whose last reply did not arrive whole (INV-COD-36) or held a call that could not be
 read (INV-COD-39), and since tasks T164 `reply_withheld`, `model_away` and `billing_away`, for a Run whose last call
 met a provider that held the reply back, a model's service that gave none, or a fault of the platform's own
-billing service (INV-COD-36). `operation` is one
+billing service (INV-COD-36), and since tasks T168 `check_unavailable`, for a Run whose tests the platform itself
+could not run (INV-COD-41). `operation` is one
 of `command`, `input`, `reset`,
 `view`, `create`, `str_replace`, `insert`, `undo_edit`, and since T119, for the platform's own two calls
 before a Run may end, `plan` (the Action `coding.check`: what there is to check) and `check` (a `terminal`

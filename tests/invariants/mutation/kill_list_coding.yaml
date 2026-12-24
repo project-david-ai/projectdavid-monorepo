@@ -55,7 +55,7 @@ mutants:
     invariant: INV-COD-01
     file: apps/core/src/api/entities_api/routers/assistants_router.py
     edits:
-      - find: "    refusal = coding_tool.declaration_refusal(\n        assistant.tools, agent_mode=assistant.agent_mode, owner_id=auth_key.user_id\n    )\n"
+      - find: "    refusal = coding_tool.declaration_refusal(\n        assistant.tools,\n        agent_mode=assistant.agent_mode,\n        owner_id=auth_key.user_id,\n        deep_research=assistant.deep_research,\n    )\n"
         replace: "    refusal = None\n"
     tests: [test_coding_agent.py::test_the_assistant_routes_refuse_a_declaration_the_rules_do_not_allow]
     rationale: The create route stores a declaration that the rules refuse (no mode, no Agent Mode).
@@ -64,7 +64,7 @@ mutants:
     invariant: INV-COD-01
     file: apps/core/src/api/entities_api/services/assistants_service.py
     edits:
-      - find: "            refusal = coding_tool.declaration_refusal(\n                db_asst.tool_configs,\n                agent_mode=db_asst.agent_mode,\n                owner_id=user_id,\n            )\n"
+      - find: "            refusal = coding_tool.declaration_refusal(\n                db_asst.tool_configs,\n                agent_mode=db_asst.agent_mode,\n                owner_id=user_id,\n                deep_research=db_asst.deep_research,\n            )\n"
         replace: "            refusal = None\n"
     tests: [test_coding_agent.py::test_the_assistant_routes_refuse_a_declaration_the_rules_do_not_allow]
     rationale: An update turns Agent Mode off and leaves the coding tool declared.

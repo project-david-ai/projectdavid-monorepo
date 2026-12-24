@@ -3751,3 +3751,39 @@ gaps:
     regression_tests:
       - test_coding_agent.py::test_a_diff_leaves_out_the_new_files_that_gitignore_leaves_out_and_no_other_change
       - test_coding_agent.py::test_a_diff_shows_every_new_file_when_git_does_not_say_what_is_ignored
+
+  - id: GAP-136
+    severity: medium
+    status: closed
+    title: The default list of hosts held two that do not only serve what was published to them
+    invariants: [INV-COD-15]
+    observed:
+      - apps/core/src/api/entities_api/outbound/hosts.py
+    impact: >-
+      A session with network could reach further than the names of its list say.
+    remediation: >-
+      Leave Go's module proxy and checksum database off the default list.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-24 (spec 016 T169, research D137). The two hosts are off the default list. An
+      owner or the operator who works with Go adds them by name.
+    regression_tests:
+      - test_coding_egress.py::test_the_default_list_is_the_one_of_its_contract
+
+  - id: GAP-137
+    severity: medium
+    status: closed
+    title: An Assistant could have the coding tool and deep research together
+    invariants: [INV-COD-01]
+    observed:
+      - apps/core/src/api/entities_api/services/coding_tool.py::declaration_refusal
+    impact: >-
+      The workers that deep research starts are not held to the rules of the coding tool.
+    remediation: >-
+      Refuse the two together.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-24 (spec 016 T171, research D138). An Assistant cannot be saved with both, and a
+      Run of one that was stored with both before is refused.
+    regression_tests:
+      - test_coding_agent.py::test_the_tool_and_deep_research_are_never_together

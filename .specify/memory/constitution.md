@@ -1,4 +1,16 @@
 <!--
+Sync Impact Report (7.0.0)
+- Version change: 6.3.1 -> 7.0.0 (MAJOR: principle X gains one exception to "never run again", accepted on
+  2026-12-24).
+- The platform's own run of a project's tests before a coding Run ends may be repeated, after a lost worker or an
+  answer that the platform did not get (spec 016, research D136; INV-COD-41, INV-COD-42). Every other call whose
+  outcome a lost worker left unknown is still never run again.
+- Sections changed: Core principle X.
+- Templates: plan, spec and tasks templates need no change.
+- Dependent documents: the work-check contract and the data model of 016, the plan and gap report of 001.
+-->
+
+<!--
 Sync Impact Report (6.3.1)
 - Version change: 6.3.0 -> 6.3.1 (PATCH: a clarification of where the catalogue is kept; no principle,
   invariant or process changes).
@@ -836,7 +848,11 @@ and a worker that was taken over is fenced out, because every write to the Run o
 carries its attempt and is refused, under the attempt's row lock, once a newer one exists. What a
 lost worker left open is closed as an unknown outcome and told to the model, and is never run
 again: recovery is at most once, because a tool may have taken effect and the platform cannot
-know. Every turn, every Action and every turn boundary is recorded by the transaction that makes
+know. One run may be repeated, after a lost worker or an answer that the platform did not get:
+its own run of a project's tests before a coding Run ends (below), which is no step of the
+model's, starts from the same files each time, in a copy that is gone with it, and without which
+good work would end unproven; a test that acts outside the session, on a host that the owner
+allowed, may then act twice. Every turn, every Action and every turn boundary is recorded by the transaction that makes
 it, under one actor, and a turn boundary is a checkpoint that can be recomputed from the rows; the
 record states what happened and never what was said (no prompt, tool argument, tool output,
 reasoning or error text). An Agent Mode Run never ends silently: it is terminal with a fixed text
@@ -950,4 +966,4 @@ reject a pull request that makes a catalogued invariant unprovable, deletes a ga
 fixing the gap, or leaves a required mutant alive. Exceptions are recorded as gaps, never as
 silent omissions.
 
-**Version**: 6.3.1 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-24
+**Version**: 7.0.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-24

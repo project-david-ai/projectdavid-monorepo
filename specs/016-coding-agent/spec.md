@@ -996,8 +996,9 @@ Phase 2 (coding tools):
   mode; Runs without the declaration are unchanged. A coding Run MAY use any model of the Run path
   that has a tool loop: a managed model (billed from the owner's credit) or a provider's model with
   the owner's own key, and on a self-hosted Core its own models; a request that drives a coding Run
-  with a chat-only route MUST be refused with a fixed text (research D36). Proposed invariant:
-  INV-COD-01.
+  with a chat-only route MUST be refused with a fixed text (research D36). An Assistant MUST NOT
+  have the coding tool together with deep research: its routes refuse the pair in fixed words, and
+  no Run starts with it (tasks T171, research D138). Proposed invariant: INV-COD-01.
 - **FR-011** (isolation): Every coding command and file operation MUST execute in a session sandbox
   of the runtime that separates tenants and hides the host (gVisor), with no network other than the
   egress path of FR-024, no platform credential and bounded resources; a session that cannot start
@@ -1142,7 +1143,13 @@ Phase 2 (coding tools):
   Tests that have passed on a state of the work MUST NOT be needed again for that state. Where nothing was changed
   since the last check that passed, or
   only documents, in plan mode and for an explorer a Run MUST end as before, and no other Agent Mode Run is held to
-  this. Contract: contracts/work-check.md. Invariant: INV-COD-41.
+  this. A check that a fault of the platform cut short MUST be run once more without asking the model, and where
+  that fails too the Run MUST end at once, in words that blame the platform and with the reason code
+  `check_unavailable`. What stands below the reply of a completed Run MUST say how much the check saw: `Checked by
+  the platform` only where every test that ran was counted and none was left out, `Checked in part by the platform`
+  where only a part ran, `Run by the platform` where the command ended well and counted none; the frame that ends
+  the Run MUST say the same, so that a client can show it (tasks T168, research D136). Contract:
+  contracts/work-check.md. Invariant: INV-COD-41.
 - **FR-072** (what the tests are held against; tasks T118, built on 2026-12-23): The check MUST run all tests of
   the project's commands (of a project with more than twelve commands, all of every command that holds a changed
   file, up to fifty, and the reply MUST say how many commands did not run) and MUST count a failure against the Run only when one and the same choice of tests was
@@ -1842,7 +1849,7 @@ the sandbox service nor a client can change (research D52). Full model:
   to their registry (research O38). This was read in their documentation, not run against a
   private registry; each tool's own settings stay empty, and an owner whose host wants another
   form stores the header it wants (kind `header`).
-- The registries of the default list name how long their answers may be kept, except Maven Central:
+- The registries of the default list of that day name how long their answers may be kept, except Maven Central:
   their headers were read on 2026-12-20 (research O39): PyPI's index and files, npm's registry,
   crates.io's index and files, Go's module proxy, RubyGems and GitHub's raw files name lifetimes from
   one minute to many years, and npm's registry and Maven Central set a bot-management cookie of their

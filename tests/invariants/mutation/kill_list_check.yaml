@@ -114,8 +114,8 @@ mutants:
     invariant: INV-COD-41
     file: apps/core/src/api/entities_api/services/coding_check.py
     edits:
-      - find: "        returned=found.returned + (not passed and kept.get(\"ahead\") is not True),\n"
-        replace: "        returned=found.returned + (kept.get(\"passed\") is False),\n"
+      - find: "        + (\n            not passed\n            and kept.get(\"ahead\") is not True\n            and kept.get(\"again\") is not True\n        ),\n"
+        replace: "        + (kept.get(\"passed\") is False),\n"
     tests: [test_coding_check.py::test_a_worker_that_is_lost_during_the_check_leaves_no_result_and_the_next_one_checks_again]
     rationale: "A check that was lost with its worker is not counted, so workers that are lost one after the other check without an end."
 
@@ -2125,8 +2125,8 @@ mutants:
     invariant: INV-COD-41
     file: apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py
     edits:
-      - find: "                        past.returned + 1, plan.get(\"own\") is not False\n"
-        replace: "                        past.returned + 1, True\n"
+      - find: "                own = plan.get(\"own\") is not False\n"
+        replace: "                own = True\n"
     tests:
       - test_coding_check.py::test_a_run_that_does_nothing_on_work_that_does_not_pass_is_sent_to_it_once_and_not_pushed
     rationale: "A model that was asked a question is told to go on with a task."
@@ -2574,8 +2574,8 @@ mutants:
     invariant: INV-COD-41
     file: apps/core/src/api/entities_api/services/coding_check.py
     edits:
-      - find: "        returned=found.returned + (not passed and kept.get(\"ahead\") is not True),\n"
-        replace: "        returned=found.returned + (not passed),\n"
+      - find: "            and kept.get(\"ahead\") is not True\n"
+        replace: ""
     tests:
       - test_coding_check.py::test_a_check_that_no_reply_has_asked_for_takes_none_of_its_tries
       - test_coding_check.py::test_what_a_run_did_and_how_often_it_was_checked_is_read_from_its_actions
@@ -2585,8 +2585,8 @@ mutants:
     invariant: INV-COD-41
     file: apps/core/src/api/entities_api/services/coding_check.py
     edits:
-      - find: "        returned=found.returned + (not passed and kept.get(\"ahead\") is not True),\n"
-        replace: "        returned=found.returned + (not passed and not kept.get(\"ahead\")),\n"
+      - find: "            and kept.get(\"ahead\") is not True\n"
+        replace: "            and not kept.get(\"ahead\")\n"
     tests:
       - test_coding_check.py::test_what_a_run_did_and_how_often_it_was_checked_is_read_from_its_actions
     rationale: "Whatever an Action holds in that field takes a check off the count."
@@ -2606,8 +2606,8 @@ mutants:
     invariant: INV-COD-41
     file: apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py
     edits:
-      - find: "                        verdict.ahead()\n                        if ahead\n"
-        replace: "                        verdict.ahead()\n                        if False\n"
+      - find: "                if ahead:\n                    return of.ahead()\n"
+        replace: "                if False:\n                    return of.ahead()\n"
     tests:
       - test_coding_check.py::test_work_is_checked_while_there_are_steps_left_to_put_it_right
       - test_coding_model_calls.py::test_a_check_ahead_stands_behind_the_results_of_its_turn
@@ -2679,8 +2679,8 @@ mutants:
     invariant: INV-COD-41
     file: apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py
     edits:
-      - find: "            told = self._coding.get(\"told\") or coding_check.PASSED\n"
-        replace: "            told = coding_check.PASSED\n"
+      - find: "            told = self._coding.get(\"told\") or coding_check.earlier(past.level)\n"
+        replace: "            told = coding_check.earlier(past.level)\n"
     tests:
       - test_coding_check.py::test_work_that_has_passed_is_not_tested_again_until_it_changes
     rationale: "The owner is not told which tests ran and how many passed."
@@ -2689,7 +2689,7 @@ mutants:
     invariant: INV-COD-41
     file: apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py
     edits:
-      - find: "            told = self._coding.get(\"told\") or coding_check.PASSED\n"
+      - find: "            told = self._coding.get(\"told\") or coding_check.earlier(past.level)\n"
         replace: "            told = self._coding.get(\"told\") or \"\"\n"
     tests:
       - test_coding_check.py::test_the_next_run_need_not_test_again_what_a_check_has_passed
@@ -2699,8 +2699,8 @@ mutants:
     invariant: INV-COD-41
     file: apps/core/src/api/entities_api/services/coding_check.py
     edits:
-      - find: "        kept = {\"mark\": facts[\"mark\"]}\n"
-        replace: "        kept = {}\n"
+      - find: "            kept[\"mark\"] = facts[\"mark\"]\n"
+        replace: "            pass\n"
     tests:
       - test_coding_check.py::test_work_that_has_passed_is_not_tested_again_until_it_changes
     rationale: "Nothing keeps which state of the work has passed."

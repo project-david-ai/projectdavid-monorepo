@@ -2367,7 +2367,8 @@ invariants:
       outside build and approve mode (INV-COD-19), with explorers that are not a boolean or that
       the deployment does not allow (INV-COD-28), made twice, beside a function named terminal,
       file_editor or coding.check (or explore, with explorers), with a test command that is not one
-      line of text, or on an Assistant that is not in Agent Mode. A
+      line of text, or on an Assistant that is not in Agent Mode or has deep research; a Run of an
+      Assistant that was stored with deep research and the tool is refused too. A
       Run's request may leave the tool out, never switch it on or change it. The two definitions
       (and explore's, with explorers), the instruction block and the dispatcher's authorisation of
       those names come from the Run's snapshot alone, so a Run without the declaration is offered
@@ -2770,7 +2771,9 @@ invariants:
       operator's default list less its deny list, plus the hosts of the operator's private
       origins less its deny list, plus at most the configured number of exact names that the
       owner declared, none of them denied), checked before the name is resolved; never to an IP
-      literal, another port or plain HTTP. It resolves the name itself, forwards only when every
+      literal, another port or plain HTTP. The default list is the one of
+      contracts/egress-and-abuse.md, section 5: package registries and git hosts by exact name,
+      and only those that serve what was published to them. It resolves the name itself, forwards only when every
       address passes principle VI's policy and pins the checked address for the session, and
       verifies the host's certificate against public roots. For a host that Core marked as one
       of the operator's private origins and that the proxy's own setting lists too, that policy
@@ -3710,7 +3713,14 @@ invariants:
       in those times, or when the tests cannot be started, show no test that ran, are
       not approved or do not exist, the Run ends as failed with a fixed text that begins with "Not
       verified" and the reason code `unverified`, and the SDK hands that text to who reads the
-      stream; the Run's last reply is kept with what was found below it. The client of the stream
+      stream; the Run's last reply is kept with what was found below it. A check that a fault of the
+      platform's own cut short, its tests not started or their result not heard, is run once more and
+      the model is not asked; where that fails too the Run ends at once, with the reason code
+      `check_unavailable`. Below the reply of a Run that completes stands what the check saw and how
+      much: `Checked by the platform` where all tests that ran were counted and none was left out,
+      `Checked in part by the platform` where only a part ran or a failure could not be judged, and
+      `Run by the platform` where the command ended well and counted none; the frame that ends the
+      Run says the same in `checked`. The client of the stream
       reads that reply once, also where a worker holds a reply's words back until its turn ends. The
       check takes no step of the budget, a check that was cut short is no result, and a worker that
       takes the Run over goes on counting. A Run in plan mode and an explorer change nothing and

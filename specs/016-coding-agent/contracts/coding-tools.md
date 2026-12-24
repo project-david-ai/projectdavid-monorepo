@@ -59,6 +59,7 @@ and 2b, `services/coding_tool.py` and `egress/policy.py`, checked in this order)
 | (T081) `explore` `true` beside a function of the Assistant's own named `explore` | `An Assistant that declares explorers cannot have a function named explore.` |
 | a function of the Assistant's own named `terminal`, `file_editor` or `coding.check` | `An Assistant that declares the coding tool cannot have a function named terminal, file_editor or coding.check.` |
 | an Assistant that is not in Agent Mode | `The coding tool needs Agent Mode.` |
+| (T171) an Assistant with deep research; also a Run of one that was stored with both before | `An Assistant with the coding tool cannot have deep research too: switch one of them off.` |
 
 A Run's own `tools` may leave the coding tool out, never add it or change it
 (`A Run cannot switch on or change the coding tool.`). The rules hold for the Assistant as an

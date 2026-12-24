@@ -996,6 +996,10 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   or run tests it holds all of `node_modules`, caches and logs. `git check-ignore` says, for paths given on its input,
   which of them a tree's `.gitignore` files leave out, with an empty repository and without the tree's own `.git`; it
   reads a path that begins with `:` as a pattern and then fails, unless the path begins with `./`.
+- **E115** (2026-12-24, the second independent check, played with the real engine) The check before the end said
+  `Checked by the platform` of a command that ended well and counted no test, and of a run of which only a part had
+  run. A check that the platform itself could not carry out went back to the model as work to be put right: it took
+  one of the Run's tries and a paid call, and the Run ended with the same words as one whose work failed.
 
 ## 3. Outside facts (read 2026-12-17)
 
@@ -3299,6 +3303,30 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   workspace and not in the diff, as it would not be in a commit either. The archive stays whole. Alternatives: to
   filter in each client (every one would have to), and a fixed list of folder names (wrong for a project that keeps
   such a folder). Rule: INV-COD-03, restated (GAP-135).
+
+- **D136 What a check saw is said, and a fault of the platform's own is not the model's to answer (T168,
+  2026-12-24).** The line below the reply begins with `Checked by the platform` only where every test that ran was
+  counted and none was left out; with `Checked in part by the platform` where only a part ran; with `Run by the
+  platform` where the command ended well and counted none, which is taken at its word as before (E115). The frame
+  that ends the Run says the same in `checked`, for a client that wants to show it. A check that the platform could
+  not carry out, the tests not started or their result not heard, is run once more after five seconds without the
+  model being asked, and where that fails too the Run ends with the reason code `check_unavailable`. A call that is
+  run again after its outcome was lost is what the constitution forbade: it has that one exception now (7.0.0),
+  because the check starts from the same files each time and nothing that it writes stays. Alternatives: to leave a
+  command that counts nothing unverified (a project with its own runner could never pass), and to go on sending the
+  model back after a fault that no reply can change. Rules: INV-COD-41 restated.
+
+- **D137 The default list holds only hosts that serve what was published to them (T169, 2026-12-24).** Go's module
+  proxy and checksum database were on it (M4, 2026-12-17) and are left off now: an owner or the operator who works
+  with Go adds them by name, and decides so knowingly. The sandbox image carries no Go toolchain. Alternative: to
+  keep them for every session with network, so that Go projects in other images work without a setting; not taken.
+  Rules: INV-COD-15 restated (GAP-136).
+
+- **D138 The coding tool and deep research are not switched on together (T171, 2026-12-24).** Deep research hands
+  work to workers of its own, and the coding tool's rules, its modes and what a Run asks outside its session, hold
+  for the Run that declares it. So an Assistant cannot be saved with both, and one that was stored with both before
+  starts no Run while it has both. Alternative: to hold those workers to the rules of the coding Run, which needs a
+  design of what a worker may do in each mode; not taken for the pilot. Rules: INV-COD-01 restated (GAP-137).
 
 ## 5. Relation to each bounded context
 
