@@ -914,8 +914,10 @@ server.
   says how much is missing. No file holds the rest; a page has further parts to read.
 - The owner declares a function of their own whose arguments look like such a call: it is handed to the
   owner's client as before, and the call that the client answers stays the client's (T141).
-- An Assistant with the coding tool and deep research: the Run is the supervisor of its workers, whose
-  reports carry no mark (research E88); an owner who wants the marks leaves deep research off.
+- An Assistant with the coding tool and deep research: the Run is the supervisor of workers that are no coding
+  Runs. What they search for and open is neither shown nor asked about, in approve mode either, and their reports
+  carry no mark (research E88; contracts/coding-tools.md, section 13). An owner who wants what User Story 13
+  promises leaves deep research off; whether the pair is to be refused is open.
 - A repository with submodules or Git LFS files (phase 2c): the git proxy serves the bound
   repository only, so a submodule elsewhere is fetched through the egress proxy when network is on
   and the submodule is public, and LFS objects are not fetched; their pointer files stay.

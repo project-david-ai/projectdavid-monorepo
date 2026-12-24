@@ -489,3 +489,7 @@ A Run ends one paid call sooner when a summary and the reply behind it are both 
   keep running when their stream closes and explorer sub-runs, all built on 2026-12-20).
 - Chosen by the build on 2026-12-24 and still to be confirmed: a call in approve mode with a text of more than
   30,000 characters is not asked about and not run, and the model does it in parts (T157, research D116).
+- Open since 2026-12-24: deep research beside the coding tool, whose workers ask nobody and keep to none of the rules
+  for what a coding Run asks outside its session (contracts/coding-tools.md, section 13). Proposed: refuse the pair
+  when an Assistant is saved and when a Run starts. Asking for the hand-over alone is not enough, because what a
+  worker will look for is not known then.

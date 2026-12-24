@@ -1097,8 +1097,12 @@ for an agent that reads private code (research R24):
 An owner who does not trust what the agent will read uses approve mode, attaches servers whose credential
 can only read, or leaves these tools off. They are off by default.
 
-Four more things stay as they were. The platform's other tools (the code interpreter, file search) are
-not shown in a coding Run's frames; they reach neither the network nor the workspace. Deep research turns a
-Run into its supervisor, whose workers' reports carry no mark: an owner who wants INV-COD-49 leaves it off
-beside the coding tool. An explorer has none of these tools (section 10). And a Run without the coding tool
-gets the same answers as ever, without marks.
+**Deep research is not held to this section.** An Assistant that has it beside the coding tool makes the Run the
+supervisor of research workers, to which it hands tasks in the model's own words. A worker is no coding Run. It
+searches and opens pages without a yes, also where the Run is in approve mode, at addresses that nobody has named and
+with searches of any length; the Run's frames show none of its calls, and its report comes back without a mark. An
+owner who wants what this section promises leaves deep research off beside the coding tool. It is off by default.
+
+Three more things stay as they were. The platform's other tools (the code interpreter, file search) are
+not shown in a coding Run's frames; they reach neither the network nor the workspace. An explorer has none of
+these tools (section 10). And a Run without the coding tool gets the same answers as ever, without marks.

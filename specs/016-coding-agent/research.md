@@ -825,7 +825,9 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   runs in a sandbox of its own without a network and without the workspace, and a file search reads the
   owner's stores inside the platform: neither sends anything out, and neither is named in a coding frame.
   Deep research makes the Run a supervisor of workers with their own threads, whose reports come back as
-  the results of a tool. An explorer's Assistant declares the coding tool in plan mode and nothing else.
+  the results of a tool. The task that it hands to one is the model's text, of any length, and is dispatched
+  without a question in approve mode too (played on 2026-12-24); what the worker then does follows the rules of an
+  ordinary Run. An explorer's Assistant declares the coding tool in plan mode and nothing else.
   `git show 52b531c:$C/services/coding_explore.py | grep -n 'tools=\['`.
 - **E89** (2026-12-23, played on the engine at 7111fe6 with every worker, its real client and a scripted server)
   A tool call that could not be read left no trace but a line in the log. Eleven kinds of worker read calls from
@@ -3622,8 +3624,9 @@ Decided by the maintainer on 2026-12-23:
   descriptions of a server's tools reach the model unmarked, a summary retells in words of its own, and the
   reports of deep research carry no mark. Nor does what comes another way: a page that a command prints, or a
   file, one that the model wrote itself among them, so a text that convinced it once can stand in the workspace
-  for the next Run until the owner sees it in the diff. The advice for an owner stands in
-  [coding-tools.md](contracts/coding-tools.md), section 13.
+  for the next Run until the owner sees it in the diff. Where an owner has switched deep research on beside the
+  coding tool, its workers are a way out past all of this: past the yes, the known addresses and the length of a
+  search. The advice for an owner stands in [coding-tools.md](contracts/coding-tools.md), section 13.
 
 ## 9. Alternatives considered
 
