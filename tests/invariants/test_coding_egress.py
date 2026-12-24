@@ -1296,6 +1296,16 @@ def test_the_private_origins_setting_takes_exact_https_origins_and_private_netwo
         ),  # fmt: skip
         ("GET", "/simple/", [], b"", rules.NOT_ALLOWED),
         ("GET", "https://files.pythonhosted.org/simple/", None, b"", rules.NOT_ALLOWED),
+        ("GET", "https://pypi.org.example/simple/", None, b"", rules.NOT_ALLOWED),
+        ("GET", "https://pypi.org:8443/simple/", None, b"", rules.NOT_ALLOWED),
+        ("GET", "http://pypi.org/simple/", None, b"", rules.NOT_ALLOWED),
+        (
+            "GET",
+            f"https://pypi.org?private_token={QUERY_CANARY}",
+            None,
+            b"",
+            rules.CREDENTIAL,
+        ),
         (
             "GET",
             "/simple/",
@@ -1334,6 +1344,10 @@ def test_the_private_origins_setting_takes_exact_https_origins_and_private_netwo
         "two-hosts",
         "no-host",
         "absolute-other-host",
+        "absolute-longer-name",
+        "absolute-other-port",
+        "absolute-plain-http",
+        "absolute-private-token-in-the-query",
         "upgrade",
         "connect-inside",
     ],
@@ -1347,6 +1361,29 @@ def test_only_downloads_reach_the_host_and_never_a_credential(
     assert answer.text == ("" if method == "HEAD" else TEXT[code])
     assert upstream.seen == [], "a refused request reached the host"
     assert resolver.asked == [], "a refused request was resolved"
+
+
+@pytest.mark.invariant("INV-COD-16")
+@pytest.mark.parametrize(
+    "target, sent",
+    [
+        ("/simple/six/?a=1", "/simple/six/?a=1"),
+        ("https://pypi.org/simple/six/?a=1", "/simple/six/?a=1"),
+        ("HTTPS://PyPI.org:443/simple/six/", "/simple/six/"),
+        ("https://pypi.org", "/"),
+        ("https://pypi.org:443", "/"),
+        ("https://pypi.org?a=/simple/", "/?a=/simple/"),
+        ("https://pypi.org:443?a=/simple/", "/?a=/simple/"),
+    ],
+)
+def test_the_host_is_sent_the_target_that_the_rules_read(
+    proxy, upstream, target, sent
+):
+    """A client may write the whole address where the path stands (RFC 9112, 3.2.2). The rules read
+    a path and a query out of it, and the host gets those and nothing else."""
+    assert rules.origin_form(target, "pypi.org") == sent
+    assert fetch(proxy, proxy.open(), path=target).status == 200
+    assert upstream.seen[-1].path == sent
 
 
 @pytest.mark.invariant("INV-COD-16")

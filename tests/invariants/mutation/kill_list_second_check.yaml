@@ -31,3 +31,37 @@ mutants:
         replace: '        if cls._ends_with_a_call("".join(words)):'
     tests: [test_coding_reply_ends.py::test_a_call_that_a_managed_model_makes_and_writes_down_too_is_run_once]
     rationale: "A call that came as data and stands in the words too is counted twice, so a managed model that says what it calls is asked again for a call that arrived."
+
+  # ---------------------------------------------------------------- INV-COD-16: the form that the host is sent
+  - id: M-COD16-53
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "            code = request_refusal(\n                method,\n                path,\n"
+        replace: "            code = request_refusal(\n                method,\n                origin_form(target.partition(\"?\")[0], host),\n"
+    tests: ["test_coding_egress.py::test_only_downloads_reach_the_host_and_never_a_credential[absolute-private-token-in-the-query]"]
+    rationale: "The rules are held against another form of the request than the one that its host is sent."
+  - id: M-COD16-54
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: 'if target.lower().startswith(prefix) and rest[:1] in ("", "/", "?"):'
+        replace: 'if target.lower().startswith(prefix):'
+    tests: ["test_coding_egress.py::test_only_downloads_reach_the_host_and_never_a_credential[absolute-longer-name]"]
+    rationale: "An address that only begins like the tunnel's is taken for it."
+  - id: M-COD16-55
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: 'rest[:1] in ("", "/", "?"):'
+        replace: 'rest[:1] in ("", "/", "?", ":"):'
+    tests: ["test_coding_egress.py::test_only_downloads_reach_the_host_and_never_a_credential[absolute-other-port]"]
+    rationale: "An address with another port is taken for the tunnel's, whose port is the only one that goes out."
+  - id: M-COD16-56
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: '            return rest if rest.startswith("/") else f"/{rest}"'
+        replace: '            return rest if rest.startswith("/") else "/"'
+    tests: ["test_coding_egress.py::test_the_host_is_sent_the_target_that_the_rules_read[https://pypi.org?a=/simple/-/?a=/simple/]"]
+    rationale: "A host is asked for another address than the one that its client named."

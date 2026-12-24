@@ -2908,6 +2908,8 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
     went nowhere, so the usual names are refused in the words that say so.
   - *A client is named, a machine is not.* `User-Agent` keeps its first name and number. A registry
     needs no more to answer, and what comes behind says things about the platform and the session.
+  - *One form is read and sent (T160, the same day).* A request can name its target in more than one form.
+    The proxy makes one of them before it asks anything, and what it asked is what it sends.
 
   The git proxy did not change: it writes the request to its host itself, for the session's own
   repository, and takes from the guest's headers git's name and protocol version alone

@@ -2765,8 +2765,9 @@ invariants:
       body is a negotiation, and the body is one: at most 1 MiB, read before anything is sent, and
       whole lines of git's framing that begin with what the client wants or with a command, or git's
       question whether it may send a long one. A push, any other method or body, a protocol upgrade,
-      a `Host` that is not the tunnel's name, a credential of the guest's, in a header or in the
-      query, and a request that HTTP/1.1 does not read are refused in fixed words. Of the guest's
+      a `Host` or an address that is not the tunnel's, a credential of the guest's, in a header or in the
+      query, and a request that HTTP/1.1 does not read are refused in fixed words. All of this is asked
+      of the path and the query in the one form in which the host is sent them. Of the guest's
       other headers only those that a download uses reach the host, and of its `User-Agent` only the
       client's name and version number. The proxy adds no credential of its own: the only one that it
       adds is the owner's, for the tunnel's own host (INV-COD-30). It passes no cookie either way and
@@ -2778,6 +2779,7 @@ invariants:
     status: enforced
     code:
       - apps/core/src/api/entities_api/egress/rules.py::request_refusal
+      - apps/core/src/api/entities_api/egress/rules.py::origin_form
       - apps/core/src/api/entities_api/egress/rules.py::discovery
       - apps/core/src/api/entities_api/egress/rules.py::offers
       - apps/core/src/api/entities_api/egress/rules.py::negotiation
@@ -7287,8 +7289,10 @@ gaps:
       reach a host.
     encoded_by: []
     resolution: >-
-      Closed 2026-12-23 (spec 016 T131, research E81 and D117). An operator who does not run this
-      version yet can keep network off for coding sessions (`CODING_EGRESS_ENABLED=false`).
+      Closed 2026-12-23 (spec 016 T131, research E81 and D117), and completed the same day (T160): the
+      rules read a request's path and query in the form in which its host is sent them. An operator who
+      does not run this version yet can keep network off for coding sessions
+      (`CODING_EGRESS_ENABLED=false`).
     regression_tests:
       - test_coding_egress.py::test_only_downloads_reach_the_host_and_never_a_credential
       - test_coding_egress.py::test_a_request_with_a_body_is_a_git_fetch_or_goes_nowhere
@@ -7296,6 +7300,7 @@ gaps:
       - test_coding_egress.py::test_only_gits_own_question_makes_an_offer_and_only_for_the_session_that_asked
       - test_coding_egress.py::test_a_fetch_names_its_repository_as_every_host_reads_it
       - test_coding_egress.py::test_of_a_requests_headers_only_what_a_download_uses_reaches_the_host
+      - test_coding_egress.py::test_the_host_is_sent_the_target_that_the_rules_read
   - id: GAP-108
     severity: high
     status: closed

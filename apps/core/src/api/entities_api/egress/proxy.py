@@ -75,6 +75,7 @@ from .rules import (
     fact_line,
     negotiation,
     offers,
+    origin_form,
     request_refusal,
     target_host,
     tunnel_refusal,
@@ -833,15 +834,16 @@ class EgressProxy:
             for name, value in headers
         )
         head = method == "HEAD"
-        path = _origin_form(target)
+        # The one form of the target that the rules read and the host is sent.
+        path = origin_form(target, host)
         # The repository that git asks about here, before a fetch from it.
-        asked = discovery(method, path)
+        asked = discovery(method, path) if path is not None else None
         code = self._rate(session)
         # 2 to 4: the request itself (INV-COD-16).
         if code is None:
             code = request_refusal(
                 method,
-                target,
+                path,
                 headers,
                 host,
                 has_body=has_body,
@@ -1254,14 +1256,6 @@ class EgressProxy:
 
 class _Unreachable(Exception):
     pass
-
-
-def _origin_form(target: str) -> str:
-    if target.startswith("/"):
-        return target
-    rest = target.split("://", 1)[-1]
-    slash = rest.find("/")
-    return rest[slash:] if slash != -1 else "/"
 
 
 def _connection_tokens(headers: list[tuple[str, str]]) -> frozenset[str]:

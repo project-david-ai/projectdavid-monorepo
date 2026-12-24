@@ -902,8 +902,9 @@ collected, 2943 mutants and 120 gaps (1 open, 119 closed).
 ## Phase 64: what an independent reading of the whole change found (no amendment)
 
 - [X] T173 MEDIUM [US4] Ask a managed model again when it writes its call into its words: GAP-123 completed (INV-COD-39 restated; 016: T156). 3 test functions of 25 cases in `test_coding_reply_ends.py`; 3 required mutants (M-COD39-63 to -65), in a list of their own, `kill_list_second_check.yaml` [done 2026-12-23]
+- [X] T174 MEDIUM [US4] Hold the egress proxy's rules against the form of a request that its host is sent: GAP-107 completed (INV-COD-16 restated; 016: T160). One test function of 7 cases and 4 cases more of another in `test_coding_egress.py`; 4 required mutants (M-COD16-53 to -56) [done 2026-12-23]
 
-**Checkpoint (2026-12-23, what an independent reading of the whole change found)**: INV-COD-39 is restated; no gap
-is registered; none but GAP-53 is encoded as an expected failure; 2951 of 2951 mutants are killed (3 of them new). The
-counts are 208 invariants in 17 contexts, 2836 invariant test cases, 3824 without the mutants (156 of them on MySQL), 6775
-collected, 2951 mutants and 120 gaps (1 open, 119 closed).
+**Checkpoint (2026-12-23, what an independent reading of the whole change found)**: INV-COD-16 and INV-COD-39 are restated; no gap
+is registered; none but GAP-53 is encoded as an expected failure; 2955 of 2955 mutants are killed (3 of them new). The
+counts are 208 invariants in 17 contexts, 2847 invariant test cases, 3836 without the mutants (156 of them on MySQL), 6791
+collected, 2955 mutants and 120 gaps (1 open, 119 closed).

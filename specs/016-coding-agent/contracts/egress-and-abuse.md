@@ -133,7 +133,10 @@ that repeats a refused request slows itself down (research D47).
    the key stays in the proxy. The request's `Host` must be the tunnel's name (no domain fronting),
    and a request that asks for a protocol upgrade (WebSocket or a tunnel inside the tunnel) is
    refused. A request that HTTP/1.1 cannot read (two `Host` headers, a bad header line) is refused
-   as not allowed.
+   as not allowed. A client may write the whole address where the path stands (RFC 9112, section 3.2.2);
+   it must be the tunnel's, with `https` and its port or none. The path and the query are read out of
+   it once: steps 3 and 4 and the cache read them in the form in which the host is sent them, and in no
+   other (tasks T160).
 3. **Downloads only.** `GET` and `HEAD` without a body, and git's fetch, the one request that sends
    something. A git client first asks what a repository has
    (`GET <repository>/info/refs?service=git-upload-pack`) and then says what it wants and what it

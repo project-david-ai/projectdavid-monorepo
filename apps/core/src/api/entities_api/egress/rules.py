@@ -275,9 +275,26 @@ def upstream_headers(
     return forwarded
 
 
+def origin_form(target: str, tunnel_host: str) -> Optional[str]:
+    """The path and the query of a request's ``target``, or None when it is not the tunnel's.
+
+    The rules read this form and the proxy sends it, so nothing goes out that was not checked. The
+    absolute form names its own authority, which must be the tunnel's and ends before the path or,
+    without one, before the query.
+    """
+    if target.startswith("/"):
+        return target
+    authority = f"https://{tunnel_host}"
+    for prefix in (f"{authority}:{PORT}", authority):
+        rest = target[len(prefix) :]
+        if target.lower().startswith(prefix) and rest[:1] in ("", "/", "?"):
+            return rest if rest.startswith("/") else f"/{rest}"
+    return None
+
+
 def request_refusal(
     method: str,
-    target: str,
+    form: Optional[str],
     headers: Iterable[tuple[str, str]],
     tunnel_host: str,
     *,
@@ -286,6 +303,7 @@ def request_refusal(
 ) -> Optional[str]:
     """Steps 2 to 4 for one request inside the tunnel to ``tunnel_host``.
 
+    ``form`` is its target as it is sent (``origin_form``);
     ``headers`` are (lower-case name, value) pairs; ``has_body`` is whether the request
     declares a body (a ``Content-Length`` above zero or a ``Transfer-Encoding``); ``offered`` are
     the repositories, host and path, that their hosts offered to this session. The body of a
@@ -304,19 +322,9 @@ def request_refusal(
         for name, value in named
     ):
         return NOT_ALLOWED
-    path, question, query = target.partition("?")
-    if not path.startswith("/"):
-        # The absolute form names its own authority: it must be the tunnel's.
-        prefix = f"https://{tunnel_host}"
-        lowered = path.lower()
-        if lowered == prefix or lowered == prefix + f":{PORT}":
-            path = "/"
-        elif lowered.startswith(prefix + "/") or lowered.startswith(
-            prefix + f":{PORT}/"
-        ):
-            path = path[path.index("/", len("https://")) :]
-        else:
-            return NOT_ALLOWED
+    if form is None:
+        return NOT_ALLOWED
+    path, question, query = form.partition("?")
     # 3. Downloads only: no push, no other method, and no body but a git fetch's.
     if unquote(path).endswith("/" + GIT_PUSH) or GIT_PUSH in unquote(query).lower():
         return NOT_DOWNLOAD

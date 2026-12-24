@@ -1254,8 +1254,8 @@ Phase 2b (network for sessions; contract: contracts/egress-and-abuse.md):
   forward only to a repository that its host offered to the same session in answer to git's own
   question, and only when its path, its type and its body, at most 1 MiB and read before anything is
   sent, are those of a fetch; it MUST refuse a push, any other method or body, a protocol upgrade, a
-  `Host` that differs from the tunnel's name and a credential of the guest's, in a header or in the
-  query; it MUST send on, of the guest's other headers, only those that a download uses, named in the
+  `Host` or an address that differs from the tunnel's and a credential of the guest's, in a header or in the
+  query; it MUST ask all of this of the path and the query in the form in which it sends them (T160); it MUST send on, of the guest's other headers, only those that a download uses, named in the
   contract, and of `User-Agent` only the client's name and version number; it MUST add no credential
   of its own, and since T047 only the owner's, for the tunnel's own host, under FR-057. A push leaves
   a session only through the git proxy of phase 2c (FR-042). Contract:

@@ -90,7 +90,7 @@ amendment) |
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 2951 of 2951 required mutants of those guards are killed by the suite. The
+enforced in code, and 2955 of 2955 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -3090,7 +3090,9 @@ reader who had not written either.
   `::test_of_a_requests_headers_only_what_a_download_uses_reaches_the_host`; that downloads still work is
   `::test_a_real_git_clones_and_fetches_through_the_proxy`, the CI job `image` with the real internet, and
   the package clients that research E81 of 016 names.
-- **Guard**: M-COD16-11 to M-COD16-52, with the older ones of INV-COD-16.
+- **Completed the same day (016 T160)**: the rules are held against a request's path and query in the one form in which
+  the host is sent them (`::test_the_host_is_sent_the_target_that_the_rules_read`).
+- **Guard**: M-COD16-11 to M-COD16-56, with the older ones of INV-COD-16.
 - **For an operator**: a deployment whose coding sessions have network runs this version, or keeps network
   off for them (`CODING_EGRESS_ENABLED=false`) until it does.
 
@@ -3689,8 +3691,8 @@ Found when the rule for replies that are of no use was built, and it was asked w
 
 ## What was verified and what was not
 
-- **Verified offline**: 2836 invariant test cases against the real production code (208 invariants,
-  17 contexts), 2951 required mutants (all killed), registry checks for catalogue, markers, kill
+- **Verified offline**: 2847 invariant test cases against the real production code (208 invariants,
+  17 contexts), 2955 required mutants (all killed), registry checks for catalogue, markers, kill
   list, closed gaps and rendered contracts. 156 of the cases and 14 of the mutants need a MySQL server
   on the same machine: about 13 minutes and 2 minutes. The other tests take about 2 to 13 minutes on 4 cores
   (688 seconds as an unprivileged user for the 2335 after the writers of one Run on a MySQL server
