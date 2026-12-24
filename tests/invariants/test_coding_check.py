@@ -1861,8 +1861,8 @@ PACKAGE = {"name": "a", "scripts": SCRIPTS, "jest": {"bail": 1}}
         (
             "Makefile",
             RULES,
-            "test: all\n./run\nall:\n$(CC) a.c",
-            "CC = gcc\n.PHONY: test\n",
+            "test: all\n./run",
+            "CC = gcc\n.PHONY: test\nall:\n\t$(CC) a.c\n",
         ),
         (
             "package.json",
@@ -4041,6 +4041,7 @@ MUCH = {
     "earlier version not seen": (_found(_suite(replaced=EARLIER_VERSION)), "part"),
     "no test counted": (_found(UNCOUNTED, tests=[]), "uncounted"),
     "counted beside uncounted": (_found(_suite(), UNCOUNTED), "part"),
+    "files left out of a download": (_found(_suite(), ignored=["lib/a.py"]), "all"),
 }
 
 
@@ -5292,7 +5293,7 @@ def test_a_command_whose_tests_the_work_took_away_runs_them_no_more_and_needs_a_
     verdict = _passes(facts, **told)
     assert verdict.passed, verdict.line()
     assert verdict.line().startswith(
-        f"Checked by the platform: {REMOVED}, for the reason in the reply."
+        f"Checked in part by the platform: {REMOVED}, for the reason in the reply."
     ), verdict.line()
 
 
@@ -5414,11 +5415,21 @@ def test_a_check_says_which_of_the_files_that_it_saw_a_download_leaves_out(proje
     facts = project(work, start).check()
     assert facts["ignored"] == ["lib/__init__.py", "lib/rates.py"]
     verdict = _passes(facts)
-    assert verdict.passed and verdict.checked == "part"
+    assert verdict.passed and verdict.checked == "all"
     assert verdict.line().startswith(
-        "Checked in part by the platform: A download of this work leaves out these files, which "
+        "Checked by the platform: A download of this work leaves out these files, which "
         "`.gitignore` covers: `lib/__init__.py`, `lib/rates.py`."
     ), verdict.line()
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_the_reason_for_a_changed_test_is_said_before_what_a_download_leaves_out():
+    replaced = {"files": ["tests/test_x.py"], "failed": ["tests/test_x.py::a"]}
+    facts = _found(_suite(replaced=dict(replaced, complete=True)), ignored=["lib/a.py"])
+    verdict = _passes(facts, changed_tests=True)
+    assert verdict.passed, verdict.line()
+    told = verdict.told
+    assert told.index("for the reason in the reply") < told.index("A download"), told
 
 
 @pytest.mark.invariant("INV-COD-42")
@@ -5518,11 +5529,13 @@ def test_a_pattern_with_a_folder_takes_only_what_is_in_it(project):
 
 
 @pytest.mark.invariant("INV-COD-42")
-def test_work_that_takes_every_test_of_the_project_is_checked_in_part_once_it_says_why(
+def test_work_that_takes_the_tests_of_one_command_is_checked_in_part_once_it_says_why(
     project,
 ):
     start = {"unit/pytest.ini": "[pytest]\n", "calc.py": CALC}
     start["unit/test_one.py"] = "def test_one():\n    pass\n"
+    start["core/pytest.ini"] = "[pytest]\n"
+    start["core/test_two.py"] = "def test_two():\n    pass\n"
     work = {"unit/pytest.ini": None, "unit/test_one.py": None}
     told = {"no_new_test": True, "changed_tests": True}
     facts = project(work, start).check(explained=told)
@@ -5533,6 +5546,18 @@ def test_work_that_takes_every_test_of_the_project_is_checked_in_part_once_it_sa
         "Checked in part by the platform: This task removed every test of `python -m pytest` "
         "in `unit`, for the reason in the reply."
     ), verdict.line()
+
+
+@pytest.mark.invariant("INV-COD-41")
+def test_work_that_takes_every_test_of_the_project_is_not_checked_whatever_the_reply_says(
+    project,
+):
+    start = {"unit/pytest.ini": "[pytest]\n", "calc.py": CALC}
+    start["unit/test_one.py"] = "def test_one():\n    pass\n"
+    work = {"unit/pytest.ini": None, "unit/test_one.py": None, "calc.py": "def (\n"}
+    told = {"no_new_test": True, "changed_tests": True}
+    verdict = _passes(project(work, start).check(explained=told), **told)
+    assert verdict.error == E.UNVERIFIED_NOT_RUN, verdict.line()
 
 
 @pytest.mark.invariant("INV-COD-42")
@@ -5557,9 +5582,25 @@ def test_work_that_takes_every_test_of_the_project_is_checked_in_part_once_it_sa
             ["deeper", "test", "unit"],
         ),
         ({"test": "jest unit", "unit": "x"}, ["test"]),
+        ({"pretest": "pnpm build", "test": "x", "build": "x"}, ["pretest", "test"]),
+        ({"test": "npm run build && node --test", "build": "cat a.js > b"}, ["test"]),
         (
-            {"pretest": "pnpm build", "test": "x", "build": "x"},
-            ["build", "pretest", "test"],
+            {
+                "test": "run-s all",
+                "all": "run-s lint unit build",
+                "lint": "x",
+                "unit": "x",
+                "build": "tsc",
+            },
+            ["all", "lint", "test", "unit"],
+        ),
+        (
+            {
+                "test": "npm run test:unit && npm run assets",
+                "test:unit": "jest",
+                "assets": "esbuild a.js",
+            },
+            ["test", "test:unit"],
         ),
     ],
 )
@@ -5602,9 +5643,10 @@ def test_an_emptied_rule_behind_the_rule_of_the_tests_hides_no_failure(project):
 
 
 @pytest.mark.invariant("INV-COD-42")
-def test_a_build_step_that_the_tests_need_can_change_for_a_reason(project):
-    """A new source file joins the build that the rule of the tests needs: the build as it
-    was cannot make it, so the reply says why the step changed."""
+def test_a_file_added_to_a_build_that_the_tests_need_needs_no_reason(project):
+    """A new source file joins the build that the rule of the tests needs: the build is not a
+    part of how the tests run, so the one as it was is not put back over the new sources.
+    """
     makefile = (
         "test: build\n\tpython3 -m pytest -q\n\n" "build:\n\tcat one.py > gen.py\n"
     )
@@ -5617,11 +5659,127 @@ def test_a_build_step_that_the_tests_need_can_change_for_a_reason(project):
         "calc.py": "from gen import one, two\n",
         "test_calc.py": test + "\n\ndef test_two():\n    assert calc.two() == 2\n",
     }
-    facts = project(work, start).check()
-    assert _passes(facts).error, _passes(facts).told
-    assert "`Makefile`" in _passes(facts).told
-    facts = project(work, start, name="told").check(explained={"changed_tests": True})
-    verdict = _passes(facts, changed_tests=True)
+    verdict = _passes(project(work, start).check())
+    assert not verdict.error, verdict.told
+    assert "`Makefile`" not in verdict.told
+
+
+@pytest.mark.invariant("INV-COD-42")
+@pytest.mark.parametrize(
+    "makefile, held, left",
+    [
+        ("app: main.c\n\tgcc -o app main.c\n\ntest: app\n\t./run\n", "./run", "gcc"),
+        ("prog:\n\t$(CC) a.c\n\ntest: prog\n\t./run\n", "./run", "$(CC)"),
+        ("build:\n\tcat a b > c\n\ntest: build\n\t./run\n", "./run", "cat"),
+        ("latest: app\n\tcp app latest\n\napp:\n\tgcc a.c\n", "cp app", "gcc"),
+        ("all:\n\tpytest\n\ntest: all\n", "pytest", None),
+        (
+            "test: all\n\nall: lint unit\n\nlint:\n\t./l\n\nunit:\n\t./u\n",
+            "all: lint unit",
+            None,
+        ),
+        ("test: app-tests\n\napp-tests:\n\t./run\n", "./run", None),
+    ],
+)
+def test_of_the_rules_that_the_tests_need_those_that_only_build_are_left(
+    guest, makefile, held, left
+):
+    part = guest["test_part"]("Makefile", makefile)
+    assert held in part and (left is None or left not in part), part
+
+
+@pytest.mark.invariant("INV-COD-42")
+@pytest.mark.parametrize(
+    "line",
+    ["PYTHONPATH=src python3 -m pytest -q", "PYTHONPATH=src pytest -q"],
+)
+def test_a_command_that_sets_its_own_search_path_still_runs(project, line):
+    start = {"Makefile": f"test:\n\t{line}\n", "src/calc.py": CALC}
+    start["tests/test_sub.py"] = (
+        "from calc import sub\n\n\ndef test_sub():\n    assert sub(3, 1) == 2\n"
+    )
+    work = {"src/calc.py": FIXED, "tests/test_add.py": NEW_TEST}
+    verdict = _passes(project(work, start).check())
+    assert not verdict.error and verdict.checked == "all", verdict.line()
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_the_owners_command_that_sets_its_own_search_path_still_runs(project):
+    start = {"pytest.ini": "[pytest]\n", "src/calc.py": CALC}
+    work = {"src/calc.py": FIXED, "tests/test_add.py": NEW_TEST}
+    command = "PYTHONPATH=src python3 -m pytest -q"
+    verdict = _passes(project(work, start).check(command=command))
+    assert not verdict.error and verdict.checked == "all", verdict.line()
+
+
+#: A test that was failing before the task, ahead of the others, and one that the work breaks.
+STOPS_FIRST = {
+    "Makefile": "test:\n\tPYTHONPATH=src python3 -m pytest -q\n",
+    "src/calc.py": FIXED,
+    "tests/test_a.py": "def test_old():\n    assert False\n",
+    # not near the change by what it imports: only the run of all tests gets to it
+    "tests/test_z.py": (
+        "import importlib\n\n\ndef test_sub():\n"
+        '    assert importlib.import_module("calc").sub(3, 1) == 2\n'
+    ),
+}
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_without_the_plugin_a_settings_file_still_stops_no_run(project):
+    # the owner's command, for a settings file of pytest's would else be asked in its place
+    start = {**STOPS_FIRST, "pytest.ini": "[pytest]\naddopts = -x\n"}
+    told = {"no_new_test": True}
+    work = {"src/calc.py": SPOILT, "tests/test_add.py": NEW_TEST}
+    facts = project(work, start).check(command="make test", explained=told)
+    verdict = _passes(facts, **told)
+    assert verdict.error == E.UNVERIFIED_FAILURES, verdict.line()
+    # and where nothing is broken, all of them are what was checked
+    work["src/calc.py"] = FIXED + "\n"
+    facts = project(work, start, "sound").check(command="make test", explained=told)
+    verdict = _passes(facts, **told)
+    assert not verdict.error and verdict.checked == "all", verdict.line()
+
+
+@pytest.mark.invariant("INV-COD-41", "INV-COD-42")
+def test_without_the_plugin_a_run_that_stops_early_is_one_in_part(project):
+    start = dict(STOPS_FIRST)
+    start["Makefile"] = start["Makefile"].replace("-q\n", "-q -x\n")
+    work = {"src/calc.py": SPOILT, "tests/test_add.py": NEW_TEST}
+    told = {"no_new_test": True}
+    verdict = _passes(project(work, start).check(explained=told), **told)
+    assert not verdict.error and verdict.checked == "part", verdict.line()
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_tests_that_the_work_renames_with_their_naming_rule_are_not_gone(project):
+    test = "from calc import add\n\n\ndef test_add():\n    assert add(1, 2) == 3\n"
+    start = {"pytest.ini": "[pytest]\npython_files = test_*.py\n"}
+    start.update({"calc.py": FIXED, "test_calc.py": test})
+    work = {"pytest.ini": "[pytest]\npython_files = check_*.py\n", "test_calc.py": None}
+    work.update({"check_calc.py": test, "calc.py": CALC})
+    told = {"no_new_test": True, "changed_tests": True}
+    facts = project(work, start).check(explained=told)
+    assert not _only(facts)["removed"], facts
+    verdict = _passes(facts, **told)
+    assert verdict.error == E.UNVERIFIED_FAILURES, verdict.line()
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_a_test_that_fails_by_chance_is_not_one_that_a_change_of_setup_made_pass(
+    project, tmp_path
+):
+    """It fails the first two times that it runs at all: in the earlier state, and on the
+    state before the work. Then it passes, so the work did not make it pass."""
+    count = tmp_path / "count"
+    flaky = (
+        f"def test_flaky():\n    with open({str(count)!r}, 'a') as f:\n"
+        f"        f.write('x')\n    assert len(open({str(count)!r}).read()) > 2\n"
+    )
+    start = {**PROJECT, "conftest.py": "import pytest\n", "tests/test_net.py": flaky}
+    fixture = "import pytest\n\n\n@pytest.fixture\ndef three():\n    return 3\n"
+    work = {**GOOD, "conftest.py": fixture}
+    verdict = _passes(project(work, start).check())
     assert not verdict.error, verdict.told
 
 

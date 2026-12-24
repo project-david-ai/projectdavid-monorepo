@@ -128,8 +128,10 @@ The first of these that gives a command counts:
    told as such.
 
 A command whose tests the work took away, with or without their folder, is not run as the work leaves it:
-there is nothing left that it could run. That is a change of its tests (section 3), which needs the reason. Their
-earlier version still runs on the new code.
+there is nothing left that it could run. Tests that the work names otherwise, by the naming rule that it gives the
+command, are not taken away. A removal is a change of the tests (section 3), which needs the reason. Their earlier
+version still runs on the new code, and the check is one in part. Where no command that runs shows a test that
+ran, the check does not pass, whatever the reply says: nothing has looked at the work.
 
 A project may have several commands. All that hold a file that the Run changed run, up to fifty; of the others as
 many as make twelve in all, and the reply says how many did not run. First run those of the languages that the
@@ -145,7 +147,7 @@ class, or a doctest, as it is or as it was. A new test that no command of the pr
 such, with the names.
 
 A new file of code, or of the tests' settings, that a `.gitignore` leaves out runs with the tests and is in no
-download and no push. Such files are named first of all, and the check is then one in part.
+download and no push. Such files are named to the owner, right after the reasons of the reply.
 
 ## 3. What runs
 
@@ -177,7 +179,9 @@ it. So the Run is held to the earlier version of all this, until its reply says 
   `tox.ini`, `package.json` (its scripts with `test` in front, its fields for `jest`, `mocha`, `vitest` and `ava`)
   and `vite.config`, the files of `jest`, `vitest`, `mocha`, `karma` and `playwright`, `phpunit.xml`, `.rspec`, the
   rules for `test` and `check` in a `Makefile` that runs the tests, with the rules that they need and make, the
-  scripts that a test script of a `package.json` starts, and a script that the command starts and whose
+  scripts that a test script of a `package.json` starts, in both of these all but what only builds (a step that
+  compiles or bundles, or that is named for building and runs no test), and a script that the command starts and
+  whose
   name says that it is for tests. New ones count like changed ones, also those that the repository ignores:
   before the work the project had none;
 - what stands beside the tests: their data, helpers and snapshots, in a folder with a name for tests that holds
@@ -187,7 +191,7 @@ it. So the Run is held to the earlier version of all this, until its reply says 
 
 A test that failed before the work and that the change of it, or of what it runs with, lets pass or keeps from
 running needs the reason too: it would else be the one change of a test that costs nothing. Its earlier version is
-asked once more before it counts, for a test can fail by chance.
+asked once more before it counts, for a test can fail by chance, also where the change is one of its setup.
 
 Where the Run changed or removed any of these, all tests of the command run twice on the new code: as they were before
 the work, without the Run's own, and then as the work leaves them. The first says that nothing is broken which the
@@ -199,6 +203,10 @@ the settings are all that changed, they are what it is to show.
 All tests run. What a command says to stop at a failure is not taken: pytest's `-x`, `--maxfail` and `--stepwise`,
 `-f` of unittest and of Django's runners and `-failfast` of Go's, also where `make` or a script starts pytest; cargo
 is given `--no-fail-fast`. A failure that was there before would otherwise keep a new one behind it from being seen.
+A pytest that the command starts itself gets the platform's plugin for that. A command that sets `PYTHONPATH` in
+its own words has the plugin on it too; one that sets it inside a `Makefile` or a script cannot import the plugin,
+and then runs without it: what a settings file says about stopping is still not taken, and a run that stopped at its
+first failure is one in part.
 
 Times: the whole suites have `CODING_CHECK_SECONDS` together (600 as a default), the other stages 300 seconds
 together, and up to 240 more for the failures of a whole suite, whose comparison with the starting state may also
@@ -287,7 +295,7 @@ into the workspace meanwhile makes the result worthless: the model is told to st
   | First words | `checked` | When |
   |---|---|---|
   | `Checked by the platform:` | `all` | every command that had tests to run ran all of them and counted them |
-  | `Checked in part by the platform:` | `part` | the time or the memory ran out, only the tests near the change ran, a command was left out, a test module could not be loaded, a failure could not be judged, or one command counted no test beside others that did |
+  | `Checked in part by the platform:` | `part` | the time or the memory ran out, only the tests near the change ran, a command was left out, the work took away the tests of a command, a test module could not be loaded, a failure could not be judged, or one command counted no test beside others that did |
   | `Run by the platform:` | `uncounted` | the command ended well and said of no test that it ran (section 3) |
   | `Checked by the platform:` | `documentation` | only documentation changed, so no tests were run |
 - **It does not pass.** The model reads what was found as the answer of the call: each fact with what it can

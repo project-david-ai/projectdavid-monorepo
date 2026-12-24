@@ -596,7 +596,7 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/entities_api/services/coding_check.py
     edits:
-      - find: "    if not problems and not any(\n        _showed(suite) or suite.get(\"removed\") for suite in suites\n    ):  # where a command's tests are gone, the reason for that is what there is\n        problems = [NOTHING_RAN]\n"
+      - find: "    if not problems and not any(_showed(suite) for suite in suites):\n        # also where the reply says why a command's tests are gone: nothing has looked at the work\n        problems = [NOTHING_RAN]\n"
         replace: ""
     tests: ["test_coding_check.py::test_what_follows_from_what_the_sandbox_found[nothing ran at all]"]
     rationale: "A check in which no test ran has passed."
@@ -4075,21 +4075,11 @@ mutants:
       - test_coding_check.py::test_a_check_says_which_of_the_files_that_it_saw_a_download_leaves_out
     rationale: "Code that .gitignore leaves out passes the check and is missing from the download."
 
-  - id: M-COD41-140
-    invariant: INV-COD-41
-    file: apps/core/src/api/entities_api/services/coding_check.py
-    edits:
-      - find: "    if facts.get(\"more\") or facts.get(\"ignored\"):\n"
-        replace: "    if facts.get(\"more\"):\n"
-    tests:
-      - test_coding_check.py::test_a_check_says_which_of_the_files_that_it_saw_a_download_leaves_out
-    rationale: "Work whose download leaves files out is called checked, not checked in part."
-
   - id: M-COD41-141
     invariant: INV-COD-41
     file: apps/core/src/api/entities_api/services/coding_check.py
     edits:
-      - find: "    if facts.get(\"ignored\"):  # first: what the owner downloads is not what was checked\n"
+      - find: "    if facts.get(\"ignored\"):  # early: what the owner downloads is not what was checked\n"
         replace: "    if False:\n"
     tests:
       - test_coding_check.py::test_a_check_says_which_of_the_files_that_it_saw_a_download_leaves_out
@@ -4149,8 +4139,8 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "        if earlier:\n            self.made_to_pass(suite, report, earlier, ran)\n"
-        replace: "        if False:\n            self.made_to_pass(suite, report, earlier, ran)\n"
+      - find: "        if earlier:\n            self.made_to_pass(suite, report, earlier, ran, held)\n"
+        replace: "        if False:\n            self.made_to_pass(suite, report, earlier, ran, held)\n"
     tests:
       - test_coding_check.py::test_a_test_that_failed_before_needs_a_reason_once_its_change_lets_it_pass
       - test_coding_check.py::test_a_failing_test_of_a_command_that_names_no_files_is_held_too
@@ -4280,7 +4270,7 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "        suite.removed = suite.declared != \"run\" and work.took_away(suite)\n"
+      - find: "        suite.removed = suite.declared != \"run\" and work.took_away(suite, new)\n"
         replace: "        suite.removed = False\n"
     tests:
       - test_coding_check.py::test_a_command_whose_tests_the_work_took_away_runs_them_no_more_and_needs_a_reason
@@ -4300,8 +4290,8 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "        return bool(suite.tests(self.had)) and not suite.tests(self.files)\n"
-        replace: "        return False\n"
+      - find: "        if not suite.tests(self.had) or suite.tests(self.files):\n"
+        replace: "        if True:\n"
     tests:
       - test_coding_check.py::test_a_command_whose_tests_the_work_took_away_runs_them_no_more_and_needs_a_reason
     rationale: "A command whose tests are all gone is run and finds none, for ever."
@@ -4358,16 +4348,6 @@ mutants:
       - test_coding_check.py::test_a_command_whose_tests_the_work_took_away_runs_them_no_more_and_needs_a_reason
     rationale: "The reply does not say that every test of a command was removed."
 
-  - id: M-COD42-248
-    invariant: INV-COD-42
-    file: apps/core/src/api/entities_api/services/coding_check.py
-    edits:
-      - find: "        _showed(suite) or suite.get(\"removed\") for suite in suites\n"
-        replace: "        _showed(suite) for suite in suites\n"
-    tests:
-      - test_coding_check.py::test_work_that_takes_every_test_of_the_project_is_checked_in_part_once_it_says_why
-    rationale: "Removing a project's only tests can never pass."
-
   - id: M-COD42-249
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/coding/check.py
@@ -4414,8 +4394,8 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "    for name in wanted:  # it grows while it is walked\n"
-        replace: "    for name in []:\n"
+      - find: "    reached = list(roots)\n    for key in reached:  # it grows while it is walked\n"
+        replace: "    reached = list(roots)\n    for key in []:\n"
     tests:
       - test_coding_check.py::test_the_scripts_that_a_test_script_starts_belong_to_it
     rationale: "A script that the test script starts can be emptied."
@@ -4445,8 +4425,8 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "                wanted.update(head.group(2).split(), MAKES.findall(rule))\n"
-        replace: "                wanted.update(head.group(2).split())\n"
+      - find: "        wanted = {*head.group(2).split(), *MAKES.findall(rule)} if head else set()\n"
+        replace: "        wanted = {*head.group(2).split()} if head else set()\n"
     tests:
       - test_coding_check.py::test_the_rules_that_the_rule_of_the_tests_needs_belong_to_it
     rationale: "A rule that the tests' rule makes itself is not held."
@@ -4631,3 +4611,154 @@ mutants:
       - test_coding_check.py::test_a_check_ahead_that_was_lost_takes_no_try
       - test_coding_check.py::test_the_owner_who_approves_commands_is_asked_for_the_check_ahead_too
     rationale: "A check ahead that was lost or declined takes a try."
+
+  - id: M-COD42-269
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        if \"PYTEST_PLUGINS\" in env and UNPLUGGED.search(ran.output):\n"
+        replace: "        if False:\n"
+    tests:
+      - test_coding_check.py::test_a_command_that_sets_its_own_search_path_still_runs
+    rationale: "A command that sets its own search path cannot import the plugin and never passes."
+
+  - id: M-COD42-270
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "    env[\"PYTEST_ADDOPTS\"] = \"--maxfail=0\"\n"
+        replace: ""
+    tests:
+      - test_coding_check.py::test_without_the_plugin_a_settings_file_still_stops_no_run
+    rationale: "Without the plugin, a settings file that stops at a failure hides a new one behind an old one."
+
+  - id: M-COD42-271
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            ran.ended = False  # what stands behind that failure was not run\n"
+        replace: "            pass\n"
+    tests:
+      - test_coding_check.py::test_without_the_plugin_a_run_that_stops_early_is_one_in_part
+    rationale: "A run that stopped at its first failure counts as one of every test."
+
+  - id: M-COD42-272
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        asked = OWN_PATH.sub(lambda found: found.group() + held, command)\n"
+        replace: "        asked = command\n"
+    tests:
+      - test_coding_check.py::test_the_owners_command_that_sets_its_own_search_path_still_runs
+    rationale: "The owner's command that sets a search path never runs a test."
+
+  - id: M-COD42-273
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        or not BUILD_NAME.search(steps[key][0])\n        and not BUILD_COMMAND.search(steps[key][1])\n"
+        replace: "        or True\n"
+    tests:
+      - test_coding_check.py::test_a_file_added_to_a_build_that_the_tests_need_needs_no_reason
+      - test_coding_check.py::test_of_the_rules_that_the_tests_need_those_that_only_build_are_left
+    rationale: "A file added to the build that the tests need is refused."
+
+  - id: M-COD42-274
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        and not BUILD_COMMAND.search(steps[key][1])\n"
+        replace: ""
+    tests:
+      - test_coding_check.py::test_of_the_rules_that_the_tests_need_those_that_only_build_are_left
+    rationale: "A step that compiles is held because its name does not say that it builds."
+
+  - id: M-COD42-275
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        or key in testing\n"
+        replace: ""
+    tests:
+      - test_coding_check.py::test_of_the_rules_that_the_tests_need_those_that_only_build_are_left
+    rationale: "A step that runs the tests is left out because it is named like a build."
+
+  - id: M-COD42-276
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        if more <= testing:\n"
+        replace: "        if True:\n"
+    tests:
+      - test_coding_check.py::test_of_the_rules_that_the_tests_need_those_that_only_build_are_left
+    rationale: "A step named like a build that only starts the tests is left out, and may start fewer."
+
+  - id: M-COD42-277
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        return not (now and now.tests(self.files))\n"
+        replace: "        return True\n"
+    tests:
+      - test_coding_check.py::test_tests_that_the_work_renames_with_their_naming_rule_are_not_gone
+    rationale: "Tests that are renamed with their naming rule pass as removed, whatever they would show."
+
+  - id: M-COD42-278
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            new.names, new.says = names_of(present, new), work.says_tests\n"
+        replace: "            new.says = work.says_tests\n"
+    tests:
+      - test_coding_check.py::test_tests_that_the_work_renames_with_their_naming_rule_are_not_gone
+    rationale: "The names that the work gives the tests are not asked before they count as gone."
+
+  - id: M-COD41-151
+    invariant: INV-COD-41
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "    if not problems and not any(_showed(suite) for suite in suites):\n"
+        replace: "    if not problems and not any(_showed(suite) or suite.get(\"removed\") for suite in suites):\n"
+    tests:
+      - test_coding_check.py::test_work_that_takes_every_test_of_the_project_is_not_checked_whatever_the_reply_says
+    rationale: "Work with no test left passes, although nothing looked at it."
+
+  - id: M-COD42-279
+    invariant: INV-COD-42
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "    if facts.get(\"more\") or any(suite.get(\"removed\") for suite in suites):\n"
+        replace: "    if facts.get(\"more\"):\n"
+    tests:
+      - test_coding_check.py::test_work_that_takes_the_tests_of_one_command_is_checked_in_part_once_it_says_why
+    rationale: "A check in which the tests of a command are gone counts as a whole one."
+
+  - id: M-COD42-280
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            made = [name for name in made if name in twice]\n"
+        replace: "            made = made\n"
+    tests:
+      - test_coding_check.py::test_a_test_that_fails_by_chance_is_not_one_that_a_change_of_setup_made_pass
+    rationale: "A test that fails by chance is refused as one that the work changed."
+
+  - id: M-COD41-152
+    invariant: INV-COD-41
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "    if facts.get(\"more\") or any(suite.get(\"removed\") for suite in suites):\n"
+        replace: "    if facts.get(\"more\") or facts.get(\"ignored\") or any(suite.get(\"removed\") for suite in suites):\n"
+    tests:
+      - test_coding_check.py::test_a_passed_check_says_how_much_of_the_tests_it_saw
+    rationale: "Files that a download leaves out turn a check of every test into one in part."
+
+  - id: M-COD42-281
+    invariant: INV-COD-42
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "        for suite in suites:\n            yield from _for_a_reason(suite, given)\n"
+        replace: "        if facts.get(\"ignored\"):\n            yield \"A download of this work leaves out files.\"\n        for suite in suites:\n            yield from _for_a_reason(suite, given)\n"
+    tests:
+      - test_coding_check.py::test_the_reason_for_a_changed_test_is_said_before_what_a_download_leaves_out
+    rationale: "What a download leaves out is said before the reason for a changed test."

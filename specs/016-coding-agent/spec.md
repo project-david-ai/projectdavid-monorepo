@@ -1590,10 +1590,11 @@ Clients and self-hosted deployments (contract: contracts/clients-and-self-hostin
   leaves it. The removal MUST need the reason, and the earlier version of its tests MUST still run where they can be
   asked for by file.
 - **FR-091** (code by its name; task T177): A name pattern as wide as `*.py` MUST make a test of a file only when
-  the file declares one, and new files that a `.gitignore` leaves out MUST be named to the owner, with the check
-  called one in part.
+  the file declares one, and new files that a `.gitignore` leaves out MUST be named to the owner, after the reasons
+  of the reply.
 - **FR-092** (behind the test command; task T178): The scripts that a test script starts, the rules that the rules
-  of the tests need, and `pytest.toml` MUST be held like the rest of what the tests run with.
+  of the tests need, and `pytest.toml` MUST be held like the rest of what the tests run with; a step of these that
+  only builds MUST NOT (FR-098).
 - **FR-093** (tests that never ran; task T179): A check in which a test module could not be loaded MUST name it and
   MUST be called one in part.
 - **FR-094** (shared titles; task T180): Where a runner names failed tests by titles that others share, one more
@@ -1602,6 +1603,15 @@ Clients and self-hosted deployments (contract: contracts/clients-and-self-hostin
   that could not be, or no more, and when the packages installed in the workspace change.
 - **FR-096** (tries; task T182): A check that no reply asked for MUST take none of the tries, also where its owner
   declined it or it ended with no result.
+- **FR-097** (a search path of its own; task T198): A test command that sets `PYTHONPATH` MUST run. Where it cannot
+  load the platform's plugin it MUST run without it, and a run that stopped at its first failure MUST count as one
+  in part.
+- **FR-098** (builds; task T199): A change of a step that only builds what the tests need MUST NOT need a reason.
+- **FR-099** (tests that are gone; task T200): A command's tests MUST NOT count as removed while the naming rule
+  that the work gives it finds them; where a command's tests are removed, the check MUST be one in part, and where
+  no test ran at all, it MUST NOT pass.
+- **FR-100** (chance; task T201): What a change of the setup of the tests makes pass MUST be looked at twice before
+  it needs a reason.
 
 ### Key Entities *(include if feature involves data)*
 

@@ -1015,6 +1015,14 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   running command went on in the background, and the shell that took its place began where that command began.
   The same happened where the call before it in the same reply had ended the shell. And every later check of
   the work moved one more running command into a background that four commands already filled: 5, 6 and 7 ran.
+- **E119** (2026-12-24, a fourth independent check of the repairs for E116, played with the real program) Honest
+  work was refused where a `Makefile` or script set `PYTHONPATH` itself, so that the platform's plugin was not found,
+  and where a source file joined the build rule or the `build` script that the tests need, whose old version was put
+  back over the new sources. Work passed where the tests were renamed with a new naming rule and the code broken, and
+  where every test was deleted beside code that does not parse. Also: a test that fails by chance beside any change
+  of the setup was refused, and generated files that `.gitignore` covers made a full check one in part and were named
+  before the reason for a changed test.
+
 
 ## 3. Outside facts (read 2026-12-17)
 

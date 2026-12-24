@@ -408,9 +408,8 @@ def judge(facts: Any, given: Mapping[str, bool], ended: bool = False) -> Verdict
         *(() if given.get("changed_tests") else _earlier_tests(suites)),
         *(() if given.get("no_new_test") else _no_test_of_its_own(facts, suites)),
     ]
-    if not problems and not any(
-        _showed(suite) or suite.get("removed") for suite in suites
-    ):  # where a command's tests are gone, the reason for that is what there is
+    if not problems and not any(_showed(suite) for suite in suites):
+        # also where the reply says why a command's tests are gone: nothing has looked at the work
         problems = [NOTHING_RAN]
     # for the next check: why this one did not pass, or which state of the work has passed
     kept = {"error": problems[0].error} if problems else {}
@@ -450,7 +449,8 @@ def _seen(suite: Mapping[str, Any]) -> str:
 def _how_much(facts: Mapping[str, Any], suites: List[Mapping[str, Any]]) -> str:
     """How much of the project's tests a passed check saw."""
     seen = {_seen(suite) for suite in suites} - {""}
-    if facts.get("more") or facts.get("ignored"):
+    # nothing has looked at what the tests of a removed command were there for
+    if facts.get("more") or any(suite.get("removed") for suite in suites):
         seen.add(PART)
     return seen.pop() if len(seen) == 1 else PART
 
@@ -772,14 +772,14 @@ def _told(
 ) -> Iterable[str]:
     """What ran and what the owner should know of it, in short sentences."""
     reasoned = given.get("changed_tests")
-    if facts.get("ignored"):  # first: what the owner downloads is not what was checked
+    if reasoned:  # first, for the owner may not agree with the reason
+        for suite in suites:
+            yield from _for_a_reason(suite, given)
+    if facts.get("ignored"):  # early: what the owner downloads is not what was checked
         yield (
             "A download of this work leaves out these files, which `.gitignore` covers: "
             f"{_names(facts['ignored'])}."
         )
-    if reasoned:  # first, for the owner may not agree with the reason
-        for suite in suites:
-            yield from _for_a_reason(suite, given)
     for suite in suites:
         yield from filter(None, [_suite_told(suite, ended)])
         old, flaky = suite.get("old_count") or 0, suite.get("flaky_count") or 0

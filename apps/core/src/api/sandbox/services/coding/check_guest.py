@@ -132,6 +132,34 @@ STARTS_SCRIPTS = re.compile(
 #: What a rule of a Makefile makes itself, beside what it names as its prerequisites.
 MAKES = re.compile(r"(?:\$\(MAKE\)|\$\{MAKE\}|\bmake)\s+(?:-\S+\s+)*([\w./-]+)")
 RULE = re.compile(r"([^\s:=#][^:=\n]*):(?!=)([^=#;\n]*)")
+#: A word in the name of a rule or a script that says that it tests or verifies.
+TESTING = re.compile(
+    r"(?:^|[-_:./\s])(?:pre|post)?(?:unit|doc|self|py|int|integration|e2e)?"
+    r"(?:tests?|testing|specs?|checks?|unit|integration|e2e|acceptance|functional|smoke|"
+    r"verify|lint|typecheck)(?![a-z])",
+    re.I,
+)
+#: A command that runs tests, or judges the code and makes nothing of it.
+RUNS_TESTS = re.compile(
+    r"\b(?:pytest|py\.test|unittest|nose2?|tox|nox|jest|vitest|mocha|ava|karma|jasmine|"
+    r"cypress|playwright|rspec|phpunit|ctest|eslint|ruff|flake8|mypy|pyright|pylint|"
+    r"(?:go|cargo|mix|dotnet|swift|deno|bun) (?:test|nextest|vet|clippy)|"
+    r"node (?:\S+ )*--test|manage\.py test|(?:npm|yarn|pnpm)(?: run)? t(?:est)?|"
+    r"tsc (?:\S+ )*--noEmit)\b"
+)
+#: A name and a command of a step that makes something of the sources.
+BUILD_NAME = re.compile(
+    r"(?:^|[-_:./\s])(?:pre|post)?(?:build|compile|bundle|dist|all|app|lib|bin|assets|gen|"
+    r"generate|codegen|transpile|package|release|install|deps|dependencies|prepare|"
+    r"bootstrap|proto)(?![a-z])",
+    re.I,
+)
+BUILD_COMMAND = re.compile(
+    r"\$[({](?:CC|CXX|LD|AR)[)}]|(?<![\w./-])(?:gcc|g\+\+|cc|clang(?:\+\+)?|javac|rustc|"
+    r"kotlinc|swiftc|protoc|webpack|rollup|esbuild|parcel|babel|swc|sass|cmake|tsc|"
+    r"vite build|cargo build|go build|go generate|pip install|npm (?:ci|install)|"
+    r"(?:yarn|pnpm) install)(?![\w-])"
+)
 #: A test command as documents and CI files write it. No shell syntax: such a line is not read.
 KNOWN_COMMAND = re.compile(
     r"(?:(?:uv|poetry|pipenv|hatch|pdm) run )?(?:"
@@ -342,6 +370,21 @@ def pytest_keyboard_interrupt(excinfo):
 def pytest_sessionfinish(session, exitstatus):
     _say(finished=int(exitstatus))
 """
+
+
+#: pytest said that it could not import the plugin: the command sets a search path of its own.
+UNPLUGGED = re.compile(r"Error importing plugin \"pd_check_results\"")
+#: Where a command sets that path itself.
+OWN_PATH = re.compile(r"(?<![\w.$])PYTHONPATH=")
+#: pytest stopped at a failure, before it had run every test.
+STOPPED = re.compile(r"^!+ stopping after \d+ failures? !+", re.M)
+
+
+def unplug(env):
+    """Leave the plugin out of a command that cannot import it."""
+    env.pop("PYTEST_PLUGINS")
+    # for what a settings file says about stopping at a failure
+    env["PYTEST_ADDOPTS"] = "--maxfail=0"
 
 
 #: What stops other runners at a failure: the command that has it, and how it says so.
@@ -705,11 +748,15 @@ class Work:
         said = [self.proved, ignored, modes, installed(self.root)]
         return digest(json.dumps(said, sort_keys=True).encode())
 
-    def took_away(self, suite):
-        """Whether this work took all the tests of a command, with or without their folder."""
+    def took_away(self, suite, now=None):
+        """Whether this work took all the tests of a command, with or without their folder.
+        ``now`` is the command that the work has in its place, which may name tests otherwise.
+        """
         if not any(suite.holds(path) for path in self.files):
             return True
-        return bool(suite.tests(self.had)) and not suite.tests(self.files)
+        if not suite.tests(self.had) or suite.tests(self.files):
+            return False
+        return not (now and now.tests(self.files))
 
     def says_tests(self, path):
         """Whether a file says that it holds tests, as it is or as it was before this work."""
@@ -814,19 +861,52 @@ def scripts_of(package):
     return scripts if isinstance(scripts, dict) else {}
 
 
+def of_the_tests(roots, steps):
+    """Of ``steps`` (by key: name, commands, keys of those that it starts, whether that is all it
+    does) those that say how the tests run: ``roots``, and of what they start, at any depth, all
+    but what only builds. A project that adds a file to its build has not changed its tests.
+    """
+    reached = list(roots)
+    for key in reached:  # it grows while it is walked
+        reached += [other for other in steps[key][2] if other not in reached]
+    testing = {
+        key
+        for key in reached
+        if TESTING.search(steps[key][0]) or RUNS_TESTS.search(steps[key][1])
+    }
+    while True:  # what only starts others tests where one of them does
+        more = {k for k in reached if steps[k][3] and testing.intersection(steps[k][2])}
+        if more <= testing:
+            break
+        testing |= more
+    return [
+        key
+        for key in reached
+        if key in roots
+        or key in testing
+        or not BUILD_NAME.search(steps[key][0])
+        and not BUILD_COMMAND.search(steps[key][1])
+    ]
+
+
 def test_scripts(scripts):
-    """The scripts that say how the tests run: those that are for them, and those that they start."""
-    wanted = [name for name in scripts if TEST_SCRIPT.fullmatch(name)]
-    for name in wanted:  # it grows while it is walked
-        for part in re.split(r"&&|\|\||[;|&]", str(scripts[name])):
-            if not STARTS_SCRIPTS.search(part):
-                continue
-            for word in re.findall(r"[\w:.-]+", part):
-                word = word[4:] if word.startswith("npm:") else word
-                for started in (word, "pre" + word, "post" + word):
-                    if started in scripts and started not in wanted:
-                        wanted.append(started)
-    return wanted
+    """The scripts that say how the tests run: those that are for them, and of those that they
+    start all but what only builds."""
+    steps = {}
+    for name in scripts:
+        parts = re.split(r"&&|\|\||[;|&]", str(scripts[name]))
+        starting = [part for part in parts if STARTS_SCRIPTS.search(part)]
+        words = [word for part in starting for word in re.findall(r"[\w:.-]+", part)]
+        words = [word[4:] if word.startswith("npm:") else word for word in words]
+        started = [at + word for word in words for at in ("", "pre", "post")]
+        alone = len(starting) == len([part for part in parts if part.strip()])
+        steps[name] = (
+            name,
+            str(scripts[name]),
+            [other for other in started if other in scripts],
+            alone,
+        )
+    return of_the_tests([name for name in steps if TEST_SCRIPT.fullmatch(name)], steps)
 
 
 def with_test_part(package, other):
@@ -857,20 +937,21 @@ def blocks(name, text):
 
 
 def needed(rules, tests):
-    """The rules of the tests, and those that they need: their prerequisites and what they make."""
+    """The rules of the tests, and those that they need (their prerequisites and what they make)
+    all but what only builds."""
     heads = [RULE.match(rule) for rule in rules]
-    while True:
-        wanted = set()
-        for head, rule, test in zip(heads, rules, tests):
-            if test and head:
-                wanted.update(head.group(2).split(), MAKES.findall(rule))
-        more = [
-            test or bool(head) and not wanted.isdisjoint(head.group(1).split())
-            for head, test in zip(heads, tests)
-        ]
-        if more == tests:
-            return tests
-        tests = more
+    names = [head.group(1).split() if head else [] for head in heads]
+    steps = {}
+    for at, (head, rule) in enumerate(zip(heads, rules)):
+        wanted = {*head.group(2).split(), *MAKES.findall(rule)} if head else set()
+        recipe = rule[head.end() :] if head else ""
+        alone = not any(
+            MAKES.sub("", line).strip(" \t@+-;") for line in recipe.splitlines()
+        )
+        others = [other for other, had in enumerate(names) if wanted.intersection(had)]
+        steps[at] = (" ".join(names[at]), recipe, others, alone)
+    held = of_the_tests([at for at, test in enumerate(tests) if test], steps)
+    return [at in held for at in range(len(rules))]
 
 
 def test_part(path, text):
@@ -1287,7 +1368,10 @@ def suites_of(config, work):
         suite.names = names_of(text, suite)
         suite.says = work.says_tests
         suite.scripts = scripts_behind(text, suite)
-        suite.removed = suite.declared != "run" and work.took_away(suite)
+        new = by_place.get((suite.language, suite.at))
+        if suite.declared != "run" and new:
+            new.names, new.says = names_of(present, new), work.says_tests
+        suite.removed = suite.declared != "run" and work.took_away(suite, new)
     # Those of the code that was changed come first. All that hold a changed file run; the
     # others fill up to SUITES, and how many are left is told.
     changed = [path for path in work.mine if not is_document(path)]
@@ -1545,6 +1629,8 @@ class Runner:
                 self.env.setdefault(name, str(len(processors)))
         self.python = shutil.which("python", path=self.env.get("PATH")) is not None
         self.count = 0
+        # commands, by their folder, that cannot import the plugin
+        self.unplugged = set()
         plugins = os.path.join(config["scratch"], "plugin")
         os.makedirs(plugins, exist_ok=True)
         with open(os.path.join(plugins, "pd_check_results.py"), "w") as handle:
@@ -1610,8 +1696,19 @@ class Runner:
                 env["PD_CHECK_ONLY"] = results + ".only"
                 with open(env["PD_CHECK_ONLY"], "w") as handle:
                     json.dump([same(name[len(suite.at) :]) for name in tests], handle)
-        ran = self.stage(suite, command, seconds, back, configuration, env)
+        if "PYTEST_PLUGINS" in env and (suite.at, command) in self.unplugged:
+            unplug(env)
+        # a search path that the command itself sets holds the plugin too
+        held = shlex.quote(self.plugins) + os.pathsep
+        asked = OWN_PATH.sub(lambda found: found.group() + held, command)
+        ran = self.stage(suite, asked, seconds, back, configuration, env)
+        if "PYTEST_PLUGINS" in env and UNPLUGGED.search(ran.output):
+            self.unplugged.add((suite.at, command))
+            unplug(env)
+            ran = self.stage(suite, asked, seconds, back, configuration, env)
         self.read_results(suite, ran, results)
+        if (suite.at, command) in self.unplugged and STOPPED.search(ran.output):
+            ran.ended = False  # what stands behind that failure was not run
         if whole:
             self.suite_left -= ran.seconds
             self.other_until += ran.seconds
@@ -2380,7 +2477,8 @@ class Check:
         if report["config"] and not self.explained.get("changed_tests"):
             files = {*report["config"], *self.work.tests_of(suite)}
             say_so = "All tests as they were before this task"
-            earlier = self.all(suite, report, sorted(files), say_so)
+            held = sorted(files)
+            earlier = self.all(suite, report, held, say_so)
             report["before"] = earlier.view()
             if report["new"] or self.runner.suite_room() < 5:
                 return
@@ -2388,7 +2486,7 @@ class Check:
         report["whole"] = ran.view()
         report["unloaded"] = sorted(ran.unloaded)[:NAMES]
         if earlier:
-            self.made_to_pass(suite, report, earlier, ran)
+            self.made_to_pass(suite, report, earlier, ran, held)
         showed = ran.complete and (ran.tests or not ran.code)
         if suite.kind == "other" and showed and not report["new"]:
             # its tests cannot be asked for by file
@@ -2396,9 +2494,9 @@ class Check:
             if tests:
                 report["added"] = self.on_the_start(suite, tests, ran)
 
-    def made_to_pass(self, suite, report, earlier, ran):
-        """What fails with the tests and their setup as they were before the work, and does not as
-        the work leaves them: that change made it pass, or keeps it from running."""
+    def passed_by_change(self, suite, report, earlier, ran):
+        """What fails in the earlier state of the tests and their setup, by ``earlier``, and does
+        not as the work leaves them, by ``ran``."""
         made = [
             name
             for name in earlier.failed
@@ -2409,6 +2507,23 @@ class Check:
         fewer = fewer or bool(earlier.code) and ran.code == 0
         if not earlier.failed and fewer and None not in report["flaky"]:
             made = report["config"]  # which test it was, the runner does not say
+        return made
+
+    def made_to_pass(self, suite, report, earlier, ran, configuration):
+        """What fails with the tests and their setup as they were before the work, and does not as
+        the work leaves them: that change made it pass, or keeps it from running."""
+        made = self.passed_by_change(suite, report, earlier, ran)
+        if made:  # once more, for a test can fail by chance
+            runner, room = self.runner, self.runner.left(KEPT_SECONDS)
+            files = self.files_of(suite, made) if earlier.failed else []
+            if files and suite.kind != "other":
+                again = runner.each(
+                    suite, files, room, (), configuration, tests=made, whole=False
+                )
+            else:
+                again = runner.run(suite, suite.command, room, (), configuration)
+            twice = self.passed_by_change(suite, report, again, ran)
+            made = [name for name in made if name in twice]
         if made:
             replaced = report.get("replaced") or {
                 "files": report["config"],

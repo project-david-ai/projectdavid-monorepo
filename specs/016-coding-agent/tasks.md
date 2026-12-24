@@ -471,6 +471,19 @@ A Run ends one paid call sooner when a summary and the reply behind it are both 
 - [X] T183 MEDIUM [US9] Run an approved command only in the shell that the model knew (T158; research E118, D141; FR-052; INV-COD-27 restated; GAP-140; contracts/coding-tools.md, sections 5 and 7): the sandbox marks a call that its owner said yes to, and the guest does not type it where another command holds the shell, where the check has moved one aside or where the shell has exited, until an answer has told the model so; Core refuses without a question what stands behind such an answer in the same reply [done 2026-12-24] (001: T196)
 - [X] T184 LOW [US4] Keep the background at one more than its limit where the check of the work moves a command aside (research E118, D141; FR-076; INV-COD-46 restated; contracts/coding-tools.md, section 3): every later check added one. A check that finds no room leaves the command where it is and reads the variables for the tests from a shell like it [done 2026-12-24] (001: T197)
 
+## Phase 27: what a fourth independent reading found in the check (built on 2026-12-24)
+
+- [X] T198 HIGH [US4] Run a test command that sets `PYTHONPATH` itself, with or without the platform's plugin
+  (research E119; FR-097; INV-COD-42; contracts/work-check.md, section 3) [done 2026-12-24]
+- [X] T199 HIGH [US4] Leave the steps that only build out of what the tests run with (research E119; FR-098;
+  INV-COD-42; contracts/work-check.md, section 3) [done 2026-12-24]
+- [X] T200 HIGH [US4] Ask a command's new naming rule before its tests count as removed, and pass no work that no
+  test ran on (research E119; FR-099; INV-COD-41, INV-COD-42; contracts/work-check.md, section 2) [done 2026-12-24]
+- [X] T201 MEDIUM [US4] Look twice at what a change of the setup makes pass (research E119; FR-100; INV-COD-42;
+  contracts/work-check.md, section 3) [done 2026-12-24]
+- [X] T202 MEDIUM [US4] Name the files that a download leaves out after the reasons, and do not call the check one in
+  part for them (research E119; FR-091; INV-COD-41; contracts/work-check.md, sections 2 and 4) [done 2026-12-24]
+
 ## Dependencies
 
 - Phase 1 depends on nothing and can start at once. Phase 2a needs spec 014 (merged) and uses spec
