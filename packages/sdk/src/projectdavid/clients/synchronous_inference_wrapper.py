@@ -856,6 +856,7 @@ class SynchronousInferenceStream:
             background=_coding_background(chunk.get("background")),
             new_session=chunk.get("new_session") is True,
             guide=_coding_guide(chunk.get("guide")),
+            told=text("told"),
         )
 
     def _map_web_media(self, chunk: dict) -> Optional[WebMediaEvent]:

@@ -834,6 +834,10 @@ class CodingMixin:
         )
         if new_session:
             frame_fields["new_session"] = facts["new_session"] = True
+        # What the model is told of the platform's own check of the work, for its owner.
+        told = result.get("told")
+        if isinstance(told, str) and told:
+            frame_fields["told"] = _capped(told, limit)
         if outside is None and coding.get("git") in (coding_git.FETCH, coding_git.PUSH):
             # The pushes that the session made during the call (phase 2c), read from the git
             # proxy once the call has ended: their facts join the Action, and the ledger

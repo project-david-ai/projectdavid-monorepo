@@ -303,18 +303,22 @@ class CodingCheckMixin:
                 self._coding["checked"] = verdict.checked
             ahead = reply is None
             again = repeats and verdict.platform
-            if again:
-                text = coding_check.again(verdict)
-            elif ahead:
-                text = verdict.ahead()
-            else:
+
+            def words(of: coding_check.Verdict) -> str:
+                if again:
+                    return coding_check.again(of)
+                if ahead:
+                    return of.ahead()
                 own = plan.get("own") is not False
-                text = verdict.answer(past.returned + 1, own)
+                return of.answer(past.returned + 1, own)
+
             return (
                 {
                     **result,
                     **plan["opened"],
-                    "text": text,
+                    "text": words(verdict),
+                    # the client has read the command's output already: not a second time
+                    "told": words(dataclasses.replace(verdict, output="")),
                     "exit_code": 0 if verdict.passed else 1,
                 },
                 {

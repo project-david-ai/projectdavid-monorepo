@@ -225,6 +225,11 @@ def test_a_result_tells_of_the_background_of_the_session_and_of_the_repositorys_
     unnamed = {"guide": {"file": 7}}
     event = stream._map_chunk_to_event({"type": "coding_result", **unnamed})
     assert event.guide is None
+    # of the platform's own check of the work: what the model was told, as text only
+    told = {"type": "coding_result", "told": "The check of the platform passed."}
+    assert stream._map_chunk_to_event(told).told == told["told"]
+    assert event.told is None
+    assert stream._map_chunk_to_event({**told, "told": ["x"]}).told is None
 
 
 def test_a_result_carries_the_calls_pushes_and_skips_entries_of_another_shape(stream):
@@ -295,6 +300,9 @@ def test_a_call_that_waits_carries_what_it_would_do(stream):
         command.path,
     ) == ("act_4", "terminal", "command", 600, "make test", None)
     assert str(command) == "make test"
+    assert command.check is None
+    early = {"type": "coding_approval", "operation": "check", "check": "early"}
+    assert stream._map_chunk_to_event(early).check == "early"
 
     change = stream._map_chunk_to_event(
         {

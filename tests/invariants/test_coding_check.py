@@ -4016,6 +4016,28 @@ def test_only_a_check_that_saw_all_is_said_to_have_checked(db, make, sandbox, no
     assert coding_check.DOCUMENTS.line().startswith("Checked by the platform: only")
 
 
+@pytest.mark.invariant("INV-COD-41")
+def test_the_client_reads_what_the_model_was_told_of_each_check_without_the_output_twice(
+    db, make, sandbox, no_pause
+):
+    sandbox(check=_checks(BROKEN_WORK, GOOD_WORK))
+    bundle = agent._bundle(db, make)
+    frames, run, _ = agent._play(db, bundle, [EDIT, DONE, EDIT, DONE])
+    assert agent._status(run) == "completed"
+    read = [f for f in frames if f.get("type") == "coding_result" and "told" in f]
+    answers = _told(db, bundle)
+    assert [r["told"].split(".")[0] for r in read] == [
+        "The task is not done yet",
+        "The check of the platform passed",
+    ]
+    assert "This was try 1 of 6" in read[0]["told"]
+    # the command's output is in the call's own frames, and in what the model reads
+    assert CANARY not in read[0]["told"] and any(CANARY in text for text in answers)
+    # no other call says anything of this
+    others = [f for f in frames if f.get("type") == "coding_result" and "told" not in f]
+    assert len(others) == 2
+
+
 AWAY = [RuntimeError("away"), {"type": "result", "outcome": "ok"}]
 
 

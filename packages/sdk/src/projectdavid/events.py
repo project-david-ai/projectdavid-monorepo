@@ -426,6 +426,8 @@ class CodingResultEvent(StreamEvent):
     session that ran earlier calls is gone, and its commands in the background with it.
     ``guide``: the file for agents that the session found in the repository and that the model
     was given (``file``, ``chars``, ``truncated``), else ``None``.
+    ``told``: of the platform's own check of the work, what the model was told of it, without the
+    command's output, which the call's ``coding_output`` events carry; else ``None``.
     """
 
     action_id: Optional[str] = None
@@ -438,6 +440,7 @@ class CodingResultEvent(StreamEvent):
     background: List[Dict[str, Any]] = field(default_factory=list)
     new_session: bool = False
     guide: Optional[Dict[str, Any]] = None
+    told: Optional[str] = None
 
 
 @dataclass
