@@ -780,6 +780,8 @@ def test_an_approved_command_does_not_run_in_a_shell_that_came_after_an_exit(
     (tmp_path / "build").mkdir()
     (tmp_path / "kept").write_text("x", "utf-8")
     _left_running(terminal, f"cd build; {terminal.held}; exit 3", listening)
+    if not listening:  # its marker closes before its exit can be seen: wait for that too
+        os.waitid(os.P_PID, terminal.shell.pid, os.WEXITED | os.WNOWAIT)
     answer = _approved(terminal, "rm -r ./* && echo gone")
     _refused(answer, helper.TEXT_EXITED_SHELL)
     assert helper.TEXT_NEW_SHELL in answer["text"] and "gone" not in answer["text"]
