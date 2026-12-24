@@ -925,12 +925,13 @@ collected, 2943 mutants and 120 gaps (1 open, 119 closed).
 - [X] T199 LOW [US4] Ask again for two kinds of Llama call that were taken for final answers: one that ends with the token with which Llama ends its calls, and a function call that ends with its closing tag (INV-COD-39). 2 cases of 1 test in `test_coding_reply_ends.py`; 2 required mutants (M-COD39-77, -78) [done 2026-12-24]
 - [X] T200 HIGH [US4] Let honest builds, search paths and renamed tests through the check before "done", and pass no work that no test ran on (INV-COD-41, INV-COD-42 restated; 016: T200 to T204). 11 test functions in `test_coding_check.py`, two of them in place of older ones; 15 required mutants (M-COD41-151, -152, M-COD42-269 to -281) in place of two, and 7 older ones follow the check [done 2026-12-24]
 - [X] T201 HIGH [US4] Hold the steps that only build again, let a test go only where a second look saw it pass, pass no work whose tests stopped at a failure, and let jest, vitest, mocha and ava say which tests are left (INV-COD-41, INV-COD-42 restated; 016: T205 to T208). 7 new test functions in `test_coding_check.py`, 3 older ones replaced; 11 required mutants (M-COD42-282 to -291, M-COD43-43), 4 removed (M-COD42-273 to -276), and 6 older ones follow the check [done 2026-12-24]
+- [X] T202 HIGH [US4] Refuse no honest work for what the earlier tests did not run: look behind a stop with the tests as they were, let a module that cannot be loaded stop no other, and call a check one in part where the tests as they were before the work stopped (INV-COD-41, INV-COD-42; 016: T209 and T210). 4 new test functions in `test_coding_check.py`; 5 required mutants (M-COD41-153, M-COD42-292 to -295) [done 2026-12-24]
 
 **Checkpoint (2026-12-23, what an independent reading of the whole change found)**: INV-RUN-12 and INV-CNV-11
 are added and enforced; INV-COD-01, INV-COD-03, INV-COD-12, INV-COD-13, INV-COD-15, INV-COD-16, INV-COD-27, INV-COD-28,
 INV-COD-36, INV-COD-37, INV-COD-38, INV-COD-39, INV-COD-41, INV-COD-42, INV-COD-44, INV-COD-46, INV-COD-49,
 INV-COD-50, INV-HRN-05, INV-INF-09, INV-INF-14, INV-INF-15, INV-INF-16, INV-RUN-08, INV-RUN-11, INV-SBX-06,
 PI-13 and PI-21 are restated; GAP-124, GAP-126, GAP-131, GAP-132, GAP-127, GAP-128, GAP-133, GAP-134, GAP-135,
-GAP-136, GAP-137 and GAP-140 are registered and closed; none but GAP-53 is encoded as an expected failure; 3336 of 3336
-mutants are killed (394 of them new). The counts are 210 invariants in 17 contexts, 3366 invariant test cases, 4383
-without the mutants (156 of them on MySQL), 7719 collected, 3336 mutants and 132 gaps (1 open, 131 closed).
+GAP-136, GAP-137 and GAP-140 are registered and closed; none but GAP-53 is encoded as an expected failure; 3341 of 3341
+mutants are killed (399 of them new). The counts are 210 invariants in 17 contexts, 3371 invariant test cases, 4388
+without the mutants (156 of them on MySQL), 7729 collected, 3341 mutants and 132 gaps (1 open, 131 closed).
