@@ -91,6 +91,11 @@ Where the Run has changed nothing itself by then, or only documents, it is made 
 change of a file. It is left out where its answer would be of no use: in a Run of fewer than eight steps and in
 one whose work was checked before.
 
+A Run whose steps run out before anything showed that its work is right ends as out of steps, and below it the
+platform says so: that the last check of its work did not pass, or that the finished work was never checked. The
+last words of its model may claim more. Nothing is said where the Run changed nothing, or where the last check
+passed and nothing was done since.
+
 The check takes no step of the Run's budget, and it is also made after the last step. A turn whose check did
 not pass ends like every turn with a call: with its checkpoint, and with the owner's messages that came
 meanwhile (section 8 of [coding-tools.md](coding-tools.md)). Those that arrive during a check that passes are
@@ -297,7 +302,8 @@ that fails in its present version, and it stands below the reply for the owner t
   because the last one had ended, its answer says that this is a new one, as a call's answer would.
 - **The owner and the client**: the call with the commands in its stream (`coding_call`, `coding_output` with
   the progress, `coding_result` with exit code 0 when the check passed and 1 when it did not), and the line
-  below the last reply. The line says openly when only a part of the tests ran, and whether the time, the memory or
+  below the last reply. Where the reply gave the reason why tests had to change, those changes are told before all
+  else, for the owner may not agree. The line says openly when only a part of the tests ran, and whether the time, the memory or
   the runner itself kept the others from it; when a suite ran in parts; which tests failed before or only once; which fail while the time was up before anybody saw whether they did before; that the Run itself
   declared the command; what it changed of what the tests run with, and how they did with that as it was before;
   which tests it removed; which earlier tests fail, for the reason in the reply, and of which the time did not show
@@ -331,6 +337,8 @@ and does not wait.
   the earlier state: a failure of it counts as new, also where the test failed before the task.
 - **Where not one file of tests loads, before as after**, the files count as tests that failed before: a reply
   that says why no new test can show the change then completes the Run, and the line below it says that none passed.
+- **An example in a documentation file that the tests run** can be rewritten to fit the work without notice: the
+  file counts as a document. The same holds for an example in the text of a file of code.
 - **A behaviour without a test is not seen.** The model is told to list what must be true and to have a test for
   each point, and its last reply names them. No program can prove that such a list is complete.
 - **A text cannot excuse the work.** The repository's `AGENTS.md`, a comment, an issue or the output of a

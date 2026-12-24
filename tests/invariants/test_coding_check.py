@@ -4294,43 +4294,43 @@ def test_a_worker_that_is_lost_during_the_check_leaves_no_result_and_the_next_on
         ([("command", {"outcome": "refused"})], {}),
         ([("create", {"outcome": "declined"})], {}),
         ([("command", {"outcome": "expired"})], {}),
-        ([("command", {"outcome": "ok"})], {"worked": True}),
-        ([("command", {"outcome": "unknown"})], {"worked": True}),
-        ([("str_replace", None)], {"worked": True}),
+        ([("command", {"outcome": "ok"})], {"worked": True, "since": True}),
+        ([("command", {"outcome": "unknown"})], {"worked": True, "since": True}),
+        ([("str_replace", None)], {"worked": True, "since": True}),
         # the checks before: only one that passed is none that was sent back
         ([("check", {"check": {"passed": True}})], {"checked": True}),
         (
             [("check", {"check": {"passed": False}}), ("check", None)],
-            {"checked": True, "returned": 2},
+            {"checked": True, "returned": 2, "unmet": ""},
         ),
         (
             [
                 ("check", {"check": {"passed": False, "ended": True}}),
                 ("check", {"check": {"passed": "yes"}}),
             ],
-            {"checked": True, "returned": 2},
+            {"checked": True, "returned": 2, "unmet": ""},
         ),
         (
             [("check", {"check": {"passed": False, "ended": True}})],
-            {"checked": True, "returned": 1, "ended": True},
+            {"checked": True, "returned": 1, "ended": True, "unmet": ""},
         ),
         # one that no reply has asked for sends nothing back, and only the platform says so
         (
             [("check", {"check": {"passed": False, "ahead": True}})],
-            {"checked": True},
+            {"checked": True, "unmet": ""},
         ),
         (
             [("check", {"check": {"passed": False, "ahead": "yes"}})],
-            {"checked": True, "returned": 1},
+            {"checked": True, "returned": 1, "unmet": ""},
         ),
         # nor does one that the platform repeats for a fault of its own
         (
             [("check", {"check": {"passed": False, "again": True}})],
-            {"checked": True},
+            {"checked": True, "unmet": ""},
         ),
         (
             [("check", {"check": {"passed": False, "again": 1}})],
-            {"checked": True, "returned": 1},
+            {"checked": True, "returned": 1, "unmet": ""},
         ),
         # what the last one saw is known when it has passed, whatever was called since
         (
@@ -4338,14 +4338,14 @@ def test_a_worker_that_is_lost_during_the_check_leaves_no_result_and_the_next_on
                 ("check", {"check": {"passed": True, "mark": MARK}}),
                 ("command", {"outcome": "ok"}),
             ],
-            {"checked": True, "worked": True, "passed": MARK},
+            {"checked": True, "worked": True, "passed": MARK, "since": True},
         ),
         (
             [
                 ("check", {"check": {"passed": True, "mark": MARK}}),
                 ("check", {"check": {"passed": False, "mark": MARK}}),
             ],
-            {"checked": True, "returned": 1},
+            {"checked": True, "returned": 1, "unmet": ""},
         ),
     ],
 )
@@ -4484,7 +4484,7 @@ def test_what_earlier_runs_of_the_thread_left_is_read_from_their_actions(
     # what this Run does itself comes on top, and lifts a result that stood
     _stored(db, make, bundle.run, *WORKED)
     found = coding_check.past(bundle.run.id)
-    assert found == coding_check.Past(worked=True, from_run=first)
+    assert found == coding_check.Past(worked=True, from_run=first, since=True)
 
 
 @pytest.mark.invariant("INV-COD-41")
@@ -4503,7 +4503,9 @@ def test_only_what_the_tests_did_show_stands_for_the_next_check(db, make):
         _stored(db, make, bundle.run, "check", result)
         stands = error if error in stand else ""
         found = coding_check.past(bundle.run.id)
-        assert found == coding_check.Past(returned=1, stands=stands, checked=True)
+        assert found == coding_check.Past(
+            returned=1, stands=stands, checked=True, unmet=error
+        )
 
 
 @pytest.mark.invariant("INV-COD-41")
@@ -4961,3 +4963,105 @@ def test_the_model_is_told_the_rule_before_it_starts_and_only_where_it_holds():
     # the two lines that the block names are the ones that a reply is read for
     said = "No new test: nothing can show it\nChanged tests: the task asks for it"
     assert all(coding_check.reasons(said).values())
+
+
+VIEW = ("call", "file_editor", {"command": "view", "path": "/workspace/x"})
+UNVERIFIED_AT_END = "Not verified by the platform: the steps of this task "
+
+
+@pytest.mark.invariant("INV-COD-41")
+@pytest.mark.parametrize(
+    "steps,script,checks,said",
+    [
+        pytest.param(
+            STEPS,
+            [EDIT] * STEPS,
+            [BROKEN_WORK],
+            "are used up, and the last check of its work did not pass: tests of the project fail "
+            "that did not fail before this task. What was done after that check has not been checked.",
+            id="a check ahead that did not pass",
+        ),
+        pytest.param(
+            2,
+            [EDIT, EDIT],
+            [],
+            "ran out before the finished work was checked.",
+            id="too short for a check ahead",
+        ),
+        pytest.param(
+            STEPS,
+            [EDIT] * (STEPS - 2) + [EDIT, EDIT],
+            [PROVEN],
+            "ran out before the finished work was checked.",
+            id="changed after a check that passed",
+        ),
+        pytest.param(STEPS, [EDIT] * 6 + [VIEW] * 2, [PROVEN], None, id="proven"),
+        pytest.param(2, [VIEW, VIEW], [], None, id="nothing changed"),
+        # in plan mode nothing that a command does can change the workspace
+        pytest.param(2, [EDIT, EDIT], [], None, id="plan mode"),
+    ],
+)
+def test_a_run_whose_steps_ran_out_says_that_its_work_is_not_verified(
+    request, db, make, sandbox, no_pause, steering_queue, steps, script, checks, said
+):
+    """The last words that its owner reads are the model's, and it may claim what no check saw."""
+    sandbox(check=_checks(*checks))
+    mode = "plan" if "plan mode" in request.node.name else "build"
+    bundle = _of(steps, db, make, mode=mode)
+    frames, run, _ = agent._play(db, bundle, script)
+    assert agent._status(run) == "failed"
+    assert run.last_error == "Maximum conversation turns exceeded"
+    last = _told_last(db, bundle)
+    shown = [
+        f for f in frames if f["type"] == "content" and "Not verified" in f["content"]
+    ]
+    if said is None:
+        assert "Not verified" not in last and not shown
+    else:
+        assert last == UNVERIFIED_AT_END + said
+        assert [f["content"] for f in shown] == [f"\n\n{last}"]
+
+
+@pytest.mark.invariant("INV-COD-41")
+@pytest.mark.parametrize(
+    "script",
+    [
+        pytest.param([EDIT] * STEPS, id="changed after it"),
+        pytest.param([EDIT] * 6 + [VIEW] * 2, id="nothing since"),
+    ],
+)
+def test_a_check_that_the_owner_declined_is_not_told_as_one_that_did_not_pass(
+    db, make, sandbox, no_pause, monkeypatch, script
+):
+    sandbox(check=_checks(GOOD_WORK))
+    bundle = _of(STEPS, db, make, mode="approve")
+
+    def decide(frame):
+        return "decline" if "python -m pytest" in frame["command"] else "approve"
+
+    _, run, _ = agent._approve_play(db, bundle, script, decide, monkeypatch)
+    assert agent._status(run) == "failed"
+    expected = UNVERIFIED_AT_END + "ran out before the finished work was checked."
+    assert _told_last(db, bundle) == expected
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_tests_that_stand_on_a_reason_are_told_before_all_else():
+    """A test that was rewritten until it passes would count for a reason that its owner may not
+    share: that is the first thing below the reply."""
+    facts = _found(
+        _suite(replaced={"files": ["t.py"], "failed": ["t::a"]}, config=["t.py"])
+    )
+    line = coding_check.judge(
+        facts, {"changed_tests": True, "no_new_test": False}
+    ).line()
+    assert line.startswith(
+        "Checked by the platform: Tests that this task changed fail in their earlier version, for "
+        "the reason in the reply: `t::a`. This task changed tests or what they run with: `t.py`. "
+        "The reason is in the reply. `python -m pytest`"
+    ), line
+    assert line.count("The reason is in the reply") == 1, line
+    # without a reason the check does not pass, and nothing is told twice
+    line = coding_check.judge(facts, NOT_SAID).line()
+    assert line.startswith("Not verified by the platform: The earlier version of tests")
+    assert line.count("`t.py`") == 1, line

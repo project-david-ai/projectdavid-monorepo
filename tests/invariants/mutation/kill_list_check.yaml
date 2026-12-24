@@ -11,8 +11,8 @@ mutants:
     invariant: INV-COD-41
     file: apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py
     edits:
-      - find: "if self._coding.get(\"mode\") not in coding_tool.WRITE_MODES:\n"
-        replace: "if True:\n"
+      - find: "        if self._coding.get(\"mode\") not in coding_tool.WRITE_MODES:\n            return False\n"
+        replace: "        if True:\n            return False\n"
     tests:
       - test_coding_check.py::test_a_run_that_changed_its_workspace_completes_once_the_projects_tests_have_passed
       - test_coding_check.py::test_work_that_does_not_pass_goes_back_to_the_model_with_what_was_found
@@ -22,8 +22,8 @@ mutants:
     invariant: INV-COD-41
     file: apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py
     edits:
-      - find: "if self._coding.get(\"mode\") not in coding_tool.WRITE_MODES:\n"
-        replace: "if self._coding.get(\"mode\") != \"build\":\n"
+      - find: "        if self._coding.get(\"mode\") not in coding_tool.WRITE_MODES:\n            return False\n"
+        replace: "        if self._coding.get(\"mode\") != \"build\":\n            return False\n"
     tests: [test_coding_check.py::test_a_check_that_cannot_run_or_that_its_owner_declines_never_completes_a_run]
     rationale: "A Run in approve mode changes files and completes without a check."
 
@@ -659,7 +659,7 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/entities_api/services/coding_check.py
     edits:
-      - find: "        if suite.get(\"config\"):\n            yield _before_told(suite, given)\n"
+      - find: "        if suite.get(\"config\") and not reasoned:\n            yield _before_told(suite, given)\n"
         replace: ""
     tests: ["test_coding_check.py::test_what_follows_from_what_the_sandbox_found[changed settings]"]
     rationale: "The owner is not told that the Run changed how the tests run."
@@ -907,8 +907,8 @@ mutants:
     invariant: INV-COD-43
     file: apps/core/src/api/entities_api/services/coding_check.py
     edits:
-      - find: "        if replaced.get(\"failed\") and given.get(\"changed_tests\"):\n"
-        replace: "        if False:\n"
+      - find: "    failed = (suite.get(\"replaced\") or {}).get(\"failed\")\n    if failed:\n"
+        replace: "    failed = (suite.get(\"replaced\") or {}).get(\"failed\")\n    if False:\n"
     tests: ["test_coding_check.py::test_what_follows_from_what_the_sandbox_found[a reason for changed tests]"]
     rationale: "The owner is not told that earlier tests fail now, for which the reply gave a reason."
 
@@ -2205,8 +2205,8 @@ mutants:
     invariant: INV-COD-41
     file: apps/core/src/api/entities_api/services/coding_check.py
     edits:
-      - find: "            found = replace(found, worked=True, stands=\"\")\n"
-        replace: "            found = replace(found, worked=True)\n"
+      - find: "            found = replace(found, worked=True, stands=\"\", since=True)\n"
+        replace: "            found = replace(found, worked=True, since=True)\n"
     tests:
       - test_coding_check.py::test_what_earlier_runs_of_the_thread_left_is_read_from_their_actions
       - test_coding_check.py::test_the_tests_run_again_after_a_refusal_when_a_call_or_a_reason_may_change_the_result
@@ -3886,3 +3886,111 @@ mutants:
     tests:
       - test_coding_check.py::test_every_command_that_holds_a_changed_file_runs_however_many_there_are
     rationale: "Nobody hears that tests were not run."
+
+  - id: M-COD41-123
+    invariant: INV-COD-41
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                        line = await self._tell_unproven(\n                            thread_id=thread_id, run_id=run_id\n                        )\n"
+        replace: "                        line = \"\"\n"
+    tests:
+      - test_coding_check.py::test_a_run_whose_steps_ran_out_says_that_its_work_is_not_verified[a check ahead that did not pass]
+    rationale: "The owner reads only the model's last words."
+
+  - id: M-COD41-124
+    invariant: INV-COD-41
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "    if not found.worked:\n        return \"\"\n    if found.unmet:\n"
+        replace: "    if found.unmet:\n"
+    tests:
+      - test_coding_check.py::test_a_run_whose_steps_ran_out_says_that_its_work_is_not_verified[nothing changed]
+    rationale: "A Run that only read says that its work is not verified."
+
+  - id: M-COD41-125
+    invariant: INV-COD-41
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "            found = replace(found, worked=True, stands=\"\", since=True)\n"
+        replace: "            found = replace(found, worked=True, stands=\"\")\n"
+    tests:
+      - test_coding_check.py::test_a_run_whose_steps_ran_out_says_that_its_work_is_not_verified[changed after a check that passed]
+    rationale: "Work after a check that passed stands as proven."
+
+  - id: M-COD41-126
+    invariant: INV-COD-41
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "        since=False,\n    )\n"
+        replace: "    )\n"
+    tests:
+      - test_coding_check.py::test_a_run_whose_steps_ran_out_says_that_its_work_is_not_verified[proven]
+    rationale: "Proven work is called unproven."
+
+  - id: M-COD41-127
+    invariant: INV-COD-41
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "        unmet=None if passed else str(error or \"\"),\n"
+        replace: "        unmet=None,\n"
+    tests:
+      - test_coding_check.py::test_a_run_whose_steps_ran_out_says_that_its_work_is_not_verified[a check ahead that did not pass]
+    rationale: "Nobody hears that the last check did not pass."
+
+  - id: M-COD41-128
+    invariant: INV-COD-41
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "        if found.since:\n            said += \" What was done after that check has not been checked.\"\n"
+        replace: ""
+    tests:
+      - test_coding_check.py::test_a_run_whose_steps_ran_out_says_that_its_work_is_not_verified[a check ahead that did not pass]
+    rationale: "What came after the check is not told."
+
+  - id: M-COD41-129
+    invariant: INV-COD-41
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py
+    edits:
+      - find: "        if self._coding.get(\"mode\") not in coding_tool.WRITE_MODES:\n            return \"\"\n        line = coding_check.unproven(await run_tracked_sync(coding_check.past, run_id))\n"
+        replace: "        line = coding_check.unproven(await run_tracked_sync(coding_check.past, run_id))\n"
+    tests:
+      - test_coding_check.py::test_a_run_whose_steps_ran_out_says_that_its_work_is_not_verified[plan mode]
+    rationale: "A plan that could change nothing is called unverified."
+
+  - id: M-COD42-221
+    invariant: INV-COD-42
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "    reasoned = given.get(\"changed_tests\")\n"
+        replace: "    reasoned = False\n"
+    tests:
+      - test_coding_check.py::test_tests_that_stand_on_a_reason_are_told_before_all_else
+    rationale: "A rewritten test is not told before all else, or not at all."
+
+  - id: M-COD42-222
+    invariant: INV-COD-42
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "        if suite.get(\"config\") and not reasoned:\n"
+        replace: "        if suite.get(\"config\"):\n"
+    tests:
+      - test_coding_check.py::test_tests_that_stand_on_a_reason_are_told_before_all_else
+    rationale: "The same is told twice."
+  - id: M-COD41-130
+    invariant: INV-COD-41
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "    elif found.since or not found.checked or found.unmet == \"\":\n"
+        replace: "    elif found.since or not found.checked:\n"
+    tests:
+      - test_coding_check.py::test_a_check_that_the_owner_declined_is_not_told_as_one_that_did_not_pass[nothing since]
+    rationale: "A Run whose check its owner declined ends out of steps without a word that it is not verified."
+  - id: M-COD41-131
+    invariant: INV-COD-41
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "    if found.unmet:\n        why"
+        replace: "    if found.unmet is not None:\n        why"
+    tests:
+      - test_coding_check.py::test_a_check_that_the_owner_declined_is_not_told_as_one_that_did_not_pass[nothing since]
+    rationale: "A check that its owner did not let run is told as one that did not pass."

@@ -114,6 +114,11 @@ class Past:
     passed: str = ""
     #: How much of the tests that check saw.
     level: str = ALL
+    #: Why the last check of this Run did not pass, "" where its owner did not let it run; None
+    #: where it passed or none was made.
+    unmet: Optional[str] = None
+    #: A call that can change the workspace was made since the last check of this Run.
+    since: bool = False
 
 
 def past(run_id: str) -> Past:
@@ -188,7 +193,7 @@ def _after_calls(db: Any, run_id: str, found: Past) -> Past:
         if operation == RUN:
             found = _after(found, facts)
         elif operation != "view" and facts.get("outcome") not in NEVER_RAN:
-            found = replace(found, worked=True, stands="")
+            found = replace(found, worked=True, stands="", since=True)
     return found
 
 
@@ -211,7 +216,28 @@ def _after(found: Past, result: Mapping[str, Any]) -> Past:
         checked=True,
         passed=str(kept.get("mark") or "") if passed else "",
         level=str(kept.get("checked") or ALL) if passed else ALL,
+        unmet=None if passed else str(error or ""),
+        since=False,
     )
+
+
+def unproven(found: Past) -> str:
+    """What the owner reads below a Run whose steps ran out before anything showed that its work
+    is right, for the last words of its model may claim more; "" where nothing is left to say.
+    """
+    if not found.worked:
+        return ""
+    if found.unmet:
+        why = found.unmet.removeprefix(safe_errors.UNVERIFIED)
+        said = "are used up, and the last check of its work did not pass"
+        said += f": {why}" if why else "."
+        if found.since:
+            said += " What was done after that check has not been checked."
+    elif found.since or not found.checked or found.unmet == "":
+        said = "ran out before the finished work was checked."
+    else:
+        return ""
+    return f"Not verified by the platform: the steps of this task {said}"
 
 
 def command_of(facts: Mapping[str, Any]) -> str:
@@ -703,6 +729,18 @@ def _unseen_told(suite: Mapping[str, Any], count: int) -> str:
     return f"{_tests(count)} {fail}, and {unseen} {they} did before this task: {names}."
 
 
+def _for_a_reason(suite: Mapping[str, Any], given: Mapping[str, bool]) -> Iterable[str]:
+    """The changes of tests that stand only on what the reply says about them."""
+    failed = (suite.get("replaced") or {}).get("failed")
+    if failed:
+        yield (
+            "Tests that this task changed fail in their earlier version, for the reason in the "
+            f"reply: {_names(failed)}."
+        )
+    if suite.get("config"):
+        yield _before_told(suite, given)
+
+
 def _told(
     facts: Mapping[str, Any],
     suites: List[Mapping[str, Any]],
@@ -710,6 +748,10 @@ def _told(
     ended: bool = False,
 ) -> Iterable[str]:
     """What ran and what the owner should know of it, in short sentences."""
+    reasoned = given.get("changed_tests")
+    if reasoned:  # first, for the owner may not agree with the reason
+        for suite in suites:
+            yield from _for_a_reason(suite, given)
     for suite in suites:
         yield from filter(None, [_suite_told(suite, ended)])
         old, flaky = suite.get("old_count") or 0, suite.get("flaky_count") or 0
@@ -724,7 +766,7 @@ def _told(
             )
         if suite.get("declared") == "run":
             yield "This task itself declared that command."
-        if suite.get("config"):
+        if suite.get("config") and not reasoned:
             yield _before_told(suite, given)
         added = suite.get("added") or {}
         if added.get("fail_before"):
@@ -739,11 +781,6 @@ def _told(
             yield (
                 "It could not be seen whether the earlier version of the tests that this task "
                 f"changed passes: {_names(replaced.get('files') or ())}."
-            )
-        if replaced.get("failed") and given.get("changed_tests"):
-            yield (
-                "Tests that this task changed fail in their earlier version, for the reason in the "
-                f"reply: {_names(replaced['failed'])}."
             )
     shown = [(suite.get("added") or {}).get("fail_before") for suite in suites]
     if given.get("no_new_test") and not any(shown):

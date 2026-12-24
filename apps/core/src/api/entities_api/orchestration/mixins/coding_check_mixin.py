@@ -167,6 +167,17 @@ class CodingCheckMixin:
             {"type": "status", "status": "complete", "run_id": run_id, **checked}
         )
 
+    async def _tell_unproven(self, *, thread_id: str, run_id: str) -> str:
+        """Where the steps of a Run ran out before its work was verified, say so below it: the last
+        words of its model may claim more than anything showed (INV-COD-41). The line, or "".
+        """
+        if self._coding.get("mode") not in coding_tool.WRITE_MODES:
+            return ""
+        line = coding_check.unproven(await run_tracked_sync(coding_check.past, run_id))
+        if line:
+            await self.finalize_conversation(line, thread_id, self.assistant_id, run_id)
+        return line
+
     async def _check_ahead(
         self,
         *,

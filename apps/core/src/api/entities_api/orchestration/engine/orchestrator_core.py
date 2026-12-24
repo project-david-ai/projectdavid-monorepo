@@ -1700,6 +1700,20 @@ class OrchestratorCore(
             if turn_count >= max_turns and not clean_exit and not stream_failed:
                 LOG.error("ORCHESTRATOR ▸ Max turns reached.")
 
+                if self._coding and harness is not None:
+                    try:
+                        line = await self._tell_unproven(
+                            thread_id=thread_id, run_id=run_id
+                        )
+                    except Exception as exc:  # the Run ends all the same
+                        LOG.warning("CODING ▸ Could not say what is unproven: %s", exc)
+                        line = ""
+                    if line:
+                        content = f"\n\n{line}"
+                        yield json.dumps(
+                            {"type": "content", "content": content, "run_id": run_id}
+                        )
+
                 try:
                     details = (
                         f"Max turns ({max_turns}) reached without "

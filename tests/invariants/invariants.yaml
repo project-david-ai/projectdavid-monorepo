@@ -3723,8 +3723,11 @@ invariants:
       Run says the same in `checked`. The client of the stream
       reads that reply once, also where a worker holds a reply's words back until its turn ends. The
       check takes no step of the budget, a check that was cut short is no result, and a worker that
-      takes the Run over goes on counting. A Run in plan mode and an explorer change nothing and
-      have no check, and neither has a Run that does not declare the coding tool.
+      takes the Run over goes on counting. A Run whose steps run out before anything showed that its
+      work is right ends as out of steps, and the platform says below it that the work is not
+      verified, whether the last check did not pass or the finished work was never checked. A Run in
+      plan mode and an explorer change nothing and have no check, and neither has a Run that does not
+      declare the coding tool.
     status: enforced
     code:
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_judge_turn

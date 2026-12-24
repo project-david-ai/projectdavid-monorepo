@@ -1570,6 +1570,10 @@ Clients and self-hosted deployments (contract: contracts/clients-and-self-hostin
   It MUST offer `client.coding_capabilities.retrieve()` for FR-059. No invariant: the SDK's own tests
   prove both (`packages/sdk/tests/unit/test_kept_runs.py`,
   `test_coding_capabilities_client.py`).
+- **FR-085** (what is said where the steps ran out; task T152): Where the steps of a coding Run that changed
+  something run out before a check has passed its work as it then is, the reply's end MUST say that it is not
+  verified, and why. Where the reply gives a reason for changed tests, those changes MUST be told before all else
+  below the reply.
 
 ### Key Entities *(include if feature involves data)*
 
