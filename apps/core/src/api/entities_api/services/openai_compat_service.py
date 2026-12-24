@@ -898,11 +898,14 @@ def usage_body(raw) -> dict:
         raise ProviderProtocolError from None
     if None in (usage.input_tokens, usage.output_tokens, usage.total_tokens):
         raise ProviderProtocolError
+    prompt_details = {"cached_tokens": usage.cached_input_tokens or 0}
+    if usage.cache_write_input_tokens is not None:
+        prompt_details["cache_write_tokens"] = usage.cache_write_input_tokens
     body = {
         "prompt_tokens": usage.input_tokens,
         "completion_tokens": usage.output_tokens,
         "total_tokens": usage.total_tokens,
-        "prompt_tokens_details": {"cached_tokens": usage.cached_input_tokens or 0},
+        "prompt_tokens_details": prompt_details,
     }
     if usage.reasoning_output_tokens is not None:
         body["completion_tokens_details"] = {
