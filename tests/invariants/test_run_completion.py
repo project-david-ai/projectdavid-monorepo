@@ -64,7 +64,7 @@ BASE_WORKERS = {
     "default": "default_base.DefaultBaseWorker",
     "gpt_oss": "gpt_oss_base.GptOssBaseWorker",
     "hermes": "hermes_type_default_base.HermesDefaultBaseWorker",
-    "llama": "llama_base.LlamaBaseWorker",
+    "llama": "DEPRECATED_llama_base.LlamaBaseWorker",
     "qwen": "qwen_base.QwenBaseWorker",
 }
 WORKERS = sorted(BASE_WORKERS)

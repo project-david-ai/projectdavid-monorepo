@@ -92,7 +92,9 @@ def worker(
         prepare_native_tool_context=Mock(return_value=([], TOOLS if tools else [])),
         _native_exec=SimpleNamespace(
             retrieve_run=AsyncMock(
-                return_value=SimpleNamespace(user_id="user", meta_data={})
+                return_value=SimpleNamespace(
+                    user_id="user", meta_data={}, instructions=None
+                )
             ),
             update_run_status=AsyncMock(),
         ),

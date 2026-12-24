@@ -28,7 +28,7 @@ from src.api.entities_api.orchestration.workers.base_workers.gpt_oss_base import
 from src.api.entities_api.orchestration.workers.base_workers.hermes_type_default_base import (
     HermesDefaultBaseWorker,
 )
-from src.api.entities_api.orchestration.workers.base_workers.llama_base import (
+from src.api.entities_api.orchestration.workers.base_workers.DEPRECATED_llama_base import (
     LlamaBaseWorker,
 )
 from src.api.entities_api.orchestration.workers.base_workers.qwen_base import (

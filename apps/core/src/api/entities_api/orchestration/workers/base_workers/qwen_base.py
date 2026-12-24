@@ -346,8 +346,10 @@ class QwenBaseWorker(
             # ------------------------------------------------------------------
             # CAPTURE REAL USER ID
             # ------------------------------------------------------------------
+            run_instructions = None
             try:
                 run = await self._native_exec.retrieve_run(run_id)
+                run_instructions = run.instructions
                 self._run_user_id = run.user_id
                 if self.MANAGED_BEDROCK and is_managed_vision_model(pre_mapped_model):
                     if not self._run_user_id or run.thread_id != thread_id:
@@ -406,6 +408,11 @@ class QwenBaseWorker(
             ctx = await self._set_up_context_window(
                 assistant_id=self.assistant_id,
                 thread_id=thread_id,
+                run_instructions=(
+                    run_instructions
+                    if self.assistant_id == _original_assistant_id
+                    else None
+                ),
                 trunk=True,
                 **(
                     {

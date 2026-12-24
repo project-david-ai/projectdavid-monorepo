@@ -5859,7 +5859,7 @@ mutants:
 
   - id: M-AUT04-02
     invariant: INV-AUT-04
-    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/ollama_default_base.py
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_ollama_default_base.py
     edits:
       - find: "                    self._batfish_owner_user_id = run.user_id\n"
         replace: "                    self._batfish_owner_user_id = (\n                        meta.get(\"batfish_owner_user_id\") or run.user_id\n                    )\n"
@@ -5895,7 +5895,7 @@ mutants:
 
   - id: M-AUT05-03
     invariant: INV-AUT-05
-    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/ollama_default_base.py
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_ollama_default_base.py
     edits:
       - find: "            # The endpoint is the operator's (OLLAMA_BASE_URL); it is never read from the\n"
         replace: "            custom_ollama_url = (kwargs.get(\"meta_data\") or {}).get(\"ollama_base_url\")\n            # The endpoint is the operator's (OLLAMA_BASE_URL); it is never read from the\n"

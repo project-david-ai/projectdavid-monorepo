@@ -443,10 +443,10 @@ gaps:
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/deepseek_base.py
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/hermes_type_default_base.py
-      - apps/core/src/api/entities_api/orchestration/workers/base_workers/llama_base.py
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_llama_base.py
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/nvidia_base.py
-      - apps/core/src/api/entities_api/orchestration/workers/base_workers/ollama_default_base.py
-      - apps/core/src/api/entities_api/orchestration/workers/base_workers/service_now_base.py
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_ollama_default_base.py
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_service_now_base.py
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py
       - apps/core/src/api/entities_api/orchestration/workers/deepseek/deepseek_chat_inference.py
       - apps/core/src/api/entities_api/platform_tools/handlers/computer/shell_command_client.py
@@ -1029,7 +1029,7 @@ gaps:
     invariants: [INV-AUT-05]
     observed:
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py::VLLMDefaultBaseWorker
-      - apps/core/src/api/entities_api/orchestration/workers/base_workers/ollama_default_base.py::OllamaDefaultBaseWorker
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_ollama_default_base.py::OllamaDefaultBaseWorker
     impact: >-
       The vLLM and Ollama workers took the inference endpoint from a name in the Run's metadata
       before they consulted the registry of endpoints or the configured server. Those two workers
@@ -1623,7 +1623,7 @@ gaps:
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
       - apps/core/src/api/entities_api/orchestration/mixins/streaming_mixin.py::_provider_deltas
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py::VLLMDefaultBaseWorker
-      - apps/core/src/api/entities_api/orchestration/workers/base_workers/ollama_default_base.py::OllamaDefaultBaseWorker
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_ollama_default_base.py::OllamaDefaultBaseWorker
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py::DefaultBaseWorker
     impact: >-
       The engine read a turn's finish reason only where ``_provider_deltas`` kept it. The
@@ -2825,7 +2825,7 @@ gaps:
     observed:
       - apps/core/src/api/entities_api/services/coding_condensation.py::_answers_at_calls
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/nvidia_base.py::NvidiaBaseWorker
-      - apps/core/src/api/entities_api/orchestration/workers/base_workers/service_now_base.py::ServiceNowBaseWorker
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_service_now_base.py::ServiceNowBaseWorker
     impact: >-
       Four workers keep a model's calls in the thread as the model wrote them, as text without ids: the
       default worker, that of Together AI's DeepSeek models, NVIDIA's and ServiceNow's. Since GAP-66 was
@@ -3255,7 +3255,7 @@ gaps:
     title: On Llama models a call that came as data was lost, and the Run was completed after its first reply
     invariants: [INV-RUN-09]
     observed:
-      - apps/core/src/api/entities_api/orchestration/workers/base_workers/llama_base.py::LlamaBaseWorker
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_llama_base.py::LlamaBaseWorker
     impact: >-
       The worker of the Llama models that Together and Hyperbolic serve takes the tools out of the system
       message and offers them to the provider as data, as Qwen's, Kimi's and GPT-OSS's workers do, and
@@ -3399,8 +3399,8 @@ gaps:
     title: Core's log held every conversation with two kinds of model, and what the tools for code ran
     invariants: [INV-RUN-11]
     observed:
-      - apps/core/src/api/entities_api/orchestration/workers/base_workers/ollama_default_base.py::OllamaDefaultBaseWorker
-      - apps/core/src/api/entities_api/orchestration/workers/base_workers/service_now_base.py::ServiceNowBaseWorker
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_ollama_default_base.py::OllamaDefaultBaseWorker
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_service_now_base.py::ServiceNowBaseWorker
       - apps/core/src/api/entities_api/clients/delta_normalizer.py::DeltaNormalizer
       - apps/core/src/api/entities_api/platform_tools/handlers/computer/shell_command_client.py::ShellClient
       - apps/core/src/api/entities_api/orchestration/mixins/code_interpreter_mixin.py::CodeInterpreterMixin

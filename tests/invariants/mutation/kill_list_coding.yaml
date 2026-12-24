@@ -3409,7 +3409,7 @@ mutants:
 
   - id: M-COD13-11
     invariant: INV-COD-13
-    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/ollama_default_base.py
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_ollama_default_base.py
     edits:
       - find: "            self._condensation_local_model = model\n"
         replace: ""

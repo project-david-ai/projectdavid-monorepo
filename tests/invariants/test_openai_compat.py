@@ -1737,7 +1737,7 @@ def _run_path_target(model, run_owner):
 
     class Native:
         async def retrieve_run(self, run_id):
-            return SimpleNamespace(user_id=run_owner, meta_data={})
+            return SimpleNamespace(user_id=run_owner, meta_data={}, instructions=None)
 
         async def update_run_status(self, *args, **kwargs):
             return None

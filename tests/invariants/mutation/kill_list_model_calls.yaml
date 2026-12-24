@@ -190,7 +190,7 @@ mutants:
 
   - id: M-COD35-21
     invariant: INV-COD-35
-    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/llama_base.py
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_llama_base.py
     edits:
       - find: "                    **turn_note(\n                        getattr(self, \"_coding\", None),\n                        assistant_reply,\n                        tool_calls_batch,\n                    ),\n"
         replace: ""
@@ -208,7 +208,7 @@ mutants:
 
   - id: M-COD35-23
     invariant: INV-COD-35
-    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/ollama_default_base.py
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_ollama_default_base.py
     edits:
       - find: "                    **turn_note(\n                        getattr(self, \"_coding\", None),\n                        assistant_reply,\n                        tool_calls_batch,\n                    ),\n"
         replace: ""

@@ -273,8 +273,10 @@ class GptOssBaseWorker(
             # ------------------------------------------------------------------
             # CAPTURE REAL USER ID
             # ------------------------------------------------------------------
+            run_instructions = None
             try:
                 run = await self._native_exec.retrieve_run(run_id)
+                run_instructions = run.instructions
                 self._run_user_id = run.user_id
 
                 meta = run.meta_data or {}
@@ -328,6 +330,11 @@ class GptOssBaseWorker(
             raw_ctx = await self._set_up_context_window(
                 assistant_id=self.assistant_id,
                 thread_id=thread_id,
+                run_instructions=(
+                    run_instructions
+                    if self.assistant_id == _original_assistant_id
+                    else None
+                ),
                 trunk=True,
                 structured_tool_call=self.USE_NATIVE_TOOLS,
                 native_research_tool_protocol=self.USE_NATIVE_TOOLS,

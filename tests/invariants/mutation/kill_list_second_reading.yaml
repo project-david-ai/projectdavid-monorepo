@@ -658,7 +658,7 @@ mutants:
 
   - id: M-RUN09-20
     invariant: INV-RUN-09
-    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/llama_base.py
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_llama_base.py
     edits:
       - find: "                        structured_tool_calls.append(structured_call)\n"
         replace: "                        pass\n"
@@ -667,7 +667,7 @@ mutants:
 
   - id: M-RUN09-21
     invariant: INV-RUN-09
-    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/llama_base.py
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_llama_base.py
     edits:
       - find: "            if not tool_calls_batch:\n                tool_calls_batch = self.parse_and_set_function_calls(\n"
         replace: "            if True:\n                tool_calls_batch = self.parse_and_set_function_calls(\n"
@@ -676,7 +676,7 @@ mutants:
 
   - id: M-RUN09-22
     invariant: INV-RUN-09
-    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/llama_base.py
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_llama_base.py
     edits:
       - find: "            if not tool_calls_batch:\n                tool_calls_batch = self.parse_and_set_function_calls(\n"
         replace: "            if False:\n                tool_calls_batch = self.parse_and_set_function_calls(\n"
@@ -703,7 +703,7 @@ mutants:
 
   - id: M-COD11-11
     invariant: INV-COD-11
-    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/llama_base.py
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_llama_base.py
     edits:
       - find: "                cut_off_calls=bool(getattr(self, \"_coding\", None)),\n"
         replace: ""

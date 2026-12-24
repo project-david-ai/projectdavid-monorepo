@@ -3337,7 +3337,7 @@ they doubted, and named the sentence of the contract that each finding breaks.
 
 ### GAP-117: On Llama models a call that came as data was lost, and the Run was completed after its first reply (closed)
 
-- **Where it was**: `workers/base_workers/llama_base.py::LlamaBaseWorker`, the worker of the Llama models that Together
+- **Where it was**: `workers/base_workers/DEPRECATED_llama_base.py::LlamaBaseWorker`, the worker of the Llama models that Together
   and Hyperbolic serve.
 - **Impact**: the worker takes the tools out of the system message and offers them to the provider as data, as Qwen's,
   Kimi's and GPT-OSS's do, and read its calls from the text of the reply alone. A provider that is offered tools as
@@ -3656,7 +3656,7 @@ Found when the log of the whole stack was read after one task on every kind of m
 
 ### GAP-122: Core's log held every conversation with two kinds of model, and what the tools for code ran (closed)
 
-- **Where it was**: `workers/base_workers/ollama_default_base.py` and `service_now_base.py`, which wrote the whole
+- **Where it was**: `workers/base_workers/DEPRECATED_ollama_default_base.py` and `service_now_base.py`, which wrote the whole
   context into the log before each call to their model, a help for debugging that had stayed; the first and
   `vllm_raw_worker.py`, which wrote the start of a decision record that they could not read;
   `clients/delta_normalizer.py`, which wrote a call whose JSON was broken, and `clients/ollama_client.py`, which
