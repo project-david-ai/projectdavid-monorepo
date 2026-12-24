@@ -189,6 +189,46 @@ def test_every_test_of_the_project_runs_on_work_whose_own_test_shows_it(project)
     assert facts["touched"] and not facts["documents"] and not facts["moved"]
 
 
+def _packages(count):
+    """A project with a test command of its own in each of ``count`` folders."""
+    files = {}
+    for n in range(count):
+        at = f"packages/p{n:02d}/"
+        files[at + "pytest.ini"] = "[pytest]\n"
+        files[at + f"data{n:02d}.json"] = "1\n"
+        files[at + f"test_p{n:02d}.py"] = (
+            "import pathlib\n\n\ndef test_one():\n"
+            f"    assert pathlib.Path('data{n:02d}.json').read_text() == '1\\n'\n"
+        )
+    return files
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_every_command_that_holds_a_changed_file_runs_however_many_there_are(project):
+    """A check runs twelve commands of a project. It took the first twelve that it found, so that
+    work in a later package passed without any test of that package, and nothing said so.
+    """
+    start, spoilt = _packages(14), {"packages/p13/data13.json": "2\n"}
+    said = {"explained": {"no_new_test": True}}
+    facts = project(spoilt, start).check(**said)
+    assert facts["commands"][0] == "cd packages/p13 && python -m pytest"
+    assert (len(facts["commands"]), facts["more"]) == (12, 2)
+    verdict = _passes(facts, no_new_test=True)
+    assert not verdict.passed and "p13/test_p13.py::test_one" in verdict.line()
+    # what does not run is said, also of work that passes
+    facts = project({"packages/p13/x13.py": "x = 1\n"}, start, name="right").check(
+        **said
+    )
+    verdict = _passes(facts, no_new_test=True)
+    assert verdict.passed
+    assert "2 more of this project's test commands were not run." in verdict.line()
+    # where more than twelve hold a change, all of those run
+    spoilt.update({f"packages/p{n:02d}/x{n:02d}.py": "x = 1\n" for n in range(14)})
+    facts = project(spoilt, start, name="all").check(**said)
+    assert (len(facts["commands"]), facts["more"]) == (14, 0)
+    assert not _passes(facts, no_new_test=True).passed
+
+
 @pytest.mark.invariant("INV-COD-42")
 def test_a_test_that_passed_before_and_fails_now_is_named_whoever_wrote_it(project):
     """The new test of the task passes; an old one, which nobody changed, does not any more."""
@@ -423,9 +463,10 @@ def test_a_failure_that_nobody_saw_on_the_starting_state_is_told_and_held_agains
 @pytest.mark.invariant("INV-COD-42")
 def test_of_a_file_only_the_tests_that_fail_run_on_the_starting_state(project):
     """Else the slow ones that pass take the time in which old failures are told from new ones."""
-    slow = OLD_AND_SLOW.replace("time.sleep(1)", "pass").replace("sleep(4)", "sleep(6)")
+    slow = OLD_AND_SLOW.replace("time.sleep(1)", "pass").replace("sleep(4)", "sleep(8)")
     work = project(start={**PROJECT, "tests/test_known.py": slow})
-    suite = _only(work.check(source=_patched(KEPT_SECONDS=5)))
+    # what the whole suite leaves of its own time may be spent here too: none of it is left
+    suite = _only(work.check(source=_patched(KEPT_SECONDS=5), suite_seconds=13))
     assert (suite["new_count"], suite["unseen_count"], suite["old_count"]) == (0, 0, 7)
     # a parameter without a name of its own has another one in every run
     odd = (

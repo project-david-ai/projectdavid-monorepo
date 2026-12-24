@@ -221,6 +221,7 @@ def clean(facts: Any) -> dict[str, Any]:
             for suite in (suites if isinstance(suites, list) else [])[:_NAMES]
             if isinstance(suite, dict)
         ],
+        "more": _count(facts.get("more")),
         "packages": _names(facts.get("packages")),
         "moved": facts.get("moved") is True,
         "output": _text(facts.get("output"), _OUTPUT),

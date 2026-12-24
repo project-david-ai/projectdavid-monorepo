@@ -1144,7 +1144,8 @@ Phase 2 (coding tools):
   only documents, in plan mode and for an explorer a Run MUST end as before, and no other Agent Mode Run is held to
   this. Contract: contracts/work-check.md. Invariant: INV-COD-41.
 - **FR-072** (what the tests are held against; tasks T118, built on 2026-12-23): The check MUST run all tests of
-  the project's commands and MUST count a failure against the Run only when one and the same choice of tests was
+  the project's commands (of a project with more than twelve commands, all of every command that holds a changed
+  file, up to fifty, and the reply MUST say how many commands did not run) and MUST count a failure against the Run only when one and the same choice of tests was
   seen to fail with the change and to pass on the state before it, and the test does not pass when it is repeated.
   That state is the one that the thread began with, together with what earlier Runs had changed and a check has
   passed, as far as the service has room to keep what those files held. Tests that the Run changed or

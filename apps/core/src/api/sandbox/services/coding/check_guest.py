@@ -240,7 +240,7 @@ PYTEST_CALL = re.compile(
 )
 
 DEPTH = 3  # how deep below the root a package of its own is looked for
-SUITES = 12
+SUITES = 12  # commands that one check runs; more where more hold a changed file
 NAMES = 50
 STATE = 5000
 KEPT = 2 << 20  # of the changed files' content, for the check of a later Run
@@ -490,6 +490,7 @@ class Work:
     def __init__(self, config):
         self.root, self.start = config["workspace"], config["start"]
         self.suites = ()  # the commands that run the project's tests
+        self.more = 0  # of those, how many this check does not run
         self.old = set(walk(self.start))
         self.known = known = set()
         for path in self.old:
@@ -1062,7 +1063,7 @@ def find_suites(root, files):
             found.append(Suite("python", "", "pytest", "python -m pytest", ""))
     if not found and any(re.search(r"\.[cm]?js$", path) for path in tests):
         found.append(Suite("node", "", "node", "node --test", ""))
-    return found[:SUITES]
+    return found
 
 
 def names_of(root, suite):
@@ -1117,8 +1118,16 @@ def suites_of(config, work):
         root = work.root if suite.declared == "run" else work.start
         suite.names = names_of(root, suite)
         suite.scripts = scripts_behind(root, suite)
-    suites.sort(key=lambda suite: not suite.concerned(work.mine))
-    return suites[:SUITES]
+    # Those of the code that was changed come first. All that hold a changed file run; the
+    # others fill up to SUITES, and how many are left is told.
+    changed = [path for path in work.mine if not is_document(path)]
+    holding = [suite for suite in suites if any(map(suite.holds, changed))]
+    suites.sort(
+        key=lambda suite: (not suite.concerned(work.mine), suite not in holding)
+    )
+    most = min(NAMES, max(SUITES, len(holding)))
+    work.more = len(suites[most:])
+    return suites[:most]
 
 
 def related(work, suite, files):
@@ -2247,6 +2256,7 @@ def facts(work, suites):
         "stray": [path for path in tests if path not in run][:NAMES],
         "gone": gone[:NAMES],
         "commands": [suite.shown() for suite in suites],
+        "more": work.more,
     }
 
 

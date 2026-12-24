@@ -3828,3 +3828,43 @@ mutants:
     tests:
       - test_coding_check.py::test_a_script_that_the_packages_other_test_scripts_name_is_one_of_the_settings[npm test]
     rationale: "The same behind a command of the owner's."
+
+  - id: M-COD42-217
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        found.append(Suite(\"node\", \"\", \"node\", \"node --test\", \"\"))\n    return found\n"
+        replace: "        found.append(Suite(\"node\", \"\", \"node\", \"node --test\", \"\"))\n    return found[:SUITES]\n"
+    tests:
+      - test_coding_check.py::test_every_command_that_holds_a_changed_file_runs_however_many_there_are
+    rationale: "A change in the thirteenth package is not tested at all."
+
+  - id: M-COD42-218
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "    most = min(NAMES, max(SUITES, len(holding)))\n"
+        replace: "    most = SUITES\n"
+    tests:
+      - test_coding_check.py::test_every_command_that_holds_a_changed_file_runs_however_many_there_are
+    rationale: "A change across many packages leaves some of them untested."
+
+  - id: M-COD42-219
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        key=lambda suite: (not suite.concerned(work.mine), suite not in holding)\n"
+        replace: "        key=lambda suite: not suite.concerned(work.mine)\n"
+    tests:
+      - test_coding_check.py::test_every_command_that_holds_a_changed_file_runs_however_many_there_are
+    rationale: "A changed file that is no code does not bring its package's tests."
+
+  - id: M-COD42-220
+    invariant: INV-COD-42
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "        yield f\"{more:,} more of this project's test commands {were} not run.\"\n"
+        replace: "        pass\n"
+    tests:
+      - test_coding_check.py::test_every_command_that_holds_a_changed_file_runs_however_many_there_are
+    rationale: "Nobody hears that tests were not run."

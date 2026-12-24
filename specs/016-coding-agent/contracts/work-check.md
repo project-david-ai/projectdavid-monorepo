@@ -119,7 +119,8 @@ The first of these that gives a command counts:
 5. The same search in the present state of the workspace. A command that only the Run itself declared is
    told as such.
 
-A project may have several commands, at most twelve; all of them run, first those of the languages that the
+A project may have several commands. All that hold a file that the Run changed run, up to fifty; of the others as
+many as make twelve in all, and the reply says how many did not run. First run those of the languages that the
 Run changed. Where pytest is not installed, Python's own runner takes its place.
 
 **Which files hold tests** is a matter of the runner. The usual names count for all of them (`test_*.py`,
@@ -313,6 +314,10 @@ and does not wait.
   tests of a module that no longer loads are left out in silence. The line below the reply says how many were
   skipped. Nor is it seen when a script that the test command starts through another one was changed, or when a test
   inside a file of code was, as Rust has them.
+- **A test that has another name in every run**, as with a parameter made of a random number, is not found on
+  the earlier state: a failure of it counts as new, also where the test failed before the task.
+- **Where not one file of tests loads, before as after**, the files count as tests that failed before: a reply
+  that says why no new test can show the change then completes the Run, and the line below it says that none passed.
 - **A behaviour without a test is not seen.** The model is told to list what must be true and to have a test for
   each point, and its last reply names them. No program can prove that such a list is complete.
 - **A text cannot excuse the work.** The repository's `AGENTS.md`, a comment, an issue or the output of a

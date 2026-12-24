@@ -3741,7 +3741,8 @@ invariants:
       The check holds the project's tests on the work against the same tests on the state before it:
       the one that the thread began with and, for a later Run, what earlier ones had changed and a
       check has passed, as far as what those files held was kept. All tests that the project's commands
-      run are run. A test that fails now
+      run are run; of a project with more than twelve commands, all that hold a changed file run, up to
+      fifty, and the reply says how many commands did not. A test that fails now
       and does not fail there keeps the Run from completing, whoever wrote it and whatever the reply
       says; one that fails there too does not, nor does one that is seen to pass when it is
       repeated, and both are told. Since a test can fail by chance or need another before it, both

@@ -900,6 +900,9 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   as web frameworks do with their test client, had that code taken for a part of the tests, and a right new test of it
   was refused; and where only the folder of tests has a `conftest.py`, pytest was started inside that folder, from
   where the project's modules do not load.
+  *Found by the reader's own cases, played again on the repaired check*: of a project with more than twelve commands
+  only the first twelve that were found ran, so that work in a later package passed without any test of it and
+  without a word. All commands that hold a changed file run now, up to fifty, and the reply says how many did not.
   *Chosen here*, and open to the maintainers: what earlier Runs of a thread made pass counts like the project's own
   tests, so a later Run that breaks, weakens or removes it needs the same reason in its reply.
 - **E104** (2026-12-23, read by a second independent check of this spec, then played with the real engine, the

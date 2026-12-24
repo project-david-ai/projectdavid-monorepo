@@ -688,6 +688,10 @@ def _told(
             "It could not be seen whether the tests of this task fail without the change: "
             f"{_names(facts['tests'])}."
         )
+    more = facts.get("more") or 0
+    if more:
+        were = "was" if more == 1 else "were"
+        yield f"{more:,} more of this project's test commands {were} not run."
     if facts.get("gone"):
         yield f"This task removed tests: {_names(facts['gone'])}."
     if facts.get("apart") is False:
