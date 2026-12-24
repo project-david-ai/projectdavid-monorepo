@@ -1861,8 +1861,8 @@ PACKAGE = {"name": "a", "scripts": SCRIPTS, "jest": {"bail": 1}}
         (
             "Makefile",
             RULES,
-            "test: all\n./run",
-            "CC = gcc\n.PHONY: test\nall:\n\t$(CC) a.c\n",
+            "test: all\n./run\nall:\n$(CC) a.c",
+            "CC = gcc\n.PHONY: test\n",
         ),
         (
             "package.json",
@@ -5599,6 +5599,30 @@ def test_an_emptied_rule_behind_the_rule_of_the_tests_hides_no_failure(project):
     )
     assert _only(facts)["config"] == ["Makefile"], _only(facts)
     assert _passes(facts, no_new_test=True).error == E.UNVERIFIED_FAILURES
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_a_build_step_that_the_tests_need_can_change_for_a_reason(project):
+    """A new source file joins the build that the rule of the tests needs: the build as it
+    was cannot make it, so the reply says why the step changed."""
+    makefile = (
+        "test: build\n\tpython3 -m pytest -q\n\n" "build:\n\tcat one.py > gen.py\n"
+    )
+    test = "import calc\n\n\ndef test_one():\n    assert calc.one() == 1\n"
+    start = {"Makefile": makefile, "calc.py": "from gen import one\n"}
+    start.update({"one.py": "def one():\n    return 1\n", "test_calc.py": test})
+    work = {
+        "Makefile": makefile.replace("one.py >", "one.py two.py >"),
+        "two.py": "def two():\n    return 2\n",
+        "calc.py": "from gen import one, two\n",
+        "test_calc.py": test + "\n\ndef test_two():\n    assert calc.two() == 2\n",
+    }
+    facts = project(work, start).check()
+    assert _passes(facts).error, _passes(facts).told
+    assert "`Makefile`" in _passes(facts).told
+    facts = project(work, start, name="told").check(explained={"changed_tests": True})
+    verdict = _passes(facts, changed_tests=True)
+    assert not verdict.error, verdict.told
 
 
 @pytest.mark.invariant("INV-COD-42")
