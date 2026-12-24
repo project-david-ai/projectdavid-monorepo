@@ -127,7 +127,8 @@ class RunService:
             expires_at=self._to_epoch(r.expires_at) or 0,
             failed_at=self._to_epoch(r.failed_at),
             incomplete_details=r.incomplete_details,
-            instructions=r.instructions,
+            # A client older than common 0.84.1 requires a string here.
+            instructions=r.instructions or "",
             last_error=r.last_error,
             max_completion_tokens=r.max_completion_tokens,
             max_prompt_tokens=r.max_prompt_tokens,
