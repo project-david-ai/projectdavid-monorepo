@@ -30,6 +30,13 @@
 * **accounting:** integrate durable persistence into inference transport ([b7b473a](https://github.com/project-david-ai/projectdavid-core/commit/b7b473a734ba602ec29a2686e53f4bbf67fa3a09))
 * **db:** introduce durable inference usage ledger migration ([133a04f](https://github.com/project-david-ai/projectdavid-core/commit/133a04fd1c34f751908abeea4e534a6241858ae6))
 
+## [1.85.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.84.0...core-v1.85.0) (2026-12-24)
+
+
+### Features
+
+* implement managed Bedrock prompt caching ([941e1c9](https://github.com/project-david-ai/projectdavid-monorepo/commit/941e1c90a2ff0d47f0330a6e532918854a467aa5))
+
 ## [1.84.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.83.0...core-v1.84.0) (2026-12-23)
 
 
