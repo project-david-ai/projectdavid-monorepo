@@ -908,12 +908,13 @@ collected, 2943 mutants and 120 gaps (1 open, 119 closed).
 - [X] T179 MEDIUM [US4] Let a coding Run's explorers have as many steps as their Run and no more: INV-COD-28 restated, no gap, for no released version holds a coding Run to its Assistant's `max_turns` (016: T161). One test function of 4 cases in `test_coding_agent.py`; 2 required mutants (M-COD28-105, -106) [done 2026-12-23]
 - [X] T180 HIGH [US4] Hold coding sessions to their memory limit every half second, and imports, clones and exports at all: GAP-131 (high; INV-SBX-06 and INV-COD-03 restated; 013: T043; 016: T162). 3 test functions of 4 cases in `test_sandbox.py` and `test_coding_agent.py`; 7 required mutants (M-SBX06-18 to -22, M-COD03-07, -08), and 3 older ones follow the watchdog's new lines [done 2026-12-23]
 - [X] T181 HIGH [US4] Let a stop of Core in order leave no Run behind: GAP-132 (high; INV-RUN-12, a new invariant; 005: T065). 3 test functions of 5 cases in `test_coding_agent.py`; 5 required mutants (M-RUN12-01 to -05) [done 2026-12-23]
+- [X] T184 MEDIUM [US4] Pay for a summary of a coding Run's thread when its work has grown: GAP-126 (medium; INV-COD-12, INV-COD-13 and INV-COD-36 restated; 016: T155). The next summary waits until as much has come as the last one made room for, old outputs are masked before that, and a summary that was paid for and is of no use counts as a reply of no use. 14 test functions of 33 cases more in `test_coding_context_room.py`, all of which fail on the state before; 35 required mutants (M-COD12-50 to -55, M-COD13-29 to -50, M-COD36-45 to -51) in `kill_list_context.yaml`, and 3 older ones follow the new lines [done 2026-12-24]
 - [X] T185 MEDIUM [US4] Let a coding Run that has no try left say what its last call met, and an agent Run whose last turn is empty say that: INV-COD-36, INV-COD-38, INV-COD-39, INV-HRN-05 and PI-13 restated, no gap (016: T164; 014: T035). 4 new test functions of 48 cases and 12 cases more of two others in `test_coding_model_calls.py`, `test_coding_reply_ends.py` and `test_agent_harness.py`; 9 required mutants (M-COD36-60 to -67, M-PI13-47) [done 2026-12-23]
 
 **Checkpoint (2026-12-23, what an independent reading of the whole change found)**: INV-RUN-12 is added and
 enforced; INV-COD-03, INV-COD-12, INV-COD-13, INV-COD-16, INV-COD-28, INV-COD-36, INV-COD-38, INV-COD-39,
 INV-COD-41, INV-COD-42, INV-COD-44, INV-COD-46, INV-COD-49, INV-HRN-05, INV-RUN-11, INV-SBX-06, PI-13 and
-PI-21 are restated; GAP-124, GAP-131 and GAP-132 are registered and closed; none but GAP-53 is encoded as an
-expected failure; 3072 of 3072 mutants are killed (129 of them new). The counts are 209 invariants in 17
-contexts, 3054 invariant test cases, 4059 without the mutants (156 of them on MySQL), 7131 collected, 3072 mutants and 123
-gaps (1 open, 122 closed).
+PI-21 are restated; GAP-124, GAP-126, GAP-131 and GAP-132 are registered and closed; none but GAP-53 is
+encoded as an expected failure; 3107 of 3107 mutants are killed (164 of them new). The counts are 209 invariants
+in 17 contexts, 3087 invariant test cases, 4094 without the mutants (156 of them on MySQL), 7201 collected, 3107 mutants
+and 124 gaps (1 open, 123 closed).

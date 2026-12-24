@@ -2642,8 +2642,9 @@ invariants:
       the text may keep them in the thread as text, without ids: the results directly behind such a
       message are its answers, the model is sent them as text too, and the exchange is kept whole,
       completed, masked and summarised as any other. Past a share of the budget, the condensation
-      first masks old tool outputs and long file contents (never in the newest exchanges that the
-      operator keeps, ten by default), then summarises the middle, then leaves out the oldest whole
+      first masks old tool outputs and long file contents (never in the newest exchange, and in the
+      newest that the operator keeps, ten by default, only where nothing else makes room before the
+      next summary is due, INV-COD-13), then summarises the middle, then leaves out the oldest whole
       exchanges; no worker
       cuts the context it built. Settings that could break a context are refused and keep their
       defaults.
@@ -2679,10 +2680,15 @@ invariants:
       which a managed model that reasons has room for that, and it is accounted wherever the Run's
       calls are: an attempt of the Run's owner under the Run's attempt, which the event names. It is
       a whole reply, in the model's answer alone: one that its limit of output tokens cut off, or
-      that broke off, is no summary. When two calls for one have failed in a row, the oldest
-      exchanges are left out down to the size that a summary aims at, so that the next call for one
-      comes only after the context has grown again. Each step is an event of the Run's attempt with
-      ids and sizes only. When the system message, the task, the request, the newest summary and the
+      that broke off, is no summary, and neither is one so long that no call could be sent beside it;
+      it is asked for in as many words as it has output for. The next one is asked for when as much
+      has come as a summary makes room for, the share between the start and the target of
+      condensation, however much of the context the task takes, and where masking makes no room, not
+      before a third of that; it covers what was left out since the last one. When a call for one
+      brought nothing that is paid for, the next call of the Run asks again. When that fails too, or
+      when a summary came and is of no use, the oldest exchanges are left out at once, down to the
+      size that a summary aims at, and none is asked for before as much has come again. Each step is
+      an event of the Run's attempt with ids and sizes only. When the system message, the task, the request, the newest summary and the
       newest exchange, its results as short as they may be, do not fit, no call is sent, not even one
       for a summary, and the Run fails in fixed words with the reason code `context_exhausted`, on
       every worker.
@@ -2692,6 +2698,7 @@ invariants:
       - apps/core/src/api/entities_api/services/coding_condensation.py::call_attempt_id
       - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_summarise
       - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_condense
+      - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_summary_is_due
       - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_condensation_complete
       - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_condensation_text
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py::VLLMDefaultBaseWorker
@@ -3458,8 +3465,9 @@ invariants:
       a part had come is paid for, of use or not, whatever ended it, the settlement of a whole one that
       failed included. So the Run asks, after a second, for one more reply and for no third in a row.
       This count is one for every reply of no use, also one that was cut off (INV-COD-11, INV-COD-39), one
-      with a call that could not be read (INV-COD-39) and one that is empty (PI-13), and what failed in
-      between does not change it. A reply that is of use gives the Run all its tries again. With no try
+      with a call that could not be read (INV-COD-39), one that is empty (PI-13) and a summary of the
+      thread that is of no use (INV-COD-13), and what failed in between does not change it; behind a reply
+      of no use no summary is asked for. A reply that is of use gives the Run all its tries again. With no try
       left, and at the last of its steps, where there is none, the Run fails, and its fixed words and its
       reason code say what its last call met: a reply that broke off (`reply_broken`) or that the provider
       held back (`reply_withheld`), a model's service that gave none (`model_away`), or the platform's own
@@ -3485,6 +3493,7 @@ invariants:
       - apps/core/src/api/entities_api/clients/call_faults.py::AnswerFrames
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_judge_turn
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_ask_for_another_reply
+      - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_summary_is_lost
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_wait_before_asking_again
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_what_failed
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_pause
@@ -7828,6 +7837,37 @@ gaps:
       - test_coding_context_room.py::test_what_was_made_shorter_reads_the_same_until_the_context_is_condensed
       - test_coding_context_room.py::test_a_call_that_no_context_can_hold_ends_its_own_run_and_not_the_thread
       - test_coding_context_room.py::test_a_long_talk_after_the_last_exchange_does_not_end_the_thread
+
+  - id: GAP-126
+    severity: medium
+    status: closed
+    title: "Beside a long task text a coding Run paid for a summary at nearly every step"
+    invariants: [INV-COD-13, INV-COD-36]
+    observed:
+      - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_condense
+      - apps/core/src/api/entities_api/services/coding_condensation.py::Conversation
+    impact: >-
+      A context was condensed whenever it was over 80% of its budget. A task that takes half of the
+      budget, which no summary can shorten, left it there right behind a summary, so the next step
+      paid for another one: 37 in 40 steps of a Kimi model whose task had 60,000 characters, 35 on a
+      deployment's own model of the default window with 36,000. Where the task took nine tenths, no summary
+      was made and each step left one exchange out for good. A summary that was cut off did not count
+      as a reply of no use, so with a cut-off reply behind each two of them were four paid calls in a
+      row. Models with a large window were not concerned at such lengths. The work itself was right, and
+      no owner's data was touched.
+    remediation: >-
+      Ask for a summary when the work has grown, not whenever the context is full, and count a useless one.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-24 (spec 016 T155). The next summary waits until 30% of the budget has come. Before that
+      the context grows, then old outputs are masked, and only where that makes no room may one be made after
+      a third of it. What was left out is in the next one. A summary that was paid for and is of no use counts
+      as a reply of no use, and room is made without another call.
+    regression_tests:
+      - test_coding_context_room.py::test_a_long_task_text_does_not_buy_a_summary_at_every_step
+      - test_coding_context_room.py::test_room_is_made_without_a_call_until_the_next_summary_is_due
+      - test_coding_context_room.py::test_where_masking_does_not_help_a_third_of_that_is_enough_and_no_step_is_forgotten
+      - test_coding_context_room.py::test_a_lost_summary_and_a_lost_reply_behind_it_are_all_that_is_paid_for_in_a_row
 
   - id: GAP-125
     severity: medium

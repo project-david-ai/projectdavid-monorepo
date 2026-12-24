@@ -1345,9 +1345,11 @@ Phase 3 (condensation):
   (catalogued with phase 3; restated by task T154).
 - **FR-029** (trust and cost): A summary MUST be used only if an engine ledger event records its
   message and digest; each summary call MUST be an accounted attempt of the Run's owner, MUST be possible
-  on every managed model, and MUST NOT be repeated at every step when it fails; when nothing fits, the Run
-  MUST end with a fixed text and `context_exhausted`. Invariant: INV-COD-13 (catalogued with phase 3;
-  restated by tasks T134).
+  on every managed model, and MUST NOT be repeated at every step, neither when it fails nor when the task
+  takes most of the context: the next one MUST wait until as much has come as a summary makes room for, or a
+  third of it where nothing else makes room; one that was paid for and is of no use MUST count as a reply of
+  no use (FR-065); when nothing fits, the Run MUST end with a fixed text and `context_exhausted`. Invariant:
+  INV-COD-13 (catalogued with phase 3; restated by tasks T134 and T155).
 - **FR-030** (ordinary Runs): Runs without the coding tool MUST keep the legacy truncation until the
   maintainer decides otherwise (M11); its faults are the proposed gap PG-01, catalogued with phase
   3 as the open gap GAP-53 of `runs` (PI-19), encoded as a strict expected failure.

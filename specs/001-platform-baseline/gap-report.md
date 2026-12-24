@@ -85,15 +85,16 @@ amendment; the name of a session's own machine: GAP-125 registered and closed wi
 amendment; what one reply may take of a coding Run's context: GAP-124 registered and closed with INV-COD-12,
 INV-COD-13 and INV-COD-49 restated, no amendment; how often a sandbox's memory is looked at: GAP-131
 registered and closed with INV-SBX-06 and INV-COD-03 restated, no amendment; what a stop of Core leaves: INV-RUN-12,
-GAP-132 registered and closed, no amendment) |
+GAP-132 registered and closed, no amendment; when a coding Run pays for a summary: GAP-126 registered and
+closed with INV-COD-12, INV-COD-13 and INV-COD-36 restated, no amendment) |
 **Constitution**: v6.3.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (209 invariants, 123 gaps: 1 open, 122 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` (209 invariants, 124 gaps: 1 open, 123 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 3072 of 3072 required mutants of those guards are killed by the suite. The
+enforced in code, and 3107 of 3107 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -139,9 +140,9 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   sent at once and then ended the Run and every later one of its thread (GAP-124), a stop of Core, which left
   every reply that was being written in progress and its thread without a next Run (GAP-132), and the Llama models'
   worker, which lost the calls that came as data and completed the Run (GAP-117).
-- **68 medium** and **22 low**, all closed but one medium, GAP-53, open by decision since
+- **69 medium** and **22 low**, all closed but one medium, GAP-53, open by decision since
   2026-12-19: the legacy truncation of every Run that is not a coding Run leaves out the task
-  first and may cut through a tool exchange (GAP-80 to GAP-94, GAP-97 to GAP-100, GAP-102, GAP-109 to GAP-116 and GAP-118 to
+  first and may cut through a tool exchange (GAP-126 on 2026-12-24, GAP-80 to GAP-94, GAP-97 to GAP-100, GAP-102, GAP-109 to GAP-116 and GAP-118 to
   GAP-123 and GAP-125 on 2026-12-23, GAP-72 and
   GAP-75 to GAP-79 on 2026-12-22, GAP-68 to GAP-71 on 2026-12-21, GAP-57 to GAP-64 on 2026-12-20, GAP-51 and GAP-55 on 2026-12-19, GAP-46, GAP-47 and GAP-50 on
   2026-12-18, GAP-45 on
@@ -390,8 +391,10 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   sandbox context).
 - **1 found when the same check asked what a stop of Core leaves, closed** (2026-12-23): every reply that was being
   written stayed `in_progress`, and its thread took no further Run (GAP-132, high, run execution context).
+- **1 more found by that check, closed** (2026-12-24): a summary was paid for whenever a context was full, so beside
+  a long task text at nearly every step (GAP-126, medium, coding context).
 
-All 123 gaps are registered: 122 are closed, and GAP-53 is open by decision, encoded as a strict
+All 124 gaps are registered: 123 are closed, and GAP-53 is open by decision, encoded as a strict
 expected failure. GAP-21 to GAP-24, all of the sandbox context,
 were first left open on purpose (the story that asked for the work forbade replacing production
 before acceptance, and each of them changes what operators run today); on 2026-12-14 the
@@ -401,7 +404,7 @@ what a deployer must do about it is in
 [../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md). A gap
 that is registered and not yet fixed is encoded as a strict expected failure
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated. The 122 closed ones keep their entries
+catalogue is updated. The 123 closed ones keep their entries
 (`status: closed`, resolution, regression tests), and required mutants that reopen them are
 killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
 release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
@@ -513,6 +516,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-124 | high | closed 2026-12-23 | X | INV-COD-12, INV-COD-13 | The results of one reply could end a coding Run and every later Run of its thread |
 | GAP-131 | high | closed 2026-12-23 | IX | INV-SBX-06, INV-COD-03 | The memory limit was looked at too seldom in a coding session, and not at all while a workspace was filled |
 | GAP-132 | high | closed 2026-12-23 | III, X | INV-RUN-12 | A stop of Core left every reply that was being written in progress, and its thread took no further Run |
+| GAP-126 | medium | closed 2026-12-24 | X | INV-COD-13, INV-COD-36 | Beside a long task text a coding Run paid for a summary at nearly every step |
 | GAP-117 | high | closed 2026-12-23 | III | INV-RUN-09 | On Llama models a call that came as data was lost, and the Run was completed after its first reply |
 | GAP-12 | low | closed 2026-12-12 | III | INV-CNV-01 | The detailed thread read never reports the owner |
 | GAP-34 | low | closed 2026-12-16 | I | INV-AUT-06 | Updating an Assistant read back another tenant's vector store |
@@ -3334,6 +3338,32 @@ on.
   `::test_a_long_talk_after_the_last_exchange_does_not_end_the_thread`.
 - **Guard**: M-COD12-32 to M-COD12-49, M-COD13-27, M-COD13-28, M-COD49-22 and M-COD49-23.
 
+### GAP-126: Beside a long task text a coding Run paid for a summary at nearly every step (closed)
+
+- **Where it was**: `orchestration/mixins/condensation_mixin.py::_condense`, which condensed a context whenever it
+  was over 80% of its budget, and `services/coding_condensation.py::Conversation.split`, which kept a quarter of the
+  budget beside a summary however much the task took.
+- **Impact**: a summary cannot shorten the task, which every call is sent whole. With a task of 60,000 characters on
+  a Kimi model the context was over 80% again right behind a summary, and 37 of 40 steps paid for another one
+  (4 with a task of 2,000 characters); on a deployment's own model of the default window 35 of 40 did with a task of
+  36,000. Where the task took nine tenths of the budget no summary was made at all, and each step left one
+  exchange out for good. A summary that was cut off or broken did not count as a reply of no use, so whoever paid
+  for the Run could pay for four calls in a row of which nothing was kept, where the limit is two. Ergo and Qwen3
+  Coder Next have room for such a task. The Runs' results were not wrong, and no owner's data was touched.
+- **Resolution**: the next summary is due when as much has come as the last one made room for, 30% of the budget.
+  Until then the context grows, then old outputs are masked, those of the last ten steps too, and only where masking
+  makes no room may a summary be made after a third of that. Less stays beside a summary where the room is
+  needed, what was left out before it stands in it, and its instruction names as many words as the model can
+  write. A summary that was paid for and is of no use counts as a reply of no use: the oldest exchanges are left
+  out without a call, and a lost reply right behind it ends the Run. INV-COD-12, INV-COD-13 and INV-COD-36 are
+  restated.
+- **Regression tests**:
+  `test_coding_context_room.py::test_a_long_task_text_does_not_buy_a_summary_at_every_step`,
+  `::test_room_is_made_without_a_call_until_the_next_summary_is_due`,
+  `::test_where_masking_does_not_help_a_third_of_that_is_enough_and_no_step_is_forgotten` and
+  `::test_a_lost_summary_and_a_lost_reply_behind_it_are_all_that_is_paid_for_in_a_row`.
+- **Guard**: M-COD12-50 to M-COD12-55, M-COD13-29 to M-COD13-50 and M-COD36-45 to M-COD36-51.
+
 ### GAP-97: a coding Run ended as completed on its model's word (closed)
 
 - **Where it was**: `engine/orchestrator_core.py::process_conversation`, which ended a Run as completed at the
@@ -3784,8 +3814,8 @@ Found by an independent reading of the whole change that asked what becomes of t
 
 ## What was verified and what was not
 
-- **Verified offline**: 3054 invariant test cases against the real production code (209 invariants,
-  17 contexts), 3072 required mutants (all killed), registry checks for catalogue, markers, kill
+- **Verified offline**: 3087 invariant test cases against the real production code (209 invariants,
+  17 contexts), 3107 required mutants (all killed), registry checks for catalogue, markers, kill
   list, closed gaps and rendered contracts. 156 of the cases and 14 of the mutants need a MySQL server
   on the same machine: about 13 minutes and 2 minutes. The other tests take about 2 to 13 minutes on 4 cores
   (688 seconds as an unprivileged user for the 2335 after the writers of one Run on a MySQL server

@@ -900,6 +900,18 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   eleven such results in one reply. Two more ways led to the same end: a command of 120,000 characters that
   the model had written itself, and a long talk without a tool behind the thread's last exchange, because
   all that follows that exchange counted as the end that stays.
+- **E105** (2026-12-24, read by the same check, then played with the real engine, the real managed transport and
+  ledger, and a scripted model and sandbox) Condensation started whenever a context was over 0.8 of its budget,
+  and beside a long task text it still was right behind a summary. Forty steps on a Kimi model, each with an
+  output of 9,000 characters, took 4 summaries when the task had 2,000 characters, 9 with 40,000 and 37 with
+  60,000; a deployment's own model of the default window took 4 with 2,000, 8 with 20,000 and 35 with
+  36,000. The own model did the same in the released version (4, 7 and 34, measured at `core-v1.84.0`); the
+  vision models have their smaller budget since T139. Ergo and Qwen3 Coder Next have the room for a task of
+  that length and took none. Where the task and the system message took 85% of the budget or more, no summary
+  was made at all: each step left one exchange out, and nothing stood for it. Calls for a summary were counted
+  apart from replies, so a summary, a reply, a summary and a reply that were all cut off were four paid calls
+  in a row, and nothing of them was kept. A summary was asked for in at most 1,500 words also where the model
+  may write 2,048 tokens, its reasoning among them, as on the Kimi models: one of that length cannot be whole.
 - **E108** (2026-12-23, played on the sandbox's own service and helper) A group of reads and a slow command
   could cost the session. While a command of an earlier call still ran in the terminal, the calls of a group ran
   one after another, but the service gives a group the time of its longest call and thirty seconds more, because
@@ -3145,6 +3157,28 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   refused with the code of an archive that is too large, which every client knows, and what it had made is removed
   as after any other refusal. Alternatives: a limit of the address space (Node.js reserves more than a session may
   hold); cgroups (`SANDBOX_GVISOR_CGROUPS`, which need a delegated cgroup that a container does not have by default).
+- **D130 A summary is paid for when as much has come as the last one made room for (T155, 2026-12-24).** What
+  calls for the next one is the work that came, not how full the context is: a task that takes half of the
+  budget fills it at every step (E105).
+  - *Grow, then mask, then summarise.* A context may grow from the start of condensation to the whole budget,
+    which costs nothing and leaves the prompt cache what it had. Then old outputs go, the last ten steps' too: the
+    model can ask for one again, and an exchange that is left out is gone with its call. Only long commands,
+    which masking leaves whole, buy a summary early, and not before a tenth of the budget has come.
+  - *The end that stays makes the room.* A quarter of the budget beside a long task leaves less than what the
+    next summary waits for, so as many of the newest exchanges stay as leave it.
+  - *Nothing is missing in all of them.* What had to be left out before a summary was due stands in the next one.
+  - *One count for every paid call that brought nothing.* D125 allows one further paid reply in a row. A summary
+    that was cut off is paid for like a reply, so it takes that one: room is made without a call, and a reply
+    of no use right behind it ends the Run. This was chosen when the work was planned; the maintainer, whose
+    decision D125 is, has not been asked about summaries.
+  - *What it costs.* On a model that may write 2,048 tokens, its reasoning among them, a cut-off summary and a
+    cut-off reply in a row are likelier than two replies, and end the Run where it had one more try. How often
+    that happens with a real model is not measured. The number of words now follows the limit.
+
+  Alternatives: a higher start of condensation (a longer task passes it as well); a summary of the task (the one
+  thing that must stay in its owner's words); a second try for a summary that was cut off, a tenth of the budget later
+  (it kept more of the history for a while, and was one paid call more); masking the newest result too (the
+  model would ask for it again at once). Rules: INV-COD-12, INV-COD-13 and INV-COD-36, restated.
 
 ## 5. Relation to each bounded context
 

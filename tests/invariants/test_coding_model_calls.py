@@ -1587,14 +1587,15 @@ def test_the_line_is_counted_and_stands_in_a_result_of_the_tool_alone(db, make):
 
 SUMMED = "Every total was one too high. cart.py was read, and nothing is changed yet."
 #: Of each family: how many stored exchanges are too much for its window, the output tokens that a
-#: call for a summary may take, and its effort. A model that reasons has room for that beside the
-#: summary, as far as its cap goes.
+#: call for a summary may take, its effort, and the words that the summary may have. A model that
+#: reasons has room for that beside the summary, as far as its cap goes.
 SUMMARIES = {
-    "ergo": (240, 4_096 + 16_384, "medium"),
-    "gpt_oss": (30, 16_000, "medium"),
-    # its window holds a million tokens, but Core sends it no more than 131,072 bytes
-    "kimi": (12, 2_048, "low"),
-    "qwen": (60, 4_096, None),
+    "ergo": (240, 4_096 + 16_384, "medium", "1,500"),
+    "gpt_oss": (30, 16_000, "medium", "1,500"),
+    # its window holds a million tokens, but Core sends it no more than 131,072 bytes; 1,500 words
+    # do not fit in what it may write
+    "kimi": (12, 2_048, "low", "750"),
+    "qwen": (60, 4_096, None, "1,500"),
 }
 
 
@@ -1617,7 +1618,7 @@ def test_each_family_is_asked_for_a_summary_as_for_its_other_replies(
     """The call for a summary is made by the worker of the Run's model. On Ergo it asked for what
     the managed transport refuses, so the oldest part of a long task was left out and nothing
     stood for it. In GPT-OSS's summary stood what the model had thought before it wrote."""
-    exchanges, limit, effort = SUMMARIES[family]
+    exchanges, limit, effort, words = SUMMARIES[family]
     thought = {"reasoning_content": FOUND}
     if family == "gpt_oss":
         thought = {"content": f"<reasoning>{FOUND}</reasoning>"}
@@ -1635,6 +1636,7 @@ def test_each_family_is_asked_for_a_summary_as_for_its_other_replies(
     assert asked["max_completion_tokens"] == limit
     assert asked.get("reasoning_effort") == answered.get("reasoning_effort") == effort
     assert "tools" not in asked
+    assert asked["messages"][0]["content"].endswith(f"in at most {words} words.")
     # it stands for what it covers, in the model's words alone, and nothing is left out
     (event,) = condensing._events(db, seen.bundle.thread.id)
     assert event.event_type == vocabulary.CONTEXT_SUMMARISED

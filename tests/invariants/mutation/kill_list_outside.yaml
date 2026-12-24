@@ -192,8 +192,8 @@ mutants:
     invariant: INV-COD-49
     file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
     edits:
-      - find: "        instruction = condensation.summary_request(whole)[0]\n"
-        replace: "        instruction = condensation.summary_request(\"\")[0]\n"
+      - find: "        instruction = condensation.summary_request(whole, words)[0]\n"
+        replace: "        instruction = condensation.summary_request(\"\", words)[0]\n"
     tests: [test_coding_outside.py::test_a_summary_is_told_whose_words_the_marks_hold]
     rationale: "The room that the longer instruction takes is not counted, and the call for a summary does not fit."
 

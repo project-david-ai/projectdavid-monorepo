@@ -691,7 +691,7 @@ def test_the_call_that_writes_a_summary_has_its_owners_mark_too(
     asked, answered = seen.calls
     mark = prompt_cache.owner_mark(seen.bundle.owner.id)
     assert asked["messages"][0]["content"] == (
-        f"{mark}\n\n{condensing.condensation.SUMMARY_INSTRUCTION}"
+        f"{mark}\n\n{condensing.condensation.SUMMARY_INSTRUCTION} 1,500 words."
     )
     assert answered["messages"][0]["content"].startswith(f"{mark}\n\n")
     assert "All tests pass." in json.dumps(answered["messages"])

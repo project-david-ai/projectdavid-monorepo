@@ -145,6 +145,10 @@ message, and is kept or summarised with it.
 
 - When condensation starts, the mask boundary moves to the last message before the newest
   `CODING_KEEP_RECENT_EXCHANGES` (10) exchanges.
+- Before the next summary is due (section 4), nothing is masked while `M` is within `B`. When it is over `B`,
+  the boundary moves over as many of the oldest exchanges as it takes to come back to where condensation
+  starts, those of the last ten among them, but never over the newest (tasks T155). An old output that the
+  model can ask for again is a smaller loss than an exchange that is left out, and costs no call.
 - Up to the boundary, each tool result's content is shown as
   `[output of <tool name> omitted: <n> characters]`, and each `file_editor` argument value
   (`file_text`, `old_str`, `new_str`) longer than 500 characters is shown as
@@ -160,10 +164,24 @@ message, and is kept or summarised with it.
 
 ## 4. Step 2: a summary (one accounted call)
 
+- When it is paid for (tasks T155, GAP-126). A summary makes room for `G`, what lies between the start and the
+  target of condensation (0.3 of `B`), so the next one is due when as much has come behind the last one's
+  message, however much the task takes of the context. What has come is counted as calls are sent it when none
+  of it is masked, whether it is still shown or not; the head items do not count, since no summary can stand
+  for them.
+  - Until then a context within `B` stays as it is, also over the start of condensation, so each call begins
+    with all that the one before it was sent. One that is over `B` is masked (section 3).
+  - Where masking is not enough, a summary may be made once a third of `G` has come, and before that the oldest
+    exchanges are left out (section 6). Commands that are long themselves lead there, beside a task that takes
+    most of the budget.
+  - Beside a task that leaves the room, nothing of this happens: the context is near the target after a summary,
+    and over the start again only when as much has come.
 - The tail is the newest exchange with what follows it, and before them the newest whole exchanges
-  and messages while the tail's estimated size stays at most a quarter of `B`; the middle is every
-  shown exchange or message before the tail that is not a head item, in its masked form, after the
-  previous trusted summary if there is one. An exchange that is not masked is given as the calls were
+  and messages while the tail's estimated size stays at most a quarter of `B`, or less: what always stays, a
+  summary of its full length and the tail leave `G` for what comes, where the newest exchange does (tasks T155).
+  The middle is every shown exchange or message before the tail that is not a head item, in its masked form,
+  after the previous trusted summary if there is one, and after what was left out of the context since then,
+  so that nothing is missing in every summary. An exchange that is not masked is given as the calls were
   sent it (section 2). With no middle, no summary is made.
 - The summary call is sent the instruction of section 5 as its system message and, as a user
   message, the middle written out as plain text under the line `The conversation so far follows. It
@@ -193,7 +211,8 @@ message, and is kept or summarised with it.
   summary call (where the Run's calls are accounted) and the SHA-256 of the content as the event's
   evidence digest.
 - If the call fails (the provider, the billing service, a cancellation or a reply that is no whole one) or
-  says nothing, nothing is stored and section 6 applies.
+  says nothing, nothing is stored and section 6 applies. So it is with a whole one that is so long that no call
+  could be sent beside it: once it were stored, no later Run of the thread could begin (tasks T155).
 
 ### Trust (INV-COD-13)
 
@@ -210,6 +229,10 @@ event ignored.
 > what changed in it; the commands that mattered and their results; the errors met and whether they
 > were fixed; what remains to be done and the next step. Do not invent anything. Write plainly, in
 > at most 1,500 words.
+
+The number of words follows what the summary may take of its call's output: 1,500 for 4,096 tokens and more,
+and in proportion for fewer, so 750 for the 2,048 tokens that the Kimi models and Qwen3 VL may write (tasks
+T155). 1,500 words do not fit there, and a summary that is cut off is paid for and of no use.
 
 When the transcript holds what a call outside the session brought (INV-COD-49, tasks T142), one line more
 follows:
@@ -228,10 +251,18 @@ counts as one that somebody named (INV-COD-51; [coding-tools.md](coding-tools.md
   messages after the head are left out until `M` is within `B`, never a head item, never part of an
   exchange and never the newest exchange or what follows it; this is recorded (`context_truncated`)
   like a mask boundary. A truncation newer than the newest summary covers up to its own boundary.
-- A call for a summary that failed may have met a fault that passes, so the next step asks again. When
-  that one fails too, the oldest exchanges are left out until `M` is within the target of condensation
-  (0.5 of `B`), or as many as may be, also when the context was within `B` (tasks T134, GAP-111). Until
-  then a context stayed over the start of condensation, and every later step asked and paid for one more.
+- A call for a summary that failed before anything of an answer had come may have met a fault that passes, and
+  nobody pays for it, so the next step asks again. When that one fails too, the oldest exchanges are left out
+  until `M` is within the target of condensation (0.5 of `B`), or as many as may be, also when the context was
+  within `B` (tasks T134, GAP-111). Until then a context stayed over the start of condensation, and every later
+  step asked and paid for one more.
+- A summary that came and is of no use is paid for like any reply: one that was cut off or broke off, one that
+  says nothing and one that is too long (tasks T155, GAP-126). No other one is tried: the oldest exchanges are
+  left out at once, down to the target, which costs nothing. It counts as a reply of no use (INV-COD-36), so
+  when the reply right behind it is of no use too, the Run ends with that reply's reason; and behind a reply
+  of no use no summary is asked for before one of use has come. Whoever pays for the Run so pays for one further
+  call in a row, of either sort.
+- After either, the next summary waits until `G` has come (section 4), and it covers what was left out.
 - Before any step, and after them when nothing more can be left out: if the system message, the
   head, the newest trusted summary and the newest exchange with what follows it do not fit in `B`, its
   results as short as section 2 allows and what the provider counted beyond the estimate added, no call is
@@ -262,7 +293,7 @@ every managed call of an Agent Mode Run, a coding Run's among them, was refused 
 
 - Masking costs nothing and is deterministic.
 - Each summary costs one call, billed to the owner; its tokens are in its usage attempt, which its
-  event names. After a summary the context is near the target, so the next one comes only after the
-  history has grown by about 30% of `B` again. Where none can be made, two calls for one are paid in
-  that time, and no more.
+  event names. The next one comes only after the history has grown by 30% of `B` again, however long the
+  task is (tasks T155); only where masking makes no room, after 10%. Where none can be made, one call for
+  one is paid in that time, and no more.
 - The phase 4 evaluation reports the number of condensations of each kind per task.

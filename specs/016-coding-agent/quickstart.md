@@ -467,7 +467,7 @@ default used and the setting named in the log (contracts/context-condensation.md
 ```bash
 CODING_CONDENSE_AT=0.8              # condense past this share of the input budget
 CODING_CONDENSE_TARGET=0.5          # and aim at this share
-CODING_KEEP_RECENT_EXCHANGES=10     # the newest exchanges that are never masked
+CODING_KEEP_RECENT_EXCHANGES=10     # the newest exchanges that stay unmasked while there is room
 CODING_SUMMARY_MAX_TOKENS=4096      # the budget of a summary, without a managed model's reasoning
 CODING_DEFAULT_CONTEXT_WINDOW=32768 # a model with no window in the registry, its deployment or MODEL_LIMITS
 ```

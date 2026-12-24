@@ -183,7 +183,7 @@ mutants:
     invariant: INV-COD-13
     file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
     edits:
-      - find: "                    aim = config.target * budget\n"
+      - find: "                    aim = target\n"
         replace: "                    aim = budget\n"
     tests: ["test_coding_model_calls.py::test_a_summary_that_cannot_be_made_is_not_asked_for_at_every_step"]
     rationale: "A summary that fails is asked for, and paid, at every step."
@@ -210,8 +210,8 @@ mutants:
     invariant: INV-COD-13
     file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
     edits:
-      - find: "                    self._condensation_failed = 0\n                    aim"
-        replace: "                    aim"
+      - find: "                    self._condensation_failed = 0\n                    self._condensation_cut"
+        replace: "                    self._condensation_cut"
     tests: ["test_coding_model_calls.py::test_a_summary_that_cannot_be_made_is_not_asked_for_at_every_step"]
     rationale: "After the first cut one failure is enough for the next one."
 

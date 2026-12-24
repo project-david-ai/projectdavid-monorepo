@@ -519,9 +519,11 @@ def test_every_context_of_two_coding_runs_keeps_the_task_the_request_and_whole_e
     # each summary call: the fixed instruction, a transcript, no tools, the bounded budget, in
     # which a managed model that reasons has room for that
     cap = min(4_096 + 16_384, 16_000) if window == "managed" else min(4_096, 2_048)
+    # and that many words that a whole summary has room for them
+    words = "1,500" if window == "managed" else "750"
     for messages, max_tokens in summariser.requests:
         assert [m["role"] for m in messages] == ["system", "user"]
-        assert messages[0]["content"] == condensation.SUMMARY_INSTRUCTION
+        assert messages[0]["content"] == f"{condensation.SUMMARY_INSTRUCTION} {words} words."
         assert messages[1]["content"].startswith(condensation.TRANSCRIPT_HEADER)
         assert max_tokens == cap
     # every summary message is the platform's, recorded with its digest, and holds no secret
@@ -1477,7 +1479,7 @@ def test_a_summary_is_one_accounted_call_of_the_runs_own_model_without_tools(
     assert asked["model"] == answered["model"] == QWEN.removeprefix("bedrock/")
     assert asked["messages"][0] == {
         "role": "system",
-        "content": condensation.SUMMARY_INSTRUCTION,
+        "content": f"{condensation.SUMMARY_INSTRUCTION} 1,500 words.",
     }
     assert [m["role"] for m in asked["messages"]] == ["system", "user"]
     assert asked["messages"][1]["content"].startswith(condensation.TRANSCRIPT_HEADER)
