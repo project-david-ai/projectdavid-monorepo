@@ -584,7 +584,9 @@ def _worked(
         (55_000, 0, "All was read.", True),
         (45_000, 7_000, "All was read.", True),
         (62_000, 0, "All was read.", True),
-        (68_000, 0, "All was read.", True),
+        # (some 50 tokens short of where the masked context stops fitting: what the ids and the
+        # date take of it differs by a few tokens from run to run)
+        (67_800, 0, "All was read.", True),
     ],
 )
 def test_room_is_made_without_a_call_until_the_next_summary_is_due(

@@ -3912,7 +3912,7 @@ def test_a_strict_stream_still_refuses_the_cut_off_reply_of_any_other_run(
     # only a reply that the provider says its budget cut off is handed over, and only a
     # coding Run's
     with pytest.raises(
-        ValueError, match="without tool_calls finish|without a complete turn"
+        ValueError, match="without tool_calls finish|The model's answer broke off"
     ):
         _strict_turn(worker, model)
 

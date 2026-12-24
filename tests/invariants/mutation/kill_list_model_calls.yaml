@@ -343,7 +343,7 @@ mutants:
     invariant: INV-COD-36
     file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
     edits:
-      - find: "                    if self._coding and is_passing(stream_exc):\n                        raise SafeError(_what_failed(stream_exc)) from stream_exc\n\n"
+      - find: "                    if self._coding and is_passing(stream_exc):\n                        words = _what_failed(stream_exc)\n                        raise SafeError(words) from stream_exc\n\n"
         replace: ""
     tests: [test_coding_model_calls.py::test_the_owner_pays_for_one_more_answer_that_breaks_off_in_a_row]
     rationale: "The owner reads that something failed inside, and not that the model's reply did not arrive whole."

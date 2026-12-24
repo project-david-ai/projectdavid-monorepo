@@ -1268,7 +1268,8 @@ class OrchestratorCore(
                         continue
 
                     if self._coding and is_passing(stream_exc):
-                        raise SafeError(_what_failed(stream_exc)) from stream_exc
+                        words = _what_failed(stream_exc)
+                        raise SafeError(words) from stream_exc
 
                     authored = public_text(stream_exc, "")
                     await fail_run(self._native_exec, run_id, authored or RUN_FAILED)
