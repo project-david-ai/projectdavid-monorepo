@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3002 mutants. The 1809 of the context `coding` stand in [a list of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3009 mutants. The 1809 of the context `coding` stand in [a list of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1161,6 +1161,13 @@ The list has 3002 mutants. The 1809 of the context `coding` stand in [a list of 
 | M-PI22-32 | PI-22 | `apps/core/src/api/entities_api/services/execution_lifecycle_reconciler.py` | The ledger's repair program reads from before its own wait, so what it reads without a lock does not show what the worker's own end wrote. | `test_every_writer_of_a_run_takes_its_rows_in_the_same_order`, `test_no_transaction_of_core_writes_to_a_runs_record_without_the_request` |
 | M-RUN-43 | INV-RUN-04 | `apps/core/src/api/entities_api/services/runs_service.py` | The refusal that the engine met is stored as the failure of a Run that its owner cancelled. | `test_a_cancel_that_the_engine_meets_at_its_own_write_is_no_failure_of_the_run`, `test_a_failure_that_waited_for_the_cancel_is_not_written` |
 | M-RUN-44 | INV-RUN-04 | `apps/core/src/api/entities_api/services/runs_service.py` | The write does not wait for the cancel that is under way, so it finds the Run at work and leaves the text of a failure in the cancelled Run. | `test_a_failure_that_waited_for_the_cancel_is_not_written` |
+| M-RUN11-21 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A provider that quotes the request which it refuses writes the owner's task into the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
+| M-RUN11-22 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A provider that names the key which it does not accept writes the owner's key into the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
+| M-RUN11-23 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A secret that a server names as one stands in the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[vllm]` |
+| M-RUN11-24 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | The error carries the provider's whole answer, and whoever logs the error logs the answer. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
+| M-RUN11-25 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/ollama_client.py` | Ollama's answer is shortened and not looked through for secrets. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[ollama]` |
+| M-RUN11-26 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/vllm_raw_stream.py` | vLLM's answer is shortened and not looked through for secrets. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[vllm]` |
+| M-RUN11-27 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | Nothing says what the provider had against the request, so an operator cannot repair it. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
 | M-SDK01-01 | INV-SDK-01 | `packages/sdk/src/projectdavid_code/__init__.py` | The command starts as any program does that imports the SDK. | `test_a_key_without_an_address_goes_to_the_default_one`, `test_what_the_user_did_not_set_is_asked_for_and_never_taken_from_a_file` |
 | M-SDK01-02 | INV-SDK-01 | `packages/sdk/src/projectdavid_code/__init__.py` | The reading is turned off once the SDK is imported, when the file has been read. | `test_a_key_without_an_address_goes_to_the_default_one`, `test_the_command_speaks_to_the_platform_that_its_user_named` |
 | M-SDK01-03 | INV-SDK-01 | `packages/sdk/src/projectdavid_code/__init__.py` | The start imports the SDK at the top of its module, as modules usually do. | `test_a_key_without_an_address_goes_to_the_default_one`, `test_the_command_speaks_to_the_platform_that_its_user_named` |

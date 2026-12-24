@@ -17,6 +17,7 @@ Each class keeps the type and the text that its place always raised, so a caller
 
 from __future__ import annotations
 
+import re
 from typing import Any, AsyncIterable, Optional
 
 import httpx
@@ -35,6 +36,31 @@ BROKEN_OFF = frozenset(
         "malformed_sse",
     }
 )
+
+
+#: Where a secret stands in what a server says: behind the name of one.
+_SECRETS = (
+    (re.compile(r"(?i)\bBearer\s+[^\s,;]+"), "Bearer [REDACTED]"),
+    (
+        re.compile(
+            r"(?i)\b(?:api[_ -]?key|authorization|access[_ -]?token|secret)\s*[:=]\s*[^\s,;]+"
+        ),
+        "[REDACTED]",
+    ),
+)
+
+
+def server_words(said: Any, *keys: str, most: int = 300) -> str:
+    """What a server says of its own failure, as Core's log may hold it (INV-RUN-11): short, because
+    servers repeat what they were sent, without known secrets and without the ``keys`` that it was
+    called with. It goes nowhere else: no exception holds it, whose text may be shown or logged whole.
+    """
+    text = str(said or "")
+    for key in filter(None, keys):
+        text = text.replace(key, "[REDACTED]")
+    for secret, instead in _SECRETS:
+        text = secret.sub(instead, text)
+    return text[:most]
 
 
 class PassingFault(Exception):

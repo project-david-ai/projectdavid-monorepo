@@ -9,6 +9,7 @@ from typing import Any, AsyncGenerator, Dict, List, Optional
 import httpx
 from anyio import CancelScope
 from anyio.lowlevel import checkpoint
+from projectdavid_common.utilities.logging_service import LoggingUtility
 
 # Use one import identity across the legacy and src.api package paths.
 from src.api.entities_api.clients.inference_accounting_context import (
@@ -18,7 +19,7 @@ from src.api.entities_api.services.request_activity import request_activity
 
 from .bedrock_models import MODELS, permits_qwen_vl_commissioning, valid_stop
 from .bedrock_runtime_config import BedrockRuntimeConfig, is_bedrock_runtime_url
-from .call_faults import ProviderFault, is_passing_status
+from .call_faults import ProviderFault, is_passing_status, server_words
 from .inference_usage import ChatCompletionFinalUsageMeter, InferenceAttemptMeter
 from .managed_billing_bridge import ManagedBillingBridge
 from .managed_vision import prepare_managed_vision_request
@@ -32,6 +33,7 @@ from .prompt_cache import mark_request
 _CLIENT_CACHE_SECRET = os.urandom(32)
 _ACTIVE_CLIENTS: Dict[tuple[str, str], "AsyncUnifiedInferenceClient"] = {}
 _REJECTION_LOG = logging.getLogger("projectdavid.billing_reconciliation")
+_LOG = LoggingUtility()
 
 
 class ManagedRequestRejected(RuntimeError):
@@ -455,12 +457,18 @@ class AsyncUnifiedInferenceClient:
                         if is_passing_status(response.status_code):
                             raise ProviderFault("Inference provider unavailable.")
                         raise RuntimeError("Inference provider unavailable.")
-                    error_content = await response.aread()
-                    err_msg = f"Error {response.status_code}: {error_content.decode()}"
+                    said = (await response.aread()).decode(errors="replace")
+                    _LOG.error(
+                        "The provider answered with HTTP %d: %s",
+                        response.status_code,
+                        server_words(said, self.api_key),
+                    )
                     if self.enable_chunk_logging:
                         self.file_logger.error("HTTP ERROR: %s", response.status_code)
                     raise httpx.HTTPStatusError(
-                        err_msg, request=response.request, response=response
+                        f"The provider answered with HTTP {response.status_code}.",
+                        request=response.request,
+                        response=response,
                     )
 
                 async for line in response.aiter_lines():

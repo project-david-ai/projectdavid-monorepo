@@ -65,3 +65,61 @@ mutants:
         replace: '            return rest if rest.startswith("/") else "/"'
     tests: ["test_coding_egress.py::test_the_host_is_sent_the_target_that_the_rules_read[https://pypi.org?a=/simple/-/?a=/simple/]"]
     rationale: "A host is asked for another address than the one that its client named."
+
+  # ---------------------------------------------------------------- INV-RUN-11: what a server says of its refusal
+  - id: M-RUN11-21
+    invariant: INV-RUN-11
+    file: apps/core/src/api/entities_api/clients/call_faults.py
+    edits:
+      - find: "    return text[:most]\n"
+        replace: "    return text\n"
+    tests: ["test_coding_reply_ends.py::test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]"]
+    rationale: "A provider that quotes the request which it refuses writes the owner's task into the log."
+  - id: M-RUN11-22
+    invariant: INV-RUN-11
+    file: apps/core/src/api/entities_api/clients/call_faults.py
+    edits:
+      - find: "    for key in filter(None, keys):\n        text = text.replace(key, \"[REDACTED]\")\n"
+        replace: ""
+    tests: ["test_coding_reply_ends.py::test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]"]
+    rationale: "A provider that names the key which it does not accept writes the owner's key into the log."
+  - id: M-RUN11-23
+    invariant: INV-RUN-11
+    file: apps/core/src/api/entities_api/clients/call_faults.py
+    edits:
+      - find: "    for secret, instead in _SECRETS:\n        text = secret.sub(instead, text)\n"
+        replace: ""
+    tests: ["test_coding_reply_ends.py::test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[vllm]"]
+    rationale: "A secret that a server names as one stands in the log."
+  - id: M-RUN11-24
+    invariant: INV-RUN-11
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "                        f\"The provider answered with HTTP {response.status_code}.\",\n"
+        replace: "                        f\"Error {response.status_code}: {said}\",\n"
+    tests: ["test_coding_reply_ends.py::test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]"]
+    rationale: "The error carries the provider's whole answer, and whoever logs the error logs the answer."
+  - id: M-RUN11-25
+    invariant: INV-RUN-11
+    file: apps/core/src/api/entities_api/clients/ollama_client.py
+    edits:
+      - find: "                    server_words(body.decode(errors=\"replace\")),\n"
+        replace: "                    body.decode(errors=\"replace\")[:300],\n"
+    tests: ["test_coding_reply_ends.py::test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[ollama]"]
+    rationale: "Ollama's answer is shortened and not looked through for secrets."
+  - id: M-RUN11-26
+    invariant: INV-RUN-11
+    file: apps/core/src/api/entities_api/clients/vllm_raw_stream.py
+    edits:
+      - find: "                            server_words(body.decode(errors=\"replace\")),\n"
+        replace: "                            body.decode(errors=\"replace\")[:300],\n"
+    tests: ["test_coding_reply_ends.py::test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[vllm]"]
+    rationale: "vLLM's answer is shortened and not looked through for secrets."
+  - id: M-RUN11-27
+    invariant: INV-RUN-11
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "                        server_words(said, self.api_key),\n"
+        replace: "                        \"\",\n"
+    tests: ["test_coding_reply_ends.py::test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]"]
+    rationale: "Nothing says what the provider had against the request, so an operator cannot repair it."

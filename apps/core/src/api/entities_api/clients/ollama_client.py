@@ -9,7 +9,7 @@ from typing import Any, AsyncGenerator, Dict, List
 import httpx
 from projectdavid_common.utilities.logging_service import LoggingUtility
 
-from src.api.entities_api.clients.call_faults import http_fault
+from src.api.entities_api.clients.call_faults import http_fault, server_words
 
 LOG = LoggingUtility()
 
@@ -248,7 +248,7 @@ async def stream_ollama_raw(
                 LOG.error(
                     "Ollama: HTTP %d: %s",
                     response.status_code,
-                    body.decode(errors="replace")[:300],
+                    server_words(body.decode(errors="replace")),
                 )
                 raise http_fault("Ollama", response.status_code)
 

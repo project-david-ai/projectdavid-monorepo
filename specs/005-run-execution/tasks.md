@@ -285,3 +285,10 @@ required mutants, and one open gap (GAP-53).
 ## Phase 23: An empty turn is one of the replies that are of no use
 
 - [X] T063 LOW [US5] Let an empty turn of a coding run share its second try with a reply that broke off or was cut off, so that whoever pays for the run pays for one further reply in a row and no more (PI-13 restated; FR-065 of [016](../016-coding-agent/tasks.md)). The engine's constant is `LOST_REPLY_RETRIES` now. Every other run keeps what it had [done 2026-12-23: `orchestration/engine/orchestrator_core.py`; the tests are the coding agent's; M-PI13-05, M-PI13-06 and M-PI13-08 follow the new lines] (016: T149; 001: T170)
+
+## Phase 24: What an independent reading of the whole change found
+
+- [X] T064 MEDIUM [US10] Quote every model's server by one function, and let no error carry its answer (GAP-122; INV-RUN-11 restated; FR-016): the client of the cloud's providers put the whole answer to a refused request into the error that it raised, and the engine writes that error into the log. The workers of a deployment's own servers wrote 300 characters of such an answer, but looked for no secrets in it [done 2026-12-23: `clients/call_faults.py` (`server_words`), `clients/unified_async_client.py`, `clients/vllm_raw_stream.py`, `clients/ollama_client.py`, `clients/delta_normalizer.py`; one new test function of 12 cases in `tests/invariants/test_coding_reply_ends.py`; M-RUN11-21 to M-RUN11-27] (001: T178)
+
+**Checkpoint (2026-12-23, what a server says)**: this context has 16 invariants, 69 test functions and 204
+required mutants, and one open gap (GAP-53).

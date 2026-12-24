@@ -14,6 +14,7 @@ from src.api.entities_api.clients.call_faults import (
     BrokenAnswer,
     ProviderFault,
     UnreadCall,
+    server_words,
 )
 
 load_dotenv()
@@ -479,24 +480,12 @@ class DeltaNormalizer:
                     if not isinstance(error, dict):
                         error = {"message": str(error)}
 
-                    def safe_detail(value):
-                        text = str(value or "")
-                        text = re.sub(
-                            r"(?i)\bBearer\s+[^\s,;]+", "Bearer [REDACTED]", text
-                        )
-                        text = re.sub(
-                            r"(?i)\b(?:api[_ -]?key|authorization|access[_ -]?token|secret)\s*[:=]\s*[^\s,;]+",
-                            "[REDACTED]",
-                            text,
-                        )
-                        return text[:1000]
-
                     LOG.error(
                         "PROVIDER_ERROR run=%s code=%r type=%r message=%r",
                         run_id,
-                        safe_detail(error.get("code")),
-                        safe_detail(error.get("type")),
-                        safe_detail(error.get("message")),
+                        server_words(error.get("code")),
+                        server_words(error.get("type")),
+                        server_words(error.get("message")),
                     )
                     raise (BrokenAnswer if answer.began else ProviderFault)(
                         "Provider returned an error in the inference stream"

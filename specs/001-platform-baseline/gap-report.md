@@ -91,7 +91,7 @@ INV-COD-13 and INV-COD-49 restated, no amendment) |
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 3002 of 3002 required mutants of those guards are killed by the suite. The
+enforced in code, and 3009 of 3009 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -3535,7 +3535,13 @@ Found when the log of the whole stack was read after one task on every kind of m
   to the socket `test_tooling.py::test_the_log_says_nothing_of_what_a_command_or_a_program_was_or_wrote`: 27 cases,
   of which 22 fail on the lines as they were. Core's own test of the workers' log
   calls had read six workers and reads all of them (`test_inference_log_hardening.py`).
-- **Guard**: M-RUN11-01 to M-RUN11-20.
+- **Completed the same day (005 T064)**: an independent reading of the change found one place more. When a cloud
+  provider refused a request (HTTP 400 and the like), its whole answer stood in the error that Core raised, and the
+  engine logs that error; such an answer can repeat what was sent. Every server is quoted by one function now
+  (`call_faults.py::server_words`), with at most 300 characters of its answer, without known secrets and without the
+  key of the call, and the error holds the status alone.
+  `::test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal`, on 12 kinds of worker.
+- **Guard**: M-RUN11-01 to M-RUN11-27.
 - **For an operator**: lines that an older version wrote stay in the log until it is deleted.
 
 ## A call that nobody can read (closed on 2026-12-23)
@@ -3723,8 +3729,8 @@ Found when the rule for replies that are of no use was built, and it was asked w
 
 ## What was verified and what was not
 
-- **Verified offline**: 2904 invariant test cases against the real production code (208 invariants,
-  17 contexts), 3002 required mutants (all killed), registry checks for catalogue, markers, kill
+- **Verified offline**: 2916 invariant test cases against the real production code (208 invariants,
+  17 contexts), 3009 required mutants (all killed), registry checks for catalogue, markers, kill
   list, closed gaps and rendered contracts. 156 of the cases and 14 of the mutants need a MySQL server
   on the same machine: about 13 minutes and 2 minutes. The other tests take about 2 to 13 minutes on 4 cores
   (688 seconds as an unprivileged user for the 2335 after the writers of one Run on a MySQL server

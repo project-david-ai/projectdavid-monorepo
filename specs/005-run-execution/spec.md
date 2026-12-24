@@ -355,6 +355,8 @@ conversation, and long after its owner has deleted it.
 3. **Given** the computer tool or the code interpreter, **Then** the log holds neither the commands and the code
    nor what they print, nor the ticket of the room, and still says that something failed and what the sandbox
    calls it (INV-RUN-11).
+4. **Given** a model's server that refuses a request and quotes it, **Then** the log holds the status and the
+   beginning of its answer, without the key, and no more (INV-RUN-11; T064).
 
 ### Edge Cases
 
@@ -489,8 +491,8 @@ conversation, and long after its owner has deleted it.
   sent or what it says, thinks, decides or calls, also where Core cannot read that, nor the commands and the code
   that its tools run, what those print, or the ticket of their room, on whichever worker and whether the run is a
   chat or a coding task. A line MUST name the run where it speaks of one, and MAY name the model, the tool, sizes
-  and what failed. What a model's server says of its own failure MAY be written, shortened and without known
-  secrets. Invariant: INV-RUN-11.
+  and what failed. The beginning of what a model's server says of its own failure MAY be written, without known
+  secrets and without the key of the call; an error that Core raises MUST NOT carry it. Invariant: INV-RUN-11.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -538,7 +540,7 @@ Full model: [data-model.md](data-model.md).
   same day with INV-RUN-09 restated; its regression test and 5 required mutants guard it. GAP-122 (medium: two
   workers wrote every conversation into Core's log, and a call that could not be read, the computer's commands
   and the interpreter's errors stood there too) was found in the log of the same runs and closed that day with
-  INV-RUN-11, which is new; its regression tests and 20 required mutants guard it.
+  INV-RUN-11, which is new; its regression tests and 27 required mutants guard it.
 - **SC-004**: The run status vocabulary is identical across runs, the ledger, the reconciler and
   the SDK (INV-ARC-02 in [001](../001-platform-baseline/spec.md), PI-11 in
   [012](../012-client-sdk/spec.md)).

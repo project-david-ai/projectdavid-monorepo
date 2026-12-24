@@ -38,7 +38,7 @@ import httpx
 from dotenv import load_dotenv
 from projectdavid_common.utilities.logging_service import LoggingUtility
 
-from src.api.entities_api.clients.call_faults import http_fault
+from src.api.entities_api.clients.call_faults import http_fault, server_words
 from src.api.entities_api.clients.renderers.deepseek import _render_deepseek
 from src.api.entities_api.clients.renderers.gemma import _render_gemma
 from src.api.entities_api.clients.renderers.gpt_oss import _render_gpt_oss
@@ -487,7 +487,7 @@ class VLLMRawStream:
                         LOG.error(
                             "VLLMRawStream ▸ HTTP %d: %s",
                             response.status_code,
-                            body.decode(errors="replace")[:300],
+                            server_words(body.decode(errors="replace")),
                         )
                         raise http_fault("vLLM", response.status_code)
 

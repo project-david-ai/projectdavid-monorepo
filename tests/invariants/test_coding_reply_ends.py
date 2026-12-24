@@ -86,9 +86,10 @@ LOCAL = {"ollama", "vllm"}
 
 
 def said(text=None, *, thinks=None, finish="stop", done=True, **more):
-    """One answer of the server. ``more``: ``status`` (an HTTP error), ``raises`` (no answer),
-    ``broken`` (what ends the stream), ``garbage`` (a frame that is no JSON), ``error`` (one
-    that reports a failure) and ``as_text`` (its calls stay text where they are due as data)."""
+    """One answer of the server. ``more``: ``status`` (an HTTP error, of which it says the text),
+    ``raises`` (no answer), ``broken`` (what ends the stream), ``garbage`` (a frame that is no
+    JSON), ``error`` (one that reports a failure) and ``as_text`` (its calls stay text where they
+    are due as data)."""
     fields = dict(status=200, raises=None, broken=None, garbage="", error=None, as_text=False)
     return SimpleNamespace(
         **{**fields, **more}, text=text, thinks=thinks, finish=finish, done=done
@@ -198,7 +199,7 @@ def play(db, make, monkeypatch, kind, script, *, coding=True, key="k", steps=Non
         if answer.raises is not None:
             raise answer.raises
         if answer.status != 200:
-            return httpx.Response(answer.status, text="h-31 is away")
+            return httpx.Response(answer.status, text=answer.text or "h-31 is away")
         text = _frames(request.url.path, answer, kind in CALLS_ARE_DATA)
 
         class Body(httpx.AsyncByteStream):
@@ -1406,6 +1407,25 @@ def test_the_log_holds_nothing_of_a_chat(db, make, monkeypatch, caplog, capsys, 
     logged = _logged(caplog, capsys)
     assert chat.bundle.run.id in logged
     assert [words for words in SAID if words in logged] == []
+
+
+@pytest.mark.invariant("INV-RUN-11", "INV-RUN-10")
+@pytest.mark.parametrize("kind", WORKERS)
+def test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal(
+    db, make, monkeypatch, caplog, capsys, kind
+):
+    """A server repeats what it was sent, and the key. The cloud's providers were quoted whole, in
+    a text that the engine logs with every failure."""
+    caplog.set_level(logging.DEBUG)
+    key = "k-31-of-the-owner"
+    refusal = f"no such field, key {key}, api_key: k-32, sent: {'.' * 400} {TASK}"
+    seen = play(db, make, monkeypatch, kind, [said(refusal, status=400)], key=key)
+
+    assert seen.run.status == "failed" and len(seen.calls) == 1
+    logged = _logged(caplog, capsys)
+    assert "HTTP 400" in logged and "no such field" in logged
+    assert TASK not in logged and "k-32" not in logged
+    assert kind in LOCAL or key not in logged
 
 
 class _Socket:
