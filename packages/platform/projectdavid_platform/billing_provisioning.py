@@ -37,6 +37,10 @@ MANAGED_SECRET_FILENAME = "managed-bridge-secret"  # nosec B105
 VECTOR_SECRET_FILENAME = "vector-storage-secret"  # nosec B105
 POLICY_FILENAME = "managed-bridge-policy.json"
 
+TOOL_SECRET_FILENAME = "platform-tool-bridge-secret"  # nosec B105
+TOOL_POLICY_FILENAME = "platform-tool-bridge-policy.json"
+TOOL_MOUNT = "/run/secrets/platform_tool_bridge_secret"  # nosec B105
+TOOL_ENABLED = "PLATFORM_TOOL_BILLING_TRANSPORT_ENABLED=true"
 CORE_MANAGED_SECRET_MOUNT = "/run/secrets/managed_bridge_secret"  # nosec B105
 CORE_VECTOR_SECRET_MOUNT = "/run/secrets/vector_storage_secret"  # nosec B105
 PORTAL_BRIDGE_URL = "http://portal-backend:8000"
@@ -152,6 +156,26 @@ def _ensure_bridge_secret(
     return SecretProvisionStatus(path=path, created=True), generated
 
 
+def _tool_secret(directory: Path) -> str:
+    try:
+        raw = (directory / TOOL_SECRET_FILENAME).read_text(encoding="utf-8")
+        policy = json.loads((directory / TOOL_POLICY_FILENAME).read_bytes())
+    except (OSError, ValueError):
+        raise BillingProvisioningError(
+            "Provide the existing platform tool bridge secret and JSON policy in credentials/."
+        ) from None
+    if not isinstance(policy, dict) or not policy:
+        raise BillingProvisioningError(
+            "Expected a non-empty platform tool policy object."
+        )
+    return _validate_hex_secret(raw, "platform tool bridge secret")
+
+
+def _distinct_tools(tool: str, managed: str, vector: str) -> None:
+    if any(hmac.compare_digest(tool, other) for other in (managed, vector)):
+        raise BillingProvisioningError("Platform tool bridge secret must be distinct.")
+
+
 def validate_existing_billing_secrets(runtime_dir: Path) -> None:
     """Fail closed before Core startup if provisioned bridge secrets are missing or corrupt."""
     overlay = runtime_dir / BILLING_OVERLAY_FILENAME
@@ -165,7 +189,7 @@ def validate_existing_billing_secrets(runtime_dir: Path) -> None:
     if not managed_path.is_file() or not vector_path.is_file():
         raise BillingProvisioningError(
             "Billing overlay is present, but bridge secret files are missing. "
-            "Re-run: pdavid provision-billing --portal-dir <path-to-projectdavid-portal>"
+            "Restore the original credentials before proceeding."
         )
 
     managed = _validate_hex_secret(
@@ -180,6 +204,9 @@ def validate_existing_billing_secrets(runtime_dir: Path) -> None:
         raise BillingProvisioningError(
             "Managed inference and vector storage bridge secrets must be distinct."
         )
+
+    if TOOL_ENABLED in overlay.read_text(encoding="utf-8"):
+        _distinct_tools(_tool_secret(creds_dir), managed, vector)
 
 
 def load_packaged_policy_text() -> str:
@@ -241,7 +268,7 @@ def resolve_core_network_name(
     return f"{project_name}_my_custom_network"
 
 
-def _build_core_billing_overlay() -> dict[str, Any]:
+def _build_core_billing_overlay(*, platform_tools: bool = False) -> dict[str, Any]:
     managed_mount = {
         "type": "bind",
         "source": f"./{CREDENTIALS_DIRNAME}/{MANAGED_SECRET_FILENAME}",
@@ -256,7 +283,7 @@ def _build_core_billing_overlay() -> dict[str, Any]:
         "read_only": True,
         "bind": {"create_host_path": False},
     }
-    return {
+    model: dict[str, Any] = {
         "services": {
             "api": {
                 "environment": [
@@ -286,8 +313,29 @@ def _build_core_billing_overlay() -> dict[str, Any]:
         }
     }
 
+    if platform_tools:
+        api = model["services"]["api"]
+        api["environment"].extend(
+            [
+                TOOL_ENABLED,
+                "PLATFORM_TOOL_BILLING_ALLOW_DEV_HTTP=true",
+                f"PLATFORM_TOOL_BILLING_BRIDGE_URL={PORTAL_BRIDGE_URL}",
+                f"PLATFORM_TOOL_BILLING_BRIDGE_SECRET_FILE={TOOL_MOUNT}",
+            ]
+        )
+        api["volumes"].append(
+            {
+                **managed_mount,
+                "source": f"./{CREDENTIALS_DIRNAME}/{TOOL_SECRET_FILENAME}",
+                "target": TOOL_MOUNT,
+            }
+        )
+    return model
 
-def _write_core_billing_overlay(runtime_dir: Path) -> Path:
+
+def _write_core_billing_overlay(
+    runtime_dir: Path, *, platform_tools: bool = False
+) -> Path:
     overlay_path = runtime_dir / BILLING_OVERLAY_FILENAME
     if overlay_path.exists():
         existing_text = overlay_path.read_text(encoding="utf-8")
@@ -296,7 +344,7 @@ def _write_core_billing_overlay(runtime_dir: Path) -> Path:
                 f"Refusing to replace unmanaged billing overlay: {overlay_path}"
             )
     content = _BILLING_OVERLAY_HEADER + yaml.safe_dump(
-        _build_core_billing_overlay(), sort_keys=False
+        _build_core_billing_overlay(platform_tools=platform_tools), sort_keys=False
     )
     _atomic_write_text(
         overlay_path,
@@ -310,10 +358,7 @@ def _ensure_portal_frontend_env(
     portal_dir: Path,
     *,
     runtime_dir: Path,
-    core_network: str,
-    managed_secret_path: Path,
-    vector_secret_path: Path,
-    policy_path: Path,
+    updates: dict[str, str],
 ) -> Path:
     frontend_dir = portal_dir / "apps" / "frontend"
     env_path = frontend_dir / ".env"
@@ -327,27 +372,14 @@ def _ensure_portal_frontend_env(
         else:
             env_path.write_text("", encoding="utf-8")
 
-    updates: dict[str, str] = {
-        "CORE_NETWORK_NAME": core_network,
-        "MANAGED_BRIDGE_SECRET_PATH": managed_secret_path.resolve().as_posix(),
-        "VECTOR_STORAGE_SECRET_PATH": vector_secret_path.resolve().as_posix(),
-        "MANAGED_BRIDGE_POLICY_PATH": policy_path.resolve().as_posix(),
-    }
-
     admin_key_candidate = runtime_dir / CREDENTIALS_DIRNAME / "admin-api-key"
     existing_env = dotenv_values(env_path)
-    existing_admin = str(existing_env.get("CORE_ADMIN_KEY_PATH") or "").strip()
-    if admin_key_candidate.is_file() and (
-        not existing_admin
-        or not (
-            Path(existing_admin).is_file()
-            if Path(existing_admin).is_absolute()
-            else (frontend_dir / existing_admin).is_file()
-        )
-    ):
+    if admin_key_candidate.is_file() and not existing_env.get("CORE_ADMIN_KEY_PATH"):
         updates["CORE_ADMIN_KEY_PATH"] = admin_key_candidate.resolve().as_posix()
 
     for key, value in updates.items():
+        if existing_env.get(key):
+            continue
         set_key(str(env_path), key, value, quote_mode="never")
 
     return env_path
@@ -367,7 +399,11 @@ def _find_stale_backend_bridge_env(portal_dir: Path) -> tuple[str, ...]:
     if not backend_env.is_file():
         return ()
     values = dotenv_values(backend_env)
-    prefixes = ("PORTAL_MANAGED_BRIDGE_", "PORTAL_VECTOR_STORAGE_BRIDGE_")
+    prefixes = (
+        "PORTAL_MANAGED_BRIDGE_",
+        "PORTAL_VECTOR_STORAGE_BRIDGE_",
+        "PORTAL_PLATFORM_TOOL_BRIDGE_",
+    )
     return tuple(sorted(key for key in values if key.startswith(prefixes)))
 
 
@@ -376,6 +412,7 @@ def provision_local_billing(
     runtime_dir: Path,
     portal_dir: Path,
     core_network: str | None = None,
+    platform_tools: bool = False,
 ) -> BillingProvisionResult:
     """Idempotently provision local Core + Portal billing bridges."""
     resolved_runtime = runtime_dir.expanduser().resolve()
@@ -390,33 +427,109 @@ def provision_local_billing(
     )
 
     creds_dir = resolved_runtime / CREDENTIALS_DIRNAME
+    overlay = resolved_runtime / BILLING_OVERLAY_FILENAME
+    if overlay.exists():
+        original = overlay.read_text(encoding="utf-8")
+        if not original.startswith(_BILLING_OVERLAY_HEADER):
+            raise BillingProvisioningError(
+                "Refusing to replace unmanaged billing overlay."
+            )
+        validate_existing_billing_secrets(resolved_runtime)
+        platform_tools = platform_tools or TOOL_ENABLED in original
+
+    frontend = resolved_portal / "apps" / "frontend"
+    current = dotenv_values(frontend / ".env") if (frontend / ".env").is_file() else {}
+    if not platform_tools and any(
+        current.get(k)
+        for k in (
+            "PLATFORM_TOOL_BRIDGE_SECRET_PATH",
+            "PLATFORM_TOOL_BRIDGE_POLICY_PATH",
+        )
+    ):
+        raise BillingProvisioningError(
+            "Portal uses platform tools. Review and supply --platform-tools."
+        )
+    tool_paths: dict[str, str] = {}
+    tool = None
+    if platform_tools:
+        if not (frontend / "docker-compose.platform-tools.dev.yml").is_file():
+            raise BillingProvisioningError(
+                "Portal platform tool Compose file is missing."
+            )
+        tool = _tool_secret(creds_dir)
+        tool_paths = {
+            "PLATFORM_TOOL_BRIDGE_SECRET_PATH": (
+                creds_dir / TOOL_SECRET_FILENAME
+            ).as_posix(),
+            "PLATFORM_TOOL_BRIDGE_POLICY_PATH": (
+                creds_dir / TOOL_POLICY_FILENAME
+            ).as_posix(),
+        }
+    # Provisioning must not silently redirect an existing Portal to another runtime.
+    expected = {
+        "CORE_NETWORK_NAME": resolved_network,
+        "MANAGED_BRIDGE_SECRET_PATH": (creds_dir / MANAGED_SECRET_FILENAME).as_posix(),
+        "VECTOR_STORAGE_SECRET_PATH": (creds_dir / VECTOR_SECRET_FILENAME).as_posix(),
+        "MANAGED_BRIDGE_POLICY_PATH": (creds_dir / POLICY_FILENAME).as_posix(),
+        **tool_paths,
+    }
+    for key, value in expected.items():
+        existing = current.get(key)
+        if not existing:
+            continue
+        if key != "CORE_NETWORK_NAME":
+            existing = (frontend / existing).resolve().as_posix()
+        if existing != value:
+            raise BillingProvisioningError(
+                f"Review existing Portal setting {key} before provisioning."
+            )
+        if key.endswith("SECRET_PATH") and not Path(value).is_file():
+            raise BillingProvisioningError(
+                f"Restore the original credential for {key}."
+            )
+
     creds_dir.mkdir(parents=True, exist_ok=True)
 
     managed_status, managed_secret = _ensure_bridge_secret(
         creds_dir / MANAGED_SECRET_FILENAME,
         label="managed inference bridge secret",
     )
-    vector_status, _ = _ensure_bridge_secret(
+    vector_status, vector_secret = _ensure_bridge_secret(
         creds_dir / VECTOR_SECRET_FILENAME,
         label="vector storage bridge secret",
         forbidden_secret=managed_secret,
     )
 
+    if tool is not None:
+        _distinct_tools(tool, managed_secret, vector_secret)
     policy_path = creds_dir / POLICY_FILENAME
-    _atomic_write_text(
-        policy_path,
-        load_packaged_policy_text(),
-        mode=stat.S_IRUSR | stat.S_IWUSR | stat.S_IRGRP | stat.S_IROTH,
-    )
+    if policy_path.exists():
+        try:
+            policy = json.loads(policy_path.read_bytes())
+            if (
+                not isinstance(policy, dict)
+                or not isinstance(policy.get("policies"), list)
+                or not policy["policies"]
+            ):
+                raise ValueError
+        except (OSError, ValueError):
+            raise BillingProvisioningError(
+                "Review the existing managed billing policy."
+            ) from None
+    else:
+        _atomic_write_text(
+            policy_path,
+            load_packaged_policy_text(),
+            mode=stat.S_IRUSR | stat.S_IWUSR | stat.S_IRGRP | stat.S_IROTH,
+        )
 
-    core_overlay_path = _write_core_billing_overlay(resolved_runtime)
+    core_overlay_path = _write_core_billing_overlay(
+        resolved_runtime, platform_tools=platform_tools
+    )
     portal_env_path = _ensure_portal_frontend_env(
         resolved_portal,
         runtime_dir=resolved_runtime,
-        core_network=resolved_network,
-        managed_secret_path=managed_status.path,
-        vector_secret_path=vector_status.path,
-        policy_path=policy_path,
+        updates=expected,
     )
 
     return BillingProvisionResult(
