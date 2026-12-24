@@ -37,6 +37,9 @@ class BedrockModel:
     # Canonical customer-facing identifier (`projectdavid/<slug>`). None for private
     # routes so they never receive a public alias.
     public_id: str | None = None
+    # Verified support for explicit Bedrock Chat Completions prompt caching
+    # (`prompt_cache_options` and text-block `prompt_cache_breakpoint`).
+    prompt_caching: bool = False
 
 
 _TOTALS = ("input_tokens", "output_tokens", "total_tokens")
@@ -92,6 +95,7 @@ MODELS = MappingProxyType(
             reasoning_effort="low",
             context_window=1_000_000,
             public_id="projectdavid/kimi-k3.1",
+            prompt_caching=True,
         ),
         "global.moonshotai.kimi-k3": BedrockModel(
             "kimi",
@@ -102,6 +106,7 @@ MODELS = MappingProxyType(
             reasoning_effort="low",
             context_window=1_000_000,
             public_id="projectdavid/kimi-k3",
+            prompt_caching=True,
         ),
         # Verified native SSE and aggregate usage; commissioned managed model.
         "qwen.qwen3-next-80b-a3b": BedrockModel(
@@ -233,6 +238,27 @@ def valid_stop(value) -> bool:
         isinstance(value, list)
         and 1 <= len(value) <= MAX_STOP_SEQUENCES
         and all(isinstance(sequence, str) and sequence for sequence in value)
+    )
+
+
+def valid_prompt_cache_options(value) -> bool:
+    """Allow only the verified Bedrock explicit prompt-cache options schema."""
+    if not isinstance(value, dict):
+        return False
+    keys = set(value)
+    if keys == {"mode"}:
+        return value.get("mode") == "explicit"
+    if keys == {"mode", "ttl"}:
+        return value.get("mode") == "explicit" and value.get("ttl") == "30m"
+    return False
+
+
+def valid_prompt_cache_breakpoint(value) -> bool:
+    """Allow only the verified Bedrock explicit breakpoint marker."""
+    return (
+        isinstance(value, dict)
+        and set(value) == {"mode"}
+        and value.get("mode") == "explicit"
     )
 
 

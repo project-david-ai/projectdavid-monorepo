@@ -595,7 +595,7 @@ def extend_system_message(content: str, coding: Mapping[str, Any]) -> str:
         head = f"{head}\n\n{block}\n\n{heading}" if head else f"{block}\n\n{heading}"
     else:
         head = f"{head}\n\n{block}" if head else block
-    message = f"{head}\n\n{marker}{json.dumps(tools)}"
+    message = f"{head}\n\n{marker}{json.dumps(tools, sort_keys=True)}"
     return f"{message}\n{tail}" if tail else message
 
 
