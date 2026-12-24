@@ -120,7 +120,7 @@ class Run(BaseModel):
     expires_at: int
     failed_at: Optional[int]
     incomplete_details: Optional[str]
-    instructions: str
+    instructions: Optional[str] = None
     last_error: Optional[str]
     max_completion_tokens: Optional[int]
     max_prompt_tokens: Optional[int]
@@ -161,7 +161,7 @@ class RunCreate(BaseModel):
     expires_at: int
     failed_at: Optional[int] = None
     incomplete_details: Optional[Dict[str, Any]] = None
-    instructions: str
+    instructions: Optional[str] = None
     last_error: Optional[str] = None
     max_completion_tokens: Optional[int] = 1000
     max_prompt_tokens: Optional[int] = 500
@@ -197,7 +197,7 @@ class RunReadDetailed(BaseModel):
     expires_at: Optional[int] = None
     failed_at: Optional[int] = None
     incomplete_details: Optional[str] = None
-    instructions: str
+    instructions: Optional[str] = None
     last_error: Optional[str] = None
     max_completion_tokens: Optional[int] = 1000
     max_prompt_tokens: Optional[int] = 500
