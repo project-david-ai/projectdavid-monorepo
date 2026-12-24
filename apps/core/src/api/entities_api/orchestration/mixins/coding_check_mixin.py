@@ -69,12 +69,14 @@ class CodingCheckMixin:
         return True
 
     async def _check_work(
-        self, *, thread_id: str, run_id: str, turn: int
+        self, *, thread_id: str, run_id: str, turn: int, shown: bool
     ) -> AsyncGenerator[str, None]:
         """End the Run with the reply that was kept back, or send the model back to its work.
 
-        Yields the client's frames. ``_back_to_work`` says afterwards that the Run goes on; a Run
-        whose work is not verified ends here with a ``SafeError``.
+        Yields the client's frames. ``shown``: the client has the reply's words already; a worker
+        that holds them back until its turn ends leaves them to the end of the Run, which is here.
+        ``_back_to_work`` says afterwards that the Run goes on; a Run whose work is not verified
+        ends here with a ``SafeError``.
         """
         reply, harness = self._reply_to_check or "", self._native_exec.harness
         given = coding_check.reasons(reply)
@@ -132,10 +134,13 @@ class CodingCheckMixin:
                     yield steering
                 return
 
+        unread = "" if shown else reply
         if verdict is not None:
             line = f"\n\n{verdict.line(own)}"
             reply += line
-            yield json.dumps({"type": "content", "content": line, "run_id": run_id})
+            unread += line
+        if unread:
+            yield json.dumps({"type": "content", "content": unread, "run_id": run_id})
         await self.finalize_conversation(reply, thread_id, self.assistant_id, run_id)
         if verdict is not None and not verdict.passed:
             raise SafeError(verdict.error)

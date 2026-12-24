@@ -196,10 +196,28 @@ mutants:
     invariant: INV-COD-41
     file: apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py
     edits:
-      - find: "            yield json.dumps({\"type\": \"content\", \"content\": line, \"run_id\": run_id})\n"
+      - find: "            unread += line\n"
         replace: ""
     tests: [test_coding_check.py::test_a_run_that_changed_its_workspace_completes_once_the_projects_tests_have_passed]
     rationale: "The client is not shown what stands below the reply."
+
+  - id: M-COD41-111
+    invariant: INV-COD-41
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py
+    edits:
+      - find: "        unread = \"\" if shown else reply\n"
+        replace: "        unread = \"\"\n"
+    tests: ["test_coding_model_calls.py::test_the_reply_that_ends_a_coding_run_is_read_by_its_client_once[kimi-nothing to check]"]
+    rationale: "On a managed model whose worker holds its words, the task ends without them."
+
+  - id: M-COD41-112
+    invariant: INV-COD-41
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py
+    edits:
+      - find: "        unread = \"\" if shown else reply\n"
+        replace: "        unread = reply\n"
+    tests: ["test_coding_model_calls.py::test_the_reply_that_ends_a_coding_run_is_read_by_its_client_once[ergo-nothing to check]"]
+    rationale: "A reply that the client read as it came is shown to it a second time."
 
   - id: M-COD41-22
     invariant: INV-COD-41

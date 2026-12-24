@@ -290,6 +290,12 @@ def _ran(seen):
     return [call.arguments["command"] for call in seen.sandbox.calls]
 
 
+def _words(said):
+    """The words of the replies that the client was shown, in the order of the stream."""
+    frames = [json.loads(f[6:]) for f in said.split("\n") if f.startswith("data: {")]
+    return "".join(f["content"] for f in frames if f.get("type") == "content")
+
+
 # --- INV-COD-35: the words beside a call ---------------------------------------------------------
 
 
@@ -1509,6 +1515,29 @@ def test_a_check_ahead_stands_behind_the_results_of_its_turn(
     # a call of the platform is written as the model is asked to write its own
     given = json.loads(called["function"]["arguments"])
     assert list(given) == ["note", "command"] and given["note"] == coding_check.NOTE
+
+
+@pytest.mark.invariant("INV-COD-41")
+@pytest.mark.parametrize("checked", [False, True], ids=["nothing to check", "checked"])
+@pytest.mark.parametrize("family", sorted(condensing.FAMILIES))
+def test_the_reply_that_ends_a_coding_run_is_read_by_its_client_once(
+    db, make, managed, monkeypatch, family, checked
+):
+    """A managed worker may hold a reply's words back until its turn ends, and the turn of a reply
+    that is kept for the check ends in the engine."""
+    checks = importlib.import_module("test_coding_check")
+    call = ("terminal", checks.EDIT[2]) if checked else LS
+    script = [whole(None, call), whole("All is done.")]
+    seen = _play(db, make, monkeypatch, managed, script, family=family)
+    if checked:
+        seen.sandbox.check = checks._checks(checks.GOOD_WORK)
+
+    said = seen.go()
+
+    assert _run(db, seen).status == "completed", said
+    last = _thread(db, seen)[-1].content
+    assert last.startswith("All is done.") and ("Checked by" in last) == checked
+    assert _words(said) == last
 
 
 @pytest.mark.invariant("INV-COD-38")

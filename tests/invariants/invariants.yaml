@@ -3706,10 +3706,11 @@ invariants:
       in those times, or when the tests cannot be started, show no test that ran, are
       not approved or do not exist, the Run ends as failed with a fixed text that begins with "Not
       verified" and the reason code `unverified`, and the SDK hands that text to who reads the
-      stream; the Run's last reply is kept with what was found below it. The check takes no step of
-      the budget, a check that was cut short is no result, and a worker that takes the Run over goes
-      on counting. A Run in plan mode and an explorer change nothing and have no check, and neither
-      has a Run that does not declare the coding tool.
+      stream; the Run's last reply is kept with what was found below it. The client of the stream
+      reads that reply once, also where a worker holds a reply's words back until its turn ends. The
+      check takes no step of the budget, a check that was cut short is no result, and a worker that
+      takes the Run over goes on counting. A Run in plan mode and an explorer change nothing and
+      have no check, and neither has a Run that does not declare the coding tool.
     status: enforced
     code:
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_judge_turn

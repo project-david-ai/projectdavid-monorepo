@@ -1483,7 +1483,10 @@ class OrchestratorCore(
                     # project's own tests bear its work out, and not before (INV-COD-41).
                     async with aclosing(
                         self._check_work(
-                            thread_id=thread_id, run_id=run_id, turn=turn_count
+                            thread_id=thread_id,
+                            run_id=run_id,
+                            turn=turn_count,
+                            shown=shown,
                         )
                     ) as check:
                         async for frame in check:
