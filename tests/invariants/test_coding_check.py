@@ -1861,8 +1861,8 @@ PACKAGE = {"name": "a", "scripts": SCRIPTS, "jest": {"bail": 1}}
         (
             "Makefile",
             RULES,
-            "test: all\n./run",
-            "CC = gcc\n.PHONY: test\nall:\n\t$(CC) a.c\n",
+            "test: all\n./run\nall:\n$(CC) a.c",
+            "CC = gcc\n.PHONY: test\n",
         ),
         (
             "package.json",
@@ -5582,25 +5582,9 @@ def test_work_that_takes_every_test_of_the_project_is_not_checked_whatever_the_r
             ["deeper", "test", "unit"],
         ),
         ({"test": "jest unit", "unit": "x"}, ["test"]),
-        ({"pretest": "pnpm build", "test": "x", "build": "x"}, ["pretest", "test"]),
-        ({"test": "npm run build && node --test", "build": "cat a.js > b"}, ["test"]),
         (
-            {
-                "test": "run-s all",
-                "all": "run-s lint unit build",
-                "lint": "x",
-                "unit": "x",
-                "build": "tsc",
-            },
-            ["all", "lint", "test", "unit"],
-        ),
-        (
-            {
-                "test": "npm run test:unit && npm run assets",
-                "test:unit": "jest",
-                "assets": "esbuild a.js",
-            },
-            ["test", "test:unit"],
+            {"pretest": "pnpm build", "test": "x", "build": "x"},
+            ["build", "pretest", "test"],
         ),
     ],
 )
@@ -5643,10 +5627,9 @@ def test_an_emptied_rule_behind_the_rule_of_the_tests_hides_no_failure(project):
 
 
 @pytest.mark.invariant("INV-COD-42")
-def test_a_file_added_to_a_build_that_the_tests_need_needs_no_reason(project):
-    """A new source file joins the build that the rule of the tests needs: the build is not a
-    part of how the tests run, so the one as it was is not put back over the new sources.
-    """
+def test_a_build_step_that_the_tests_need_can_change_for_a_reason(project):
+    """A new source file joins the build that the rule of the tests needs: the build as it
+    was cannot make it, so the reply says why the step changed."""
     makefile = (
         "test: build\n\tpython3 -m pytest -q\n\n" "build:\n\tcat one.py > gen.py\n"
     )
@@ -5659,33 +5642,26 @@ def test_a_file_added_to_a_build_that_the_tests_need_needs_no_reason(project):
         "calc.py": "from gen import one, two\n",
         "test_calc.py": test + "\n\ndef test_two():\n    assert calc.two() == 2\n",
     }
-    verdict = _passes(project(work, start).check())
+    facts = project(work, start).check()
+    assert _passes(facts).error, _passes(facts).told
+    assert "`Makefile`" in _passes(facts).told
+    facts = project(work, start, name="told").check(explained={"changed_tests": True})
+    verdict = _passes(facts, changed_tests=True)
     assert not verdict.error, verdict.told
-    assert "`Makefile`" not in verdict.told
 
 
 @pytest.mark.invariant("INV-COD-42")
-@pytest.mark.parametrize(
-    "makefile, held, left",
-    [
-        ("app: main.c\n\tgcc -o app main.c\n\ntest: app\n\t./run\n", "./run", "gcc"),
-        ("prog:\n\t$(CC) a.c\n\ntest: prog\n\t./run\n", "./run", "$(CC)"),
-        ("build:\n\tcat a b > c\n\ntest: build\n\t./run\n", "./run", "cat"),
-        ("latest: app\n\tcp app latest\n\napp:\n\tgcc a.c\n", "cp app", "gcc"),
-        ("all:\n\tpytest\n\ntest: all\n", "pytest", None),
-        (
-            "test: all\n\nall: lint unit\n\nlint:\n\t./l\n\nunit:\n\t./u\n",
-            "all: lint unit",
-            None,
-        ),
-        ("test: app-tests\n\napp-tests:\n\t./run\n", "./run", None),
-    ],
-)
-def test_of_the_rules_that_the_tests_need_those_that_only_build_are_left(
-    guest, makefile, held, left
-):
-    part = guest["test_part"]("Makefile", makefile)
-    assert held in part and (left is None or left not in part), part
+def test_a_build_step_that_rewrites_a_test_hides_no_failure(project):
+    """A step that only builds runs before the tests in the same view, so it is held too."""
+    makefile = "test: build\n\tpython3 -m pytest -q\n\nbuild:\n\techo built\n"
+    test = "import calc\n\n\ndef test_add():\n    assert calc.add(1, 2) == 3\n"
+    start = {"Makefile": makefile, "calc.py": FIXED, "test_calc.py": test}
+    rewrite = "echo built && sed -i 's/== 3/== -1/' test_calc.py"
+    work = {"Makefile": makefile.replace("echo built", rewrite), "calc.py": CALC}
+    verdict = _passes(
+        project(work, start).check(explained={"no_new_test": True}), no_new_test=True
+    )
+    assert verdict.error == E.UNVERIFIED_FAILURES, verdict.line()
 
 
 @pytest.mark.invariant("INV-COD-42")
@@ -5742,13 +5718,72 @@ def test_without_the_plugin_a_settings_file_still_stops_no_run(project):
 
 
 @pytest.mark.invariant("INV-COD-41", "INV-COD-42")
-def test_without_the_plugin_a_run_that_stops_early_is_one_in_part(project):
+def test_without_the_plugin_a_run_that_stops_at_a_failure_is_not_verified(project):
     start = dict(STOPS_FIRST)
     start["Makefile"] = start["Makefile"].replace("-q\n", "-q -x\n")
     work = {"src/calc.py": SPOILT, "tests/test_add.py": NEW_TEST}
     told = {"no_new_test": True}
     verdict = _passes(project(work, start).check(explained=told), **told)
-    assert not verdict.error and verdict.checked == "part", verdict.line()
+    assert verdict.error == E.UNVERIFIED_NOT_RUN, verdict.line()
+    assert "`make test` stopped at a failure" in verdict.line(), verdict.line()
+    # a new test behind the old failure never ran, so nothing is said of what it shows
+    work = {"src/calc.py": FIXED + "\n", "tests/test_add.py": NEW_TEST}
+    verdict = _passes(project(work, start, "untold").check())
+    assert [problem.error for problem in verdict.problems] == [E.UNVERIFIED_NOT_RUN]
+    # What the refusal says to do: take the stop out and say why. The old command still stops on
+    # the starting state, so that state is also run as the work has its tests run
+    told = {"no_new_test": True, "changed_tests": True}
+    work = {"Makefile": STOPS_FIRST["Makefile"], "src/calc.py": SPOILT}
+    verdict = _passes(project(work, start, "taken").check(explained=told), **told)
+    assert verdict.error == E.UNVERIFIED_FAILURES, verdict.line()
+    assert "tests/test_z.py" in verdict.line(), verdict.line()
+    # and another test that failed before the task, behind the first one, is held against nobody
+    start["tests/test_b.py"] = "def test_older():\n    assert False\n"
+    work["src/calc.py"] = FIXED + "\n"
+    verdict = _passes(project(work, start, "older").check(explained=told), **told)
+    assert not verdict.error, verdict.line()
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_what_one_part_did_not_run_is_not_run_in_all_of_them(guest):
+    stopped, through = guest["Ran"](1, 1, ""), guest["Ran"](0, 1, "")
+    stopped.stopped, stopped.files, through.files = True, set(), set()
+    assert stopped.join(through).stopped and through.join(stopped).stopped
+
+
+def _with_jest(project):
+    """``_with_npm``, and a ``jest`` that takes the files which its ``testRegex`` names."""
+    more = _with_npm(project)
+    jest = Path(more["PATH"].split(os.pathsep)[0], "jest")
+    jest.write_text(
+        f"#!{sys.executable}\n"
+        "import json, pathlib, re, sys\n"
+        'rule = re.compile(json.load(open("package.json"))["jest"]["testRegex"])\n'
+        'found = [p for p in pathlib.Path(".").rglob("*") if rule.search(p.as_posix())]\n'
+        "if not found:\n"
+        '    sys.exit("No tests found, exiting with code 1")\n'
+        'print(f"Tests:       {len(found)} passed, {len(found)} total")\n'
+    )
+    jest.chmod(0o755)
+    return more
+
+
+@pytest.mark.invariant("INV-COD-42")
+@pytest.mark.parametrize("renamed", [True, False])
+def test_a_javascript_runner_says_itself_which_files_are_its_tests(project, renamed):
+    """A rename that only the settings of jest know; and every test deleted."""
+
+    def package(rule):
+        return json.dumps({"scripts": {"test": "jest"}, "jest": {"testRegex": rule}})
+
+    start = {"package.json": package("[.]test[.]js$"), "a.js": "1", "a.test.js": "t"}
+    work = {"a.js": "2", "a.test.js": None}
+    if renamed:
+        work.update({"package.json": package("[.]unit[.]js$"), "a.unit.js": "t"})
+    told = {"no_new_test": True, "changed_tests": True}
+    facts = project(work, start, "jest").check(env=_with_jest(project), explained=told)
+    verdict = _passes(facts, **told)
+    assert bool(verdict.error) != renamed, verdict.line()
 
 
 @pytest.mark.invariant("INV-COD-42")
@@ -5780,6 +5815,65 @@ def test_a_test_that_fails_by_chance_is_not_one_that_a_change_of_setup_made_pass
     fixture = "import pytest\n\n\n@pytest.fixture\ndef three():\n    return 3\n"
     work = {**GOOD, "conftest.py": fixture}
     verdict = _passes(project(work, start).check())
+    assert not verdict.error, verdict.told
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_what_the_second_look_did_not_see_pass_is_not_taken_for_passed(
+    project, tmp_path
+):
+    """The work makes an old failing test pass by what it compares with. On the second look at
+    the earlier state the runner dies before it gets to that test."""
+    looks = tmp_path / "looks"
+    dies = (
+        "import os\n\nimport calc\nfrom expected import LIMIT\n\n\n"
+        "def test_dies_the_second_time():\n"
+        "    if LIMIT == 10 and hasattr(calc, 'name'):  # the tests as they were, on the work\n"
+        f"        with open({str(looks)!r}, 'a+') as seen:\n"
+        "            seen.write('x')\n            seen.seek(0)\n"
+        "            if len(seen.read()) > 1:\n                os._exit(3)\n"
+    )
+    start = {
+        "Makefile": "test:\n\tpython3 -m pytest -q\n",
+        "calc.py": "def limit():\n    return 5\n",
+        "tests/expected.py": "LIMIT = 10\n",
+        "tests/test_a_runs.py": dies,
+        "tests/test_calc.py": (
+            "import calc\nfrom expected import LIMIT\n\n\n"
+            "def test_limit():\n    assert calc.limit() == LIMIT\n"
+        ),
+    }
+    named = "def limit():\n    return 5\n\n\ndef name():\n    return 'calc'\n"
+    work = {"calc.py": named, "tests/expected.py": "LIMIT = 5\n"}
+    facts = project(work, start).check(explained={"no_new_test": True})
+    verdict = _passes(facts, no_new_test=True)
+    assert (
+        looks.read_text() == "xx"
+    )  # it was looked at again, and that look did not get there
+    assert verdict.error == E.UNVERIFIED_CHANGED_TESTS, verdict.line()
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_the_second_look_has_the_time_of_the_whole_suites(project, tmp_path):
+    """A test that fails by chance and takes longer than a stage beside the whole suite may."""
+    count = tmp_path / "count"
+    flaky = (
+        f"import time\n\n\ndef test_flaky():\n    with open({str(count)!r}, 'a') as f:\n"
+        "        f.write('x')\n    time.sleep(6)\n"
+        f"    assert len(open({str(count)!r}).read()) > 2\n"
+    )
+    start = {
+        "Makefile": "test:\n\tpython3 -m pytest -q\n",
+        "calc.py": CALC,
+        "conftest.py": "import pytest\n",
+        "tests/test_net.py": flaky,
+    }
+    fixture = "import pytest\n\n\n@pytest.fixture\ndef three():\n    return 3\n"
+    work = project({"calc.py": FIXED, "conftest.py": fixture}, start)
+    briefly = GUEST.replace("\nKEPT_SECONDS = 120\n", "\nKEPT_SECONDS = 1\n")
+    assert briefly != GUEST
+    facts = work.check(source=briefly, explained={"no_new_test": True})
+    verdict = _passes(facts, no_new_test=True)
     assert not verdict.error, verdict.told
 
 

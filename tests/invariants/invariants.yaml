@@ -3730,8 +3730,9 @@ invariants:
       change where the Run had changed nothing itself by then, or only documents; and not in a Run
       of fewer than eight steps. A command that the model left running keeps no work from its check:
       it goes on beside the tests. When the work does not pass
-      in those times, or when the tests cannot be started, show no test that ran, are
-      not approved or do not exist, the Run ends as failed with a fixed text that begins with "Not
+      in those times, or when the tests cannot be started, show no test that ran, stop at a failure
+      with tests behind it, are not approved or do not exist, the Run ends as failed with a fixed
+      text that begins with "Not
       verified" and the reason code `unverified`, and the SDK hands that text to who reads the
       stream; the Run's last reply is kept with what was found below it. A check that a fault of the
       platform's own cut short, its tests not started or their result not heard, is run once more and
@@ -3799,10 +3800,13 @@ invariants:
       it: a change that lets such a test pass, or keeps it from running, needs the reason too. A
       command whose tests the work took away, with or without their folder, is not run as the work
       leaves it, and its removal needs the reason; tests that the work names otherwise, by the naming
-      rule that it gives the command, are not taken away. Every test is run: what a command says to stop at
+      rule that it gives the command, are not taken away; those of jest, vitest, mocha and ava are
+      taken away only with their folder, for their naming rules are not read. Every test is run:
+      what a command
+      says to stop at
       a first failure is not taken. What they run with is held to its earlier version in the same way: the settings of the
       runner, those that are new too, what stands beside the tests, and the command's own script,
-      with what that and its rules start, but for the steps that only build.
+      with what that and its rules start.
       Where the Run changed any of it, all tests run with that as it was, and as the work leaves
       them. A list of files is no reason. A
       Run answers for what it changed itself and for what earlier Runs of the thread left without a

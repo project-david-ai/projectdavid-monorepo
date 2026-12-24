@@ -1022,6 +1022,13 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   where every test was deleted beside code that does not parse. Also: a test that fails by chance beside any change
   of the setup was refused, and generated files that `.gitignore` covers made a full check one in part and were named
   before the reason for a changed test.
+- **E120** (2026-12-24, a fifth independent check of the repairs for E119, played with the real program) Work
+  passed the check where a step that only builds was rewritten to mute a failing compile or to change an old test
+  before it ran; where the second look at the earlier state was cut off after 120 seconds, so that a test which it
+  never saw counted as passed; and where broken code stood behind an old failure in a run that stopped there.
+  Honest work was refused where a build step was renamed, and where jest was given a new naming rule for its tests,
+  with no reply that could clear it. A play of the repairs found one more: once the step that stops was taken out,
+  the starting state still stopped at it, and broken code passed "in part".
 
 
 ## 3. Outside facts (read 2026-12-17)

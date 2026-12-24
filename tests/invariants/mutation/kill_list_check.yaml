@@ -787,7 +787,7 @@ mutants:
     invariant: INV-COD-43
     file: apps/core/src/api/entities_api/services/coding_check.py
     edits:
-      - find: "        *(() if given.get(\"no_new_test\") else _no_test_of_its_own(facts, suites)),\n"
+      - find: "        *(\n            ()\n            if given.get(\"no_new_test\") or stopped\n            else _no_test_of_its_own(facts, suites)\n        ),\n"
         replace: ""
     tests:
       - test_coding_check.py::test_a_reason_in_the_reply_reaches_the_check_and_is_told_to_the_owner
@@ -1225,8 +1225,8 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "            room = max(runner.left(KEPT_SECONDS), runner.suite_room())\n"
-        replace: "            room = runner.left(KEPT_SECONDS)\n"
+      - find: "            room = max(runner.left(KEPT_SECONDS), runner.suite_room())\n            room, before = min(room, 2 * ran.seconds + 30), None\n"
+        replace: "            room = runner.left(KEPT_SECONDS)\n            room, before = min(room, 2 * ran.seconds + 30), None\n"
     tests: [test_coding_check.py::test_a_command_that_fails_as_a_whole_is_held_only_against_what_was_seen_of_it]
     rationale: "A command that takes minutes and failed before the task too is never compared, though there is time."
 
@@ -4394,8 +4394,8 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "    reached = list(roots)\n    for key in reached:  # it grows while it is walked\n"
-        replace: "    reached = list(roots)\n    for key in []:\n"
+      - find: "    for name in wanted:  # it grows while it is walked\n"
+        replace: "    for name in []:\n"
     tests:
       - test_coding_check.py::test_the_scripts_that_a_test_script_starts_belong_to_it
     rationale: "A script that the test script starts can be emptied."
@@ -4425,8 +4425,8 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "        wanted = {*head.group(2).split(), *MAKES.findall(rule)} if head else set()\n"
-        replace: "        wanted = {*head.group(2).split()} if head else set()\n"
+      - find: "                wanted.update(head.group(2).split(), MAKES.findall(rule))\n"
+        replace: "                wanted.update(head.group(2).split())\n"
     tests:
       - test_coding_check.py::test_the_rules_that_the_rule_of_the_tests_needs_belong_to_it
     rationale: "A rule that the tests' rule makes itself is not held."
@@ -4636,11 +4636,11 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "            ran.ended = False  # what stands behind that failure was not run\n"
-        replace: "            pass\n"
+      - find: "            ran.ended, ran.stopped = False, True\n"
+        replace: "            ran.ended = False\n"
     tests:
-      - test_coding_check.py::test_without_the_plugin_a_run_that_stops_early_is_one_in_part
-    rationale: "A run that stopped at its first failure counts as one of every test."
+      - test_coding_check.py::test_without_the_plugin_a_run_that_stops_at_a_failure_is_not_verified
+    rationale: "Broken code whose test stands behind an old failure passes."
 
   - id: M-COD42-272
     invariant: INV-COD-42
@@ -4651,47 +4651,6 @@ mutants:
     tests:
       - test_coding_check.py::test_the_owners_command_that_sets_its_own_search_path_still_runs
     rationale: "The owner's command that sets a search path never runs a test."
-
-  - id: M-COD42-273
-    invariant: INV-COD-42
-    file: apps/core/src/api/sandbox/services/coding/check_guest.py
-    edits:
-      - find: "        or not BUILD_NAME.search(steps[key][0])\n        and not BUILD_COMMAND.search(steps[key][1])\n"
-        replace: "        or True\n"
-    tests:
-      - test_coding_check.py::test_a_file_added_to_a_build_that_the_tests_need_needs_no_reason
-      - test_coding_check.py::test_of_the_rules_that_the_tests_need_those_that_only_build_are_left
-    rationale: "A file added to the build that the tests need is refused."
-
-  - id: M-COD42-274
-    invariant: INV-COD-42
-    file: apps/core/src/api/sandbox/services/coding/check_guest.py
-    edits:
-      - find: "        and not BUILD_COMMAND.search(steps[key][1])\n"
-        replace: ""
-    tests:
-      - test_coding_check.py::test_of_the_rules_that_the_tests_need_those_that_only_build_are_left
-    rationale: "A step that compiles is held because its name does not say that it builds."
-
-  - id: M-COD42-275
-    invariant: INV-COD-42
-    file: apps/core/src/api/sandbox/services/coding/check_guest.py
-    edits:
-      - find: "        or key in testing\n"
-        replace: ""
-    tests:
-      - test_coding_check.py::test_of_the_rules_that_the_tests_need_those_that_only_build_are_left
-    rationale: "A step that runs the tests is left out because it is named like a build."
-
-  - id: M-COD42-276
-    invariant: INV-COD-42
-    file: apps/core/src/api/sandbox/services/coding/check_guest.py
-    edits:
-      - find: "        if more <= testing:\n"
-        replace: "        if True:\n"
-    tests:
-      - test_coding_check.py::test_of_the_rules_that_the_tests_need_those_that_only_build_are_left
-    rationale: "A step named like a build that only starts the tests is left out, and may start fewer."
 
   - id: M-COD42-277
     invariant: INV-COD-42
@@ -4737,8 +4696,8 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "            made = [name for name in made if name in twice]\n"
-        replace: "            made = made\n"
+      - find: "            if earlier.failed:\n                shown = self.shown(suite, again, made)\n                made = [name for name in made if shown[name] != \"passed\"]\n"
+        replace: "            if earlier.failed:\n                shown = self.shown(suite, again, made)\n                made = made\n"
     tests:
       - test_coding_check.py::test_a_test_that_fails_by_chance_is_not_one_that_a_change_of_setup_made_pass
     rationale: "A test that fails by chance is refused as one that the work changed."
@@ -4762,3 +4721,113 @@ mutants:
     tests:
       - test_coding_check.py::test_the_reason_for_a_changed_test_is_said_before_what_a_download_leaves_out
     rationale: "What a download leaves out is said before the reason for a changed test."
+
+  - id: M-COD42-282
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            if earlier.failed:\n                shown = self.shown(suite, again, made)\n                made = [name for name in made if shown[name] != \"passed\"]\n"
+        replace: "            if earlier.failed:\n                shown = self.shown(suite, again, made)\n                made = [name for name in made if shown[name] == \"failed\"]\n"
+    tests:
+      - test_coding_check.py::test_what_the_second_look_did_not_see_pass_is_not_taken_for_passed
+    rationale: "A test that the second look never got to counts as one that passed."
+
+  - id: M-COD42-283
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            runner = self.runner\n            room = max(runner.left(KEPT_SECONDS), runner.suite_room())\n"
+        replace: "            runner = self.runner\n            room = runner.left(KEPT_SECONDS)\n"
+    tests:
+      - test_coding_check.py::test_the_second_look_has_the_time_of_the_whole_suites
+    rationale: "A long suite is cut off on the second look, and a test that fails by chance is refused."
+
+  - id: M-COD42-284
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        if ran.stopped:\n            report[\"stopped\"] = True\n"
+        replace: ""
+    tests:
+      - test_coding_check.py::test_without_the_plugin_a_run_that_stops_at_a_failure_is_not_verified
+    rationale: "That a run stopped at a failure is not told to Core."
+
+  - id: M-COD42-285
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check.py
+    edits:
+      - find: "        \"stopped\": value.get(\"stopped\") is True,\n"
+        replace: "        \"stopped\": False,\n"
+    tests:
+      - test_coding_check.py::test_without_the_plugin_a_run_that_stops_at_a_failure_is_not_verified
+    rationale: "Core drops that a run stopped at a failure."
+
+  - id: M-COD42-286
+    invariant: INV-COD-42
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "        *stopped,\n"
+        replace: ""
+    tests:
+      - test_coding_check.py::test_without_the_plugin_a_run_that_stops_at_a_failure_is_not_verified
+    rationale: "Work passes although the tests behind a failure did not run."
+
+  - id: M-COD42-287
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        if OWN_NAMES.search(suite.command + \"\\n\" + suite.script):\n            return False\n"
+        replace: ""
+    tests:
+      - test_coding_check.py::test_a_javascript_runner_says_itself_which_files_are_its_tests
+    rationale: "Tests that only the runner's settings name count as removed, and no work passes."
+
+  - id: M-COD43-43
+    invariant: INV-COD-42
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "            if given.get(\"no_new_test\") or stopped\n"
+        replace: "            if given.get(\"no_new_test\")\n"
+    tests:
+      - test_coding_check.py::test_without_the_plugin_a_run_that_stops_at_a_failure_is_not_verified
+    rationale: "Tests that never ran are said to show nothing, which no reply can put right."
+
+  - id: M-COD42-288
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            unseen = [name for name in unseen if shown.get(name) != \"passed\"]\n"
+        replace: ""
+    tests:
+      - test_coding_check.py::test_without_the_plugin_a_run_that_stops_at_a_failure_is_not_verified
+    rationale: "A test that broke behind a stop on the starting state is held against nobody."
+
+  - id: M-COD42-289
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            run = report[\"config\"]\n"
+        replace: "            run = ()\n"
+    tests:
+      - test_coding_check.py::test_without_the_plugin_a_run_that_stops_at_a_failure_is_not_verified
+    rationale: "The look behind a stop puts the stop back, and sees nothing."
+
+  - id: M-COD42-290
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            unseen = [name for name in unseen if shown.get(name) != \"passed\"]\n"
+        replace: "            unseen = [name for name in unseen if shown.get(name) is None]\n"
+    tests:
+      - test_coding_check.py::test_without_the_plugin_a_run_that_stops_at_a_failure_is_not_verified
+    rationale: "A test that failed before the task, behind an old failure, is held against the work."
+
+  - id: M-COD42-291
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        both.stopped = self.stopped or other.stopped\n"
+        replace: "        both.stopped = self.stopped\n"
+    tests:
+      - test_coding_check.py::test_what_one_part_did_not_run_is_not_run_in_all_of_them
+    rationale: "A part that stopped at a failure reads as run through."

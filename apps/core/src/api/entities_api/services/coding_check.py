@@ -401,12 +401,19 @@ def judge(facts: Any, given: Mapping[str, bool], ended: bool = False) -> Verdict
     suites = [
         suite for suite in facts.get("suites") or () if isinstance(suite, Mapping)
     ]
+    stopped = _stopped(suites)
     problems = [
         *_moved(facts),
         *(problem for suite in suites for problem in _new_failures(suite)),
+        *stopped,
         *_silent(facts, suites),
         *(() if given.get("changed_tests") else _earlier_tests(suites)),
-        *(() if given.get("no_new_test") else _no_test_of_its_own(facts, suites)),
+        # where a run stopped, nobody saw whether the tests of this task show it
+        *(
+            ()
+            if given.get("no_new_test") or stopped
+            else _no_test_of_its_own(facts, suites)
+        ),
     ]
     if not problems and not any(_showed(suite) for suite in suites):
         # also where the reply says why a command's tests are gone: nothing has looked at the work
@@ -549,6 +556,21 @@ def _new_failures(suite: Mapping[str, Any]) -> List[Problem]:
             "that change, say why in your reply, in a line `Changed tests: <why>`."
         )
     return [Problem(safe_errors.UNVERIFIED_FAILURES, fact, advice)]
+
+
+def _stopped(suites: List[Mapping[str, Any]]) -> List[Problem]:
+    """The commands whose run stopped at a failure, with tests behind it that did not run."""
+    return [
+        Problem(
+            safe_errors.UNVERIFIED_NOT_RUN,
+            f"{_shown(suite)} stopped at a failure, so the tests behind it did not run.",
+            "Repair what fails. Where it failed before this task too, take out of the recipe or "
+            "script behind the command what stops it there, and say why in your reply, in a line "
+            "`Changed tests: <why>`.",
+        )
+        for suite in suites
+        if suite.get("stopped")
+    ]
 
 
 def _silent(facts: Mapping[str, Any], suites: List[Mapping[str, Any]]) -> List[Problem]:

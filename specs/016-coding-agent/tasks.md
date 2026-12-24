@@ -484,6 +484,18 @@ A Run ends one paid call sooner when a summary and the reply behind it are both 
 - [X] T204 MEDIUM [US4] Name the files that a download leaves out after the reasons, and do not call the check one in
   part for them (research E119; FR-091; INV-COD-41; contracts/work-check.md, sections 2 and 4) [done 2026-12-24]
 
+## Phase 28: what a fifth independent reading found in the check (built on 2026-12-24)
+
+- [X] T205 HIGH [US4] Hold the steps that only build again, which takes back T201: such a step can pass broken work
+  (research E120; FR-098; INV-COD-42; contracts/work-check.md, section 3) [done 2026-12-24]
+- [X] T206 HIGH [US4] Let only a test go that the second look saw pass, and give that look the time of the whole
+  suites (research E120; FR-100; INV-COD-42) [done 2026-12-24]
+- [X] T207 MEDIUM [US4] Pass no work whose tests stopped at a failure without the platform's plugin, and where the
+  starting state stopped so, look behind that failure there too (research E120; FR-097; INV-COD-41, INV-COD-42)
+  [done 2026-12-24]
+- [X] T208 MEDIUM [US4] Ask a JavaScript runner which tests are left instead of going by their names (research
+  E120; FR-099; INV-COD-42; contracts/work-check.md, section 2) [done 2026-12-24]
+
 ## Dependencies
 
 - Phase 1 depends on nothing and can start at once. Phase 2a needs spec 014 (merged) and uses spec
