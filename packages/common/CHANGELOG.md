@@ -34,6 +34,14 @@
 
 * add public execution ledger response contracts ([df4377b](https://github.com/project-david-ai/entities-common/commit/df4377bef1ac334c3b45debc0d8993c897a3bfac))
 
+## [0.84.1](https://github.com/project-david-ai/projectdavid-monorepo/compare/common-v0.84.0...common-v0.84.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **common:** support optional run instructions ([2013f98](https://github.com/project-david-ai/projectdavid-monorepo/commit/2013f9814f1e18b56cb54a9000ec0c0cc1b9485f))
+* **common:** support optional run instructions ([b1683d7](https://github.com/project-david-ai/projectdavid-monorepo/commit/b1683d7fdc3df1b5c91f645e724b1f919dc87ad9))
+
 ## [0.84.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/common-v0.83.1...common-v0.84.0) (2026-12-20)
 
 
