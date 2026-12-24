@@ -3126,8 +3126,8 @@ invariants:
       of at most 4000 characters; no other Run is offered it, and another Run's `explore` stays its
       Assistant's own function. Each task of a call becomes an explorer: a Run of the same owner,
       with the Run's model, on a thread of its own and an Assistant that declares the coding tool
-      in plan mode with the Run's environment, bound to the Run and its call by metadata that only
-      the engine writes, and run through Core's own completions route with the owner's key and the
+      in plan mode with the Run's environment and has as many steps as the Run (INV-COD-38), bound to
+      the Run and its call by metadata that only the engine writes, and run through Core's own completions route with the owner's key and the
       Run's provider credential (a managed model forwards none), so that it is admitted, billed
       and recorded like any other Run; the explorers run in parallel, each for at most the
       operator's time. Core admits an explorer's call only while the Run is in progress and that
@@ -3157,6 +3157,7 @@ invariants:
       - apps/core/src/api/entities_api/services/coding_explore.py::credential
       - apps/core/src/api/entities_api/services/coding_explore.py::stream_run
       - apps/core/src/api/entities_api/services/coding_explore.py::run_explorer
+      - apps/core/src/api/entities_api/services/coding_explore.py::create_assistant
       - apps/core/src/api/entities_api/services/coding_explore.py::answer
       - apps/core/src/api/entities_api/services/coding_explore.py::is_explore_call
       - apps/core/src/api/entities_api/services/coding_tool.py::extend_system_message

@@ -1058,6 +1058,7 @@ class CodingMixin:
                 environment=self._coding.get(
                     "environment", coding_tool.DEFAULT_ENVIRONMENT
                 ),
+                steps=self._coding["steps"],
             )
         except Exception as exc:
             LOG.warning(

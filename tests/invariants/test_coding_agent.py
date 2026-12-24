@@ -6867,6 +6867,31 @@ def _explorer_assistants(db, owner_id):
     ]
 
 
+@pytest.mark.invariant("INV-COD-28", "INV-COD-38")
+@pytest.mark.parametrize("own, steps", [(7, 7), (200, 200), (1000, 200), (1, 200)])
+def test_an_explorer_has_as_many_steps_as_the_owner_gave_its_run(
+    own, steps, db, make, sandbox, no_pause, monkeypatch
+):
+    monkeypatch.delenv("CODING_EXPLORERS", raising=False)
+    bundle = _explore_bundle(db, make)
+    bundle.run.max_turns = own
+    db.commit()
+    explorers = _Explorers(db, {})
+    _, run, _ = _explore_play(
+        db,
+        bundle,
+        [("call", "explore", {"tasks": ["a", "b"]}), ("answer",)],
+        explorers,
+        monkeypatch,
+    )
+    assert _status(run) == "completed"
+
+    # what the explorers' own engine takes from their Runs, as the Run's engine did from it
+    assert coding_tool.step_budget(run.id, 200) == steps
+    runs = [r.payload["run_id"] for r in explorers.requests]
+    assert [coding_tool.step_budget(one, 200) for one in runs] == [steps, steps]
+
+
 @pytest.mark.invariant("INV-COD-28")
 def test_what_is_being_created_as_the_stream_closes_is_removed_all_the_same(
     db, make, sandbox, no_pause, monkeypatch

@@ -123,3 +123,21 @@ mutants:
         replace: "                        \"\",\n"
     tests: ["test_coding_reply_ends.py::test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]"]
     rationale: "Nothing says what the provider had against the request, so an operator cannot repair it."
+
+  # ---------------------------------------------------------------- INV-COD-28: the steps of an explorer
+  - id: M-COD28-105
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_explore.py
+    edits:
+      - find: "            max_turns=steps,\n"
+        replace: ""
+    tests: ["test_coding_agent.py::test_an_explorer_has_as_many_steps_as_the_owner_gave_its_run[7-7]"]
+    rationale: "An owner allows a task a few steps, and each of its explorers may take 200."
+  - id: M-COD28-106
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "                steps=self._coding[\"steps\"],\n"
+        replace: "                steps=2,\n"
+    tests: ["test_coding_agent.py::test_an_explorer_has_as_many_steps_as_the_owner_gave_its_run[200-200]"]
+    rationale: "Explorers of a long task stop after a step or two, and the task goes on with no answer."

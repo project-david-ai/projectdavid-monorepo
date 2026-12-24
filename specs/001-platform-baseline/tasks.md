@@ -895,7 +895,7 @@ MySQL), 6328 collected, 2747 mutants and 117 gaps (1 open, 116 closed).
 - [X] T171 MEDIUM [US4] Ask again for a tool call that could not be read, instead of ending a coding Run as completed: GAP-123 (medium; INV-COD-39 restated; 016: T150). 6 test functions of 45 cases in `test_coding_reply_ends.py`, one of four cases in `test_coding_model_calls.py`, and three more endings of a reply in the tests of every worker; 31 required mutants (M-COD39-32 to -62), and 5 older ones follow the engine's new lines [done 2026-12-23]
 
 **Checkpoint (2026-12-23, a call that nobody can read)**: INV-COD-39 is restated; GAP-123 is registered and closed;
-none but GAP-53 is encoded as an expected failure; 2943 of 2943 mutants are killed (27 of them new). The counts are
+none but GAP-53 is encoded as an expected failure; 3011 of 3011 mutants are killed (27 of them new). The counts are
 208 invariants in 17 contexts, 2808 invariant test cases, 3796 without the mutants (156 of them on MySQL), 6739
 collected, 2943 mutants and 120 gaps (1 open, 119 closed).
 
@@ -905,9 +905,10 @@ collected, 2943 mutants and 120 gaps (1 open, 119 closed).
 - [X] T174 MEDIUM [US4] Hold the egress proxy's rules against the form of a request that its host is sent: GAP-107 completed (INV-COD-16 restated; 016: T160). One test function of 7 cases and 4 cases more of another in `test_coding_egress.py`; 4 required mutants (M-COD16-53 to -56) [done 2026-12-23]
 - [X] T175 HIGH [US4] Let the results of one reply be more than a coding Run's model can be sent at once: GAP-124 (high; INV-COD-12, INV-COD-13 and INV-COD-49 restated; 016: T154). A call is sent at most half of its budget of any one exchange, the longest results shorter and the same in every call, and what an earlier Run left never ends the next one. 10 test functions of 14 cases in the new `test_coding_context_room.py`, all of which fail on the state before; 22 required mutants (M-COD12-32 to -49, M-COD13-27, M-COD13-28, M-COD49-22, M-COD49-23) in the new `kill_list_context.yaml`, and 3 older ones follow the new lines [done 2026-12-23]
 - [X] T178 MEDIUM [US4] Quote every model's server in the log by one function, briefly and without the key: GAP-122 completed (INV-RUN-11 restated; 005: T064). One test function of 12 cases in `test_coding_reply_ends.py`; 7 required mutants (M-RUN11-21 to -27) [done 2026-12-23]
+- [X] T179 MEDIUM [US4] Let a coding Run's explorers have as many steps as their Run and no more: INV-COD-28 restated, no gap, for no released version holds a coding Run to its Assistant's `max_turns` (016: T161). One test function of 4 cases in `test_coding_agent.py`; 2 required mutants (M-COD28-105, -106) [done 2026-12-23]
 
 **Checkpoint (2026-12-23, what an independent reading of the whole change found)**: INV-COD-12, INV-COD-13,
-INV-COD-16, INV-COD-39, INV-COD-41, INV-COD-42, INV-COD-44, INV-COD-46, INV-COD-49 and INV-RUN-11 are
-restated; GAP-124 is registered and closed; none but GAP-53 is encoded as an expected failure; 3009 of 3009
-mutants are killed (66 of them new). The counts are 208 invariants in 17 contexts, 2916 invariant test cases, 3908
-without the mutants (156 of them on MySQL), 6917 collected, 3009 mutants and 121 gaps (1 open, 120 closed).
+INV-COD-16, INV-COD-28, INV-COD-39, INV-COD-41, INV-COD-42, INV-COD-44, INV-COD-46, INV-COD-49 and INV-RUN-11
+are restated; GAP-124 is registered and closed; none but GAP-53 is encoded as an expected failure; 3011 of
+3011 mutants are killed (68 of them new). The counts are 208 invariants in 17 contexts, 2920 invariant test cases,
+3912 without the mutants (156 of them on MySQL), 6923 collected, 3011 mutants and 121 gaps (1 open, 120 closed).

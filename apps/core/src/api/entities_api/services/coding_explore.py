@@ -605,9 +605,10 @@ async def _end(native_exec: Any, parent: Parent, explorer: Explorer) -> None:
 
 
 async def create_assistant(
-    native_exec: Any, *, owner_id: str, model: str, environment: str
+    native_exec: Any, *, owner_id: str, model: str, environment: str, steps: int
 ) -> Any:
-    """The call's Assistant: the coding tool in plan mode, with the parent's environment.
+    """The call's Assistant: the coding tool in plan mode, with the parent's environment and as
+    many steps for each explorer as the parent has (``steps``).
 
     Shielded like an explorer's start: a cancel that comes while it is created deletes it once
     it exists.
@@ -622,6 +623,7 @@ async def create_assistant(
             tools=[{"type": "coding", "mode": "plan", "environment": environment}],
             meta_data=dict(ASSISTANT_METADATA),
             agent_mode=True,
+            max_turns=steps,
         )
     )
     try:

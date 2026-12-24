@@ -781,7 +781,7 @@ is a Run of its own that searches and reads the Run's workspace and answers with
    `Explorers are not available now.`
 4. Otherwise each task becomes an explorer. The engine creates for the call one Assistant (the
    coding tool in plan mode with the Run's environment, in Agent Mode, with an explorer's
-   instructions; its metadata `is_coding_explorer` keeps it out of its owner's list of Assistants,
+   instructions and, for each explorer, as many steps as the owner gave the Run (section 6; tasks T161); its metadata `is_coding_explorer` keeps it out of its owner's list of Assistants,
    `GET /v1/assistants/summaries`, as research's ephemeral Assistants are), and for each task a
    thread, the task as its message and a Run of the Run's owner with the request's model, whose
    engine-owned metadata `coding_explorer` names the Run, the call's Action and the explorer's
