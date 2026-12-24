@@ -439,6 +439,7 @@ def _seen(suite: Mapping[str, Any]) -> str:
     if _counted(whole) and whole.get("complete"):
         earlier = suite.get("replaced") or {}
         unseen = suite.get("unseen_count") or earlier.get("complete") is False
+        unseen = unseen or suite.get("unloaded")
         return PART if unseen else ALL
     ran = whole is not None or suite.get("near") or suite.get("before")
     return PART if ran or suite.get("left_out") else ""
@@ -522,6 +523,11 @@ def _new_failures(suite: Mapping[str, Any]) -> List[Problem]:
     if suite.get("new"):
         verb = "fails, which it" if count == 1 else "fail, which they"
         fact = f"{_tests(count)} {verb} did not before this task: {_names(suite['new'], count)}."
+    elif suite.get("shared"):
+        fact = (
+            f"More tests of {_shown(suite)} fail than before this task, and they share their "
+            "names with ones that failed then."
+        )
     else:
         code = _last(suite).get("code")
         how = (
@@ -777,6 +783,9 @@ def _told(
         old, flaky = suite.get("old_count") or 0, suite.get("flaky_count") or 0
         if old and suite.get("old"):
             yield f"{_tests(old)} failed before this task too: {_names(suite['old'], old)}."
+        if suite.get("unloaded"):
+            their = "its" if len(suite["unloaded"]) == 1 else "their"
+            yield f"{_names(suite['unloaded'])} could not be loaded, so none of {their} tests ran."
         if suite.get("unseen_count"):
             yield _unseen_told(suite, suite["unseen_count"])
         if flaky and suite.get("flaky"):

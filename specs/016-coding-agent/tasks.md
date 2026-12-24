@@ -462,6 +462,9 @@ A Run ends one paid call sooner when a summary and the reply behind it are both 
 - [X] T175 HIGH [US4] Run every test of a command: take away what stops a runner at a failure, and ask no reporter of Node's for totals that it does not print (research E116; FR-089; INV-COD-42; contracts/work-check.md, section 3) [done 2026-12-24]
 - [X] T176 HIGH [US4] Do not run a command whose tests the work took away, and ask for the reason (research E116; FR-090; INV-COD-42; contracts/work-check.md, sections 2, 4 and 5) [done 2026-12-24]
 - [X] T177 MEDIUM [US4] Count a file that a wide name pattern takes as a test only when it declares one, and name the files that a `.gitignore` leaves out (research E116; FR-091; INV-COD-41, INV-COD-43; contracts/work-check.md, section 3) [done 2026-12-24]
+- [X] T178 MEDIUM [US4] Hold the scripts and rules behind the test command, and `pytest.toml` (research E116; FR-092; INV-COD-42; contracts/work-check.md, section 3) [done 2026-12-24]
+- [X] T179 MEDIUM [US4] Say which test modules could not be loaded, and call such a check one in part (research E116; FR-093; INV-COD-41; contracts/work-check.md, sections 3 and 4) [done 2026-12-24]
+- [X] T180 MEDIUM [US4] Count one more failure than before as new where tests share a title (research E116; FR-094; INV-COD-42; contracts/work-check.md, section 3) [done 2026-12-24]
 
 ## Dependencies
 

@@ -162,6 +162,8 @@ def _suite(value: dict[str, Any]) -> dict[str, Any]:
         "left_out": value.get("left_out") is True,
         "concerned": value.get("concerned") is True,
         "removed": value.get("removed") is True,
+        "unloaded": _names(value.get("unloaded")),
+        "shared": value.get("shared") is True,
         "config": _names(value.get("config")),
         "near": _ran(value.get("near")),
         "before": _ran(value.get("before")),

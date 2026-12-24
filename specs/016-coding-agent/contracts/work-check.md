@@ -111,7 +111,7 @@ The first of these that gives a command counts:
 
    | In each directory, at most three levels deep | Command |
    |---|---|
-   | `pytest.ini`, `.pytest.ini`, `conftest.py`, or pytest's part of `pyproject.toml`, `tox.ini` or `setup.cfg` | `python -m pytest`; for a `conftest.py` in a folder of tests from beside that folder |
+   | `pytest.toml`, `.pytest.toml`, `pytest.ini`, `.pytest.ini`, `conftest.py`, or pytest's part of `pyproject.toml`, `tox.ini` or `setup.cfg` | `python -m pytest`; for a `conftest.py` in a folder of tests from beside that folder |
    | `runtests.py`, `tests/runtests.py`, `manage.py` | that program, or `manage.py test` |
    | the `test` script in `package.json` | `npm test`, or the package manager whose lock file is there |
    | `vitest`, `jest` or `mocha` among the packages, without a script | `npx --no-install` with it |
@@ -171,10 +171,11 @@ The whole suites come last and only when nothing is left that the model has to d
 settings that leave it out, by the value in the file that it compares with, by the line of a `Makefile` that starts
 it. So the Run is held to the earlier version of all this, until its reply says why it had to change:
 
-- the settings of the runner: `pytest.ini`, `conftest.py`, the part for the tests in `pyproject.toml`, `setup.cfg`,
+- the settings of the runner: `pytest.toml`, `pytest.ini`, `conftest.py`, the part for the tests in `pyproject.toml`, `setup.cfg`,
   `tox.ini`, `package.json` (its scripts with `test` in front, its fields for `jest`, `mocha`, `vitest` and `ava`)
   and `vite.config`, the files of `jest`, `vitest`, `mocha`, `karma` and `playwright`, `phpunit.xml`, `.rspec`, the
-  rules for `test` and `check` in a `Makefile` that runs the tests, and a script that the command starts and whose
+  rules for `test` and `check` in a `Makefile` that runs the tests, with the rules that they need and make, the
+  scripts that a test script of a `package.json` starts, and a script that the command starts and whose
   name says that it is for tests. New ones count like changed ones, also those that the repository ignores:
   before the work the project had none;
 - what stands beside the tests: their data, helpers and snapshots, in a folder with a name for tests that holds
@@ -215,6 +216,10 @@ them.
   that could not run, or that fails with and without the change, shows nothing, and the Run goes back to its
   model. Only the time is an excuse: a new test that did not get to its end on the starting state is told as
   one of which nobody knows.
+- Some runners name a failed test by its title alone, which two tests can share. Where more fail than on the
+  starting state and every name of them failed there, the one more is new.
+- A test module that could not be loaded ran none of its tests, also where it could not be before the work. It is
+  named, and the check is one in part.
 - A failure is new when the same test was seen not to fail on the starting state, or when the Run wrote it. One
   of which nobody saw that is told and held against nobody.
 - What fails is excused by a second run only when it was seen to pass there.
@@ -280,7 +285,7 @@ into the workspace meanwhile makes the result worthless: the model is told to st
   | First words | `checked` | When |
   |---|---|---|
   | `Checked by the platform:` | `all` | every command that had tests to run ran all of them and counted them |
-  | `Checked in part by the platform:` | `part` | the time or the memory ran out, only the tests near the change ran, a command was left out, a failure could not be judged, or one command counted no test beside others that did |
+  | `Checked in part by the platform:` | `part` | the time or the memory ran out, only the tests near the change ran, a command was left out, a test module could not be loaded, a failure could not be judged, or one command counted no test beside others that did |
   | `Run by the platform:` | `uncounted` | the command ended well and said of no test that it ran (section 3) |
   | `Checked by the platform:` | `documentation` | only documentation changed, so no tests were run |
 - **It does not pass.** The model reads what was found as the answer of the call: each fact with what it can

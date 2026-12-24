@@ -1592,6 +1592,12 @@ Clients and self-hosted deployments (contract: contracts/clients-and-self-hostin
 - **FR-091** (code by its name; task T177): A name pattern as wide as `*.py` MUST make a test of a file only when
   the file declares one, and new files that a `.gitignore` leaves out MUST be named to the owner, with the check
   called one in part.
+- **FR-092** (behind the test command; task T178): The scripts that a test script starts, the rules that the rules
+  of the tests need, and `pytest.toml` MUST be held like the rest of what the tests run with.
+- **FR-093** (tests that never ran; task T179): A check in which a test module could not be loaded MUST name it and
+  MUST be called one in part.
+- **FR-094** (shared titles; task T180): Where a runner names failed tests by titles that others share, one more
+  failure than on the starting state MUST count as new.
 
 ### Key Entities *(include if feature involves data)*
 

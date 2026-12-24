@@ -107,7 +107,7 @@ NAMELESS = re.compile(
 INSIDE = re.compile(r"#\[(?:\w+::)*test\b")
 #: Files that say how the tests of a language run.
 SETTINGS = {
-    "python": r"\.?pytest\.ini|conftest\.py|tox\.ini|setup\.cfg|pyproject\.toml|runtests\.py",
+    "python": r"\.?pytest\.(?:ini|toml)|conftest\.py|tox\.ini|setup\.cfg|pyproject\.toml|runtests\.py",
     "node": r"package\.json|(?:jest|vitest|karma|playwright)\.(?:conf(?:ig)?|setup)\.\w+"
     r"|setupTests\.\w+|vite\.config\.\w+|\.mocharc(?:\.\w+)?",
     "php": r"phpunit\.xml(?:\.dist)?",
@@ -124,6 +124,13 @@ SHARED = {
 #: In a ``package.json``: the scripts that run the tests, with those around them, and the fields.
 TEST_SCRIPT = re.compile(r"(?:pre|post)?tests?(?![^:._-]).*")
 TEST_FIELDS = ("jest", "vitest", "mocha", "ava")
+#: A part of a script that starts other scripts of its package, by name.
+STARTS_SCRIPTS = re.compile(
+    r"\b(?:npm|yarn|pnpm|bun|run-s|run-p|npm-run-all|concurrently)\b"
+)
+#: What a rule of a Makefile makes itself, beside what it names as its prerequisites.
+MAKES = re.compile(r"(?:\$\(MAKE\)|\$\{MAKE\}|\bmake)\s+(?:-\S+\s+)*([\w./-]+)")
+RULE = re.compile(r"([^\s:=#][^:=\n]*):(?!=)([^=#;\n]*)")
 #: A test command as documents and CI files write it. No shell syntax: such a line is not read.
 KNOWN_COMMAND = re.compile(
     r"(?:(?:uv|poetry|pipenv|hatch|pdm) run )?(?:"
@@ -242,6 +249,8 @@ DEFINES = re.compile(
 )
 #: How pytest is called, also through a program that gives it its environment.
 PYTEST_SETTINGS = (
+    "pytest.toml",
+    ".pytest.toml",
     "pytest.ini",
     ".pytest.ini",
     "pyproject.toml",
@@ -311,7 +320,7 @@ def pytest_runtest_logreport(report):
 def pytest_runtest_logfinish(nodeid, location):
     _say(id=nodeid, ended=True)
 def pytest_collectreport(report):
-    how = dict(did="failed") if report.failed else dict(loaded=True)
+    how = dict(did="failed", unloaded=True) if report.failed else dict(loaded=True)
     _say(id=report.nodeid or "collection", **how)
 def pytest_collection_modifyitems(config, items):
     if _only:
@@ -763,13 +772,31 @@ def scripts_of(package):
     return scripts if isinstance(scripts, dict) else {}
 
 
+def test_scripts(scripts):
+    """The scripts that say how the tests run: those that are for them, and those that they start."""
+    wanted = [name for name in scripts if TEST_SCRIPT.fullmatch(name)]
+    for name in wanted:  # it grows while it is walked
+        for part in re.split(r"&&|\|\||[;|&]", str(scripts[name])):
+            if not STARTS_SCRIPTS.search(part):
+                continue
+            for word in re.findall(r"[\w:.-]+", part):
+                word = word[4:] if word.startswith("npm:") else word
+                for started in (word, "pre" + word, "post" + word):
+                    if started in scripts and started not in wanted:
+                        wanted.append(started)
+    return wanted
+
+
 def with_test_part(package, other):
     """A ``package.json`` with the part of another that says how the tests run."""
     own, theirs = scripts_of(package), scripts_of(other)
-    scripts = {name: own[name] for name in own if not TEST_SCRIPT.fullmatch(name)}
-    scripts.update(
-        {name: theirs[name] for name in theirs if TEST_SCRIPT.fullmatch(name)}
-    )
+    held = test_scripts(theirs)
+    scripts = {
+        name: own[name]
+        for name in own
+        if not TEST_SCRIPT.fullmatch(name) and name not in held
+    }
+    scripts.update({name: theirs[name] for name in theirs if name in held})
     merged = {name: value for name, value in package.items() if name not in TEST_FIELDS}
     merged.update({name: other[name] for name in TEST_FIELDS if name in other})
     return dict(merged, scripts=scripts)
@@ -781,7 +808,27 @@ def blocks(name, text):
     begin = r"^(?=[^\s#])" if name in MAKEFILES else r"^(?=\[)"
     cuts = [0, *(found.start() for found in re.finditer(begin, text, re.M)), len(text)]
     found = [text[start:end] for start, end in zip(cuts, cuts[1:]) if start < end]
-    return [(re.match(SHARED[name], block) is not None, block) for block in found]
+    tests = [re.match(SHARED[name], block) is not None for block in found]
+    if name in MAKEFILES:
+        tests = needed(found, tests)
+    return list(zip(tests, found))
+
+
+def needed(rules, tests):
+    """The rules of the tests, and those that they need: their prerequisites and what they make."""
+    heads = [RULE.match(rule) for rule in rules]
+    while True:
+        wanted = set()
+        for head, rule, test in zip(heads, rules, tests):
+            if test and head:
+                wanted.update(head.group(2).split(), MAKES.findall(rule))
+        more = [
+            test or bool(head) and not wanted.isdisjoint(head.group(1).split())
+            for head, test in zip(heads, tests)
+        ]
+        if more == tests:
+            return tests
+        tests = more
 
 
 def test_part(path, text):
@@ -989,6 +1036,8 @@ class Suite:
 
 def python_suite(text, at, files):
     for name, mark in (
+        ("pytest.toml", ""),
+        (".pytest.toml", ""),
         ("pytest.ini", ""),
         (".pytest.ini", ""),
         ("pyproject.toml", "[tool.pytest"),
@@ -1372,6 +1421,9 @@ class Ran:
         )
         self.good = set()  # what was seen to pass, by name, and what holds it
         self.seen = set()  # what was seen to end or to be loaded, by name
+        self.unloaded = (
+            set()
+        )  # files that could not be loaded, so that none of their tests ran
         self.silent = set()  # files for which the runner alone broke off
         self.files = None  # those that it was asked for, if not for all
 
@@ -1395,7 +1447,7 @@ class Ran:
         both.failed = sorted({*self.failed, *other.failed})
         for name in ("passed", "skipped", "failures", "parts"):
             setattr(both, name, getattr(self, name) + getattr(other, name))
-        for name in ("good", "seen", "silent"):
+        for name in ("good", "seen", "silent", "unloaded"):
             setattr(both, name, getattr(self, name) | getattr(other, name))
         both.counted = self.counted or other.counted
         both.ended = self.ended and other.ended
@@ -1684,6 +1736,8 @@ class Runner:
                 fact = parsed(line)
                 said.update(fact)
                 name = str(fact.get("id"))
+                if "unloaded" in fact:
+                    ran.unloaded.add(suite.at + name)
                 if "loaded" in fact:
                     ran.seen.add(same(suite.at + name))
                 elif "began" in fact:
@@ -1747,6 +1801,8 @@ class Runner:
             found = {k: v for k, v in match.groupdict().items() if v}
             if "unit" in found:
                 names.append(unit_name(found["unit"], found["of"]))
+                if found["of"].startswith("unittest.loader"):
+                    ran.unloaded.add(found["unit"])
             elif "file" in found:
                 names.append(
                     found["file"] + (" > " + found["in"] if "in" in found else "")
@@ -1955,7 +2011,8 @@ class Check:
             shared = {same(name) for name in before.failed}
             if twice and not ran.exact and shared.issuperset(map(same, names)):
                 # one more than there, all of one name: two tests share it
-                old, names = [], [None]
+                old, names, report["shared"] = [], [None], True
+        counted = 0  # how many failed there, where only the numbers tell that one more fails here
         if nameless or names and not single:
             # only the whole command can say it: in the time of the whole suites, if need be
             room = max(runner.left(KEPT_SECONDS), runner.suite_room())
@@ -1974,6 +2031,11 @@ class Check:
                 old, unseen = (
                     self.there_too(suite, names, before) if before else ([], names)
                 )
+                if before and before.ended and before.failures and not ran.exact:
+                    if ran.failures - before.failures > len(set(names) - set(old)):
+                        # two tests share a name, and one more of them fails than failed there
+                        names, counted = [*names, None], before.failures
+                        report["shared"] = True
             if nameless:
                 names = [*names, None]
                 verdict = whole_too(ran, before)
@@ -2000,6 +2062,8 @@ class Check:
                 }
             passed = {name for name in named if "passed" in did[name]}
             if again.code == 0 and again.ended and not (nameless and single):
+                passed.add(None)
+            if counted and again.ended and again.failures <= counted:
                 passed.add(None)
             report["flaky"] += [name for name in failed if name in passed]
             failed = [name for name in failed if name not in passed]
@@ -2280,6 +2344,7 @@ class Check:
                 return
         ran = self.all(suite, report, (), "All tests")
         report["whole"] = ran.view()
+        report["unloaded"] = sorted(ran.unloaded)[:NAMES]
         if earlier:
             self.made_to_pass(suite, report, earlier, ran)
         showed = ran.complete and (ran.tests or not ran.code)

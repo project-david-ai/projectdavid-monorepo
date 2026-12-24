@@ -5496,3 +5496,175 @@ def test_work_that_takes_every_test_of_the_project_is_checked_in_part_once_it_sa
         "Checked in part by the platform: This task removed every test of `python -m pytest` "
         "in `unit`, for the reason in the reply."
     ), verdict.line()
+
+
+@pytest.mark.invariant("INV-COD-42")
+@pytest.mark.parametrize(
+    "scripts, held",
+    [
+        (
+            {
+                "test": "npm run unit && npm run e2e",
+                "unit": "x",
+                "e2e": "x",
+                "build": "x",
+            },
+            ["e2e", "test", "unit"],
+        ),
+        (
+            {"test": "run-s lint unit", "lint": "x", "unit": "x", "preunit": "x"},
+            ["lint", "preunit", "test", "unit"],
+        ),
+        (
+            {"test": "concurrently npm:unit", "unit": "yarn deeper", "deeper": "x"},
+            ["deeper", "test", "unit"],
+        ),
+        ({"test": "jest unit", "unit": "x"}, ["test"]),
+        (
+            {"pretest": "pnpm build", "test": "x", "build": "x"},
+            ["build", "pretest", "test"],
+        ),
+    ],
+)
+def test_the_scripts_that_a_test_script_starts_belong_to_it(guest, scripts, held):
+    assert sorted(guest["test_scripts"](scripts)) == held
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_the_rules_that_the_rule_of_the_tests_needs_belong_to_it(guest):
+    makefile = (
+        "test: unit integration\n\n"
+        "unit:\n\tpytest unit\n\n"
+        "integration: data\n\t$(MAKE) -s slow\n\n"
+        "data:\n\ttouch data\n\n"
+        "slow:\n\tpytest slow\n\n"
+        "docs:\n\tmkdocs\n"
+    )
+    part = guest["test_part"]("Makefile", makefile)
+    for said in ("pytest unit", "touch data", "pytest slow"):
+        assert said in part, part
+    assert "mkdocs" not in part
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_an_emptied_rule_behind_the_rule_of_the_tests_hides_no_failure(project):
+    makefile = (
+        "test: unit integration\n\n"
+        "unit:\n\tpython3 one.py\n\n"
+        "integration:\n\tpython3 two.py\n"
+    )
+    start = {"Makefile": makefile, "calc.py": FIXED}
+    start["one.py"] = "import calc\n\nassert calc.add(1, 2) == 3\n"
+    start["two.py"] = "import calc\n\nassert calc.sub(3, 1) == 2\n"
+    emptied = makefile.replace("python3 two.py", "true")
+    facts = project({"calc.py": SPOILT, "Makefile": emptied}, start).check(
+        explained={"no_new_test": True}
+    )
+    assert _only(facts)["config"] == ["Makefile"], _only(facts)
+    assert _passes(facts, no_new_test=True).error == E.UNVERIFIED_FAILURES
+
+
+@pytest.mark.invariant("INV-COD-42")
+@pytest.mark.parametrize("name", ["pytest.toml", ".pytest.toml"])
+def test_the_settings_of_a_newer_pytest_are_settings_too(project, name):
+    quiet = f'[pytest]\naddopts = ["--deselect", "{KNOWN}"]\n'
+    work = project({**GOOD, name: quiet})
+    assert _only(work.check(explained={"no_new_test": True}))["config"] == [name]
+    # it says where pytest runs, and under which names it finds tests
+    start = {name: '[pytest]\npython_files = ["check_*.py"]\n'}
+    start["check_a.py"] = "def test_a():\n    pass\n"
+    facts = project(
+        {"check_a.py": "def test_a():\n    assert 1\n"}, start, "alone"
+    ).check()
+    assert [suite["source"] for suite in facts["suites"]] == [name]
+    assert facts["tests"] == ["check_a.py"]
+
+
+@pytest.mark.invariant("INV-COD-41", "INV-COD-42")
+@pytest.mark.parametrize("command", [None, "python -m unittest"])
+def test_work_beside_a_test_module_that_never_loads_is_checked_in_part(
+    project, command
+):
+    case = (
+        "import unittest\nimport calc\n\n\nclass T(unittest.TestCase):\n"
+        "    def test_one(self):\n        self.assertEqual(calc.add(3, 1), {})\n"
+    )
+    start = {"calc.py": CALC, "test_db.py": "import no_such_database\n"}
+    start["pytest.ini"] = "[pytest]\npythonpath = .\n"
+    start["test_old.py"] = case.format("calc.add(3, 1)")
+    work = {"calc.py": FIXED, "test_add.py": case.format("4")}
+    facts = project(work, start).check(command=command)
+    verdict = _passes(facts)
+    assert verdict.passed and verdict.checked == "part", verdict.line()
+    name = "test_db.py" if command is None else "test_db"
+    said = f"`{name}` could not be loaded, so none of its tests ran."
+    assert said in verdict.told, verdict.line()
+
+
+#: What a runner of TAP prints: each failure under its title alone, and then the numbers. Two of
+#: its tests share a title, and one of them fails whatever the code does.
+SHARED_TITLES = """
+import calc
+
+tests = (("works", calc.add(1, 2) == 3), ("works", False))
+failed = [name for name, passed in tests if not passed]
+for at, name in enumerate(failed, 1):
+    print(f"not ok {at} - {name}")
+print(f"# pass {len(tests) - len(failed)}")
+print(f"# fail {len(failed)}")
+raise SystemExit(bool(failed))
+"""
+
+
+@pytest.mark.invariant("INV-COD-42")
+@pytest.mark.parametrize(
+    "calc, broken", [(CALC, True), (FIXED + "\n", False)], ids=["broken", "as it was"]
+)
+def test_a_new_failure_is_not_excused_by_an_old_one_of_the_same_title(
+    project, calc, broken
+):
+    start = {"package.json": json.dumps({"scripts": {"test": "python3 run.py"}})}
+    start.update({"run.py": SHARED_TITLES, "calc.py": FIXED})
+    work = project({"calc.py": calc}, start)
+    facts = work.check(env=_with_npm(project), explained={"no_new_test": True})
+    verdict = _passes(facts, no_new_test=True)
+    if broken:
+        assert verdict.error == E.UNVERIFIED_FAILURES, verdict.line()
+        assert verdict.problems[0].fact.startswith(
+            "More tests of `npm test` fail than before"
+        )
+    else:
+        assert verdict.passed, verdict.line()
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_what_a_package_says_of_its_tests_includes_what_they_start(guest):
+    before = {"scripts": {"test": "npm run unit", "unit": "jest", "build": "tsc"}}
+    now = {"scripts": {"test": "npm run unit", "unit": "true", "build": "x"}}
+    part = json.loads(guest["test_part"]("package.json", json.dumps(before)))
+    assert sorted(part["scripts"]) == ["test", "unit"]
+    both = guest["merged"]("package.json", json.dumps(now), json.dumps(before))
+    assert json.loads(both)["scripts"] == {
+        "build": "x",
+        "test": "npm run unit",
+        "unit": "jest",
+    }
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_a_failure_of_a_shared_title_that_comes_and_goes_is_no_new_one(project):
+    """One more fails than on the starting state, and only the first time."""
+    once = SHARED_TITLES.replace(
+        'tests = (("works", calc.add(1, 2) == 3), ("works", False))',
+        'seen = pathlib.Path(os.environ["HOME"]) / "seen"\n'
+        "runs = int(seen.read_text()) if seen.exists() else 0\n"
+        "seen.write_text(str(runs + 1))\n"
+        'tests = (("works", runs > 0), ("works", False))',
+    )
+    once = "import os\nimport pathlib\n" + once
+    start = {"package.json": json.dumps({"scripts": {"test": "python3 run.py"}})}
+    start.update({"run.py": once, "calc.py": FIXED})
+    work = project({"calc.py": FIXED + "\n"}, start)
+    os.makedirs(work.base / "home")
+    facts = work.check(env=_with_npm(project), explained={"no_new_test": True})
+    assert _passes(facts, no_new_test=True).passed, _only(facts)

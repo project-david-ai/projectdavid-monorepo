@@ -3738,8 +3738,9 @@ invariants:
       the model is not asked; where that fails too the Run ends at once, with the reason code
       `check_unavailable`. Below the reply of a Run that completes stands what the check saw and how
       much: `Checked by the platform` where all tests that ran were counted and none was left out,
-      `Checked in part by the platform` where only a part ran, a failure could not be judged or a
-      download of the work leaves out files that ran with the tests, and
+      `Checked in part by the platform` where only a part ran, a test module could not be loaded, a
+      failure could not be judged or a download of the work leaves out files that ran with the tests,
+      and
       `Run by the platform` where the command ended well and counted none; the frame that ends the
       Run says the same in `checked`. The client of the stream
       reads that reply once, also where a worker holds a reply's words back until its turn ends. The
@@ -3799,7 +3800,8 @@ invariants:
       command whose tests the work took away, with or without their folder, is not run as the work
       leaves it, and its removal needs the reason. Every test is run: what a command says to stop at
       a first failure is not taken. What they run with is held to its earlier version in the same way: the settings of the
-      runner, those that are new too, what stands beside the tests, and the command's own script.
+      runner, those that are new too, what stands beside the tests, and the command's own script,
+      with what that and its rules start.
       Where the Run changed any of it, all tests run with that as it was, and as the work leaves
       them. A list of files is no reason. A
       Run answers for what it changed itself and for what earlier Runs of the thread left without a
