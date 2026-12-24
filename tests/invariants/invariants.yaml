@@ -2425,9 +2425,11 @@ invariants:
       needs a directory, a name that the system cannot hold) is refused whole in a fixed code,
       `too_large` when the tree is full, and never ends the guest with an error. An import, a clone and
       an export are held to the memory of a session (INV-SBX-06); one that needs more is ended,
-      refused with the same code, and leaves the workspace as it was. The baseline of an
-      import is never mounted into a session, and the undo history is kept on the host, out of the
-      guest's reach.
+      refused with the same code, and leaves the workspace as it was. A diff leaves out a new
+      file that the workspace's `.gitignore` files leave out of a repository; it shows every
+      change to a file that the workspace began with, and every `.gitignore` in a folder that it
+      began with. The baseline of an import is never mounted into a session, and the undo history
+      is kept on the host, out of the guest's reach.
     status: enforced
     code:
       - apps/core/src/api/sandbox/services/coding/helper.py::Editor

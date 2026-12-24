@@ -105,8 +105,10 @@ half second. One that needs more is ended and refused as `too_large` (413); noth
 is as it was (INV-SBX-06, INV-COD-03; tasks T162, research D129).
 
 Export rules: a diff is `git diff --no-index --binary` between the baseline and the tree, with
-paths relative to the workspace root and every `.git` directory left out; an archive is a `.tar.gz`
-of the tree. Both are stored through the Files service as files of the owner, by Core, which
+paths relative to the workspace root and every `.git` directory left out. A new file that the tree's
+`.gitignore` files leave out of a repository is no part of it; a file that the workspace began with
+is always compared, and a `.gitignore` in a folder that it began with is always shown (tasks T167,
+research D135). An archive is a `.tar.gz` of the whole tree. Both are stored through the Files service as files of the owner, by Core, which
 receives the bytes from the export execution, as `workspace-<thread id>.diff.txt` (the Files
 service knows no `.diff`, research E40) and `workspace-<thread id>.tar.gz`; an export larger than
 the Files service accepts is refused with 413. For a workspace cloned from a repository (phase 2c)

@@ -1235,7 +1235,9 @@ Phase 2 (coding tools):
   has a hosts file, a program MUST reach under the name `localhost` what another program of the session serves
   (T151). Contract: contracts/workspace-session.md, section 5. Invariants: INV-COD-42, INV-COD-02.
 - **FR-022** (results): The owner MUST be able to export the workspace as a diff against its
-  baseline or as an archive, stored as a file of the owner through the Files service. Covered by
+  baseline or as an archive, stored as a file of the owner through the Files service. A diff MUST
+  leave out the new files that the workspace's `.gitignore` files leave out, and MUST show every
+  change to what the workspace began with (research D135). Covered by
   INV-COD-03 and INV-COD-04. As built in phase 2a, a diff is stored as
   `workspace-<thread id>.diff.txt`, because the Files service takes no `.diff` (research E40). As
   built in phases 2a and 2b the platform holds no git credential and pushes nothing; from phase 2c

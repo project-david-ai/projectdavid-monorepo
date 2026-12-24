@@ -42,6 +42,9 @@ BASELINE = PurePosixPath(CONTRACTS_DIR.parent.relative_to(REPO_ROOT).as_posix())
 #: the others together: with them neither the whole list nor the context's own contract stays below
 #: the 500 KB that the repository's pre-commit check allows a file.
 LISTED_AT_HOME = ("coding",)
+#: Nearly every line of such a list would name this folder again, and the list has to stay below
+#: the same 500 KB: it gives the paths below it from here.
+SHORT_ROOT = "apps/core/src/api/"
 STATUSES = ("enforced", "partial", "violated")
 KINDS = ("aggregate", "process", "architecture")
 
@@ -173,13 +176,14 @@ def _gap_table(selected: list[dict]) -> list[str]:
     return out
 
 
-def _mutant_table(selected: list[dict]) -> list[str]:
+def _mutant_table(selected: list[dict], root: str = "") -> list[str]:
     out = [
         "| Mutant | Invariant | File | Fault | Tests that must fail |",
         "|---|---|---|---|---|",
     ]
     for mutant in selected:
         files = sorted({edit.get("file", mutant["file"]) for edit in mutant["edits"]})
+        files = [name.removeprefix(root) for name in files]
         tests = ", ".join(f"`{node.split('::')[1]}`" for node in mutant["tests"])
         out.append(
             f"| {mutant['id']} | {mutant['invariant']} | {_code(files)} "
@@ -458,8 +462,11 @@ def render_home_list(key: str, catalogue: dict, mutants: list[dict]) -> str:
             HEADER.format(source="mutation/kill_list.yaml and kill_list_*.yaml"),
             f"# Required mutants: {context['name']}\n",
             f"Method and the other contexts' mutants: [mutation-kill-list.md]({whole}). The rules "
-            "that these faults break: [invariants.md](invariants.md).\n",
-            *_mutant_table([m for m in mutants if m["invariant"] in home]),
+            "that these faults break: [invariants.md](invariants.md). A file whose path does not "
+            f"begin with `apps/` or `packages/` lies below `{SHORT_ROOT}`.\n",
+            *_mutant_table(
+                [m for m in mutants if m["invariant"] in home], root=SHORT_ROOT
+            ),
             "",
         ]
     )

@@ -18,7 +18,7 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 | architecture | 4 | 0 | 0 | 4 |
 | **all** | 208 | 1 | 0 | 209 |
 
-1294 test functions prove them, 128 gaps are registered (1 open, 127 closed) and 3194 mutants are required to be killed.
+1296 test functions prove them, 129 gaps are registered (1 open, 128 closed) and 3199 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -1362,12 +1362,12 @@ Every coding command and file operation executes in a session sandbox of the run
 
 ### INV-COD-03: aggregate CodingWorkspace, enforced
 
-File operations act only under the workspace's mount path, resolved inside the guest: the editor refuses, in fixed words, a path that leads outside it, through a link or not; its `view`, which changes nothing, may also look into the session's own /tmp, where long outputs are kept (INV-COD-45). The host never reads or writes a file of the workspace: an import and an export run in a sandbox of their own, the editor runs in the session's guest, and the host only moves, measures (without following a link) and removes whole trees. An import answers every archive with one line: one that cannot be unpacked (members that clash, a file where another member needs a directory, a name that the system cannot hold) is refused whole in a fixed code, `too_large` when the tree is full, and never ends the guest with an error. An import, a clone and an export are held to the memory of a session (INV-SBX-06); one that needs more is ended, refused with the same code, and leaves the workspace as it was. The baseline of an import is never mounted into a session, and the undo history is kept on the host, out of the guest's reach.
+File operations act only under the workspace's mount path, resolved inside the guest: the editor refuses, in fixed words, a path that leads outside it, through a link or not; its `view`, which changes nothing, may also look into the session's own /tmp, where long outputs are kept (INV-COD-45). The host never reads or writes a file of the workspace: an import and an export run in a sandbox of their own, the editor runs in the session's guest, and the host only moves, measures (without following a link) and removes whole trees. An import answers every archive with one line: one that cannot be unpacked (members that clash, a file where another member needs a directory, a name that the system cannot hold) is refused whole in a fixed code, `too_large` when the tree is full, and never ends the guest with an error. An import, a clone and an export are held to the memory of a session (INV-SBX-06); one that needs more is ended, refused with the same code, and leaves the workspace as it was. A diff leaves out a new file that the workspace's `.gitignore` files leave out of a repository; it shows every change to a file that the workspace began with, and every `.gitignore` in a folder that it began with. The baseline of an import is never mounted into a session, and the undo history is kept on the host, out of the guest's reach.
 
 - Code: `apps/core/src/api/sandbox/services/coding/helper.py::Editor`, `apps/core/src/api/sandbox/services/coding/service.py::import_archive`, `apps/core/src/api/sandbox/services/coding/service.py::export`, `apps/core/src/api/sandbox/services/coding/service.py::_transfer`, `apps/core/src/api/sandbox/services/coding/workspaces.py::WorkspaceStore`, `apps/core/src/api/sandbox/services/coding/transfer_guest.py`
-- Tests: `test_coding_agent.py::test_a_transfer_that_passes_the_memory_limit_is_ended_and_leaves_nothing`, `test_coding_agent.py::test_a_tree_that_cannot_hold_an_archive_is_too_large_and_any_other_write_failure_is_not_an_archive`, `test_coding_agent.py::test_an_archive_that_cannot_be_unpacked_is_refused_with_a_code_and_never_crashes_the_guest`, `test_coding_agent.py::test_an_edit_can_be_undone_once_from_a_history_the_guest_cannot_reach`, `test_coding_agent.py::test_the_editor_resolves_every_path_inside_the_guest_and_refuses_one_that_leads_out`
-- Closed gaps: GAP-131 (high)
-- Mutants: M-COD03-01 to M-COD03-08
+- Tests: `test_coding_agent.py::test_a_diff_leaves_out_the_new_files_that_gitignore_leaves_out_and_no_other_change`, `test_coding_agent.py::test_a_diff_shows_every_new_file_when_git_does_not_say_what_is_ignored`, `test_coding_agent.py::test_a_transfer_that_passes_the_memory_limit_is_ended_and_leaves_nothing`, `test_coding_agent.py::test_a_tree_that_cannot_hold_an_archive_is_too_large_and_any_other_write_failure_is_not_an_archive`, `test_coding_agent.py::test_an_archive_that_cannot_be_unpacked_is_refused_with_a_code_and_never_crashes_the_guest`, `test_coding_agent.py::test_an_edit_can_be_undone_once_from_a_history_the_guest_cannot_reach`, `test_coding_agent.py::test_the_editor_resolves_every_path_inside_the_guest_and_refuses_one_that_leads_out`
+- Closed gaps: GAP-131 (high), GAP-135 (medium)
+- Mutants: M-COD03-01 to M-COD03-13
 
 ### INV-COD-04: aggregate CodingWorkspace, enforced
 
@@ -1913,4 +1913,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 |---|---|---|---|---|
 | GAP-53 | medium | PI-19 | An ordinary Run's context loses its task first and may cut a tool exchange | `test_coding_condensation.py::test_an_ordinary_runs_context_keeps_its_task_and_whole_exchanges` |
 
-The 127 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 128 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

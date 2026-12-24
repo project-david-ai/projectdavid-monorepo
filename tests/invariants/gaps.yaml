@@ -3727,3 +3727,27 @@ gaps:
       - test_openai_compat.py::test_a_reply_whose_settlement_fails_goes_out_and_stays_held
       - test_openai_compat.py::test_no_end_goes_out_before_the_billing_service_was_asked_to_settle
       - test_coding_model_calls.py::test_a_reply_that_is_not_settled_is_used_and_not_bought_again
+
+  - id: GAP-135
+    severity: medium
+    status: closed
+    title: A download of the changes carried every file that git ignores, such as installed packages
+    invariants: [INV-COD-03]
+    observed:
+      - apps/core/src/api/sandbox/services/coding/transfer_guest.py::do_diff
+    impact: >-
+      The diff of a workspace compared every file of its tree with the baseline. After a Run had
+      installed packages or run tests it held all of `node_modules`, the caches and the logs: a file
+      of hundreds of megabytes or a refusal as too large, and a client that applied it wrote all of
+      them into its owner's checkout.
+    remediation: >-
+      Leave out of the diff the new files that the workspace's `.gitignore` files leave out.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-24 (spec 016 T167, research E114 and D135). Core asks git which of the new files
+      the tree's `.gitignore` files leave out, and leaves them out. A change to a file that the
+      workspace began with is always shown, and so is a `.gitignore` in a folder that it began with.
+      The archive holds the whole tree, as before.
+    regression_tests:
+      - test_coding_agent.py::test_a_diff_leaves_out_the_new_files_that_gitignore_leaves_out_and_no_other_change
+      - test_coding_agent.py::test_a_diff_shows_every_new_file_when_git_does_not_say_what_is_ignored

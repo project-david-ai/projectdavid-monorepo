@@ -199,6 +199,48 @@ mutants:
         replace: "                on_violation=lambda _violation: None,\n"
     tests: ["test_coding_agent.py::test_a_transfer_that_passes_the_memory_limit_is_ended_and_leaves_nothing[export]"]
     rationale: "A transfer that passes the limit is noticed and goes on."
+  - id: M-COD03-09
+    invariant: INV-COD-03
+    file: apps/core/src/api/sandbox/services/coding/transfer_guest.py
+    edits:
+      - find: "    for relative in sorted((set(old) | set(new)) - left_out):\n"
+        replace: "    for relative in sorted(set(old) | set(new)):\n"
+    tests: [test_coding_agent.py::test_a_diff_leaves_out_the_new_files_that_gitignore_leaves_out_and_no_other_change]
+    rationale: "A download of the changes carries every installed package and cache."
+  - id: M-COD03-10
+    invariant: INV-COD-03
+    file: apps/core/src/api/sandbox/services/coding/transfer_guest.py
+    edits:
+      - find: "sorted(set(new) - set(old)))\n"
+        replace: "sorted(set(old) | set(new)))\n"
+    tests: [test_coding_agent.py::test_a_diff_leaves_out_the_new_files_that_gitignore_leaves_out_and_no_other_change]
+    rationale: "A change to a file that the workspace began with is missing from the download."
+  - id: M-COD03-11
+    invariant: INV-COD-03
+    file: apps/core/src/api/sandbox/services/coding/transfer_guest.py
+    edits:
+      - find: "        if os.path.basename(path) != \".gitignore\" or os.path.dirname(path) not in began\n"
+        replace: "        if os.path.basename(path) != \".gitignore\" or True\n"
+    tests: [test_coding_agent.py::test_a_diff_leaves_out_the_new_files_that_gitignore_leaves_out_and_no_other_change]
+    rationale: "A .gitignore that hides files hides itself, and nothing says that files are missing."
+  - id: M-COD03-12
+    invariant: INV-COD-03
+    file: apps/core/src/api/sandbox/services/coding/transfer_guest.py
+    edits:
+      - find: "    if done.returncode not in (0, 1):\n        return set()\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_a_diff_shows_every_new_file_when_git_does_not_say_what_is_ignored]
+    rationale: "Files are missing from a download because git failed."
+  - id: M-COD03-13
+    invariant: INV-COD-03
+    file: apps/core/src/api/sandbox/services/coding/transfer_guest.py
+    edits:
+      - find: "b\"\".join(b\"./\" + os.fsencode(path) + b\"\\0\" for path in paths),\n"
+        replace: "b\"\".join(os.fsencode(path) + b\"\\0\" for path in paths),\n"
+      - find: "os.fsdecode(name[2:]) for name"
+        replace: "os.fsdecode(name) for name"
+    tests: [test_coding_agent.py::test_a_diff_leaves_out_the_new_files_that_gitignore_leaves_out_and_no_other_change]
+    rationale: "One file with a colon in front of its name brings every left-out file back into the download."
 
   # ---------------------------------------------------------------- INV-RUN-12: a stop of Core
   - id: M-RUN12-01

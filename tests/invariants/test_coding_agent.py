@@ -36,6 +36,7 @@ import logging
 import os
 import re
 import signal
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -5371,6 +5372,74 @@ def test_a_tree_that_cannot_hold_an_archive_is_too_large_and_any_other_write_fai
     answer, base = _import(tmp_path, capsys, "zip", [("a", b"x")])
     assert answer == {"outcome": "refused", "code": code}
     assert not (base / "baseline").exists()
+
+
+def _files(base, where, files):
+    for path, text in files.items():
+        (base / where / path).parent.mkdir(parents=True, exist_ok=True)
+        (base / where / path).write_text(text)
+
+
+def _in_the_diff(base):
+    out = io.BytesIO()
+    transfer_guest.do_diff(str(base), out)
+    return [
+        line[len("diff --git a/") :].split(" b/")[0]
+        for line in out.getvalue().decode().splitlines()
+        if line.startswith("diff --git ")
+    ]
+
+
+@pytest.mark.invariant("INV-COD-03")
+def test_a_diff_leaves_out_the_new_files_that_gitignore_leaves_out_and_no_other_change(
+    tmp_path,
+):
+    """A download of the changes is what a pull request would carry: installed packages and
+    caches that the workspace's `.gitignore` files name are no part of it. What the workspace
+    began with is compared whatever is ignored, and a `.gitignore` in a folder of it is shown,
+    whatever it says of itself."""
+    rules = "node_modules/\n*.log\n"
+    began = {".gitignore": rules, "kept.log": "one\n", "docs/readme.md": "d\n"}
+    _files(tmp_path, "baseline", {**began, "gone.log": "old\n"})
+    _files(tmp_path, "tree", {**began, "kept.log": "two\n", "src/b.py": "b = 1\n"})
+    _files(
+        tmp_path,
+        "tree",
+        {
+            "new.log": "x\n",
+            ":(glob)odd.log": "x\n",  # a name, not a pattern
+            "node_modules/left-pad/index.js": "x\n",
+            "node_modules/left-pad/.gitignore": "x\n",
+            ".pytest_cache/.gitignore": "*\n",
+            ".pytest_cache/v/data": "x\n",
+            "docs/.gitignore": "*\n",
+            "docs/hidden.txt": "h\n",
+        },
+    )
+    (tmp_path / "tree" / "link.log").symlink_to("/nowhere")
+    assert _in_the_diff(tmp_path) == [
+        "docs/.gitignore",
+        "gone.log",
+        "kept.log",
+        "src/b.py",
+    ]
+
+
+@pytest.mark.invariant("INV-COD-03")
+def test_a_diff_shows_every_new_file_when_git_does_not_say_what_is_ignored(
+    tmp_path, monkeypatch
+):
+    _files(tmp_path, "baseline", {".gitignore": "*.log\n"})
+    _files(tmp_path, "tree", {".gitignore": "*.log\n", "a.log": "a\n", "b.py": "b\n"})
+    run = subprocess.run
+
+    def fails(command, *args, **kwargs):
+        if "check-ignore" in command:
+            return subprocess.CompletedProcess(command, 128, stdout=b"./b.py\0")
+        return run(command, *args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", fails)
+    assert _in_the_diff(tmp_path) == ["a.log", "b.py"]
 
 
 @pytest.mark.invariant("INV-COD-07")

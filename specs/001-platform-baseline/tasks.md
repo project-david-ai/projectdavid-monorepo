@@ -916,12 +916,13 @@ collected, 2943 mutants and 120 gaps (1 open, 119 closed).
 - [X] T187 MEDIUM [US4] Give the hold of a call back when its provider failed before a reply: GAP-133 (medium; INV-INF-09 restated; 007: T026; 016: T166). A server error before any reply releases the hold once the attempt is recorded; the operator bears such a call if it is charged for. 5 required mutants [done 2026-12-23]
 - [X] T188 MEDIUM [US4] Use a whole reply whose settlement the billing service did not take: GAP-134 (medium; INV-INF-09, INV-INF-14, INV-INF-15, INV-INF-16 and INV-COD-36 restated; 007: T027; 016: T166). The reply goes out, its hold stays, and it is settled from the attempt's record [done 2026-12-23]
 - [X] T189 MEDIUM [US4] Show the client of a coding Run the reply that ends it: INV-COD-41 restated, no gap, for the check before the end that had left the words of a managed model's last reply out of the stream is in no release (016: T166) [done 2026-12-23]
+- [X] T190 MEDIUM [US4] Leave installed packages and caches out of a download of the changes: GAP-135 (medium; INV-COD-03 restated; 016: T167). 2 test functions; 5 required mutants (M-COD03-09 to -13) [done 2026-12-24]
 
 **Checkpoint (2026-12-23, what an independent reading of the whole change found)**: INV-RUN-12 is added and
 enforced; INV-COD-03, INV-COD-12, INV-COD-13, INV-COD-16, INV-COD-27, INV-COD-28, INV-COD-36, INV-COD-37,
 INV-COD-38, INV-COD-39, INV-COD-41, INV-COD-42, INV-COD-44, INV-COD-46, INV-COD-49, INV-COD-50, INV-HRN-05,
 INV-INF-09, INV-INF-14, INV-INF-15, INV-INF-16, INV-RUN-08, INV-RUN-11, INV-SBX-06, PI-13 and PI-21 are
-restated; GAP-124, GAP-126, GAP-131, GAP-132, GAP-127, GAP-128, GAP-133 and GAP-134 are registered and closed;
-none but GAP-53 is encoded as an expected failure; 3194 of 3194 mutants are killed (252 of them new). The
-counts are 209 invariants in 17 contexts, 3207 invariant test cases, 4219 without the mutants (156 of them on MySQL),
-7413 collected, 3194 mutants and 128 gaps (1 open, 127 closed).
+restated; GAP-124, GAP-126, GAP-131, GAP-132, GAP-127, GAP-128, GAP-133, GAP-134 and GAP-135 are registered
+and closed; none but GAP-53 is encoded as an expected failure; 3199 of 3199 mutants are killed (257 of them
+new). The counts are 209 invariants in 17 contexts, 3209 invariant test cases, 4222 without the mutants (156 of them
+on MySQL), 7421 collected, 3199 mutants and 129 gaps (1 open, 128 closed).

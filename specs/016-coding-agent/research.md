@@ -991,6 +991,11 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   and only an operator's review gives such credit back. And a whole reply whose settlement the billing service did
   not acknowledge was thrown away and asked for again: its owner paid twice, and after two such replies the Run
   ended with words that blamed the model.
+- **E114** (2026-12-24, observed in use and read from the export's own code) The diff of a workspace compares every
+  file of the tree with the baseline, whatever the repository's `.gitignore` says: after a Run has installed packages
+  or run tests it holds all of `node_modules`, caches and logs. `git check-ignore` says, for paths given on its input,
+  which of them a tree's `.gitignore` files leave out, with an empty repository and without the tree's own `.git`; it
+  reads a path that begins with `:` as a pattern and then fails, unless the path begins with `./`.
 
 ## 3. Outside facts (read 2026-12-17)
 
@@ -3285,6 +3290,15 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   admission. Alternatives: to ask again for the settlement while the reply waits (the billing service may have
   taken it already, and its answer may stay away for longer than a reader waits). Rules: INV-INF-09 and
   INV-COD-36, restated.
+
+- **D135 A diff leaves out what git would leave out of a commit (T167, 2026-12-24).** A new file that the tree's
+  `.gitignore` files match is no part of the diff; git is asked, with an empty repository of the sandbox's own, so
+  that rules in subfolders and negations mean what they mean to git (E114). What the workspace began with is compared
+  whatever is ignored, so that a rule never hides a change to it, and a `.gitignore` in a folder of it is shown even
+  where it names itself. Where git does not answer, every file is shown. A new file that a rule hides is in the
+  workspace and not in the diff, as it would not be in a commit either. The archive stays whole. Alternatives: to
+  filter in each client (every one would have to), and a fixed list of folder names (wrong for a project that keeps
+  such a folder). Rule: INV-COD-03, restated (GAP-135).
 
 ## 5. Relation to each bounded context
 
