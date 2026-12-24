@@ -116,7 +116,9 @@ def test_worker_credential_guard(family, case):
             _batfish_owner_user_id=None,
             _native_exec=NS(
                 update_run_fields=AsyncMock(),
-                retrieve_run=AsyncMock(return_value=NS(user_id="owner", meta_data={})),
+                retrieve_run=AsyncMock(
+                    return_value=NS(user_id="owner", meta_data={}, instructions=None)
+                ),
             ),
             _handle_role_based_identity_swap=AsyncMock(side_effect=ReachedSupervisor),
         )

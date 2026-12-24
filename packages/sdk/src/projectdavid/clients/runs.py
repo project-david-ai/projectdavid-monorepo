@@ -139,7 +139,7 @@ class RunsClient(BaseAPIClient):
         self,
         assistant_id: str,
         thread_id: str,
-        instructions: str = "",
+        instructions: Optional[str] = None,
         meta_data: Optional[Dict[str, Any]] = None,
         *,
         model: Optional[str] = None,

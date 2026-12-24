@@ -151,9 +151,14 @@ class NvidiaBaseWorker(
                 f"Test_cache -> Agent: {agent_mode_setting}, Telemetry: {decision_telemetry}"
             )
 
+            run = await self._native_exec.retrieve_run(run_id)
+
             ctx = await self._set_up_context_window(
                 assistant_id,
                 thread_id,
+                run_instructions=(
+                    run.instructions if self.assistant_id == assistant_id else None
+                ),
                 trunk=True,
                 force_refresh=force_refresh,
                 agent_mode=agent_mode_setting,
@@ -269,6 +274,7 @@ class NvidiaBaseWorker(
             err = {"type": "error", "content": STREAM_FAILED, "run_id": run_id}
             yield json.dumps(err)
             await self._shunt_to_redis_stream(redis, stream_key, err)
+            return
         finally:
             stop_event.set()
 

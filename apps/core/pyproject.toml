@@ -37,7 +37,7 @@ dependencies = [
   "click==8.1.8",
   "PyYAML>=6.0",
   "pymysql",
-  "projectdavid-common>=0.83.0",
+  "projectdavid-common>=0.84.1",
   "projectdavid-orm>=1.26.0"
 ]
 

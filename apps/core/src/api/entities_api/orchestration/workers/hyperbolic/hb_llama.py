@@ -1,7 +1,7 @@
 import os
 
 from src.api.entities_api.clients.unified_async_client import get_cached_client
-from src.api.entities_api.orchestration.workers.base_workers.llama_base import (
+from src.api.entities_api.orchestration.workers.base_workers.DEPRECATED_llama_base import (
     LlamaBaseWorker,
 )
 
