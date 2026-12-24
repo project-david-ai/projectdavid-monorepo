@@ -256,8 +256,9 @@ tests/sandbox_isolation/container_boundary.py environment` and `... network` in 
 - The development compose file used to publish the sandbox's port so that a browser could watch
   the computer shell directly (`SHELL_SERVER_EXTERNAL_URL`). The sandbox publishes no port now; a
   viewer outside the stack needs a route through the API or the reverse proxy (follow-up T030).
-- Memory is polled every half second: a spike shorter than that is not seen. The address-space limit
-  inside the sandbox bounds such a spike, and an operator with a delegated cgroup can add a hard
+- Memory is polled every half second, in every sandbox and whatever else is measured: a spike shorter than that is
+  not seen. The address-space limit inside the sandbox bounds such a spike (a coding session has none, because
+  Node.js reserves more than a session may hold), and an operator with a delegated cgroup can add a hard
   limit (`SANDBOX_GVISOR_CGROUPS=true`).
 - A virtualenv's interpreter prefix may live under `/home` or `/opt`; it is checked without the
   rule that refuses paths below the forbidden roots, which applies to operator-supplied paths.
@@ -292,7 +293,7 @@ tests/sandbox_isolation/container_boundary.py environment` and `... network` in 
 - **FR-005** (limits): Nine limits (wall time, CPU time, memory, processes, file size, open files,
   scratch space, workspace size, output) MUST be explicit, hardened by default for every runtime,
   strictly parsed, and a limit a runtime cannot enforce MUST be reported. Memory MUST be charged by what
-  the sandbox really holds. Invariants: INV-SBX-05 (GAP-24 closed), INV-SBX-06 (GAP-101 closed).
+  the sandbox really holds. Invariants: INV-SBX-05 (GAP-24 closed), INV-SBX-06 (GAP-101 and GAP-131 closed).
 - **FR-006** (disposal): A workspace MUST be disposed of completely whatever the code left in it,
   by the handler, the sweepers and the erasure drain alike. The sweepers wait while a process that
   may hold a workspace runs; the processes of live coding sessions, whose sandboxes mount only

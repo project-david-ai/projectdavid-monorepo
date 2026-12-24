@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3011 mutants. The 1811 of the context `coding` stand in [a list of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3018 mutants. The 1813 of the context `coding` stand in [a list of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1168,6 +1168,11 @@ The list has 3011 mutants. The 1811 of the context `coding` stand in [a list of 
 | M-RUN11-25 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/ollama_client.py` | Ollama's answer is shortened and not looked through for secrets. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[ollama]` |
 | M-RUN11-26 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/vllm_raw_stream.py` | vLLM's answer is shortened and not looked through for secrets. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[vllm]` |
 | M-RUN11-27 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | Nothing says what the provider had against the request, so an operator cannot repair it. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
+| M-SBX06-18 | INV-SBX-06 | `apps/core/src/api/sandbox/services/coding/service.py` | A command takes several times the limit of its session before anybody looks. | `test_a_sessions_memory_is_looked_at_every_half_second` |
+| M-SBX06-19 | INV-SBX-06 | `apps/core/src/api/sandbox/services/isolation/watchdog.py` | The look at the memory waits until a workspace of many files has been measured. | `test_a_long_walk_through_a_workspace_does_not_hold_up_the_look_at_the_memory` |
+| M-SBX06-20 | INV-SBX-06 | `apps/core/src/api/sandbox/services/coding/service.py` | What unpacks an archive may hold as much memory as the archive asks for. | `test_a_transfer_that_passes_the_memory_limit_is_ended_and_leaves_nothing[import]` |
+| M-SBX06-21 | INV-SBX-06 | `apps/core/src/api/sandbox/services/isolation/watchdog.py` | The size of a workspace has no limit any more. | `test_the_watchdog_stops_a_sandbox_past_its_memory_or_its_workspace_limit` |
+| M-SBX06-22 | INV-SBX-06 | `apps/core/src/api/sandbox/services/isolation/watchdog.py` | A sandbox that passed its memory limit is reported to have passed another one. | `test_a_long_walk_through_a_workspace_does_not_hold_up_the_look_at_the_memory` |
 | M-SDK01-01 | INV-SDK-01 | `packages/sdk/src/projectdavid_code/__init__.py` | The command starts as any program does that imports the SDK. | `test_a_key_without_an_address_goes_to_the_default_one`, `test_what_the_user_did_not_set_is_asked_for_and_never_taken_from_a_file` |
 | M-SDK01-02 | INV-SDK-01 | `packages/sdk/src/projectdavid_code/__init__.py` | The reading is turned off once the SDK is imported, when the file has been read. | `test_a_key_without_an_address_goes_to_the_default_one`, `test_the_command_speaks_to_the_platform_that_its_user_named` |
 | M-SDK01-03 | INV-SDK-01 | `packages/sdk/src/projectdavid_code/__init__.py` | The start imports the SDK at the top of its module, as modules usually do. | `test_a_key_without_an_address_goes_to_the_default_one`, `test_the_command_speaks_to_the_platform_that_its_user_named` |

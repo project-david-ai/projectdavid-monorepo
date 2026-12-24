@@ -900,6 +900,14 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   there, in the form of the text protocol or in one of its own, had its Run completed, with the command never run
   and nobody told: 20 of 20 cases, four families in five forms.
   `git show 5251584:apps/core/src/api/entities_api/clients/delta_normalizer.py | sed -n '668,682p'`.
+- **E110** (2026-12-23, an independent reading of the whole change, then measured on the whole stack with a limit of
+  1,024 MiB for a session) Two sandboxes of a coding session were not held to their memory as the documents say.
+  *A session's memory was looked at every five seconds*, because the same step walks through its workspace: a
+  command that takes 5,000 MB came to 3,247 MiB and was over the limit for 3.6 seconds; with a look every half
+  second to 1,348 MiB and 0.4 seconds. *A transfer's was not looked at.* An archive whose header alone is
+  larger than the limit was imported while its sandbox held 1,665 MiB; now it is refused after four seconds with
+  1,275 MiB at the most. A session has no limit of its address space (E43), so nothing else held either. Both are so
+  in every release with coding sessions.
 
 ## 3. Outside facts (read 2026-12-17)
 
@@ -3109,6 +3117,13 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   would not fit (they have run by then); a summary of the results (a paid call for what a line can say);
   a limit for each result alone (it would cut a single long one while there is room). Rule: INV-COD-12,
   restated.
+- **D129 Memory and workspace are looked at apart (T162, 2026-12-23).** Reading how much a sandbox holds costs a
+  millisecond, and a walk through a workspace of 100,000 files a good part of a second. One interval for both
+  meant that the cheap look waited for the dear one. So each has its own, and they do not wait for each other. A
+  transfer has a watchdog of the memory alone, for its tree is bounded by the guest's own size limit; it is
+  refused with the code of an archive that is too large, which every client knows, and what it had made is removed
+  as after any other refusal. Alternatives: a limit of the address space (Node.js reserves more than a session may
+  hold); cgroups (`SANDBOX_GVISOR_CGROUPS`, which need a delegated cgroup that a container does not have by default).
 
 ## 5. Relation to each bounded context
 

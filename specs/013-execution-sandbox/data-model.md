@@ -78,7 +78,8 @@ for `none` they are CPU time, processes, file size, open files and scratch space
 scratch space, for gVisor none. A gVisor sandbox is charged for what the file in memory holds in which
 the runtime keeps everything that its programs hold, and for what each of its processes holds for
 itself; the process tree of another runtime by proportional share of its anonymous and shared pages
-(INV-SBX-06). The "soft" limits are polled every half second.
+(INV-SBX-06). The "soft" limits are polled every half second; the size of a coding session's workspace every five, because
+that is a walk through all of its files, and the memory meanwhile.
 
 The container that the compose files start the service in is part of the policy (INV-SBX-11,
 INV-SBX-09):

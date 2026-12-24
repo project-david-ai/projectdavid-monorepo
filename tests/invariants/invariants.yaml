@@ -1604,8 +1604,9 @@ invariants:
       memory that it holds, each page once, however many of its processes show it and also when
       none does: for gVisor what the file holds in which the runtime keeps its programs' memory,
       and what each process holds for itself, for another runtime the proportional share of the
-      anonymous and shared pages of the whole process tree. A link in a workspace is never
-      followed when its size is measured.
+      anonymous and shared pages of the whole process tree. Memory is looked at every half second, also
+      while the size of a large workspace is being measured, which may be done more seldom. A link in a
+      workspace is never followed when its size is measured.
     status: enforced
     code:
       - apps/core/src/api/sandbox/services/code_execution_service.py::StreamingCodeExecutionHandler
@@ -2399,7 +2400,9 @@ invariants:
       measures (without following a link) and removes whole trees. An import answers every archive
       with one line: one that cannot be unpacked (members that clash, a file where another member
       needs a directory, a name that the system cannot hold) is refused whole in a fixed code,
-      `too_large` when the tree is full, and never ends the guest with an error. The baseline of an
+      `too_large` when the tree is full, and never ends the guest with an error. An import, a clone and
+      an export are held to the memory of a session (INV-SBX-06); one that needs more is ended,
+      refused with the same code, and leaves the workspace as it was. The baseline of an
       import is never mounted into a session, and the undo history is kept on the host, out of the
       guest's reach.
     status: enforced
@@ -2407,6 +2410,7 @@ invariants:
       - apps/core/src/api/sandbox/services/coding/helper.py::Editor
       - apps/core/src/api/sandbox/services/coding/service.py::import_archive
       - apps/core/src/api/sandbox/services/coding/service.py::export
+      - apps/core/src/api/sandbox/services/coding/service.py::_transfer
       - apps/core/src/api/sandbox/services/coding/workspaces.py::WorkspaceStore
       - apps/core/src/api/sandbox/services/coding/transfer_guest.py
   - id: INV-COD-04
@@ -7815,3 +7819,32 @@ gaps:
       - test_coding_check.py::test_localhost_is_the_session_itself_whoever_made_the_environment
       - test_coding_check.py::test_our_hosts_file_names_the_sessions_own_machine_and_is_in_the_image
       - test_coding_check.py::test_every_mount_of_a_session_goes_to_a_folder_that_its_environment_has
+
+  - id: GAP-131
+    severity: high
+    status: closed
+    title: The memory limit was looked at too seldom in a coding session, and not at all while a workspace was filled
+    invariants: [INV-SBX-06, INV-COD-03]
+    observed:
+      - apps/core/src/api/sandbox/services/coding/service.py::CodingService
+      - apps/core/src/api/sandbox/services/isolation/watchdog.py::ResourceWatchdog
+    impact: >-
+      A sandbox's memory is limited by the watchdog, and the documents of the sandbox say that it looks every
+      half second. For a coding session it looked every five seconds, because it measured the workspace in the
+      same step, and a session has no limit of its address space, which Node.js reserves by the gigabyte. The
+      sandboxes that unpack an archive, clone a repository or pack an export had no watchdog. So a coding
+      session could hold more than its limit for some seconds, and a transfer for as long as it ran. It
+      concerns deployments that switched coding sessions on, which are off by default. No sandbox saw
+      another one's data.
+    remediation: >-
+      Look at the memory every half second, apart from the walk through the workspace, and hold imports, clones
+      and exports to the limit of a session.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-23 (spec 013 T043, spec 016 T162). The watchdog polls memory and workspace apart, each at
+      its own interval, and every transfer has one. A transfer that passes the limit is refused like one that
+      is too large and leaves nothing. The limit itself is as it was, and no setting changes.
+    regression_tests:
+      - test_sandbox.py::test_a_long_walk_through_a_workspace_does_not_hold_up_the_look_at_the_memory
+      - test_coding_agent.py::test_a_transfer_that_passes_the_memory_limit_is_ended_and_leaves_nothing
+      - test_coding_agent.py::test_a_sessions_memory_is_looked_at_every_half_second

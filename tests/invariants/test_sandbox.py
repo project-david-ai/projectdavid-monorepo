@@ -44,6 +44,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -1738,6 +1739,49 @@ def test_the_watchdog_stops_a_sandbox_past_its_memory_or_its_workspace_limit(tmp
     assert over.limit == "workspace_bytes"
     assert over.message == "Execution stopped: its files grew past 2 MiB."
     assert tree_usage(str(workspace)) >= 3 * MIB
+
+
+@pytest.mark.invariant("INV-SBX-06")
+def test_a_long_walk_through_a_workspace_does_not_hold_up_the_look_at_the_memory(
+    tmp_path, monkeypatch
+):
+    proc = tmp_path / "proc"
+    write_proc(proc, 100, smaps=rollup(rss=64, pss=64, anon=64, shmem=0))
+    told = threading.Event()
+    seen: list = []
+
+    def long_walk(path, limit_bytes):
+        # the memory passes its limit after the walk has begun, and is seen before it ends
+        (proc / "100" / "smaps_rollup").write_text(
+            rollup(rss=700, pss=700, anon=700, shmem=0)
+        )
+        told.wait(5)
+        return limit_bytes + 1
+
+    monkeypatch.setattr(watchdog, "tree_usage", long_walk)
+
+    async def play():
+        def on_violation(violation):
+            seen.append(violation.limit)
+            told.set()
+
+        check = ResourceWatchdog(
+            pid=100,
+            on_violation=on_violation,
+            memory_bytes=640 * MIB,
+            workspace=str(tmp_path),
+            workspace_bytes=MIB,
+            interval=0.02,
+            workspace_interval=0.01,
+            proc_root=proc,
+        )
+        check.start()
+        # Both looks end by themselves once a limit is passed, and one limit is told, not two.
+        await asyncio.wait_for(asyncio.gather(*check._tasks), 30)
+        return check
+
+    check = asyncio.run(play())
+    assert (check.violation.limit, seen) == ("memory_bytes", ["memory_bytes"])
 
 
 @pytest.mark.invariant("INV-SBX-06", "INV-SBX-07")

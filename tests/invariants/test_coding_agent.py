@@ -3821,6 +3821,7 @@ def test_deleting_a_thread_deletes_its_workspace(db, make, monkeypatch):
 
 from sandbox.services import account_drain  # noqa: E402
 from sandbox.services.coding import helper  # noqa: E402
+from sandbox.services.coding import service as coding_service  # noqa: E402
 from sandbox.services.coding import session as coding_session  # noqa: E402
 from sandbox.services.coding import transfer_guest  # noqa: E402
 from sandbox.services.coding import workspaces  # noqa: E402
@@ -3851,7 +3852,7 @@ while len(data) < size:
 message = json.loads(data.decode('utf-8'))
 config = message['config']
 config['workspace'], config['tmp'] = sys.argv[1], sys.argv[2]
-config['env'] = dict(config['env'], HOME=os.path.join(sys.argv[2], 'home'), PD_STAND_IN_SANDBOX=sys.argv[3])
+config['env'] = dict(config.get('env') or {}, HOME=os.path.join(sys.argv[2], 'home'), PD_STAND_IN_SANDBOX=sys.argv[3])
 namespace = {'__name__': 'pd_coding_helper'}
 exec(compile(message['source'], 'pd_coding_helper', 'exec'), namespace)
 namespace['main'](config)
@@ -4420,6 +4421,68 @@ def test_a_workspace_whose_record_cannot_be_read_is_refused_and_never_emptied(
     assert coding.run(service.create("owner_a", "thread_a"))["state"] == "ready"
     answered = coding.run(service.call(admission, "file_editor", view))
     assert answered["outcome"] == "ok" and not work.exists()
+
+
+#: In place of the transfer program: it takes more memory than it may have and keeps it.
+_HOLDS_MEMORY = """
+import time
+
+
+def main(config):
+    held = b"x" * (96 << 20)
+    while held:
+        time.sleep(0.01)
+"""
+
+
+@pytest.mark.invariant("INV-SBX-06", "INV-COD-03")
+@pytest.mark.parametrize("transfer", ["import", "export"])
+def test_a_transfer_that_passes_the_memory_limit_is_ended_and_leaves_nothing(
+    transfer, coding, monkeypatch
+):
+    service = coding(memory_bytes=64 << 20)
+    paths = service.store.paths("owner_a", "thread_a")
+    service.store.ensure("owner_a", "thread_a")
+    kept = Path(os.path.realpath(paths.tree)) / "kept.txt"
+    kept.write_text("work\n")
+    monkeypatch.setattr(coding_service, "TRANSFER_SOURCE", _HOLDS_MEMORY)
+    sink = io.BytesIO()
+    asked = {
+        "import": lambda: service.import_archive(
+            "owner_a", "thread_a", io.BytesIO(b"zip"), 3
+        ),
+        "export": lambda: service.export("owner_a", "thread_a", "archive", sink),
+    }[transfer]
+    with pytest.raises(WorkspaceError) as refused:
+        coding.run(asyncio.wait_for(asked(), 60))
+    assert refused.value.code == "too_large"
+    assert service.runtime.processes[-1].returncode == -signal.SIGKILL
+    # the workspace is as it was, nothing of the transfer is left, and it can be used again
+    assert kept.read_text() == "work\n" and sink.getvalue() == b""
+    assert not [
+        found.name
+        for found in Path(paths.account).iterdir()
+        if found.name.startswith("staging-")
+    ]
+    assert not service.busy
+
+
+@pytest.mark.invariant("INV-SBX-06")
+def test_a_sessions_memory_is_looked_at_every_half_second(coding):
+    """The address space of a coding session has no limit, so nothing else holds its memory."""
+    service = coding.default
+    admission = _admission()
+    answered = coding.run(
+        service.call(admission, "file_editor", _view(service, admission))
+    )
+    assert answered["outcome"] == "ok"
+    (session,) = service.sessions.values()
+    check = session.watchdog
+    assert check.memory_bytes == service.settings.memory_bytes
+    assert check.interval <= 0.5
+    # the walk through a workspace of many files may come more seldom, and holds up nothing
+    assert check.workspace_bytes == service.settings.workspace_bytes
+    assert check.workspace_interval <= 5
 
 
 @pytest.mark.invariant("INV-COD-04", "INV-COD-05")
@@ -5778,7 +5841,6 @@ def test_no_number_of_calls_at_once_passes_an_owners_runs_or_a_runs_explorers(
     """The owner's limit counts Runs and a Run holds at most its number of explorers: the
     sessions that are being opened count, so that calls that begin together pass neither.
     """
-    from sandbox.services.coding import service as coding_service
 
     async def together(service, calls):
         return await asyncio.gather(
@@ -7466,8 +7528,6 @@ def test_an_explorer_runs_through_cores_route_with_its_owners_key_and_no_deploym
 def test_an_explorers_session_reads_its_parents_workspace_beside_the_parents_own(
     coding, monkeypatch
 ):
-    from sandbox.services.coding import service as coding_service
-
     service = coding.default
     parent = _admission()
     wrote = coding.run(

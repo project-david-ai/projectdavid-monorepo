@@ -906,9 +906,11 @@ collected, 2943 mutants and 120 gaps (1 open, 119 closed).
 - [X] T175 HIGH [US4] Let the results of one reply be more than a coding Run's model can be sent at once: GAP-124 (high; INV-COD-12, INV-COD-13 and INV-COD-49 restated; 016: T154). A call is sent at most half of its budget of any one exchange, the longest results shorter and the same in every call, and what an earlier Run left never ends the next one. 10 test functions of 14 cases in the new `test_coding_context_room.py`, all of which fail on the state before; 22 required mutants (M-COD12-32 to -49, M-COD13-27, M-COD13-28, M-COD49-22, M-COD49-23) in the new `kill_list_context.yaml`, and 3 older ones follow the new lines [done 2026-12-23]
 - [X] T178 MEDIUM [US4] Quote every model's server in the log by one function, briefly and without the key: GAP-122 completed (INV-RUN-11 restated; 005: T064). One test function of 12 cases in `test_coding_reply_ends.py`; 7 required mutants (M-RUN11-21 to -27) [done 2026-12-23]
 - [X] T179 MEDIUM [US4] Let a coding Run's explorers have as many steps as their Run and no more: INV-COD-28 restated, no gap, for no released version holds a coding Run to its Assistant's `max_turns` (016: T161). One test function of 4 cases in `test_coding_agent.py`; 2 required mutants (M-COD28-105, -106) [done 2026-12-23]
+- [X] T180 HIGH [US4] Hold coding sessions to their memory limit every half second, and imports, clones and exports at all: GAP-131 (high; INV-SBX-06 and INV-COD-03 restated; 013: T043; 016: T162). 3 test functions of 4 cases in `test_sandbox.py` and `test_coding_agent.py`; 7 required mutants (M-SBX06-18 to -22, M-COD03-07, -08), and 3 older ones follow the watchdog's new lines [done 2026-12-23]
 
-**Checkpoint (2026-12-23, what an independent reading of the whole change found)**: INV-COD-12, INV-COD-13,
-INV-COD-16, INV-COD-28, INV-COD-39, INV-COD-41, INV-COD-42, INV-COD-44, INV-COD-46, INV-COD-49 and INV-RUN-11
-are restated; GAP-124 is registered and closed; none but GAP-53 is encoded as an expected failure; 3011 of
-3011 mutants are killed (68 of them new). The counts are 208 invariants in 17 contexts, 2920 invariant test cases,
-3912 without the mutants (156 of them on MySQL), 6923 collected, 3011 mutants and 121 gaps (1 open, 120 closed).
+**Checkpoint (2026-12-23, what an independent reading of the whole change found)**: INV-COD-03, INV-COD-12,
+INV-COD-13, INV-COD-16, INV-COD-28, INV-COD-39, INV-COD-41, INV-COD-42, INV-COD-44, INV-COD-46, INV-COD-49,
+INV-RUN-11 and INV-SBX-06 are restated; GAP-124 and GAP-131 are registered and closed; none but GAP-53 is
+encoded as an expected failure; 3018 of 3018 mutants are killed (75 of them new). The counts are 208 invariants
+in 17 contexts, 2924 invariant test cases, 3917 without the mutants (156 of them on MySQL), 6935 collected, 3018 mutants
+and 122 gaps (1 open, 121 closed).

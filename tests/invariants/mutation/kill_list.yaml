@@ -3934,8 +3934,8 @@ mutants:
     invariant: INV-SBX-06
     file: apps/core/src/api/sandbox/services/isolation/watchdog.py
     edits:
-      - find: "            if used > self.memory_bytes:\n"
-        replace: "            if used > self.memory_bytes * 1000:\n"
+      - find: "        if used > self.memory_bytes:\n"
+        replace: "        if used > self.memory_bytes * 1000:\n"
     tests: [test_sandbox.py::test_the_watchdog_stops_a_sandbox_past_its_memory_or_its_workspace_limit]
     rationale: The memory limit is applied a thousand times too high.
 
@@ -3943,8 +3943,8 @@ mutants:
     invariant: INV-SBX-06
     file: apps/core/src/api/sandbox/services/isolation/watchdog.py
     edits:
-      - find: "            if used > self.workspace_bytes:\n"
-        replace: "            if False:\n"
+      - find: "        if used > self.workspace_bytes:\n"
+        replace: "        if False:\n"
     tests: [test_sandbox.py::test_the_watchdog_stops_a_sandbox_past_its_memory_or_its_workspace_limit]
     rationale: The workspace size limit is never applied.
 
@@ -3952,8 +3952,8 @@ mutants:
     invariant: INV-SBX-06
     file: apps/core/src/api/sandbox/services/isolation/watchdog.py
     edits:
-      - find: "            used = tree_charged_bytes(self.pid, self.proc_root)\n"
-        replace: "            used = tree_resident_bytes(self.pid, self.proc_root)\n"
+      - find: "        used = tree_charged_bytes(self.pid, self.proc_root)\n"
+        replace: "        used = tree_resident_bytes(self.pid, self.proc_root)\n"
     tests: [test_sandbox.py::test_memory_shared_between_the_processes_of_one_sandbox_is_charged_once]
     rationale: Memory is summed by resident size, so the processes of one sandbox are charged several times for the same pages and a sandbox within its limit is killed.
 

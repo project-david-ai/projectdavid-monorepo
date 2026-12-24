@@ -72,8 +72,11 @@ log = logging.getLogger("sandbox.coding")
 TRANSFER_SOURCE = open(transfer_guest.__file__, encoding="utf-8").read()
 TRANSFER_SECONDS = 600
 EDITOR_COMMANDS = ("view", "create", "str_replace", "insert", "undo_edit")
-#: How often the watchdog of a live session measures its memory and its workspace.
-WATCH_SECONDS = 5.0
+#: How often the watchdog measures the memory of a session or a transfer, and how often the size
+#: of a session's workspace, which is a walk through all of its files. A session has no limit of
+#: its address space, which Node.js reserves by the gigabyte, so only the watchdog holds it.
+WATCH_SECONDS = 0.5
+WATCH_WORKSPACE_SECONDS = 5.0
 #: What a background command can be, as the guest says it, and the most that one answer tells
 #: of: an end is told once, so an honest guest never comes near it (INV-COD-46).
 BACKGROUND_STATES = ("running", "ended", "stopped")
@@ -472,6 +475,7 @@ class CodingService:
                 workspace=tree,
                 workspace_bytes=settings.workspace_bytes,
                 interval=WATCH_SECONDS,
+                workspace_interval=WATCH_WORKSPACE_SECONDS,
                 on_violation=lambda _violation, s=session: asyncio.ensure_future(
                     self.close(s, "limit")
                 ),
@@ -1176,6 +1180,15 @@ class CodingService:
             )
         )
         process = launched.process
+        watchdog = None
+        if launched.accounting_pid:
+            watchdog = ResourceWatchdog(
+                pid=launched.accounting_pid,
+                memory_bytes=limits.memory_bytes,
+                interval=WATCH_SECONDS,
+                on_violation=lambda _violation: terminate_process(process),
+            )
+            watchdog.start()
         try:
             config = dict(config, base=environment.workspace_path)
             process.stdin.write(helper.bootstrap_message(TRANSFER_SOURCE, config))
@@ -1194,10 +1207,15 @@ class CodingService:
                 if written > output_limit:
                     raise WorkspaceError("too_large")
                 sink.write(chunk)
-            return await asyncio.wait_for(process.wait(), 30)
+            status = await asyncio.wait_for(process.wait(), 30)
+            if watchdog is not None and watchdog.violation is not None:
+                raise WorkspaceError("too_large")
+            return status
         except asyncio.TimeoutError as error:
             raise SessionFailed("timeout") from error
         finally:
+            if watchdog is not None:
+                await watchdog.stop()
             terminate_process(process)
             try:
                 await asyncio.wait_for(process.wait(), 15)

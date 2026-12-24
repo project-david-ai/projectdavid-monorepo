@@ -141,3 +141,61 @@ mutants:
         replace: "                steps=2,\n"
     tests: ["test_coding_agent.py::test_an_explorer_has_as_many_steps_as_the_owner_gave_its_run[200-200]"]
     rationale: "Explorers of a long task stop after a step or two, and the task goes on with no answer."
+
+  # ---------------------------------------------------------------- INV-SBX-06, INV-COD-03: memory, every half second
+  - id: M-SBX06-18
+    invariant: INV-SBX-06
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "WATCH_SECONDS = 0.5\n"
+        replace: "WATCH_SECONDS = 5.0\n"
+    tests: [test_coding_agent.py::test_a_sessions_memory_is_looked_at_every_half_second]
+    rationale: "A command takes several times the limit of its session before anybody looks."
+  - id: M-SBX06-19
+    invariant: INV-SBX-06
+    file: apps/core/src/api/sandbox/services/isolation/watchdog.py
+    edits:
+      - find: "            self._tasks = [\n                asyncio.create_task(self._poll(interval, check))\n                for interval, check in self._watched\n            ]\n"
+        replace: "            self._tasks = [\n                asyncio.create_task(self._poll(self.interval, self.check_once))\n            ]\n"
+    tests: [test_sandbox.py::test_a_long_walk_through_a_workspace_does_not_hold_up_the_look_at_the_memory]
+    rationale: "The look at the memory waits until a workspace of many files has been measured."
+  - id: M-SBX06-20
+    invariant: INV-SBX-06
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "        if launched.accounting_pid:\n            watchdog = ResourceWatchdog(\n"
+        replace: "        if False:\n            watchdog = ResourceWatchdog(\n"
+    tests: ["test_coding_agent.py::test_a_transfer_that_passes_the_memory_limit_is_ended_and_leaves_nothing[import]"]
+    rationale: "What unpacks an archive may hold as much memory as the archive asks for."
+  - id: M-SBX06-21
+    invariant: INV-SBX-06
+    file: apps/core/src/api/sandbox/services/isolation/watchdog.py
+    edits:
+      - find: "            watched.append((self.workspace_interval, self._workspace))\n"
+        replace: "            pass\n"
+    tests: [test_sandbox.py::test_the_watchdog_stops_a_sandbox_past_its_memory_or_its_workspace_limit]
+    rationale: "The size of a workspace has no limit any more."
+  - id: M-SBX06-22
+    invariant: INV-SBX-06
+    file: apps/core/src/api/sandbox/services/isolation/watchdog.py
+    edits:
+      - find: "            if violation is not None and self.violation is None:\n"
+        replace: "            if violation is not None:\n"
+    tests: [test_sandbox.py::test_a_long_walk_through_a_workspace_does_not_hold_up_the_look_at_the_memory]
+    rationale: "A sandbox that passed its memory limit is reported to have passed another one."
+  - id: M-COD03-07
+    invariant: INV-COD-03
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "            if watchdog is not None and watchdog.violation is not None:\n                raise WorkspaceError(\"too_large\")\n"
+        replace: ""
+    tests: ["test_coding_agent.py::test_a_transfer_that_passes_the_memory_limit_is_ended_and_leaves_nothing[import]"]
+    rationale: "An owner is told that the sandbox broke, and tries the same archive again."
+  - id: M-COD03-08
+    invariant: INV-COD-03
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "                on_violation=lambda _violation: terminate_process(process),\n"
+        replace: "                on_violation=lambda _violation: None,\n"
+    tests: ["test_coding_agent.py::test_a_transfer_that_passes_the_memory_limit_is_ended_and_leaves_nothing[export]"]
+    rationale: "A transfer that passes the limit is noticed and goes on."

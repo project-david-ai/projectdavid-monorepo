@@ -3,9 +3,11 @@
 gVisor has no aggregate memory cap inside the sentry and no disk quota for a
 bind-mounted workspace, so the service polls both and kills the sandbox when
 a limit is passed. The checks are soft by construction: a spike shorter than
-``interval`` is not seen. The address-space and file-size rlimits inside the
-sandbox bound such spikes, and an operator with a delegated cgroup can add a
-hard memory limit (``SANDBOX_GVISOR_CGROUPS=true``).
+``interval`` is not seen. The size of a workspace is a walk through all of its
+files, so it may have a longer interval of its own, and memory is polled
+meanwhile. The address-space and file-size rlimits inside the sandbox bound such
+spikes, and an operator with a delegated cgroup can add a hard memory limit
+(``SANDBOX_GVISOR_CGROUPS=true``).
 
 What counts as "memory" matters. gVisor keeps all memory of a sandbox's programs
 in one file in memory, which a dozen or more host processes map, so the watchdog
@@ -154,6 +156,7 @@ class ResourceWatchdog:
         workspace: str | None = None,
         workspace_bytes: int | None = None,
         interval: float = 0.5,
+        workspace_interval: float | None = None,
         proc_root: str | os.PathLike[str] = "/proc",
     ):
         self.pid = pid
@@ -161,47 +164,66 @@ class ResourceWatchdog:
         self.workspace = workspace
         self.workspace_bytes = workspace_bytes
         self.interval = interval
+        self.workspace_interval = workspace_interval or interval
         self.proc_root = proc_root
         self.on_violation = on_violation
         self.violation: LimitExceeded | None = None
         self.peak_charged_bytes = 0
-        self._task: asyncio.Task | None = None
+        self._tasks: list[asyncio.Task] = []
+
+    @property
+    def _watched(
+        self,
+    ) -> list[tuple[float, Callable[[], LimitExceeded | None]]]:
+        watched: list[tuple[float, Callable[[], LimitExceeded | None]]] = []
+        if self.memory_bytes is not None:
+            watched.append((self.interval, self._memory))
+        if self.workspace is not None and self.workspace_bytes is not None:
+            watched.append((self.workspace_interval, self._workspace))
+        return watched
 
     @property
     def needed(self) -> bool:
-        return self.memory_bytes is not None or (
-            self.workspace is not None and self.workspace_bytes is not None
-        )
+        return bool(self._watched)
 
-    def check_once(self) -> LimitExceeded | None:
-        if self.memory_bytes is not None:
-            used = tree_charged_bytes(self.pid, self.proc_root)
-            self.peak_charged_bytes = max(self.peak_charged_bytes, used)
-            if used > self.memory_bytes:
-                return LimitExceeded("memory_bytes", self.memory_bytes)
-        if self.workspace is not None and self.workspace_bytes is not None:
-            used = tree_usage(self.workspace, limit_bytes=self.workspace_bytes)
-            if used > self.workspace_bytes:
-                return LimitExceeded("workspace_bytes", self.workspace_bytes)
+    def _memory(self) -> LimitExceeded | None:
+        assert self.memory_bytes is not None
+        used = tree_charged_bytes(self.pid, self.proc_root)
+        self.peak_charged_bytes = max(self.peak_charged_bytes, used)
+        if used > self.memory_bytes:
+            return LimitExceeded("memory_bytes", self.memory_bytes)
         return None
 
-    async def _run(self) -> None:
-        while True:
-            await asyncio.sleep(self.interval)
-            violation = await asyncio.get_running_loop().run_in_executor(
-                None, self.check_once
-            )
-            if violation is not None:
+    def _workspace(self) -> LimitExceeded | None:
+        assert self.workspace is not None and self.workspace_bytes is not None
+        used = tree_usage(self.workspace, limit_bytes=self.workspace_bytes)
+        if used > self.workspace_bytes:
+            return LimitExceeded("workspace_bytes", self.workspace_bytes)
+        return None
+
+    def check_once(self) -> LimitExceeded | None:
+        found = (check() for _, check in self._watched)
+        return next((violation for violation in found if violation is not None), None)
+
+    async def _poll(
+        self, interval: float, check: Callable[[], LimitExceeded | None]
+    ) -> None:
+        while self.violation is None:
+            await asyncio.sleep(interval)
+            violation = await asyncio.get_running_loop().run_in_executor(None, check)
+            if violation is not None and self.violation is None:
                 self.violation = violation
                 self.on_violation(violation)
-                return
 
     def start(self) -> None:
-        if self.needed and self._task is None:
-            self._task = asyncio.create_task(self._run())
+        if not self._tasks:
+            self._tasks = [
+                asyncio.create_task(self._poll(interval, check))
+                for interval, check in self._watched
+            ]
 
     async def stop(self) -> None:
-        task, self._task = self._task, None
-        if task is not None:
+        tasks, self._tasks = self._tasks, []
+        for task in tasks:
             task.cancel()
-            await asyncio.gather(task, return_exceptions=True)
+        await asyncio.gather(*tasks, return_exceptions=True)

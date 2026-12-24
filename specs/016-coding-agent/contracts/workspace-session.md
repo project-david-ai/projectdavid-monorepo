@@ -93,6 +93,10 @@ limit before it reads anything; it then reads the archive, from the storage that
 record names, into a temporary file on its own disk, checks its size again and streams the file to
 the sandbox, so it never holds the archive in memory (research E43 and D75, tasks T056 and T113).
 
+An import, a clone and an export are held to the memory of a session (section 6), which the service looks at every
+half second. One that needs more is ended and refused as `too_large` (413); nothing of it is left, and the workspace
+is as it was (INV-SBX-06, INV-COD-03; tasks T162, research D129).
+
 Export rules: a diff is `git diff --no-index --binary` between the baseline and the tree, with
 paths relative to the workspace root and every `.git` directory left out; an archive is a `.tar.gz`
 of the tree. Both are stored through the Files service as files of the owner, by Core, which
@@ -280,7 +284,7 @@ An environment is a prepared, read-only root filesystem that the operator lists 
 |---|---|---|
 | idle time | 600 s | `CODING_SESSION_IDLE_SECONDS` |
 | lifetime (and never beyond the attempt) | 14,400 s | `CODING_SESSION_LIFETIME_SECONDS` |
-| memory | 2 GiB | `CODING_SESSION_MEMORY_BYTES` |
+| memory, of a session and of each import, clone and export, looked at every half second (tasks T162) | 2 GiB | `CODING_SESSION_MEMORY_BYTES` |
 | CPU | 2 CPUs, where the deployment runs gVisor with cgroups | `CODING_SESSION_CPUS` |
 | CPU time, measured on the host (research E24) | 7,200 s | `CODING_SESSION_CPU_SECONDS` |
 | processes | 256 | `CODING_SESSION_PROCESSES` |
@@ -289,7 +293,7 @@ An environment is a prepared, read-only root filesystem that the operator lists 
 | the kept long outputs (tasks T125) | an eighth of `/tmp` in all (64 MiB), and one of them an eighth of that (8 MiB) | fixed shares of `/tmp` |
 | commands in the background (tasks T126) | 4 | fixed |
 | the repository's file for agents, as the guest reads it (tasks T128) | 64 KiB | fixed; how much of it the model is given is `CODING_GUIDE_CHARS` |
-| workspace | 1 GiB | `CODING_WORKSPACE_BYTES` |
+| workspace, measured every five seconds while a session is open | 1 GiB | `CODING_WORKSPACE_BYTES` |
 | live sessions per owner | 2 | `CODING_SESSIONS_PER_OWNER` |
 | live sessions in all (the sessions being opened, and explorers', included) | 8 | `CODING_SESSIONS_TOTAL` |
 | workspaces per owner (one for each thread; a workspace that its thread replaces is not another) | 10 | `CODING_WORKSPACES_PER_OWNER` |

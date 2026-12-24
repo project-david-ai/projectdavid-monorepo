@@ -83,15 +83,16 @@ closed, no amendment; a call that nobody can read: GAP-123 registered and closed
 no amendment; what a sandbox is charged for: GAP-101 registered and closed with INV-SBX-06 restated, no
 amendment; the name of a session's own machine: GAP-125 registered and closed with INV-COD-02 restated, no
 amendment; what one reply may take of a coding Run's context: GAP-124 registered and closed with INV-COD-12,
-INV-COD-13 and INV-COD-49 restated, no amendment) |
+INV-COD-13 and INV-COD-49 restated, no amendment; how often a sandbox's memory is looked at: GAP-131
+registered and closed with INV-SBX-06 and INV-COD-03 restated, no amendment) |
 **Constitution**: v6.3.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (208 invariants, 121 gaps: 1 open, 120 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` (208 invariants, 122 gaps: 1 open, 121 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 3011 of 3011 required mutants of those guards are killed by the suite. The
+enforced in code, and 3018 of 3018 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -103,9 +104,9 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   outbound policy (GAP-33, execution authority context), and the computer shell ran the commands a
   model chose outside the sandbox, with the sandbox service's whole environment (GAP-48, sandbox
   context).
-- **26 high, all closed** (four on 2026-12-12, two on 2026-12-14, two on 2026-12-15, two on
+- **27 high, all closed** (four on 2026-12-12, two on 2026-12-14, two on 2026-12-15, two on
   2026-12-16, one on 2026-12-18, two on 2026-12-19, one on 2026-12-20, three on 2026-12-21, two on
-  2026-12-22, seven on 2026-12-23): thread
+  2026-12-22, eight on 2026-12-23): thread
   enumeration of any user (GAP-02), forgeable message senders that also corrupt erasure (GAP-03),
   soft-deleted files that stayed readable (GAP-06), an SDK run monitor that never saw tool calls
   or completion (GAP-09), the two runtimes that an operator could select besides gVisor, which did
@@ -133,7 +134,7 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   proxy that asked less of a coding session's request than its rule says (GAP-107), four kinds of worker
   on which a coding Run's model never saw what its commands had answered (GAP-96), a command-line
   client whose settings were not held to its user's (GAP-108), a sandbox's memory limit that was held to a
-  wrong count (GAP-101), the results of one reply, which could be more than a coding Run's model can be
+  wrong count (GAP-101) and in coding sessions looked at too seldom (GAP-131), the results of one reply, which could be more than a coding Run's model can be
   sent at once and then ended the Run and every later one of its thread (GAP-124), and the Llama models'
   worker, which lost the calls that came as data and completed the Run (GAP-117).
 - **68 medium** and **22 low**, all closed but one medium, GAP-53, open by decision since
@@ -382,8 +383,11 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
 - **1 found by a second independent check of the coding agent's spec, closed** (2026-12-23): the newest results
   were sent whole however large they were, so one reply could end a Run and its thread (GAP-124, high, coding
   context).
+- **1 found by the same check in the sandbox, closed** (2026-12-23): a coding session's memory was looked at every
+  five seconds instead of every half second, and that of its imports, clones and exports not at all (GAP-131, high,
+  sandbox context).
 
-All 121 gaps are registered: 120 are closed, and GAP-53 is open by decision, encoded as a strict
+All 122 gaps are registered: 121 are closed, and GAP-53 is open by decision, encoded as a strict
 expected failure. GAP-21 to GAP-24, all of the sandbox context,
 were first left open on purpose (the story that asked for the work forbade replacing production
 before acceptance, and each of them changes what operators run today); on 2026-12-14 the
@@ -393,7 +397,7 @@ what a deployer must do about it is in
 [../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md). A gap
 that is registered and not yet fixed is encoded as a strict expected failure
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated. The 120 closed ones keep their entries
+catalogue is updated. The 121 closed ones keep their entries
 (`status: closed`, resolution, regression tests), and required mutants that reopen them are
 killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
 release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
@@ -503,6 +507,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-123 | medium | closed 2026-12-23 | X | INV-COD-39 | A tool call that could not be read was lost without a word, and could end a coding Run as completed |
 | GAP-125 | medium | closed 2026-12-23 | IX | INV-COD-02 | `localhost` had no address in a coding session |
 | GAP-124 | high | closed 2026-12-23 | X | INV-COD-12, INV-COD-13 | The results of one reply could end a coding Run and every later Run of its thread |
+| GAP-131 | high | closed 2026-12-23 | IX | INV-SBX-06, INV-COD-03 | The memory limit was looked at too seldom in a coding session, and not at all while a workspace was filled |
 | GAP-117 | high | closed 2026-12-23 | III | INV-RUN-09 | On Llama models a call that came as data was lost, and the Run was completed after its first reply |
 | GAP-12 | low | closed 2026-12-12 | III | INV-CNV-01 | The detailed thread read never reports the owner |
 | GAP-34 | low | closed 2026-12-16 | I | INV-AUT-06 | Updating an Assistant read back another tenant's vector store |
@@ -3422,8 +3427,27 @@ on.
   runtimes `apps/core/tests/sandbox_isolation/test_limits.py::test_memory_that_programs_share_is_held_to_the_limit_too`
   and `::test_a_program_within_its_memory_is_left_alone`.
 - **Guard**: M-SBX06-12 to M-SBX06-17.
-- **What it does not do**: the limit is polled every half second, as before. An operator with a delegated cgroup
+- **What it does not do**: the limit is polled every half second, as before (a coding session's was not: GAP-131). An operator with a delegated cgroup
   can add a hard one (`SANDBOX_GVISOR_CGROUPS=true`).
+
+### GAP-131: the memory limit was looked at too seldom in a coding session, and not at all while a workspace was filled (closed)
+
+- **Where it was**: `sandbox/services/coding/service.py`, whose watchdog for a session measured the memory and walked
+  through the workspace in one step every five seconds, and whose `_transfer`, which starts the sandboxes that
+  unpack an archive, clone a repository and pack an export, had none.
+- **Impact**: the documents of the sandbox said that memory is looked at every half second. A coding session has no
+  limit of its address space either, because Node.js reserves more than a session may hold, so between two looks
+  nothing held it: with a limit of 1,024 MiB a command came to 3,247 MiB. A transfer could hold more than its limit
+  for as long as it ran. It concerns deployments that switched coding sessions on; they are off by default. No sandbox
+  saw another one's data.
+- **Resolution**: the watchdog looks at the memory every half second and at a session's workspace every five, and
+  neither waits for the other; each transfer has one for its memory. A transfer that passes the limit is refused as
+  `too_large` and leaves nothing. The same command now comes to 1,348 MiB before it is stopped. INV-SBX-06 and
+  INV-COD-03 are restated.
+- **Regression tests**: `test_sandbox.py::test_a_long_walk_through_a_workspace_does_not_hold_up_the_look_at_the_memory`,
+  `test_coding_agent.py::test_a_transfer_that_passes_the_memory_limit_is_ended_and_leaves_nothing` and
+  `::test_a_sessions_memory_is_looked_at_every_half_second`.
+- **Guard**: M-SBX06-18 to M-SBX06-22, M-COD03-07 and M-COD03-08.
 
 ## What a coding Run asked outside its session, what the log said of it, and sessions that stayed open (closed on 2026-12-23)
 
@@ -3729,8 +3753,8 @@ Found when the rule for replies that are of no use was built, and it was asked w
 
 ## What was verified and what was not
 
-- **Verified offline**: 2920 invariant test cases against the real production code (208 invariants,
-  17 contexts), 3011 required mutants (all killed), registry checks for catalogue, markers, kill
+- **Verified offline**: 2924 invariant test cases against the real production code (208 invariants,
+  17 contexts), 3018 required mutants (all killed), registry checks for catalogue, markers, kill
   list, closed gaps and rendered contracts. 156 of the cases and 14 of the mutants need a MySQL server
   on the same machine: about 13 minutes and 2 minutes. The other tests take about 2 to 13 minutes on 4 cores
   (688 seconds as an unprivileged user for the 2335 after the writers of one Run on a MySQL server
