@@ -4,6 +4,14 @@
 
 * **platform:** pin Core images to :1.85 (Core 1.85.0)
 
+## [1.54.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/platform-v1.53.5...platform-v1.54.0) (2026-12-24)
+
+
+### Features
+
+* **platform:** unify runtime provisioning and billing configuration ([8f157f7](https://github.com/project-david-ai/projectdavid-monorepo/commit/8f157f7c8118aae97bb24a11a80be6400b5784f5))
+* **platform:** unify runtime provisioning and billing configuration ([8e101e9](https://github.com/project-david-ai/projectdavid-monorepo/commit/8e101e983cdae37e541fd29a33505c6894de11d9))
+
 ## [1.53.4](https://github.com/project-david-ai/projectdavid-monorepo/compare/platform-v1.53.3...platform-v1.53.4) (2026-12-23)
 
 ### Bug Fixes
