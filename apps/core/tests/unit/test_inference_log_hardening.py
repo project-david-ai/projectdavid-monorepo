@@ -17,7 +17,7 @@ WORKERS = (
         "default_base.py",
         "gpt_oss_base.py",
         "hermes_type_default_base.py",
-        "llama_base.py",
+        "DEPRECATED_llama_base.py",
         "nvidia_base.py",
         "qwen_base.py",
     ],
