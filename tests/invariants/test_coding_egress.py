@@ -69,6 +69,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from catalogue import REPO_ROOT
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -859,6 +860,16 @@ def test_a_session_list_is_the_operator_default_less_deny_plus_bounded_owner_nam
     listed = egress_hosts.HostList.of(policy["hosts"])
     assert "a.example.org" in listed and "example.org" not in listed
     assert "github.com" not in listed
+
+
+@pytest.mark.invariant("INV-COD-15")
+def test_the_default_list_is_the_one_of_its_contract():
+    """The list is part of the rules: Core holds the hosts that the contract names, and no other."""
+    contract = REPO_ROOT / "specs/016-coding-agent/contracts/egress-and-abuse.md"
+    text = contract.read_text("utf-8").split("## 5. The default list", 1)[1]
+    table = text.split("Left out on purpose", 1)[0].split("Go's module", 1)[0]
+    named = re.findall(r"`([a-z0-9.-]+\.[a-z]+)`", table)
+    assert sorted(egress_hosts.DEFAULT_HOSTS) == sorted(named)
 
 
 # --- the operator's private origins (tasks T058) ----------------------------------------------------
