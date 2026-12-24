@@ -674,7 +674,8 @@ class CodingService:
 
         A call that ``follows`` another one was written for the session in which that one ran, and
         its owner has said yes to it for the shell that they saw there (INV-COD-27). Another
-        session refuses it, once: then the model knows, whatever its next call names.
+        session refuses it, once: then the model knows, whatever its next call names. Within the
+        session, the guest refuses it when the shell has been replaced since.
         """
         operation = operation_of(tool, arguments)
         if not self._serves(admission):
@@ -685,6 +686,8 @@ class CodingService:
         session = await self._session(admission, operation)
         if isinstance(session, dict):
             return session
+        if follows is not None and request.get("op") == "terminal":
+            request["approved"] = True
         if follows is None or follows in session.actions or session.refused_once:
             result = await self._run(session, tool, request, operation, on_output)
             return _with_opening(result, session)
@@ -1142,6 +1145,7 @@ class CodingService:
             "still_running": result.get("still_running") is True,
             "edit": edit,
             "background": background,
+            **({"new_shell": True} if result.get("new_shell") is True else {}),
             **(
                 {"check": work_check.clean(result.get("check"))}
                 if operation == "check" and outcome != "refused"

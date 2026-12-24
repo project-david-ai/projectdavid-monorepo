@@ -3787,3 +3787,26 @@ gaps:
       Run of one that was stored with both before is refused.
     regression_tests:
       - test_coding_agent.py::test_the_tool_and_deep_research_are_never_together
+  - id: GAP-140
+    severity: medium
+    status: closed
+    title: A command approved behind one that ended the shell ran in the new shell
+    invariants: [INV-COD-27]
+    observed:
+      - apps/core/src/api/sandbox/services/coding/helper.py::Shell
+    impact: >-
+      In approve mode a reply's commands are written before any of them has run. When one of them ended
+      the shell, such as a script with `set -e` that failed, the next one, approved for the folder that
+      it was written for, ran in the new shell, in the workspace's top folder and without the variables
+      that had been set. Only the first command's answer said that the shell was new.
+    remediation: >-
+      Say in a result that it told of a new shell, ask about nothing that stands behind it in the same
+      reply, and let the session refuse an approved command whose shell has been replaced without a word.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-24 (spec 016 T175, research E118): found by a third independent check of the change.
+      The same holds for a command that is still running and would move to the background, which is in no
+      release. The change reaches deployments with the next release of Core and its sandbox.
+    regression_tests:
+      - test_coding_terminal.py::test_an_approved_command_does_not_run_in_a_shell_that_came_after_an_exit
+      - test_coding_agent.py::test_nothing_behind_a_command_that_ends_the_shell_is_asked_about

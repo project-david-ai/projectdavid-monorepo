@@ -3154,9 +3154,12 @@ invariants:
       recorded in the Run's ledger with the call's tool and operation and nothing of its content. An
       approved command, or a text typed into one, runs only in the shell for which it was written, which
       is the one in which the last command of the Run ran, or a new one once the model has read that it
-      is new: when that shell has ended by the time of the yes, the command does not run, nor does one
-      behind it in the same reply, which nobody is asked about, and the model is told so and can ask
-      again. Which calls outside the session wait for the same yes, and in which mode, says
+      is new: when that shell has ended by the time of the yes, or has been replaced since without the
+      model having read of it (it exited, or a command that was still running moved aside, for the
+      platform's check or to make room for this one), the command does not run, nor does one behind it
+      in the same reply, which nobody is asked about, and the model is told so, with how the shell
+      stands, and can ask again. Which calls outside the session wait for the same yes, and in which
+      mode, says
       INV-COD-50. The wait is bounded by the operator's setting, and a wait that runs out and a
       decision cannot both win; a Run cancelled while its call waits stops waiting at once. A call
       that is declined, or that nobody decided in time, never reaches the sandbox: its Action ends
@@ -3173,6 +3176,7 @@ invariants:
       - apps/core/src/api/entities_api/services/coding_approval.py::too_long
       - apps/core/src/api/entities_api/services/coding_approval.py::written_for
       - apps/core/src/api/sandbox/services/coding/service.py::CodingService
+      - apps/core/src/api/sandbox/services/coding/helper.py::_not_where_written
       - apps/core/src/api/entities_api/services/coding_tool.py::session_mode
       - apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_handle_coding_call
       - apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_proposed
@@ -3938,8 +3942,10 @@ invariants:
       process that still belongs to its shell. A number that no command has, and a new command
       beside a number, are refused in words, and nothing is dropped in silence. A session runs at
       most four at once, and a command past them is not run and told so; only the platform's own
-      check may set one more aside, the one that it finds in the terminal. The end of each is told
-      once, with the next answer of the terminal or of the file editor, with its exit code and its
+      check may set one more aside, the one that it finds in the terminal, and never a second one:
+      beside five, the command in the terminal stays where it is. No approved command runs in a shell
+      that took a moved one's place before its model has read of the move (INV-COD-27). The end of
+      each is told once, with the next answer of the terminal or of the file editor, with its exit code and its
       time, or as stopped, which has no exit code; each answer of the terminal names those that
       still run. Both name it by its number and in short by its command, and the answer that gives one its
       number says how to wait for its end in one call and how to stop it. Its shell ends with it,

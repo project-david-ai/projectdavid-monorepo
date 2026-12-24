@@ -351,8 +351,8 @@ mutants:
     invariant: INV-COD-41
     file: apps/core/src/api/sandbox/services/coding/helper.py
     edits:
-      - find: "        if shell.running:\n            shell._set_aside()\n    environment"
-        replace: "        if shell.running:\n            return refusal(TEXT_FAILED, \"check\", began)\n    environment"
+      - find: "            shell._set_aside()\n    environment"
+        replace: "            return refusal(TEXT_FAILED, \"check\", began)\n    environment"
     tests:
       - test_coding_check.py::test_a_command_that_still_runs_in_the_terminal_goes_on_beside_the_check
       - test_coding_check.py::test_a_command_that_the_model_left_running_keeps_no_work_from_its_check

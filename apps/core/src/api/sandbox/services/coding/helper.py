@@ -84,6 +84,18 @@ TEXT_MOVED = (
     + TEXT_HOW
     + " [this is a new shell, with the directory and the variables from before that command]"
 )
+#: The answer to an approved command whose shell has been replaced since it was written
+#: (INV-COD-27). Nothing is typed.
+TEXT_KEPT_SHELL = (
+    "This command was not run: the command before it kept its shell, so this one would run in "
+    "a new one, with the directory and the variables from before that command. Make the call "
+    "again if it still fits, from the folder that it needs."
+)
+TEXT_EXITED_SHELL = (
+    "This command was not run: the shell that it was written for has exited. The new one "
+    "stands in the workspace's top folder, without the variables that were set. Make the call "
+    "again if it still fits, from the folder that it needs."
+)
 TEXT_BESIDE_ENDED = (
     "[background command {} ({}) has ended with exit code {} after {} s{}]"
 )
@@ -450,6 +462,7 @@ class Background:
 
     def stop(self):
         """End it, with every process of it."""
+        self.news = None
         if self.shell.running:
             self.stopped = True
             self.shell.finish = None, self.seconds()
@@ -868,6 +881,10 @@ class Shell:
             if (background or self.running) and self.full():
                 most = TEXT_NOT_RUN.format(self.config["background_commands"])
                 return self.tell(refusal(most, operation, began))
+            if request.get("approved"):  # for the shell that its owner knew
+                refused = self._not_where_written(operation, began)
+                if refused:
+                    return refused
             if background:
                 return self._start_beside(request, operation, began, emit)
             if self.running:
@@ -912,9 +929,9 @@ class Shell:
     def newest_first(self):
         return [self.beside[number] for number in sorted(self.beside, reverse=True)]
 
-    def full(self):
+    def full(self, more=0):
         running = [c for c in self.beside.values() if c.shell.running]
-        return len(running) >= self.config["background_commands"]
+        return len(running) >= self.config["background_commands"] + more
 
     def _aside(self):
         """A copy of this shell for a command in the background: its account is its own."""
@@ -928,6 +945,29 @@ class Shell:
         command = self.beside[self.newest] = Background(self.newest, shell)
         command.news = text
         return command
+
+    def _not_where_written(self, operation, began):
+        """The answer to an approved command that would not run where it was written to run
+        (INV-COD-27), or None: a command still holds the shell and would have to make way, the
+        check of the work has moved one aside, or the shell has exited, and no answer has said
+        so. Nothing is typed, and the model is told how the shell stands now."""
+        if self.running:
+            self._set_aside()
+        unsaid = [c for c in self.beside.values() if c.news == TEXT_MOVED]
+        exited = self.ended is not None and TEXT_NEW_SHELL in self.ended[3]
+        if not unsaid and not exited:
+            return None
+        why = TEXT_EXITED_SHELL if exited else TEXT_KEPT_SHELL
+        if exited:
+            answer = self._answer(operation, began, [])
+        else:
+            answer = refusal("", operation, began)
+        text = "\n".join(filter(None, [why, answer["text"]]))
+        answer = dict(answer, outcome="refused", exit_code=None, text=text, rest=why)
+        answer = self.tell(dict(answer, new_shell=True))
+        for command in unsaid:
+            command.news = None  # said, though ``tell`` names only what still runs
+        return answer
 
     def _set_aside(self):
         """The running command goes on in the background, with the shell that runs it. This one
@@ -971,13 +1011,14 @@ class Shell:
         end once, with its exit code, and, with ``running``, the ones that run. ``about`` is the
         command that the answer is about, whose own facts it has already. ``news`` is off for
         a call behind others of its group: the first of them tells what is new."""
-        lines, going, facts = [], [], []
+        lines, going, facts, moved = [], [], [], False
         for command in self.beside.values():
             if command.told:
                 continue
             facts.append(command.facts())
             if command.shell.running:
                 if command.news and news:
+                    moved = moved or command.news == TEXT_MOVED
                     lines.append(command.start())
                 elif command is not about:
                     name, seconds = command.name(), int(command.seconds())
@@ -995,6 +1036,8 @@ class Shell:
             text += ("\n" if text and not text.endswith("\n") else "") + "\n".join(
                 lines
             )
+        if moved:  # this answer is where the model reads that its shell is a new one
+            answer = dict(answer, new_shell=True)
         return dict(answer, text=text, background=facts)
 
     def run_together(self, calls, emit, done):
@@ -1059,12 +1102,21 @@ class Shell:
         return "\n".join([*lines, *moves, 'return "$__pd_status"; } 2>/dev/null'])
 
     def environment(self):
-        """The variables that the next command would get, for the project's own tests, when no
-        command runs. What the next command finds and is told stays as it was."""
+        """The variables that the next command would get, for the project's own tests. What the
+        next command finds and is told stays as it was."""
         if self.started:
             self._take()
         else:
             self.start()
+        if self.running:  # no room in the background: a copy of this shell says them
+            beside = self._aside()
+            beside.record = None
+            beside.forget()
+            beside.start(self.state)
+            try:
+                return beside.environment()
+            finally:
+                beside.kill_everything()
         ended, path = self.ended, os.path.join(self.config["tmp"], ".pd-environment")
         write_private(path, b"")
         self._type_command(
@@ -1120,6 +1172,7 @@ class Shell:
                 text + ("\n" if text and not text.endswith("\n") else "") + line
             ).lstrip("\n")
         return {
+            **({"new_shell": True} if TEXT_NEW_SHELL in more else {}),
             "type": "result",
             "outcome": "ok",
             "operation": operation,
@@ -1297,12 +1350,13 @@ CHECK_BOOTSTRAP = (
 def run_check(config, shell, request, emit):
     """Core asks for the check of a Run's work (INV-COD-41): a program of its own runs the
     project's tests with the variables of the model's shell, beside the shell. A command that
-    still runs there goes on in the background, as it would for the model's next command.
+    still runs there goes on in the background, as it would for the model's next command; when
+    one more than the limit runs there already it stays where it is.
     """
     began = time.monotonic()
     if shell.started:
         shell._attend(0)
-        if shell.running:
+        if shell.running and not shell.full(more=1):  # one more at most (INV-COD-46)
             shell._set_aside()
     environment = shell.environment()
     work = dict(

@@ -1602,8 +1602,50 @@ def test_a_yes_is_for_the_shell_in_which_the_last_command_ran(
     assert kept == ["approved"] * 2 + [None] * 2 + ["approved"] * 2
 
 
+@pytest.mark.invariant("INV-COD-27")
+def test_nothing_behind_a_command_that_ends_the_shell_is_asked_about(
+    db, make, sandbox, no_pause, monkeypatch
+):
+    """The model wrote the rest of its reply for the shell that this command ended."""
+    from src.api.entities_api.services import coding_approval
+
+    gone = coding_approval.TEXT_OTHER_SHELL
+
+    def answer(tool, arguments):
+        ended = {"new_shell": True} if arguments["command"] == "exit" else {}
+        yield _result("[exit code: 0]", exit_code=0, **ended)
+
+    double = sandbox(answer=answer)
+    bundle = _bundle(db, make, mode="approve")
+    steps = [["exit", "rm -rf ./*", "make"], ["make"]]
+    script = [
+        ("calls", [("terminal", {"command": each}) for each in step]) for step in steps
+    ]
+    frames, run, waiting = _approve_play(
+        db, bundle, [*script, ("answer",)], lambda frame: "approve", monkeypatch
+    )
+    assert _status(run) == "completed"
+    assert [wait.frame["command"] for wait in waiting] == ["exit", "make"]
+    ids = [call.claims["action_id"] for call in double.calls]
+    # the next reply's command names the one that ended the shell: the model has read of it
+    assert [call.follows for call in double.calls] == [None, ids[0]]
+    told = [m.content for m in _tool_messages(db, bundle.thread.id)]
+    assert told[1:3] == [gone, gone]
+    results = [f for f in _coding_frames(frames) if f["type"] == "coding_result"]
+    assert [f["outcome"] for f in results] == ["ok", "refused", "refused", "ok"]
+    first = (
+        db.query(Action)
+        .filter(Action.run_id == run.id, Action.tool_name == "terminal")
+        .order_by(Action.turn_index, Action.triggered_at)
+        .first()
+    )
+    assert first.result["new_shell"] is True
+
+
 RAN, NOT_RUN = {"outcome": "ok"}, {"outcome": "refused"}
 OPENED = {"new_session": True}
+# the call's answer is where the model reads that its shell is a new one
+MOVED = {"new_shell": True}
 
 
 @pytest.mark.invariant("INV-COD-27")
@@ -1647,6 +1689,14 @@ OPENED = {"new_session": True}
         ([(9, "view", {**RAN, **OPENED}), (9, "command", RAN)], 1, False),
         ([(9, "command", RAN), (9, "view", {**RAN, **OPENED})], 0, False),
         ([(9, "command", {**RAN, **OPENED})], 0, False),
+        # a call of this reply had the shell replaced: the model has not read of it
+        ([(9, "command", {**RAN, **MOVED})], 0, "replaced"),
+        ([(1, "command", RAN), (9, "command", {**NOT_RUN, **MOVED})], 0, "replaced"),
+        ([(9, "command", {**NOT_RUN, **MOVED}), (9, "command", RAN)], 1, "replaced"),
+        # in a reply before this one it has read of it
+        ([(1, "command", {**RAN, **MOVED})], 0, False),
+        ([(1, "command", RAN), (2, "command", {**NOT_RUN, **MOVED})], 0, False),
+        ([(1, "command", {**RAN, **MOVED}), (9, "command", RAN)], 1, False),
     ],
 )
 def test_which_shell_a_command_was_written_for(db, make, calls, shell, gone):
@@ -1669,7 +1719,12 @@ def test_which_shell_a_command_was_written_for(db, make, calls, shell, gone):
     another.result, another.turn_index = RAN, 8
     db.commit()
     known = None if shell is None else actions[shell].id
-    assert coding_approval.written_for(bundle.run.id, 9) == (known, gone)
+    why = {
+        False: None,
+        True: coding_approval.TEXT_OTHER_SESSION,
+        "replaced": coding_approval.TEXT_OTHER_SHELL,
+    }[gone]
+    assert coding_approval.written_for(bundle.run.id, 9) == (known, why)
 
 
 @pytest.mark.invariant("INV-COD-27")
@@ -5776,6 +5831,39 @@ def test_a_call_that_follows_another_runs_in_no_other_session(coding):
     closed()
     # what follows nothing runs in any
     assert call(6, "touch again")["outcome"] == "ok" and (tree / "again").exists()
+
+
+@pytest.mark.invariant("INV-COD-27")
+def test_a_call_that_follows_another_runs_in_no_replaced_shell(coding):
+    """The session is the same, but its shell would not be the one that the owner knew."""
+    from sandbox.services.coding.helper import TEXT_KEPT_SHELL
+
+    service = coding.default
+    tree = _tree(service, _admission())
+
+    def call(number, command, follows=None, **more):
+        return coding.run(
+            service.call(
+                _admission(action_id=f"act_{number}"),
+                "terminal",
+                {"command": command, **more},
+                follows=follows,
+            )
+        )
+
+    assert call(1, "mkdir build && touch kept")["outcome"] == "ok"
+    assert call(2, "cd build && sleep 30", "act_1", timeout=0.5)["still_running"]
+    refused = call(3, "rm -r ./*", "act_2")
+    assert (refused["outcome"], refused["new_shell"]) == ("refused", True)
+    assert refused["rest"] == TEXT_KEPT_SHELL and (tree / "kept").exists()
+    # the model has read how the shell stands now
+    ran = call(4, "pwd", "act_2")
+    assert ran["outcome"] == "ok" and ran["text"].startswith(f"{tree}\n")
+    assert "new_shell" not in ran
+    # without a yes to it, a command moves the running one aside and runs, as before
+    assert call(5, "sleep 30", timeout=0.5)["still_running"]
+    ran = call(6, "pwd")
+    assert (ran["outcome"], ran["new_shell"]) == ("ok", True)
 
 
 @pytest.mark.invariant("INV-COD-06")

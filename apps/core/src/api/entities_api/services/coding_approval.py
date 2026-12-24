@@ -14,7 +14,8 @@ plan mode too (``asks``, INV-COD-50).
    row lock: the decision is kept on the Action and recorded in the Run's ledger;
 3. an approved call runs as in build mode; one that is declined, or that nobody decides in time,
    is not run, and the model is told so in a fixed text. A command runs only in the shell for which
-   it was written: when the session has ended meanwhile it is not run either (``written_for``).
+   it was written: when the session has ended meanwhile, or the shell has been replaced, it is not
+   run either (``written_for``, and the session itself for what happens while the owner decides).
 
 Core's admission refuses a call of such a Run that is not a view and whose Action was not
 approved, whatever the engine did, so a call never reaches its session without the yes.
@@ -72,6 +73,11 @@ TEXT_OTHER_SESSION = (
     "again since. It stands in the workspace's top folder now, without the variables that were "
     "set. Make the call again if it still fits, from the folder that it needs."
 )
+TEXT_OTHER_SHELL = (
+    "This command was not run: it was written before the shell was replaced by a new one, as "
+    "the answer before it says. Make the call again if it still fits, from the folder that it "
+    "needs."
+)
 TEXT_DECLINED = "The user declined this call, so it was not run."
 TEXT_NOT_DECIDED = "No decision on this call came in time, so it was not run."
 TEXT_NOT_FOUND = "Action not found."
@@ -99,13 +105,13 @@ def too_long(shown: Mapping[str, Any]) -> bool:
     )
 
 
-def written_for(run_id: str, turn: int) -> tuple[Optional[str], bool]:
+def written_for(run_id: str, turn: int) -> tuple[Optional[str], Optional[str]]:
     """The shell for which the model of a Run wrote the command that comes next in ``turn``.
 
     It is named by the last command that ran in it, by its Action; None when the model knows a
     shell in which nothing has run, the first one or one of which it has read that it is new. The
-    second value says that a call of the same reply has found that shell gone already, which the
-    model has not read yet.
+    second value says why the command cannot run at all, when a call of the same reply has found
+    that shell gone already, or has had it replaced, which the model has not read yet.
     """
     with SessionLocal() as db:
         calls = db.execute(
@@ -119,7 +125,7 @@ def written_for(run_id: str, turn: int) -> tuple[Optional[str], bool]:
             .where(Action.run_id == run_id, Action.tool_name.in_(v.CODING_TOOL_NAMES))
             .order_by(Action.turn_index.desc())
         ).all()
-    gone = False
+    gone = replaced = False
     # Turn by turn: calls of one turn can have the same second, so their order is not known. It
     # does not matter, because the commands of a turn ran in one shell: any other refuses them.
     for made_in, answers in itertools.groupby(calls, key=operator.itemgetter(1)):
@@ -129,6 +135,8 @@ def written_for(run_id: str, turn: int) -> tuple[Optional[str], bool]:
             outcome = facts.get("outcome")
             if facts.get("new_session") is True:
                 opened.append(outcome)
+            if made_in >= turn and facts.get("new_shell") is True:
+                replaced = True
             operation = stored.get("operation") if isinstance(stored, dict) else None
             if (
                 last is None
@@ -142,8 +150,15 @@ def written_for(run_id: str, turn: int) -> tuple[Optional[str], bool]:
         elif opened and last is None:
             break
         if last is not None:
-            return last, gone
-    return None, False
+            return last, _why_not(replaced, gone)
+    return None, _why_not(replaced, False)
+
+
+def _why_not(replaced: bool, gone: bool) -> Optional[str]:
+    """What a command that cannot run in the shell it was written for is answered."""
+    if replaced:
+        return TEXT_OTHER_SHELL
+    return TEXT_OTHER_SESSION if gone else None
 
 
 def approval_seconds(environ: Mapping[str, str] | None = None) -> int:

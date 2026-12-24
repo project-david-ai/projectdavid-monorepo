@@ -3048,7 +3048,7 @@ mutants:
     invariant: INV-COD-27
     file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
     edits:
-      - find: "            if gone:\n                waits, refusal = False, coding_approval.TEXT_OTHER_SESSION\n"
+      - find: "            if gone:\n                waits, refusal = False, gone\n"
         replace: ""
     tests: [test_coding_agent.py::test_a_yes_is_for_the_shell_in_which_the_last_command_ran]
     rationale: "The owner is asked about the rest of a reply that was written for a shell which is known to be gone."
@@ -7600,3 +7600,120 @@ mutants:
         replace: "      - CODING_EGRESS_REQUEST_SECONDS\n"
     tests: [test_coding_egress.py::test_every_compose_file_runs_the_proxy_alone_on_its_own_network]
     rationale: "The compose file that the platform ships does not pass the cache's size on to the proxy."
+
+  - id: M-COD27-80
+    invariant: INV-COD-27
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "            if request.get(\"approved\"):  # for the shell that its owner knew\n                refused = self._not_where_written(operation, began)\n                if refused:\n                    return refused\n"
+        replace: ""
+    tests: [test_coding_terminal.py::test_an_approved_command_does_not_run_while_another_holds_its_shell, test_coding_terminal.py::test_an_approved_command_does_not_run_in_a_shell_that_came_after_an_exit, test_coding_terminal.py::test_an_approved_command_does_not_run_after_the_check_moved_a_command_aside]
+    rationale: "An approved command moves the running one aside and runs in another folder than its owner saw."
+
+  - id: M-COD27-81
+    invariant: INV-COD-27
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "        exited = self.ended is not None and TEXT_NEW_SHELL in self.ended[3]\n"
+        replace: "        exited = False\n"
+    tests: [test_coding_terminal.py::test_an_approved_command_does_not_run_in_a_shell_that_came_after_an_exit]
+    rationale: "A command written for a shell that has exited runs in the new one, in the workspace's top folder."
+
+  - id: M-COD27-82
+    invariant: INV-COD-27
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "        unsaid = [c for c in self.beside.values() if c.news == TEXT_MOVED]\n"
+        replace: "        unsaid = []\n"
+    tests: [test_coding_terminal.py::test_an_approved_command_does_not_run_while_another_holds_its_shell, test_coding_terminal.py::test_an_approved_command_does_not_run_after_the_check_moved_a_command_aside]
+    rationale: "A shell that was replaced by a move, in this call or by the check of the work, goes unnoticed."
+
+  - id: M-COD27-83
+    invariant: INV-COD-27
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "        for command in unsaid:\n            command.news = None  # said, though ``tell`` names only what still runs\n"
+        replace: ""
+    tests: [test_coding_terminal.py::test_an_approved_command_does_not_run_after_the_check_moved_a_command_aside]
+    rationale: "A command that ended before the model was told of its move refuses every later approved command."
+
+  - id: M-COD27-84
+    invariant: INV-COD-27
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "                    moved = moved or command.news == TEXT_MOVED\n"
+        replace: ""
+    tests: [test_coding_terminal.py::test_an_answer_that_tells_of_a_new_shell_says_so]
+    rationale: "Core does not learn that an answer told of a new shell, and asks about the rest of the reply."
+
+  - id: M-COD27-85
+    invariant: INV-COD-27
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "            **({\"new_shell\": True} if TEXT_NEW_SHELL in more else {}),\n"
+        replace: ""
+    tests: [test_coding_terminal.py::test_an_answer_that_tells_of_a_new_shell_says_so, test_coding_agent.py::test_nothing_behind_a_command_that_ends_the_shell_is_asked_about]
+    rationale: "Core does not learn that a command ended the shell, and asks about the rest of the reply."
+
+  - id: M-COD27-86
+    invariant: INV-COD-27
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "        if follows is not None and request.get(\"op\") == \"terminal\":\n            request[\"approved\"] = True\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_a_call_that_follows_another_runs_in_no_replaced_shell]
+    rationale: "The guest cannot tell an approved command from another one and moves the running command aside for it."
+
+  - id: M-COD27-87
+    invariant: INV-COD-27
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "            **({\"new_shell\": True} if result.get(\"new_shell\") is True else {}),\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_a_call_that_follows_another_runs_in_no_replaced_shell]
+    rationale: "The service drops that the shell is a new one, so Core does not refuse what stands behind."
+
+  - id: M-COD27-88
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "        if result.get(\"new_shell\") is True:\n            facts[\"new_shell\"] = True\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_nothing_behind_a_command_that_ends_the_shell_is_asked_about]
+    rationale: "Core keeps no note that the answer told of a new shell, and asks about the rest of the reply."
+
+  - id: M-COD27-89
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/services/coding_approval.py
+    edits:
+      - find: "            if made_in >= turn and facts.get(\"new_shell\") is True:\n                replaced = True\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_which_shell_a_command_was_written_for, test_coding_agent.py::test_nothing_behind_a_command_that_ends_the_shell_is_asked_about]
+    rationale: "The owner is asked about the rest of a reply whose shell has been replaced."
+
+  - id: M-COD46-60
+    invariant: INV-COD-46
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "        if shell.running and not shell.full(more=1):  # one more at most (INV-COD-46)\n"
+        replace: "        if shell.running:\n"
+    tests: [test_coding_terminal.py::test_the_check_of_the_work_sets_one_command_more_aside_and_no_further]
+    rationale: "The check of the work moves one command after another aside: the limit of the background is none."
+
+  - id: M-COD46-61
+    invariant: INV-COD-46
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "        if shell.running and not shell.full(more=1):  # one more at most (INV-COD-46)\n"
+        replace: "        if shell.running and not shell.full(more=2):\n"
+    tests: [test_coding_terminal.py::test_the_check_of_the_work_sets_one_command_more_aside_and_no_further]
+    rationale: "The check of the work may make six commands run beside the shell."
+
+  - id: M-COD46-62
+    invariant: INV-COD-46
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "        if self.running:  # no room in the background: a copy of this shell says them\n"
+        replace: "        if False:\n"
+    tests: [test_coding_terminal.py::test_the_check_of_the_work_sets_one_command_more_aside_and_no_further]
+    rationale: "The variables of a shell that a command still holds are asked of it by typing into the command."

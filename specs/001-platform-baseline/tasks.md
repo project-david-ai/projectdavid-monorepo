@@ -919,12 +919,14 @@ collected, 2943 mutants and 120 gaps (1 open, 119 closed).
 - [X] T190 MEDIUM [US4] Leave installed packages and caches out of a download of the changes: GAP-135 (medium; INV-COD-03 restated; 016: T167). 2 test functions; 5 required mutants (M-COD03-09 to -13) [done 2026-12-24]
 - [X] T191 MEDIUM [US4] Keep only hosts that serve what was published to them on the default list: GAP-136 (medium; INV-COD-15 restated; 016: T169). 1 test function [done 2026-12-24]
 - [X] T192 MEDIUM [US4] Refuse the coding tool together with deep research: GAP-137 (medium; INV-COD-01 restated; 016: T171). 1 test function [done 2026-12-24]
+- [X] T196 MEDIUM [US4] Run an approved command in no shell that took its shell's place unsaid: GAP-140 (medium; INV-COD-27 restated; 016: T175). 7 test functions of 10 cases in `test_coding_terminal.py` and `test_coding_agent.py`, and 6 cases more of another; 10 required mutants (M-COD27-80 to -89), and one older one follows the engine [done 2026-12-24]
+- [X] T197 LOW [US4] Let the platform's check set one command more aside than the background holds, and never a second: INV-COD-46 restated, no gap, for background commands are in no release (016: T176). 1 test function in `test_coding_terminal.py`; 3 required mutants (M-COD46-60 to -62), and one older one follows the check [done 2026-12-24]
 
 **Checkpoint (2026-12-23, what an independent reading of the whole change found)**: INV-RUN-12 is added and
 enforced; INV-COD-01, INV-COD-03, INV-COD-12, INV-COD-13, INV-COD-15, INV-COD-16, INV-COD-27, INV-COD-28,
 INV-COD-36, INV-COD-37, INV-COD-38, INV-COD-39, INV-COD-41, INV-COD-42, INV-COD-44, INV-COD-46, INV-COD-49,
 INV-COD-50, INV-HRN-05, INV-INF-09, INV-INF-14, INV-INF-15, INV-INF-16, INV-RUN-08, INV-RUN-11, INV-SBX-06,
 PI-13 and PI-21 are restated; GAP-124, GAP-126, GAP-131, GAP-132, GAP-127, GAP-128, GAP-133, GAP-134, GAP-135,
-GAP-136 and GAP-137 are registered and closed; none but GAP-53 is encoded as an expected failure; 3225 of 3225
-mutants are killed (283 of them new). The counts are 209 invariants in 17 contexts, 3239 invariant test cases, 4253
-without the mutants (156 of them on MySQL), 7478 collected, 3225 mutants and 131 gaps (1 open, 130 closed).
+GAP-136, GAP-137 and GAP-140 are registered and closed; none but GAP-53 is encoded as an expected failure; 3238 of 3238
+mutants are killed (296 of them new). The counts are 209 invariants in 17 contexts, 3256 invariant test cases, 4271
+without the mutants (156 of them on MySQL), 7509 collected, 3238 mutants and 132 gaps (1 open, 131 closed).

@@ -262,7 +262,9 @@ model's own word: an owner who decides about a call decides about what the call 
   a number, or with `reset`, may leave `command` out: it counts as an empty one.
 
   A session runs at most four at once (`background_commands`; fixed); the platform's own check alone may set
-  one more aside, the one that it finds in the terminal. The answer that gives a command its
+  one more aside, the one that it finds in the terminal, and never a second one (T176): when five run already, it
+  leaves the command where it is and takes the variables for the tests from a shell like the terminal's. The answer
+  that gives a command its
   number says how to wait for its end in one call and how to stop it. The end of each is told once, with
   the next answer of either tool, and each answer of the terminal names those that still run, both by their
   numbers and by their commands (tasks T153, T159): on one line, without characters that have no shape, and past
@@ -377,6 +379,9 @@ the session's own `/tmp`, where long outputs are kept (section 3); nothing else 
 | a call at the last step of a Run (section 6) | `Not run: the steps of this task are used up.` |
 | a call that would wait for its owner's yes and holds a text of more than 30,000 characters (section 7) | `This call was not run, and the user was not asked about it: before they say yes they are shown all of a call, and one with a text of more than 30,000 characters is too long for that. Do it in smaller calls, for example create a long file with its first part and insert the rest.` |
 | a command or an input that its owner approved for a shell that is gone, and those behind it in the same reply (section 7) | `This command was not run: it was written for the session before, and the shell has started again since. It stands in the workspace's top folder now, without the variables that were set. Make the call again if it still fits, from the folder that it needs.` |
+| a command that its owner approved for a shell that another command still holds, or has held until the check of the work moved it aside (section 7) | `This command was not run: the command before it kept its shell, so this one would run in a new one, with the directory and the variables from before that command. Make the call again if it still fits, from the folder that it needs.` and behind it the line that names the command in the background (section 3) |
+| a command that its owner approved for a shell that has exited since, which no answer has said yet (section 7) | `This command was not run: the shell that it was written for has exited. The new one stands in the workspace's top folder, without the variables that were set. Make the call again if it still fits, from the folder that it needs.` and behind it the answer of the shell that exited |
+| a command behind a call of the same reply whose answer told of a new shell (section 7) | `This command was not run: it was written before the shell was replaced by a new one, as the answer before it says. Make the call again if it still fits, from the folder that it needs.` |
 | a call to the web without the words, the address or the part of the page that its tool needs, or with an address of more than 2,048 characters (section 13) | `A parameter that this tool needs is missing or not valid.` |
 | a web search, or words to look up on a page, of more than 400 characters (section 13) | `A search takes at most 400 characters.` |
 | an address that neither the owner nor a search nor a page named (section 13) | `This page was not opened: its address came neither from the user nor from a web search or a page that you read. Search for what you need, or read a page that links to it.` |
@@ -637,6 +642,14 @@ server, the last in plan mode too (INV-COD-50, section 13):
    (`reset`), the file editor, whose paths are absolute, and the platform's own run of the tests need no shell of
    before. In build mode nobody decides between two calls: a command runs in the session that there is, and its
    answer says when that one is new (section 3).
+
+   Within the session the guest holds the same line (T175, research E118): it types no approved command in a
+   shell that is not the one that the model knew. So it does while a command still runs there, which goes on in the
+   background first, so that the answer can say how the new shell stands; after the platform's check of the work
+   has moved a running command aside; and after the shell has exited while no call waited for it. Each of these
+   answers is told of the new shell once, and the command that comes next runs in it. An Action whose answer told
+   the model of a new shell keeps `new_shell`, and Core refuses without a question what stands behind it in the
+   same reply.
 
    A call that waits keeps no session open, and the session's idle time counts from the end of the last call. So
    with the defaults, 600 s for both, a session can close before a wait is over. An operator who gives owners longer

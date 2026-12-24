@@ -440,7 +440,7 @@ class CodingMixin:
                 coding_approval.written_for, run_id, harness.turn
             )
             if gone:
-                waits, refusal = False, coding_approval.TEXT_OTHER_SESSION
+                waits, refusal = False, gone
             ask = functools.partial(
                 self._ask_session, run_id, harness, tool, arguments, follows=shell
             )
@@ -815,6 +815,8 @@ class CodingMixin:
             )
 
         facts = {**self._coding_facts(result, operation), **added}
+        if result.get("new_shell") is True:
+            facts["new_shell"] = True
         frame_fields: Dict[str, Any] = {}
         if facts.get("background"):
             frame_fields["background"] = facts["background"]
