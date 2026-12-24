@@ -424,7 +424,7 @@ outcome only (INV-COD-10). A command that was not run is `refused` since tasks T
   just then is asked again without the message. A reply whose stream ended without a finish reason and
   left nothing open is a whole one, because some servers name none. Every other Run ends with a cut-off
   reply, as before.
-- **A call that cannot be read (INV-COD-39, tasks T150, research D126).** A tool call whose JSON is broken, one
+- **A call that cannot be read (INV-COD-39, tasks T150 and T156, research D126 and D127).** A tool call whose JSON is broken, one
   that the reply never closed and one with which the reply ends in a form that Core does not read is no reply
   in words alone, so it must not end the task, and the model must not take the call for done. Such a reply is
   treated as one that was cut off before it called a tool: nothing of it is stored, none of its other calls is
@@ -436,9 +436,10 @@ outcome only (INV-COD-10). A command that was not run is `refused` since tasks T
   forms that Core knows and does not read are those of Kimi, DeepSeek, GPT-OSS, Llama, Mistral and Qwen Coder
   models, and a bare JSON object with `name` and `arguments`; each counts only where the reply ends with it. A
   reply that names the tags of a call, or shows one and goes on, is a whole one. The streams that take calls as
-  data alone (the managed models, the default worker's native mode) refuse such a reply themselves
-  (`UnreadCall`), and what follows is the same: a whole reply, paid for, whose model is told. Every other Run ends
-  with such a reply, as before.
+  data alone (the managed models, the default worker's native mode) refuse data that cannot be read themselves
+  (`UnreadCall`), and what follows is the same: a whole reply, paid for, whose model is told. What such a model
+  writes into its words instead is run by nobody, whatever its form: a reply that ends with such a call and in
+  which none came as data has one that was not read. Every other Run ends with such a reply, as before.
 - **One more reply in a row (INV-COD-36, tasks T149, research D125).** Whoever pays for a Run's calls pays
   for a reply that is of no use as for any other. That is a reply that broke off or is no whole turn, one
   that was cut off (with a call in it or without), one with a call that cannot be read and one that says

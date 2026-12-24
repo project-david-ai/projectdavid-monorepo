@@ -898,3 +898,12 @@ MySQL), 6328 collected, 2747 mutants and 117 gaps (1 open, 116 closed).
 none but GAP-53 is encoded as an expected failure; 2943 of 2943 mutants are killed (27 of them new). The counts are
 208 invariants in 17 contexts, 2808 invariant test cases, 3796 without the mutants (156 of them on MySQL), 6739
 collected, 2943 mutants and 120 gaps (1 open, 119 closed).
+
+## Phase 64: what an independent reading of the whole change found (no amendment)
+
+- [X] T173 MEDIUM [US4] Ask a managed model again when it writes its call into its words: GAP-123 completed (INV-COD-39 restated; 016: T156). 3 test functions of 25 cases in `test_coding_reply_ends.py`; 3 required mutants (M-COD39-63 to -65), in a list of their own, `kill_list_second_check.yaml` [done 2026-12-23]
+
+**Checkpoint (2026-12-23, what an independent reading of the whole change found)**: INV-COD-39 is restated; no gap
+is registered; none but GAP-53 is encoded as an expected failure; 2946 of 2946 mutants are killed (3 of them new). The
+counts are 208 invariants in 17 contexts, 2833 invariant test cases, 3821 without the mutants (156 of them on MySQL), 6767
+collected, 2946 mutants and 120 gaps (1 open, 119 closed).

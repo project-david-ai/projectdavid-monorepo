@@ -704,6 +704,66 @@ def test_a_reply_that_only_speaks_of_calls_ends_its_run(db, make, monkeypatch, w
     assert seen.run.status == "completed" and len(seen.calls) == 1
 
 
+#: The forms in which a managed model writes a call into its words when its host did not make data
+#: of it, its own and those of the text protocol.
+IN_THE_WORDS = {
+    "whole": shell("echo never"),
+    **{
+        form: FORMS[form]
+        for form in ("JSON behind words", "Kimi", "GPT-OSS", "Qwen Coder")
+    },
+}
+
+
+@pytest.mark.invariant("INV-COD-39", "INV-COD-36")
+@pytest.mark.parametrize("form", IN_THE_WORDS)
+@pytest.mark.parametrize("family", sorted(condensing.FAMILIES))
+def test_a_managed_model_that_writes_its_call_into_its_words_is_asked_once_more(
+    db, make, managed, monkeypatch, family, form
+):
+    """The managed transport takes calls as data alone, so one in the words was the last word of its
+    Run, which was completed with nothing done. Now it is a call that nobody could read."""
+    written = model_calls.whole(IN_THE_WORDS[form])
+    script = [written, model_calls.whole(None, model_calls.LS), written, written]
+    seen = model_calls._play(db, make, monkeypatch, managed, script, family=family)
+
+    client = seen.go()
+
+    told = json.dumps(coding_tool.TEXTS_GOES_ON[coding_tool.UNREAD_CALL])[1:-1]
+    asked = [json.dumps(call["messages"][-1]["content"]) for call in seen.calls]
+    assert [told in text for text in asked] == [False, True, False, True]
+    # the second one in a row ends the Run, in words that say what was wrong
+    run = model_calls._run(db, seen)
+    assert (run.status, run.error) == ("failed", safe_errors.REPLY_BROKEN), client
+    assert model_calls._ran(seen) == ["ls"] and seen.waited == []
+    stored = model_calls._thread(db, seen)
+    assert [m.role for m in stored] == ["user", "assistant", "tool"]
+    assert "echo never" not in "".join(m.content for m in stored)
+    assert managed.billing.count("settle") == len(seen.calls) == 4
+
+
+@pytest.mark.invariant("INV-COD-39")
+@pytest.mark.parametrize("words", SPEAK_OF_CALLS)
+def test_a_managed_models_reply_that_only_speaks_of_calls_ends_its_run(
+    db, make, managed, monkeypatch, words
+):
+    script = [model_calls.whole(SPEAK_OF_CALLS[words])]
+    seen = model_calls._play(db, make, monkeypatch, managed, script)
+    seen.go()
+    assert model_calls._run(db, seen).status == "completed" and len(seen.calls) == 1
+
+
+@pytest.mark.invariant("INV-COD-39")
+def test_a_call_that_a_managed_model_makes_and_writes_down_too_is_run_once(
+    db, make, managed, monkeypatch
+):
+    script = [model_calls.whole(f"{TALK}\n{BARE}", model_calls.LS)]
+    seen = model_calls._play(db, make, monkeypatch, managed, script)
+    seen.go()
+    assert model_calls._run(db, seen).status == "completed" and len(seen.calls) == 2
+    assert model_calls._ran(seen) == ["ls"]
+
+
 def _read(*deltas, finish="tool_calls"):
     """What the stream normaliser says at the end of a reply, and the calls that it hands on."""
     steps = [({"delta": delta, "finish_reason": None}) for delta in deltas]

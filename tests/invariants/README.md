@@ -16,7 +16,8 @@ searches and servers, and the sessions with MCP servers,
 `kill_list_prompt_cache.yaml` what a provider's prompt cache can serve, whom, and how it is counted,
 `kill_list_reply_ends.yaml` how a model's reply ended and what a coding Run does then,
 `kill_list_review.yaml` the eight minor points of an independent review and what a second reading
-of the merged code found, `kill_list_second_reading.yaml` what an independent reading of the
+of the merged code found, `kill_list_second_check.yaml` what an independent reading of a whole change
+before its merge found, `kill_list_second_reading.yaml` what one of the
 released code found, `kill_list_terminal.yaml` whose end an answer of the coding agent's terminal
 tells, `kill_list_tools.yaml` what a long coding task needs of the tools), so that no file passes the
 500 KB that the repository's pre-commit check
@@ -25,7 +26,7 @@ mutants to that context's own list, `specs/016-coding-agent/contracts/mutation-k
 
 ```bash
 python -m pytest -m "not mutation"   # invariants, gaps, registry (about 12 min on 4 cores)
-python -m pytest                     # plus the 2943 required mutants (about 80 min on 4 cores)
+python -m pytest                     # plus the 2946 required mutants (about 80 min on 4 cores)
 ```
 
 The tests with the marker `mysql` let two requests meet, step by step, on a MySQL server

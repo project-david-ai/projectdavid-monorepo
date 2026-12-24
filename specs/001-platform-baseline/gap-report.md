@@ -90,7 +90,7 @@ amendment) |
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 2943 of 2943 required mutants of those guards are killed by the suite. The
+enforced in code, and 2946 of 2946 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -3527,7 +3527,10 @@ Found when the rule for replies that are of no use was built, and it was asked w
   `::test_a_call_in_a_form_that_nobody_reads_is_asked_for_again`,
   `::test_a_model_that_writes_its_call_where_data_is_due_is_asked_once_more` and three more; 50 cases fail without the
   comparison. For the managed models `test_coding_model_calls.py::test_a_managed_model_is_told_of_a_call_that_could_not_be_read`.
-- **Guard**: M-COD39-32 to M-COD39-62.
+- **Completed the same day (016 T156)**: an independent reading of the change found that the calls in the words of a
+  managed model were not counted, because its calls come as data alone. Such a Run was still completed with nothing
+  done. `::test_a_managed_model_that_writes_its_call_into_its_words_is_asked_once_more`, four families in five forms.
+- **Guard**: M-COD39-32 to M-COD39-65.
 - **What it does not do**: a chat, and a Run that does not declare the coding tool, still end with such a reply: a
   person reads it and can ask again. Core mends no JSON.
 
@@ -3686,8 +3689,8 @@ Found when the rule for replies that are of no use was built, and it was asked w
 
 ## What was verified and what was not
 
-- **Verified offline**: 2808 invariant test cases against the real production code (208 invariants,
-  17 contexts), 2943 required mutants (all killed), registry checks for catalogue, markers, kill
+- **Verified offline**: 2833 invariant test cases against the real production code (208 invariants,
+  17 contexts), 2946 required mutants (all killed), registry checks for catalogue, markers, kill
   list, closed gaps and rendered contracts. 156 of the cases and 14 of the mutants need a MySQL server
   on the same machine: about 13 minutes and 2 minutes. The other tests take about 2 to 13 minutes on 4 cores
   (688 seconds as an unprivileged user for the 2335 after the writers of one Run on a MySQL server

@@ -1,0 +1,33 @@
+# Required mutation kill list, part 15: what an independent reading of the whole change found on 2026-12-23
+# (spec 016, phase 24, with 005, 013 and 014): a call that a managed model writes into its words is asked for
+# again (INV-COD-39), the egress proxy sends the target that its rules read (INV-COD-16), and what stands at each
+# invariant below. Same schema as kill_list.yaml, whose header describes it.
+version: 1
+mutants:
+  # ---------------------------------------------------------------- INV-COD-39: a managed model's call in its words
+  - id: M-COD39-63
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "            words.append(seg)\n            if native_only:\n                yield {\"type\": \"content\", \"content\": seg, \"run_id\": run_id}\n                continue\n"
+        replace: "            if native_only:\n                yield {\"type\": \"content\", \"content\": seg, \"run_id\": run_id}\n                continue\n            words.append(seg)\n"
+    tests: [test_coding_reply_ends.py::test_a_managed_model_that_writes_its_call_into_its_words_is_asked_once_more]
+    rationale: "A managed model's words are not searched for a call, so a task whose model wrote its command down ends as completed with nothing done."
+  - id: M-COD39-64
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: '        if not begun and cls._ends_with_a_call("".join(words)):'
+        replace: '        if not begun and _CALL_IN_THE_WORDS.search("".join(words)):'
+    tests: [test_coding_reply_ends.py::test_a_managed_models_reply_that_only_speaks_of_calls_ends_its_run]
+    rationale: "A managed model's last word shows a call and goes on, as a summary of work on an agent's code may, and its finished task is asked again until it fails."
+  - id: M-COD39-65
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "            for call in validated:\n                yield {\"type\": \"tool_call\", \"content\": call, \"run_id\": run_id}\n"
+        replace: "            for call in validated:\n                begun.add(call[\"name\"], call[\"id\"])\n                yield {\"type\": \"tool_call\", \"content\": call, \"run_id\": run_id}\n"
+      - find: '        if not begun and cls._ends_with_a_call("".join(words)):'
+        replace: '        if cls._ends_with_a_call("".join(words)):'
+    tests: [test_coding_reply_ends.py::test_a_call_that_a_managed_model_makes_and_writes_down_too_is_run_once]
+    rationale: "A call that came as data and stands in the words too is counted twice, so a managed model that says what it calls is asked again for a call that arrived."

@@ -670,12 +670,12 @@ class DeltaNormalizer:
             if not seg:
                 continue
 
+            words.append(seg)
             if native_only:
                 yield {"type": "content", "content": seg, "run_id": run_id}
                 continue
 
             buffer += seg
-            words.append(seg)
 
             # 2. Buffer → state machine (Rust accelerated when available)
             if _RS_AVAILABLE:

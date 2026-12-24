@@ -426,6 +426,10 @@ loses or saves by it is not measured; on the calls on record it would have ended
 type or reason code changes; the reason `unread_call` joins `cut_off` in `went_on`. How often a real model writes
 such a call is not measured, nor how often the message mends it.
 
+## Phase 24: what an independent reading of the whole change found (built on 2026-12-23)
+
+- [X] T156 MEDIUM [US4] [US6] Ask a managed model again when it writes its call into its words (GAP-123; research E109, D127; FR-084; INV-COD-39 restated; contracts/coding-tools.md, section 6): T150 counted the calls that a reply began for every worker but those that take calls as data alone, so a managed model that wrote its command down instead of calling the tool had its Run completed with nothing done. Its words are counted now like any other's [done 2026-12-23: `clients/delta_normalizer.py`; 3 new test functions of 25 cases in `test_coding_reply_ends.py`; M-COD39-63 to M-COD39-65] (001: T173)
+
 ## Dependencies
 
 - Phase 1 depends on nothing and can start at once. Phase 2a needs spec 014 (merged) and uses spec

@@ -1203,9 +1203,10 @@ Phase 2 (coding tools):
   that its instructions, its owner, a web search or a page that was read there named, and as it was written
   there. An address that the model could have made another source say MUST NOT count. Contract:
   contracts/coding-tools.md, section 13. Invariant: INV-COD-51.
-- **FR-084** (a call that cannot be read; tasks T150, built on 2026-12-23): A tool call that a coding Run's
-  model began and that Core cannot read MUST NOT be lost without a word, on any worker: one whose JSON is
-  broken, one that was never closed, and one with which the reply ends in a form that Core does not read.
+- **FR-084** (a call that cannot be read; tasks T150 and T156, built on 2026-12-23): A tool call that a coding
+  Run's model began and that Core cannot read MUST NOT be lost without a word, on any worker: one whose JSON is
+  broken, one that was never closed, one with which the reply ends in a form that Core does not read, and one
+  that stands in the words of a model whose calls come as data alone.
   Nothing of such a reply may be stored, none of its calls may be run, and it MUST NOT end the Run. The model
   MUST be asked again within the limit of FR-065 and MUST be told that a call could not be read and how to
   write one, as FR-069 says of such a message. With no try left the Run MUST fail in words that say so. A

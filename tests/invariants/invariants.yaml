@@ -3537,11 +3537,12 @@ invariants:
       what was wrong, with the reason code `reply_cut_off` or `reply_broken`. A call could not be read
       when its JSON is broken, when it was never closed, or when the reply ends with it in a form that
       Core does not read. The reader of the stream counts the calls that a reply began, each once, and
-      the engine compares their number with the calls that the worker found; a worker that takes calls as
-      data alone refuses such a reply itself, and its model is told the same. A reply that names the tags
-      of a call, or that shows one and goes on, is a whole one, and so is one whose stream came to its
-      end without a finish reason, with nothing in it left open. Every other Run ends with such a reply,
-      as before.
+      the engine compares their number with the calls that the worker found. A worker that takes calls as
+      data alone runs none that its model wrote into the words, so a reply that ends with such a call and
+      holds no other has one that was not read; data that cannot be read it refuses itself, and its model
+      is told the same. A reply that names the tags of a call, or that shows one and goes on, is a whole
+      one, and so is one whose stream came to its end without a finish reason, with nothing in it left
+      open. Every other Run ends with such a reply, as before.
     status: enforced
     code:
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_judge_turn
@@ -7725,11 +7726,14 @@ gaps:
       once, and names their number at the reply's end. When the worker found fewer, nothing of the reply is
       kept or run, and the model is asked once more and told that a call could not be read and how to write
       one. A reply that only speaks of calls ends its Run as before, and every other Run ends with either.
+      Since T156, the same day, the words of a model whose calls come as data alone are counted too: until
+      then one that wrote its call there had its Run completed.
     regression_tests:
       - test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run
       - test_coding_reply_ends.py::test_a_call_with_a_brace_too_many_is_run_or_asked_for_again
       - test_coding_reply_ends.py::test_a_call_in_a_form_that_nobody_reads_is_asked_for_again
       - test_coding_reply_ends.py::test_a_model_that_writes_its_call_where_data_is_due_is_asked_once_more
+      - test_coding_reply_ends.py::test_a_managed_model_that_writes_its_call_into_its_words_is_asked_once_more
 
   - id: GAP-125
     severity: medium

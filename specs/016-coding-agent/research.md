@@ -866,6 +866,12 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   its model reads, so the request no longer begins like the one before it: nothing came from the cache, where all
   but a few tokens had. And the reply was one sentence, again and again, until its limit. So the step that was to
   bring a Run to its reply cost more than any before it and brought none.
+- **E109** (2026-12-23, an independent reading of the whole change, played on the engine at 5251584 with the four
+  families of managed models) What E89 and T150 speak of was left as it was where calls come as data alone. The
+  reader of the stream looks for calls in the words of every reply but a managed model's. One that wrote its call
+  there, in the form of the text protocol or in one of its own, had its Run completed, with the command never run
+  and nobody told: 20 of 20 cases, four families in five forms.
+  `git show 5251584:apps/core/src/api/entities_api/clients/delta_normalizer.py | sed -n '668,682p'`.
 
 ## 3. Outside facts (read 2026-12-17)
 
@@ -3035,6 +3041,14 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   there is none that can be stored); asking again without a word (the model would not know why). Every other Run ends
   with such a reply, as before: a person reads it. What stays: a reply that shows a call as its very last words
   is asked for once more. Rule: INV-COD-39, restated.
+- **D127 The words of a managed model are read for calls too, to count them (T156, 2026-12-23).** Its host makes
+  data of its model's calls, and Core runs what came as data and nothing else (E109). That stays: words may show
+  an example. But a reply that ends with a call which nobody ran is no end of the task, and that can be seen in
+  its words with the rule of D126: the reply ends with it. So the words of these models are looked at like any
+  other's; the model is told, and asked once more. A call that came as data and stands in the words too is one call.
+
+  Alternatives: running it (what a host did not take for a call may be none, and a guess would be run); looking for
+  the forms of the managed models only (which form a model falls into is not known beforehand).
 
 ## 5. Relation to each bounded context
 
