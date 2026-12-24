@@ -784,7 +784,9 @@ def test_ergo_tells_its_model_the_time_at_which_the_run_began(case, monkeypatch)
     then serve nothing that follows it."""
     case.model = ERGO
     begun = datetime(2020, 1, 1, 10, 30, tzinfo=timezone.utc)
-    monkeypatch.setattr(orchestrator_core, "time", SimpleNamespace(time=begun.timestamp))
+    monkeypatch.setattr(
+        orchestrator_core, "time", SimpleNamespace(time=begun.timestamp)
+    )
     monkeypatch.setattr(case, "reply", lambda run_id, turn: "Done")
     response = asyncio.run(case.start(assistant=dict(max_tokens=2048)))
     assert response.status_code == 200

@@ -22,14 +22,14 @@ from src.api.entities_api.orchestration.workers.base_workers.deepseek_base impor
 from src.api.entities_api.orchestration.workers.base_workers.default_base import (
     DefaultBaseWorker,
 )
+from src.api.entities_api.orchestration.workers.base_workers.DEPRECATED_llama_base import (
+    LlamaBaseWorker,
+)
 from src.api.entities_api.orchestration.workers.base_workers.gpt_oss_base import (
     GptOssBaseWorker,
 )
 from src.api.entities_api.orchestration.workers.base_workers.hermes_type_default_base import (
     HermesDefaultBaseWorker,
-)
-from src.api.entities_api.orchestration.workers.base_workers.DEPRECATED_llama_base import (
-    LlamaBaseWorker,
 )
 from src.api.entities_api.orchestration.workers.base_workers.qwen_base import (
     QwenBaseWorker,

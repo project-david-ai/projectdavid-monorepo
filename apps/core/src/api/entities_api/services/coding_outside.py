@@ -384,7 +384,9 @@ def known(run_id: str, thread_id: str, address: str) -> Optional[str]:
         told = []
         if run is not None:
             said = run.instructions
-            if not (said or "").strip():  # none of its own: the model is told its Assistant's
+            if not (
+                said or ""
+            ).strip():  # none of its own: the model is told its Assistant's
                 assistant = db.get(Assistant, run.assistant_id)
                 said = assistant.instructions if assistant is not None else None
             told = [said or ""]
