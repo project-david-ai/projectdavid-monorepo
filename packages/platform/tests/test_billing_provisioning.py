@@ -168,3 +168,54 @@ def test_provision_cli_and_compose_overlay_selection(tmp_path, monkeypatch):
     orch.ollama_compose = str(runtime / "docker-compose.ollama.yml")
     files = orch._compose_files()
     assert str(runtime / bp.BILLING_OVERLAY_FILENAME) in files
+
+
+def test_platform_tools_share_only_the_bridge_secret_with_core(tmp_path):
+    runtime = tmp_path / "runtime"
+    creds = runtime / "credentials"
+    creds.mkdir(parents=True)
+    portal = _make_portal_tree(tmp_path / "portal")
+    (portal / "apps/frontend/docker-compose.platform-tools.dev.yml").touch()
+    secret = creds / bp.TOOL_SECRET_FILENAME
+    policy = creds / bp.TOOL_POLICY_FILENAME
+    secret.write_text("c" * 64)
+    policy.write_text('{"policies":[{}]}')
+    options = dict(runtime_dir=runtime, portal_dir=portal)
+    result = bp.provision_local_billing(**options, platform_tools=True)
+    overlay = result.core_overlay_path.read_text()
+    assert "c" * 64 not in overlay
+    services = yaml.safe_load(overlay)["services"]
+    assert bp.TOOL_ENABLED in services["api"]["environment"]
+    assert bp.TOOL_ENABLED not in services["ingestion-worker"]["environment"]
+    assert services["api"]["volumes"][-1]["read_only"]
+    assert policy.name not in overlay
+    env = dotenv_values(result.portal_env_path)
+    assert Path(env["PLATFORM_TOOL_BRIDGE_SECRET_PATH"]) == secret
+    assert Path(env["PLATFORM_TOOL_BRIDGE_POLICY_PATH"]) == policy
+    keep = '{"policies":[{"custom":true}]}'
+    result.policy_path.write_text(keep)
+    bp.provision_local_billing(**options)
+    assert result.core_overlay_path.read_text() == overlay
+    assert result.policy_path.read_text() == keep
+    secret.unlink()
+    with pytest.raises(bp.BillingProvisioningError, match="existing"):
+        bp.provision_local_billing(**options)
+    assert not secret.exists()
+
+
+def test_no_redirect_or_rotation(tmp_path):
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    portal = _make_portal_tree(tmp_path / "portal")
+    env = portal / "apps/frontend/.env"
+    env.write_text("CORE_NETWORK_NAME=another_runtime\n")
+    with pytest.raises(bp.BillingProvisioningError, match="CORE_NETWORK_NAME"):
+        bp.provision_local_billing(runtime_dir=runtime, portal_dir=portal)
+    assert env.read_text() == "CORE_NETWORK_NAME=another_runtime\n"
+    assert not (runtime / "credentials").exists()
+    env.unlink()
+    result = bp.provision_local_billing(runtime_dir=runtime, portal_dir=portal)
+    result.vector_secret.path.unlink()
+    with pytest.raises(bp.BillingProvisioningError, match="missing"):
+        bp.provision_local_billing(runtime_dir=runtime, portal_dir=portal)
+    assert not result.vector_secret.path.exists()

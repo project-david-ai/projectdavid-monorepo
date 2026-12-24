@@ -33,6 +33,7 @@ from projectdavid_platform.runtime_reconcile import (
     reconcile_compose,
     reconcile_env,
 )
+from projectdavid_platform.runtime_storage import StorageError, check_storage
 
 # ---------------------------------------------------------------------------
 # start_orchestration.py
@@ -480,6 +481,7 @@ class Orchestrator:
             "CODE_EXECUTION_URL",
             "SANDBOX_RUNTIME",
             "SHARED_PATH",
+            "STORAGE_BACKEND",
             "AUTO_MIGRATE",
             "WEB_FAVICONS_ENABLED",
         ],
@@ -524,6 +526,13 @@ class Orchestrator:
         if getattr(self.args, "verbose", False):
             self.log.setLevel(logging.DEBUG)
 
+        # Check the requested profile before copying files or filling in secrets.
+        profile = getattr(args, "environment", None)
+        self.bootstrap_backend = "local"
+        if profile is not None:
+            self.bootstrap_backend = self._profile_backend(
+                profile, Path(self._ENV_FILE)
+            )
         self._ensure_config_files()
         self._reconcile_compose_defaults()
 
@@ -544,6 +553,33 @@ class Orchestrator:
     @property
     def _env_file_abs(self) -> str:
         return str(Path(self._ENV_FILE).resolve())
+
+    @classmethod
+    def _profile_backend(cls, profile: str, env_path: Path) -> str:
+        profiles = {"dev": "samba", "sovereign": "local"}
+        if profile not in profiles:
+            raise StorageError(
+                "Choose dev or sovereign. Hosted production uses the release workflow."
+            )
+        backend = profiles[profile]
+        if env_path.exists():
+            existing = dotenv_values(env_path)
+            if existing.get("STORAGE_BACKEND") != backend:
+                raise StorageError(
+                    "Existing .env does not match the requested STORAGE_BACKEND. "
+                    "Review the runtime directory before proceeding."
+                )
+            if not (existing.get("DATABASE_URL") or "").strip():
+                raise StorageError(
+                    "Existing .env is missing DATABASE_URL. Restore the complete "
+                    "configuration or initialise a fresh directory."
+                )
+            for key in cls._GENERATED_SECRETS:
+                if not (existing.get(key) or "").strip():
+                    raise StorageError(
+                        f"Restore {key} in the existing .env before profile selection."
+                    )
+        return backend
 
     def _check_version_upgrade(self) -> None:
         try:
@@ -771,6 +807,15 @@ class Orchestrator:
 
         if ollama and not self._validate_gpu_prereqs("--ollama"):
             return False
+
+        if self.args.mode in ("up", "both") and not getattr(self.args, "nuke", False):
+            try:
+                expected = dotenv_values(self._env_file_abs).get("STORAGE_BACKEND")
+                check_storage(self._compose_files(), expected)
+            except StorageError as exc:
+                self._emit_error("STORAGE_CONFIGURATION", str(exc))
+                self.log.error("%s", exc)
+                return False
 
         self.log.debug("Preflight checks passed.")
         return True
@@ -1341,7 +1386,11 @@ class Orchestrator:
 
     def _generate_dot_env_file(self):
         self.log.info("Generating '%s'...", self._ENV_FILE)
-        env_values = dict(self._DEFAULT_VALUES)
+        # Standalone bootstrap only. Never backfill a choice into an existing runtime.
+        env_values = dict(
+            self._DEFAULT_VALUES,
+            STORAGE_BACKEND=getattr(self, "bootstrap_backend", "local"),
+        )
         generation_log = {k: "Default value" for k in env_values}
 
         for key in self._GENERATED_SECRETS:
@@ -2437,6 +2486,11 @@ class WorkerNodeOrchestrator:
 @app.callback(invoke_without_command=True)
 def main(
     ctx: typer.Context,
+    environment: Optional[str] = typer.Option(
+        None,
+        "--environment",
+        help="Select dev (Samba) or sovereign (filesystem) storage at first launch.",
+    ),
     runtime_dir: Optional[Path] = typer.Option(
         None,
         "--runtime-dir",
@@ -2538,7 +2592,13 @@ def main(
     )
 
     if ctx.invoked_subcommand is not None:
+        if environment is not None:
+            raise typer.BadParameter("Use --environment with --mode up or both.")
         return
+    if environment is not None and (
+        mode not in {"up", "both"} or nuke or clear_volumes
+    ):
+        raise typer.BadParameter("Use --environment with --mode up or both.")
 
     valid_modes = {"up", "build", "both", "down_only", "logs"}
     if mode not in valid_modes:
@@ -2584,6 +2644,7 @@ def main(
         down = True
 
     args = SimpleNamespace(
+        environment=environment,
         training=training,
         mode=mode,
         ollama=ollama,
@@ -2846,6 +2907,11 @@ def provision_billing(
         "--core-network",
         help="Override the Core Docker Compose bridge network name.",
     ),
+    platform_tools: bool = typer.Option(
+        False,
+        "--platform-tools",
+        help="Reuse the existing local file search bridge secret and policy.",
+    ),
     json_output: bool = typer.Option(
         False,
         "--json",
@@ -2861,6 +2927,7 @@ def provision_billing(
             runtime_dir=Path.cwd(),
             portal_dir=portal_dir,
             core_network=core_network,
+            platform_tools=platform_tools,
         )
     except BillingProvisioningError as exc:
         if json_output:
@@ -2913,14 +2980,10 @@ def provision_billing(
             + "). Compose overrides them, but bare backend runs may read them.",
             err=True,
         )
-    typer.echo("\n  Next steps:")
-    typer.echo("    1. pdavid --mode up --force-recreate")
     typer.echo(
-        "    2. (in portal/apps/frontend) python deploy/dev_compose.py --check-only"
+        "  Check Portal from apps/frontend with python deploy/dev_compose.py --check-only"
     )
-    typer.echo(
-        "    3. (in portal/apps/frontend) python deploy/dev_compose.py up -d --force-recreate backend frontend portal-nginx"
-    )
+    typer.echo("  Review runtime differences before recreating any container.")
     typer.echo("=" * 60 + "\n")
 
 

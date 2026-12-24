@@ -168,6 +168,15 @@ def reconcile_compose(
     # image pins are operator-owned: do not attach a new worker to an old API.
     desired_services = desired.get("services", {})
     current_services = current.get("services", {})
+    # A runtime upgrade must never introduce a host bind without operator review.
+    # Fresh installs already have the packaged mount in their base file.
+    if "ingestion-worker" in desired_services and "api" in current_services:
+        worker = desired_services["ingestion-worker"]
+        bind = "${SHARED_PATH:-./shared_data}:/app/shared_data:ro"
+        if bind in worker.get("volumes", []):
+            worker["volumes"].remove(bind)
+            if not worker["volumes"]:
+                del worker["volumes"]
     if (
         "ingestion-worker" in desired_services
         and "ingestion-worker" not in current_services
