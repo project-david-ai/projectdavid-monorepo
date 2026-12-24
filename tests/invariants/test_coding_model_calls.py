@@ -34,6 +34,7 @@ import httpx
 import pytest
 from projectdavid_orm import Message, Run
 from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
 
 from src.api.entities_api.clients import call_faults
 from src.api.entities_api.harness import vocabulary
@@ -763,10 +764,35 @@ def test_a_reply_that_is_not_settled_is_used_and_not_bought_again(
     said = seen.go()
 
     assert _run(db, seen).status == "completed", said
-    print("SAID", said.replace("\n\n", "\n"))
     assert "All is done." in said
     assert (len(seen.calls), seen.waited, _ran(seen)) == (2, [], ["ls"])
     assert (asked_for.count("settle"), asked_for.count("reject")) == (2, 0)
+
+
+@pytest.mark.invariant("INV-COD-36")
+def test_a_reply_that_cannot_be_stored_is_not_bought_again(
+    db, make, managed, monkeypatch
+):
+    """The Run ends: a fault of the platform's own store asks nothing more of the model, at a
+    step behind which there are others too."""
+    from src.api.entities_api.services.message_service import MessageService
+
+    script = [whole(LOOK, LS), whole("All is done.")]
+    seen = _play(db, make, monkeypatch, managed, script, steps=9)
+    save, tries = MessageService.save_assistant_message_chunk, []
+
+    def gone_at_the_end(self, *args, **kwargs):
+        if str(kwargs.get("content")).startswith("All is done."):
+            tries.append(1)
+            raise OperationalError("INSERT", {}, Exception("the connection was lost"))
+        return save(self, *args, **kwargs)
+
+    monkeypatch.setattr(MessageService, "save_assistant_message_chunk", gone_at_the_end)
+    said = seen.go()
+
+    assert _run(db, seen).status == "failed", said
+    assert (len(seen.calls), seen.waited, tries) == (2, [], [1])
+    assert "All is done." in said
 
 
 @pytest.mark.invariant("INV-COD-36")
