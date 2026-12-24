@@ -1603,14 +1603,14 @@ Clients and self-hosted deployments (contract: contracts/clients-and-self-hostin
   that could not be, or no more, and when the packages installed in the workspace change.
 - **FR-096** (tries; task T182): A check that no reply asked for MUST take none of the tries, also where its owner
   declined it or it ended with no result.
-- **FR-097** (a search path of its own; task T198): A test command that sets `PYTHONPATH` MUST run. Where it cannot
+- **FR-097** (a search path of its own; task T200): A test command that sets `PYTHONPATH` MUST run. Where it cannot
   load the platform's plugin it MUST run without it, and a run that stopped at its first failure MUST count as one
   in part.
-- **FR-098** (builds; task T199): A change of a step that only builds what the tests need MUST NOT need a reason.
-- **FR-099** (tests that are gone; task T200): A command's tests MUST NOT count as removed while the naming rule
+- **FR-098** (builds; task T201): A change of a step that only builds what the tests need MUST NOT need a reason.
+- **FR-099** (tests that are gone; task T202): A command's tests MUST NOT count as removed while the naming rule
   that the work gives it finds them; where a command's tests are removed, the check MUST be one in part, and where
   no test ran at all, it MUST NOT pass.
-- **FR-100** (chance; task T201): What a change of the setup of the tests makes pass MUST be looked at twice before
+- **FR-100** (chance; task T203): What a change of the setup of the tests makes pass MUST be looked at twice before
   it needs a reason.
 
 ### Key Entities *(include if feature involves data)*

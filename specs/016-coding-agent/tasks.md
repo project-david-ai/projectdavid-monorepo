@@ -473,15 +473,15 @@ A Run ends one paid call sooner when a summary and the reply behind it are both 
 
 ## Phase 27: what a fourth independent reading found in the check (built on 2026-12-24)
 
-- [X] T198 HIGH [US4] Run a test command that sets `PYTHONPATH` itself, with or without the platform's plugin
+- [X] T200 HIGH [US4] Run a test command that sets `PYTHONPATH` itself, with or without the platform's plugin
   (research E119; FR-097; INV-COD-42; contracts/work-check.md, section 3) [done 2026-12-24]
-- [X] T199 HIGH [US4] Leave the steps that only build out of what the tests run with (research E119; FR-098;
+- [X] T201 HIGH [US4] Leave the steps that only build out of what the tests run with (research E119; FR-098;
   INV-COD-42; contracts/work-check.md, section 3) [done 2026-12-24]
-- [X] T200 HIGH [US4] Ask a command's new naming rule before its tests count as removed, and pass no work that no
+- [X] T202 HIGH [US4] Ask a command's new naming rule before its tests count as removed, and pass no work that no
   test ran on (research E119; FR-099; INV-COD-41, INV-COD-42; contracts/work-check.md, section 2) [done 2026-12-24]
-- [X] T201 MEDIUM [US4] Look twice at what a change of the setup makes pass (research E119; FR-100; INV-COD-42;
+- [X] T203 MEDIUM [US4] Look twice at what a change of the setup makes pass (research E119; FR-100; INV-COD-42;
   contracts/work-check.md, section 3) [done 2026-12-24]
-- [X] T202 MEDIUM [US4] Name the files that a download leaves out after the reasons, and do not call the check one in
+- [X] T204 MEDIUM [US4] Name the files that a download leaves out after the reasons, and do not call the check one in
   part for them (research E119; FR-091; INV-COD-41; contracts/work-check.md, sections 2 and 4) [done 2026-12-24]
 
 ## Dependencies
