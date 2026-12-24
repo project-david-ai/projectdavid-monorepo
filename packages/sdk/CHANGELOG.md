@@ -53,6 +53,13 @@
 
 * **mcp:** expose server credential rotation ([62760ca](https://github.com/project-david-ai/projectdavid/commit/62760caebbe0cea5bf9d63dff1f150f74a633a72))
 
+## [1.127.3](https://github.com/project-david-ai/projectdavid-monorepo/compare/sdk-v1.127.2...sdk-v1.127.3) (2026-12-24)
+
+
+### Bug Fixes
+
+* **sdk:** omit unset run instructions ([0a40b73](https://github.com/project-david-ai/projectdavid-monorepo/commit/0a40b7381d9c33644636470cbc40e0e1669ee671))
+
 ## [1.127.2](https://github.com/project-david-ai/projectdavid-monorepo/compare/sdk-v1.127.1...sdk-v1.127.2) (2026-12-22)
 
 
