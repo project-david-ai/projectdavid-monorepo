@@ -1036,7 +1036,7 @@ Phase 2 (coding tools):
   and the model MUST be told so (T157). An approved command MUST run only in the shell for which it was
   written: when the session has ended meanwhile, or a new shell has taken its place and no answer has said so, it
   and the commands behind it in the same reply MUST NOT run, and the model MUST be told how the shell stands
-  (T158, T175). Only the Run's owner MUST be able to decide,
+  (T158, T183). Only the Run's owner MUST be able to decide,
   once, while the call waits, and the decision MUST be recorded in the Run's ledger without the call's content. The
   wait MUST be bounded by the operator's setting and MUST stop when the Run ends; a call that is
   declined or not decided in time MUST NOT run, and the model MUST be told so in a fixed text.
@@ -1186,10 +1186,10 @@ Phase 2 (coding tools):
   a command beside its work, to wait for it, read its new output, type into it and stop it by its number,
   and a command that still runs when the next one comes MUST go on beside that one instead of refusing
   it; where the next one waited for its owner's yes, the model MUST first be told of the new shell (FR-052,
-  T175). The end of each MUST be told once, with its own exit code, with the next answer of either tool, and
+  T183). The end of each MUST be told once, with its own exit code, with the next answer of either tool, and
   every answer of the terminal MUST name those that run, both by number and by command (T153, T159), with how to
   wait for one and how to stop it in the answer that gives it its number. At most four may run in a session, and one
-  more, never a second (T176), that the platform's own check has found in the terminal, all of them
+  more, never a second (T184), that the platform's own check has found in the terminal, all of them
   within the session's own bounds, and none MUST outlive it; a session that has taken another one's place
   MUST say so. In approve mode each of these calls MUST wait for the owner like any other. Contract:
   contracts/coding-tools.md, sections 2, 3 and 7. Invariant: INV-COD-46.

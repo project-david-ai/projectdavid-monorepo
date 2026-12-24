@@ -3804,7 +3804,7 @@ gaps:
       reply, and let the session refuse an approved command whose shell has been replaced without a word.
     encoded_by: []
     resolution: >-
-      Closed 2026-12-24 (spec 016 T175, research E118): found by a third independent check of the change.
+      Closed 2026-12-24 (spec 016 T183, research E118): found by a third independent check of the change.
       The same holds for a command that is still running and would move to the background, which is in no
       release. The change reaches deployments with the next release of Core and its sandbox.
     regression_tests:

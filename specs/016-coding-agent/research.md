@@ -3345,7 +3345,7 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   starts no Run while it has both. Alternative: to hold those workers to the rules of the coding Run, which needs a
   design of what a worker may do in each mode; not taken for the pilot. Rules: INV-COD-01 restated (GAP-137).
 
-- **D141 A yes is for the shell, not only for the session (T175, 2026-12-24, E118).** Core names the session by
+- **D141 A yes is for the shell, not only for the session (T183, 2026-12-24, E118).** Core names the session by
   the last command that ran; what a session holds can change under that name. So the sandbox marks a call that its
   owner said yes to, and its guest types it only in a shell that the model has been told of: none that a command
   still holds, none that the check has moved on from, none that came after an exit that no answer has said. A
@@ -3354,7 +3354,7 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   the Action, that an answer told of a new shell, and refuses without a question what stands behind it in the same
   reply, which the model wrote before it could know. Build mode stays as it was: nobody decides between two calls
   there, and the tool's description says that another command moves a running one to the background. The same
-  check holds the background to what the requirement says, one command more than its limit at most (T176): a check
+  check holds the background to what the requirement says, one command more than its limit at most (T184): a check
   that finds no room leaves the command where it is and reads the variables for the tests from a shell like it.
   Alternatives: asking with the folder that the command would run in (nobody knows the folder of a shell before it
   is there, and a variable that the command set would be lost unseen); refusing every command that follows one that

@@ -166,7 +166,7 @@ the SDK maps each to a typed event. Every frame also carries the Run's `run_id`:
   a character that is drawn as nothing, or a stretch of blank lines, can make a command look like another
   one. A command goes on in the background when a later call's result says so, and has ended when one says `ended` or
   `stopped`, or `new_session`, or when its Run ends.
-- **A yes that came too late** (T158, T175). A yes is no promise that the call runs: the shell for which a command was
+- **A yes that came too late** (T158, T183). A yes is no promise that the call runs: the shell for which a command was
   written can be gone by then, or another command can have taken its place. Its `coding_result` says `refused`, with
   `new_session` where the session is a new one, a `coding_output` before it says why in words, and no yes is asked
   for the commands behind it in the same reply. A client shows that like any other result; the model reads the same

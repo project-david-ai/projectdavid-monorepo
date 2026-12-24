@@ -262,7 +262,7 @@ model's own word: an owner who decides about a call decides about what the call 
   a number, or with `reset`, may leave `command` out: it counts as an empty one.
 
   A session runs at most four at once (`background_commands`; fixed); the platform's own check alone may set
-  one more aside, the one that it finds in the terminal, and never a second one (T176): when five run already, it
+  one more aside, the one that it finds in the terminal, and never a second one (T184): when five run already, it
   leaves the command where it is and takes the variables for the tests from a shell like the terminal's. The answer
   that gives a command its
   number says how to wait for its end in one call and how to stop it. The end of each is told once, with
@@ -643,7 +643,7 @@ server, the last in plan mode too (INV-COD-50, section 13):
    before. In build mode nobody decides between two calls: a command runs in the session that there is, and its
    answer says when that one is new (section 3).
 
-   Within the session the guest holds the same line (T175, research E118): it types no approved command in a
+   Within the session the guest holds the same line (T183, research E118): it types no approved command in a
    shell that is not the one that the model knew. So it does while a command still runs there, which goes on in the
    background first, so that the answer can say how the new shell stands; after the platform's check of the work
    has moved a running command aside; and after the shell has exited while no call waited for it. Each of these
