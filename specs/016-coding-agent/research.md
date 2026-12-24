@@ -985,6 +985,12 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   `malformed_model_output` and `malformed_tool_use`
   (https://docs.aws.amazon.com/sdkfornet/v4/apidocs/items/BedrockRuntime/TStopReason.html). A model that declined
   in the `refusal` field of the protocol ended as one that said nothing.
+- **E113** (2026-12-23, a second independent check, played with the real engine and transport) Credit was held and
+  replies were lost when something failed. A provider that answered a server error before any reply left the call's
+  hold in place: a hold covers a whole context and the longest reply, a coding Run asks again up to three times,
+  and only an operator's review gives such credit back. And a whole reply whose settlement the billing service did
+  not acknowledge was thrown away and asked for again: its owner paid twice, and after two such replies the Run
+  ended with words that blamed the model.
 
 ## 3. Outside facts (read 2026-12-17)
 
@@ -3255,9 +3261,7 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   an owner can act on, and it is the same wherever the Run stood, so the last step has no words of its own but for a
   model that still calls a tool there. The classes of `call_faults.py` tell a fault of the billing service from one of
   the provider where the call is made, because the client gives both to the engine as a fault that passes. Such a
-  Run buys nothing again at its last step. That a whole reply whose settlement failed is asked for once more in the
-  middle of a Run is as before (D125): to keep it and settle it later would change what is settled when
-  (INV-INF-09), and that is open.
+  Run buys nothing again at its last step. A whole reply whose settlement failed is used, not asked for again (D134).
 - **D132 A server's word for the end of a reply is one of Core's, and one that nobody knows ends a whole reply (T165,
   2026-12-23).** The words are translated in one place, where the reader of a stream takes them, so every worker
   and the managed transport say the same. An unknown one is not taken for a broken reply: a server that has a word
@@ -3267,6 +3271,20 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   whose words name what an owner can do. Alternatives: a table in the deployment's settings (nobody would
   look for it before the first half of a reply had ended a task); to show the words of the `refusal` field as the
   reply (right for a chat, and left for one, because this change is for coding Runs alone).
+- **D133 A call that its provider failed before a reply gives its hold back (T166, 2026-12-23).** A server error
+  before any reply is taken for a call that was not served, and its hold is released at once, like a 429 or a
+  connection that was never made (GAP-112, GAP-133). The provider may charge for such a call nevertheless; the
+  operator bears that, rather than an owner's credit staying held for a call that returned nothing. A 408, a refusal
+  in other words and a connection that broke after the request had gone out keep the hold: a reply may have been made.
+  Rule: INV-INF-09, restated.
+- **D134 A whole reply whose settlement failed is used, and settled later (T166, 2026-12-23).** The reply and its
+  final usage are on record before settlement is asked for. When the billing service does not acknowledge it, the
+  reply goes to its reader and a Run goes on with it; the hold stays, and the billing service settles it from the
+  record. So nothing is bought twice, and a Run does not end for a billing service that is restarting (GAP-134).
+  This changes D125 and D131: such a reply is no longer one of no use, and `billing_away` is left to a refused
+  admission. Alternatives: to ask again for the settlement while the reply waits (the billing service may have
+  taken it already, and its answer may stay away for longer than a reader waits). Rules: INV-INF-09 and
+  INV-COD-36, restated.
 
 ## 5. Relation to each bounded context
 

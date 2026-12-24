@@ -87,16 +87,17 @@ INV-COD-13 and INV-COD-49 restated, no amendment; how often a sandbox's memory i
 registered and closed with INV-SBX-06 and INV-COD-03 restated, no amendment; what a stop of Core leaves: INV-RUN-12,
 GAP-132 registered and closed, no amendment; when a coding Run pays for a summary: GAP-126 registered and
 closed with INV-COD-12, INV-COD-13 and INV-COD-36 restated, no amendment; a second independent reading of the coding agent: GAP-127 registered and closed with INV-COD-27
-restated, no amendment), 2026-12-24 (the same reading: GAP-128 registered and closed with INV-COD-27 restated,
-no amendment) |
+restated, no amendment), 2026-12-23 (what a failure costs: GAP-133 and GAP-134 registered and closed with
+INV-INF-09, INV-INF-14, INV-INF-15, INV-INF-16 and INV-COD-36 restated, no amendment), 2026-12-24 (the same
+reading: GAP-128 registered and closed with INV-COD-27 restated, no amendment) |
 **Constitution**: v6.3.1 |
-**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (209 invariants, 126 gaps: 1 open, 125 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (209 invariants, 128 gaps: 1 open, 127 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 3188 of 3188 required mutants of those guards are killed by the suite. The
+enforced in code, and 3194 of 3194 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -398,8 +399,12 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
 - **2 found by a second independent reading of the coding agent, closed** (2026-12-23 and 2026-12-24): an owner was
   asked for a yes to a long call and was not shown all of it (GAP-127, medium, coding context), and a yes that came
   late ran a command in another folder than its owner had seen (GAP-128, medium, coding context).
+- **2 found by a second independent check of the whole change, both closed** (2026-12-23): credit stayed held
+  for calls that their provider had failed before it began a reply (GAP-133, medium), and a whole reply was thrown
+  away, and a coding Run paid for it again, when the billing service did not acknowledge its settlement (GAP-134,
+  medium; accounting and coding contexts).
 
-All 126 gaps are registered: 125 are closed, and GAP-53 is open by decision, encoded as a strict
+All 128 gaps are registered: 127 are closed, and GAP-53 is open by decision, encoded as a strict
 expected failure. GAP-21 to GAP-24, all of the sandbox context,
 were first left open on purpose (the story that asked for the work forbade replacing production
 before acceptance, and each of them changes what operators run today); on 2026-12-14 the
@@ -409,7 +414,7 @@ what a deployer must do about it is in
 [../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md). A gap
 that is registered and not yet fixed is encoded as a strict expected failure
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated. The 125 closed ones keep their entries
+catalogue is updated. The 127 closed ones keep their entries
 (`status: closed`, resolution, regression tests), and required mutants that reopen them are
 killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
 release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
@@ -524,6 +529,8 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-126 | medium | closed 2026-12-24 | X | INV-COD-13, INV-COD-36 | Beside a long task text a coding Run paid for a summary at nearly every step |
 | GAP-127 | medium | closed 2026-12-23 | X | INV-COD-27 | An owner was asked for a yes to a long call and was not shown all of it |
 | GAP-128 | medium | closed 2026-12-24 | X | INV-COD-27 | A yes that came late ran a command in another folder than its owner had seen |
+| GAP-133 | medium | closed 2026-12-23 | III | INV-INF-09 | Credit stayed held for calls that the provider failed before it began a reply |
+| GAP-134 | medium | closed 2026-12-23 | III | INV-INF-09, INV-COD-36 | A whole reply was thrown away, and bought again, when its settlement was not acknowledged |
 | GAP-117 | high | closed 2026-12-23 | III | INV-RUN-09 | On Llama models a call that came as data was lost, and the Run was completed after its first reply |
 | GAP-12 | low | closed 2026-12-12 | III | INV-CNV-01 | The detailed thread read never reports the owner |
 | GAP-34 | low | closed 2026-12-16 | I | INV-AUT-06 | Updating an Assistant read back another tenant's vector store |
@@ -3876,8 +3883,8 @@ Found by an independent reading of the whole change that asked what becomes of t
 
 ## What was verified and what was not
 
-- **Verified offline**: 3196 invariant test cases against the real production code (209 invariants,
-  17 contexts), 3188 required mutants (all killed), registry checks for catalogue, markers, kill
+- **Verified offline**: 3207 invariant test cases against the real production code (209 invariants,
+  17 contexts), 3194 required mutants (all killed), registry checks for catalogue, markers, kill
   list, closed gaps and rendered contracts. 156 of the cases and 14 of the mutants need a MySQL server
   on the same machine: about 13 minutes and 2 minutes. The other tests take about 2 to 13 minutes on 4 cores
   (688 seconds as an unprivileged user for the 2335 after the writers of one Run on a MySQL server

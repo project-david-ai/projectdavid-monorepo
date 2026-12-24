@@ -3677,3 +3677,53 @@ gaps:
       - test_coding_agent.py::test_a_yes_is_for_the_shell_in_which_the_last_command_ran
       - test_coding_agent.py::test_which_shell_a_command_was_written_for
       - test_coding_agent.py::test_a_call_that_follows_another_runs_in_no_other_session
+
+  - id: GAP-133
+    severity: medium
+    status: closed
+    title: Credit stayed held for calls that the provider failed before it began a reply
+    invariants: [INV-INF-09]
+    observed:
+      - apps/core/src/api/entities_api/clients/unified_async_client.py::_stream_chat_completion
+    impact: >-
+      A provider that answered a server error (HTTP 5xx) before any reply left the call's hold in
+      place, which covers a whole context and the longest reply, until somebody looked at it by hand.
+      A coding Run asks again up to three times after such an answer, so one bad minute held several
+      times the price of a call, and the owner's next calls could be refused for want of credit that
+      nobody had used.
+    remediation: >-
+      Release the hold of a call that failed before a reply began.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-23 (spec 007 T026, spec 016 T166, research D133). A 5xx before any reply releases
+      its hold after the attempt is recorded, like a 429 and a connection that was never made. The
+      operator bears such a call if the provider charges for it nevertheless. A 408, a refusal in other
+      words and a connection that broke after the request had gone out may have been served and still
+      keep the hold.
+    regression_tests:
+      - test_openai_compat.py::test_a_call_that_was_not_served_gives_its_hold_back_at_once
+      - test_openai_compat.py::test_a_failed_or_unfinished_reply_is_held_and_never_done
+
+  - id: GAP-134
+    severity: medium
+    status: closed
+    title: A whole reply was thrown away, and bought again, when its settlement was not acknowledged
+    invariants: [INV-INF-09, INV-COD-36]
+    observed:
+      - apps/core/src/api/entities_api/clients/unified_async_client.py::_stream_chat_completion
+    impact: >-
+      A reply that had arrived whole, with its final usage, was dropped when the billing service did not
+      acknowledge its settlement, as while it restarted. A caller of the compatible routes got an error
+      for a reply that had been made and charged for, and a coding Run asked for the reply again, paid
+      for it twice, and after two such replies ended with words that blamed the model.
+    remediation: >-
+      Hand the reply over, keep its hold, and let the billing service settle it from the record.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-23 (spec 007 T027, spec 016 T166, research D134). Settlement is still asked for before
+      the end of a reply goes out. When it is not acknowledged the reply goes out all the same, its hold
+      stays, and the attempt's record holds what the billing service needs to settle it.
+    regression_tests:
+      - test_openai_compat.py::test_a_reply_whose_settlement_fails_goes_out_and_stays_held
+      - test_openai_compat.py::test_no_end_goes_out_before_the_billing_service_was_asked_to_settle
+      - test_coding_model_calls.py::test_a_reply_that_is_not_settled_is_used_and_not_bought_again

@@ -465,16 +465,16 @@ outcome only (INV-COD-10). A command that was not run is `refused` since tasks T
   the protocol's `refusal` field and said nothing else has withheld its reply. Any other word ends a whole
   reply, and the log line `PROVIDER_FINISH` names it. While nothing of an answer has
   come it waits 1, 5 and 20 seconds before the first, second and third further try in a row. An answer has begun
-  with its first frame that is not itself the report of an error. After one that had begun, whatever ended it (the
-  settlement of a whole one that failed as well), the Run waits one second and asks for one more reply in a row, as
-  the rule above says. With no try left it fails and says what its last call met (tasks T164, research E111, D131):
+  with its first frame that is not itself the report of an error. After one that had begun, whatever ended it, the
+  Run waits one second and asks for one more reply in a row, as the rule above says. A whole reply whose settlement
+  failed is used like any other (tasks T166, research D134). With no try left it fails and says what its last call met (tasks T164, research E111, D131):
 
   | What the last call met | `last_error` and the error frame | Reason code |
   |---|---|---|
   | a reply that broke off or is no whole turn | `The model's reply did not arrive whole or could not be read, and no further try was left. Try the task again, or choose another model.` | `reply_broken` |
   | a reply of which the provider says that it withheld a part | `The model's provider withheld its reply or a part of it, and no further try was left. Word the task in another way, or choose another model.` | `reply_withheld` |
   | no reply | `The model's service did not answer or was too busy, and no further try was left. Try the task again later, or choose another model.` | `model_away` |
-  | the platform's own billing service, before a reply or behind a whole one | `The platform's billing service did not answer, and no further try was left. The cause is neither the model nor the task. Try the task again later.` | `billing_away` |
+  | the platform's own billing service, which did not admit the call | `The platform's billing service did not answer, and no further try was left. The cause is neither the model nor the task. Try the task again later.` | `billing_away` |
 
   Nothing of the answer that broke off is stored or executed, a whole call in it neither;
   each try is a turn of the Run's budget and, on a managed model, an attempt with its own admission; the

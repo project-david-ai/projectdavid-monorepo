@@ -6856,8 +6856,8 @@ mutants:
     edits:
       - find: "                            if not claimed:\n                                yield {\n"
         replace: "                            if True:\n                                yield {\n"
-    tests: [test_openai_compat.py::test_nothing_is_done_until_the_settlement_is_acknowledged]
-    rationale: The transport hands over its terminal marker when the provider ends, before the settlement, so the caller is told the completion is done when the wallet may never be charged.
+    tests: [test_openai_compat.py::test_no_end_goes_out_before_the_billing_service_was_asked_to_settle]
+    rationale: The transport hands over its terminal marker when the provider ends, before the settlement is asked for, so the caller is told the completion is done before the wallet was asked to pay.
 
   - id: M-INF09-02
     invariant: INV-INF-09

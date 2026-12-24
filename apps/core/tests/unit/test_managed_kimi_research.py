@@ -915,7 +915,19 @@ def test_failed_worker_does_not_taint_sibling(case, fault):
     assert all(e.state == statuses[e.run_id] for e in case.rows(RunExecutionEpoch))
 
 
-@pytest.mark.parametrize("fault", ["admission", "settlement", "claim"])
+def test_a_settlement_that_fails_does_not_stop_a_run(case):
+    """The reply is whole and its usage is on record: the Run goes on with it (016, D134)."""
+    case.fault = "settlement"
+    asyncio.run(case.start())
+    runs = case.rows(Run)
+    assert runs and all(r.status == "completed" for r in runs)
+    assert any(m.role == "assistant" for m in case.rows(Message))
+    billed = [event for event, *_ in case.billing]
+    assert billed.count("settle") == billed.count("admit") > 0
+    assert set(billed) == {"admit", "settle"}
+
+
+@pytest.mark.parametrize("fault", ["admission", "claim"])
 def test_accounting_failure_cannot_complete(case, monkeypatch, fault):
     from src.api.entities_api.services.inference_usage_service import (
         InferenceUsageService,
@@ -932,15 +944,11 @@ def test_accounting_failure_cannot_complete(case, monkeypatch, fault):
     assert not any(m.role == "assistant" for m in case.rows(Message))
     assert not any(f.get("status") == "complete" for f in case.frames)
     assert any(f.get("type") == "error" for f in case.frames)
-    if fault == "settlement":
-        assert [b[0] for b in case.billing] == ["admit", "settle"]
-        assert len(case.turns[run.id]) == 1
+    assert not case.turns
+    if fault == "claim":
+        assert not case.billing and not case.rows(InferenceUsageAttempt)
     else:
-        assert not case.turns
-        if fault == "claim":
-            assert not case.billing and not case.rows(InferenceUsageAttempt)
-        else:
-            assert [b[0] for b in case.billing] == ["admit"]
+        assert [b[0] for b in case.billing] == ["admit"]
 
 
 @pytest.mark.parametrize(

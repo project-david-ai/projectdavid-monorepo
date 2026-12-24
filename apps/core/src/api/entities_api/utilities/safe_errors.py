@@ -71,7 +71,7 @@ MODEL_AWAY = (
     "The model's service did not answer or was too busy, and no further try was left. "
     "Try the task again later, or choose another model."
 )
-# The platform's own billing service did not admit the call, or did not settle a whole reply.
+# The platform's own billing service did not admit the call.
 BILLING_AWAY = (
     "The platform's billing service did not answer, and no further try was left. The cause is neither "
     "the model nor the task. Try the task again later."

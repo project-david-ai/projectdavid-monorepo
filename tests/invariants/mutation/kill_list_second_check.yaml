@@ -263,18 +263,10 @@ mutants:
     invariant: INV-COD-36
     file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
     edits:
-      - find: "    if billing_failed(fault):\n        return BILLING_AWAY\n"
+      - find: "    if isinstance(fault, BillingFault):\n        return BILLING_AWAY\n"
         replace: ""
-    tests: ["test_coding_model_calls.py::test_a_billing_service_that_stays_away_ends_a_coding_run[admit-4-0]"]
+    tests: ["test_coding_model_calls.py::test_a_billing_service_that_stays_away_ends_a_coding_run"]
     rationale: "A fault of the platform's own billing service is told as one of the model's service."
-  - id: M-COD36-63
-    invariant: INV-COD-36
-    file: apps/core/src/api/entities_api/clients/call_faults.py
-    edits:
-      - find: "    return isinstance(fault, BillingFault) or isinstance(fault.__cause__, BillingFault)\n"
-        replace: "    return isinstance(fault, BillingFault)\n"
-    tests: ["test_coding_model_calls.py::test_a_billing_service_that_stays_away_ends_a_coding_run[settle-2-2]"]
-    rationale: "A whole reply that was not settled is told as one that did not arrive whole."
   - id: M-COD36-64
     invariant: INV-COD-36
     file: apps/core/src/api/entities_api/harness/recorder.py
@@ -397,3 +389,43 @@ mutants:
         replace: ""
     tests: ["test_coding_model_calls.py::test_a_last_step_without_a_reply_says_what_went_wrong[it declines in a field of its own]"]
     rationale: "A model that declined is said to have said nothing, so its owner does not learn what to change."
+  - id: M-INF09-24
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "                        if response.status_code >= 500:\n"
+        replace: "                        if False:\n"
+    tests: ["test_openai_compat.py::test_a_call_that_was_not_served_gives_its_hold_back_at_once[away]"]
+    rationale: "Credit stays held for a call that the provider failed before it began a reply."
+  - id: M-INF09-25
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "                        if response.status_code >= 500:\n"
+        replace: "                        if response.status_code >= 400:\n"
+    tests: [test_openai_compat.py::test_a_failed_or_unfinished_reply_is_held_and_never_done]
+    rationale: "A call of which nobody knows whether it was served gives its hold back."
+  - id: M-INF09-26
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "            except Exception as fault:\n                # The reply is whole"
+        replace: "            except Exception as fault:\n                raise\n                # The reply is whole"
+    tests: ["test_openai_compat.py::test_a_reply_whose_settlement_fails_goes_out_and_stays_held[is away]"]
+    rationale: "A whole reply is thrown away because the billing service did not answer."
+  - id: M-INF09-27
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "            except Exception as fault:\n                # The reply is whole"
+        replace: "            except ProviderFault as fault:\n                # The reply is whole"
+    tests: ["test_openai_compat.py::test_a_reply_whose_settlement_fails_goes_out_and_stays_held[acknowledges nothing]"]
+    rationale: "A whole reply is thrown away because the billing service answered something else."
+  - id: M-COD36-76
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "            except Exception as fault:\n                # The reply is whole"
+        replace: "            except Exception as fault:\n                raise\n                # The reply is whole"
+    tests: [test_coding_model_calls.py::test_a_reply_that_is_not_settled_is_used_and_not_bought_again]
+    rationale: "A coding Run buys a reply again that it has and has paid for."

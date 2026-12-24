@@ -439,7 +439,7 @@ class AsyncUnifiedInferenceClient:
             usage_meter.begin(model)
 
         claimed = False
-        rejected = False
+        release_hold = False
         try:
             if accounting_scope is not None and accounting_scope.durability is not None:
                 interrupted = await accounting_scope.claim(usage_meter)
@@ -465,7 +465,7 @@ class AsyncUnifiedInferenceClient:
                     if managed:
                         rejection = await _confirmed_rejection(response)
                         if rejection is not None:
-                            rejected = True
+                            release_hold = True
                             _REJECTION_LOG.info(
                                 "MANAGED_PROVIDER_REJECTION attempt_id=%s classification=%s",
                                 usage_meter.attempt_id,
@@ -473,6 +473,16 @@ class AsyncUnifiedInferenceClient:
                             )
                             raise _REJECTIONS[rejection](
                                 "Inference provider unavailable."
+                            )
+                        if response.status_code >= 500:
+                            # The provider failed before a reply began. Its hold goes back at
+                            # once, and the operator bears such a call if the provider charges
+                            # for it nevertheless (spec 016, research D133).
+                            release_hold = True
+                            _REJECTION_LOG.info(
+                                "MANAGED_PROVIDER_FAILED attempt_id=%s status=%d",
+                                usage_meter.attempt_id,
+                                response.status_code,
                             )
                         if is_passing_status(response.status_code):
                             raise ProviderFault("Inference provider unavailable.")
@@ -551,7 +561,7 @@ class AsyncUnifiedInferenceClient:
         except Exception as e:
             status = "failed"
             if receipt is not None and isinstance(e, _NEVER_SENT):
-                rejected = True
+                release_hold = True
                 _REJECTION_LOG.info(
                     "MANAGED_PROVIDER_UNREACHED attempt_id=%s classification=%s",
                     usage_meter.attempt_id,
@@ -571,7 +581,7 @@ class AsyncUnifiedInferenceClient:
                     if claimed or accounting_scope.durability is None:
                         accounting_scope.report(usage_meter)
                     if (
-                        rejected
+                        release_hold
                         and status == "failed"
                         and claimed
                         and receipt is not None
@@ -619,11 +629,20 @@ class AsyncUnifiedInferenceClient:
                 )
             ):
                 raise RuntimeError("Managed billing reconciliation required.")
-            with billing_step():
+            try:
                 await bridge.settle(accounting_scope.identity, receipt)
+            except Exception as fault:
+                # The reply is whole and its final usage is on record, so it goes to its
+                # reader. The hold stays, and the billing service settles it later from that
+                # record (spec 016, research D134).
+                _REJECTION_LOG.warning(
+                    "MANAGED_SETTLEMENT_DEFERRED attempt_id=%s classification=%s",
+                    usage_meter.attempt_id,
+                    type(fault).__name__,
+                )
 
         # Do not deliver a terminal transport marker before durable finalization
-        # and, for managed inference, acknowledged wallet settlement.
+        # and, for managed inference, a request to the billing service to settle.
         if claimed and sse_done:
             yield {
                 "_projectdavid_sse_done": True,

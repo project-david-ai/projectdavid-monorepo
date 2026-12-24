@@ -57,10 +57,10 @@ from projectdavid_common.validation import StatusEnum
 
 from src.api.entities_api.cache.assistant_cache import AssistantCache
 from src.api.entities_api.clients.call_faults import (
+    BillingFault,
     BrokenAnswer,
     UnreadCall,
     WithheldAnswer,
-    billing_failed,
     broke_off,
     is_passing,
     not_whole,
@@ -167,7 +167,7 @@ class StreamState:
 def _what_failed(fault: Exception) -> str:
     """The fixed words for a coding Run whose model's last call failed with ``fault``, one that another
     call might not have met."""
-    if billing_failed(fault):
+    if isinstance(fault, BillingFault):
         return BILLING_AWAY
     if isinstance(fault, WithheldAnswer):
         return REPLY_WITHHELD

@@ -164,14 +164,17 @@ bearer and not refused_key and not read_only and not fine_tuned"`.
    unlisted model and a provider's model get the same `model_not_found`; a provider credential in
    the request is refused by name (INV-INF-08).
 2. **Given** a completion, **When** it succeeds, **Then** it is one claimed, admitted and settled
-   attempt of the owner, and its body or `[DONE]` is sent only after the settlement; **When** the
-   owner has no credit, **Then** 402 and the provider is never called; **When** the provider
-   confirms the request invalid (a value it refuses, or an input longer than the model's window,
-   answered `context_length_exceeded`), **Then** the hold is released; **When** the final usage is
-   missing, the settlement is not acknowledged or the provider refuses in any other way, **Then**
-   nothing is sent as done and the hold stays for reconciliation; **When** the caller leaves
-   before the end, **Then** the call still runs to its end and settles, and keeps the owner's
-   in-flight slot until then (INV-INF-09).
+   attempt of the owner, and its body or `[DONE]` is sent only after the provider's final usage is
+   on record and the billing service was asked to settle; **When** the owner has no credit,
+   **Then** 402 and the provider is never called; **When** the provider confirms the request invalid
+   (a value it refuses, or an input longer than the model's window, answered
+   `context_length_exceeded`), turns it away, finds no connection or fails with a server error before
+   a reply, **Then** the hold is released; **When** the final usage is missing or the provider fails
+   in any other way, **Then** nothing is sent as done and the hold stays for reconciliation; **When**
+   the billing service does not acknowledge the settlement of a whole reply, **Then** the reply is
+   sent all the same and its hold stays for the billing service to settle from the attempt's record;
+   **When** the caller leaves before the end, **Then** the call still runs to its end and settles,
+   and keeps the owner's in-flight slot until then (INV-INF-09).
 3. **Given** a request whose messages carry tool calls and results, **When** it is served, **Then**
    no Thread, Message, Run or Action exists afterwards, the model's tool call is returned to the
    caller, and no text of the request or the reply is in any table or log line (INV-INF-10).
@@ -186,13 +189,15 @@ bearer and not refused_key and not read_only and not fine_tuned"`.
    models and the models that `MODEL_LIMITS` names are served by the deployment's own inference,
    never by the managed billing service; a provider's model is never served (INV-INF-13).
 7. **Given** a request to `POST /v1/responses`, **Then** it is the same accounted completion as on
-   Chat Completions, its `response.completed` (or its body) comes only after settlement, the
+   Chat Completions, its `response.completed` (or its body) comes only after the settlement was
+   asked for, the
    caller's items reach the model in their order with each call's id, name and namespace kept, a
    field that names stored state is refused by name, nothing is stored whatever `store` says, and
    every field accepted without being applied is named (INV-INF-15).
 8. **Given** a request to `POST /anthropic/v1/messages`, where the operator turned the dialect
    on, **Then** it is the same accounted completion as on Chat Completions, its `message_delta`
-   and `message_stop` (or its body) come only after settlement, the caller's messages reach the
+   and `message_stop` (or its body) come only after the settlement was asked for, the caller's
+   messages reach the
    model in their order with each call's id kept, each call comes back whole with the input the
    model wrote, what only Anthropic's own service does and a tool reference are refused by name,
    a deferred tool is never offered, and every field accepted without being applied is named
@@ -203,8 +208,8 @@ bearer and not refused_key and not read_only and not fine_tuned"`.
 A user stops a Run, or leaves the page that shows it, while a managed model is answering; a
 turn ends without reading its stream on; a client leaves the OpenAI-compatible route halfway
 through a reply. The call runs to its end anyway, in a task of its own: its attempt is finalised
-with what the provider reported, and its hold settles (or is released when the provider confirms
-the request invalid), exactly as if it had been read to the end. The Run is cancelled at once as
+with what the provider reported, and its hold settles (or is released where no reply was
+served), exactly as if it had been read to the end. The Run is cancelled at once as
 before; only the model call in progress finishes (decided on 2026-12-18,
 [016](../016-coding-agent/research.md), D38).
 
@@ -325,10 +330,13 @@ mark_stands or served_and_stored or every_managed_model"`.
 - **FR-012** (route billing): Each completion of a managed model through the route MUST be exactly
   one accounted attempt of the key's owner through the managed transport; nothing MUST be
   dispatched without admission, and the body or `[DONE]` MUST be sent only after the provider's
-  final usage and an acknowledged settlement; a request that the provider confirms invalid (a value
-  it refuses, or an input longer than the model's window), one that it turned away (HTTP 429) and one that
-  found no connection MUST release their hold at once, and any other failure MUST keep it for
-  reconciliation; a reply that was cut off or withheld in part MUST be handed
+  final usage is on record and the billing service was asked to settle; a reply whose settlement it
+  does not acknowledge MUST be sent all the same, and its hold kept for the billing service to
+  settle from that record. A request that the provider confirms invalid (a value it refuses, or an
+  input longer than the model's window), one that it turned away (HTTP 429), one that found no
+  connection and one that it failed with a server error before a reply began MUST release their hold
+  at once (the operator bears such a call if the provider charges for it nevertheless), and any
+  other failure MUST keep it for reconciliation; a reply that was cut off or withheld in part MUST be handed
   over as far as it came, with its finish reason, wherever it ended, and written whatever text it
   holds; a caller who leaves MUST NOT cut the call short, and
   the call MUST keep the owner's in-flight slot until it ends. Invariant: INV-INF-09.
@@ -351,7 +359,7 @@ mark_stands or served_and_stored or every_managed_model"`.
 - **FR-017** (calls run to their end): A managed call MUST run to its end whoever stops reading
   it (a Run stopped or cancelled, a closed stream, a turn that ends, a client that leaves the
   route): its attempt MUST be finalised with what the provider reported and its hold settled, or
-  released when the provider confirms the request invalid, also after its Run was cancelled;
+  released where no reply was served, also after its Run was cancelled;
   nothing more MUST reach the reader that left, and only a shutdown of the process MUST cancel it.
   A call to a model of the `local` source has no hold to settle, and is the one that MUST NOT run
   for nobody: the route of a reply that is sent whole MUST ask, at least once in every keepalive,
@@ -359,14 +367,16 @@ mark_stands or served_and_stored or every_managed_model"`.
   MUST end the call and give its slot back (tasks T016, 016: T091). Invariant: INV-INF-14.
 - **FR-018** (the Responses API): `POST /v1/responses` MUST be the route's own completion in a
   second dialect: the same key, sources, checks before anything is spent, slot, admission and
-  settlement, with its terminal event or body only after settlement; it MUST send the caller's
+  settlement, with its terminal event or body only after the settlement was asked for; it MUST send
+  the caller's
   items to the model in their order, keep each call's id, name and namespace, refuse stored state
   by name, store nothing whatever `store` says, run no tool and name every field it accepts
   without applying. Invariant: INV-INF-15.
 - **FR-019** (the Anthropic Messages API): `POST /anthropic/v1/messages` MUST be the route's own
   completion in a third dialect, mounted only by its own switch and never in place of Core's own
   `POST /v1/messages`: the same key, sources, checks before anything is spent, slot, admission
-  and settlement, with its stop reason, usage and end (or its body) only after settlement; it
+  and settlement, with its stop reason, usage and end (or its body) only after the settlement was
+  asked for; it
   MUST send the caller's messages to the model in their order, keep each call's id, return each
   call whole with the input the model wrote, run no tool and load none on demand, store nothing,
   and name every field it accepts without applying. Invariant: INV-INF-16.

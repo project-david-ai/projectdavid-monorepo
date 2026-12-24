@@ -94,8 +94,8 @@ class ProviderFault(PassingFault, RuntimeError):
 
 
 class BillingFault(ProviderFault):
-    """It was the platform's own billing service: it did not admit a call, or did not take the
-    settlement of a whole answer. Neither the model nor its provider is the cause."""
+    """It was the platform's own billing service: it did not admit a call. Neither the model nor
+    its provider is the cause."""
 
 
 class BrokenAnswer(PassingFault, ValueError):
@@ -114,8 +114,8 @@ class UnreadCall(BrokenAnswer):
 
 class AnswerFrames:
     """The frames of one answer as they come. Once a part of the answer is there, a fault that passes
-    is one of an answer that broke off (``BrokenAnswer``), whatever ended it: the connection, the
-    provider, or the billing service that did not take the settlement of a whole one.
+    is one of an answer that broke off (``BrokenAnswer``), whatever ended it: the connection or the
+    provider.
     """
 
     def __init__(self, frames: AsyncIterable[Any]) -> None:
@@ -166,12 +166,6 @@ def billing_step() -> Iterator[None]:
         yield
     except ProviderFault as fault:
         raise BillingFault(str(fault)) from fault
-
-
-def billing_failed(fault: BaseException) -> bool:
-    """Whether the platform's billing service is why the call failed, before an answer or behind a
-    whole one."""
-    return isinstance(fault, BillingFault) or isinstance(fault.__cause__, BillingFault)
 
 
 def is_passing_status(status_code: int) -> bool:

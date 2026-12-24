@@ -35,6 +35,7 @@ from projectdavid_orm.projectdavid_orm.models import (
 )
 
 from src.api.entities_api.clients import ollama_client
+from src.api.entities_api.clients.call_faults import ProviderFault
 from src.api.entities_api.clients.managed_billing_bridge import ManagedBillingBridge
 from src.api.entities_api.clients.unified_async_client import (
     AsyncUnifiedInferenceClient,
@@ -121,12 +122,15 @@ class Billing:
         self.calls: list = []
         self.credit = True
         self.settles = True
+        self.away: set = set()
 
     def count(self, action):
         return sum(1 for done, _ in self.calls if done == action)
 
     async def post(self, action, body):
         self.calls.append((action, body))
+        if action in self.away:
+            raise ProviderFault("Managed billing unavailable.")
         if action == "admit":
             if not self.credit:
                 raise InsufficientManagedCredit()
@@ -645,9 +649,16 @@ NOT_SERVED = {
     "no connection in time": httpx.ConnectTimeout("late"),
     "no connection was free": httpx.PoolTimeout("late"),
 }
-NOBODY_KNOWS = {
+#: What a provider answers when it failed before a reply began. The operator takes such a call as
+#: not served and bears it, should the provider charge for it nevertheless (016, D133).
+FAILED_BEFORE_A_REPLY = {
     "away": lambda request: httpx.Response(503, json={"message": CANARY}),
     "failed": lambda request: httpx.Response(500, text=CANARY),
+    "no way through": lambda request: httpx.Response(502),
+    "no answer through its gateway": lambda request: httpx.Response(504),
+    "overloaded": lambda request: httpx.Response(529, text=CANARY),
+}
+NOBODY_KNOWS = {
     "gave up": lambda request: httpx.Response(408),
     "refused in other words": lambda request: httpx.Response(400, text=CANARY),
     "no answer in time": httpx.ReadTimeout("late"),
@@ -657,11 +668,13 @@ NOBODY_KNOWS = {
 
 
 @pytest.mark.invariant("INV-INF-09")
-@pytest.mark.parametrize("fault", [*NOT_SERVED, *NOBODY_KNOWS])
+@pytest.mark.parametrize(
+    "fault", [*NOT_SERVED, *FAILED_BEFORE_A_REPLY, *NOBODY_KNOWS]
+)
 def test_a_call_that_was_not_served_gives_its_hold_back_at_once(world, fault):
     """Credit that is held for a call which never took place is the owner's. A hold that nobody
     settles is looked at by hand, after a day, and an account in a busy hour had several."""
-    answer = {**NOT_SERVED, **NOBODY_KNOWS}[fault]
+    answer = {**NOT_SERVED, **FAILED_BEFORE_A_REPLY, **NOBODY_KNOWS}[fault]
 
     def handler(request):
         world.provider.calls.append(json.loads(request.content))
@@ -675,14 +688,14 @@ def test_a_call_that_was_not_served_gives_its_hold_back_at_once(world, fault):
         assert response.status_code == 502
         assert response.json()["error"]["code"] == "upstream_error"
         assert CANARY not in response.text
-    released = 2 if fault in NOT_SERVED else 0
+    released = 0 if fault in NOBODY_KNOWS else 2
     assert _spent(world) == (2, 2, 0, released, 2)
     assert {a.transport_status for a in _attempts(world)} == {"failed"}
 
 
 @pytest.mark.invariant("INV-INF-09", "INV-INF-11")
 def test_a_failed_or_unfinished_reply_is_held_and_never_done(world):
-    world.provider.status = 500
+    world.provider.status = 408
     world.provider.error_body = {"error": {"message": f"boom {CANARY}"}}
     response = _complete(world)
     assert response.status_code == 502
@@ -736,24 +749,78 @@ def test_a_reply_that_ended_inside_of_its_reasoning_is_handed_over(world, reason
 
 
 @pytest.mark.invariant("INV-INF-09")
-def test_nothing_is_done_until_the_settlement_is_acknowledged(world):
-    world.billing.settles = False
-    response = _complete(world)
-    assert response.status_code == 502
-    assert response.json()["error"]["code"] == "upstream_error"
+def test_no_end_goes_out_before_the_billing_service_was_asked_to_settle(world):
+    """The end of a finished reply waits for the answer to its settlement, whatever that is."""
+
+    async def run():
+        app = importlib.import_module("src.api.entities_api.app").create_app(
+            init_db=False
+        )
+        request = {"model": MANAGED, "messages": OK_PROMPT, "stream": True}
+        body = json.dumps(request).encode()
+        asked, answered, post = asyncio.Event(), asyncio.Event(), world.billing.post
+        sent: list = []
+        received = False
+
+        async def slow(action, body):
+            if action == "settle":
+                asked.set()
+                await answered.wait()
+            return await post(action, body)
+
+        async def receive():
+            nonlocal received
+            if not received:
+                received = True
+                return {"type": "http.request", "body": body, "more_body": False}
+            await asyncio.Event().wait()
+
+        async def send(message):
+            sent.append(message.get("body", b""))
+
+        world.billing.post = slow
+        handling = asyncio.create_task(
+            app(_scope(world, "/v1/chat/completions", body), receive, send)
+        )
+        try:
+            await asyncio.wait_for(asked.wait(), 10)
+            await asyncio.sleep(0.2)
+            before = b"".join(sent)
+            answered.set()
+            await asyncio.wait_for(handling, 10)
+        finally:
+            handling.cancel()
+        return before, b"".join(sent)
+
+    before, whole = asyncio.run(run())
+    assert b"Hello" in before and b"[DONE]" not in before
+    assert whole.rstrip().endswith(b"data: [DONE]")
+
+
+@pytest.mark.invariant("INV-INF-09")
+@pytest.mark.parametrize("billing", ["is away", "acknowledges nothing"])
+def test_a_reply_whose_settlement_fails_goes_out_and_stays_held(world, billing):
+    """The reply is whole and its usage is on record. Thrown away, it was paid for and lost, and
+    whoever asked for it again paid twice. The billing service settles it later, from that record.
+    """
+    if billing == "is away":
+        world.billing.away.add("settle")
+    else:
+        world.billing.settles = False
+    body = _complete(world).json()
+    assert body["choices"][0]["message"] == {"role": "assistant", "content": "Hello!"}
+    assert body["choices"][0]["finish_reason"] == "stop"
     streamed = _complete(world, stream=True, stream_options={"include_usage": True})
-    assert streamed.status_code == 200
-    assert "[DONE]" not in streamed.text
-    frames = [json.loads(frame[6:]) for frame in _events(streamed)]
-    assert frames[-1]["error"]["code"] == "upstream_error"
-    assert not any("usage" in frame for frame in frames)
-    assert not any(
-        choice.get("finish_reason")
-        for frame in frames
-        for choice in frame.get("choices", [])
-    )
-    # The hold stays for reconciliation: settlement was asked for, nothing was released.
+    frames = _events(streamed)
+    assert frames[-1] == "data: [DONE]"
+    assert json.loads(frames[-2][6:])["usage"]["total_tokens"] == 10
+    # settlement was asked for once each, and nothing was released
     assert _spent(world) == (2, 2, 2, 0, 2)
+    records = {
+        (a.transport_status, a.usage_is_final, a.total_tokens)
+        for a in _attempts(world)
+    }
+    assert records == {("completed", True, 10)}
 
 
 def _held_reply(world, *, after):
@@ -1961,21 +2028,14 @@ def test_a_response_is_one_accounted_attempt_whose_end_follows_settlement(world)
     assert events[-1]["response"]["output"][0]["content"][0]["text"] == "Hello!"
     assert _spent(world) == (2, 2, 2, 0, 2)
 
-    # Without an acknowledged settlement there is neither a body nor a terminal event.
+    # A settlement that is not acknowledged leaves the response whole, and its hold held.
     world.billing.settles = False
     unsettled = _respond(world)
-    assert unsettled.status_code == 502
-    assert unsettled.json()["error"]["code"] == "upstream_error"
+    assert unsettled.status_code == 200
+    assert unsettled.json()["status"] == "completed"
     held = _response_events(_respond(world, stream=True))
-    assert held[-1]["type"] == "response.failed"
-    assert held[-1]["response"]["status"] == "failed"
-    assert held[-1]["response"]["error"] == {
-        "code": "upstream_error",
-        "message": "The model provider failed to complete the request.",
-    }
-    assert not {"response.completed", "response.incomplete"} & {
-        event["type"] for event in held
-    }
+    assert held[-1]["type"] == "response.completed"
+    assert held[-1]["response"]["usage"]["total_tokens"] == 10
     assert _spent(world) == (4, 4, 4, 0, 4)
 
 
@@ -2728,17 +2788,13 @@ def test_a_message_is_one_accounted_attempt_whose_end_follows_settlement(claude)
     }
     assert _spent(world) == (3, 3, 3, 0, 3)
 
-    # Without an acknowledged settlement there is neither a body nor a stop reason nor an end.
+    # A settlement that is not acknowledged leaves the message whole, and its hold held.
     world.provider.frames = Provider.reply("Hello", "!")
     world.billing.settles = False
-    failure = {
-        "type": "api_error",
-        "message": "The model provider failed to complete the request.",
-    }
-    _refusal(_message(world), 502, failure["type"], failure["message"])
+    assert _message(world).json()["stop_reason"] == "end_turn"
     held = _response_events(_message(world, stream=True))
-    assert held[-1] == {"type": "error", "error": failure}
-    assert not {"message_delta", "message_stop"} & {event["type"] for event in held}
+    assert held[-2]["delta"]["stop_reason"] == "end_turn"
+    assert held[-1] == {"type": "message_stop"}
     assert _spent(world) == (5, 5, 5, 0, 5)
 
 

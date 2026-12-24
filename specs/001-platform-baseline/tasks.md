@@ -913,11 +913,15 @@ collected, 2943 mutants and 120 gaps (1 open, 119 closed).
 - [X] T184 MEDIUM [US4] Pay for a summary of a coding Run's thread when its work has grown: GAP-126 (medium; INV-COD-12, INV-COD-13 and INV-COD-36 restated; 016: T155). The next summary waits until as much has come as the last one made room for, old outputs are masked before that, and a summary that was paid for and is of no use counts as a reply of no use. 14 test functions of 33 cases more in `test_coding_context_room.py`, all of which fail on the state before; 35 required mutants (M-COD12-50 to -55, M-COD13-29 to -50, M-COD36-45 to -51) in `kill_list_context.yaml`, and 3 older ones follow the new lines [done 2026-12-24]
 - [X] T185 MEDIUM [US4] Let a coding Run that has no try left say what its last call met, and an agent Run whose last turn is empty say that: INV-COD-36, INV-COD-38, INV-COD-39, INV-HRN-05 and PI-13 restated, no gap (016: T164; 014: T035). 4 new test functions of 48 cases and 12 cases more of two others in `test_coding_model_calls.py`, `test_coding_reply_ends.py` and `test_agent_harness.py`; 9 required mutants (M-COD36-60 to -67, M-PI13-47) [done 2026-12-23]
 - [X] T186 MEDIUM [US4] Know the end of a reply by every word that servers have for it: INV-COD-36 and INV-COD-39 restated, no gap, for the released versions ended a coding Run with every reply that was cut off (GAP-92, GAP-117; 016: T165). 2 test functions of 7 cases in `test_coding_reply_ends.py`, 2 cases more in `test_coding_model_calls.py`; 9 required mutants (M-COD36-68 to -75, M-COD39-66), and 5 older ones follow the code [done 2026-12-24]
+- [X] T187 MEDIUM [US4] Give the hold of a call back when its provider failed before a reply: GAP-133 (medium; INV-INF-09 restated; 007: T026; 016: T166). A server error before any reply releases the hold once the attempt is recorded; the operator bears such a call if it is charged for. 5 required mutants [done 2026-12-23]
+- [X] T188 MEDIUM [US4] Use a whole reply whose settlement the billing service did not take: GAP-134 (medium; INV-INF-09, INV-INF-14, INV-INF-15, INV-INF-16 and INV-COD-36 restated; 007: T027; 016: T166). The reply goes out, its hold stays, and it is settled from the attempt's record [done 2026-12-23]
+- [X] T189 MEDIUM [US4] Show the client of a coding Run the reply that ends it: INV-COD-41 restated, no gap, for the check before the end that had left the words of a managed model's last reply out of the stream is in no release (016: T166) [done 2026-12-23]
 
 **Checkpoint (2026-12-23, what an independent reading of the whole change found)**: INV-RUN-12 is added and
-enforced; INV-COD-03, INV-COD-12, INV-COD-13, INV-COD-16, INV-COD-27, INV-COD-28, INV-COD-36, INV-COD-38,
-INV-COD-39, INV-COD-41, INV-COD-42, INV-COD-44, INV-COD-46, INV-COD-49, INV-COD-50, INV-HRN-05, INV-RUN-11,
-INV-SBX-06, PI-13 and PI-21 are restated; GAP-124, GAP-126, GAP-131, GAP-132, GAP-127 and GAP-128 are
-registered and closed; none but GAP-53 is encoded as an expected failure; 3188 of 3188 mutants are killed (240
-of them new). The counts are 209 invariants in 17 contexts, 3196 invariant test cases, 4209 without the mutants (156
-of them on MySQL), 7397 collected, 3188 mutants and 126 gaps (1 open, 125 closed).
+enforced; INV-COD-03, INV-COD-12, INV-COD-13, INV-COD-16, INV-COD-27, INV-COD-28, INV-COD-36, INV-COD-37,
+INV-COD-38, INV-COD-39, INV-COD-41, INV-COD-42, INV-COD-44, INV-COD-46, INV-COD-49, INV-COD-50, INV-HRN-05,
+INV-INF-09, INV-INF-14, INV-INF-15, INV-INF-16, INV-RUN-08, INV-RUN-11, INV-SBX-06, PI-13 and PI-21 are
+restated; GAP-124, GAP-126, GAP-131, GAP-132, GAP-127, GAP-128, GAP-133 and GAP-134 are registered and closed;
+none but GAP-53 is encoded as an expected failure; 3194 of 3194 mutants are killed (252 of them new). The
+counts are 209 invariants in 17 contexts, 3207 invariant test cases, 4219 without the mutants (156 of them on MySQL),
+7413 collected, 3194 mutants and 128 gaps (1 open, 127 closed).

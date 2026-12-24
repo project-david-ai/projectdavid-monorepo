@@ -673,32 +673,20 @@ def test_the_owners_cancel_ends_the_wait_and_nothing_is_asked_after_it(
 
 
 @pytest.mark.invariant("INV-COD-36")
-@pytest.mark.parametrize("action", ["admit", "settle"])
 def test_a_billing_service_that_is_away_for_a_moment_ends_no_coding_run(
-    db, make, managed, monkeypatch, action
+    db, make, managed, monkeypatch
 ):
-    """Its deployment restarts it: the call that met the restart is made again, as a new one."""
+    """Its deployment restarts it: the call that it did not admit is made again, as a new one."""
     seen = _play(db, make, monkeypatch, managed, [whole(LOOK, LS)])
     post, failed = managed.billing.post, []
 
     async def away_once(what, body):
-        if what == action and not failed:
+        if what == "admit" and not failed:
             failed.append(body["attempt_id"])
             raise call_faults.ProviderFault("Managed billing unavailable.")
         return await post(what, body)
 
     monkeypatch.setattr(managed.billing, "post", away_once)
-    if action == "settle":
-        # the answer was whole but is not released before its settlement: it is asked for again
-        script = [whole("Lost.", CAT), whole(LOOK, LS)]
-        monkeypatch.setattr(
-            managed.provider,
-            "handler",
-            lambda request, turns=iter(script): (
-                seen.calls.append(json.loads(request.content))
-                or next(turns, whole("Done."))(seen.calls[-1])
-            ),
-        )
 
     said = seen.go()
 
@@ -710,18 +698,16 @@ def test_a_billing_service_that_is_away_for_a_moment_ends_no_coding_run(
 
 
 @pytest.mark.invariant("INV-COD-36")
-@pytest.mark.parametrize("action, tries, asked", [("admit", 4, 0), ("settle", 2, 2)])
 def test_a_billing_service_that_stays_away_ends_a_coding_run(
-    db, make, managed, monkeypatch, action, tries, asked
+    db, make, managed, monkeypatch
 ):
-    """Without its admission nothing is asked of the provider. An answer whose settlement failed was
-    given and may still be charged, so there is one more of those and no third. Its owner is told
-    whose fault it was: another model would not help."""
+    """Without its admission nothing is asked of the provider. The Run's owner is told whose fault
+    it was: another model would not help."""
     seen = _play(db, make, monkeypatch, managed, [whole(LOOK, LS)] * 5)
     post, failed = managed.billing.post, []
 
     async def away(what, body):
-        if what == action:
+        if what == "admit":
             failed.append(body["attempt_id"])
             raise call_faults.ProviderFault("Managed billing unavailable.")
         return await post(what, body)
@@ -730,23 +716,22 @@ def test_a_billing_service_that_stays_away_ends_a_coding_run(
     said = seen.go()
 
     _failed_for(db, seen, "BILLING_AWAY")
-    assert (len(set(failed)), len(seen.calls), _ran(seen)) == (tries, asked, [])
+    assert (len(set(failed)), len(seen.calls), _ran(seen)) == (4, 0, [])
     assert safe_errors.BILLING_AWAY in said
 
 
 @pytest.mark.invariant("INV-COD-36", "INV-COD-38")
-@pytest.mark.parametrize("action, asked", [("admit", 1), ("settle", 2)])
 def test_a_billing_service_that_fails_at_the_last_step_is_named(
-    db, make, managed, monkeypatch, action, asked
+    db, make, managed, monkeypatch
 ):
-    """The Run has no step for another try, so nothing is bought again."""
+    """The Run has no step for another try."""
     script = [whole(LOOK, LS), whole("All is done.")]
     seen = _play(db, make, monkeypatch, managed, script, steps=2)
     post, asked_for = managed.billing.post, []
 
     async def away_at_last(what, body):
         asked_for.append(what)
-        if what == action and asked_for.count(what) == 2:
+        if what == "admit" and asked_for.count(what) == 2:
             raise call_faults.ProviderFault("Managed billing unavailable.")
         return await post(what, body)
 
@@ -754,8 +739,34 @@ def test_a_billing_service_that_fails_at_the_last_step_is_named(
     seen.go()
 
     _failed_for(db, seen, "BILLING_AWAY")
-    assert (len(seen.calls), seen.waited, _ran(seen)) == (asked, [], ["ls"])
+    assert (len(seen.calls), seen.waited, _ran(seen)) == (1, [], ["ls"])
     assert asked_for.count("admit") == 2
+
+
+@pytest.mark.invariant("INV-COD-36", "INV-INF-09")
+def test_a_reply_that_is_not_settled_is_used_and_not_bought_again(
+    db, make, managed, monkeypatch
+):
+    """The reply came whole, with its usage. The Run goes on with it, and its hold stays for the
+    billing service to settle from that record."""
+    script = [whole(LOOK, LS), whole("All is done.")]
+    seen = _play(db, make, monkeypatch, managed, script, steps=2)
+    post, asked_for = managed.billing.post, []
+
+    async def no_settlement(what, body):
+        asked_for.append(what)
+        if what == "settle":
+            raise call_faults.ProviderFault("Managed billing unavailable.")
+        return await post(what, body)
+
+    monkeypatch.setattr(managed.billing, "post", no_settlement)
+    said = seen.go()
+
+    assert _run(db, seen).status == "completed", said
+    print("SAID", said.replace("\n\n", "\n"))
+    assert "All is done." in said
+    assert (len(seen.calls), seen.waited, _ran(seen)) == (2, [], ["ls"])
+    assert (asked_for.count("settle"), asked_for.count("reject")) == (2, 0)
 
 
 @pytest.mark.invariant("INV-COD-36")

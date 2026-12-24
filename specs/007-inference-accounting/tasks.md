@@ -111,3 +111,8 @@ accounting mutants killed; GAP-88 and GAP-90 are closed and the context has no o
 
 **Checkpoint (2026-12-23, an independent reading)**: 21 invariants proved by 94 test functions and 195 of 195
 accounting mutants killed; GAP-109, GAP-112 and GAP-114 to GAP-116 are closed and the context has no open gap.
+- [X] T026 MEDIUM [US4] GAP-133: credit stayed held for calls that the provider failed before a reply (016: T166): a server error before any reply kept the hold until an operator looked at it, up to four of them in one step of a coding Run. The hold is released after the attempt is recorded, like that of a 429; the operator bears such a call if the provider charges for it. Restate INV-INF-09, prove it in `tests/invariants/test_openai_compat.py` (5 cases added to an older test function) and require M-INF09-24 and M-INF09-25 [done 2026-12-23: `clients/unified_async_client.py`] (001: T187)
+- [X] T027 MEDIUM [US4] GAP-134: a whole reply was thrown away when its settlement was not acknowledged (016: T166): it goes out, its hold stays, and the billing service settles it from the attempt's record. Restate INV-INF-09, INV-INF-14, INV-INF-15 and INV-INF-16, prove it in `tests/invariants/test_openai_compat.py` (2 new test functions of 3 cases, one in place of an older one) and require M-INF09-26 and M-INF09-27; M-INF09-01 names the newer proof [done 2026-12-23: `clients/unified_async_client.py`, `clients/call_faults.py`] (001: T188)
+
+**Checkpoint (2026-12-23, a second independent check)**: 21 invariants proved by 97 test functions and 201 of 201
+accounting mutants killed; GAP-133 and GAP-134 are closed and the context has no open gap.
