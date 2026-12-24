@@ -3035,6 +3035,168 @@ mutants:
     tests: [test_coding_agent.py::test_a_long_call_runs_where_nobody_decides_on_it]
     rationale: "A command of any length goes into the stream of a Run that asks nobody."
 
+  - id: M-COD27-55
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "                self._ask_session, run_id, harness, tool, arguments, follows=shell\n"
+        replace: "                self._ask_session, run_id, harness, tool, arguments\n"
+    tests: [test_coding_agent.py::test_a_yes_is_for_the_shell_in_which_the_last_command_ran, test_coding_together.py::test_a_yes_that_comes_after_the_session_has_closed_runs_nothing_in_another_folder]
+    rationale: "The sandbox runs an approved command in whatever session there is by then, in the top folder of the workspace."
+
+  - id: M-COD27-56
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "            if gone:\n                waits, refusal = False, coding_approval.TEXT_OTHER_SESSION\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_a_yes_is_for_the_shell_in_which_the_last_command_ran]
+    rationale: "The owner is asked about the rest of a reply that was written for a shell which is known to be gone."
+
+  - id: M-COD27-57
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "        if waits and operation in (\"command\", \"input\"):\n"
+        replace: "        if waits and operation == \"command\":\n"
+    tests: [test_coding_agent.py::test_a_yes_is_for_the_shell_in_which_the_last_command_ran]
+    rationale: "Text for a program of the session before is asked about and typed into the new shell."
+
+  - id: M-COD27-58
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/services/coding_approval.py
+    edits:
+      - find: "            gone = bool(opened) and (last is None or \"refused\" in opened)\n"
+        replace: "            gone = bool(opened)\n"
+    tests: [test_coding_agent.py::test_which_shell_a_command_was_written_for]
+    rationale: "No command runs behind the one that opened the first session of a Run in the same reply."
+
+  - id: M-COD27-59
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/services/coding_approval.py
+    edits:
+      - find: "            gone = bool(opened) and (last is None or \"refused\" in opened)\n"
+        replace: "            gone = bool(opened) and last is None\n"
+    tests: [test_coding_agent.py::test_which_shell_a_command_was_written_for]
+    rationale: "A command behind one that was refused for its shell in the same reply runs in the new shell, which refuses only once."
+
+  - id: M-COD27-60
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/services/coding_approval.py
+    edits:
+      - find: "        elif opened and last is None:\n            break\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_which_shell_a_command_was_written_for]
+    rationale: "A model that has read that the shell is new is refused its next command all the same."
+
+  - id: M-COD27-61
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/services/coding_approval.py
+    edits:
+      - find: "                and tool == coding_tool.TERMINAL\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_which_shell_a_command_was_written_for]
+    rationale: "A view counts as a command, so the shell of the last command is no longer known."
+
+  - id: M-COD27-62
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/services/coding_approval.py
+    edits:
+      - find: "                and operation != coding_tool.CHECK\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_which_shell_a_command_was_written_for]
+    rationale: "The platform's own run of the tests counts as a command of the model."
+
+  - id: M-COD27-63
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/services/coding_approval.py
+    edits:
+      - find: "                and outcome not in (None, \"failed\", *NEVER_RAN)\n"
+        replace: "                and outcome not in (None, *NEVER_RAN)\n"
+    tests: [test_coding_agent.py::test_which_shell_a_command_was_written_for]
+    rationale: "A command that never reached its session stands for the shell, so the next one is refused in the right shell."
+
+  - id: M-COD27-64
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/services/coding_approval.py
+    edits:
+      - find: "                and outcome not in (None, \"failed\", *NEVER_RAN)\n"
+        replace: "                and outcome not in (None, \"failed\")\n"
+    tests: [test_coding_agent.py::test_which_shell_a_command_was_written_for]
+    rationale: "A declined command stands for the shell in which it never ran."
+
+  - id: M-COD27-65
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/services/coding_approval.py
+    edits:
+      - find: "        if made_in >= turn:\n"
+        replace: "        if made_in > turn:\n"
+    tests: [test_coding_agent.py::test_which_shell_a_command_was_written_for]
+    rationale: "The model counts as told of a new shell by an answer that it has not read yet."
+
+  - id: M-COD27-66
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/services/coding_approval.py
+    edits:
+      - find: "            .where(Action.run_id == run_id, Action.tool_name.in_(v.CODING_TOOL_NAMES))\n"
+        replace: "            .where(Action.tool_name.in_(v.CODING_TOOL_NAMES))\n"
+    tests: [test_coding_agent.py::test_which_shell_a_command_was_written_for]
+    rationale: "Another Run's command stands for the shell of this one."
+
+  - id: M-COD27-67
+    invariant: INV-COD-27
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "        if follows is None or follows in session.actions or session.refused_once:\n"
+        replace: "        if True:\n"
+    tests: [test_coding_agent.py::test_a_call_that_follows_another_runs_in_no_other_session, test_coding_together.py::test_a_yes_that_comes_after_the_session_has_closed_runs_nothing_in_another_folder]
+    rationale: "An approved command runs in a session that opened while its owner decided, in another folder than they saw."
+
+  - id: M-COD27-68
+    invariant: INV-COD-27
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "        session.refused_once = True\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_a_call_that_follows_another_runs_in_no_other_session]
+    rationale: "A model that was told of the new shell is refused for ever, because its last command ran in the old one."
+
+  - id: M-COD27-69
+    invariant: INV-COD-27
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "        return {**result, \"session_opened\": True, \"rest\": TEXT_OTHER_SESSION}\n"
+        replace: "        return {**result, \"rest\": TEXT_OTHER_SESSION}\n"
+    tests: [test_coding_agent.py::test_a_call_that_follows_another_runs_in_no_other_session]
+    rationale: "After a view has opened the session, a refused command does not say that the shell is new, and the ones behind it run there."
+
+  - id: M-COD27-70
+    invariant: INV-COD-27
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "        return {**result, \"session_opened\": True, \"rest\": TEXT_OTHER_SESSION}\n"
+        replace: "        return {**result, \"session_opened\": True}\n"
+    tests: [test_coding_agent.py::test_a_call_that_follows_another_runs_in_no_other_session]
+    rationale: "Whoever said yes sees a command refused and does not see why."
+
+  - id: M-COD27-71
+    invariant: INV-COD-27
+    file: apps/core/src/api/sandbox/routers/coding.py
+    edits:
+      - find: "                follows=call.follows,\n"
+        replace: ""
+    tests: [test_coding_together.py::test_a_yes_that_comes_after_the_session_has_closed_runs_nothing_in_another_folder]
+    rationale: "The route drops for which session a command was approved."
+
+  - id: M-COD27-72
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "    if follows is not None:\n        payload[\"follows\"] = follows\n"
+        replace: ""
+    tests: [test_coding_together.py::test_a_yes_that_comes_after_the_session_has_closed_runs_nothing_in_another_folder]
+    rationale: "Core knows for which session a command was approved and does not say it."
+
   - id: M-PI16-01
     invariant: PI-16
     file: apps/core/src/api/entities_api/services/coding_tool.py

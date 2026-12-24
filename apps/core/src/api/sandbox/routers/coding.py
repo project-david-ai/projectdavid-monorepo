@@ -74,6 +74,8 @@ class CodingCall(BaseModel):
     #: ``check`` is Core's own: the check of a Run's work, which no model can ask for.
     tool: Literal["terminal", "file_editor", "check"]
     arguments: dict[str, Any]
+    #: The Action of an earlier call, in whose session alone this one may run (INV-COD-27).
+    follows: str | None = Field(default=None, max_length=64)
 
 
 class CallTogether(BaseModel):
@@ -165,7 +167,11 @@ async def coding_call(request: Request) -> StreamingResponse:
 
         try:
             result = await coding.call(
-                admission, call.tool, call.arguments, on_output=on_output
+                admission,
+                call.tool,
+                call.arguments,
+                on_output=on_output,
+                follows=call.follows,
             )
         except Exception:
             logging_utility.error("Coding call failed")

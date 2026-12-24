@@ -1711,6 +1711,42 @@ def joined(coding, monkeypatch):
     host.join()
 
 
+@pytest.mark.invariant("INV-COD-27", "INV-COD-46")
+def test_a_yes_that_comes_after_the_session_has_closed_runs_nothing_in_another_folder(
+    db, make, coding, joined, no_pause, monkeypatch
+):
+    service = coding.default
+    bundle = agent._bundle(db, make, mode="approve")
+    tree = agent._tree(
+        service, agent._admission(bundle.owner.id, bundle.thread.id, bundle.run.id)
+    )
+    late = "rm -rf ./*"
+
+    def decide(frame):
+        if frame["command"] == late:  # the owner comes back when the session has closed
+            (session,) = service.live_sessions()
+            idle = session.last_call_at + service.settings.idle_seconds + 1
+            closed = service.sweep(now=idle)
+            asyncio.run_coroutine_threadsafe(closed, coding.loop).result(30)
+            assert session.closed_reason == "idle"
+        return "approve"
+
+    # the first two in one reply, so the model wrote the second before it read anything
+    prepare = "mkdir build && touch mine build/old && cd build"
+    then = ["pwd; ls -1", "cd build && rm -rf ./*"]
+    script = [
+        ("calls", [("terminal", {"command": command}) for command in (prepare, late)])
+    ] + [("call", "terminal", {"command": command}) for command in then]
+    _, _, waiting = agent._approve_play(db, bundle, script, decide, monkeypatch)
+    assert [wait.frame["command"] for wait in waiting] == [prepare, late, *then]
+    _, refused, looked, _ = _told(db, bundle)[:4]
+    assert refused.startswith(coding_tool.TEXT_NEW_SESSION)
+    assert "This command was not run" in refused
+    # nothing was removed where the new shell stands, and then only what was meant
+    assert looked.startswith(f"{tree}\nbuild\nmine\n[exit code: 0]")
+    assert sorted(path.name for path in tree.rglob("*")) == ["build", "mine"]
+
+
 @pytest.mark.invariant("INV-COD-44", "INV-COD-05", "INV-COD-07")
 def test_a_run_of_core_gets_its_group_from_the_sandbox_itself(db, make, coding, joined):
     service, bundle = coding.default, agent._bundle(db, make)

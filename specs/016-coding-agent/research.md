@@ -921,6 +921,16 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   and U+2028 reached the question as they were, and so did letters that are drawn as nothing (U+3164). Where the
   transcript went to a file, the question stood on the screen with nothing of its call. FR-077 and FR-081 had asked
   for all of it, and section 7 of the contract had allowed the cut.
+- **E107** (2026-12-23, a second independent reading, played on Core's engine with the sandbox's own service) A yes
+  could run a command in another folder than its owner had seen. An approval waits up to 600 s by default, and up to
+  an hour where the operator says so; a session closes after 600 s without a call; and a call that waits is none. An
+  approved command then opened a new session and ran at once in the workspace's top folder, without the variables of
+  the shell before, and only its answer said so: `rm -rf ./*`, written behind `cd build` and approved for that
+  folder, left nothing in the whole workspace. A session that ends for another reason does the same, such as a new
+  start of the sandbox's service. The command can stand in the same reply as the `cd`, so what the model has read
+  is no help there. And the definition of `terminal` said that the folder persists between calls, not that each
+  task has a new shell, so that the first command of a thread's next task could be written for the folder in which
+  the one before had ended.
 - **E108** (2026-12-23, played on the sandbox's own service and helper) A group of reads and a slow command
   could cost the session. While a command of an earlier call still ran in the terminal, the calls of a group ran
   one after another, but the service gives a group the time of its longest call and thirty seconds more, because
@@ -2273,6 +2283,20 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   the decision (two reads a second need nothing new); approving through the Action routes (no
   ownership or state checks, no record, and an owner could write anything into a coding call's
   Action, E56).
+  *A yes is for one shell (T158, E107).* The model writes a command for the shell as the commands before it left it,
+  and the owner says yes to it in that belief. So Core names to the sandbox the last command that ran before, by
+  its Action, and a session in which that one did not run refuses the command and says why. It refuses once,
+  because the model knows it then, whatever its next call names; the commands behind the refused one in the same
+  reply were written before it could know, and Core refuses those without a question. A view that has opened the
+  new session has told the model too, so what it writes after that runs. All of this is read from the Run's
+  Actions and nothing is kept in the engine, so it also holds when another worker goes on with the Run. The
+  definition of `terminal` says that each task starts in a new shell. Build mode stays as it was: nobody decides
+  between two calls there, and with a slow model, whose session can close between any two of them, every other
+  command would be refused. Alternatives: going back to the old folder (nobody knows what else the old shell had
+  set, and one that looks like it and is not is worse than a new one); keeping the session open while its owner
+  decides (it would hold one of few places for up to an hour, for an answer that may never come, and a session
+  ends for other reasons as well); naming the folder in the question (the owner has seen the old one already, and
+  the new one is known only once the command has opened a session).
 
 - **D86 Steering: the owner's messages reach a working coding Run at its turn boundaries (T079,
   2026-12-20).** The owner of a coding Run that has not ended sends it a message with `POST

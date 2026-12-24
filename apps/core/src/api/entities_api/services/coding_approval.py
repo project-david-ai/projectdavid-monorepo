@@ -13,7 +13,8 @@ plan mode too (``asks``, INV-COD-50).
 2. the Run's owner decides with ``POST /v1/actions/{action_id}/decision``, once, under the Run's
    row lock: the decision is kept on the Action and recorded in the Run's ledger;
 3. an approved call runs as in build mode; one that is declined, or that nobody decides in time,
-   is not run, and the model is told so in a fixed text.
+   is not run, and the model is told so in a fixed text. A command runs only in the shell for which
+   it was written: when the session has ended meanwhile it is not run either (``written_for``).
 
 Core's admission refuses a call of such a Run that is not a view and whose Action was not
 approved, whatever the engine did, so a call never reaches its session without the yes.
@@ -22,6 +23,8 @@ Nothing here keeps a command, a path or content: the decision and the facts only
 
 from __future__ import annotations
 
+import itertools
+import operator
 import os
 from typing import Any, Mapping, Optional
 
@@ -34,6 +37,7 @@ from src.api.entities_api.harness import recorder
 from src.api.entities_api.harness import vocabulary as v
 from src.api.entities_api.models.models import Action, Run
 from src.api.entities_api.services import coding_outside, coding_tool
+from src.api.entities_api.services.coding_check import NEVER_RAN
 from src.api.entities_api.services.erasure_state import require_mutable_user
 
 APPROVE = coding_tool.APPROVE
@@ -62,6 +66,12 @@ TEXT_TOO_LONG = (
     f"all of a call, and one with a text of more than {MOST_CHARS:,} characters is too long for that. "
     "Do it in smaller calls, for example create a long file with its first part and insert the rest."
 )
+#: As the sandbox says it of the first such command (``session.py``).
+TEXT_OTHER_SESSION = (
+    "This command was not run: it was written for the session before, and the shell has started "
+    "again since. It stands in the workspace's top folder now, without the variables that were "
+    "set. Make the call again if it still fits, from the folder that it needs."
+)
 TEXT_DECLINED = "The user declined this call, so it was not run."
 TEXT_NOT_DECIDED = "No decision on this call came in time, so it was not run."
 TEXT_NOT_FOUND = "Action not found."
@@ -87,6 +97,53 @@ def too_long(shown: Mapping[str, Any]) -> bool:
     return any(
         len(text) > MOST_CHARS for text in shown.values() if isinstance(text, str)
     )
+
+
+def written_for(run_id: str, turn: int) -> tuple[Optional[str], bool]:
+    """The shell for which the model of a Run wrote the command that comes next in ``turn``.
+
+    It is named by the last command that ran in it, by its Action; None when the model knows a
+    shell in which nothing has run, the first one or one of which it has read that it is new. The
+    second value says that a call of the same reply has found that shell gone already, which the
+    model has not read yet.
+    """
+    with SessionLocal() as db:
+        calls = db.execute(
+            select(
+                Action.id,
+                Action.turn_index,
+                Action.tool_name,
+                Action.function_args,
+                Action.result,
+            )
+            .where(Action.run_id == run_id, Action.tool_name.in_(v.CODING_TOOL_NAMES))
+            .order_by(Action.turn_index.desc())
+        ).all()
+    gone = False
+    # Turn by turn: calls of one turn can have the same second, so their order is not known. It
+    # does not matter, because the commands of a turn ran in one shell: any other refuses them.
+    for made_in, answers in itertools.groupby(calls, key=operator.itemgetter(1)):
+        last, opened = None, []
+        for action_id, _, tool, stored, result in answers:
+            facts = result if isinstance(result, dict) else {}
+            outcome = facts.get("outcome")
+            if facts.get("new_session") is True:
+                opened.append(outcome)
+            operation = stored.get("operation") if isinstance(stored, dict) else None
+            if (
+                last is None
+                and tool == coding_tool.TERMINAL
+                and operation != coding_tool.CHECK
+                and outcome not in (None, "failed", *NEVER_RAN)
+            ):
+                last = action_id
+        if made_in >= turn:
+            gone = bool(opened) and (last is None or "refused" in opened)
+        elif opened and last is None:
+            break
+        if last is not None:
+            return last, gone
+    return None, False
 
 
 def approval_seconds(environ: Mapping[str, str] | None = None) -> int:

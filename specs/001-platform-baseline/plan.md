@@ -491,8 +491,8 @@ Nor does when a summary of a thread is paid for: fewer are, a useless one counts
 paid for in a row, and none of a Run's bounds is wider, so principle X passes as it stands, with INV-COD-12, INV-COD-13
 and INV-COD-36 restated and GAP-126 registered and closed (T184).
 Nor does what a second independent reading of the coding agent found (the same day): an owner's yes covers what
-they were shown and nothing else, so principle X passes as it stands, with INV-COD-27 restated and GAP-127
-registered and closed (T176).
+they were shown, in the shell for which it was written, and nothing else, so principle X passes as it stands, with
+INV-COD-27 restated and GAP-127 and GAP-128 registered and closed (T176, T177).
 
 ## Project Structure
 

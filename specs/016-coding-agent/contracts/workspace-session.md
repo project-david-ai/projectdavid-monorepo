@@ -188,7 +188,7 @@ The session closes, and every process in it is killed, at the first of:
 | `attempt_superseded` | a newer attempt takes over the Run (its first call, or the takeover itself) |
 | `cancelled` | the Run is cancelled, from any process |
 | `erasure` | an admission check finds the owner under erasure |
-| `idle` | no call for `CODING_SESSION_IDLE_SECONDS` (600) |
+| `idle` | no call for `CODING_SESSION_IDLE_SECONDS` (600); a call that waits for its owner's yes is none yet (coding-tools.md, section 7) |
 | `lifetime` | open for `CODING_SESSION_LIFETIME_SECONDS` (14,400) |
 | `limit` | memory, processes, disk or CPU time over the session's limits |
 | `network_changed` | (phase 2b) the EgressPolicy of a call's admission differs from the one the session opened with (a switch, a permission or a list changed); it closes before the call runs, and the call opens a new session with the new policy (research D48) |

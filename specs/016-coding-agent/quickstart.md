@@ -184,7 +184,8 @@ For a review without changes, use an Assistant with `{"type": "coding", "mode": 
 thread: it sees the same workspace, read-only. To see each command and change before it runs, use
 `{"type": "coding", "mode": "approve"}` (tasks T045): each call but a view waits, at most
 `CODING_APPROVAL_SECONDS` (600), for the owner's decision, which the stream asks for with a
-`coding_approval` frame:
+`coding_approval` frame. (To give yourself longer, raise `CODING_SESSION_IDLE_SECONDS` with it: a command whose
+session has closed meanwhile is not run, and the model asks again.)
 
 ```python
 from projectdavid import CodingApprovalEvent

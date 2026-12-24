@@ -141,7 +141,7 @@ the session may fetch or push, and that a push may only create or fast-forward t
 ```json
 {"type": "function", "function": {
   "name": "terminal",
-  "description": "Run a command in a persistent bash shell inside the workspace sandbox. The working directory and environment persist between calls. {network} A call returns when the command finishes or at its timeout in seconds (120 unless you give one, at most 600); without one of yours it also returns after 30 seconds without new output, so give one to a command that may be silent for longer, such as a long test run. A command that has not finished keeps running: an empty command waits for it and reads more output; with is_input, the text is typed into it (C-c interrupts it); another command moves it to the background. With background, a command starts there, so that you can go on beside a server, a build or a long test run: at most four run at once, and every result says which run and how one ended. background_id names one of them: an empty command waits for it and reads its output, is_input types into it, reset stops it. All of them end with the task. Long output keeps its head and tail, and names the file that has all of it.",
+  "description": "Run a command in a persistent bash shell inside the workspace sandbox. Each task starts in a new shell, in the workspace and with an empty /tmp; from then on the working directory and environment persist between calls. {network} A call returns when the command finishes or at its timeout in seconds (120 unless you give one, at most 600); without one of yours it also returns after 30 seconds without new output, so give one to a command that may be silent for longer, such as a long test run. A command that has not finished keeps running: an empty command waits for it and reads more output; with is_input, the text is typed into it (C-c interrupts it); another command moves it to the background. With background, a command starts there, so that you can go on beside a server, a build or a long test run: at most four run at once, and every result says which run and how one ended. background_id names one of them: an empty command waits for it and reads its output, is_input types into it, reset stops it. All of them end with the task. Long output keeps its head and tail, and names the file that has all of it.",
   "parameters": {"type": "object", "properties": {
     "note": {"type": "string", "description": "What this call is for, in a few words, for the user who follows the work."},
     "command": {"type": "string"},
@@ -375,6 +375,7 @@ the session's own `/tmp`, where long outputs are kept (section 3); nothing else 
 | a cut-off tool call (section 6) | `Your last reply was cut off before its tool call was complete. Make the change in smaller steps.` |
 | a call at the last step of a Run (section 6) | `Not run: the steps of this task are used up.` |
 | a call that would wait for its owner's yes and holds a text of more than 30,000 characters (section 7) | `This call was not run, and the user was not asked about it: before they say yes they are shown all of a call, and one with a text of more than 30,000 characters is too long for that. Do it in smaller calls, for example create a long file with its first part and insert the rest.` |
+| a command or an input that its owner approved for a shell that is gone, and those behind it in the same reply (section 7) | `This command was not run: it was written for the session before, and the shell has started again since. It stands in the workspace's top folder now, without the variables that were set. Make the call again if it still fits, from the folder that it needs.` |
 | a call to the web without the words, the address or the part of the page that its tool needs, or with an address of more than 2,048 characters (section 13) | `A parameter that this tool needs is missing or not valid.` |
 | a web search, or words to look up on a page, of more than 400 characters (section 13) | `A search takes at most 400 characters.` |
 | an address that neither the owner nor a search nor a page named (section 13) | `This page was not opened: its address came neither from the user nor from a web search or a page that you read. Search for what you need, or read a page that links to it.` |
@@ -625,6 +626,20 @@ server, the last in plan mode too (INV-COD-50, section 13):
    `declined`, and the model is told `The user declined this call, so it was not run.` A call that
    nobody decided in time ends the same way, `expired`, with `No decision on this call came in
    time, so it was not run.` The Run works on.
+5. An approved command runs only in the shell for which it was written (T158, research E107). Core names to the
+   sandbox the last command of the Run that ran before it. A session in which that one did not run, because the
+   session before closed while the owner decided, or was lost, refuses the command, once: its facts say `refused`,
+   `"approval": "approved"` and `new_session`, and the model gets the text of section 5. The commands behind it in
+   the same reply are refused with that text too, and nobody is asked about them. What the model asks for once it
+   has read that the shell is new, in this text or in the answer to a view, is for the new shell and runs there,
+   and so is the first command of a Run. Text typed into a command counts as a command. A new start of the shell
+   (`reset`), the file editor, whose paths are absolute, and the platform's own run of the tests need no shell of
+   before. In build mode nobody decides between two calls: a command runs in the session that there is, and its
+   answer says when that one is new (section 3).
+
+   A call that waits keeps no session open, and the session's idle time counts from the end of the last call. So
+   with the defaults, 600 s for both, a session can close before a wait is over. An operator who gives owners longer
+   to decide (`CODING_APPROVAL_SECONDS`) raises `CODING_SESSION_IDLE_SECONDS` as well.
 
 Core's admission of an approve-mode call that is not a view refuses it unless its Action says
 `approved`, whatever the engine did. (A call outside the session asks no admission of the sandbox: for

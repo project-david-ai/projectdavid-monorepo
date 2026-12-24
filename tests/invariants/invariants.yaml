@@ -3126,9 +3126,14 @@ invariants:
       text that is too long to be shown whole is neither asked about nor run, and the model is told to
       make it smaller; the platform's own run of the project's tests (INV-COD-41), whose command no
       model can shorten, is asked about at any length. Only the owner of the call's Run decides, once,
-      while the call waits and the Run has not ended, and an owner under erasure decides nothing; another tenant is told what a missing call tells; the decision is kept on the
-      call's Action and recorded in the Run's ledger with the call's tool and operation and nothing of
-      its content. Which calls outside the session wait for the same yes, and in which mode, says
+      while the call waits and the Run has not ended, and an owner under erasure decides nothing;
+      another tenant is told what a missing call tells; the decision is kept on the call's Action and
+      recorded in the Run's ledger with the call's tool and operation and nothing of its content. An
+      approved command, or a text typed into one, runs only in the shell for which it was written, which
+      is the one in which the last command of the Run ran, or a new one once the model has read that it
+      is new: when that shell has ended by the time of the yes, the command does not run, nor does one
+      behind it in the same reply, which nobody is asked about, and the model is told so and can ask
+      again. Which calls outside the session wait for the same yes, and in which mode, says
       INV-COD-50. The wait is bounded by the operator's setting, and a wait that runs out and a
       decision cannot both win; a Run cancelled while its call waits stops waiting at once. A call
       that is declined, or that nobody decided in time, never reaches the sandbox: its Action ends
@@ -3143,6 +3148,8 @@ invariants:
       - apps/core/src/api/entities_api/services/coding_approval.py::close_wait
       - apps/core/src/api/entities_api/services/coding_approval.py::approval_seconds
       - apps/core/src/api/entities_api/services/coding_approval.py::too_long
+      - apps/core/src/api/entities_api/services/coding_approval.py::written_for
+      - apps/core/src/api/sandbox/services/coding/service.py::CodingService
       - apps/core/src/api/entities_api/services/coding_tool.py::session_mode
       - apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_handle_coding_call
       - apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_proposed
@@ -7999,3 +8006,32 @@ gaps:
       - test_coding_outside.py::test_a_call_to_a_server_is_shown_whole_or_nobody_is_asked_and_it_never_leaves
       - test_coding_terminal.py::test_the_command_line_client_leaves_nothing_of_a_call_out_and_hides_nothing_in_it
       - test_coding_check.py::test_the_owner_who_approves_the_tests_is_shown_every_command_of_them
+
+  - id: GAP-128
+    severity: medium
+    status: closed
+    title: A yes that came late ran a command in another folder than its owner had seen
+    invariants: [INV-COD-27]
+    observed:
+      - apps/core/src/api/sandbox/services/coding/service.py::CodingService
+      - apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_handle_coding_call
+    impact: >-
+      A call that waits for its owner's yes keeps no session open, and a session closes after ten minutes
+      without a call, which is also how long a yes may take by default. A command that was approved after
+      that opened a new session and ran at once in the workspace's top folder, without the variables of the
+      shell for which it had been written, and only its answer said that the shell was new. `rm -rf ./*`,
+      written behind `cd build`, removed everything in the workspace. The workspace is the thread's own copy
+      of the project: its remote repository and the user's own files were not touched.
+    remediation: >-
+      Run an approved command only in the session in which the last command before it ran, and tell the
+      model when that one is gone.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-24 (spec 016 T158): found by a second independent reading of the specifications
+      against the code. The change reaches deployments with the next release of Core and its sandbox. Until
+      then, answer a question within a few minutes or answer no: the model is told so and can ask again.
+    regression_tests:
+      - test_coding_together.py::test_a_yes_that_comes_after_the_session_has_closed_runs_nothing_in_another_folder
+      - test_coding_agent.py::test_a_yes_is_for_the_shell_in_which_the_last_command_ran
+      - test_coding_agent.py::test_which_shell_a_command_was_written_for
+      - test_coding_agent.py::test_a_call_that_follows_another_runs_in_no_other_session

@@ -432,6 +432,18 @@ class CodingMixin:
             self._proposed(tool, arguments) if outside is None else outside.shown
         ):
             waits, refusal = False, coding_approval.TEXT_TOO_LONG
+        ask = None
+        if waits and operation in ("command", "input"):
+            # Whoever says yes to a command says it for the shell that the last ones left, in the
+            # folder where they have seen it. The session can end while they decide.
+            shell, gone = await run_tracked_sync(
+                coding_approval.written_for, run_id, harness.turn
+            )
+            if gone:
+                waits, refusal = False, coding_approval.TEXT_OTHER_SESSION
+            ask = functools.partial(
+                self._ask_session, run_id, harness, tool, arguments, follows=shell
+            )
         async for chunk in self._run_coding_call(
             tool,
             arguments,
@@ -442,6 +454,7 @@ class CodingMixin:
             tool_call_id=tool_call_id,
             waits=waits,
             decision=decision,
+            ask=ask,
             outside=outside,
             refusal=refusal,
         ):
@@ -466,11 +479,11 @@ class CodingMixin:
     ) -> AsyncGenerator[str, None]:
         """One call as its Action, its frames and its answer.
 
-        A model's call asks the session for what its arguments say, and one with ``outside`` asks
-        elsewhere (INV-COD-50); one with a ``refusal`` is answered with that text and asks nobody.
-        The platform's own run of the project's tests (INV-COD-41) gives ``ask``, which gets the
-        Action's id and gives the session's messages, and ``conclude``, which makes of the result
-        what the model reads.
+        A model's call asks the session for what its arguments say, or through ``ask``, which gets
+        the Action's id and gives the session's messages. One with ``outside`` asks elsewhere
+        (INV-COD-50), and one with a ``refusal`` is answered with that text and asks nobody. The
+        platform's own run of the project's tests (INV-COD-41) gives ``conclude`` beside ``ask``,
+        which makes of the result what the model reads.
         """
         harness = self._native_exec.harness
         # A worker ends a turn with calls by leaving the Run waiting for their answers
@@ -633,14 +646,17 @@ class CodingMixin:
         tool: str,
         arguments: Mapping[str, Any],
         action_id: Optional[str],
+        *,
+        follows: Optional[str] = None,
     ) -> AsyncGenerator[Dict[str, Any], None]:
-        """The session's messages of one call, asked for with the call's own token."""
+        """The session's messages of one call, asked for with the call's own token; one that
+        ``follows`` another call runs only in that one's session (INV-COD-27)."""
         if not action_id:
             raise ValueError("The call has no Action.")
         token = coding_tool.mint_token(
             run_id=run_id, attempt_id=harness.epoch_id, action_id=action_id
         )
-        async for message in coding_tool.stream_call(token, tool, arguments):
+        async for message in coding_tool.stream_call(token, tool, arguments, follows):
             yield message
 
     async def _ask_session_together(

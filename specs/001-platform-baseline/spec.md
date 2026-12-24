@@ -42,7 +42,7 @@ mutants:
 | [013-execution-sandbox](../013-execution-sandbox/spec.md) | Execution sandbox (Code Interpreter and computer shell isolation) | INV-SBX-01 to INV-SBX-11, PI-14 | none (GAP-20 to GAP-25, GAP-48, GAP-49, GAP-101 and GAP-131 closed) |
 | [014-agent-harness](../014-agent-harness/spec.md) | Agent harness (Agent Mode execution) | INV-HRN-01 to INV-HRN-10, PI-15 | none (GAP-27 to GAP-30, GAP-65, GAP-71, GAP-73, GAP-74 and GAP-121 closed) |
 | [015-execution-authority](../015-execution-authority/spec.md) | Execution authority (who decides what an execution may do) | INV-AUT-01 to INV-AUT-22 | none (GAP-31 to GAP-35, GAP-37 to GAP-44 and GAP-64 closed; GAP-36 closed under INV-ARC-03) |
-| [016-coding-agent](../016-coding-agent/spec.md) | Coding (coding sessions, thread workspaces, their network and git, the condensation of a coding Run's context, approve mode, steering, Runs that keep running when their stream closes, explorer sub-runs, the owner's network credentials, the egress proxy's cache of anonymous downloads, long outputs, commands in the background, what the repository tells agents, the check of a Run's work by the project's tests, reads that run together and what a Run asks outside its session) | INV-COD-01 to INV-COD-51, PI-16, PI-20, PI-21 | none (GAP-55 to GAP-58, GAP-66 to GAP-69, GAP-72, GAP-79 to GAP-87, GAP-92 to GAP-100, GAP-102, GAP-107, GAP-110, GAP-111, GAP-113, GAP-116, GAP-119, GAP-121, GAP-123 to GAP-127 and GAP-131 closed) |
+| [016-coding-agent](../016-coding-agent/spec.md) | Coding (coding sessions, thread workspaces, their network and git, the condensation of a coding Run's context, approve mode, steering, Runs that keep running when their stream closes, explorer sub-runs, the owner's network credentials, the egress proxy's cache of anonymous downloads, long outputs, commands in the background, what the repository tells agents, the check of a Run's work by the project's tests, reads that run together and what a Run asks outside its session) | INV-COD-01 to INV-COD-51, PI-16, PI-20, PI-21 | none (GAP-55 to GAP-58, GAP-66 to GAP-69, GAP-72, GAP-79 to GAP-87, GAP-92 to GAP-100, GAP-102, GAP-107, GAP-110, GAP-111, GAP-113, GAP-116, GAP-119, GAP-121, GAP-123 to GAP-128 and GAP-131 closed) |
 | [017-outbound-gateway](../017-outbound-gateway/spec.md) | Outbound gateway (the agent egress plane, the browser's and SearxNG's networks, the outbound planes' shared core) | INV-GWY-01 to INV-GWY-06 | none (GAP-59 to GAP-62 closed) |
 | this spec | Platform architecture | INV-ARC-01, INV-ARC-02, INV-ARC-03, INV-ARC-04 | none (GAP-15, GAP-16, GAP-18 and GAP-63 closed) |
 
@@ -428,8 +428,9 @@ Full model: [data-model.md](data-model.md).
   closed a high one the same day (GAP-124, the results of one reply could end a Run and its thread), and one in the
   sandbox (GAP-131, a coding session's memory was looked at too seldom), and one that asked what a stop of Core
   leaves (GAP-132, every open reply stayed in progress and blocked its thread), and a medium one the day after
-  (GAP-126, beside a long task text a Run paid for a summary at nearly every step), and one more
-  (GAP-127, a yes ran more of a long call than its owner was shown): zero
+  (GAP-126, beside a long task text a Run paid for a summary at nearly every step), and two more
+  (GAP-127, a yes ran more of a long call than its owner was shown; GAP-128, a late yes ran a command in another
+  folder than its owner had seen): zero
   critical and zero high gaps are open.
 - **SC-005**: The suite runs offline on a 4-core machine (the tests on MySQL against a server on it,
   in about 13 minutes more): the tests in about 12 minutes and the

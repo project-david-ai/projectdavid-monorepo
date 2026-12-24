@@ -567,7 +567,8 @@ def tool_definitions(
             "name": TERMINAL,
             "description": (
                 "Run a command in a persistent bash shell inside the workspace sandbox. "
-                "The working directory and environment persist between calls. "
+                "Each task starts in a new shell, in the workspace and with an empty /tmp; "
+                "from then on the working directory and environment persist between calls. "
                 f"{NETWORK_ALLOWLIST if network else NETWORK_NONE} "
                 "A call returns when the command finishes or at its timeout in seconds "
                 "(120 unless you give one, at most 600); without one of yours it also "
@@ -1013,16 +1014,18 @@ class CallsNotServed(ValueError):
 
 
 def stream_call(
-    token: str, tool: str, arguments: Mapping[str, Any]
+    token: str, tool: str, arguments: Mapping[str, Any], follows: Optional[str] = None
 ) -> AsyncGenerator[dict[str, Any], None]:
-    """The sandbox's answer to one call, as it comes: output lines, then the result.
+    """The sandbox's answer to one call, as it comes: output lines, then the result. One that
+    ``follows`` another call, named by its Action, is run only in the session where that one ran.
 
     Raises ``httpx.HTTPError`` or ``ValueError`` when the sandbox cannot be reached or refuses
     the call; the caller turns that into a fixed text.
     """
-    return _stream(
-        coding_call_url(), {"token": token, "tool": tool, "arguments": dict(arguments)}
-    )
+    payload = {"token": token, "tool": tool, "arguments": dict(arguments)}
+    if follows is not None:
+        payload["follows"] = follows
+    return _stream(coding_call_url(), payload)
 
 
 def stream_calls(

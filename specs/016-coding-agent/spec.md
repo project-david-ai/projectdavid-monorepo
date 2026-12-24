@@ -1029,8 +1029,10 @@ Phase 2 (coding tools):
   view MUST run only after the owner of its Run approves it: until then the Run MUST wait for its
   client, the owner's stream MUST show all that the call would do (never stored), and Core's
   admission MUST refuse the call. A call that is too long to be shown whole MUST NOT be asked about or run,
-  and the model MUST be told so (T157). Only the Run's owner MUST be able to decide, once, while the call
-  waits, and the decision MUST be recorded in the Run's ledger without the call's content. The
+  and the model MUST be told so (T157). An approved command MUST run only in the shell for which it was
+  written: when the session has ended meanwhile, it and the commands behind it in the same reply MUST NOT run,
+  and the model MUST be told that the shell is a new one (T158). Only the Run's owner MUST be able to decide,
+  once, while the call waits, and the decision MUST be recorded in the Run's ledger without the call's content. The
   wait MUST be bounded by the operator's setting and MUST stop when the Run ends; a call that is
   declined or not decided in time MUST NOT run, and the model MUST be told so in a fixed text.
   Coding calls MUST NOT be handed to a client's tool runner, and an owner MUST NOT write them

@@ -28,11 +28,13 @@ class _Service:
 
     def __init__(self, fails=False):
         self.calls = []
+        self.follows = []
         self.closed = []
         self.fails = fails
 
-    async def call(self, admission, tool, arguments, on_output=None):
+    async def call(self, admission, tool, arguments, on_output=None, follows=None):
         self.calls.append((admission, tool, arguments))
+        self.follows.append(follows)
         if self.fails:
             raise RuntimeError("/srv/secret: the guest died")
         await on_output("hello\n")
@@ -91,6 +93,22 @@ def test_an_admitted_call_streams_its_output_then_its_result(client, monkeypatch
         "build",
     )
     assert (tool, arguments) == ("terminal", {"command": "echo hello"})
+    assert service.follows == [None]
+
+
+def test_a_call_that_waited_for_a_yes_names_the_command_before_it(client, monkeypatch):
+    service = _Service()
+    monkeypatch.setitem(installed.state, "service", service)
+
+    async def admit(token):
+        return dict(ADMITTED)
+
+    monkeypatch.setattr(routes, "admit_coding_call", admit)
+    assert _call(client, follows="act_0").status_code == 200
+    assert service.follows == ["act_0"]
+    # an Action's id and nothing longer
+    assert _call(client, follows="a" * 65).status_code == 422
+    assert len(service.calls) == 1
 
 
 def test_a_refused_call_runs_nothing_and_closes_that_attempts_session(

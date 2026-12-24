@@ -42,6 +42,7 @@ import tempfile
 import threading
 import time
 import zipfile
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -287,13 +288,17 @@ class _Sandbox:
         self.groups: list = []
         self.together = together or self._last_first
 
-    async def stream_call(self, token, tool, arguments):
+    async def stream_call(self, token, tool, arguments, follows=None):
         claims = jwt.decode(token, SECRET, algorithms=["HS256"])
         admitted = _admit(claims)
         checks = tool == "check"
         (self.checks if checks else self.calls).append(
             SimpleNamespace(
-                claims=claims, tool=tool, arguments=dict(arguments), admitted=admitted
+                claims=claims,
+                tool=tool,
+                arguments=dict(arguments),
+                admitted=admitted,
+                follows=follows,
             )
         )
         if self.fail is not None:
@@ -1478,6 +1483,132 @@ def test_an_owner_is_shown_all_of_a_call_or_is_not_asked_and_nothing_runs(
 
 
 @pytest.mark.invariant("INV-COD-27")
+def test_a_yes_is_for_the_shell_in_which_the_last_command_ran(
+    db, make, sandbox, no_pause, monkeypatch
+):
+    """The sandbox is told after which command another one was written, and it finds that shell
+    gone: nothing behind it in the same reply is asked about, and what the model writes after it
+    was told is for the new shell."""
+    from src.api.entities_api.services import coding_approval
+
+    gone = coding_approval.TEXT_OTHER_SESSION
+
+    def answer(tool, arguments):
+        if arguments["command"] == "rm -rf ./*":
+            yield _result(gone, outcome="refused", rest=gone, session_opened=True)
+        else:
+            yield _result("[exit code: 0]", exit_code=0)
+
+    double = sandbox(answer=answer)
+    bundle = _bundle(db, make, mode="approve")
+    steps = [["cd build"], ["rm -rf ./*", "make", "y"], ["cd build && rm *"], ["make"]]
+    script = [
+        (
+            "calls",
+            [("terminal", {"command": each, "is_input": each == "y"}) for each in step],
+        )
+        for step in steps
+    ]
+    frames, run, waiting = _approve_play(
+        db, bundle, [*script, ("answer",)], lambda frame: "approve", monkeypatch
+    )
+    assert _status(run) == "completed"
+    asked = [wait.frame["command"] for wait in waiting]
+    assert asked == ["cd build", "rm -rf ./*", "cd build && rm *", "make"]
+    assert [call.arguments["command"] for call in double.calls] == asked
+    ids = [call.claims["action_id"] for call in double.calls]
+    # each names the command before it, but the first one and the one that knows of the new shell
+    assert [call.follows for call in double.calls] == [None, ids[0], None, ids[2]]
+
+    told = [m.content for m in _tool_messages(db, bundle.thread.id)]
+    assert told[1:4] == [f"{coding_tool.TEXT_NEW_SESSION}\n{gone}", gone, gone]
+    assert "Make the call again if it still fits" in gone
+    results = [f for f in _coding_frames(frames) if f["type"] == "coding_result"]
+    assert [f["outcome"] for f in results] == ["ok"] + ["refused"] * 3 + ["ok"] * 2
+    assert [f.get("new_session") for f in results] == [None, True] + [None] * 4
+    # who follows the Run reads why
+    shown = [f for f in _coding_frames(frames) if f["type"] == "coding_output"]
+    assert [f["content"] for f in shown] == [gone] * 3
+    kept = [
+        action.result.get("approval")
+        for action in db.query(Action)
+        .filter(Action.run_id == run.id, Action.tool_name == "terminal")
+        .order_by(Action.turn_index, Action.triggered_at)
+    ]
+    assert kept == ["approved"] * 2 + [None] * 2 + ["approved"] * 2
+
+
+RAN, NOT_RUN = {"outcome": "ok"}, {"outcome": "refused"}
+OPENED = {"new_session": True}
+
+
+@pytest.mark.invariant("INV-COD-27")
+@pytest.mark.parametrize(
+    "calls, shell, gone",
+    [
+        ([], None, False),
+        ([(1, "command", RAN)], 0, False),
+        ([(1, "input", RAN), (2, "reset", RAN)], 1, False),
+        # what ran in no shell leaves the last one as it is
+        (
+            [(1, "command", RAN)]
+            + [
+                (2, "command", {"outcome": outcome})
+                for outcome in ("refused", "declined", "expired")
+            ]
+            + [(3, name, RAN) for name in ("view", "create", "check", "plan")],
+            0,
+            False,
+        ),
+        # the model has read that the shell is a new one, and has run nothing there
+        ([(1, "command", RAN), (2, "view", {**RAN, **OPENED})], None, False),
+        ([(1, "command", RAN), (2, "check", {**RAN, **OPENED})], None, False),
+        ([(1, "command", RAN), (2, "command", {**NOT_RUN, **OPENED})], None, False),
+        # or has, in whatever order calls of the same second are read
+        ([(1, "command", RAN), (2, "command", {**RAN, **OPENED})], 1, False),
+        ([(1, "view", {**RAN, **OPENED}), (1, "command", RAN)], 1, False),
+        ([(1, "command", RAN), (1, "view", {**RAN, **OPENED})], 0, False),
+        # a call that failed says nothing of the shell, and a lost worker's shell is gone
+        ([(1, "command", RAN), (2, "command", {"outcome": "failed"})], 0, False),
+        ([(1, "command", RAN), (2, "command", {"outcome": "unknown"})], 1, False),
+        # the command stands behind others in its reply, whose answers the model has not read
+        ([(9, "command", RAN)], 0, False),
+        ([(1, "command", RAN), (9, "command", RAN)], 1, False),
+        ([(1, "command", RAN), (9, "command", {"outcome": "failed"})], 0, False),
+        ([(1, "command", RAN), (9, "view", {**RAN, **OPENED})], 0, True),
+        ([(1, "command", RAN), (9, "command", {**NOT_RUN, **OPENED})], 0, True),
+        ([(9, "command", RAN), (9, "command", {**NOT_RUN, **OPENED})], 0, True),
+        # what it knew was a new shell already
+        ([(9, "view", {**RAN, **OPENED})], None, False),
+        ([(9, "view", {**RAN, **OPENED}), (9, "command", RAN)], 1, False),
+        ([(9, "command", RAN), (9, "view", {**RAN, **OPENED})], 0, False),
+        ([(9, "command", {**RAN, **OPENED})], 0, False),
+    ],
+)
+def test_which_shell_a_command_was_written_for(db, make, calls, shell, gone):
+    from src.api.entities_api.services import coding_approval
+
+    bundle, other = _bundle(db, make), _bundle(db, make)
+    actions = []
+    for turn, operation, result in calls:
+        action = make.action(bundle.run)
+        action.tool_name = {"plan": v.CODING_CHECK, "view": "file_editor"}.get(
+            operation, "file_editor" if operation == "create" else "terminal"
+        )
+        action.function_args, action.result = {"operation": operation}, result
+        action.turn_index = turn
+        # two calls of one turn can have the same second
+        action.triggered_at = datetime(2026, 1, 1, 0, turn)
+        actions.append(action)
+    another = make.action(other.run)
+    another.tool_name, another.function_args = "terminal", {"operation": "command"}
+    another.result, another.turn_index = RAN, 8
+    db.commit()
+    known = None if shell is None else actions[shell].id
+    assert coding_approval.written_for(bundle.run.id, 9) == (known, gone)
+
+
+@pytest.mark.invariant("INV-COD-27")
 def test_a_long_call_runs_where_nobody_decides_on_it(
     db, make, sandbox, no_pause, monkeypatch
 ):
@@ -1488,7 +1619,8 @@ def test_a_long_call_runs_where_nobody_decides_on_it(
     frames, _, _ = _play(db, _bundle(db, make), script)
     assert [(call.tool, call.arguments) for call in double.calls] == calls
     # and what the stream shows of it has the bound of an output, or of a path
-    command, path, *_ = [f for f in _coding_frames(frames) if f["type"] == "coding_call"]
+    shown = [f for f in _coding_frames(frames) if f["type"] == "coding_call"]
+    command, path = shown[:2]
     assert len(command["command"]) < 250 and len(path["path"]) < 4_200
     assert "characters omitted" in command["command"]
     assert "characters omitted" in path["path"]
@@ -2447,11 +2579,11 @@ class _GatedSandbox(_Sandbox):
         self.gate = asyncio.Event()
         self.reached = asyncio.Event()
 
-    async def stream_call(self, token, tool, arguments):
+    async def stream_call(self, token, tool, arguments, follows=None):
         if len(self.calls) + 1 == self.gate_at:
             self.reached.set()
             await self.gate.wait()
-        async for message in super().stream_call(token, tool, arguments):
+        async for message in super().stream_call(token, tool, arguments, follows):
             yield message
 
 
@@ -5454,6 +5586,57 @@ def test_a_session_closes_when_it_is_idle_too_old_or_past_its_cpu_time(
     ]
 
 
+@pytest.mark.invariant("INV-COD-27")
+def test_a_call_that_follows_another_runs_in_no_other_session(coding):
+    from sandbox.services.coding.session import TEXT_OTHER_SESSION
+    from src.api.entities_api.services import coding_approval
+
+    assert TEXT_OTHER_SESSION == coding_approval.TEXT_OTHER_SESSION
+    service = coding.default
+    admission = _admission()
+    tree = _tree(service, admission)
+
+    def call(number, command, follows=None):
+        return coding.run(
+            service.call(
+                _admission(action_id=f"act_{number}"),
+                "terminal",
+                {"command": command},
+                follows=follows,
+            )
+        )
+
+    def closed():
+        (session,) = service.live_sessions()
+        idle = session.last_call_at + service.settings.idle_seconds + 1
+        coding.run(service.sweep(now=idle))
+        assert session.closed_reason == "idle"
+
+    assert call(1, "mkdir build && cd build")["outcome"] == "ok"
+    assert call(2, "touch kept && pwd", follows="act_1")["text"].startswith(
+        f"{tree}/build\n"
+    )
+    closed()
+    refused = call(3, "touch ran", follows="act_2")
+    assert (refused["outcome"], refused["exit_code"]) == ("refused", None)
+    assert refused["text"] == refused["rest"] == TEXT_OTHER_SESSION
+    assert refused["session_opened"] is True
+    assert sorted(path.name for path in tree.rglob("*")) == ["build", "kept"]
+    # once: the model knows it then, whatever its next call names
+    assert call(4, "touch ran", follows="act_2")["outcome"] == "ok"
+    assert (tree / "ran").exists()
+    closed()
+    # it says so too when a view has opened the session and said it already
+    view = {"command": "view", "path": str(tree)}
+    opened = coding.run(service.call(admission, "file_editor", view))
+    refused = call(5, "touch again", follows="act_4")
+    assert opened["session_opened"] is refused["session_opened"] is True
+    assert refused["text"] == TEXT_OTHER_SESSION and not (tree / "again").exists()
+    closed()
+    # what follows nothing runs in any
+    assert call(6, "touch again")["outcome"] == "ok" and (tree / "again").exists()
+
+
 @pytest.mark.invariant("INV-COD-06")
 def test_every_session_bound_has_a_default_and_refuses_a_value_that_is_not_positive():
     from sandbox.services.coding.settings import (
@@ -5872,6 +6055,7 @@ def test_what_a_background_process_writes_between_two_calls_is_kept(terminal, tm
     assert terminal("echo mine")["text"].startswith("from the background\nmine\n")
 
 
+@pytest.mark.invariant("INV-COD-27")
 @pytest.mark.invariant("INV-COD-40")
 @pytest.mark.invariant("INV-COD-45")
 @pytest.mark.invariant("INV-COD-46")
@@ -5886,8 +6070,10 @@ def test_the_model_is_told_when_a_call_returns_and_what_becomes_of_its_command()
         f"{defaults.no_output_seconds} seconds without new output, so give one to a command "
         "that may be silent for longer, such as a long test run."
     ) in description
-    # a command that goes on, one in the background, a long output
+    # a command that goes on, one in the background, a long output, and before a task's first
+    # command where that one will run
     for said in (
+        "Each task starts in a new shell, in the workspace and with an empty /tmp",
         "an empty command waits for it and reads more output",
         "another command moves it to the background",
         f"at most {['none', 'one', 'two', 'three', 'four'][defaults.background_commands]} run",
@@ -7250,7 +7436,7 @@ def test_a_client_that_goes_away_cuts_none_of_a_runs_last_steps_short(
                 leave()
 
     class Waiting(_Sandbox):
-        async def stream_call(self, token, tool, arguments):
+        async def stream_call(self, token, tool, arguments, follows=None):
             leave()
             await asyncio.Event().wait()
             yield

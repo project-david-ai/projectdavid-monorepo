@@ -1069,3 +1069,12 @@ mutants:
         replace: "    command = exact(event.command).rstrip()\n"
     tests: [test_coding_terminal.py::test_the_command_line_client_leaves_nothing_of_a_call_out_and_hides_nothing_in_it]
     rationale: "A line of a command stands in the transcript like a call or a result of its own."
+
+  - id: M-COD27-73
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "                \"Each task starts in a new shell, in the workspace and with an empty /tmp; \"\n                \"from then on the working directory and environment persist between calls. \"\n"
+        replace: "                \"The working directory and environment persist between calls. \"\n"
+    tests: [test_coding_agent.py::test_the_model_is_told_when_a_call_returns_and_what_becomes_of_its_command]
+    rationale: "The first command of a thread's next task is written for the folder in which the task before it ended."

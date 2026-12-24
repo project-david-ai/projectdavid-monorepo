@@ -52,6 +52,7 @@ from .session import (
     TEXT_ENDED,
     TEXT_IN_USE,
     TEXT_NO_UNDO,
+    TEXT_OTHER_SESSION,
     TEXT_PARAMETER,
     TEXT_PLAN,
     TEXT_SANDBOX_FULL,
@@ -666,8 +667,15 @@ class CodingService:
         tool: str,
         arguments: Mapping[str, Any],
         on_output: Callable[[str], Awaitable[None]] | None = None,
+        *,
+        follows: str | None = None,
     ) -> dict[str, Any]:
-        """One coding call of an admitted attempt. Every outcome is a result, never a raise."""
+        """One coding call of an admitted attempt. Every outcome is a result, never a raise.
+
+        A call that ``follows`` another one was written for the session in which that one ran, and
+        its owner has said yes to it for the shell that they saw there (INV-COD-27). Another
+        session refuses it, once: then the model knows, whatever its next call names.
+        """
         operation = operation_of(tool, arguments)
         if not self._serves(admission):
             return refused(TEXT_UNAVAILABLE, operation, "failed")
@@ -677,8 +685,14 @@ class CodingService:
         session = await self._session(admission, operation)
         if isinstance(session, dict):
             return session
-        result = await self._run(session, tool, request, operation, on_output)
-        return _with_opening(result, session)
+        if follows is None or follows in session.actions or session.refused_once:
+            result = await self._run(session, tool, request, operation, on_output)
+            return _with_opening(result, session)
+        session.refused_once = True
+        result = _with_opening(refused(TEXT_OTHER_SESSION, operation), session)
+        # Said again when a view has opened the session: Core knows by it that the calls behind
+        # this one in the same reply were written for the other session too.
+        return {**result, "session_opened": True, "rest": TEXT_OTHER_SESSION}
 
     async def call_together(
         self,

@@ -36,6 +36,13 @@ TEXT_WORKSPACES = (
 )
 TEXT_UNAVAILABLE = "The coding session is not available."
 TEXT_ENDED = "The coding session ended."
+#: The answer to a command that was written for a session which is gone (INV-COD-27). Core gives the
+#: same text to the calls behind it in the same reply.
+TEXT_OTHER_SESSION = (
+    "This command was not run: it was written for the session before, and the shell has started "
+    "again since. It stands in the workspace's top folder now, without the variables that were "
+    "set. Make the call again if it still fits, from the folder that it needs."
+)
 TEXT_NO_UNDO = "There is no edit of this file to undo."
 TEXT_PLAN = helper.TEXT_PLAN
 TEXT_PARAMETER = helper.TEXT_PARAMETER
@@ -295,6 +302,8 @@ class CodingSession:
     guide: dict[str, Any] | None = None
     #: No answer has said yet that the session is new.
     fresh: bool = True
+    #: A command that was written for another session has been refused here (INV-COD-27).
+    refused_once: bool = False
     #: The state in which the Run found the workspace is recorded (INV-COD-42).
     noted: bool = False
     #: Where the guest finds the state that the thread began with.

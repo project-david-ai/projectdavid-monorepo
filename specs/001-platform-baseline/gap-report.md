@@ -87,9 +87,10 @@ INV-COD-13 and INV-COD-49 restated, no amendment; how often a sandbox's memory i
 registered and closed with INV-SBX-06 and INV-COD-03 restated, no amendment; what a stop of Core leaves: INV-RUN-12,
 GAP-132 registered and closed, no amendment; when a coding Run pays for a summary: GAP-126 registered and
 closed with INV-COD-12, INV-COD-13 and INV-COD-36 restated, no amendment; a second independent reading of the coding agent: GAP-127 registered and closed with INV-COD-27
-restated, no amendment) |
+restated, no amendment), 2026-12-24 (the same reading: GAP-128 registered and closed with INV-COD-27 restated,
+no amendment) |
 **Constitution**: v6.3.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (209 invariants, 125 gaps: 1 open, 124 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` (209 invariants, 126 gaps: 1 open, 125 closed)
 
 ## Summary
 
@@ -141,10 +142,10 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   sent at once and then ended the Run and every later one of its thread (GAP-124), a stop of Core, which left
   every reply that was being written in progress and its thread without a next Run (GAP-132), and the Llama models'
   worker, which lost the calls that came as data and completed the Run (GAP-117).
-- **70 medium** and **22 low**, all closed but one medium, GAP-53, open by decision since
+- **71 medium** and **22 low**, all closed but one medium, GAP-53, open by decision since
   2026-12-19: the legacy truncation of every Run that is not a coding Run leaves out the task
   first and may cut through a tool exchange (GAP-126 on 2026-12-24, GAP-80 to GAP-94, GAP-97 to GAP-100, GAP-102, GAP-109 to GAP-116 and GAP-118 to
-  GAP-123, GAP-125 and GAP-127 on 2026-12-23, GAP-72 and
+  GAP-123, GAP-125 and GAP-127 on 2026-12-23, GAP-128 on 2026-12-24, GAP-72 and
   GAP-75 to GAP-79 on 2026-12-22, GAP-68 to GAP-71 on 2026-12-21, GAP-57 to GAP-64 on 2026-12-20, GAP-51 and GAP-55 on 2026-12-19, GAP-46, GAP-47 and GAP-50 on
   2026-12-18, GAP-45 on
   2026-12-17,
@@ -394,10 +395,11 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   written stayed `in_progress`, and its thread took no further Run (GAP-132, high, run execution context).
 - **1 more found by that check, closed** (2026-12-24): a summary was paid for whenever a context was full, so beside
   a long task text at nearly every step (GAP-126, medium, coding context).
-- **1 found by a second independent reading of the coding agent, closed** (2026-12-23): an owner was asked for a
-  yes to a long call and was not shown all of it (GAP-127, medium, coding context).
+- **2 found by a second independent reading of the coding agent, closed** (2026-12-23 and 2026-12-24): an owner was
+  asked for a yes to a long call and was not shown all of it (GAP-127, medium, coding context), and a yes that came
+  late ran a command in another folder than its owner had seen (GAP-128, medium, coding context).
 
-All 125 gaps are registered: 124 are closed, and GAP-53 is open by decision, encoded as a strict
+All 126 gaps are registered: 125 are closed, and GAP-53 is open by decision, encoded as a strict
 expected failure. GAP-21 to GAP-24, all of the sandbox context,
 were first left open on purpose (the story that asked for the work forbade replacing production
 before acceptance, and each of them changes what operators run today); on 2026-12-14 the
@@ -521,6 +523,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-132 | high | closed 2026-12-23 | III, X | INV-RUN-12 | A stop of Core left every reply that was being written in progress, and its thread took no further Run |
 | GAP-126 | medium | closed 2026-12-24 | X | INV-COD-13, INV-COD-36 | Beside a long task text a coding Run paid for a summary at nearly every step |
 | GAP-127 | medium | closed 2026-12-23 | X | INV-COD-27 | An owner was asked for a yes to a long call and was not shown all of it |
+| GAP-128 | medium | closed 2026-12-24 | X | INV-COD-27 | A yes that came late ran a command in another folder than its owner had seen |
 | GAP-117 | high | closed 2026-12-23 | III | INV-RUN-09 | On Llama models a call that came as data was lost, and the Run was completed after its first reply |
 | GAP-12 | low | closed 2026-12-12 | III | INV-CNV-01 | The detailed thread read never reports the owner |
 | GAP-34 | low | closed 2026-12-16 | I | INV-AUT-06 | Updating an Assistant read back another tenant's vector store |
@@ -3087,7 +3090,7 @@ Found while the client was given the words for commands in the background.
 - **For a user**: until a version with it is installed, answer n to a question beneath `[terminal reset]`; the
   model is told so and can call again.
 
-## What an owner decides on (closed on 2026-12-23)
+## What an owner decides on (closed on 2026-12-23 and 2026-12-24)
 
 Found by a second independent reading of the coding agent's specifications against its code, and played on the
 real client and engine.
@@ -3116,6 +3119,30 @@ real client and engine.
 - **Guard**: M-COD27-38 to M-COD27-54, M-COD50-27.
 - **For a user**: until a version with it is installed, answer n to a question beneath `... more lines`; the model is
   told so and can write the file in parts.
+
+### GAP-128: a yes that came late ran a command in another folder than its owner had seen (closed)
+
+- **Where it was**: the sandbox's `services/coding/service.py::CodingService`, which opened a session for whatever
+  call it admitted, and Core (`coding_mixin.py::_handle_coding_call`), which did not say for which one it was approved.
+- **Impact**: a call that waits for its owner's yes keeps no session open, and a session closes after 600 s without a
+  call, which is also how long a yes may take by default. A command that was approved after that ran at once in the
+  workspace's top folder, without the variables of the shell for which it had been written, and only its answer said
+  that the shell was new. `rm -rf ./*`, written behind `cd build` and approved for that folder, left nothing in the
+  workspace. So did a session that ended for another reason while its owner decided. The workspace is the thread's
+  own copy of the project: its remote repository and the user's own files were not touched.
+- **Resolution**: Core names to the sandbox the last command that ran before, and a session in which that one did not
+  run refuses the command, says that the shell is new, and is asked again by a model that knows it. The commands behind
+  it in the same reply are refused without a question. The definition of `terminal` says that each task starts in a new
+  shell. INV-COD-27 is restated.
+- **Regression tests**:
+  `test_coding_together.py::test_a_yes_that_comes_after_the_session_has_closed_runs_nothing_in_another_folder`, on
+  Core's engine with the sandbox's own route, service and shell, and
+  `test_coding_agent.py::test_a_yes_is_for_the_shell_in_which_the_last_command_ran`,
+  `test_coding_agent.py::test_which_shell_a_command_was_written_for` and
+  `test_coding_agent.py::test_a_call_that_follows_another_runs_in_no_other_session`.
+- **Guard**: M-COD27-55 to M-COD27-73.
+- **For a user**: until a version with it is installed, answer a question within a few minutes, or answer no; the model
+  is told so and can ask again.
 
 ## What the egress proxy asks of a request (closed on 2026-12-23)
 
