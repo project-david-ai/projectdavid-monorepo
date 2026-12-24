@@ -58,7 +58,9 @@ functions and 45 mutants guard both. One coding task on every kind of model, on 
 that Llama's worker offered its tools as data and read its calls from the text alone: INV-RUN-09 is restated,
 GAP-117 records the defect and its closure (T061), and a test function and 5 mutants guard it. The log of those
 runs held every conversation with two kinds of model. INV-RUN-11 says that no line of it holds what is said in a
-run, GAP-122 records the defect and its closure (T062), and five test functions and 20 mutants guard it. The
+run, GAP-122 records the defect and its closure (T062, T064), and six test functions and 27 mutants guard it. An
+independent reading of the whole change then asked what a stop of Core leaves. INV-RUN-12 says that it leaves no
+run behind, GAP-132 records the defect and its closure (T065), and three test functions and 5 mutants guard it. The
 shared method is recorded in
 [001 research](../001-platform-baseline/research.md).
 

@@ -18,10 +18,27 @@ class RequestActivityRegistry:
     def __init__(self) -> None:
         self._lock = Lock()
         self._counts: Counter[str] = Counter()
+        self._open: set[_RequestActivity] = set()
 
     def active_count(self, user_id: str) -> int:
         with self._lock:
             return self._counts[user_id]
+
+    def _begin(self) -> "_RequestActivity":
+        activity = _RequestActivity(self)
+        with self._lock:
+            self._open.add(activity)
+        return activity
+
+    async def requests_ended(self, seconds: float) -> None:
+        """Wait until the requests that this process serves have ended, at most ``seconds``. A
+        request that a stop of the process cancelled ends after the last steps of its Run.
+        """
+        waits = [asyncio.create_task(one.ended.wait()) for one in tuple(self._open)]
+        if waits:
+            _, still = await asyncio.wait(waits, timeout=seconds)
+            for wait in still:
+                wait.cancel()
 
     def _register(self, activity: "_RequestActivity", user_id: str) -> None:
         with self._lock:
@@ -73,6 +90,8 @@ class RequestActivityRegistry:
             if activity.closed:
                 return
             activity.closed = True
+            activity.ended.set()
+            self._open.discard(activity)
             for user_id in activity.users:
                 self._counts[user_id] -= 1
                 if self._counts[user_id] == 0:
@@ -85,6 +104,7 @@ class _RequestActivity:
         self.registry = registry
         self.users: set[str] = set()
         self.closed = False
+        self.ended = asyncio.Event()
 
 
 request_activity = RequestActivityRegistry()
@@ -245,7 +265,7 @@ class RequestActivityMiddleware:
             await self.app(scope, receive, send)
             return
 
-        activity = _RequestActivity(self.registry)
+        activity = self.registry._begin()
         token = _current_request.set(activity)
         try:
             await self.app(scope, receive, send)

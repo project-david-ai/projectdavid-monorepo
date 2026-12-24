@@ -17,12 +17,13 @@ and access ([002](../002-identity-access/spec.md)), threads from Conversation
 ([004](../004-agent-configuration/spec.md)); it publishes the run status language that the
 execution ledger ([006](../006-execution-ledger/spec.md)), accounting
 ([007](../007-inference-accounting/spec.md)) and the SDK ([012](../012-client-sdk/spec.md))
-follow. Its rules are the invariants `INV-RUN-01` to `INV-RUN-11` and the process invariants
+follow. Its rules are the invariants `INV-RUN-01` to `INV-RUN-12` and the process invariants
 `PI-01`, `PI-12`, `PI-13`, `PI-17` and `PI-19` in [contracts/invariants.md](contracts/invariants.md),
 proved by tests in `tests/invariants/test_runs.py`, for INV-RUN-08
 `tests/invariants/test_prompt_cache.py`, for INV-RUN-09 and PI-13
 `tests/invariants/test_run_completion.py`, for INV-RUN-10, INV-RUN-11 and PI-13 on every worker
-`tests/invariants/test_coding_reply_ends.py`, for PI-17 `tests/invariants/test_tool_history.py` and for PI-19
+`tests/invariants/test_coding_reply_ends.py`, for INV-RUN-12
+`tests/invariants/test_coding_agent.py`, for PI-17 `tests/invariants/test_tool_history.py` and for PI-19
 `tests/invariants/test_coding_condensation.py`, where the open gap `GAP-53` is a strict expected
 failure.
 
@@ -383,6 +384,9 @@ conversation, and long after its owner has deleted it.
   closed stream's cancel: it goes on until it ends or its owner cancels it, and the owner follows
   its stream again with `GET /v1/runs/{run_id}/stream`; every other run is still cancelled when its
   stream closes (016: PI-21, INV-HRN-06 in [014](../014-agent-harness/spec.md)).
+- Core stops while replies are being written, as at every release: those that do not end within four seconds are
+  cancelled, their runs end as `cancelled`, and their threads take the next run (INV-RUN-12; GAP-132 closed
+  2026-12-23). A process that is killed leaves its runs `in_progress`, and their owners can cancel them.
 - A coding run that declares explorers (016 T081) may start explorers: runs of its own owner that
   the engine creates through its own entry point, bound to the run by the reserved metadata key
   `coding_explorer` (INV-AUT-03 in [015](../015-execution-authority/spec.md)), each streamed
@@ -493,6 +497,9 @@ conversation, and long after its owner has deleted it.
   chat or a coding task. A line MUST name the run where it speaks of one, and MAY name the model, the tool, sizes
   and what failed. The beginning of what a model's server says of its own failure MAY be written, without known
   secrets and without the key of the call; an error that Core raises MUST NOT carry it. Invariant: INV-RUN-11.
+- **FR-017** (a stop in order leaves no run behind): When the API is asked to stop, every run whose reply is still being
+  written MUST end before the process does, as after its owner's cancel, whether its client watches it or not. The
+  time for it MUST be limited, and shorter than what a container is given. Invariant: INV-RUN-12.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -540,7 +547,10 @@ Full model: [data-model.md](data-model.md).
   same day with INV-RUN-09 restated; its regression test and 5 required mutants guard it. GAP-122 (medium: two
   workers wrote every conversation into Core's log, and a call that could not be read, the computer's commands
   and the interpreter's errors stood there too) was found in the log of the same runs and closed that day with
-  INV-RUN-11, which is new; its regression tests and 27 required mutants guard it.
+  INV-RUN-11, which is new; its regression tests and 27 required mutants guard it. GAP-132 (high: a stop of Core
+  left every reply that was being written `in_progress`, and its thread refused the next run) was found by an
+  independent reading and closed that day with INV-RUN-12, which is new; its regression tests and 5 required
+  mutants guard it.
 - **SC-004**: The run status vocabulary is identical across runs, the ledger, the reconciler and
   the SDK (INV-ARC-02 in [001](../001-platform-baseline/spec.md), PI-11 in
   [012](../012-client-sdk/spec.md)).

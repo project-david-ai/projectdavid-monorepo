@@ -26,6 +26,7 @@ from __future__ import annotations
 import ast
 import asyncio
 import base64
+import configparser
 import contextlib
 import errno
 import importlib
@@ -2674,6 +2675,90 @@ def test_the_owners_cancel_and_the_processs_stop_end_a_run_that_keeps_running(
     assert entries[-1][1] == {"end": "1"} and ttl == 600 * 1000
     # The API stops them when its process stops.
     assert coding_frames.stop_all in create_app(init_db=False).router.on_shutdown
+
+
+@pytest.mark.invariant("INV-RUN-12", "PI-21")
+@pytest.mark.parametrize("kind", ["chat", "coding", "coding, kept"])
+def test_a_stop_of_core_lets_every_open_reply_end_its_run(
+    kind, db, make, sandbox, no_pause, frame_store, monkeypatch
+):
+    """The server gives the open replies some seconds and then cancels their requests. Once the
+    last shutdown handler has returned it cancels all that still goes on, the last steps of a Run
+    included."""
+    from src.api.entities_api.app import create_app
+    from src.api.entities_api.services import request_activity as activity
+
+    coding = kind != "chat"
+    bundle = _bundle(db, make, agent_mode=coding, declared=coding)
+    script = [("call", "terminal", {"command": "ls"})] * coding + [("hang",)]
+    engine, ask = _route(
+        monkeypatch, db, bundle, script, keep_running=kind == "coding, kept"
+    )
+    reached = asyncio.Event()
+    engine.on_turn = lambda turn: reached.set() if turn == len(script) else None
+
+    async def app(scope, receive, send):
+        await (await ask())(scope, receive, send)
+
+    async def receive():
+        await asyncio.Event().wait()  # its client stays
+
+    async def send(message):
+        return None
+
+    async def serve():
+        scope = {"type": "http", "asgi": {"spec_version": "2.4"}}
+        served = activity.RequestActivityMiddleware(app)(scope, receive, send)
+        request = asyncio.create_task(served)
+        await asyncio.wait_for(reached.wait(), 60)
+        request.cancel(msg="Task cancelled, timeout graceful shutdown exceeded")
+        for handler in create_app(init_db=False).router.on_shutdown:
+            await handler()
+        assert request.done()
+
+    asyncio.run(serve())
+    db.expire_all()
+    assert _status(db.get(Run, bundle.run.id)) == "cancelled"
+    actions = db.query(Action).filter(Action.run_id == bundle.run.id).all()
+    assert [_status(action) for action in actions] == ["completed"] * coding
+
+
+@pytest.mark.invariant("INV-RUN-12")
+def test_a_stop_of_core_does_not_wait_for_ever(monkeypatch):
+    """A request that does not end holds the stop up for its seconds and no longer."""
+    from src.api.entities_api.services import coding_frames
+    from src.api.entities_api.services import request_activity as activity
+
+    monkeypatch.setattr(coding_frames, "STOP_SECONDS", 0.05)
+
+    async def app(scope, receive, send):
+        await asyncio.Event().wait()
+
+    async def serve():
+        request = asyncio.create_task(
+            activity.RequestActivityMiddleware(app)({"type": "http"}, None, None)
+        )
+        await asyncio.sleep(0)
+        await asyncio.wait_for(coding_frames.stop_all(), 30)
+        assert not request.done()
+        assert asyncio.all_tasks() == {asyncio.current_task(), request}
+
+    asyncio.run(serve())
+
+
+@pytest.mark.invariant("INV-RUN-12")
+def test_the_api_stops_within_the_time_that_a_container_is_given(code_root):
+    """Docker and supervisord both kill what has not ended ten seconds after they asked."""
+    from src.api.entities_api.services import coding_frames
+
+    path = code_root / "apps/core/docker/api/supervisord.conf"
+    found = configparser.RawConfigParser(inline_comment_prefixes=(";", "#"))
+    found.read_string(path.read_text(encoding="utf-8"))
+    api = found["program:entities_api"]
+    limit = re.search(r"--timeout-graceful-shutdown (\d+)(?!\S)", api["command"])
+    assert limit is not None, "without a limit the server waits for every open reply"
+    assert int(limit[1]) + coding_frames.STOP_SECONDS <= 8
+    assert int(api.get("stopwaitsecs", "10")) == 10
 
 
 async def _frames(*texts):

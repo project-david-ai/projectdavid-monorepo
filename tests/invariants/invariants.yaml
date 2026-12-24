@@ -637,6 +637,26 @@ invariants:
       - apps/core/src/api/entities_api/orchestration/mixins/shell_execution_mixin.py::ShellExecutionMixin
       - apps/core/src/api/entities_api/platform_tools/handlers/code_interpreter/code_execution_client.py::CodeExecutionClient
       - apps/core/src/api/entities_api/platform_tools/handlers/computer/shell_command_client.py::ShellClient
+  - id: INV-RUN-12
+    kind: aggregate
+    context: runs
+    aggregate: Run
+    rule: >-
+      A stop of the API in order, as at a release or a restart, leaves no Run behind that it was
+      serving, a chat's or a coding task's. The server gives the requests that are open some seconds to
+      end by themselves and cancels the rest, Core cancels the coding Runs that keep running without a
+      request (PI-21), and it waits until each of them has ended its Run: as `cancelled`, with its
+      Actions answered and its record written, as after its owner's cancel, so that the thread takes
+      the next Run. The wait has a limit, and both together are shorter than the ten seconds after
+      which a container is killed. What a process leaves that is killed or lost is not this rule's.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/coding_frames.py::stop_all
+      - apps/core/src/api/entities_api/services/coding_frames.py::STOP_SECONDS
+      - apps/core/src/api/entities_api/services/request_activity.py::RequestActivityRegistry
+      - apps/core/src/api/entities_api/services/request_activity.py::RequestActivityMiddleware
+      - apps/core/src/api/entities_api/app.py::create_app
+      - apps/core/docker/api/supervisord.conf
   - id: PI-01
     kind: process
     context: runs
@@ -4068,7 +4088,7 @@ invariants:
       cannot be opened; nothing runs then. The Run's attempt runs in a task of its own in the
       process that started it, apart from the request: its owner counts as active for account
       erasure until it ends, the owner's cancel stops it at its next check from any process, and
-      a stop of the process cancels it, as it cancels a Run whose stream is open. Each frame of its
+      a stop of the process cancels it, as it cancels a Run whose stream is open (INV-RUN-12). Each frame of its
       stream is numbered and written to its buffer: a stream of frames under its owner's key that
       holds the newest 8 MiB of frames (a frame of more than 1 MiB as a note of its size), that
       expires an hour after its last frame and ten minutes after its end, that a new stream of the
@@ -7851,3 +7871,33 @@ gaps:
       - test_sandbox.py::test_a_long_walk_through_a_workspace_does_not_hold_up_the_look_at_the_memory
       - test_coding_agent.py::test_a_transfer_that_passes_the_memory_limit_is_ended_and_leaves_nothing
       - test_coding_agent.py::test_a_sessions_memory_is_looked_at_every_half_second
+
+  - id: GAP-132
+    severity: high
+    status: closed
+    title: A stop of Core left every reply that was being written in progress, and its thread took no further Run
+    invariants: [INV-RUN-12]
+    observed:
+      - apps/core/docker/api/supervisord.conf
+      - apps/core/src/api/entities_api/services/coding_frames.py::stop_all
+    impact: >-
+      The API's server waited for every open reply without a limit when it was asked to stop, and ran Core's own
+      last steps only behind them. A container is killed ten seconds after it was asked. So a stop, as at each
+      release, killed the process in the middle of every reply that took longer: the Run stayed `in_progress`,
+      a chat's as well as a coding task's, and since a thread has one active Run, every later message there was
+      refused with 409 until somebody cancelled that Run. Nothing cleans such a Run up. What the reply had
+      cost was billed as before, and no message was lost.
+    remediation: >-
+      Give the server a limit, wait for the last steps of the Runs that it then cancels, and stay below the ten
+      seconds.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-23 (spec 005 T065). Open replies have four seconds to end, the server cancels the rest, and
+      Core waits up to four more until each has ended its Run as cancelled. Seen on the whole stack before and
+      after, for a chat, coding Runs with and without a watcher, and one in the middle of a command. A process
+      that is killed or lost still leaves its Runs; a Run that an older version left is freed by its owner's
+      cancel.
+    regression_tests:
+      - test_coding_agent.py::test_a_stop_of_core_lets_every_open_reply_end_its_run
+      - test_coding_agent.py::test_a_stop_of_core_does_not_wait_for_ever
+      - test_coding_agent.py::test_the_api_stops_within_the_time_that_a_container_is_given

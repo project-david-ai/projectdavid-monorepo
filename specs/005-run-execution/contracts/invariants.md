@@ -11,17 +11,17 @@ Aggregates: Run.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 11 | 0 | 0 | 11 |
+| aggregate | 12 | 0 | 0 | 12 |
 | process | 4 | 1 | 0 | 5 |
-| **all** | 15 | 1 | 0 | 16 |
+| **all** | 16 | 1 | 0 | 17 |
 
-70 test functions prove them, 1 open gap touches them (11 closed) and 204 mutants are required to be killed.
+73 test functions prove them, 1 open gap touches them (12 closed) and 209 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_agent_harness.py test_coding_condensation.py test_coding_model_calls.py test_coding_reply_ends.py test_mysql_meetings.py test_prompt_cache.py test_run_completion.py test_run_record_locks.py test_runs.py test_tool_history.py test_tooling.py
+python -m pytest test_agent_harness.py test_coding_agent.py test_coding_condensation.py test_coding_model_calls.py test_coding_reply_ends.py test_mysql_meetings.py test_prompt_cache.py test_run_completion.py test_run_record_locks.py test_runs.py test_tool_history.py test_tooling.py
 python mutation/run_kill_list.py --context runs
 python -m pytest test_registry.py
 ```
@@ -123,6 +123,15 @@ Core's log does not hold what is said in a Run, a chat or a coding task, on any 
 - Closed gaps: GAP-122 (medium)
 - Mutants: M-RUN11-01 to M-RUN11-27
 
+### INV-RUN-12: aggregate Run, enforced
+
+A stop of the API in order, as at a release or a restart, leaves no Run behind that it was serving, a chat's or a coding task's. The server gives the requests that are open some seconds to end by themselves and cancels the rest, Core cancels the coding Runs that keep running without a request (PI-21), and it waits until each of them has ended its Run: as `cancelled`, with its Actions answered and its record written, as after its owner's cancel, so that the thread takes the next Run. The wait has a limit, and both together are shorter than the ten seconds after which a container is killed. What a process leaves that is killed or lost is not this rule's.
+
+- Code: `apps/core/src/api/entities_api/services/coding_frames.py::stop_all`, `apps/core/src/api/entities_api/services/coding_frames.py::STOP_SECONDS`, `apps/core/src/api/entities_api/services/request_activity.py::RequestActivityRegistry`, `apps/core/src/api/entities_api/services/request_activity.py::RequestActivityMiddleware`, `apps/core/src/api/entities_api/app.py::create_app`, `apps/core/docker/api/supervisord.conf`
+- Tests: `test_coding_agent.py::test_a_stop_of_core_does_not_wait_for_ever`, `test_coding_agent.py::test_a_stop_of_core_lets_every_open_reply_end_its_run`, `test_coding_agent.py::test_the_api_stops_within_the_time_that_a_container_is_given`
+- Closed gaps: GAP-132 (high)
+- Mutants: M-RUN12-01 to M-RUN12-05
+
 ### PI-01: process across identity, runs, enforced
 
 Run admission takes the account quarantine fence before any other check (lock order user, receipt, thread), so an account under erasure cannot start work.
@@ -208,6 +217,7 @@ Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-ba
 | GAP-93 | medium | INV-RUN-10 | A Run whose model call had failed was completed | Closed 2026-12-23 (spec 005 T059, spec 016 T116). Such a Run fails in the fixed words that a managed model's always did, and a coding Run asks again first. Runs that were stored as completed before stay so. | `test_coding_reply_ends.py::test_a_run_whose_model_call_failed_is_never_completed`, `test_coding_reply_ends.py::test_a_refusal_ends_a_coding_run_at_once`, `test_coding_reply_ends.py::test_a_run_without_the_key_of_its_provider_is_never_completed`, `test_coding_reply_ends.py::test_every_worker_asks_the_engine_what_its_turn_was_and_raises_what_fails` |
 | GAP-117 | high | INV-RUN-09 | On Llama models a call that came as data was lost, and the Run was completed after its first reply | Closed 2026-12-23 (spec 005 T061), found when the whole stack ran one coding task on every kind of model. The worker takes the calls that come as data, reads the text where none did, and hands a coding Run's cut-off call to the engine (INV-COD-11). Every worker that offers its tools as data is played with both forms of a call now; they had been played with calls written as text alone. | `test_run_completion.py::test_a_worker_that_offers_its_tools_as_data_takes_the_calls_that_come_as_data` |
 | GAP-122 | medium | INV-RUN-11 | Core's log held every conversation with two kinds of model, and what the tools for code ran | Closed 2026-12-23 (spec 005 T062), found in Core's log after the whole stack had run one task on every kind of model. The lines name the number of messages and the size of a call, a command or an output, and of what the sandbox says of a failure its own words, before what it quotes. Of a file they name the id, and of a connection or a store that failed the kind of the failure. The rule for the workers' log calls among Core's own tests, which had read six workers, reads all of them. Completed the same day (005 T064): what a cloud provider answered to a request that it refused stood whole in an error, and so in the log; all servers are quoted by one function now. | `test_coding_reply_ends.py::test_the_log_holds_nothing_of_what_a_run_says_or_is_told`, `test_coding_reply_ends.py::test_the_log_holds_nothing_of_a_chat`, `test_coding_reply_ends.py::test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal`, `test_coding_reply_ends.py::test_the_log_holds_nothing_of_what_a_runs_commands_are_and_print`, `test_coding_reply_ends.py::test_the_log_holds_nothing_of_what_the_interpreter_says_of_a_failure`, `test_tooling.py::test_the_log_says_nothing_of_what_a_command_or_a_program_was_or_wrote` |
+| GAP-132 | high | INV-RUN-12 | A stop of Core left every reply that was being written in progress, and its thread took no further Run | Closed 2026-12-23 (spec 005 T065). Open replies have four seconds to end, the server cancels the rest, and Core waits up to four more until each has ended its Run as cancelled. Seen on the whole stack before and after, for a chat, coding Runs with and without a watcher, and one in the middle of a command. A process that is killed or lost still leaves its Runs; a Run that an older version left is freed by its owner's cancel. | `test_coding_agent.py::test_a_stop_of_core_lets_every_open_reply_end_its_run`, `test_coding_agent.py::test_a_stop_of_core_does_not_wait_for_ever`, `test_coding_agent.py::test_the_api_stops_within_the_time_that_a_container_is_given` |
 
 ## Required mutants
 
@@ -414,6 +424,11 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-RUN11-25 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/ollama_client.py` | Ollama's answer is shortened and not looked through for secrets. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[ollama]` |
 | M-RUN11-26 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/vllm_raw_stream.py` | vLLM's answer is shortened and not looked through for secrets. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[vllm]` |
 | M-RUN11-27 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | Nothing says what the provider had against the request, so an operator cannot repair it. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
+| M-RUN12-01 | INV-RUN-12 | `apps/core/docker/api/supervisord.conf` | The server waits for every open reply, and the container is killed before Core has ended its Runs. | `test_the_api_stops_within_the_time_that_a_container_is_given` |
+| M-RUN12-02 | INV-RUN-12 | `apps/core/src/api/entities_api/services/coding_frames.py` | The process ends while the Runs of its open requests are writing their last status. | `test_a_stop_of_core_lets_every_open_reply_end_its_run[chat]` |
+| M-RUN12-03 | INV-RUN-12 | `apps/core/src/api/entities_api/services/coding_frames.py` | One Run that does not end takes the time of the whole stop, and the container is killed with the others. | `test_the_api_stops_within_the_time_that_a_container_is_given` |
+| M-RUN12-04 | INV-RUN-12 | `apps/core/src/api/entities_api/services/request_activity.py` | Nobody knows which requests are open, so a stop waits for none. | `test_a_stop_of_core_lets_every_open_reply_end_its_run[coding]` |
+| M-RUN12-05 | INV-RUN-12 | `apps/core/src/api/entities_api/services/request_activity.py` | One request that never ends holds the stop up until the container is killed. | `test_a_stop_of_core_does_not_wait_for_ever` |
 | M-RUN09-20 | INV-RUN-09 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/llama_base.py` | A Llama model's call that comes as data is lost, and its Run is completed with nothing done. | `test_a_worker_that_offers_its_tools_as_data_takes_the_calls_that_come_as_data[llama]` |
 | M-RUN09-21 | INV-RUN-09 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/llama_base.py` | What a Llama model's text holds takes the place of the calls that came as data. | `test_a_worker_that_offers_its_tools_as_data_takes_the_calls_that_come_as_data[llama]` |
 | M-RUN09-22 | INV-RUN-09 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/llama_base.py` | A call that a Llama model writes into its text without its last tag is lost. | `test_a_turn_with_a_tool_call_and_no_text_is_handed_to_the_tool[llama-open]` |

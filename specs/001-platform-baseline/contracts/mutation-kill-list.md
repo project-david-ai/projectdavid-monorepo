@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3041 mutants. The 1836 of the context `coding` stand in [a list of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3046 mutants. The 1836 of the context `coding` stand in [a list of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1173,6 +1173,11 @@ The list has 3041 mutants. The 1836 of the context `coding` stand in [a list of 
 | M-SBX06-20 | INV-SBX-06 | `apps/core/src/api/sandbox/services/coding/service.py` | What unpacks an archive may hold as much memory as the archive asks for. | `test_a_transfer_that_passes_the_memory_limit_is_ended_and_leaves_nothing[import]` |
 | M-SBX06-21 | INV-SBX-06 | `apps/core/src/api/sandbox/services/isolation/watchdog.py` | The size of a workspace has no limit any more. | `test_the_watchdog_stops_a_sandbox_past_its_memory_or_its_workspace_limit` |
 | M-SBX06-22 | INV-SBX-06 | `apps/core/src/api/sandbox/services/isolation/watchdog.py` | A sandbox that passed its memory limit is reported to have passed another one. | `test_a_long_walk_through_a_workspace_does_not_hold_up_the_look_at_the_memory` |
+| M-RUN12-01 | INV-RUN-12 | `apps/core/docker/api/supervisord.conf` | The server waits for every open reply, and the container is killed before Core has ended its Runs. | `test_the_api_stops_within_the_time_that_a_container_is_given` |
+| M-RUN12-02 | INV-RUN-12 | `apps/core/src/api/entities_api/services/coding_frames.py` | The process ends while the Runs of its open requests are writing their last status. | `test_a_stop_of_core_lets_every_open_reply_end_its_run[chat]` |
+| M-RUN12-03 | INV-RUN-12 | `apps/core/src/api/entities_api/services/coding_frames.py` | One Run that does not end takes the time of the whole stop, and the container is killed with the others. | `test_the_api_stops_within_the_time_that_a_container_is_given` |
+| M-RUN12-04 | INV-RUN-12 | `apps/core/src/api/entities_api/services/request_activity.py` | Nobody knows which requests are open, so a stop waits for none. | `test_a_stop_of_core_lets_every_open_reply_end_its_run[coding]` |
+| M-RUN12-05 | INV-RUN-12 | `apps/core/src/api/entities_api/services/request_activity.py` | One request that never ends holds the stop up until the container is killed. | `test_a_stop_of_core_does_not_wait_for_ever` |
 | M-SDK01-01 | INV-SDK-01 | `packages/sdk/src/projectdavid_code/__init__.py` | The command starts as any program does that imports the SDK. | `test_a_key_without_an_address_goes_to_the_default_one`, `test_what_the_user_did_not_set_is_asked_for_and_never_taken_from_a_file` |
 | M-SDK01-02 | INV-SDK-01 | `packages/sdk/src/projectdavid_code/__init__.py` | The reading is turned off once the SDK is imported, when the file has been read. | `test_a_key_without_an_address_goes_to_the_default_one`, `test_the_command_speaks_to_the_platform_that_its_user_named` |
 | M-SDK01-03 | INV-SDK-01 | `packages/sdk/src/projectdavid_code/__init__.py` | The start imports the SDK at the top of its module, as modules usually do. | `test_a_key_without_an_address_goes_to_the_default_one`, `test_the_command_speaks_to_the_platform_that_its_user_named` |

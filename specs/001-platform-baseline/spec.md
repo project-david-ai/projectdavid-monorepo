@@ -31,7 +31,7 @@ mutants:
 | [002-identity-access](../002-identity-access/spec.md) | Identity and access | INV-IAM-01 to INV-IAM-10, PI-02, PI-18 | none (GAP-05, GAP-10 and GAP-50 closed) |
 | [003-conversation](../003-conversation/spec.md) | Conversation | INV-CNV-01 to INV-CNV-10 | none (GAP-01, GAP-02, GAP-03, GAP-11, GAP-12 and GAP-89 closed) |
 | [004-agent-configuration](../004-agent-configuration/spec.md) | Agent configuration | INV-AGT-01 to INV-AGT-05 | none (GAP-26 closed) |
-| [005-run-execution](../005-run-execution/spec.md) | Run execution | INV-RUN-01 to INV-RUN-11, PI-01, PI-12, PI-13, PI-17, PI-19 | GAP-53 (open by decision; GAP-13, GAP-19, GAP-46, GAP-47, GAP-51, GAP-76, GAP-87, GAP-91, GAP-93, GAP-117 and GAP-122 closed) |
+| [005-run-execution](../005-run-execution/spec.md) | Run execution | INV-RUN-01 to INV-RUN-12, PI-01, PI-12, PI-13, PI-17, PI-19 | GAP-53 (open by decision; GAP-13, GAP-19, GAP-46, GAP-47, GAP-51, GAP-76, GAP-87, GAP-91, GAP-93, GAP-117, GAP-122 and GAP-132 closed) |
 | [006-execution-ledger](../006-execution-ledger/spec.md) | Execution ledger | INV-LED-01 to INV-LED-08, PI-05, PI-07, PI-22 | none (GAP-17 and GAP-73 to GAP-75 closed) |
 | [007-inference-accounting](../007-inference-accounting/spec.md) | Inference accounting and credentials | INV-INF-01 to INV-INF-18, PI-03, PI-04, PI-09 | none (GAP-52, GAP-54, GAP-70, GAP-88, GAP-90, GAP-109, GAP-112 and GAP-114 to GAP-116 closed) |
 | [008-knowledge](../008-knowledge/spec.md) | Knowledge | INV-KNW-01 to INV-KNW-05, PI-08, PI-10 | none (GAP-06, GAP-07 and GAP-14 closed) |
@@ -337,12 +337,12 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: 100% of catalogued invariants (208) are proved by at least one test; checked by
+- **SC-001**: 100% of catalogued invariants (209) are proved by at least one test; checked by
   `test_registry.py`.
-- **SC-002**: 100% of required mutants (3041, 14 of them on MySQL) are killed; checked by
+- **SC-002**: 100% of required mutants (3046, 14 of them on MySQL) are killed; checked by
   `test_kill_list.py` and `mutation/run_kill_list.py`.
-- **SC-003**: Every registered gap (122) is either open, and then encoded as a strict expected
-  failure (one today, GAP-53), or closed (121), and then guarded by its regression tests and at
+- **SC-003**: Every registered gap (123) is either open, and then encoded as a strict expected
+  failure (one today, GAP-53), or closed (122), and then guarded by its regression tests and at
   least one required mutant; fixing an open gap is detected automatically.
 - **SC-004**: After remediation of the baseline's gaps, zero critical and zero high gaps remained
   (at baseline: 2 critical, 4 high; GAP-01 and GAP-04 closed on 2026-12-11 and GAP-02, GAP-03,
@@ -426,7 +426,8 @@ Full model: [data-model.md](data-model.md).
   and closed one medium gap each the same day (GAP-122, the log held what was said in Runs; GAP-123, such a call
   was lost and could complete a coding Run). A second independent check of the coding agent's spec registered and
   closed a high one the same day (GAP-124, the results of one reply could end a Run and its thread), and one in the
-  sandbox (GAP-131, a coding session's memory was looked at too seldom): zero
+  sandbox (GAP-131, a coding session's memory was looked at too seldom), and one that asked what a stop of Core
+  leaves (GAP-132, every open reply stayed in progress and blocked its thread): zero
   critical and zero high gaps are open.
 - **SC-005**: The suite runs offline on a 4-core machine (the tests on MySQL against a server on it,
   in about 13 minutes more): the tests in about 12 minutes and the

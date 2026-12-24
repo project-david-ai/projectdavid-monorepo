@@ -99,7 +99,7 @@ several contexts at once.
 - **Run** (root): owner, thread, assistant, effective model, status
   (`queued`, `in_progress`, `action_required` (enum member `pending_action`), `cancelling`,
   `completed`, `failed`, `cancelled`, `expired`), terminal timestamps, usage (read model),
-  **Action** entities (tool calls awaiting results). Invariants: INV-RUN-01 to 10.
+  **Action** entities (tool calls awaiting results). Invariants: INV-RUN-01 to 12.
 - Lifecycle (state machine): `queued -> in_progress -> {action_required <-> in_progress} ->
   {completed | failed | cancelled | expired}`; a terminal run may re-enter an active epoch only
   through the ledger's explicit new attempt, and a cancelled run never transitions again

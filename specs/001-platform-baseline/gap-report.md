@@ -84,15 +84,16 @@ no amendment; what a sandbox is charged for: GAP-101 registered and closed with 
 amendment; the name of a session's own machine: GAP-125 registered and closed with INV-COD-02 restated, no
 amendment; what one reply may take of a coding Run's context: GAP-124 registered and closed with INV-COD-12,
 INV-COD-13 and INV-COD-49 restated, no amendment; how often a sandbox's memory is looked at: GAP-131
-registered and closed with INV-SBX-06 and INV-COD-03 restated, no amendment) |
+registered and closed with INV-SBX-06 and INV-COD-03 restated, no amendment; what a stop of Core leaves: INV-RUN-12,
+GAP-132 registered and closed, no amendment) |
 **Constitution**: v6.3.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (208 invariants, 122 gaps: 1 open, 121 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` (209 invariants, 123 gaps: 1 open, 122 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 3041 of 3041 required mutants of those guards are killed by the suite. The
+enforced in code, and 3046 of 3046 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -104,9 +105,9 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   outbound policy (GAP-33, execution authority context), and the computer shell ran the commands a
   model chose outside the sandbox, with the sandbox service's whole environment (GAP-48, sandbox
   context).
-- **27 high, all closed** (four on 2026-12-12, two on 2026-12-14, two on 2026-12-15, two on
+- **28 high, all closed** (four on 2026-12-12, two on 2026-12-14, two on 2026-12-15, two on
   2026-12-16, one on 2026-12-18, two on 2026-12-19, one on 2026-12-20, three on 2026-12-21, two on
-  2026-12-22, eight on 2026-12-23): thread
+  2026-12-22, nine on 2026-12-23): thread
   enumeration of any user (GAP-02), forgeable message senders that also corrupt erasure (GAP-03),
   soft-deleted files that stayed readable (GAP-06), an SDK run monitor that never saw tool calls
   or completion (GAP-09), the two runtimes that an operator could select besides gVisor, which did
@@ -135,7 +136,8 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   on which a coding Run's model never saw what its commands had answered (GAP-96), a command-line
   client whose settings were not held to its user's (GAP-108), a sandbox's memory limit that was held to a
   wrong count (GAP-101) and in coding sessions looked at too seldom (GAP-131), the results of one reply, which could be more than a coding Run's model can be
-  sent at once and then ended the Run and every later one of its thread (GAP-124), and the Llama models'
+  sent at once and then ended the Run and every later one of its thread (GAP-124), a stop of Core, which left
+  every reply that was being written in progress and its thread without a next Run (GAP-132), and the Llama models'
   worker, which lost the calls that came as data and completed the Run (GAP-117).
 - **68 medium** and **22 low**, all closed but one medium, GAP-53, open by decision since
   2026-12-19: the legacy truncation of every Run that is not a coding Run leaves out the task
@@ -386,8 +388,10 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
 - **1 found by the same check in the sandbox, closed** (2026-12-23): a coding session's memory was looked at every
   five seconds instead of every half second, and that of its imports, clones and exports not at all (GAP-131, high,
   sandbox context).
+- **1 found when the same check asked what a stop of Core leaves, closed** (2026-12-23): every reply that was being
+  written stayed `in_progress`, and its thread took no further Run (GAP-132, high, run execution context).
 
-All 122 gaps are registered: 121 are closed, and GAP-53 is open by decision, encoded as a strict
+All 123 gaps are registered: 122 are closed, and GAP-53 is open by decision, encoded as a strict
 expected failure. GAP-21 to GAP-24, all of the sandbox context,
 were first left open on purpose (the story that asked for the work forbade replacing production
 before acceptance, and each of them changes what operators run today); on 2026-12-14 the
@@ -397,7 +401,7 @@ what a deployer must do about it is in
 [../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md). A gap
 that is registered and not yet fixed is encoded as a strict expected failure
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated. The 121 closed ones keep their entries
+catalogue is updated. The 122 closed ones keep their entries
 (`status: closed`, resolution, regression tests), and required mutants that reopen them are
 killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
 release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
@@ -508,6 +512,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-125 | medium | closed 2026-12-23 | IX | INV-COD-02 | `localhost` had no address in a coding session |
 | GAP-124 | high | closed 2026-12-23 | X | INV-COD-12, INV-COD-13 | The results of one reply could end a coding Run and every later Run of its thread |
 | GAP-131 | high | closed 2026-12-23 | IX | INV-SBX-06, INV-COD-03 | The memory limit was looked at too seldom in a coding session, and not at all while a workspace was filled |
+| GAP-132 | high | closed 2026-12-23 | III, X | INV-RUN-12 | A stop of Core left every reply that was being written in progress, and its thread took no further Run |
 | GAP-117 | high | closed 2026-12-23 | III | INV-RUN-09 | On Llama models a call that came as data was lost, and the Run was completed after its first reply |
 | GAP-12 | low | closed 2026-12-12 | III | INV-CNV-01 | The detailed thread read never reports the owner |
 | GAP-34 | low | closed 2026-12-16 | I | INV-AUT-06 | Updating an Assistant read back another tenant's vector store |
@@ -3598,6 +3603,32 @@ Found when the rule for replies that are of no use was built, and it was asked w
 - **What it does not do**: a chat, and a Run that does not declare the coding tool, still end with such a reply: a
   person reads it and can ask again. Core mends no JSON.
 
+## What a stop of Core left (closed on 2026-12-23)
+
+Found by an independent reading of the whole change that asked what becomes of the work in hand when Core stops.
+
+### GAP-132: a stop of Core left every reply that was being written in progress, and its thread took no further Run (closed)
+
+- **Where it was**: `docker/api/supervisord.conf`, which started the API's server without a limit for a stop in order,
+  and `services/coding_frames.py::stop_all`, the application's shutdown handler, which the server runs only when the
+  last open request has ended.
+- **Impact**: Docker and supervisord kill a process ten seconds after they asked it to stop. Every reply that took
+  longer than that was cut in the middle, a chat's as well as a coding task's, at each release and each restart. Its
+  Run stayed `in_progress`. A thread has one active Run, so every later message there was refused with 409 until
+  somebody cancelled the Run, and nothing else ends such a Run. The messages, the workspace and the bill were as
+  they should be.
+- **Resolution**: open replies have four seconds to end. Then the server cancels the rest, and Core waits up to four
+  seconds more until each has ended its Run as cancelled, one that keeps running without a client too. INV-RUN-12
+  is new. On the whole stack a stop took 10.2 seconds before and left the Run; it takes 6.5 seconds now, and a chat, a
+  coding Run with and without a client, and one in the middle of a command were all cancelled and their threads
+  went on.
+- **Regression tests**: `test_coding_agent.py::test_a_stop_of_core_lets_every_open_reply_end_its_run`,
+  `::test_a_stop_of_core_does_not_wait_for_ever` and
+  `::test_the_api_stops_within_the_time_that_a_container_is_given`.
+- **Guard**: M-RUN12-01 to M-RUN12-05, and M-PI21-22 as before.
+- **What it does not do**: a process that is killed at once, or lost with its machine, still leaves its Runs. An owner
+  frees the thread by cancelling the Run (`POST /v1/runs/{run_id}/cancel`), also one that an older version left.
+
 ## Other observations (not invariant violations)
 
 - `api_key_router` is included twice in `routers/__init__.py` (lines 45 and 47): duplicate
@@ -3753,8 +3784,8 @@ Found when the rule for replies that are of no use was built, and it was asked w
 
 ## What was verified and what was not
 
-- **Verified offline**: 2938 invariant test cases against the real production code (208 invariants,
-  17 contexts), 3041 required mutants (all killed), registry checks for catalogue, markers, kill
+- **Verified offline**: 2943 invariant test cases against the real production code (209 invariants,
+  17 contexts), 3046 required mutants (all killed), registry checks for catalogue, markers, kill
   list, closed gaps and rendered contracts. 156 of the cases and 14 of the mutants need a MySQL server
   on the same machine: about 13 minutes and 2 minutes. The other tests take about 2 to 13 minutes on 4 cores
   (688 seconds as an unprivileged user for the 2335 after the writers of one Run on a MySQL server

@@ -199,3 +199,45 @@ mutants:
         replace: "                on_violation=lambda _violation: None,\n"
     tests: ["test_coding_agent.py::test_a_transfer_that_passes_the_memory_limit_is_ended_and_leaves_nothing[export]"]
     rationale: "A transfer that passes the limit is noticed and goes on."
+
+  # ---------------------------------------------------------------- INV-RUN-12: a stop of Core
+  - id: M-RUN12-01
+    invariant: INV-RUN-12
+    file: apps/core/docker/api/supervisord.conf
+    edits:
+      - find: " --timeout-graceful-shutdown 4"
+        replace: ""
+    tests: [test_coding_agent.py::test_the_api_stops_within_the_time_that_a_container_is_given]
+    rationale: "The server waits for every open reply, and the container is killed before Core has ended its Runs."
+  - id: M-RUN12-02
+    invariant: INV-RUN-12
+    file: apps/core/src/api/entities_api/services/coding_frames.py
+    edits:
+      - find: "    ended = request_activity.request_activity.requests_ended(STOP_SECONDS)\n"
+        replace: "    ended = asyncio.sleep(0)\n"
+    tests: ["test_coding_agent.py::test_a_stop_of_core_lets_every_open_reply_end_its_run[chat]"]
+    rationale: "The process ends while the Runs of its open requests are writing their last status."
+  - id: M-RUN12-03
+    invariant: INV-RUN-12
+    file: apps/core/src/api/entities_api/services/coding_frames.py
+    edits:
+      - find: "STOP_SECONDS = 4.0\n"
+        replace: "STOP_SECONDS = 10.0\n"
+    tests: [test_coding_agent.py::test_the_api_stops_within_the_time_that_a_container_is_given]
+    rationale: "One Run that does not end takes the time of the whole stop, and the container is killed with the others."
+  - id: M-RUN12-04
+    invariant: INV-RUN-12
+    file: apps/core/src/api/entities_api/services/request_activity.py
+    edits:
+      - find: "        activity = self.registry._begin()\n"
+        replace: "        activity = _RequestActivity(self.registry)\n"
+    tests: ["test_coding_agent.py::test_a_stop_of_core_lets_every_open_reply_end_its_run[coding]"]
+    rationale: "Nobody knows which requests are open, so a stop waits for none."
+  - id: M-RUN12-05
+    invariant: INV-RUN-12
+    file: apps/core/src/api/entities_api/services/request_activity.py
+    edits:
+      - find: "            _, still = await asyncio.wait(waits, timeout=seconds)\n"
+        replace: "            _, still = await asyncio.wait(waits, timeout=None)\n"
+    tests: [test_coding_agent.py::test_a_stop_of_core_does_not_wait_for_ever]
+    rationale: "One request that never ends holds the stop up until the container is killed."

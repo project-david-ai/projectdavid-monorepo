@@ -78,6 +78,11 @@ What the code enforces:
 - What is said in a run lives in its thread's messages and in its actions, never in Core's log (INV-RUN-11;
   GAP-122 closed 2026-12-23). A worker writes how many messages it sends, a reader of calls how long the one was
   that it could not read, and the computer's and the interpreter's clients the size of a command and of an output.
+- A run that the API was serving when it was asked to stop is `cancelled` (INV-RUN-12; GAP-132 closed 2026-12-23). The
+  server gives its open requests four seconds (`--timeout-graceful-shutdown` in `docker/api/supervisord.conf`) and
+  cancels the rest; `stop_all`, the application's shutdown handler, waits up to `STOP_SECONDS` more until each has
+  written the last status of its run. The registry of open requests is the one that account erasure reads
+  (`request_activity.py`). A process that was killed leaves its runs `in_progress`.
 - A run's tool exchanges (the call turns of the assistant and the `tool` messages with their
   results) reach the model however its prompt is written. Where Core writes it as text itself (the
   vLLM worker, and the local source of the OpenAI-compatible route in
