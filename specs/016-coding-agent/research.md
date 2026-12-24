@@ -873,8 +873,9 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   but a few tokens had. And the reply was one sentence, again and again, until its limit. So the step that was to
   bring a Run to its reply cost more than any before it and brought none.
   *A second independent reading of the check*, by a reader who had built none of it and who tried, with small
-  projects in the real sandbox, to get unproven work accepted and proven work refused. Seven ways were found, all
-  of them before a release. (1) A runner that ended well without a word was believed, whatever had ended it: the
+  projects in the real sandbox, to get unproven work accepted and proven work refused. Ten were found, all
+  of them before a release; one is left as it is and told (contracts/work-check.md, section 1: a pass of which
+  only a part ran). (1) A runner that ended well without a word was believed, whatever had ended it: the
   code under test, or a program that stood in the runner's place. (2) An answer that the service lost was read as a
   session that ended at its memory limit, and from then on no check of the Run ran a whole suite. (3) Behind another
   command, such as `make test`, the program did not read pytest's own summary: one test that had failed before was
@@ -889,7 +890,18 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   test. The same in the other direction for new code in a folder called `build` or `env`, which counted as a tool's.
   (6) A right test in `test/new.js`, where mocha and Node's own runner look for tests, was called none, and its Run
   could complete only with an untrue reason. The same held for the names that a project gives its tests in pytest's
-  `python_files`, and for a specification below `specs/`, which counted as a file of the tests.
+  `python_files`, and for a specification below `specs/`, which counted as a file of the tests. (7) Settings that
+  were new, a `pytest.ini` or a `conftest.py` that left a test out, were neither put back nor told, nor was a changed
+  file that a test compares with; and a weakened test ran in its earlier version, but with the new settings, which
+  left it out. (8) A test taken out of its file, a file of tests that was gone and a rule of a `Makefile` that did
+  nothing any more were not seen behind a command that runs no single files.
+  *Found while (7) and (8) were repaired*, by the tests of the repair: all tests ran with the earlier settings only,
+  so that a new `conftest.py` that broke untouched tests passed; a product that keeps code in a folder called `test`,
+  as web frameworks do with their test client, had that code taken for a part of the tests, and a right new test of it
+  was refused; and where only the folder of tests has a `conftest.py`, pytest was started inside that folder, from
+  where the project's modules do not load.
+  *Chosen here*, and open to the maintainers: what earlier Runs of a thread made pass counts like the project's own
+  tests, so a later Run that breaks, weakens or removes it needs the same reason in its reply.
 - **E104** (2026-12-23, read by a second independent check of this spec, then played with the real engine, the
   real managed transport and ledger, and a scripted model and sandbox) The newest exchange was sent as it is
   stored, and the results of one reply can be larger than the whole budget. A session caps an answer at 30,000

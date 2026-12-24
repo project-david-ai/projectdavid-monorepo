@@ -117,8 +117,8 @@ In `build` and `approve` mode, how to work (tasks T121) and the rule of the chec
 > without a tool call, the platform runs all tests of the project {with `test_command`} and compares them with
 > the state before the task: what passed there must still pass, what failed there does not count. You read what
 > it finds and go on until it passes. Where no test can show a change, say why in your last reply, in a line
-> `No new test: <why>`; where the task itself asks for something that an existing test forbids, change that test
-> and say why, in a line `Changed tests: <why>`.
+> `No new test: <why>`; where the task itself asks for something that an existing test forbids, change that test,
+> or what it runs with, and say why, in a line `Changed tests: <why>`.
 
 In `plan` mode the four habits of before stay: view before editing, keep each edit small, run the tests, search
 with `rg`. When more than one call may run at the same time (section 11; in `approve` mode the views only):

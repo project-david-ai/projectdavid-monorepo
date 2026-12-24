@@ -3756,7 +3756,10 @@ invariants:
       memory than the session has are stopped before the service ends the session, and run in parts.
       Tests that the Run changed or removed also run in their earlier version, and one of these that
       fails now keeps the Run from completing until the reply gives the reason, which the owner is
-      shown. The earlier settings of the test runner count until the reply gives that reason too. A
+      shown. What they run with is held to its earlier version in the same way: the settings of the
+      runner, those that are new too, what stands beside the tests, and the command's own script.
+      Where the Run changed any of it, all tests run with that as it was, and as the work leaves
+      them. A list of files is no reason. A
       Run answers for what it changed itself and for what earlier Runs of the thread left without a
       check that passed: for all that differs from the state in which the first of these found the
       workspace, and from the starting state where that is not recorded. The tests run inside the
@@ -3766,8 +3769,8 @@ invariants:
       root has already, for nothing is made in a root for a session; a root without one is refused
       when the service starts. When the workspace changed under the tests the result does not count.
       The whole suites have a time of their own (`CODING_CHECK_SECONDS`, 600 seconds as a default);
-      what did not run in it is said openly, and so are a command that the Run itself declared,
-      settings that it changed, and installed packages that it patched, which both states share. The
+      what did not run in it is said openly, and so are a command that the Run itself declared, what
+      it changed of what the tests run with, and installed packages that it patched, which both states share. The
       guest gives each state of the work a name, a digest of what is changed, of what it is compared
       with and of the ignored files that a test could read, so it stays the same only until something
       changes. The guest's answer is data: only typed facts with bounds leave the sandbox, and the

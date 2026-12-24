@@ -54,13 +54,15 @@ STANDING = (
 )
 
 #: The two lines in which a reply gives a reason, however they are marked up.
-_LINE = r"^[\s>*_`#-]*{}[*_`]*[ \t]*:[*_` \t]*(\S.*)$"
+_LINE = r"^[\s>*_`#-]*{}[*_`]*[ \t]*[:\uff1a][*_` \t]*(\S.*)$"
 _REASONS = {
     "no_new_test": re.compile(_LINE.format("no new tests?"), re.I | re.M),
     "changed_tests": re.compile(_LINE.format("changed tests?"), re.I | re.M),
 }
-#: A reason has to say something, in any language: a "none" or "n/a" is none.
+#: A reason has to say something, in any language: a "none" or "n/a" is none, and neither is a list of
+#: the files.
 _SAYS = 8
+_FILES = re.compile(r"`[^`]*`|(?a:[\w.@-]*[/\\][\w./\\@:\[\]-]*|\b[\w-]+\.\w+\b)")
 
 
 def reasons(reply: str) -> Dict[str, bool]:
@@ -68,7 +70,8 @@ def reasons(reply: str) -> Dict[str, bool]:
     given = {}
     for name, line in _REASONS.items():
         given[name] = any(
-            sum(map(str.isalnum, said)) >= _SAYS for said in line.findall(reply)
+            sum(map(str.isalnum, _FILES.sub("", said))) >= _SAYS
+            for said in line.findall(reply)
         )
     return given
 
@@ -375,7 +378,7 @@ def _shown(suite: Mapping[str, Any]) -> str:
 
 def _last(suite: Mapping[str, Any]) -> Mapping[str, Any]:
     """What the widest run of the command's tests showed."""
-    return suite.get("whole") or suite.get("near") or {}
+    return suite.get("whole") or suite.get("before") or suite.get("near") or {}
 
 
 def _counted(ran: Any) -> bool:
@@ -389,12 +392,12 @@ def _counted(ran: Any) -> bool:
 def _believed(suite: Mapping[str, Any]) -> bool:
     """Whether a command that ends well and says nothing of its tests is taken at its word: when
     the project had it before the Run, or its owner named it, but no runner that always says how
-    many ran (``counts``). That one was stopped before it could."""
-    whole = suite.get("whole")
+    many ran (``counts``). That one was stopped before it could. Where the Run changed what the
+    command does, its word counts only if the one before it ended well too."""
+    ran = [suite[name] for name in ("before", "whole") if suite.get(name)]
     return (
-        isinstance(whole, Mapping)
-        and whole.get("counted") is not True
-        and whole.get("code") == 0
+        bool(ran)
+        and all(run.get("code") == 0 and not run.get("counted") for run in ran)
         and suite.get("declared") != "run"
         and suite.get("counts") is not True
     )
@@ -402,8 +405,8 @@ def _believed(suite: Mapping[str, Any]) -> bool:
 
 def _showed(suite: Mapping[str, Any]) -> bool:
     """Whether the command showed tests that ran."""
-    return (
-        _believed(suite) or _counted(suite.get("whole")) or _counted(suite.get("near"))
+    return _believed(suite) or any(
+        _counted(suite.get(name)) for name in ("whole", "before", "near")
     )
 
 
@@ -434,16 +437,17 @@ def _new_failures(suite: Mapping[str, Any]) -> List[Problem]:
             else "stops before its tests are through"
         )
         fact = f"{_shown(suite)} {how}, which it did not before this task."
-    if suite.get("config") and not _counted(suite.get("whole")):
-        fact += f" It ran with the earlier version of {_names(suite['config'])}."
-    return [
-        Problem(
-            safe_errors.UNVERIFIED_FAILURES,
-            fact,
-            "Repair the work. Only where the task itself asks for another behaviour, change the "
-            "test and say why in your reply, in a line `Changed tests: <why>`.",
+    advice = (
+        "Repair the work. Only where the task itself asks for another behaviour, change the "
+        "test and say why in your reply, in a line `Changed tests: <why>`."
+    )
+    if suite.get("before") and not suite.get("whole"):
+        fact += " The tests ran as they were before it."
+        advice = (
+            "The work has to pass the earlier tests as well. Only where the task itself asks for "
+            "that change, say why in your reply, in a line `Changed tests: <why>`."
         )
-    ]
+    return [Problem(safe_errors.UNVERIFIED_FAILURES, fact, advice)]
 
 
 def _silent(facts: Mapping[str, Any], suites: List[Mapping[str, Any]]) -> List[Problem]:
@@ -457,7 +461,7 @@ def _silent(facts: Mapping[str, Any], suites: List[Mapping[str, Any]]) -> List[P
                 "for it: a test file that pytest finds, or the test script in package.json.",
             )
         ]
-    asked = [suite for suite in suites if suite.get("whole") or suite.get("near")]
+    asked = [suite for suite in suites if _last(suite)]
     silent = [
         suite for suite in asked if not _showed(suite) and not suite.get("new_count")
     ]
@@ -569,8 +573,33 @@ def _numbers(ran: Mapping[str, Any]) -> str:
     return f"{_counts(ran)} after {ran.get('seconds'):,} s, when {up}"
 
 
+def _before_told(suite: Mapping[str, Any], given: Mapping[str, bool]) -> str:
+    """What this work changed of the tests that were there, and how the earlier ones did."""
+    changed = (
+        f"This task changed tests or what they run with: {_names(suite['config'])}"
+    )
+    if given.get("changed_tests"):
+        return f"{changed}. The reason is in the reply."
+    before = suite.get("before")
+    if not before:
+        return f"{changed}."
+    did = _numbers(before)
+    if not _counted(before):
+        did = f"{_shown(suite)} ended with exit code {before.get('code')}"
+        if before.get("code") is None:
+            did = "none was seen to run"
+    return f"{changed}. With that as it was before: {did}."
+
+
 def _suite_told(suite: Mapping[str, Any], ended: bool = False) -> str:
     name, whole, near = _shown(suite), suite.get("whole"), suite.get("near")
+    if suite.get("before") and not whole:
+        if suite.get("new_count"):  # there was no need for more
+            return ""
+        said = f"{name}: the time was up before all tests ran as this task leaves them."
+        if _counted(near):
+            said += f" Those near the change: {_numbers(near)}."
+        return said
     if isinstance(whole, Mapping):
         if _believed(suite):
             return f"{name} ended well, without saying how many tests ran."
@@ -631,11 +660,7 @@ def _told(
         if suite.get("declared") == "run":
             yield "This task itself declared that command."
         if suite.get("config"):
-            which = "new" if given.get("changed_tests") else "earlier"
-            yield (
-                f"This task changed how the tests run ({_names(suite['config'])}); they ran with "
-                f"the {which} settings."
-            )
+            yield _before_told(suite, given)
         added = suite.get("added") or {}
         if added.get("fail_before"):
             files = _names(added.get("files") or ())
@@ -645,8 +670,11 @@ def _told(
                 else f"Tests of the project failed before this task and pass now: {files}."
             )
         replaced = suite.get("replaced") or {}
-        if replaced.get("gone"):
-            yield f"This task removed tests: {_names(replaced['gone'])}."
+        if replaced.get("complete") is False and not replaced.get("failed"):
+            yield (
+                "It could not be seen whether the earlier version of the tests that this task "
+                f"changed passes: {_names(replaced.get('files') or ())}."
+            )
         if replaced.get("failed") and given.get("changed_tests"):
             yield (
                 "Tests that this task changed fail in their earlier version, for the reason in the "
@@ -660,6 +688,8 @@ def _told(
             "It could not be seen whether the tests of this task fail without the change: "
             f"{_names(facts['tests'])}."
         )
+    if facts.get("gone"):
+        yield f"This task removed tests: {_names(facts['gone'])}."
     if facts.get("apart") is False:
         yield (
             "What earlier tasks had changed is not kept any more, so this work was held against the "

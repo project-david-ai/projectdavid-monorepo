@@ -163,6 +163,7 @@ def _suite(value: dict[str, Any]) -> dict[str, Any]:
         "concerned": value.get("concerned") is True,
         "config": _names(value.get("config")),
         "near": _ran(value.get("near")),
+        "before": _ran(value.get("before")),
         "whole": _ran(value.get("whole")),
         "added": None,
         "replaced": None,
@@ -180,7 +181,9 @@ def _suite(value: dict[str, Any]) -> dict[str, Any]:
         }
     if isinstance(replaced, dict):
         suite["replaced"] = {
-            name: _names(replaced.get(name)) for name in ("files", "gone", "failed")
+            "files": _names(replaced.get("files")),
+            "failed": _names(replaced.get("failed")),
+            "complete": replaced.get("complete") is True,
         }
     return suite
 

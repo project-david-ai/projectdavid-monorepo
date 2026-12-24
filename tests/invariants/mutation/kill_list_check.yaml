@@ -446,7 +446,7 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "        if suite.kind == \"other\" and ran.complete and not report[\"new\"]:\n"
+      - find: "        if suite.kind == \"other\" and showed and not report[\"new\"]:\n"
         replace: "        if False:\n"
     tests: [test_coding_check.py::test_a_command_that_runs_no_single_files_is_compared_as_a_whole]
     rationale: "Whether the new tests of a project that runs them only together show the change is never looked at."
@@ -483,8 +483,8 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "        configuration = () if self.explained.get(\"changed_tests\") else report[\"config\"]\n"
-        replace: "        configuration = ()\n"
+      - find: "        if report[\"config\"] and not self.explained.get(\"changed_tests\"):\n"
+        replace: "        if False:\n"
     tests: [test_coding_check.py::test_settings_that_leave_tests_out_do_not_hide_what_they_would_have_shown]
     rationale: "A Run that tells the test runner to pass over what it broke has verified its work."
 
@@ -641,8 +641,8 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/entities_api/services/coding_check.py
     edits:
-      - find: "        if suite.get(\"config\"):\n            which"
-        replace: "        if False:\n            which"
+      - find: "        if suite.get(\"config\"):\n            yield _before_told(suite, given)\n"
+        replace: ""
     tests: ["test_coding_check.py::test_what_follows_from_what_the_sandbox_found[changed settings]"]
     rationale: "The owner is not told that the Run changed how the tests run."
 
@@ -741,7 +741,7 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "            files + settings,\n"
+      - find: "            [*files, *report[\"config\"]],\n"
         replace: "            files,\n"
     tests: [test_coding_check.py::test_tests_that_went_with_the_folder_of_their_command_still_run]
     rationale: "The earlier tests run without the settings that this Run removed, and say nothing of what broke."
@@ -844,8 +844,8 @@ mutants:
     invariant: INV-COD-43
     file: apps/core/src/api/entities_api/services/coding_check.py
     edits:
-      - find: "_LINE = r\"^[\\s>*_`#-]*{}[*_`]*[ \\t]*:[*_` \\t]*(\\S.*)$\"\n"
-        replace: "_LINE = r\"[\\s>*_`#(-]*{}[*_`]*[ \\t]*:[*_` \\t]*(\\S.*)$\"\n"
+      - find: "_LINE = r\"^[\\s>*_`#-]*{}[*_`]*[ \\t]*[:\\uff1a][*_` \\t]*(\\S.*)$\"\n"
+        replace: "_LINE = r\"[\\s>*_`#(-]*{}[*_`]*[ \\t]*[:\\uff1a][*_` \\t]*(\\S.*)$\"\n"
     tests: [test_coding_check.py::test_a_reply_excuses_only_what_it_gives_a_reason_for_in_a_line_of_its_own]
     rationale: "Words in the middle of a sentence excuse a Run from its test."
 
@@ -853,8 +853,8 @@ mutants:
     invariant: INV-COD-43
     file: apps/core/src/api/entities_api/services/coding_check.py
     edits:
-      - find: "_LINE = r\"^[\\s>*_`#-]*{}[*_`]*[ \\t]*:[*_` \\t]*(\\S.*)$\"\n"
-        replace: "_LINE = r\"^[\\s>*_`#-]*{}[*_`]*[ \\t]*:[*_`\\s]*(\\S.*)$\"\n"
+      - find: "_LINE = r\"^[\\s>*_`#-]*{}[*_`]*[ \\t]*[:\\uff1a][*_` \\t]*(\\S.*)$\"\n"
+        replace: "_LINE = r\"^[\\s>*_`#-]*{}[*_`]*[ \\t]*[:\\uff1a][*_`\\s]*(\\S.*)$\"\n"
     tests: [test_coding_check.py::test_a_reply_excuses_only_what_it_gives_a_reason_for_in_a_line_of_its_own]
     rationale: "A line without a reason takes the next sentence for one."
 
@@ -898,8 +898,8 @@ mutants:
     invariant: INV-COD-43
     file: apps/core/src/api/entities_api/services/coding_check.py
     edits:
-      - find: "        if replaced.get(\"gone\"):\n"
-        replace: "        if False:\n"
+      - find: "    if facts.get(\"gone\"):\n"
+        replace: "    if False:\n"
     tests: ["test_coding_check.py::test_what_follows_from_what_the_sandbox_found[a removed test]"]
     rationale: "The owner is not told that the Run removed tests."
 
@@ -1386,15 +1386,6 @@ mutants:
       - test_coding_check.py::test_a_test_of_the_runs_own_answers_for_itself_also_when_the_time_was_up
     rationale: "A new test of the task fails, and is excused because nothing of its module ran before."
 
-  - id: M-COD42-78
-    invariant: INV-COD-42
-    file: apps/core/src/api/sandbox/services/coding/check_guest.py
-    edits:
-      - find: "                if passed[name] != \"passed\" or not self.files_of(suite, [name])\n"
-        replace: "                if not self.files_of(suite, [name])\n"
-    tests: [test_coding_check.py::test_with_other_settings_only_tests_that_were_seen_to_pass_are_left_out]
-    rationale: "A Run that changes the settings of the test runner need not pass its own tests."
-
   - id: M-COD42-79
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
@@ -1639,7 +1630,7 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "        units = suite.units(self.work.files) if ran.full else []\n"
+      - find: "        units = suite.units(files) if ran.full else []\n"
         replace: "        units = []\n"
     tests: [test_coding_check.py::test_tests_that_need_more_memory_than_the_session_has_run_in_parts]
     rationale: "A suite that needs more memory than the session has ends with what ran until then."
@@ -2868,8 +2859,8 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "            env[\"PYTEST_ADDOPTS\"] = PYTEST_OPTIONS + TRACEBACKS[whole]\n"
-        replace: "            env[\"PYTEST_ADDOPTS\"] = PYTEST_OPTIONS + TRACEBACKS[False]\n"
+      - find: "            env[\"PYTEST_ADDOPTS\"] = PYTEST_OPTIONS + TRACEBACKS[whole or bool(back)]\n"
+        replace: "            env[\"PYTEST_ADDOPTS\"] = PYTEST_OPTIONS + TRACEBACKS[bool(back)]\n"
     tests:
       - test_coding_check.py::test_all_tests_print_no_traceback_and_a_new_failure_still_has_one
     rationale: "A project with thousands of old failures does not come to the end of its tests in the time."
@@ -2878,7 +2869,7 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "            env[\"PYTEST_ADDOPTS\"] = PYTEST_OPTIONS + TRACEBACKS[whole]\n"
+      - find: "            env[\"PYTEST_ADDOPTS\"] = PYTEST_OPTIONS + TRACEBACKS[whole or bool(back)]\n"
         replace: "            env[\"PYTEST_ADDOPTS\"] = PYTEST_OPTIONS + TRACEBACKS[True]\n"
     tests:
       - test_coding_check.py::test_all_tests_print_no_traceback_and_a_new_failure_still_has_one
@@ -3106,8 +3097,8 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "        if suite.kind == \"other\" and ran.complete and not report[\"new\"]:\n"
-        replace: "        if suite.kind == \"other\" and ran.complete and not ran.code:\n"
+      - find: "        if suite.kind == \"other\" and showed and not report[\"new\"]:\n"
+        replace: "        if suite.kind == \"other\" and showed and not ran.code:\n"
     tests:
       - test_coding_check.py::test_pytest_behind_another_command_is_read_by_its_own_summary
     rationale: "Behind another command one old failure keeps the platform from seeing whether a new test shows the change."
@@ -3273,16 +3264,6 @@ mutants:
     tests:
       - test_coding_check.py::test_a_test_belongs_to_the_run_that_wrote_it
     rationale: "The tests that the Run before wrote into a source file count as this one's."
-
-  - id: M-COD42-165
-    invariant: INV-COD-42
-    file: apps/core/src/api/sandbox/services/coding/check_guest.py
-    edits:
-      - find: "            if path in self.had\n            and TEST_CONFIG"
-        replace: "            if path in self.old\n            and TEST_CONFIG"
-    tests:
-      - test_coding_check.py::test_the_settings_of_the_tests_are_those_that_the_run_found
-    rationale: "Settings that the Run before added may leave out what this one breaks."
 
   - id: M-COD42-166
     invariant: INV-COD-42
@@ -3546,3 +3527,304 @@ mutants:
     tests:
       - test_coding_check.py::test_a_document_is_known_by_all_of_its_name
     rationale: "A Run that writes a specification has to prove it by a test."
+
+  - id: M-COD42-196
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            if suite.set_by(path)\n"
+        replace: "            if suite.set_by(path)\n            and path in self.had\n"
+    tests:
+      - test_coding_check.py::test_what_a_run_changed_of_what_the_tests_run_with_hides_no_failure[settings that are new]
+      - test_coding_check.py::test_what_a_run_changed_of_what_the_tests_run_with_hides_no_failure[a conftest.py that is new]
+    rationale: "Settings that the Run wrote new may leave out what it breaks."
+
+  - id: M-COD42-197
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        report[\"config\"] = list(dict.fromkeys(settings + shared))\n"
+        replace: "        report[\"config\"] = list(dict.fromkeys(settings))\n"
+    tests:
+      - test_coding_check.py::test_what_a_run_changed_of_what_the_tests_run_with_hides_no_failure[what a test compares with]
+    rationale: "A Run that changes what a test compares with has repaired that test."
+
+  - id: M-COD42-198
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        beside = KEPT_FOR_TESTS.search(path) or"
+        replace: "        beside ="
+    tests:
+      - test_coding_check.py::test_what_stands_beside_tests_is_known_by_the_tests_there
+    rationale: "Snapshots and test data away from the tests are taken for the product's own."
+
+  - id: M-COD42-199
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "    return [path[: found.end()] for found in TESTS_AT.finditer(path)]\n"
+        replace: "    return [path[: found.end()] for found in TESTS_AT.finditer(path)][-1:]\n"
+    tests:
+      - test_coding_check.py::test_what_stands_beside_tests_is_known_by_the_tests_there
+    rationale: "Data in a folder further down is held to nothing when that folder has a name for tests too."
+
+  - id: M-COD43-36
+    invariant: INV-COD-43
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "                found.update(folders)\n"
+        replace: "                pass\n            found.update(folders)\n"
+    tests:
+      - test_coding_check.py::test_code_of_the_product_in_a_folder_called_test_is_no_test
+    rationale: "A product's own folder of that name is taken for tests, and a right test of it shows nothing."
+
+  - id: M-COD42-200
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            earlier = {*report[\"config\"], *self.work.tests_of(suite)}\n"
+        replace: "            earlier = set(report[\"config\"])\n"
+    tests:
+      - test_coding_check.py::test_all_tests_run_as_the_run_leaves_them_too
+    rationale: "The Run's new tests run in the earlier view, without what they need."
+
+  - id: M-COD42-201
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            if report[\"new\"] or self.runner.suite_room() < 5:\n"
+        replace: "            if True:\n"
+    tests:
+      - test_coding_check.py::test_all_tests_run_as_the_run_leaves_them_too
+    rationale: "A new conftest.py that breaks old tests passes, for all tests run without it."
+
+  - id: M-COD42-202
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            and not suite.tests([path])\n"
+        replace: ""
+    tests:
+      - test_coding_check.py::test_a_test_file_that_the_command_names_runs_in_its_earlier_version_by_itself
+    rationale: "A test file that the command names counts as settings, and all tests run twice for it."
+
+  - id: M-COD42-203
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        return bool(named) and path[at:] in map(\n"
+        replace: "        return False and path[at:] in map(\n"
+    tests:
+      - test_coding_check.py::test_a_command_that_runs_all_at_once_runs_the_earlier_tests_too[what its script does]
+    rationale: "The script that runs the tests can stop running them."
+
+  - id: M-COD42-205
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "    if name in SHARED:\n        said"
+        replace: "    if name in SHARED and name not in MAKEFILES:\n        said"
+    tests:
+      - test_coding_check.py::test_the_rule_of_a_makefile_is_what_it_was_for_the_earlier_tests
+    rationale: "Any rule of a Makefile counts as a change of how the tests run."
+
+  - id: M-COD42-206
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "    parts = [block for tests, block in blocks(name, text) if not tests]\n"
+        replace: "    parts = [block for tests, block in blocks(name, text)]\n"
+    tests:
+      - test_coding_check.py::test_of_a_file_that_tools_share_only_the_part_for_the_tests_counts
+    rationale: "The part for the tests that stood there stays beside the earlier one."
+
+  - id: M-COD42-207
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "TEST_SCRIPT = re.compile(r\"(?:pre|post)?tests?(?![^:._-]).*\")\n"
+        replace: "TEST_SCRIPT = re.compile(r\"(?:pre|post)?test\")\n"
+    tests:
+      - test_coding_check.py::test_a_command_that_runs_all_at_once_runs_the_earlier_tests_too[the script that this one runs]
+    rationale: "A script like test:unit can stop running tests."
+
+  - id: M-COD42-208
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "                return self.language in (\"any\", language)\n"
+        replace: "                return True\n"
+    tests:
+      - test_coding_check.py::test_which_files_say_how_the_tests_of_a_command_run
+    rationale: "Each command is held to the settings of every language."
+
+  - id: M-COD42-209
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        return self.holds(path) and (not written or self.language in (\"any\", *written))\n"
+        replace: "        return self.holds(path)\n"
+    tests:
+      - test_coding_check.py::test_a_command_reads_all_but_the_code_of_other_languages
+    rationale: "A command answers for the tests of another language."
+
+  - id: M-COD43-37
+    invariant: INV-COD-43
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "                if text is None:\n                    continue  # all of it says how the tests run\n"
+        replace: ""
+    tests:
+      - test_coding_check.py::test_a_new_test_is_tried_on_the_starting_code_with_the_settings_that_it_needs
+    rationale: "A new test is tried on the starting code without the settings that it needs."
+
+  - id: M-COD43-38
+    invariant: INV-COD-43
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            ran = self.runner.each(suite, files, room, back, settings, say_so)\n"
+        replace: "            ran = self.runner.each(suite, files, room, back, (), say_so)\n"
+    tests:
+      - test_coding_check.py::test_a_new_test_is_tried_on_the_starting_code_with_the_settings_that_it_needs
+    rationale: "A new test fails on the starting code for want of its settings, whatever it tests."
+
+  - id: M-COD43-39
+    invariant: INV-COD-43
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        if len(settings) == len(back):\n"
+        replace: "        if False:\n"
+    tests:
+      - test_coding_check.py::test_a_new_test_is_tried_on_the_starting_code_with_the_settings_that_it_needs
+    rationale: "Where settings are all that changed, nothing is tried without them."
+
+  - id: M-COD41-109
+    invariant: INV-COD-41
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            found.append(Suite(\"python\", at, \"pytest\", \"python -m pytest\", path))\n"
+        replace: "            pass\n"
+    tests:
+      - test_coding_check.py::test_pytest_starts_where_the_folder_of_tests_stands
+    rationale: "Tests of which only a conftest.py says that pytest runs them are not found."
+
+  - id: M-COD41-110
+    invariant: INV-COD-41
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        if name == \"conftest.py\" and IN_TESTS.search(at):\n"
+        replace: "        if False:\n"
+    tests:
+      - test_coding_check.py::test_pytest_starts_where_the_folder_of_tests_stands
+    rationale: "pytest starts in the folder of tests, from where the project's modules do not load."
+
+  - id: M-COD42-210
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        time_for = max(runner.left(KEPT_SECONDS), runner.suite_room() if whole else 0)\n"
+        replace: "        time_for = runner.left(KEPT_SECONDS)\n"
+    tests:
+      - test_coding_check.py::test_a_failure_that_nobody_saw_on_the_starting_state_is_told_and_held_against_nobody
+    rationale: "Old failures are left unseen although the whole suites had time left."
+
+  - id: M-COD42-211
+    invariant: INV-COD-42
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "        and all(run.get(\"code\") == 0 and not run.get(\"counted\") for run in ran)\n"
+        replace: "        and any(run.get(\"code\") == 0 and not run.get(\"counted\") for run in ran)\n"
+    tests:
+      - test_coding_check.py::test_what_follows_from_what_the_sandbox_found[a changed command that ends well where the one before it did not]
+    rationale: "A command that the Run made end well is believed, although the one before it did not."
+
+  - id: M-COD42-212
+    invariant: INV-COD-42
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "    if suite.get(\"before\") and not suite.get(\"whole\"):\n"
+        replace: "    if False:\n"
+    tests:
+      - test_coding_check.py::test_what_a_run_changed_of_what_the_tests_run_with_hides_no_failure[settings that are new]
+    rationale: "The model is not told that the failure shows with the earlier tests."
+
+  - id: M-COD42-213
+    invariant: INV-COD-42
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "    if suite.get(\"before\") and not whole:\n"
+        replace: "    if False:\n"
+    tests:
+      - test_coding_check.py::test_what_follows_from_what_the_sandbox_found[changed settings and no time for all tests twice]
+    rationale: "That all tests did not run as the work leaves them is not told."
+
+  - id: M-COD43-40
+    invariant: INV-COD-43
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "        if replaced.get(\"complete\") is False and not replaced.get(\"failed\"):\n"
+        replace: "        if False:\n"
+    tests:
+      - test_coding_check.py::test_what_follows_from_what_the_sandbox_found[an earlier test that the time did not show]
+    rationale: "The owner is not told that the earlier version of a test did not get to its end."
+
+  - id: M-COD43-41
+    invariant: INV-COD-43
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "            sum(map(str.isalnum, _FILES.sub(\"\", said))) >= _SAYS\n"
+        replace: "            sum(map(str.isalnum, said)) >= _SAYS\n"
+    tests:
+      - test_coding_check.py::test_a_reply_excuses_only_what_it_gives_a_reason_for_in_a_line_of_its_own
+    rationale: "A list of the changed files passes for a reason."
+
+  - id: M-COD43-42
+    invariant: INV-COD-43
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "[ \\t]*[:\\uff1a][*_` \\t]*("
+        replace: "[ \\t]*[:][*_` \\t]*("
+    tests:
+      - test_coding_check.py::test_a_reply_excuses_only_what_it_gives_a_reason_for_in_a_line_of_its_own
+    rationale: "A reason written with the colon of another script is none."
+
+  - id: M-COD42-214
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check.py
+    edits:
+      - find: "        \"before\": _ran(value.get(\"before\")),\n"
+        replace: "        \"before\": None,\n"
+    tests:
+      - test_coding_check.py::test_what_a_run_changed_of_what_the_tests_run_with_hides_no_failure[settings that are new]
+    rationale: "What the earlier tests showed does not leave the sandbox."
+
+  - id: M-COD42-215
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            files += filter(is_setting, walk(self.root, known))\n"
+        replace: "            pass\n"
+    tests:
+      - test_coding_check.py::test_what_a_run_changed_of_what_the_tests_run_with_hides_no_failure[settings that the repository ignores]
+    rationale: "Settings that the repository ignores may leave out what the Run breaks."
+
+  - id: M-COD42-204
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        suite.scripts = scripts_behind(root, suite)\n"
+        replace: ""
+    tests:
+      - test_coding_check.py::test_a_script_that_the_packages_other_test_scripts_name_is_one_of_the_settings[None]
+    rationale: "A script that only another test script of the package names is nobody's settings."
+
+  - id: M-COD42-216
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        suite.scripts = scripts_behind(work.start, suite)\n"
+        replace: ""
+    tests:
+      - test_coding_check.py::test_a_script_that_the_packages_other_test_scripts_name_is_one_of_the_settings[npm test]
+    rationale: "The same behind a command of the owner's."

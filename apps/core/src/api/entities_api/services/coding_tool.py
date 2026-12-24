@@ -800,7 +800,8 @@ def tests_rule(command: Optional[str] = None) -> str:
         "passed there must still pass, what failed there does not count. You read what it finds "
         "and go on until it passes. Where no test can show a change, say why in your last reply, "
         "in a line `No new test: <why>`; where the task itself asks for something that an "
-        "existing test forbids, change that test and say why, in a line `Changed tests: <why>`."
+        "existing test forbids, change that test, or what it runs with, and say why, in a line "
+        "`Changed tests: <why>`."
     )
 
 

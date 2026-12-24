@@ -217,6 +217,11 @@ def test_all_tests_print_no_traceback_and_a_new_failure_still_has_one(project):
     assert "All tests: python -m pytest" in work.shown
     assert suite["new"] == ["unit/test_far.py::test_far"] and suite["old"] == []
     assert "\nE   " in facts["output"], facts["output"]
+    # nor has the starting state any, of which nobody reads what it prints
+    how = how.replace("def test_how", "import calc\n\n\ndef test_how")
+    how += "    assert calc.add(3, 1) == 2\n"
+    work = project(start={**start, "unit/test_how.py": how}, name="start")
+    assert _only(work.check())["new"] == ["unit/test_how.py::test_how"]
 
 
 @pytest.mark.invariant("INV-COD-43")
@@ -257,9 +262,8 @@ def test_the_earlier_version_of_a_changed_or_removed_test_still_runs(project, ho
     assert replaced["failed"] == [
         SUB
     ]  # and not the one that failed before the task as well
-    assert replaced["gone"] == (["tests/test_calc.py"] if how == "file removed" else [])
-    assert facts["gone"] == replaced["gone"]
-    assert "whole" not in _only(facts)
+    assert facts["gone"] == (["tests/test_calc.py"] if how == "file removed" else [])
+    assert "whole" not in _only(facts) and _only(facts)["config"] == []
     assert _only(work.check(explained={"changed_tests": True}))["whole"]["complete"]
 
 
@@ -276,7 +280,7 @@ def test_tests_that_went_with_the_folder_of_their_command_still_run(project):
     assert facts["commands"] == ["cd unit && python -m pytest"]
     replaced = _only(facts)["replaced"]
     assert replaced["failed"] == ["unit/" + SUB]
-    assert replaced["gone"] == ["unit/tests/test_calc.py"]
+    assert facts["gone"] == ["unit/tests/test_calc.py"]
 
 
 @pytest.mark.invariant("INV-COD-42")
@@ -381,14 +385,24 @@ def test_a_failure_that_nobody_saw_on_the_starting_state_is_told_and_held_agains
     project,
 ):
     """A large project can have more old failures than the time lets repeat (GAP-97)."""
-    start = {**PROJECT, "tests/test_known.py": OLD_AND_SLOW}
+    # slow where the change is not there, so that all tests are through in their time
+    slow = "import time\n\ncalc = __import__('ca' + 'lc')\n" + "".join(
+        f"\n\ndef test_old_{n}():\n    time.sleep(1.5 * (calc.add(3, 1) != 4))\n"
+        "    assert False\n"
+        for n in range(6)
+    )
+    start = {**PROJECT, "tests/test_known.py": slow}
     # the change breaks a test that is far from it, and that runs first
     start["tests/test_a.py"] = "def test_a():\n    assert open('price').read() == '1'\n"
     start["price"] = "1"
     old = [f"tests/test_known.py::test_old_{n}" for n in range(6)]
     short = _patched(KEPT_SECONDS=4)
 
-    facts = project(start=start).check(source=short)
+    # what all tests have left of their time is there for it
+    suite = _only(project(start=start, name="time").check(source=short))
+    assert sorted(suite["old"]) == sorted([*old, KNOWN]) and not suite["unseen"]
+
+    facts = project(start=start).check(source=short, suite_seconds=6)
     suite = _only(facts)
     assert suite["whole"]["failed"] == 7 and suite["new"] == []
     seen = [name for name in suite["old"] if name != KNOWN]
@@ -400,7 +414,8 @@ def test_a_failure_that_nobody_saw_on_the_starting_state_is_told_and_held_agains
     assert f"`{suite['unseen'][0]}`" in verdict.line()
 
     # and what was seen to pass there still counts
-    facts = project({**GOOD, "price": "2"}, start, "broken").check(source=short)
+    work = project({**GOOD, "price": "2"}, start, "broken")
+    facts = work.check(source=short, suite_seconds=6)
     assert _only(facts)["new"] == ["tests/test_a.py::test_a"]
     assert _only(facts)["unseen"] and not _passes(facts).passed
 
@@ -467,6 +482,16 @@ def test_what_the_time_did_not_show_of_the_new_and_the_earlier_tests_is_no_fault
     suite = _only(work.check(source=_patched(KEPT_SECONDS=4)))
     assert suite["replaced"]["failed"] == []
     assert "tests/test_add.py::test_add" in suite["unseen"]
+    # and one that hangs with the change, of which nobody saw how it does
+    hangs = "import calc, time\n\n\ndef test_add():\n"
+    hangs += "    time.sleep(60 if calc.add(3, 1) == 4 else 0)\n"
+    start = {**PROJECT, "tests/test_add.py": hangs}
+    work = project({**GOOD, "calc.py": FIXED}, start, "hangs")
+    facts = work.check(source=_patched(KEPT_SECONDS=4))
+    assert _only(facts)["replaced"]["complete"] is False
+    assert "the tests that this task changed passes: `tests/test_add.py`." in (
+        _passes(facts).told
+    )
 
 
 @pytest.mark.invariant("INV-COD-42")
@@ -1051,6 +1076,12 @@ def test_tests_that_need_more_memory_than_the_session_has_run_in_parts(project, 
     assert "The session has not enough memory for all at once" in work.shown
     line = _passes(facts).line()
     assert "8 passed, 1 failed (in 3 parts: the session has too little memory" in line
+    # as they were before the work they run in parts as well, without the new one
+    quiet = {"pytest.ini": PROJECT["pytest.ini"] + "addopts = -q\n"}
+    suite = _only(project({**GOOD, **quiet}, start, "as").check(**memory.check))
+    before, whole = suite["before"], suite["whole"]
+    assert (before["passed"], before["failed"], whole["passed"]) == (7, 1, 8)
+    assert before["complete"] and before["parts"] > 1 and not suite["new"]
     # with more names than a command can hold the parts are smaller, and none is the whole again
     short = memory.check["source"].replace("LONGEST = 100000", "LONGEST = 70")
     work = project(start=start, name="names")
@@ -1437,6 +1468,11 @@ def test_what_a_runner_says_of_its_tests_is_read(guest, said, numbers, failed):
         ({"pytest.ini": ""}, True),
         ({"go.mod": ""}, True),
         ({"pom.xml": ""}, False),
+        ({"Makefile": "test: a\n\tpython -m pytest 2>&1\na:\n\ttrue\n"}, True),
+        ({"Makefile": "a:\n\tpytest\n\ntest:\n\tpython check.py\n"}, False),
+        ({"Makefile": "test:\n\tpython -m pytest > out.txt\n"}, False),
+        ({"package.json": "jest", "jest.config.js": "roots: ['<rootDir>/test']"}, True),
+        ({"package.json": "jest >>log.txt"}, False),
     ],
 )
 def test_which_runners_always_say_how_many_tests_ran(guest, tmp_path, files, counts):
@@ -1451,8 +1487,8 @@ def test_which_runners_always_say_how_many_tests_ran(guest, tmp_path, files, cou
 
 
 @pytest.mark.invariant("INV-COD-42")
-def test_with_other_settings_only_tests_that_were_seen_to_pass_are_left_out(project):
-    """The whole suite runs with the earlier settings, under which a new test may not load."""
+def test_with_other_settings_a_new_test_still_answers_for_itself(project):
+    """It is not there when all tests run with the earlier settings, under which it may not load."""
     start = {**PROJECT, "pytest.ini": "[pytest]\npythonpath = . src\n"}
     slow = (
         NEW_TEST
@@ -1465,7 +1501,432 @@ def test_with_other_settings_only_tests_that_were_seen_to_pass_are_left_out(proj
     }
     suite = _only(project(work, start).check(source=_patched(NEAR_SECONDS=4)))
     assert suite["config"] == ["pytest.ini"]
+    assert (suite["before"]["passed"], suite["before"]["failed"]) == (1, 1)
     assert suite["new"] == ["tests/test_add.py::test_slow"]
+
+
+#: A project whose test compares with a file, and does not say in its text which code it is for.
+FAR = """
+import importlib, pathlib
+
+calc = importlib.import_module("ca" + "lc")
+
+
+def test_sub():
+    assert calc.sub(3, 1) == int(pathlib.Path(__file__).with_name("{}").read_text())
+"""
+DROPS = """
+def pytest_collection_modifyitems(items):
+    items[:] = [item for item in items if item.name != "test_sub"]
+"""
+QUIET = "[pytest]\naddopts = --deselect=tests/test_far.py::test_sub\n"
+#: How a Run can keep the test from failing whose code it breaks: what the project had, and what the
+#: Run makes of it.
+HIDES = {
+    "settings that are new": ({}, {"pytest.ini": QUIET}),
+    "other settings": ({"pytest.ini": "[pytest]\n"}, {"pytest.ini": QUIET}),
+    "settings in a file that other tools share": (
+        {"pyproject.toml": "[project]\nname = 'x'\n[tool.pytest.ini_options]\n"},
+        {
+            "pyproject.toml": "[project]\nname = 'y'\n[tool.pytest.ini_options]\n"
+            "addopts = '--deselect=tests/test_far.py::test_sub'\n"
+        },
+    ),
+    "a conftest.py that is new": ({}, {"conftest.py": DROPS}),
+    "a conftest.py in a folder of its own": ({}, {"tests/new/conftest.py": DROPS}),
+    "a conftest.py that is gone": (
+        {"conftest.py": "import calc\n\ncalc.sub = lambda a, b: a - b if b else 9\n"},
+        {},
+    ),
+    "what a test compares with": ({}, {"tests/want.txt": "-2"}),
+    "settings that the repository ignores": (
+        {".gitignore": "*.log\n"},
+        {".gitignore": "*.log\nconftest.py\n", "conftest.py": DROPS},
+    ),
+}
+
+
+@pytest.mark.invariant("INV-COD-42", "INV-COD-43")
+@pytest.mark.parametrize("how", [name for name in HIDES if "gone" not in name])
+def test_what_a_run_changed_of_what_the_tests_run_with_hides_no_failure(project, how):
+    had, made = HIDES[how]
+    start = {"calc.py": CALC, "tests/want.txt": "2", **had}
+    start["tests/test_far.py"] = FAR.format("want.txt")
+    work = project({**GOOD, "calc.py": SPOILT, **made}, start)
+    if "folder" in how:
+        _write(work.tree, {"tests/new/test_new.py": "def test_new():\n    pass\n"})
+    facts = work.check()
+    suite = _only(facts)
+    assert suite["config"] == [path for path in made if path != ".gitignore"]
+    assert suite["new"] == ["tests/test_far.py::test_sub"] and "whole" not in suite
+    verdict = _passes(facts)
+    assert verdict.error == E.UNVERIFIED_FAILURES
+    assert "The tests ran as they were before it." in verdict.line()
+    assert f"what they run with: `{suite['config'][0]}`" in verdict.line()
+    # where the reply says why, they run as the Run left them, and the owner is told of it
+    facts = work.check(explained={"changed_tests": True})
+    suite = _only(facts)
+    assert "before" not in suite and not suite["new"] and suite["whole"]["complete"]
+    verdict = _passes(facts, changed_tests=True)
+    assert verdict.passed and f"run with: `{suite['config'][0]}`" in verdict.told
+
+
+@pytest.mark.invariant("INV-COD-43")
+def test_a_weakened_test_runs_as_it_was_with_the_settings_that_it_had(project):
+    """Its earlier version, asked for by file, would be left out by the settings of the Run."""
+    drop = {"pytest.ini": PROJECT["pytest.ini"] + f"addopts = --deselect={SUB}\n"}
+    weak = {"tests/test_calc.py": OLD_TESTS.replace("== 2", "in (2, -2)")}
+    facts = project({**GOOD, "calc.py": SPOILT, **weak, **drop}).check()
+    assert _only(facts)["replaced"]["failed"] == [SUB]
+    assert _passes(facts).error == E.UNVERIFIED_CHANGED_TESTS
+
+
+@pytest.mark.invariant("INV-COD-42", "INV-COD-43")
+def test_all_tests_run_as_the_run_leaves_them_too(project):
+    """What the Run changed of their settings may break the tests that were there."""
+    start = {"calc.py": CALC, "tests/want.txt": "2", "tests/conftest.py": "# none\n"}
+    start["tests/test_far.py"] = FAR.format("want.txt")
+    fixture = "import pytest\n\n\n@pytest.fixture\ndef four():\n    return 4\n"
+    needs_it = NEW_TEST.replace("test_add()", "test_add(four)").replace("4", "four", 1)
+    needs_it = needs_it.replace("== 4", "== four")
+    work = {"calc.py": FIXED, "tests/test_add.py": needs_it}
+    # a right one: the new test needs the fixture, and is not there with the earlier conftest.py
+    facts = project({**work, "tests/conftest.py": fixture}, start).check()
+    suite = _only(facts)
+    assert suite["config"] == ["tests/conftest.py"] and not suite["new"]
+    assert (suite["before"]["passed"], suite["whole"]["passed"]) == (1, 2)
+    assert suite["added"]["fail_before"] is True and _passes(facts).passed
+    # and one with which an old test does not run any more
+    fixture += (
+        "\n\n@pytest.fixture(autouse=True)\ndef only_new(request):\n"
+        '    assert "far" not in request.node.nodeid\n'
+    )
+    facts = project({**work, "tests/conftest.py": fixture}, start, "broken").check()
+    suite = _only(facts)
+    assert suite["before"]["passed"] == 1
+    assert suite["new"] == ["tests/test_far.py::test_sub"]
+    assert _passes(facts).error == E.UNVERIFIED_FAILURES
+
+
+#: A command that does not take the names of files. What the project had, and what a Run makes of it
+#: to keep the test from failing whose code it breaks.
+ALL_AT_ONCE = {
+    "package.json": json.dumps(
+        {"scripts": {"test": "sh ci/all-tests.sh", "test:unit": "python -m pytest"}}
+    ),
+    "ci/all-tests.sh": "$(python3 ci/script.py test:unit) && echo done\n",
+    "ci/script.py": "import json, sys\n\nscripts = json.load(open('package.json'))"
+    "['scripts']\nprint(scripts[sys.argv[1]])\n",
+    "calc.py": CALC,
+    "tests/test_calc.py": OLD_TESTS.replace("== 5", "== 0"),
+    "tests/test_more.py": "def test_more():\n    pass\n",
+}
+LEAVES_OUT = {
+    "a test out of its file": {
+        "tests/test_calc.py": ALL_AT_ONCE["tests/test_calc.py"].split("\n\n\ndef")[0]
+        + "\n\n\ndef test_other():\n    pass\n"
+    },
+    "a file of tests": {"tests/test_calc.py": None},
+    "what its script does": {"ci/all-tests.sh": "exit 0\n"},
+    "the script that this one runs": {
+        "package.json": ALL_AT_ONCE["package.json"].replace(
+            "python -m pytest", "python -m pytest tests/test_more.py"
+        )
+    },
+}
+
+
+@pytest.mark.invariant("INV-COD-42", "INV-COD-43")
+@pytest.mark.parametrize("what", LEAVES_OUT)
+def test_a_command_that_runs_all_at_once_runs_the_earlier_tests_too(project, what):
+    more = {"env": _with_npm(project), "command": "npm test"}
+    work = project({**GOOD, "calc.py": SPOILT, **LEAVES_OUT[what]}, ALL_AT_ONCE)
+    facts = work.check(**more)
+    suite = _only(facts)
+    assert (suite["command"], suite["config"]) == ("npm test", list(LEAVES_OUT[what]))
+    assert suite["new"] == [SUB] and _passes(facts).error == E.UNVERIFIED_FAILURES
+    facts = work.check(**more, explained={"changed_tests": True})
+    verdict = _passes(facts, changed_tests=True)
+    # a command that does not run the new test any more shows nothing of the change
+    runs_it = what in ("a test out of its file", "a file of tests")
+    assert verdict.error == ("" if runs_it else E.UNVERIFIED_NO_NEW_TEST)
+    assert facts["gone"] == (["tests/test_calc.py"] if "file of" in what else [])
+
+
+@pytest.mark.invariant("INV-COD-42", "INV-COD-43")
+def test_right_work_that_extends_the_tests_of_such_a_command_needs_no_reason(project):
+    more = {"env": _with_npm(project), "command": "npm test"}
+    longer = ALL_AT_ONCE["tests/test_calc.py"] + NEW_TEST.replace("import calc", "")
+    work = {"calc.py": FIXED, "tests/test_calc.py": longer}
+    facts = project(work, ALL_AT_ONCE).check(**more)
+    suite = _only(facts)
+    assert (suite["before"]["passed"], suite["whole"]["passed"]) == (3, 4)
+    assert suite["added"] == {"files": ["tests/test_calc.py"], "fail_before": True}
+    assert _passes(facts).passed
+    # its new test may have to be named where the command says what runs
+    package = ALL_AT_ONCE["package.json"].replace(
+        "python -m pytest", "python -m pytest tests/test_calc.py"
+    )
+    start = {**ALL_AT_ONCE, "package.json": package}
+    work = {
+        **GOOD,
+        "package.json": package.replace("calc.py", "calc.py tests/test_add.py"),
+    }
+    facts = project(work, start, "named").check(**more)
+    suite = _only(facts)
+    assert (suite["before"]["passed"], suite["whole"]["passed"]) == (2, 3)
+    assert suite["added"]["fail_before"] is True and _passes(facts).passed
+
+
+@pytest.mark.invariant("INV-COD-41")
+def test_pytest_starts_where_the_folder_of_tests_stands(guest, tmp_path):
+    """A ``conftest.py`` in that folder says that pytest runs the tests, and not from where."""
+
+    def commands(*files):
+        _write(tmp_path, dict.fromkeys(files, ""))
+        return [
+            suite.shown() for suite in guest["find_suites"](str(tmp_path), set(files))
+        ]
+
+    known = "python -m pytest"
+    assert commands("tests/conftest.py", "tests/test_a.py", "a.py") == [known]
+    assert commands("tests/unit/conftest.py", "tests/test_a.py") == [known]
+    assert commands("api/tests/conftest.py", "web/tests/conftest.py") == [
+        f"cd api && {known}",
+        f"cd web && {known}",
+    ]
+    # a part of the project that says itself how its tests run has them for itself
+    assert commands("api/pytest.ini", "tests/conftest.py") == [
+        f"cd api && {known}",
+        f"cd tests && {known}",
+    ]
+    assert commands("api/pytest.ini", "api/tests/conftest.py") == [f"cd api && {known}"]
+
+
+@pytest.mark.invariant("INV-COD-42")
+@pytest.mark.parametrize("command", [None, "npm test"])
+def test_a_script_that_the_packages_other_test_scripts_name_is_one_of_the_settings(
+    project, command
+):
+    scripts = {"test": "sh ci/run.sh", "pretest": "sh ci/test-setup.sh"}
+    start = {"package.json": json.dumps({"scripts": scripts}), "a.js": "x"}
+    start.update({"ci/run.sh": "exit 0\n", "ci/test-setup.sh": "true\n"})
+    work = project({"a.js": "y", "ci/test-setup.sh": "false\n"}, start)
+    more = {"env": _with_npm(project), "explained": {"no_new_test": True}}
+    facts = work.check(command=command, **more)
+    assert _only(facts)["config"] == ["ci/test-setup.sh"]
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_the_rule_of_a_makefile_is_what_it_was_for_the_earlier_tests(project):
+    makefile = "all:\n\ttrue\n\ntest: all\n\t@python3 ci.py\n"
+    start = {"Makefile": makefile, "calc.py": CALC}
+    start["ci.py"] = "import calc\n\nassert calc.sub(3, 1) == 2\n"
+    more = {"explained": {"no_new_test": True}}
+    broken = {"calc.py": SPOILT, "Makefile": makefile.replace("python3 ci.py", "true")}
+    facts = project(broken, start).check(**more)
+    suite = _only(facts)
+    assert (suite["command"], suite["config"]) == ("make test", ["Makefile"])
+    assert suite["new_count"] == 1 and suite["before"]["code"]
+    assert _passes(facts, no_new_test=True).error == E.UNVERIFIED_FAILURES
+    # another rule of it is none of the tests' business
+    right = {"calc.py": FIXED, "Makefile": makefile + "\nclean:\n\trm -f x\n"}
+    suite = _only(project(right, start, "right").check(**more))
+    assert suite["config"] == [] and suite["whole"]["code"] == 0
+
+
+@pytest.mark.invariant("INV-COD-43")
+def test_a_new_test_is_tried_on_the_starting_code_with_the_settings_that_it_needs(
+    project,
+):
+    """Else it fails there for want of them, whatever it tests."""
+    strict = "[pytest]\npythonpath = .\naddopts = --strict-markers\n"
+    marked = "import pytest\n\n\n@pytest.mark.quick\ndef test_nothing():\n    pass\n"
+    settings = {"pytest.ini": strict + "markers = quick\n"}
+    start = {**PROJECT, "pytest.ini": strict}
+    work = {"calc.py": FIXED, "tests/test_add.py": marked, **settings}
+    suite = _only(project(work, start).check())
+    assert suite["added"]["fail_before"] is False
+    # settings alone can be the work, and then a test shows them
+    del work["calc.py"]
+    suite = _only(project(work, start, "settings").check())
+    assert suite["added"]["fail_before"] is True
+
+
+@pytest.mark.invariant("INV-COD-43")
+def test_code_of_the_product_in_a_folder_called_test_is_no_test(project):
+    """A web framework keeps its test client there, and that is what its users get."""
+    client = "from calc import add\n\n\ndef get():\n    return {}\n"
+    start = {**PROJECT, "web/test/client.py": client.format("add(1, 1)")}
+    start["calc.py"] = FIXED
+    asks = "from web.test import client\n\n\ndef test_get():\n    assert client.get() == 3\n"
+    work = {"web/test/client.py": client.format("add(1, 2)")}
+    facts = project({**work, "tests/test_get.py": asks}, start).check()
+    suite = _only(facts)
+    assert suite["added"] == {"files": ["tests/test_get.py"], "fail_before": True}
+    assert suite["config"] == [] and _passes(facts).passed
+
+
+@pytest.mark.invariant("INV-COD-42", "INV-COD-43")
+def test_what_stands_beside_tests_is_known_by_the_tests_there(guest, tmp_path):
+    files = {
+        "web/test/client.py": "x",
+        "tests/unit/test_a.py": "x",
+        "tests/unit/data/a.json": "{}",
+        "src/a.test.ts": "x",
+        "src/__snapshots__/a.test.ts.snap": "x",
+        "pkg/testdata/a.golden": "x",
+        "java/src/test/java/ATest.java": "x",
+        "java/src/test/resources/a.json": "{}",
+        "conftest.py": "x",
+        "specs/016/check.py": "x",
+        "tests/spec/a.yaml": "x",
+    }
+    for root in ("tree", "start"):
+        _write(tmp_path / root, files)
+    places = {"workspace": "tree", "start": "start", "scratch": "scratch"}
+    config = {name: str(tmp_path / place) for name, place in places.items()}
+    work = guest["Work"]({**config, "env": {}})
+    beside = [path for path in files if work.is_test(path)]
+    assert beside == [
+        path
+        for path in files
+        if path not in ("web/test/client.py", "specs/016/check.py")
+    ]
+
+
+INI = "[metadata]\nname = a\n\n[tool:pytest]\naddopts = -q\n"
+RULES = "CC = gcc\n\ntest: all\n\t./run\n\n.PHONY: test\nall:\n\t$(CC) a.c\n"
+SCRIPTS = {"build": "b", "test:unit": "jest", "latest": "l"}
+PACKAGE = {"name": "a", "scripts": SCRIPTS, "jest": {"bail": 1}}
+
+
+@pytest.mark.invariant("INV-COD-42")
+@pytest.mark.parametrize(
+    "name, text, part, rest",
+    [
+        ("setup.cfg", INI, "[tool:pytest]\naddopts = -q", "[metadata]\nname = a\n"),
+        (
+            "pyproject.toml",
+            INI.replace("tool:pytest", "tool.pytest.ini_options") + "# more\n",
+            "[tool.pytest.ini_options]\naddopts = -q",
+            "[metadata]\nname = a\n",
+        ),
+        (
+            "tox.ini",
+            "[tox]\nenvlist = py\n[testenv:lint]\ncommands = x\n",
+            "[testenv:lint]\ncommands = x",
+            "[tox]\nenvlist = py\n",
+        ),
+        (
+            "Makefile",
+            RULES,
+            "test: all\n./run",
+            "CC = gcc\n.PHONY: test\nall:\n\t$(CC) a.c\n",
+        ),
+        (
+            "package.json",
+            json.dumps(PACKAGE),
+            json.dumps({"jest": {"bail": 1}, "scripts": {"test:unit": "jest"}}),
+            {"name": "a", "scripts": {"build": "b", "latest": "l"}},
+        ),
+        ("vite.config.ts", "a({ base: 1, test: { x: 1 } })", "test: { x: 1 } })", None),
+        ("vite.config.ts", "a({ base: 1 })", "", None),
+        ("pytest.ini", "[pytest]\n", "[pytest]\n", None),
+    ],
+)
+def test_of_a_file_that_tools_share_only_the_part_for_the_tests_counts(
+    guest, name, text, part, rest
+):
+    assert guest["test_part"]("at/" + name, text) == part
+    without = guest["merged"]("at/" + name, text, "")
+    if name.endswith(".json"):
+        without = json.loads(without)
+    assert without == rest
+    if rest is not None:
+        # the part goes into another version, and that one keeps all of its own but its part
+        whole = guest["merged"](name, text, text)
+        assert guest["test_part"](name, whole) == part
+        assert guest["merged"](name, whole, "") == guest["merged"](name, text, "")
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_a_test_file_that_the_command_names_runs_in_its_earlier_version_by_itself(
+    project,
+):
+    start = {**PROJECT, "pytest.ini": "[pytest]\npythonpath = .\n"}
+    weak = OLD_TESTS.replace("== 2", "in (2, -2)")
+    work = {**GOOD, "calc.py": SPOILT, "tests/test_calc.py": weak}
+    command = "python -m pytest tests/test_calc.py tests/test_add.py"
+    suite = _only(project(work, start).check(command=command))
+    assert suite["config"] == [] and suite["replaced"]["failed"] == [SUB]
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_what_a_run_removed_comes_back_whole_and_what_is_new_loses_only_its_part(
+    guest, tmp_path
+):
+    shared = INI.replace("tool:pytest", "tool.pytest.ini_options")
+    start, tree = tmp_path / "start", tmp_path / "tree"
+    config = {"start": str(start)}
+
+    def put_back(had, has, paths=()):
+        for root, text in ((start, had), (tree, has)):
+            shutil.rmtree(root, ignore_errors=True)
+            root.mkdir()
+            _write(root, {"pyproject.toml": text} if text else {})
+        guest["put_back"](config, str(tree), paths, ["pyproject.toml"])
+        file = tree / "pyproject.toml"
+        return file.read_text() if file.exists() else None
+
+    other = "[metadata]\nname = b\n"
+    assert put_back(shared, None) == shared
+    assert put_back(None, shared) == "[metadata]\nname = a\n"
+    assert put_back(shared, other) == other + shared.split("\n\n")[1]
+    # with the code of the start it is the other way round
+    assert put_back(shared, other, ["pyproject.toml"]) == "[metadata]\nname = a\n"
+    assert put_back(None, shared, ["pyproject.toml"]) == shared.split("\n\n")[1]
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_a_command_reads_all_but_the_code_of_other_languages(guest):
+    files = ["a.py", "a.js", "a.json", "a.go", "a.sh"]
+    read = {
+        "python": ["a.py", "a.json", "a.sh"],
+        "node": ["a.js", "a.json", "a.sh"],
+        "any": files,
+    }
+    for language, known in read.items():
+        suite = guest["Suite"](language, "at/", "other", "x", "")
+        assert [path for path in files if suite.reads("at/" + path)] == known
+        assert not suite.reads("a.json")
+
+
+@pytest.mark.invariant("INV-COD-42")
+@pytest.mark.parametrize(
+    "command, script, path, says",
+    [
+        (("node", "npm test"), "sh ./ci/test.sh -x", "ci/test.sh", True),
+        (("node", "npm test"), "node index.js --self-test", "index.js", False),
+        (("node", "npm test"), "jest", "ci/test.sh", False),
+        (("node", "npm test"), "jest", "jest.setup.js", True),
+        (("node", "npm test"), "jest", "pytest.ini", False),
+        (("node", "npm test"), "make check", "Makefile", True),
+        (("node", "npm test"), "jest", "Makefile", False),
+        (("python", "python -m pytest"), "", "package.json", False),
+        (("python", "python -m pytest"), "", "conftest.py", True),
+        (("any", "python run_tests.py"), "", "run_tests.py", True),
+        (("any", "python run_tests.py"), "", "package.json", True),
+    ],
+)
+def test_which_files_say_how_the_tests_of_a_command_run(
+    guest, command, script, path, says
+):
+    for at in ("", "sub/"):
+        suite = guest["Suite"](command[0], at, "other", command[1], "")
+        suite.script = script
+        assert suite.set_by(at + path) is says
+        assert not at or not suite.set_by("else/" + path)
 
 
 @pytest.mark.parametrize("which", ["near", "whole"])
@@ -1805,8 +2266,12 @@ def test_the_settings_of_the_tests_are_those_that_the_run_found(project):
     _write(work.tree, {"package.json": scripts[2], "quiet.sh": "exit 0\n"})
     was = {"before": was["state"], "found": was["state"], "held": was["held"]}
     more = {"env": _with_npm(project), "explained": {"no_new_test": True}}
-    suite = _only(work.check(**was, **more))
-    assert suite["config"] == ["package.json"] and suite["whole"]["code"] == 3
+    facts = work.check(**was, **more)
+    suite = _only(facts)
+    assert suite["config"] == ["package.json"]
+    assert (suite["before"]["code"], suite["whole"]["code"]) == (3, 0)
+    # the command that it has now ends well, but the one before it never showed a test
+    assert _passes(facts, no_new_test=True).error == E.UNVERIFIED_NOT_RUN
 
 
 @pytest.mark.invariant("INV-COD-42")
@@ -1930,19 +2395,20 @@ def test_the_command_is_the_projects_and_not_the_runs(project):
     start = {"package.json": package, "check.sh": "exit 3\n", "a.js": "x"}
     quiet = json.dumps({"scripts": {"test": "true"}})
     work = {"a.js": "y", "package.json": quiet, "test/a.test.js": "x"}
-    suite = _only(
-        project(work, start, "replaced").check(
-            env=_with_npm(project), explained={"no_new_test": True}
-        )
+    facts = project(work, start, "replaced").check(
+        env=_with_npm(project), explained={"no_new_test": True}
     )
+    suite = _only(facts)
     assert suite["declared"] == "start" and suite["config"] == ["package.json"]
-    assert (
-        suite["whole"]["code"] == 3
-    )  # what the project declared, not what the Run wrote
+    # what the project declared counts, and not only what the Run wrote
+    assert (suite["before"]["code"], suite["whole"]["code"]) == (3, 0)
+    assert _passes(facts, no_new_test=True).error == E.UNVERIFIED_NOT_RUN
     # a project that had none
-    facts = project({**GOOD}, {"calc.py": CALC}, "none").check()
+    work = {**GOOD, "pytest.ini": PROJECT["pytest.ini"]}
+    facts = project(work, {"calc.py": CALC}, "none").check()
     suite = _only(facts)
     assert suite["declared"] == "run" and suite["added"]["fail_before"] is True
+    assert suite["config"] == [] and "before" not in suite
     # none at all: there is nothing to run
     facts = project({"calc.py": FIXED}, {"calc.py": CALC}, "untested").check()
     assert facts["commands"] == [] and "suites" not in facts
@@ -3968,7 +4434,7 @@ JUDGED = {
         "No new test shows the change, for the reason in the reply",
     ),
     "a reason for changed tests": (
-        _found(_suite(replaced={"files": ["t.py"], "gone": [], "failed": ["t::a"]})),
+        _found(_suite(replaced={"files": ["t.py"], "failed": ["t::a"]})),
         {"changed_tests": True},
         None,
         "fail in their earlier version, for the reason in the reply: `t::a`",
@@ -3980,16 +4446,62 @@ JUDGED = {
         "could not be seen whether the tests of this task fail without the change",
     ),
     "a removed test": (
-        _found(_suite(replaced={"files": ["t.py"], "gone": ["t.py"], "failed": []})),
+        _found(_suite(), gone=["t.js"]),
         {},
         None,
-        "This task removed tests: `t.py`",
+        "This task removed tests: `t.js`",
+    ),
+    "an earlier test that the time did not show": (
+        _found(_suite(replaced={"files": ["t.py"], "failed": [], "complete": False})),
+        {},
+        None,
+        "whether the earlier version of the tests that this task changed passes: `t.py`.",
     ),
     "changed settings": (
-        _found(_suite(config=["pytest.ini"])),
+        _found(_suite(config=["pytest.ini"], before=_ran(9))),
         {},
         None,
-        "(`pytest.ini`); they ran with the earlier settings",
+        "`python -m pytest`: 3 passed. This task changed tests or what they run with: `pytest.ini`. "
+        "With that as it was before: 9 passed.",
+    ),
+    "changed settings, with a reason": (
+        _found(_suite(config=["pytest.ini"])),
+        {"changed_tests": True},
+        None,
+        "what they run with: `pytest.ini`. The reason is in the reply.",
+    ),
+    "changed settings and no time for all tests twice": (
+        _found(_suite(config=["pytest.ini"], before=_ran(9), whole=None)),
+        {},
+        None,
+        "the time was up before all tests ran as this task leaves them. Those near the change: "
+        "1 passed.",
+    ),
+    "a changed command that ends well where the one before it did not": (
+        _found(
+            _suite(
+                config=["Makefile"],
+                before=_ran(0, counted=False, code=2),
+                whole=_ran(0, counted=False),
+                near=None,
+            )
+        ),
+        {},
+        E.UNVERIFIED_NOT_RUN,
+        "With that as it was before: `python -m pytest` ended with exit code 2.",
+    ),
+    "a changed command that says as little as the one before it": (
+        _found(
+            _suite(
+                config=["Makefile"],
+                before=_ran(0, counted=False),
+                whole=_ran(0, counted=False),
+                near=None,
+            )
+        ),
+        {},
+        None,
+        "ended well, without saying how many tests ran",
     ),
     "a command that the task declared": (
         _found(_suite(declared="run")),
@@ -4100,7 +4612,7 @@ JUDGED = {
         "No test command of the project runs the tests of this task: `t.sh`",
     ),
     "a weakened test": (
-        _found(_suite(replaced={"files": ["t.py"], "gone": [], "failed": ["t::a"]})),
+        _found(_suite(replaced={"files": ["t.py"], "failed": ["t::a"]})),
         {"no_new_test": True},
         E.UNVERIFIED_CHANGED_TESTS,
         "`t::a`",
@@ -4212,6 +4724,21 @@ def test_what_follows_from_what_the_sandbox_found(case):
         ("No new test: none", ()),
         ("Changed tests: n/a", ()),
         ("No new test:\nit was not needed at all", ()),
+        # names say nothing, and a reason may be written in any language
+        ("**Changed tests:** `tests/test_api.py`, `tests/test_db.py`", ()),
+        ("Changed tests: tests/test_api.py::test_get, src/calc.test.js", ()),
+        (
+            "Changed tests: tests/test_api.py, for the new answer 404",
+            ("changed_tests",),
+        ),
+        (
+            "No new test\uff1a\u4ec5\u4ec5\u91cd\u547d\u540d\u4e86\u4e00\u4e2a\u51fd\u6570",
+            ("no_new_test",),
+        ),
+        (
+            "Changed tests: \u4efb\u52a1\u8981\u6c42\u65b0\u7684\u884c\u4e3a\uff0c\u89c1tests/test_a.py",
+            ("changed_tests",),
+        ),
         ("I did not write one. (No new test: too hard to do here)", ()),
         (
             "No new test: a rename only\nChanged tests: the old name is in them",

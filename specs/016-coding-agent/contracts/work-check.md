@@ -105,7 +105,7 @@ The first of these that gives a command counts:
 
    | In each directory, at most three levels deep | Command |
    |---|---|
-   | `pytest.ini`, `.pytest.ini`, `conftest.py`, or pytest's part of `pyproject.toml`, `tox.ini` or `setup.cfg` | `python -m pytest` |
+   | `pytest.ini`, `.pytest.ini`, `conftest.py`, or pytest's part of `pyproject.toml`, `tox.ini` or `setup.cfg` | `python -m pytest`; for a `conftest.py` in a folder of tests from beside that folder |
    | `runtests.py`, `tests/runtests.py`, `manage.py` | that program, or `manage.py test` |
    | the `test` script in `package.json` | `npm test`, or the package manager whose lock file is there |
    | `vitest`, `jest` or `mocha` among the packages, without a script | `npx --no-install` with it |
@@ -141,19 +141,43 @@ the environment has: `/mnt`, else `/srv` or `/media` (workspace-session.md, sect
 | the tests that the Run wrote or changed, first and by themselves | they pass on the work |
 | the tests near the change: those whose name or imports point at a changed file | new failures are found early, and the whole suite then waits |
 | the Run's own tests on the code of the starting state | one that shows the change was seen to pass on the work and fails there |
-| the earlier version of tests that the Run changed or removed, on the new code | what they guarded still holds |
+| the earlier version of tests that the Run changed or removed, on the new code, with what they ran with | what they guarded still holds |
+| all tests as they were before the work, on the new code, where the Run changed more of them than the stage before this one can ask for | what they guarded still holds |
 | **all tests of every command** | nothing that did not fail before fails now |
 | tests that failed, on the starting state: these and no others, where the runner is pytest | what failed there too does not count |
 | new failures by themselves, up to two times | what then passes comes and goes: it is told and does not count |
 | what still fails, by itself on the starting state, up to two times | one that fails there as well, now and then or always, is not the change's |
 | when the Run wrote no test: the project's tests near the change, on the starting state | one that fails there each time and passes now shows the change |
 
-The whole suites come last and only when nothing is left that the model has to do first. The settings of the
-test runner that the starting state had count for them, until the reply says why the Run changed them.
+The whole suites come last and only when nothing is left that the model has to do first.
+
+**What the tests run with is a part of them.** A test can be kept from failing without a word in its file: by
+settings that leave it out, by the value in the file that it compares with, by the line of a `Makefile` that starts
+it. So the Run is held to the earlier version of all this, until its reply says why it had to change:
+
+- the settings of the runner: `pytest.ini`, `conftest.py`, the part for the tests in `pyproject.toml`, `setup.cfg`,
+  `tox.ini`, `package.json` (its scripts with `test` in front, its fields for `jest`, `mocha`, `vitest` and `ava`)
+  and `vite.config`, the files of `jest`, `vitest`, `mocha`, `karma` and `playwright`, `phpunit.xml`, `.rspec`, the
+  rules for `test` and `check` in a `Makefile` that runs the tests, and a script that the command starts and whose
+  name says that it is for tests. New ones count like changed ones, also those that the repository ignores:
+  before the work the project had none;
+- what stands beside the tests: their data, helpers and snapshots, in a folder with a name for tests that holds
+  some, and in `testdata`, `__snapshots__`, `__fixtures__` and `__mocks__`. A folder of such a name that holds no
+  test is the product's own code;
+- the tests of a command that runs no single files.
+
+Where the Run changed or removed any of these, all tests of the command run twice on the new code: as they were before
+the work, without the Run's own, and then as the work leaves them. The first says that nothing is broken which the
+project's tests guarded. The second says that they all still run in what the Run made of them: a new `conftest.py`
+can break tests that nobody touched. With the reason in the reply the first is left out. A test of the Run's own is
+tried on the starting state with the settings that the Run gave it, so that it fails there because of the code; where
+the settings are all that changed, they are what it is to show.
 
 Times: the whole suites have `CODING_CHECK_SECONDS` together (600 as a default), the other stages 300 seconds
-together, and up to 240 more for the failures of a whole suite. A suite that runs out of its time is judged by
-what ran, and the result says so. Where pytest runs them, the whole suites print no details of what fails: with
+together, and up to 240 more for the failures of a whole suite, whose comparison with the starting state may also
+take what the suites have left of their time. A suite that runs out of its time is judged by
+what ran, and the result says so. Where pytest runs them, the whole suites print no details of what fails, and
+neither does a run on the starting state: with
 thousands of old failures these take longer than the tests. A failure that is new is looked at again by itself,
 and that run prints them. Everything ends before the service gives the check up. The session's own
 limits (memory, processor time, lifetime) hold as for any command. When the tests bring the session to its limit
@@ -179,9 +203,10 @@ them.
   other kind whose text names one of them. One that ends well without that number was stopped before it could: it
   has shown nothing, and where it did so only with the change, that is a new failure. pytest is asked for more: a
   part of the program in it says that it came to its end by itself, and was not told to stop. Only a command of
-  which nobody knows the runner, or for whose runner the project has named a reporter without totals, is taken at
+  which nobody knows the runner, or for whose runner the project has named a reporter without totals or sends
+  what it prints into a file, is taken at
   its word, when the project had it before the Run or its owner named it, and the result says that it did not say
-  how many tests ran.
+  how many tests ran. When the Run changed what the command does, the one before it has to have ended well too.
 
 **One and the same choice of tests.** What a test shows can hang on chance, and on the tests that run before it:
 some fail whenever they are the first to run. So a failure is the change's only when one choice of tests fails with
@@ -247,10 +272,11 @@ worker that takes the Run over reads the tries from the Run's Actions and goes o
 A test cannot decide everything. The last reply may give a reason in a line of its own:
 
 - `No new test: <why>` when no test can show the change, such as a pure change of structure;
-- `Changed tests: <why>` when the task itself asks for something that an earlier test forbids, or for other
-  settings of the test runner.
+- `Changed tests: <why>` when the task itself asks for something that an earlier test forbids, or for a change of
+  what the tests run with (section 3).
 
-A reason needs at least eight letters or digits, in any language. It excuses only what it names, never a test
+A reason needs at least eight letters or digits, in any language, beside the names of files and what stands between
+backticks: a list of the changed files is none. It excuses only what it names, never a test
 that fails in its present version, and it stands below the reply for the owner to judge.
 
 ## 6. What is told, and to whom
@@ -262,8 +288,9 @@ that fails in its present version, and it stands below the reply for the owner t
   the progress, `coding_result` with exit code 0 when the check passed and 1 when it did not), and the line
   below the last reply. The line says openly when only a part of the tests ran, and whether the time, the memory or
   the runner itself kept the others from it; when a suite ran in parts; which tests failed before or only once; which fail while the time was up before anybody saw whether they did before; that the Run itself
-  declared the command; that it changed the settings of the test runner; which tests it removed; which earlier
-  tests fail, for the reason in the reply; that no new test shows the change; that what earlier Runs had changed was
+  declared the command; what it changed of what the tests run with, and how they did with that as it was before;
+  which tests it removed; which earlier tests fail, for the reason in the reply, and of which the time did not show
+  it; that no new test shows the change; that what earlier Runs had changed was
   not kept, so that the state of the thread's beginning stood in; and which installed packages were changed in the
   session.
 - **The records**: the Action and the ledger keep the operation, the outcome, the sizes and whether the check
@@ -282,6 +309,10 @@ and does not wait.
   command really ran and which exit code and counts it gave.
 - **A failure that comes and goes is told, not judged.** A change that makes a test fail now and then, and not in one
   of the repeated looks, passes. The line below the reply names that test.
+- **A test that is skipped says nothing**, also where it ran before the work: with `importorskip` or a condition the
+  tests of a module that no longer loads are left out in silence. The line below the reply says how many were
+  skipped. Nor is it seen when a script that the test command starts through another one was changed, or when a test
+  inside a file of code was, as Rust has them.
 - **A behaviour without a test is not seen.** The model is told to list what must be true and to have a test for
   each point, and its last reply names them. No program can prove that such a list is complete.
 - **A text cannot excuse the work.** The repository's `AGENTS.md`, a comment, an issue or the output of a

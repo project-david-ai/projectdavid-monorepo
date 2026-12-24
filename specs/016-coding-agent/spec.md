@@ -747,7 +747,8 @@ server.
   (INV-COD-41, tasks T119).
 - A project has tests that failed before the task, or that fail once in a while: they do not hold up the
   Run, and the owner is told which (INV-COD-42).
-- The Run changes, weakens or removes a test, or the settings of the test runner: the earlier version
+- The Run changes, weakens or removes a test, or what the tests run with (the settings of the runner, new
+  ones too, the data and helpers beside the tests, the command's own script): the earlier version
   counts until the reply says why, and the owner reads the reason (INV-COD-42).
 - A project has no tests, the environment lacks the language, or the suite does not start: the Run ends as
   not verified after its tries, with that reason. The model may add tests and declare their command in the
@@ -1147,7 +1148,8 @@ Phase 2 (coding tools):
   seen to fail with the change and to pass on the state before it, and the test does not pass when it is repeated.
   That state is the one that the thread began with, together with what earlier Runs had changed and a check has
   passed, as far as the service has room to keep what those files held. Tests that the Run changed or
-  removed MUST also run in their earlier version. The tests MUST run in the session with no right more than the
+  removed MUST also run in their earlier version, and all tests of a command with what they ran with before, where
+  the Run changed that. The tests MUST run in the session with no right more than the
   model's commands have, and MUST NOT leave anything in the workspace or change the starting state. Tests that
   together need more memory than the session has MUST run in parts, before the session ends for them. A runner
   that always says how many tests ran MUST NOT be believed when it ends well without saying it. What did
