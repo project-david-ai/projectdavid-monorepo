@@ -5751,6 +5751,74 @@ def test_what_one_part_did_not_run_is_not_run_in_all_of_them(guest):
     assert stopped.join(through).stopped and through.join(stopped).stopped
 
 
+@pytest.mark.invariant("INV-COD-41", "INV-COD-42")
+def test_a_stop_in_the_tests_as_they_were_is_no_stop_of_the_works(project):
+    """The tests as they were before the work stop at an older failure. The work's own run all of
+    them, so it passes, and the check says that it did not hold them all against the earlier ones.
+    """
+    start = {
+        **STOPS_FIRST,
+        "Makefile": STOPS_FIRST["Makefile"].replace("-q\n", "-q -x\n"),
+    }
+    work = {"Makefile": STOPS_FIRST["Makefile"], "src/calc.py": FIXED + "\n"}
+    told = {"no_new_test": True}
+    verdict = _passes(project(work, start).check(explained=told), **told)
+    assert not verdict.error and verdict.checked == "part", verdict.line()
+
+
+@pytest.mark.invariant("INV-COD-42")
+@pytest.mark.parametrize("sound", [True, False])
+def test_the_look_behind_a_stop_runs_the_tests_as_they_were(project, sound):
+    """A test file that the work changed imports what only the work has."""
+    start = {
+        **STOPS_FIRST,
+        "Makefile": STOPS_FIRST["Makefile"].replace("-q\n", "-q -x\n"),
+        "tests/test_b.py": "def test_older():\n    assert False\n",
+        "tests/test_z.py": "import calc\n\n\ndef test_sub():\n    assert calc.sub(3, 1) == 2\n",
+    }
+    twice = "\n\ndef twice(a):\n    return 2 * a\n"
+    test = (
+        "from calc import sub, twice\n\n\ndef test_sub():\n    assert sub(3, 1) == 2\n\n\n"
+        "def test_twice():\n    assert twice(2) == 4\n"
+    )
+    work = {"Makefile": STOPS_FIRST["Makefile"], "tests/test_z.py": test}
+    work["src/calc.py"] = (FIXED if sound else SPOILT) + twice
+    told = {"no_new_test": True, "changed_tests": True}
+    verdict = _passes(project(work, start).check(explained=told), **told)
+    if sound:  # the older failures are held against nobody
+        assert not verdict.error and verdict.checked == "part", verdict.line()
+    else:
+        facts = [problem.fact for problem in verdict.problems]
+        assert verdict.error == E.UNVERIFIED_FAILURES, verdict.line()
+        assert "1 test fails" in facts[0] and "test_z.py::test_sub" in facts[0], facts
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_without_the_plugin_a_module_that_cannot_load_keeps_no_other_from_running(
+    project,
+):
+    """One test module could not be loaded before the work, and one test failed."""
+    test = "from calc import twice\n\n\ndef test_twice():\n    assert twice(2) == 4\n"
+    start = {**STOPS_FIRST, "tests/test_z.py": test}
+    work = {"src/calc.py": FIXED + "\n\ndef twice(a):\n    return 2 * a\n"}
+    told = {"no_new_test": True}
+    verdict = _passes(project(work, start).check(explained=told), **told)
+    assert not verdict.error and verdict.checked == "all", verdict.line()
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_a_test_whose_module_could_not_load_behind_a_stop_was_not_seen(project):
+    """A test that could not be loaded before the work, and fails: nobody saw it pass."""
+    test = "from calc import twice\n\n\ndef test_bad():\n    assert twice(2) == 5\n"
+    start = {**STOPS_FIRST, "tests/test_y.py": test}
+    start["Makefile"] = start["Makefile"].replace("-q\n", "-q -x\n")
+    work = {"Makefile": STOPS_FIRST["Makefile"]}
+    work["src/calc.py"] = FIXED + "\n\ndef twice(a):\n    return 2 * a\n"
+    told = {"no_new_test": True, "changed_tests": True}
+    verdict = _passes(project(work, start).check(explained=told), **told)
+    assert not verdict.error and verdict.checked == "part", verdict.line()
+
+
 def _with_jest(project):
     """``_with_npm``, and a ``jest`` that takes the files which its ``testRegex`` names."""
     more = _with_npm(project)

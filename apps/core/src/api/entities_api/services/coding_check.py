@@ -445,8 +445,10 @@ def _seen(suite: Mapping[str, Any]) -> str:
     if _believed(suite):
         return UNCOUNTED
     if _counted(whole) and whole.get("complete"):
-        earlier = suite.get("replaced") or {}
-        unseen = suite.get("unseen_count") or earlier.get("complete") is False
+        # earlier tests that the check could not run to their end were not all held against it
+        earlier = [suite.get("replaced") or {}, suite.get("before") or {}]
+        unseen = suite.get("unseen_count")
+        unseen = unseen or any(ran.get("complete") is False for ran in earlier)
         unseen = unseen or suite.get("unloaded")
         return PART if unseen else ALL
     ran = whole is not None or suite.get("near") or suite.get("before")

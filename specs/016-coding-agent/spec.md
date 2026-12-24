@@ -1605,7 +1605,9 @@ Clients and self-hosted deployments (contract: contracts/clients-and-self-hostin
 - **FR-097** (a search path of its own; tasks T200, T207): A test command that sets `PYTHONPATH` MUST run. Where
   it cannot load the platform's plugin it MUST run without it, and where such a run stops at a failure the work
   MUST NOT pass: the tests behind it did not run. Where the run on the starting state stopped so, a test that is
-  seen to pass there with the tests run as the work has them run MUST NOT count as an old failure.
+  seen to pass there, run as the work has them run but with the tests as they were, MUST NOT count as an old
+  failure. A stop in the tests as they were before the work MUST NOT refuse the work; the check says that it saw
+  only part. Without the plugin one module that cannot be loaded MUST NOT keep the others from running.
 - **FR-098** (builds; tasks T201, T205): A step that builds what the tests need MUST be held like every step behind
   the test command, for it runs before the tests and can pass broken work. An honest change of it that the earlier
   steps cannot follow needs the reason.

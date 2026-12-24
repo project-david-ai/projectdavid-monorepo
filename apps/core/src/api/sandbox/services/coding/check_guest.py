@@ -357,8 +357,9 @@ STOPPED = re.compile(r"^!+ stopping after \d+ failures? !+", re.M)
 def unplug(env):
     """Leave the plugin out of a command that cannot import it."""
     env.pop("PYTEST_PLUGINS")
-    # for what a settings file says about stopping at a failure
-    env["PYTEST_ADDOPTS"] = "--maxfail=0"
+    # as with the plugin: for what a settings file says about stopping at a failure, and so that one
+    # module that cannot be loaded keeps no other from being run
+    env["PYTEST_ADDOPTS"] = "--continue-on-collection-errors --maxfail=0"
 
 
 #: What stops other runners at a failure: the command that has it, and how it says so.
@@ -2125,11 +2126,12 @@ class Check:
                 verdict = whole_too(ran, before)
                 old += [None] if verdict == "old" else []
                 unseen += [None] if verdict == "unseen" else []
-        if before and before.stopped and report["config"] and any(unseen):
-            # behind the stop: the starting code, with the tests run as the work has them run. A test
+        # how the work has the tests run: without its tests and what stands beside them
+        run = [path for path in report["config"] if not self.work.is_test(path)]
+        if before and before.stopped and run and any(unseen):
+            # behind the stop: the starting code and its tests, run as the work has them run. A test
             # that is seen to pass there is no old failure; nothing else is taken from that look.
             room = max(runner.left(KEPT_SECONDS), runner.suite_room() if whole else 0)
-            run = report["config"]
             say_so = "The starting code, with the tests run as the work has them run"
             if single:
                 behind = runner.each(
@@ -2141,7 +2143,10 @@ class Check:
             runner.suite_left -= over
             runner.other_until += over
             shown = self.shown(suite, behind, list(filter(None, unseen)))
-            unseen = [name for name in unseen if shown.get(name) != "passed"]
+            seen = {name for name, how in shown.items() if how == "passed"}
+            # a module that could not be loaded is named, not its tests: none of them was seen
+            seen = {name for name in seen if name.split("::")[0] not in behind.failed}
+            unseen = [name for name in unseen if name not in seen]
         report["old"] += [name for name in old if name not in report["old"]]
         report["unseen"] += unseen
         failed = [name for name in names if name not in {*old, *unseen}]
@@ -2519,7 +2524,8 @@ class Check:
                 suite, units, room, (), configuration, whole=True, most=most
             )
             emit(say_so + ": " + summary(ran))
-        if ran.stopped:
+        # of the work as it is: where its earlier tests stop, the check says that it saw only part
+        if ran.stopped and not configuration:
             report["stopped"] = True
         if ran.broke or ran.full or not ran.tests and ran.code:
             self.excerpt("The end of the output", ran.output, 3000)

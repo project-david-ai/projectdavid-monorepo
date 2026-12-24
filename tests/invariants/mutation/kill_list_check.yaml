@@ -4626,7 +4626,7 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "    env[\"PYTEST_ADDOPTS\"] = \"--maxfail=0\"\n"
+      - find: "    env[\"PYTEST_ADDOPTS\"] = \"--continue-on-collection-errors --maxfail=0\"\n"
         replace: ""
     tests:
       - test_coding_check.py::test_without_the_plugin_a_settings_file_still_stops_no_run
@@ -4746,7 +4746,7 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "        if ran.stopped:\n            report[\"stopped\"] = True\n"
+      - find: "        if ran.stopped and not configuration:\n            report[\"stopped\"] = True\n"
         replace: ""
     tests:
       - test_coding_check.py::test_without_the_plugin_a_run_that_stops_at_a_failure_is_not_verified
@@ -4796,7 +4796,7 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "            unseen = [name for name in unseen if shown.get(name) != \"passed\"]\n"
+      - find: "            unseen = [name for name in unseen if name not in seen]\n"
         replace: ""
     tests:
       - test_coding_check.py::test_without_the_plugin_a_run_that_stops_at_a_failure_is_not_verified
@@ -4806,8 +4806,8 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "            run = report[\"config\"]\n"
-        replace: "            run = ()\n"
+      - find: "        run = [path for path in report[\"config\"] if not self.work.is_test(path)]\n"
+        replace: "        run = []\n"
     tests:
       - test_coding_check.py::test_without_the_plugin_a_run_that_stops_at_a_failure_is_not_verified
     rationale: "The look behind a stop puts the stop back, and sees nothing."
@@ -4816,8 +4816,8 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "            unseen = [name for name in unseen if shown.get(name) != \"passed\"]\n"
-        replace: "            unseen = [name for name in unseen if shown.get(name) is None]\n"
+      - find: "            seen = {name for name, how in shown.items() if how == \"passed\"}\n"
+        replace: "            seen = {name for name, how in shown.items() if how is not None}\n"
     tests:
       - test_coding_check.py::test_without_the_plugin_a_run_that_stops_at_a_failure_is_not_verified
     rationale: "A test that failed before the task, behind an old failure, is held against the work."
@@ -4831,3 +4831,53 @@ mutants:
     tests:
       - test_coding_check.py::test_what_one_part_did_not_run_is_not_run_in_all_of_them
     rationale: "A part that stopped at a failure reads as run through."
+
+  - id: M-COD42-292
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        run = [path for path in report[\"config\"] if not self.work.is_test(path)]\n"
+        replace: "        run = report[\"config\"]\n"
+    tests:
+      - test_coding_check.py::test_the_look_behind_a_stop_runs_the_tests_as_they_were
+    rationale: "The look behind a stop runs the work's test files, which the starting code cannot load."
+
+  - id: M-COD42-293
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "    env[\"PYTEST_ADDOPTS\"] = \"--continue-on-collection-errors --maxfail=0\"\n"
+        replace: "    env[\"PYTEST_ADDOPTS\"] = \"--maxfail=0\"\n"
+    tests:
+      - test_coding_check.py::test_without_the_plugin_a_module_that_cannot_load_keeps_no_other_from_running
+    rationale: "One module that cannot be loaded keeps every other test from running, and they pass for passed."
+
+  - id: M-COD42-294
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        if ran.stopped and not configuration:\n"
+        replace: "        if ran.stopped:\n"
+    tests:
+      - test_coding_check.py::test_a_stop_in_the_tests_as_they_were_is_no_stop_of_the_works
+    rationale: "A stop in the earlier tests refuses work whose own tests all ran."
+
+  - id: M-COD41-153
+    invariant: INV-COD-41
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "        earlier = [suite.get(\"replaced\") or {}, suite.get(\"before\") or {}]\n"
+        replace: "        earlier = [suite.get(\"replaced\") or {}]\n"
+    tests:
+      - test_coding_check.py::test_a_stop_in_the_tests_as_they_were_is_no_stop_of_the_works
+    rationale: "Work is called checked although the earlier tests did not run to their end."
+
+  - id: M-COD42-295
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            seen = {name for name in seen if name.split(\"::\")[0] not in behind.failed}\n"
+        replace: "            seen = seen\n"
+    tests:
+      - test_coding_check.py::test_a_test_whose_module_could_not_load_behind_a_stop_was_not_seen
+    rationale: "Tests of a module that could not be loaded pass for seen, and honest work is refused."

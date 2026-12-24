@@ -496,6 +496,13 @@ A Run ends one paid call sooner when a summary and the reply behind it are both 
 - [X] T208 MEDIUM [US4] Ask a JavaScript runner which tests are left instead of going by their names (research
   E120; FR-099; INV-COD-42; contracts/work-check.md, section 2) [done 2026-12-24]
 
+## Phase 29: what a sixth independent reading found in the check (built on 2026-12-24)
+
+- [X] T209 HIGH [US4] Look behind a stop with the tests as they were, and let one module that cannot be loaded
+  stop no other (research E121; FR-097; INV-COD-42) [done 2026-12-24]
+- [X] T210 MEDIUM [US4] Refuse nothing for a stop in the tests as they were before the work, and say that the check
+  saw only part (research E121; FR-097; INV-COD-41) [done 2026-12-24]
+
 ## Dependencies
 
 - Phase 1 depends on nothing and can start at once. Phase 2a needs spec 014 (merged) and uses spec

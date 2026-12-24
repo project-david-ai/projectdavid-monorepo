@@ -208,8 +208,10 @@ A pytest that the command starts itself gets the platform's plugin for that. A c
 its own words has the plugin on it too; one that sets it inside a `Makefile` or a script cannot import the plugin,
 and then runs without it: what a settings file says about stopping is still not taken. Where
 such a run stops at a failure all the same, the check does not pass: what stands behind that failure did not run.
-Where the run on the starting state stopped so, that state is run once more with the tests run as the work has them
-run, and a test that is seen to pass there is no old failure; nothing else is taken from that look.
+Where the run on the starting state stopped so, that state is run once more, with its tests as they were and run as
+the work has them run, and a test that is seen to pass there is no old failure; nothing else is taken from that look.
+A stop in the tests as they were before the work is none of the work's: the check then says that it saw only part.
+Without the plugin too, one module that cannot be loaded keeps no other from running.
 
 Times: the whole suites have `CODING_CHECK_SECONDS` together (600 as a default), the other stages 300 seconds
 together, and up to 240 more for the failures of a whole suite, whose comparison with the starting state may also
@@ -298,7 +300,7 @@ into the workspace meanwhile makes the result worthless: the model is told to st
   | First words | `checked` | When |
   |---|---|---|
   | `Checked by the platform:` | `all` | every command that had tests to run ran all of them and counted them |
-  | `Checked in part by the platform:` | `part` | the time or the memory ran out, only the tests near the change ran, a command was left out, the work took away the tests of a command, a test module could not be loaded, a failure could not be judged, or one command counted no test beside others that did |
+  | `Checked in part by the platform:` | `part` | the time or the memory ran out, only the tests near the change ran, a command was left out, the work took away the tests of a command, a test module could not be loaded, the tests as they were before the work did not run to their end, a failure could not be judged, or one command counted no test beside others that did |
   | `Run by the platform:` | `uncounted` | the command ended well and said of no test that it ran (section 3) |
   | `Checked by the platform:` | `documentation` | only documentation changed, so no tests were run |
 - **It does not pass.** The model reads what was found as the answer of the call: each fact with what it can

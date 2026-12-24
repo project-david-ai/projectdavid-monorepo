@@ -1029,6 +1029,9 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   Honest work was refused where a build step was renamed, and where jest was given a new naming rule for its tests,
   with no reply that could clear it. A play of the repairs found one more: once the step that stops was taken out,
   the starting state still stopped at it, and broken code passed "in part".
+- **E121** (2026-12-24, a sixth independent check, played with the real program) Honest work was refused. The look
+  behind a stop ran a changed test file on the starting code, which could not load it, ran nothing and was taken
+  for a pass. A stop in the tests as they were before the work was taken for one in the work's own.
 
 
 ## 3. Outside facts (read 2026-12-17)
