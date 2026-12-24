@@ -195,7 +195,9 @@ def test_the_tests_get_a_view_of_their_own_and_nothing_of_them_stays_gvisor(
         admission, f"{FIX}; export SEEN_BY_TESTS=yes; sleep 300 & sleep 0.2"
     )
     before = _files(paths.tree), _files(paths.baseline)
-    look = "(ls -A /tmp; ls -d /proc/[0-9]* | wc -l) | tr '\\n' ' '"
+    # what /tmp holds, and which processes run: with no process of the look itself, which a count
+    # taken in a pipeline holds or not by how fast its parts start
+    look = "echo $(ls -A /tmp) /proc/[0-9]*"
     seen = _last_line(coding.terminal(admission, look))
     assert "home" in seen, seen
     facts = _check(coding, admission, explained={"no_new_test": True})["check"]
