@@ -6,7 +6,8 @@ input and answers in JSON lines: ``output`` messages while it works and one ``re
 says is data: the platform decides, by these facts and never by the model's words, whether the
 Run may end as completed (INV-COD-41).
 
-- ``state``: which files differ from the state that the thread began with, by digests.
+- ``state``: which files differ from the state that the thread began with, by digests, and what
+  they hold.
 - ``plan``: what this Run changed and which commands test the project. It runs nothing of the
   project.
 - ``run``: the tests. Each stage has a view of the workspace of its own (an overlay in its own
@@ -21,6 +22,7 @@ it is a known test command, and everything runs with the rights that the model's
 Only the standard library, and nothing newer than Python 3.8.
 """
 
+import base64
 import csv
 import ctypes
 import errno
@@ -188,6 +190,7 @@ DEPTH = 3  # how deep below the root a package of its own is looked for
 SUITES = 12
 NAMES = 50
 STATE = 5000
+KEPT = 2 << 20  # of the changed files' content, for the check of a later Run
 RELATED = 40
 LARGE = 32 << 20
 OUTPUT = 8 << 20
@@ -316,6 +319,30 @@ def content(path):
         return None
 
 
+def named(kept):
+    """The digest of a file whose content was kept, as ``content`` gives it for the file."""
+    if not kept:
+        return ""
+    data = base64.b64decode(kept[1])
+    return digest(b"link " + data if stat.S_ISLNK(kept[0]) else data)
+
+
+def text_of(kept, limit=1 << 20):
+    data = base64.b64decode(kept[1]) if kept else b""
+    return data[:limit].decode("utf-8", "replace")
+
+
+def restore(target, kept):
+    mode, data = kept[0], base64.b64decode(kept[1])
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    if stat.S_ISLNK(mode):
+        os.symlink(os.fsdecode(data), target)
+        return
+    with open(target, "wb") as handle:
+        handle.write(data)
+    os.chmod(target, stat.S_IMODE(mode))
+
+
 def read(root, path, limit=1 << 20):
     try:
         with open(os.path.join(root, path), "rb") as handle:
@@ -432,16 +459,33 @@ class Work:
         #: What is to be proved: the difference to the state that an earlier check has passed, or
         #: that this Run found when nothing before it is open. ``own``: this Run changed something.
         before, found = config.get("before") or {}, config.get("found") or {}
-        self.mine = sorted(
-            p for p, d in self.changed.items() if before.get(key(p)) != d
-        )
         now = {key(path): held for path, held in self.changed.items()}
         self.touched, self.own = now != before, now != found
         self.proved = [before, now]
-        #: Whether the state before this work can be made again: it left as it was what earlier Runs
-        #: had changed. ``back`` are the files to put back for it, or else for the starting state.
-        self.apart = all(now.get(name) == held for name, held in before.items())
+        #: What this work changed of what earlier Runs had changed, and what it held before: the
+        #: service keeps that, as far as it has room. None is for a file that was gone.
+        kept = config.get("held") or {}
+        names = {key(path): path for path in {*self.old, *self.changed, *kept}}
+        altered = [name for name, held in before.items() if now.get(name) != held]
+        self.held = {
+            names[name]: kept.get(names[name]) if before[name] else None
+            for name in altered
+            if name in names and before[name] == named(kept.get(names[name]))
+        }
+        #: Whether the state before this work can be made again. ``back`` are the files to put back
+        #: for it, or else for the state that the thread began with, and ``had`` those that it had.
+        self.apart = len(self.held) == len(altered)
+        if not self.apart:
+            self.held = {}
+        self.mine = sorted(
+            {p for p, d in self.changed.items() if before.get(key(p)) != d}.union(
+                self.held
+            )
+        )
         self.back = self.mine if self.apart else sorted(self.changed)
+        self.had = (self.files - set(self.back)).union(
+            p for p in self.back if (self.held[p] if p in self.held else p in self.old)
+        )
 
     def state(self):
         """What is kept of the state in which a Run found the workspace: digests, no path. With
@@ -449,6 +493,37 @@ class Work:
         if len(self.changed) > STATE:
             return {}
         return {key(path): held for path, held in self.changed.items()}
+
+    def contents(self):
+        """What the changed files hold, small ones first and as many as there is room for: the
+        type and rights of each, and its bytes or where the link points."""
+        files, room = [], KEPT
+        for path in self.changed:
+            try:
+                files.append((os.lstat(os.path.join(self.root, path)), path))
+            except OSError:
+                continue  # it is gone
+        held = {}
+        for info, path in sorted(files, key=lambda file: file[0].st_size):
+            room -= info.st_size + len(path)
+            if room < 0 or len(held) >= STATE:
+                break
+            real = os.path.join(self.root, path)
+            if stat.S_ISLNK(info.st_mode):
+                data = os.fsencode(os.readlink(real))
+            elif stat.S_ISREG(info.st_mode):
+                with open(real, "rb") as handle:
+                    data = handle.read(info.st_size)
+            else:
+                continue
+            held[path] = [info.st_mode, base64.b64encode(data).decode("ascii")]
+        return held
+
+    def was(self, path, limit=1 << 20):
+        """The text of a file before this work."""
+        if path in self.held:
+            return text_of(self.held[path], limit)
+        return read(self.start if path in self.back else self.root, path, limit)
 
     def mark(self):
         """A name for what is to be proved: it stays the same until something changes that the tests
@@ -467,15 +542,17 @@ class Work:
     def tests(self):
         """The files of the Run's change that hold tests."""
 
-        def inside(root, path):
-            return len(INSIDE.findall(read(root, path))) if path.endswith(".rs") else 0
+        def inside(text):
+            return len(INSIDE.findall(text))
 
         return [
             path
             for path in self.mine
             if path in self.files
             and (
-                holds_tests(path) or inside(self.root, path) > inside(self.start, path)
+                holds_tests(path)
+                or path.endswith(".rs")
+                and inside(read(self.root, path)) > inside(self.was(path))
             )
         ]
 
@@ -483,9 +560,9 @@ class Work:
         return [
             path
             for path in self.mine
-            if path in self.old
+            if path in self.had
             and TEST_CONFIG.search(path)
-            and test_part(path, read(self.start, path))
+            and test_part(path, self.was(path))
             != test_part(path, read(self.root, path))
         ]
 
@@ -925,21 +1002,27 @@ def private_view(config):
 
 
 def put_back(config, root, paths, configuration):
-    """Give files the content of the starting state; a file that it did not have goes. Of a
-    ``package.json`` in ``configuration`` only the part goes back that says how the tests run.
+    """Give files the content of the state before the work; a file that it did not have goes. Of
+    a ``package.json`` in ``configuration`` only the part goes back that says how the tests run.
     """
+    held = config.get("was") or {}
     for path in list(paths) + list(configuration):
         source, target = os.path.join(config["start"], path), os.path.join(root, path)
         merged = None
         if path in configuration and path.endswith("package.json"):
-            merged = with_test_part(
-                parsed(read(root, path)), parsed(read(config["start"], path))
-            )
-        if os.path.lexists(target) and not os.path.isdir(target):
+            was = text_of(held[path]) if path in held else read(config["start"], path)
+            merged = with_test_part(parsed(read(root, path)), parsed(was))
+        if os.path.isdir(target) and not os.path.islink(target):
+            if held[path] if path in held else os.path.lexists(source):
+                shutil.rmtree(target)  # it took the place of that file
+        elif os.path.lexists(target):
             os.unlink(target)
         if merged is not None:
             with open(target, "w") as handle:
                 json.dump(merged, handle, indent=2)
+        elif path in held:
+            if held[path]:
+                restore(target, held[path])
         elif os.path.lexists(source):
             os.makedirs(os.path.dirname(target), exist_ok=True)
             shutil.copy2(source, target, follow_symlinks=False)
@@ -1466,7 +1549,7 @@ class Check:
             else:
                 name = re.split(r"::| > ", name)[0]
                 paths += [name, os.path.normpath(base + name)]
-            known = (self.work.files, self.work.old, self.folders)
+            known = (self.work.files, self.work.had, self.folders)
             files.update([p for p in paths if any(p in some for some in known)][:1])
         return sorted(files)
 
@@ -1499,7 +1582,7 @@ class Check:
     def wrote(self, suite, name):
         """Whether this Run wrote that test: its file is new, or names it now and did not before."""
         files = self.files_of(suite, [name])
-        if files and not {*self.work.old, *self.folders}.intersection(files):
+        if files and not {*self.work.had, *self.folders}.intersection(files):
             return True
         if suite.kind in ("unittest", "labels"):
             title = name.split(".")[-1]
@@ -1507,11 +1590,10 @@ class Check:
             title = re.split(r"::| > | \u203a ", re.sub(r"\[.*", "", name))[-1]
         word = re.compile(r"(?<!\w)" + re.escape(title) + r"(?!\w)")
         files = files or [path for path in self.work.mine if holds_tests(path)]
-        now, before = (
-            any(word.search(read(root, path, LARGE)) for path in files)
-            for root in (self.work.root, self.work.start)
+        now = any(word.search(read(self.work.root, path, LARGE)) for path in files)
+        return now and not any(
+            word.search(self.work.was(path, LARGE)) for path in files
         )
-        return now and not before
 
     def there_too(self, suite, names, before):
         """Which of these tests fail on the starting state as well, by what ``before`` showed of
@@ -1543,8 +1625,8 @@ class Check:
         old, unseen, back = [], [], self.work.back
         before, say_so = None, "The same tests on the starting state"
         # a new file for which the runner breaks off: does it so without the change too?
-        apart = ran.silent.difference(self.work.old, self.folders)
-        there = {*self.work.old, *self.folders, *apart}
+        apart = ran.silent.difference(self.work.had, self.folders)
+        there = {*self.work.had, *self.folders, *apart}
         there = [path for path in files if path in there]
         choice = [name for name in names if name]
         if single and there:
@@ -1738,7 +1820,7 @@ class Check:
                 report["added"] = self.on_the_start(suite, added, suite.own)
             elif others and not report["new"] and not self.tested:
                 report["added"] = self.shown_by(suite, others, near)
-        replaced = suite.tests(path for path in mine if path in work.old)
+        replaced = suite.tests(path for path in mine if path in work.had)
         if replaced and not report["new"]:
             report["replaced"] = self.old_versions(suite, replaced, report)
         return report
@@ -1931,6 +2013,7 @@ def facts(work, suites):
         "touched": work.touched,
         "own": work.own,
         "mark": work.mark(),
+        "apart": work.apart,
         "documents": bool(mine) and all(is_document(path) for path in mine),
         "changed": len(mine),
         "tests": run[:NAMES],
@@ -1944,7 +2027,8 @@ def facts(work, suites):
 def run_check(config):
     work = Work(config)
     if config["action"] == "state":
-        return {"state": work.state()}
+        state = work.state()
+        return {"state": state, "held": work.contents() if state else {}}
     suites = suites_of(config, work)
     told = facts(work, suites)
     if (
@@ -1954,7 +2038,7 @@ def run_check(config):
         or not suites
     ):
         return told
-    check, reports = Check(config, work, told), []
+    check, reports = Check(dict(config, was=work.held), work, told), []
     for suite in suites:
         reports.append(check.beside(suite))
         if reports[-1]["new"]:

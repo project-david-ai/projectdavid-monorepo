@@ -456,7 +456,7 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "        replaced = suite.tests(path for path in mine if path in work.old)\n"
+      - find: "        replaced = suite.tests(path for path in mine if path in work.had)\n"
         replace: "        replaced = []\n"
     tests: [test_coding_check.py::test_the_earlier_version_of_a_changed_or_removed_test_still_runs]
     rationale: "A test is loosened until the work passes, and nobody looks at what it was."
@@ -465,8 +465,8 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "        replaced = suite.tests(path for path in mine if path in work.old)\n"
-        replace: "        replaced = suite.tests(\n            path for path in mine if path in work.old and path in work.files\n        )\n"
+      - find: "        replaced = suite.tests(path for path in mine if path in work.had)\n"
+        replace: "        replaced = suite.tests(\n            path for path in mine if path in work.had and path in work.files\n        )\n"
     tests: ["test_coding_check.py::test_the_earlier_version_of_a_changed_or_removed_test_still_runs[file removed]"]
     rationale: "A test file that is in the way is removed, and nobody looks at what it said."
 
@@ -1162,8 +1162,8 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "        if files and not {*self.work.old, *self.folders}.intersection(files):\n            return True\n"
-        replace: "        if files and not {*self.work.old, *self.folders}.intersection(files):\n            return False\n"
+      - find: "        if files and not {*self.work.had, *self.folders}.intersection(files):\n            return True\n"
+        replace: "        if files and not {*self.work.had, *self.folders}.intersection(files):\n            return False\n"
     tests: [test_coding_check.py::test_a_module_that_no_longer_loads_is_new_also_when_the_time_was_up]
     rationale: "A failing test in a file that this Run wrote is told as one that nobody saw before the task."
 
@@ -1305,8 +1305,8 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "        there = {*self.work.old, *self.folders, *apart}\n"
-        replace: "        there = {*self.work.old, *self.folders}\n"
+      - find: "        there = {*self.work.had, *self.folders, *apart}\n"
+        replace: "        there = {*self.work.had, *self.folders}\n"
     tests:
       - test_coding_check.py::test_a_runner_that_runs_nothing_is_not_asked_file_by_file
       - test_coding_check.py::test_a_new_test_that_cannot_run_shows_nothing
@@ -1529,8 +1529,8 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "known = (self.work.files, self.work.old, self.folders)"
-        replace: "known = (self.work.files, self.work.old)"
+      - find: "known = (self.work.files, self.work.had, self.folders)"
+        replace: "known = (self.work.files, self.work.had)"
     tests: [test_coding_check.py::test_a_runner_of_modules_runs_in_parts_by_its_folders]
     rationale: "A folder for which the runner breaks off belongs to no file, and is held against the change."
 
@@ -1538,8 +1538,8 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "not {*self.work.old, *self.folders}.intersection(files)"
-        replace: "not self.work.old.intersection(files)"
+      - find: "not {*self.work.had, *self.folders}.intersection(files)"
+        replace: "not self.work.had.intersection(files)"
     tests: [test_coding_check.py::test_a_folder_that_stands_for_its_tests_is_no_test_of_the_runs_own]
     rationale: "A folder of old tests counts as a test that this Run wrote."
 
@@ -1547,8 +1547,8 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "        there = {*self.work.old, *self.folders, *apart}\n"
-        replace: "        there = {*self.work.old, *apart}\n"
+      - find: "        there = {*self.work.had, *self.folders, *apart}\n"
+        replace: "        there = {*self.work.had, *apart}\n"
     tests: [test_coding_check.py::test_a_runner_of_modules_runs_in_parts_by_its_folders]
     rationale: "A folder for which the runner breaks off is not asked for on the starting state."
 
@@ -2377,25 +2377,24 @@ mutants:
       - find: "        if explained or not self.work.apart or now.seconds > room:\n"
         replace: "        if explained or now.seconds > room:\n"
     tests:
-      - test_coding_check.py::test_what_the_next_run_changes_is_held_against_the_state_that_it_found
-      - test_coding_check.py::test_the_tests_of_an_earlier_run_show_nothing_of_what_the_next_one_adds
-    rationale: "In every chat of two requests the tests of the first one show whatever the second one does."
+      - test_coding_check.py::test_where_what_it_found_is_not_kept_the_state_that_the_thread_began_with_stands_in
+    rationale: "Where a changed file was not kept, the tests of an earlier Run show whatever the later one does."
 
   - id: M-COD42-144
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "        self.apart = all(now.get(name) == held for name, held in before.items())\n"
-        replace: "        self.apart = all(name in now for name in before)\n"
+      - find: "        self.apart = len(self.held) == len(altered)\n"
+        replace: "        self.apart = True\n"
     tests:
-      - test_coding_check.py::test_what_the_next_run_changes_is_held_against_the_state_that_it_found
-    rationale: "A file that both Runs changed goes back to the starting state, and the work before it with it."
+      - test_coding_check.py::test_where_what_it_found_is_not_kept_the_state_that_the_thread_began_with_stands_in
+    rationale: "A file whose content was not kept goes back to the starting state, beside the others of the work before."
 
   - id: M-COD42-145
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "        self.apart = all(now.get(name) == held for name, held in before.items())\n"
+      - find: "        self.apart = len(self.held) == len(altered)\n"
         replace: "        self.apart = not before\n"
     tests:
       - test_coding_check.py::test_what_the_next_run_changes_is_held_against_the_state_that_it_found
@@ -2418,7 +2417,7 @@ mutants:
       - find: "        self.back = self.mine if self.apart else sorted(self.changed)\n"
         replace: "        self.back = self.mine\n"
     tests:
-      - test_coding_check.py::test_what_the_next_run_changes_is_held_against_the_state_that_it_found
+      - test_coding_check.py::test_where_what_it_found_is_not_kept_the_state_that_the_thread_began_with_stands_in
     rationale: "A state that was never there: one file as the thread began with it beside those of the work before."
 
   - id: M-COD42-148
@@ -3142,3 +3141,237 @@ mutants:
     tests:
       - test_coding_check.py::test_a_command_that_breaks_off_without_the_change_leaves_a_new_test_open
     rationale: "A command that breaks off without the change holds that against the new test."
+
+  - id: M-COD42-152
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "if name in names and before[name] == named(kept.get(names[name]))\n"
+        replace: "if name in names\n"
+    tests:
+      - test_coding_check.py::test_where_what_it_found_is_not_kept_the_state_that_the_thread_began_with_stands_in
+    rationale: "What was kept of another state stands for the one that the Run found."
+
+  - id: M-COD42-153
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "{p for p, d in self.changed.items() if before.get(key(p)) != d}.union(\n                self.held\n            )\n"
+        replace: "{p for p, d in self.changed.items() if before.get(key(p)) != d}\n"
+    tests:
+      - test_coding_check.py::test_what_the_next_run_changes_is_held_against_the_state_that_it_found
+    rationale: "A Run takes back what the one before had repaired, and no file of it counts as changed."
+
+  - id: M-COD42-154
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "(self.held[p] if p in self.held else p in self.old)"
+        replace: "(p in self.old)"
+    tests:
+      - test_coding_check.py::test_what_the_next_run_changes_is_held_against_the_state_that_it_found
+    rationale: "The test that the Run before wrote is weakened, and nobody looks at what it was."
+
+  - id: M-COD42-155
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        if path in self.held:\n            return text_of(self.held[path], limit)\n"
+        replace: ""
+    tests:
+      - test_coding_check.py::test_the_settings_of_the_tests_are_those_that_the_run_found
+      - test_coding_check.py::test_a_test_belongs_to_the_run_that_wrote_it
+    rationale: "What a file held before is read from the state that the thread began with."
+
+  - id: M-COD42-156
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "return digest(b\"link \" + data if stat.S_ISLNK(kept[0]) else data)\n"
+        replace: "return digest(data)\n"
+    tests:
+      - test_coding_check.py::test_what_the_changed_files_held_comes_back_as_it_was
+    rationale: "A link that both Runs changed is taken for one that was not kept."
+
+  - id: M-COD42-157
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "    os.chmod(target, stat.S_IMODE(mode))\n"
+        replace: ""
+    tests:
+      - test_coding_check.py::test_what_the_changed_files_held_comes_back_as_it_was
+    rationale: "A script comes back without the right to run it."
+
+  - id: M-COD42-158
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        elif path in held:\n            if held[path]:\n                restore(target, held[path])\n"
+        replace: ""
+    tests:
+      - test_coding_check.py::test_what_the_next_run_changes_is_held_against_the_state_that_it_found
+      - test_coding_check.py::test_what_the_changed_files_held_comes_back_as_it_was
+    rationale: "A file that both Runs changed goes back to the state that the thread began with."
+
+  - id: M-COD42-159
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "                shutil.rmtree(target)  # it took the place of that file\n"
+        replace: "                pass\n"
+    tests:
+      - test_coding_check.py::test_what_the_changed_files_held_comes_back_as_it_was
+    rationale: "A folder in the place of a file ends the check, and the Run with it."
+
+  - id: M-COD42-160
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "was = text_of(held[path]) if path in held else read(config[\"start\"], path)\n"
+        replace: "was = read(config[\"start\"], path)\n"
+    tests:
+      - test_coding_check.py::test_the_settings_of_the_tests_are_those_that_the_run_found
+    rationale: "The tests start as they did before the work of the Run before."
+
+  - id: M-COD42-161
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            if room < 0 or len(held) >= STATE:\n"
+        replace: "            if len(held) >= STATE:\n"
+    tests:
+      - test_coding_check.py::test_what_the_changed_files_held_is_kept_within_bounds
+    rationale: "A changed file of any size goes through the service with each check."
+
+  - id: M-COD42-162
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "sorted(files, key=lambda file: file[0].st_size)"
+        replace: "files"
+    tests:
+      - test_coding_check.py::test_what_the_changed_files_held_is_kept_within_bounds
+    rationale: "One large file leaves no room for the small ones that people change."
+
+  - id: M-COD42-163
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "Check(dict(config, was=work.held), work, told)"
+        replace: "Check(config, work, told)"
+    tests:
+      - test_coding_check.py::test_what_the_next_run_changes_is_held_against_the_state_that_it_found
+    rationale: "The tests run on another state than the one that the check reasons about."
+
+  - id: M-COD42-164
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "and inside(read(self.root, path)) > inside(self.was(path))\n"
+        replace: "and inside(read(self.root, path)) > 0\n"
+    tests:
+      - test_coding_check.py::test_a_test_belongs_to_the_run_that_wrote_it
+    rationale: "The tests that the Run before wrote into a source file count as this one's."
+
+  - id: M-COD42-165
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            if path in self.had\n            and TEST_CONFIG"
+        replace: "            if path in self.old\n            and TEST_CONFIG"
+    tests:
+      - test_coding_check.py::test_the_settings_of_the_tests_are_those_that_the_run_found
+    rationale: "Settings that the Run before added may leave out what this one breaks."
+
+  - id: M-COD42-166
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check.py
+    edits:
+      - find: "if not (isinstance(file, list) and [type(part) for part in file] == [int, str]):"
+        replace: "if not isinstance(file, list):"
+    tests:
+      - test_coding_check.py::test_what_the_changed_files_held_is_kept_within_bounds
+    rationale: "What a guest says of a file goes into the service's record unseen."
+
+  - id: M-COD42-167
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check.py
+    edits:
+      - find: "        room -= len(path) + len(file[1])\n        if room < 0:\n            break\n        kept[path] = file\n"
+        replace: "        kept[path] = file\n"
+    tests:
+      - test_coding_check.py::test_what_the_changed_files_held_is_kept_within_bounds
+    rationale: "A guest decides how much the service keeps for it."
+
+  - id: M-COD42-168
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check.py
+    edits:
+      - find: "        held=dict(held),\n"
+        replace: "        held={},\n"
+    tests:
+      - test_coding_check.py::test_the_service_keeps_the_state_that_each_run_found
+      - test_coding_check.py::test_the_next_run_may_not_undo_what_the_one_before_repaired_nor_take_its_test_away
+    rationale: "The guest is not told what the files held, and compares with the state that the thread began with."
+
+  - id: M-COD42-169
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "held=self.store.held_files(*key, first or session.run_id),\n"
+        replace: "held=self.store.held_files(*key, session.run_id),\n"
+    tests:
+      - test_coding_check.py::test_the_service_keeps_the_state_that_each_run_found
+    rationale: "Work that an earlier Run left open is held against files of a later state."
+
+  - id: M-COD42-170
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "        self.store.keep_state(*key, state, held)\n"
+        replace: "        self.store.keep_state(*key, state)\n"
+    tests:
+      - test_coding_check.py::test_the_service_keeps_the_state_that_each_run_found
+      - test_coding_check.py::test_the_next_run_may_not_undo_what_the_one_before_repaired_nor_take_its_test_away
+    rationale: "Nothing of the changed files is kept."
+
+  - id: M-COD42-171
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/workspaces.py
+    edits:
+      - find: "{name for name, _state in kept[:HELD_RUNS]}"
+        replace: "{name for name, _state in kept}"
+    tests:
+      - test_coding_check.py::test_the_states_that_the_runs_of_a_thread_found_are_kept_while_there_is_room
+    rationale: "A long thread keeps the changed files once for each of its Runs."
+
+  - id: M-COD42-172
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/workspaces.py
+    edits:
+      - find: "return self._read_record(path, HELD_BYTES) or {}\n"
+        replace: "return self._read_record(path) or {}\n"
+    tests:
+      - test_coding_check.py::test_the_service_keeps_the_state_that_each_run_found
+    rationale: "What a larger change held is cut when it is read, and nothing of it is known."
+
+  - id: M-COD42-194
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check.py
+    edits:
+      - find: "        \"apart\": facts.get(\"apart\") is not False,\n"
+        replace: ""
+    tests:
+      - test_coding_check.py::test_where_what_it_found_is_not_kept_the_state_that_the_thread_began_with_stands_in
+    rationale: "Nobody is told that a later task was held against the state before all of them."
+
+  - id: M-COD42-195
+    invariant: INV-COD-42
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "    if facts.get(\"apart\") is False:\n"
+        replace: "    if facts.get(\"apart\") is not None:\n"
+    tests:
+      - test_coding_check.py::test_what_the_next_run_changes_is_held_against_the_state_that_it_found
+    rationale: "Every task's owner is told that nothing is kept."

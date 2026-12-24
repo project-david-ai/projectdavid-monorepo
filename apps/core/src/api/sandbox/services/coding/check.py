@@ -28,6 +28,8 @@ _NAMES = 50
 _COMMAND = 1000
 _OUTPUT = 20_000
 _STATE = 5000
+#: The kept content of the changed files, in base64 and with their paths.
+_HELD = 3 * 1024 * 1024
 
 
 def request_of(arguments: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -62,13 +64,14 @@ def with_limits(
     since: float,
     before: Mapping[str, str],
     found: Mapping[str, str],
+    held: Mapping[str, Any],
     memory_bytes: int | None = None,
     cpus: int | None = None,
 ) -> dict[str, Any]:
     """The request as the guest gets it: with what only the service knows. The work to prove is
-    what differs from ``before``, and this Run's own part of it what differs from ``found``. The
-    memory and the processors are those of the whole session, where it runs in a sandbox that
-    counts its own.
+    what differs from ``before``, and this Run's own part of it what differs from ``found``;
+    ``held`` is what the changed files of ``before`` held. The memory and the processors are those
+    of the whole session, where it runs in a sandbox that counts its own.
     """
     return dict(
         request,
@@ -76,6 +79,7 @@ def with_limits(
         since=since,
         before=dict(before),
         found=dict(found),
+        held=dict(held),
         suite_seconds=seconds,
         other_seconds=BESIDE_SECONDS,
         seconds=time_limit(request["action"], seconds),
@@ -101,6 +105,23 @@ def state_of(facts: Any) -> dict[str, str]:
         for name, held in state.items()
         if isinstance(held, str) and len(name) <= 16 and len(held) <= 16
     }
+
+
+def held_of(facts: Any) -> dict[str, list[Any]]:
+    """What the changed files of a state held, as the guest said it: for each path the file's type
+    and rights and its bytes in base64, within a bound. It goes back to a guest of the same thread
+    and to nobody else."""
+    held = facts.get("held") if isinstance(facts, dict) else None
+    kept: dict[str, list[Any]] = {}
+    room = _HELD
+    for path, file in (held if isinstance(held, dict) else {}).items():
+        if not (isinstance(file, list) and [type(part) for part in file] == [int, str]):
+            continue
+        room -= len(path) + len(file[1])
+        if room < 0:
+            break
+        kept[path] = file
+    return kept
 
 
 def _text(value: Any, limit: int = _NAME) -> str:
@@ -181,6 +202,7 @@ def clean(facts: Any) -> dict[str, Any]:
         "touched": facts["touched"] is not False,
         "own": facts.get("own") is not False,
         "mark": _text(facts.get("mark"), 16),
+        "apart": facts.get("apart") is not False,
         "documents": facts.get("documents") is True,
         "changed": _count(facts.get("changed")),
         "tests": _names(facts.get("tests")),

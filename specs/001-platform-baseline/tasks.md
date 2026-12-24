@@ -911,6 +911,6 @@ collected, 2943 mutants and 120 gaps (1 open, 119 closed).
 **Checkpoint (2026-12-23, what an independent reading of the whole change found)**: INV-COD-03, INV-COD-12,
 INV-COD-13, INV-COD-16, INV-COD-28, INV-COD-39, INV-COD-41, INV-COD-42, INV-COD-44, INV-COD-46, INV-COD-49,
 INV-RUN-11 and INV-SBX-06 are restated; GAP-124 and GAP-131 are registered and closed; none but GAP-53 is
-encoded as an expected failure; 3018 of 3018 mutants are killed (75 of them new). The counts are 208 invariants
-in 17 contexts, 2924 invariant test cases, 3917 without the mutants (156 of them on MySQL), 6935 collected, 3018 mutants
+encoded as an expected failure; 3041 of 3041 mutants are killed (98 of them new). The counts are 208 invariants
+in 17 contexts, 2938 invariant test cases, 3934 without the mutants (156 of them on MySQL), 6975 collected, 3041 mutants
 and 122 gaps (1 open, 121 closed).

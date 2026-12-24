@@ -61,7 +61,7 @@ The files of one thread's coding work.
 | thread | the thread it belongs to (one workspace per thread) |
 | tree | the working files; mounted at the environment's workspace path, read-write in build mode and read-only in plan mode |
 | baseline | the tree as imported; never changed after the import; mounted read-only, for an export and, since tasks T118, beside the tree in a session that can change it |
-| state that a Run found (tasks T118) | for each Run that can change the tree: which files differed from the baseline when it began, as digests of their paths and contents, the oldest dropped at 1 MiB; it tells the check what that Run changed itself, and what is open since the first Run whose work no check has passed |
+| state that a Run found (tasks T118) | for each Run that can change the tree: which files differed from the baseline when it began, as digests of their paths and contents, the oldest dropped at 1 MiB; and for the eight newest of these Runs what those files held, up to 2 MiB each. It tells the check what that Run changed itself, what is open since the first Run whose work no check has passed, and what the tests are compared with |
 | undo | the previous content of each file the editor changed, for `undo_edit`, bounded per file and over all files; never mounted |
 | source digest | SHA-256 of the archive it was imported from, or none for an empty workspace |
 | bytes, files | sizes, bounded by the workspace limit |
@@ -75,7 +75,8 @@ Host layout, outside every guest except as stated:
 ├── tree/        # the only directory a session mounts
 ├── baseline/    # mounted read-only, by the export sandbox and by sessions that can change the tree
 ├── undo/        # host-side only
-├── run.json     # host-side only: the state in which the newest Run found the tree, digests only
+├── run.json     # host-side only: the state in which each Run found the tree, digests only
+├── held-*.json  # host-side only: what the changed files held then, for the eight newest Runs
 └── meta.json    # host-side only: the fields above and the index of undo/, no content
 ```
 

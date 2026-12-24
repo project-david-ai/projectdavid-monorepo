@@ -687,6 +687,10 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
     which the first one had written, because the state that the thread began with has neither the test nor what it
     tests: played on the engine with every worker, a wrong function without a test ended as completed, with the
     words that tests of the project had failed before the task.
+  - Twelve kinds of change in the second Run, over the guest program: with digests of what the first one had left,
+    those in other files came out right, and three in the same file did not. A new test of a function that was
+    there already counted as a test of the change; a test that the first Run had made to pass and the second one
+    broke again was told as an old failure; one that the first Run had written could be weakened without a word.
 - **E74** (2026-12-23) The calls of one reply ran one after another, in every Run (`process_tool_calls`). For
   a coding Run that has a reason: its calls share one shell, so a `cd` or a file that one of them writes is
   meant for the next one. It has none for calls that only read (GAP-98).
@@ -874,7 +878,11 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   command, such as `make test`, the program did not read pytest's own summary: one test that had failed before was
   then enough to refuse any work. Found beside these, by the test of the repair: a test file that did not load with
   all the others, and did by itself, was a new failure in each Run of its project, for the program asked for a test
-  of the file's name and none has it.
+  of the file's name and none has it. (4) From a thread's second Run on, taking back what the Run before had done
+  passed: broken again in the same file, where the state of the thread's beginning stood in and had the failure too;
+  set back to that beginning beside an edited document, where nothing seemed changed; and with a test of the Run
+  before weakened or removed, since only the thread's first tests ran in their earlier version. Three of the twelve
+  changes of E73, seen by a reader as holes: what the files held is therefore kept, and not only told.
 - **E104** (2026-12-23, read by a second independent check of this spec, then played with the real engine, the
   real managed transport and ledger, and a scripted model and sandbox) The newest exchange was sent as it is
   stored, and the results of one reply can be larger than the whole budget. A session caps an answer at 30,000
@@ -2785,9 +2793,11 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   task may ask for just that, so here the reply can give a reason, which the owner reads. The test of the change
   itself has to fail on the starting code, or it shows nothing; it may be one that the project had, for a task that
   asks to make it pass needs no other. *A later Run of the thread* is held against the state before its own work,
-  or the work of the Run before it would answer for it (E73). The service has digests of that state and not its
-  content, so it is made by putting back the later Run's own files, as long as no earlier Run had changed one of
-  them; else an old test shows nothing. *What was not seen*: no conclusion is drawn from
+  or the work of the Run before it would answer for it (E73). That state is made by giving
+  the later Run's own files back what they held. The thread's beginning is at hand; what the files held that
+  earlier Runs had changed is kept by the service, within bounds, because digests alone leave three kinds of a
+  second change to one file wrong (E73). A copy of the tree for each Run needs no bound and costs its size each
+  time; the records of the calls do not say what a command of the terminal wrote. *What was not seen*: no conclusion is drawn from
   it, in either direction (E73). A test shows something when its runner said how it did; one that did not run is
   neither passed nor failed. So a new test counts when it was seen to pass on the work and to fail on the
   starting code, a failure is new when that test was seen without it there, and a repeated run excuses what

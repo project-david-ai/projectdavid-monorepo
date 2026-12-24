@@ -40,12 +40,19 @@ be proved.
 
 **The starting state** that the tests are held against is the one before the open work. For the first Run of a
 thread it is the state that the thread began with; for a later one it has in it what earlier Runs had changed and a
-check has passed. The service keeps the content of the first alone, and of the others digests. So the state before
-a later Run's work can be made again where that work left as it was what the earlier Runs had changed: then only
-its own files are put back. Where it changed one of these files too, the state that the thread began with stands
-in for it. On that one every test fails that an earlier Run wrote or made to pass. So a test that the project had
-shows nothing there, and the Run goes back to its model for a test of the change or a reason; a new test counts
-when it fails there, and a failure does not when it fails there too.
+check has passed. It is made by giving the files of the open work what they held before it. For that the service
+keeps, beside the state that the thread began with, what the changed files held when a Run began: up to 2 MiB for
+each Run, small files first, and for the eight newest Runs of a thread ([workspace-session.md](workspace-session.md),
+section 1).
+
+So a file that a later Run sets back to what it was at the thread's beginning is changed work like any other, a
+test that an earlier Run had made to pass and that fails again is a new failure, and a test that an earlier Run
+wrote runs in the version in which that Run left it.
+
+Where the open work changed such a file and its content was not kept, the state that the thread began with stands
+in for the whole, and the result says so. On that one every test fails that an earlier Run wrote or made to pass.
+So a test that the project had shows nothing there, and the Run goes back to its model for a test of the change or
+a reason; a new test counts when it fails there, and a failure does not when it fails there too.
 
 **A Run that changed nothing itself**, and finds such work, is checked like any other: its `completed` would be
 read as a word about that work. But its owner may only have asked a question. So it is sent back once and not
@@ -240,8 +247,9 @@ that fails in its present version, and it stands below the reply for the owner t
   below the last reply. The line says openly when only a part of the tests ran, and whether the time, the memory or
   the runner itself kept the others from it; when a suite ran in parts; which tests failed before or only once; which fail while the time was up before anybody saw whether they did before; that the Run itself
   declared the command; that it changed the settings of the test runner; which tests it removed; which earlier
-  tests fail, for the reason in the reply; that no new test shows the change; and which installed packages were
-  changed in the session.
+  tests fail, for the reason in the reply; that no new test shows the change; that what earlier Runs had changed was
+  not kept, so that the state of the thread's beginning stood in; and which installed packages were changed in the
+  session.
 - **The records**: the Action and the ledger keep the operation, the outcome, the sizes and whether the check
   passed; the Action also which of the fixed texts of section 4 stands, or the name of the state that has
   passed, and whether the check came before the end. They hold no test's name, no command and no output

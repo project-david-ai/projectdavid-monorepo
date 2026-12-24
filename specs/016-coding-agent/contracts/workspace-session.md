@@ -52,6 +52,13 @@ when the Run opens another session. The first Run of a workspace finds the start
 empty of digests. When the file would grow past 1 MiB, the entries of the oldest Runs go; a state that is not
 known counts as the starting state, so that more is to be proved and never less.
 
+What those files held stands beside it, in one `held-<digest of the Run>.json` for each of the eight newest Runs:
+for a path the file's type and rights, and its bytes or where the link points, in base64. The guest reads the
+files, small ones first and up to 2 MiB, and gets them back for the check of a later Run of the same thread. The
+service opens no path of the tree for it (INV-COD-03), bounds what the guest says (3 MiB with the paths) and
+shows it to nobody. A file that was not kept makes a comparison less exact and never leaves one out. Both records
+go with the workspace.
+
 ## 2. Workspace routes (Core API, owner-scoped)
 
 Every route answers a thread that is not the caller's like a missing one (404, `Thread not

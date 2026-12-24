@@ -17,12 +17,14 @@ that out by itself. Three programs have a part in it, and each is proven here as
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import importlib
 import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -1215,7 +1217,7 @@ def test_a_folder_that_stands_for_its_tests_is_no_test_of_the_runs_own(guest):
     check.folders = {"tests/geo_tests"}
     check.work = SimpleNamespace(
         files=known | {"tests/geo_tests/test_b.py"},
-        old=known,
+        had=known,
         mine=[],
         root="",
         start="",
@@ -1591,18 +1593,38 @@ NEXT = {
         ([], ([BOTH], True), [BOTH + "::test_both"]),
     ),
     "only a test": (MORE, ([], (["tests/test_more.py"], None), None)),
-    # the state before cannot be made again: the work before has changed the same file
+    # files that the work before had changed: the service has kept what they held
     "in the same file, untested": (
         {"calc.py": FIXED + "\n\ndef mul(a, b):\n    return a + b\n"},
         ([], None, None),
+    ),
+    "in the same file, with a test of the work before": (
+        {"calc.py": FIXED + "\n\ndef mul(a, b):\n    return a + b\n", **MORE},
+        ([], (["tests/test_more.py"], False), None),
+    ),
+    "in the same file, shown by a test of the project": (
+        {"calc.py": FIXED.replace("return a - b", "return a - b if a - b else 5")},
+        ([], (["tests/test_calc.py"], True), None),
+    ),
+    "the work before, taken back beside a document": (
+        {"calc.py": CALC, "README.md": "# Notes\n"},
+        (["tests/test_add.py::test_add", BOTH + "::test_both"], None, None),
     ),
     "in one of two files that belong together": (
         {"left.py": "WIDTH = 3\n"},
         (["tests/test_sides.py::test_sides"], None, None),
     ),
-    "in the same file, with a test": (
-        {"calc.py": FIXED + "\n\ndef mul(a, b):\n    return a + b\n", **MORE},
-        ([], (["tests/test_more.py"], True), None),
+    "in the same file, and its test weakened": (
+        {
+            "calc.py": FIXED.replace("a + b", "a + b + 0.5"),
+            "tests/test_add.py": NEW_TEST.replace("== 4", "> 4"),
+            BOTH: SHAPES[BOTH].replace("== 3", "> 3"),
+        },
+        (
+            [],
+            (["tests/test_add.py", BOTH], True),
+            ["tests/test_add.py::test_add", BOTH + "::test_both"],
+        ),
     ),
 }
 
@@ -1615,13 +1637,160 @@ def test_what_the_next_run_changes_is_held_against_the_state_that_it_found(
     """The Run before repaired ``add``, with a test, and its check has passed. On the state that
     the thread began with, everything that it repaired fails."""
     work = project(BEFORE, SHAPES)
-    state = work.check("state")["state"]
+    was = work.check("state")
     files, expected = NEXT[changes]
     _write(work.tree, files)
-    suite = _only(work.check(before=state, found=state))
+    assert _shown_of_the_next(work, was, was["held"]) == expected
+
+
+def _shown_of_the_next(work, was, held, apart=True, **more):
+    was = {"before": was["state"], "found": was["state"], "held": held}
+    facts = work.check(**was, **more)
+    assert ("state that the thread began with" not in _passes(facts).told) is apart
+    suite = _only(facts)
     added, replaced = suite.get("added"), suite.get("replaced")
     shown = added and (added["files"], added["fail_before"])
-    assert (suite["new"], shown, replaced and replaced["failed"]) == expected
+    return suite["new"], shown, replaced and replaced["failed"]
+
+
+@pytest.mark.invariant("INV-COD-42", "INV-COD-43")
+@pytest.mark.parametrize(
+    "changes, shown",
+    [
+        # an old test shows nothing where every test of the work before fails
+        ("in the same file, untested", ([], None, None)),
+        # a new one counts when it fails there, whatever it tests
+        (
+            "in the same file, with a test of the work before",
+            ([], (["tests/test_more.py"], True), None),
+        ),
+        # that state is a whole one: no file of it stands beside those of the work before
+        (
+            "in one of two files that belong together",
+            (["tests/test_sides.py::test_sides"], None, None),
+        ),
+    ],
+)
+@pytest.mark.parametrize("kept", ["nothing", "another content"])
+def test_where_what_it_found_is_not_kept_the_state_that_the_thread_began_with_stands_in(
+    project, changes, shown, kept
+):
+    work = project(BEFORE, SHAPES)
+    was = work.check("state")
+    held = {
+        path: [mode, base64.b64encode(b"# no longer this\n").decode()]
+        for path, (mode, _data) in was["held"].items()
+    }
+    _write(work.tree, NEXT[changes][0])
+    held = {} if kept == "nothing" else held
+    assert _shown_of_the_next(work, was, held, apart=False) == shown
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_the_settings_of_the_tests_are_those_that_the_run_found(project):
+    """The Run before gave the project other settings, and this one leaves tests out by them."""
+    quiet = "[pytest]\npythonpath = .\n"
+    start = {**PROJECT, "tests/check_far.py": "def test_far():\n    assert 0\n"}
+    del start["pytest.ini"]
+    far = {"pytest.ini": quiet + "python_files = test_*.py check_*.py\n"}
+    work = project({**GOOD, **far}, start)
+    was = work.check("state")
+    _write(work.tree, {**MORE, "pytest.ini": quiet + "python_files = test_*.py\n"})
+    was = {"before": was["state"], "found": was["state"], "held": was["held"]}
+    suite = _only(work.check(**was, explained={"no_new_test": True}))
+    assert suite["config"] == ["pytest.ini"]
+    assert "tests/check_far.py::test_far" in suite["old"] and not suite["new"]
+    # of the file that also says how the tests start only that part comes back
+    scripts = [
+        json.dumps({"scripts": {"test": f"sh {name}.sh"}, "name": name})
+        for name in ("start", "found", "quiet")
+    ]
+    start = {"package.json": scripts[0], "a.js": "x", "start.sh": "exit 4\n"}
+    found = {"package.json": scripts[1], "a.js": "y", "found.sh": "exit 3\n"}
+    work = project(found, start, "npm")
+    was = work.check("state")
+    _write(work.tree, {"package.json": scripts[2], "quiet.sh": "exit 0\n"})
+    was = {"before": was["state"], "found": was["state"], "held": was["held"]}
+    more = {"env": _with_npm(project), "explained": {"no_new_test": True}}
+    suite = _only(work.check(**was, **more))
+    assert suite["config"] == ["package.json"] and suite["whole"]["code"] == 3
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_a_test_belongs_to_the_run_that_wrote_it(project, tmp_path):
+    """This Run changed a file of tests that the Run before had written, one of which failed."""
+    slow = "import calc\n\n\ndef test_known():\n    assert calc.add(2, 2) == 5\n"
+    work = project({**GOOD, "tests/test_add.py": slow, "src/a.rs": "#[test]\nfn a"})
+    was = work.check("state")
+    wrote = slow + "\n\ndef test_mine():\n    assert calc.add(1, 2) == 3\n"
+    rust = "#[test]\nfn a() {}"
+    _write(work.tree, {"tests/test_add.py": wrote, "src/a.rs": rust})
+    was = {"before": was["state"], "found": was["state"], "held": was["held"]}
+    plan = work.check("plan", **was)
+    assert plan["tests"] == ["tests/test_add.py"] and plan["stray"] == []
+    suite = _only(work.check(**was))
+    assert suite["old"] == ["tests/test_add.py::test_known"] and not suite["new"]
+    # one that fails by chance would answer for itself if this Run had written it
+    chance = _by_chance(tmp_path / "looks", "1010")
+    work = project({**GOOD, "tests/test_now.py": chance}, name="chance")
+    was = work.check("state")
+    mine = "\n\ndef test_mine():\n    assert calc.add(1, 2) == 3\n"
+    _write(work.tree, {"tests/test_now.py": chance + mine})
+    was = {"before": was["state"], "found": was["state"], "held": was["held"]}
+    suite = _only(work.check(**was))
+    assert suite["flaky"] == ["tests/test_now.py::test_by_chance"] and not suite["new"]
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_what_the_changed_files_held_comes_back_as_it_was(project):
+    """Bytes, rights and links; a file that was gone goes again, and one in the place of a
+    directory comes back too."""
+    look = (
+        "import os\nimport stat\n\n\ndef test_state():\n"
+        "    mode = stat.S_IMODE(os.stat('run.sh').st_mode)\n"
+        "    seen = [open('data.bin', 'rb').read(), oct(mode), os.readlink('link')]\n"
+        "    seen += [os.path.isfile('plain'), os.path.lexists('old.txt')]\n"
+        "    assert seen == [bytes(range(256)), '0o750', 'data.bin', True, False]\n"
+    )
+    start = {**PROJECT, "old.txt": "x", "data.bin": "x", "tests/test_state.py": look}
+    work = project({"old.txt": None, "run.sh": "true\n", "plain": "x"}, start)
+    (work.tree / "data.bin").write_bytes(bytes(range(256)))
+    (work.tree / "run.sh").chmod(0o750)
+    (work.tree / "link").symlink_to("data.bin")
+    was = work.check("state")
+
+    # the next Run spoils each of them; the test passed on the state that it found
+    (work.tree / "link").unlink()
+    (work.tree / "plain").unlink()
+    (work.tree / "run.sh").chmod(0o700)
+    changes = {"old.txt": "x", "data.bin": "y", "run.sh": "false\n", "plain/a.txt": "x"}
+    _write(work.tree, changes)
+    whole = {"explained": {"no_new_test": True}}
+    shown = _shown_of_the_next(work, was, was["held"], **whole)
+    assert shown[0] == ["tests/test_state.py::test_state"]
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_what_the_changed_files_held_is_kept_within_bounds(project):
+    big = "x" * (3 << 20)
+    work = project(
+        {**GOOD, "big.txt": big, "README.md": None}, {**PROJECT, "big.txt": "x"}
+    )
+    was = work.check("state")
+    assert (
+        len(was["state"]) == 4
+    )  # digests of all, and no content of the one without room
+    assert sorted(was["held"]) == ["calc.py", "tests/test_add.py"]
+    mode, data = was["held"]["calc.py"]
+    assert base64.b64decode(data).decode() == FIXED and stat.S_ISREG(mode)
+
+    held = {"a": [33188, "eA=="], "b": [True, "eA=="], "c": ["x", "eA=="], "d": [1]}
+    assert work_check.held_of({"held": held}) == {"a": [33188, "eA=="]}
+    for nothing in (None, {}, {"held": None}, {"held": [1]}):
+        assert work_check.held_of(nothing) == {}
+    half = "e" * (work_check._HELD // 2)
+    held = {name: [33188, half] for name in "abc"}
+    assert list(work_check.held_of({"held": held})) == ["a"]
 
 
 @pytest.mark.invariant("INV-COD-42")
@@ -2005,8 +2174,10 @@ def test_our_hosts_file_names_the_sessions_own_machine_and_is_in_the_image(code_
 def test_the_service_keeps_the_state_that_each_run_found(checked):
     ask = checked.ask
     plan = {"action": "plan"}
+    # with a long document: more than the record of the digests may hold
     write = _shell(
-        "sed -i '0,/a - b/s//a + b/' calc.py && mkdir -p docs && echo x > docs/a.md"
+        "sed -i '0,/a - b/s//a + b/' calc.py && mkdir -p docs && "
+        "yes some text | head -c 1000000 > docs/a.md"
     )
     assert ask("run_a", write, "terminal").exit_code == 0
     found = ask("run_a", plan).check
@@ -2016,11 +2187,18 @@ def test_the_service_keeps_the_state_that_each_run_found(checked):
     checked.end("run_a")
     assert ask("run_b", _shell("cat calc.py"), "terminal").exit_code == 0
     assert ask("run_b", plan).check["touched"] is False
+    # what the files held is kept beside the digests, for the service alone
+    store, key = checked.service.store, ("owner_a", "thread_a")
+    held = store.held_files(*key, "run_b")
+    assert sorted(held) == ["calc.py", "docs/a.md"] and not store.held_files(*key, "x")
+    kept = Path(store.paths(*key).directory).glob("held-*")
+    assert [path.stat().st_mode & 0o777 for path in kept] == [0o600]
     # its session ends, and the next one goes on with what the first one kept
     assert ask("run_b", _shell("echo y >> docs/a.md"), "terminal").exit_code == 0
     checked.end("run_b")
     found = ask("run_b", plan).check
     assert found["touched"] and found["documents"] and found["changed"] == 1
+    assert store.held_files(*key, "run_b") == held
 
     # a third one changes nothing: Core names the first Run whose work no check has passed
     checked.end("run_b")
@@ -2038,6 +2216,14 @@ def test_the_service_keeps_the_state_that_each_run_found(checked):
     # the tests run on the same work as the plan has named
     ran = ask("run_c", {"action": "run", "from_run": "run_a"}).check
     assert ran["touched"] and ran["changed"] == 2 and ran["suites"]
+    # and are given what the files held for the Run that is named
+    (session,) = checked.service.live_sessions()
+    asked = {"op": "check", "action": "run"}
+    held_for = [
+        checked.service._with_limits(session, {**asked, "from_run": run})["held"]
+        for run in (None, "run_b", "run_a")
+    ]
+    assert held_for[0] != held and held_for[1:] == [held, {}]
 
 
 @pytest.mark.invariant("INV-COD-42")
@@ -2053,10 +2239,16 @@ def test_the_states_that_the_runs_of_a_thread_found_are_kept_while_there_is_room
     def kept():
         record.unlink()
         for run, state in states.items():
-            store.keep_state(*key, run, state)
+            store.keep_state(*key, run, state, {run: [33188, "eA=="]})
+        held = [store.held_files(*key, run) for run in states]
+        assert len(list(record.parent.glob("held-*"))) == sum(map(bool, held))
         return [store.found_state(*key, run) for run in states]
 
+    # the content of the changed files takes more room: it stays for fewer Runs
+    monkeypatch.setattr(workspaces, "HELD_RUNS", 3)
     assert kept() == list(states.values())
+    held = [list(store.held_files(*key, run)) for run in states]
+    assert held == [[], [], ["run_2"], ["run_3"], ["run_4"]]
     # what does not fit goes, the oldest first, and is unknown then: never taken for empty
     one = len(record.read_bytes()) // 5
     for room, fit in ((4 * one, 4), (4 * one - 1, 3)):
@@ -2229,7 +2421,7 @@ def test_the_operator_sets_how_long_the_whole_suite_may_run():
         coding_settings_from_env({"CODING_CHECK_SECONDS": "0"})
     request = work_check.request_of({"action": "run"})
     sent = work_check.with_limits(
-        request, start="/mnt", seconds=45, since=1.0, before={}, found={}
+        request, start="/mnt", seconds=45, since=1.0, before={}, found={}, held={}
     )
     assert sent["suite_seconds"] == 45 and sent["start"] == "/mnt"
     # the host waits longer than all that the guest may take, and never without an end
@@ -2937,6 +3129,42 @@ def test_the_tests_of_an_earlier_run_show_nothing_of_what_the_next_one_adds(
     assert "No test was added or changed" in _told(db, first)[-2]
     assert "failed before this task and pass now" not in _told_last(db, first)
     assert "No new test shows the change, for the reason" in _told_last(db, first)
+
+
+@pytest.mark.invariant("INV-COD-41", "INV-COD-42")
+def test_the_next_run_may_not_undo_what_the_one_before_repaired_nor_take_its_test_away(
+    db, make, sandbox, no_pause, checked
+):
+    """Both change the same file. On the state that the thread began with that test fails or is not
+    there at all; what counts is the state that the second Run found."""
+    double, runs, ask = _together(sandbox, checked)
+    first = agent._bundle(db, make)
+    runs.append(first.run)
+    repairs = "sed -i '0,/a - b/s//a + b/' calc.py"
+    ask(first.run, _shell(repairs), "terminal")
+    adds = f"cat > tests/test_add.py <<'END'\n{NEW_TEST}\nEND"
+    ask(first.run, _shell(adds), "terminal")
+    _, run, _ = agent._play(db, first, [EDIT, DONE])
+    assert agent._status(run) == "completed", _told_last(db, first)
+    checked.end(first.run.id)
+
+    second = _next_run(db, make, first)
+    runs.append(second.run)
+    mul = "\n\ndef mul(a, b):\n    return a * b\n"
+    test = "import calc\n\n\ndef test_mul():\n    assert calc.mul(2, 3) == 6\n"
+    for command in (
+        f"cat >> calc.py <<'END'\n{mul}\nEND",
+        f"cat > tests/test_mul.py <<'END'\n{test}\nEND",
+        "sed -i '0,/a + b/s//a - b/' calc.py && rm tests/test_add.py",
+    ):
+        assert ask(second.run, _shell(command), "terminal")["exit_code"] == 0
+    _, run, _ = agent._play(db, second, [EDIT, DONE, ("answer", REASON), DONE])
+    told = _told(db, first)[-2]
+    assert "earlier version of tests that this task changed or removed fails" in told
+    assert "tests/test_add.py::test_add" in told
+    # the owner is told of it, whatever reason the model finds
+    assert agent._status(run) == "completed"
+    assert "This task removed tests: `tests/test_add.py`." in _told_last(db, first)
 
 
 @pytest.mark.invariant("INV-COD-41", "INV-COD-42", "INV-COD-46")

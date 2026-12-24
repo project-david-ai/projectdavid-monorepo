@@ -104,6 +104,38 @@ def test_a_broken_test_is_found_whatever_the_run_made_of_the_configuration_gviso
     assert suite["old"] == ["tests/test_calc.py::test_already"], facts
 
 
+def test_a_later_run_is_held_against_the_files_that_it_found_gvisor(
+    coding,  # noqa: F811
+):
+    """Both Runs change ``calc.py``, and the second one breaks what the first one had repaired. The
+    script and the link that a test needs come back as they were, or that test would fail too.
+    """
+    first = _project(coding, "thread_later", PYTHON)
+    needs = (
+        "import os\nimport subprocess\n\nimport calc\n\n\ndef test_needs():\n"
+        "    assert os.path.islink('same.py') and not subprocess.call(['./ok.sh'])\n"
+        "    assert calc.add(2, 2) == 4\n"
+    )
+    more = "printf '#!/bin/sh\\n' > ok.sh && chmod 750 ok.sh && ln -s calc.py same.py"
+    coding.terminal(first, f"{FIX} && {NEW_TEST} && {more}")
+    coding.terminal(first, f"cat > tests/test_needs.py <<'END'\n{needs}END")
+    (suite,) = _check(coding, first)["check"]["suites"]
+    assert suite["new"] == [] and suite["added"]["fail_before"] is True, suite
+    coding.run(coding.service.close_run(first.run_id, "run_ended"))
+
+    later = _admission("thread_later", run="later")
+    breaks = "sed -i '0,/a + b/s//a * b + 1/' calc.py && rm ok.sh same.py"
+    assert coding.terminal(later, breaks)["exit_code"] == 0
+    facts = _check(coding, later, explained={"no_new_test": True})["check"]
+    (suite,) = facts["suites"]
+    assert facts["changed"] == 3, facts
+    assert suite["new"] == [
+        "tests/test_add.py::test_add",
+        "tests/test_needs.py::test_needs",
+    ], facts
+    assert suite["old"] == ["tests/test_calc.py::test_already"], facts
+
+
 SPY = """
 import ctypes
 import json

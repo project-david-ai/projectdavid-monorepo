@@ -3679,7 +3679,7 @@ invariants:
     rule: >-
       The check holds the project's tests on the work against the same tests on the state before it:
       the one that the thread began with and, for a later Run, what earlier ones had changed and a
-      check has passed, as far as the work left that as it was. All tests that the project's commands
+      check has passed, as far as what those files held was kept. All tests that the project's commands
       run are run. A test that fails now
       and does not fail there keeps the Run from completing, whoever wrote it and whatever the reply
       says; one that fails there too does not, nor does one that is seen to pass when it is
@@ -3749,6 +3749,9 @@ invariants:
     code:
       - apps/core/src/api/sandbox/services/coding/check_guest.py::on_the_start
       - apps/core/src/api/sandbox/services/coding/check_guest.py::shown_by
+      - apps/core/src/api/sandbox/services/coding/check_guest.py::contents
+      - apps/core/src/api/sandbox/services/coding/check.py::held_of
+      - apps/core/src/api/sandbox/services/coding/workspaces.py::held_files
       - apps/core/src/api/sandbox/services/coding/check_guest.py::waits
       - apps/core/src/api/sandbox/services/coding/check_guest.py::facts
       - apps/core/src/api/entities_api/services/coding_check.py::reasons

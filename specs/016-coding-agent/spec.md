@@ -1139,7 +1139,7 @@ Phase 2 (coding tools):
   the project's commands and MUST count a failure against the Run only when one and the same choice of tests was
   seen to fail with the change and to pass on the state before it, and the test does not pass when it is repeated.
   That state is the one that the thread began with, together with what earlier Runs had changed and a check has
-  passed, as far as the work left that as it was. Tests that the Run changed or
+  passed, as far as the service has room to keep what those files held. Tests that the Run changed or
   removed MUST also run in their earlier version. The tests MUST run in the session with no right more than the
   model's commands have, and MUST NOT leave anything in the workspace or change the starting state. Tests that
   together need more memory than the session has MUST run in parts, before the session ends for them. A runner

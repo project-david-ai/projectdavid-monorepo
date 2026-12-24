@@ -660,6 +660,11 @@ def _told(
             "It could not be seen whether the tests of this task fail without the change: "
             f"{_names(facts['tests'])}."
         )
+    if facts.get("apart") is False:
+        yield (
+            "What earlier tasks had changed is not kept any more, so this work was held against the "
+            "state that the thread began with."
+        )
     if facts.get("packages"):
         yield (
             "Installed packages were changed in the session, which no other machine has: "

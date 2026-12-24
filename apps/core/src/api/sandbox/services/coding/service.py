@@ -996,7 +996,7 @@ class CodingService:
             return
         assert self.store is not None
         key = session.owner_id, session.thread_id, session.run_id
-        state = self.store.found_state(*key)
+        state, held = self.store.found_state(*key), None
         if state is None:
             request = self._with_limits(
                 session, dict(op="check", action="state", command=None)
@@ -1005,7 +1005,8 @@ class CodingService:
                 request, timeout=request["seconds"], limit=0
             )
             state = work_check.state_of(answer.get("check"))
-        self.store.keep_state(*key, state)
+            held = work_check.held_of(answer.get("check"))
+        self.store.keep_state(*key, state, held)
         session.noted = True
 
     def _with_limits(
@@ -1025,6 +1026,7 @@ class CodingService:
             since=self.store.started(*key),
             before=before,
             found=found,
+            held=self.store.held_files(*key, first or session.run_id),
             memory_bytes=self.settings.memory_bytes if watched else None,
             cpus=self.settings.cpus if watched else None,
         )

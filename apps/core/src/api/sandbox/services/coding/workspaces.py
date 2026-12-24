@@ -8,7 +8,8 @@ Host layout, outside every guest except as stated (data-model.md, CodingWorkspac
                      can change the tree, whose tests are run on it too
         undo/        what the editor replaced, for undo_edit; never mounted
         meta.json    sizes and times, never a path or content
-        run.json     which state the last Run found the workspace in: digests, for its check
+        run.json     which state each Run found the workspace in: digests, for its check
+        held-*.json  what the changed files held then, for the newest of these Runs
 
 The account directory is named like the sandbox's other per-account directories, so that the
 account drain removes it with them. The host never opens, lists or follows a path inside the
@@ -45,6 +46,9 @@ UNDO_BYTES = 64 * 1024 * 1024
 #: The longest record (``meta.json``) that is read: several times what a full history takes, so
 #: that a workspace never writes a record that it cannot read back.
 RECORD_BYTES = 1024 * 1024
+#: What the changed files held is kept for so many of a thread's Runs, and so much for each.
+HELD_RUNS = 8
+HELD_BYTES = 4 * RECORD_BYTES
 #: The fixed refusals of an import; Core turns each code into a fixed text (422).
 IMPORT_REFUSALS = frozenset(
     {
@@ -95,6 +99,9 @@ class WorkspacePaths:
     def run(self) -> str:
         return os.path.join(self.directory, "run.json")
 
+    def held(self, run: str) -> str:
+        return os.path.join(self.directory, f"held-{run}.json")
+
 
 def _repository_id(meta: dict[str, Any]) -> int | None:
     value = meta.get("repository_id")
@@ -135,14 +142,16 @@ class WorkspaceStore:
     def _read_meta(self, paths: WorkspacePaths) -> dict[str, Any] | None:
         return self._read_record(paths.meta)
 
-    def _read_record(self, path: str) -> dict[str, Any] | None:
+    def _read_record(
+        self, path: str, limit: int = RECORD_BYTES
+    ) -> dict[str, Any] | None:
         try:
             descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
         except OSError:
             return None
         try:
             with os.fdopen(descriptor, "rb") as handle:
-                meta = json.loads(handle.read(RECORD_BYTES))
+                meta = json.loads(handle.read(limit))
         except (OSError, ValueError):
             return None
         return meta if isinstance(meta, dict) else None
@@ -255,11 +264,21 @@ class WorkspaceStore:
         state = kept.get(digest(run_id))
         return state if isinstance(state, dict) else None
 
+    def held_files(self, owner_id: str, thread_id: str, run_id: str) -> dict[str, Any]:
+        """What the changed files held in that state, as far as it was kept."""
+        path = self.paths(owner_id, thread_id).held(digest(run_id))
+        return self._read_record(path, HELD_BYTES) or {}
+
     def keep_state(
-        self, owner_id: str, thread_id: str, run_id: str, state: dict[str, str]
+        self,
+        owner_id: str,
+        thread_id: str,
+        run_id: str,
+        state: dict[str, str],
+        files: dict[str, Any] | None = None,
     ) -> None:
         """Keep it beside those of the Runs before, whose work a later Run may have to prove; the
-        oldest go when the record is full."""
+        oldest go when the record is full, and what their files held goes sooner."""
         paths = self.paths(owner_id, thread_id)
         if not _real_directory(paths.directory):
             return
@@ -271,6 +290,13 @@ class WorkspaceStore:
                 break
             kept.append((name, held))
         self._write_record(paths.run, dict(reversed(kept)))
+        if files:
+            self._write_record(paths.held(digest(run_id)), files)
+        for name in states.keys() - {name for name, _state in kept[:HELD_RUNS]}:
+            try:
+                os.unlink(paths.held(name))
+            except OSError:
+                continue
 
     # -- lifecycle ------------------------------------------------------------------------
 
