@@ -1722,6 +1722,142 @@ def test_an_engine_renews_the_lease_while_it_works_and_stops_when_it_stops(
     assert after_stop == aged  # and not once the engine had stopped
 
 
+@pytest.mark.invariant("INV-HRN-08")
+@pytest.mark.parametrize("operation", ["close", "release"])
+def test_heartbeat_shutdown_drains_inflight_renewal(db, make, monkeypatch, operation):
+    import threading
+
+    bundle = _bundle(make)
+    monkeypatch.setenv("AGENT_HARNESS_HEARTBEAT_SECONDS", "1")
+
+    async def go():
+        session = (await open_session(bundle.run.id, budget=200)).session
+        loop = asyncio.get_running_loop()
+        entered = asyncio.Event()
+        permit = threading.Event()
+        finished = threading.Event()
+        shutdown_started = asyncio.Event()
+        real_renew = lease.renew
+        real_record = recorder.record
+        release_before_renewal = []
+
+        def blocked_renew(*args, **kwargs):
+            loop.call_soon_threadsafe(entered.set)
+            try:
+                if not permit.wait(timeout=15):
+                    raise RuntimeError("Renewal barrier timed out")
+                return real_renew(*args, **kwargs)
+            finally:
+                finished.set()
+
+        def observed_record(db_, epoch_id, event_type, **kwargs):
+            if event_type == v.SESSION_RELEASED:
+                release_before_renewal.append(not finished.is_set())
+            return real_record(db_, epoch_id, event_type, **kwargs)
+
+        monkeypatch.setattr(lease, "renew", blocked_renew)
+        monkeypatch.setattr(recorder, "record", observed_record)
+
+        async def shutdown():
+            shutdown_started.set()
+            if operation == "release":
+                await session.release("action_required")
+            else:
+                await session.close()
+
+        session.start_heartbeat()
+        task = None
+        try:
+            await asyncio.wait_for(entered.wait(), timeout=10)
+            task = asyncio.create_task(shutdown())
+            await shutdown_started.wait()
+            done, _ = await asyncio.wait({task}, timeout=0.5)
+            returned_early = task in done
+        finally:
+            permit.set()
+            if task is not None:
+                await asyncio.wait_for(task, timeout=15)
+            await session.close()
+            assert await asyncio.to_thread(finished.wait, 15)
+
+        assert not returned_early, "Shutdown returned while a renewal was outstanding"
+        assert not any(release_before_renewal), (
+            "Ownership was released before renewal finished"
+        )
+
+    asyncio.run(go())
+
+
+@pytest.mark.invariant("INV-HRN-08")
+def test_cancelled_close_preserves_inflight_heartbeat(db, make, monkeypatch):
+    import threading
+
+    bundle = _bundle(make)
+    monkeypatch.setenv("AGENT_HARNESS_HEARTBEAT_SECONDS", "1")
+
+    async def go():
+        session = (await open_session(bundle.run.id, budget=200)).session
+        loop = asyncio.get_running_loop()
+        entered = asyncio.Event()
+        permit = threading.Event()
+        closing = asyncio.Event()
+        real_renew = lease.renew
+
+        def blocked_renew(*args, **kwargs):
+            loop.call_soon_threadsafe(entered.set)
+            if not permit.wait(timeout=15):
+                raise RuntimeError("Renewal barrier timed out")
+            return real_renew(*args, **kwargs)
+
+        async def shutdown():
+            closing.set()
+            await session.close()
+
+        monkeypatch.setattr(lease, "renew", blocked_renew)
+        session.start_heartbeat()
+        beat = session._beat
+        task = None
+        retry = None
+
+        try:
+            await asyncio.wait_for(entered.wait(), timeout=10)
+
+            task = asyncio.create_task(shutdown())
+            await closing.wait()
+
+            assert not task.done()
+            task.cancel()
+
+            with pytest.raises(asyncio.CancelledError):
+                await task
+
+            assert session._beat is beat
+            assert not beat.done()
+
+            closing.clear()
+            retry = asyncio.create_task(shutdown())
+            await closing.wait()
+            assert not retry.done()
+
+            permit.set()
+            await asyncio.wait_for(retry, timeout=15)
+
+            assert beat.done()
+            assert not beat.cancelled()
+            assert beat.exception() is None
+            assert session._beat is None
+
+        finally:
+            permit.set()
+            if task is not None:
+                await asyncio.gather(task, return_exceptions=True)
+            if retry is not None:
+                await asyncio.gather(retry, return_exceptions=True)
+            await session.close()
+
+    asyncio.run(go())
+
+
 # --- INV-HRN-09 --------------------------------------------------------------------------------
 
 
