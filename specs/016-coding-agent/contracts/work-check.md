@@ -137,7 +137,18 @@ nothing has looked at the work.
 
 A project may have several commands. All that hold a file that the Run changed run, up to fifty; of the others as
 many as make twelve in all, and the reply says how many did not run. First run those of the languages that the
-Run changed. Where pytest is not installed, Python's own runner takes its place.
+Run changed. Where pytest is not installed, Python's own runner takes its place. It runs only tests of
+`unittest.TestCase`, in files that its search finds, so what it left out is told: every test file from before
+the work, and every one of the Run's own, of which it did not run every test is named, and the check is one in
+part. A file is one of these when no test of it was seen to run on the work, also not by name, although all tests
+ran, or when it holds a test that only pytest takes, a function of the module or a class that stands on no other.
+Nor can a file show the change of which nothing ran on the work: one that Python's own runner cannot load with the
+starting code is for that no test that fails without the change. For this the runner is asked to name each test
+that it runs (`-v`). Where nothing ran of a project that had no test before the work, the model is told that its
+tests run here as `unittest.TestCase` classes. Where it ran none of the
+test files that were there before the work, the command has shown none of the project's tests, and where that is
+all that keeps the Run from completing, the Run ends at once: installing pytest is for the project's owner,
+and further tries of the model would be paid for nothing (GAP-141).
 
 **Which files hold tests** is a matter of the runner. The usual names count for all of them (`test_*.py`,
 `*.test.js`, `*_test.go` and so on), and beside them those that a project's runner takes: every script below
@@ -300,10 +311,10 @@ into the workspace meanwhile makes the result worthless: the model is told to st
   | First words | `checked` | When |
   |---|---|---|
   | `Checked by the platform:` | `all` | every command that had tests to run ran all of them and counted them |
-  | `Checked in part by the platform:` | `part` | the time or the memory ran out, only the tests near the change ran, a command was left out, the work took away the tests of a command, a test module could not be loaded, the tests as they were before the work did not run to their end, a failure could not be judged, or one command counted no test beside others that did |
+  | `Checked in part by the platform:` | `part` | the time or the memory ran out, only the tests near the change ran, a command was left out, the work took away the tests of a command, a test module could not be loaded, the tests as they were before the work did not run to their end, a failure could not be judged, Python's own runner in pytest's place did not run every test of a file, or one command counted no test beside others that did |
   | `Run by the platform:` | `uncounted` | the command ended well and said of no test that it ran (section 3) |
   | `Checked by the platform:` | `documentation` | only documentation changed, so no tests were run |
-- **It does not pass.** The model reads what was found as the answer of the call: each fact with what it can
+- **It does not pass.** The model reads what was found as the answer of the check: each fact with what it can
   do about it, the output of the new failures (at most 20,000 characters), and which try this was. It goes
   on, at most five times and within the Run's steps, or once when the Run changed nothing itself (section 1).
   Then the Run ends as `failed` with the text of the first
@@ -312,6 +323,13 @@ into the workspace meanwhile makes the result worthless: the model is told to st
   answer that was only lost**, are faults of the platform's: the tests are run once more, after five seconds and in
   approve mode with another yes of the owner's, and the model is not asked and no try is taken. Where that fails too
   the Run ends at once: nothing that the model could do would change it.
+
+**The model reads it as the platform's word.** The call stands in the thread, in the client's stream and among
+the Run's Actions like any other, and its id begins with `call_platform_`. No model is sent it: every later
+context of the thread's coding Runs holds the words of the reply that the check was made for, and then what it
+found, in a message of the platform's that says that it is one and that the model need not run all tests. A call
+that stood as the model's own would be written again, and all tests would run once more instead of the Run
+ending (GAP-142).
 
 The status is `failed` because the Run model has no other for work that ended without its proof. The reason
 code of the ledger's `agent_run_failed` is `unverified`, so that these Runs can be told from others, and

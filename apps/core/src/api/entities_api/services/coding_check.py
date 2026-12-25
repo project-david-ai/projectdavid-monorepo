@@ -44,8 +44,8 @@ NEVER_RAN = ("refused", "declined", "expired")
 NO_COMMAND = "# no test command was found"
 NOT_AGAIN = "# nothing was done since the last check of the platform"
 COMMENT = "  # the platform checks the work"
-#: What the platform's call is for, for whoever follows the work. A call of the platform says it
-#: too: a model writes its next calls the way the ones before them stand in its context.
+#: What the platform's call is for, for whoever follows the work. The model is not sent the call,
+#: only what it found (``coding_condensation.PLATFORM_CALL``).
 NOTE = "Check that the work passes the project's tests"
 SHOWN = 5
 
@@ -402,16 +402,20 @@ def judge(facts: Any, given: Mapping[str, bool], ended: bool = False) -> Verdict
         suite for suite in facts.get("suites") or () if isinstance(suite, Mapping)
     ]
     stopped = _stopped(suites)
+    # where all that is missing is a pytest that the project's Python does not have, installing it
+    # is the owner's part, and further tries of the model would be paid for nothing
+    missing = [_without_pytest(suite) for suite in suites if suite.get("unrun_all")]
     problems = [
         *_moved(facts),
         *(problem for suite in suites for problem in _new_failures(suite)),
         *stopped,
         *_silent(facts, suites),
         *(() if given.get("changed_tests") else _earlier_tests(suites)),
-        # where a run stopped, nobody saw whether the tests of this task show it
+        # where a run stopped, nobody saw whether the tests of this task show it, and where the
+        # project's own tests cannot run here, no test of this task would change the result
         *(
             ()
-            if given.get("no_new_test") or stopped
+            if given.get("no_new_test") or stopped or missing
             else _no_test_of_its_own(facts, suites)
         ),
     ]
@@ -435,6 +439,7 @@ def judge(facts: Any, given: Mapping[str, bool], ended: bool = False) -> Verdict
         output=str(facts.get("output") or "").strip(),
         kept={"passed": not problems, **kept},
         checked=checked,
+        final=bool(problems) and all(problem in missing for problem in problems),
     )
 
 
@@ -450,6 +455,7 @@ def _seen(suite: Mapping[str, Any]) -> str:
         unseen = suite.get("unseen_count")
         unseen = unseen or any(ran.get("complete") is False for ran in earlier)
         unseen = unseen or suite.get("unloaded")
+        unseen = unseen or suite.get("unrun")
         return PART if unseen else ALL
     ran = whole is not None or suite.get("near") or suite.get("before")
     return PART if ran or suite.get("left_out") else ""
@@ -509,7 +515,10 @@ def _believed(suite: Mapping[str, Any]) -> bool:
 
 
 def _showed(suite: Mapping[str, Any]) -> bool:
-    """Whether the command showed tests that ran."""
+    """Whether the command showed tests that ran; where Python's own runner stood in for pytest,
+    tests of the project's."""
+    if suite.get("unrun_all"):
+        return False
     return _believed(suite) or any(
         _counted(suite.get(name)) for name in ("whole", "before", "near")
     )
@@ -594,15 +603,32 @@ def _silent(facts: Mapping[str, Any], suites: List[Mapping[str, Any]]) -> List[P
     if not needed and len(silent) < len(asked):
         return []
     return [
-        Problem(
-            safe_errors.UNVERIFIED_NOT_RUN,
-            f"{_shown(suite)} showed no test that ran{_how_it_ended(suite)}.",
-            _last(suite).get("full")
-            and "Stop what else runs in the session, or let the tests need less memory."
-            or "Install or repair what it needs, so that the project's tests run.",
+        (
+            _without_pytest(suite)
+            if suite.get("unrun_all")
+            else Problem(
+                safe_errors.UNVERIFIED_NOT_RUN,
+                f"{_shown(suite)} showed no test that ran{_how_it_ended(suite)}.",
+                _last(suite).get("full")
+                and "Stop what else runs in the session, or let the tests need less memory."
+                or suite.get("unrun")  # Python's own runner stands in for pytest
+                and "pytest is not installed here: write the tests of this task "
+                "as `unittest.TestCase` classes, which run without it."
+                or "Install or repair what it needs, so that the project's tests run.",
+            )
         )
         for suite in (needed or silent)[:1]
     ]
+
+
+def _without_pytest(suite: Mapping[str, Any]) -> Problem:
+    """Where Python's own runner stood in for pytest and ran none of the project's test files."""
+    return Problem(
+        safe_errors.UNVERIFIED_NOT_RUN,
+        f"{_shown(suite)} ran none of the project's test files: pytest is not installed in this "
+        "project's Python.",
+        "Only the project's owner can put this right, by installing pytest where the tests run.",
+    )
 
 
 NOTHING_RAN = Problem(
@@ -806,6 +832,12 @@ def _told(
         )
     for suite in suites:
         yield from filter(None, [_suite_told(suite, ended)])
+        if suite.get("unrun"):
+            yield (
+                "Python's own runner stood in for pytest, which is not installed in this "
+                "project's Python, and did not run every test of: "
+                f"{_names(suite['unrun'], suite.get('unrun_count') or 0)}."
+            )
         old, flaky = suite.get("old_count") or 0, suite.get("flaky_count") or 0
         if old and suite.get("old"):
             yield f"{_tests(old)} failed before this task too: {_names(suite['old'], old)}."

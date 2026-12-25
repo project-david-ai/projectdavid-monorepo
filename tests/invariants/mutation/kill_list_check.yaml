@@ -787,7 +787,7 @@ mutants:
     invariant: INV-COD-43
     file: apps/core/src/api/entities_api/services/coding_check.py
     edits:
-      - find: "        *(\n            ()\n            if given.get(\"no_new_test\") or stopped\n            else _no_test_of_its_own(facts, suites)\n        ),\n"
+      - find: "        *(\n            ()\n            if given.get(\"no_new_test\") or stopped or missing\n            else _no_test_of_its_own(facts, suites)\n        ),\n"
         replace: ""
     tests:
       - test_coding_check.py::test_a_reason_in_the_reply_reaches_the_check_and_is_told_to_the_owner
@@ -1270,8 +1270,8 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/coding/check.py
     edits:
-      - find: "    for name in (\"new\", \"old\", \"flaky\", \"unseen\"):\n"
-        replace: "    for name in (\"new\", \"old\", \"flaky\"):\n"
+      - find: "    for name in (\"new\", \"old\", \"flaky\", \"unseen\", \"unrun\"):\n"
+        replace: "    for name in (\"new\", \"old\", \"flaky\", \"unrun\"):\n"
     tests: [test_coding_check.py::test_a_failure_that_nobody_saw_on_the_starting_state_is_told_and_held_against_nobody]
     rationale: "Core never hears of the failures that nobody compared, and its reply says nothing of them."
 
@@ -1779,8 +1779,8 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/entities_api/services/coding_check.py
     edits:
-      - find: "            _last(suite).get(\"full\")\n            and \"Stop"
-        replace: "            False\n            and \"Stop"
+      - find: "                _last(suite).get(\"full\")\n                and \"Stop"
+        replace: "                False\n                and \"Stop"
     tests:
       - "test_coding_check.py::test_what_follows_from_what_the_sandbox_found[tests that the memory stopped before one had run]"
     rationale: "The model is told to install what the tests need, and they need less memory."
@@ -2723,8 +2723,7 @@ mutants:
         replace: "            \"arguments\": {\"command\": command},\n"
     tests:
       - test_coding_check.py::test_work_is_checked_while_there_are_steps_left_to_put_it_right
-      - test_coding_model_calls.py::test_a_check_ahead_stands_behind_the_results_of_its_turn
-    rationale: "The model sees a call without a note in its context and leaves its own out from there on."
+    rationale: "Whoever follows the work is not told what the platform's call is for."
 
   - id: M-COD41-93
     invariant: INV-COD-41
@@ -4786,8 +4785,8 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/entities_api/services/coding_check.py
     edits:
-      - find: "            if given.get(\"no_new_test\") or stopped\n"
-        replace: "            if given.get(\"no_new_test\")\n"
+      - find: "            if given.get(\"no_new_test\") or stopped or missing\n"
+        replace: "            if given.get(\"no_new_test\") or missing\n"
     tests:
       - test_coding_check.py::test_without_the_plugin_a_run_that_stops_at_a_failure_is_not_verified
     rationale: "Tests that never ran are said to show nothing, which no reply can put right."
@@ -4881,3 +4880,264 @@ mutants:
     tests:
       - test_coding_check.py::test_a_test_whose_module_could_not_load_behind_a_stop_was_not_seen
     rationale: "Tests of a module that could not be loaded pass for seen, and honest work is refused."
+
+  - id: M-COD41-154
+    invariant: INV-COD-41
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "        return _as_sent(_as_platforms(show(self.items, unit)))\n"
+        replace: "        return _as_sent(show(self.items, unit))\n"
+    tests:
+      - test_coding_check.py::test_the_model_is_sent_what_a_check_found_and_never_the_call_of_it
+    rationale: "The model is sent the platform's call as its own and writes it again."
+
+  - id: M-COD41-155
+    invariant: INV-COD-41
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py
+    edits:
+      - find: "            \"id\": f\"{PLATFORM_CALL}{uuid.uuid4().hex}\",\n"
+        replace: "            \"id\": f\"call_{uuid.uuid4().hex}\",\n"
+    tests:
+      - test_coding_check.py::test_the_model_is_sent_what_a_check_found_and_never_the_call_of_it
+    rationale: "The platform's call is not known as its own and is sent as the model's."
+
+  - id: M-COD41-156
+    invariant: INV-COD-41
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "            said += [{\"role\": \"assistant\", \"content\": words}] if words else []\n"
+        replace: "            pass\n"
+    tests:
+      - test_coding_check.py::test_the_model_is_sent_what_a_check_found_and_never_the_call_of_it
+    rationale: "What the model said when it ended is gone from its context."
+
+  - id: M-COD41-157
+    invariant: INV-COD-41
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "            payloads = _as_platforms(\n"
+        replace: "            payloads = (\n"
+    tests:
+      - test_coding_check.py::test_the_model_is_sent_what_a_check_found_and_never_the_call_of_it
+    rationale: "A summary takes the platform's call for the model's own, which reads it there."
+
+  - id: M-COD42-296
+    invariant: INV-COD-42
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "    if suite.get(\"unrun_all\"):\n        return False\n"
+        replace: ""
+    tests:
+      - test_coding_check.py::test_without_pytest_a_project_whose_tests_did_not_run_is_not_checked
+      - test_coding_check.py::test_without_pytest_a_module_that_needs_it_is_no_test_that_ran
+    rationale: "Work passes although none of the project's tests ran."
+
+  - id: M-COD42-297
+    invariant: INV-COD-42
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "        unseen = unseen or suite.get(\"unrun\")\n"
+        replace: ""
+    tests:
+      - test_coding_check.py::test_without_pytest_what_pythons_own_runner_leaves_out_is_told
+    rationale: "A check that did not run some of the project's tests says that it saw all."
+
+  - id: M-COD42-298
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        self.earlier = [path for path in self.tests(had) if path in files]\n"
+        replace: "        self.earlier = []\n"
+    tests:
+      - test_coding_check.py::test_without_pytest_a_project_whose_tests_did_not_run_is_not_checked
+    rationale: "The project's own test files are not asked about."
+
+  - id: M-COD42-299
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            if pytest_only(read(work.root, path, LARGE))\n            or (ended and not suite.ran_tests_of(path))\n"
+        replace: "            if (ended and not suite.ran_tests_of(path))\n"
+    tests:
+      - test_coding_check.py::test_without_pytest_what_pythons_own_runner_leaves_out_is_told
+    rationale: "A function that only pytest runs passes for one that ran."
+
+  - id: M-COD42-300
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            ran.modules = [m for m in began if not m.startswith(\"unittest.\")]\n"
+        replace: "            ran.modules = []\n"
+    tests:
+      - test_coding_check.py::test_without_pytest_a_project_of_pythons_own_kind_is_checked_in_full
+    rationale: "Tests that ran are told as not run."
+
+  - id: M-COD42-301
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check.py
+    edits:
+      - find: "        \"unrun_all\": value.get(\"unrun_all\") is True,\n"
+        replace: ""
+    tests:
+      - test_coding_check.py::test_without_pytest_a_project_whose_tests_did_not_run_is_not_checked
+    rationale: "The service drops that none of the project's tests ran."
+
+  - id: M-COD42-302
+    invariant: INV-COD-42
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "        final=bool(problems) and all(problem in missing for problem in problems),\n"
+        replace: "        final=False,\n"
+    tests:
+      - test_coding_check.py::test_without_pytest_a_project_whose_tests_did_not_run_is_not_checked
+    rationale: "The model is sent back to put right what nothing that it does can."
+
+  - id: M-COD42-303
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        own = [path for path in work.mine if suite.holds(path) and path in work.files]\n"
+        replace: "        own = []\n"
+    tests:
+      - test_coding_check.py::test_without_pytest_what_pythons_own_runner_leaves_out_is_told
+    rationale: "A test of the Run's own that did not run is not named."
+
+  - id: M-COD42-304
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        if not name or not re.search(\n"
+        replace: "        if True or not re.search(\n"
+    tests:
+      - test_coding_check.py::test_without_pytest_a_project_of_pythons_own_kind_is_checked_in_full
+    rationale: "A class whose tests ran under another's name is told as not run."
+
+  - id: M-COD42-305
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        names = [name, name[len(\"tests.\") :] if name.startswith(\"tests.\") else name]\n"
+        replace: "        names = [name]\n"
+    tests:
+      - test_coding_check.py::test_without_pytest_a_project_of_pythons_own_kind_is_checked_in_full
+    rationale: "A test that ran from the folder of tests is told as not run."
+
+  - id: M-COD42-306
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            or (ended and not suite.ran_tests_of(path))\n"
+        replace: "            or not suite.ran_tests_of(path)\n"
+    tests:
+      - test_coding_check.py::test_without_pytest_a_project_of_pythons_own_kind_is_checked_in_full
+    rationale: "A file that has only not run yet is blamed on the runner."
+
+  - id: M-COD42-307
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            and all(p in missed and not suite.ran_tests_of(p) for p in there),\n"
+        replace: "            and all(p in missed for p in there),\n"
+    tests:
+      - test_coding_check.py::test_without_pytest_what_pythons_own_runner_leaves_out_is_told
+    rationale: "A file of which some tests ran counts as one of which none did."
+
+  - id: M-COD42-308
+    invariant: INV-COD-42
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "        if suite.get(\"unrun\"):\n            yield (\n"
+        replace: "        if False:\n            yield (\n"
+    tests:
+      - test_coding_check.py::test_without_pytest_what_pythons_own_runner_leaves_out_is_told
+    rationale: "The owner is not told which tests did not run."
+
+  - id: M-COD42-309
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            command = \"python -m unittest\" + (\" -v\" if self.stand_in else \"\")\n"
+        replace: "            command = \"python -m unittest\"\n"
+    tests:
+      - test_coding_check.py::test_without_pytest_what_pythons_own_runner_leaves_out_is_told
+    rationale: "What ran by its name is not known, so no test is seen to show the change."
+
+  - id: M-COD42-310
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        if not back and not suite.tests(configuration):\n"
+        replace: "        if not back:\n"
+    tests:
+      - test_coding_check.py::test_without_pytest_only_what_ran_on_the_work_counts_as_run
+    rationale: "A test that ran only in its earlier version counts as run."
+
+  - id: M-COD42-311
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        if not back and not suite.tests(configuration):\n"
+        replace: "        if not suite.tests(configuration):\n"
+    tests:
+      - test_coding_check.py::test_without_pytest_only_what_ran_on_the_work_counts_as_run
+    rationale: "A test that ran only on the starting state counts as run."
+
+  - id: M-COD42-312
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            if not ran_there:\n"
+        replace: "            if False:\n"
+    tests:
+      - test_coding_check.py::test_without_pytest_a_new_test_that_did_not_run_shows_nothing
+    rationale: "A new test that never ran is said to fail without the change."
+
+  - id: M-COD42-313
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            added = ran_there\n"
+        replace: "            pass\n"
+    tests:
+      - test_coding_check.py::test_without_pytest_what_pythons_own_runner_leaves_out_is_told
+    rationale: "A test of the Run's that did not run is said to show the change."
+
+  - id: M-COD42-314
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            others = [path for path in others if suite.ran_tests_of(path)]\n"
+        replace: "            others = list(others)\n"
+    tests:
+      - test_coding_check.py::test_without_pytest_a_run_that_wrote_no_test_and_saw_none_run_is_told
+    rationale: "Project tests that never ran are said to fail without the change."
+
+  - id: M-COD42-315
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "            if not others:\n                return None\n"
+        replace: ""
+    tests:
+      - test_coding_check.py::test_without_pytest_a_run_that_wrote_no_test_and_saw_none_run_is_told
+    rationale: "The check breaks off where no test near the change ran."
+
+  - id: M-COD42-316
+    invariant: INV-COD-42
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "            if given.get(\"no_new_test\") or stopped or missing\n"
+        replace: "            if given.get(\"no_new_test\") or stopped\n"
+    tests:
+      - test_coding_check.py::test_without_pytest_a_new_test_that_did_not_run_shows_nothing
+    rationale: "A Run whose project tests cannot run is sent back for a test that would change nothing."
+
+  - id: M-COD42-317
+    invariant: INV-COD-42
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "                or suite.get(\"unrun\")  # Python's own runner stands in for pytest\n"
+        replace: "                or None\n"
+    tests:
+      - test_coding_check.py::test_without_pytest_a_new_test_that_did_not_run_shows_nothing
+    rationale: "The model is told to install what no one can install where it works."

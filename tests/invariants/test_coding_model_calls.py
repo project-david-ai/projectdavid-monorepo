@@ -1575,20 +1575,21 @@ def test_a_check_ahead_stands_behind_the_results_of_its_turn(
         2,
         2,
         2,
-        4,
+        3,
         2,
     ]
-    _, result, call, answer = sent[6][-4:]
-    (called,) = call["tool_calls"]
-    assert answer["tool_call_id"] == called["id"] and answer["role"] == "tool"
-    assert answer["content"].startswith("The steps of this task run out soon")
+    result, found = sent[6][-2:]
+    assert result["role"] == "tool" and found["role"] == "user"
+    said_first = condensation.PLATFORM_CHECK + "\n\nThe steps of this task run out soon"
+    assert found["content"].startswith(said_first)
     # it is the newest, so it says how many steps are left; it was none of them itself
     assert _of_steps(result["content"]) == []
-    assert _of_steps(answer["content"]) == [_close(2, 8)]
+    assert _of_steps(found["content"]) == [_close(2, 8)]
     assert _of_steps(sent[7][-1]["content"]) == [LAST]
-    # a call of the platform is written as the model is asked to write its own
-    given = json.loads(called["function"]["arguments"])
-    assert list(given) == ["note", "command"] and given["note"] == coding_check.NOTE
+    # the call that the platform made is not sent: a model writes its next calls the way the ones
+    # before them stand, and would run all tests again
+    calls = [json.dumps(m["tool_calls"]) for m in sent[7] if m.get("tool_calls")]
+    assert calls and not [c for c in calls if coding_check.COMMENT.strip() in c]
 
 
 @pytest.mark.invariant("INV-COD-41")

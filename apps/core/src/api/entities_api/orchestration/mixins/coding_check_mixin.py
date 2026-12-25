@@ -15,9 +15,11 @@ mode the engine keeps that reply back (``_judge_turn``) and asks here first:
    then, or where the work is still what the last check has passed.
 
 What follows is decided by ``coding_check``. When the work passed, the reply is stored with a line
-of the platform below it and the Run completes. When not, the model reads why as the answer of that
-call, and goes on; a Run that is not put right within the tries, or that cannot be checked, ends as
-failed with a text that says "Not verified". No path here ends a Run as completed without the check.
+of the platform below it and the Run completes. When not, the model reads why, in a message of the
+platform's (it is never sent the call as one of its own, which it would write again:
+``coding_condensation.PLATFORM_CALL``), and goes on; a Run that is not put right within the tries,
+or that cannot be checked, ends as failed with a text that says "Not verified". No path here ends a
+Run as completed without the check.
 
 A model that never says that it is done is not waited for until its steps are used up: when their last
 quarter begins, the work of a Run that was not checked yet is checked as it is (``_check_ahead``), and
@@ -41,7 +43,7 @@ from src.api.entities_api.orchestration.mixins.g97_native_history import (
     to_native_assistant_envelope,
 )
 from src.api.entities_api.services import coding_approval, coding_check, coding_tool
-from src.api.entities_api.services.coding_condensation import turn_note
+from src.api.entities_api.services.coding_condensation import PLATFORM_CALL, turn_note
 from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.request_activity import run_tracked_sync
 from src.api.entities_api.utilities.safe_errors import SafeError
@@ -298,7 +300,7 @@ class CodingCheckMixin:
             coding_check.command_of(plan) if stands is None else coding_check.NOT_AGAIN
         )
         call = {
-            "id": f"call_{uuid.uuid4().hex}",
+            "id": f"{PLATFORM_CALL}{uuid.uuid4().hex}",
             "name": coding_tool.TERMINAL,
             "arguments": {"note": coding_check.NOTE, "command": command},
         }

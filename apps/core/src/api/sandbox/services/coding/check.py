@@ -164,6 +164,7 @@ def _suite(value: dict[str, Any]) -> dict[str, Any]:
         "removed": value.get("removed") is True,
         "stopped": value.get("stopped") is True,
         "unloaded": _names(value.get("unloaded")),
+        "unrun_all": value.get("unrun_all") is True,
         "shared": value.get("shared") is True,
         "config": _names(value.get("config")),
         "near": _ran(value.get("near")),
@@ -172,7 +173,7 @@ def _suite(value: dict[str, Any]) -> dict[str, Any]:
         "added": None,
         "replaced": None,
     }
-    for name in ("new", "old", "flaky", "unseen"):
+    for name in ("new", "old", "flaky", "unseen", "unrun"):
         suite[name] = _names(value.get(name))
         suite[name + "_count"] = max(
             _count(value.get(name + "_count")), len(suite[name])

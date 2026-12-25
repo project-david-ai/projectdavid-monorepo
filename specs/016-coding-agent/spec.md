@@ -1618,6 +1618,15 @@ Clients and self-hosted deployments (contract: contracts/clients-and-self-hostin
 - **FR-100** (chance; tasks T203, T206): What a change of the setup of the tests makes pass MUST be looked at twice
   before it needs a reason. Only a test that the second look saw pass may be let go, and that look MUST have the
   time of the whole suites.
+- **FR-101** (no pytest; task T211): Where pytest is not installed in the project's Python, Python's own runner MUST
+  take its place, every test file of which it did not run every test MUST be named, and the check MUST be one in
+  part. Where it ran none of the test files that were there before the work, the check MUST NOT pass, and where that
+  is all that keeps the Run from completing, the Run MUST end at once. Only a test that ran on the work as it is can
+  show the change.
+- **FR-102** (what the model reads of a check; task T212): A model MUST NOT be sent the platform's call of the check
+  as a call of its own. It MUST read what the check found in a message of the platform's, which says that it need not
+  run all tests, after the words of the reply that the check was made for. The thread, the client's stream and the
+  Run's Actions MUST keep the call.
 
 ### Key Entities *(include if feature involves data)*
 

@@ -3810,3 +3810,56 @@ gaps:
     regression_tests:
       - test_coding_terminal.py::test_an_approved_command_does_not_run_in_a_shell_that_came_after_an_exit
       - test_coding_agent.py::test_nothing_behind_a_command_that_ends_the_shell_is_asked_about
+  - id: GAP-141
+    severity: medium
+    status: closed
+    title: A check without pytest passed although none of the project's tests had run
+    invariants: [INV-COD-42]
+    observed:
+      - apps/core/src/api/sandbox/services/coding/check_guest.py::Suite
+      - apps/core/src/api/entities_api/services/coding_check.py::judge
+    impact: >-
+      Where pytest was not installed in the project's Python, Python's own runner ran in its place. It
+      runs only tests of its own kind, in files that its search finds. Tests that pytest would have run
+      did not, and the check passed all the same where a test of the Run's own ran, or where a test
+      module that could not be loaded was counted as a test that had failed before. The line below the
+      reply said that the work was checked. No owner's data was touched.
+    remediation: >-
+      Name each test file that the runner did not run in full and say that the check saw only part;
+      where none of the project's test files ran, do not pass the check. Let only a test that ran on
+      the work show the change.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-25 (spec 016 T211, research E122): found by a run of real tasks with a real
+      model. The change reaches deployments with the next release of Core and its sandbox.
+    regression_tests:
+      - test_coding_check.py::test_without_pytest_a_project_whose_tests_did_not_run_is_not_checked
+      - test_coding_check.py::test_without_pytest_a_module_that_needs_it_is_no_test_that_ran
+      - test_coding_check.py::test_without_pytest_what_pythons_own_runner_leaves_out_is_told
+      - test_coding_check.py::test_without_pytest_a_project_of_pythons_own_kind_is_checked_in_full
+      - test_coding_check.py::test_without_pytest_a_new_test_that_did_not_run_shows_nothing
+      - test_coding_check.py::test_without_pytest_a_run_that_wrote_no_test_and_saw_none_run_is_told
+      - test_coding_check.py::test_without_pytest_only_what_ran_on_the_work_counts_as_run
+  - id: GAP-142
+    severity: medium
+    status: closed
+    title: A model wrote the platform's check again and ran all tests instead of ending
+    invariants: [INV-COD-41]
+    observed:
+      - apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py::_store_check_call
+      - apps/core/src/api/entities_api/services/coding_condensation.py::Conversation
+    impact: >-
+      The check stood in the model's context as a terminal call of the model's own, and a model wrote
+      it again after the check: it ran all tests itself instead of ending, again and again, and in one
+      task until the Run's time was up. Time and money went into runs whose result the check already
+      had. No work was lost.
+    remediation: >-
+      Give the model what a check found in a message of the platform's, never the call, and say that
+      it need not run all tests.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-25 (spec 016 T212, research E122): the call still stands in the thread and in the
+      client's stream; only what the model is sent has changed. Whether a model still runs all tests of
+      its own accord has not been measured with a real model since.
+    regression_tests:
+      - test_coding_check.py::test_the_model_is_sent_what_a_check_found_and_never_the_call_of_it

@@ -103,6 +103,18 @@ NOTE_KEY = "coding_note"
 #: How the text protocol sends a tool's result: as a user's message, for no call has an id there.
 TEXT_RESULT = "Tool output:\n{content}"
 
+#: How the id of a call that the platform makes itself begins: its check before "done". The model is
+#: sent what such a call found as a word of the platform's and never the call: one that stood as
+#: its own, it would write again, and run all tests once more instead of ending (INV-COD-41).
+PLATFORM_CALL = "call_platform_"
+#: What stands before that word.
+PLATFORM_CHECK = (
+    "Note from the platform, not from your user: it checks your work by running the project's "
+    "tests itself, and what it found follows. Do not run the whole test suite yourself: the "
+    "platform runs it again when you reply without a tool call. Run single test files where you "
+    "need to see more."
+)
+
 MASK_OUTPUT = "[output of {tool} omitted: {chars} characters]"
 #: The same for an output that named the file of the session that holds all of it (INV-COD-45).
 MASK_KEPT = (
@@ -649,6 +661,27 @@ def _as_sent(payloads: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     ]
 
 
+def _as_platforms(payloads: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """A unit whose call the platform made itself: the words of the reply that it was made for,
+    and what it found, in a message of the platform's. Any other unit as it is."""
+    if not any(
+        str(payload.get("tool_call_id") or "").startswith(PLATFORM_CALL)
+        for payload in payloads
+    ):
+        return payloads
+    said: List[Dict[str, Any]] = []
+    found: List[str] = []
+    for payload in payloads:
+        if payload.get("role") == "tool":
+            found.append(_text(payload.get("content")))
+        elif payload.get("role") != "assistant":
+            said.append(payload)  # what the platform said before that reply
+        else:
+            words = _TEXT_CALL.sub("", _text(payload.get("content"))).strip()
+            said += [{"role": "assistant", "content": words}] if words else []
+    return said + [_platform_message("\n\n".join([PLATFORM_CHECK, *found]))]
+
+
 def calls_of(payload: Mapping[str, Any]) -> List[Tuple[Any, Any]]:
     """The calls of an assistant message, structured or written as text: tool and arguments."""
     text = payload.get("content")
@@ -1000,7 +1033,7 @@ class Conversation:
     def _sent(self, unit: Unit, masked: bool) -> List[Dict[str, Any]]:
         """A unit as a call is sent it."""
         show = masked_unit if masked else self._shown
-        return _as_sent(show(self.items, unit))
+        return _as_sent(_as_platforms(show(self.items, unit)))
 
     def unit_size(self, unit: Unit, masked: bool) -> int:
         key = (unit.start, masked)
@@ -1199,7 +1232,7 @@ class Conversation:
         for unit in middle:
             if self.items[unit.start].guide:
                 continue  # the repository has another text by now, and the call has that one
-            payloads = (
+            payloads = _as_platforms(
                 masked_unit(self.items, unit)
                 if self._masked(unit, mask_at)
                 else self._shown(plain, unit)

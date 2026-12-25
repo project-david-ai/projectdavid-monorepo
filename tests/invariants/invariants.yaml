@@ -3792,7 +3792,12 @@ invariants:
       against nobody, and where a test runner breaks off as a whole because of one file, the others
       run apart from it and that file counts as a test that fails. Neither is an exit code: a runner
       that always says how many tests ran has shown none when it ends well without that number, or
-      was told to stop on its way. Tests that together need more
+      was told to stop on its way. Where pytest is not installed, Python's own runner takes its
+      place: each test file of which it did not run every test is named, and the check is one in
+      part; where it ran none of the test files that were there before the work, the command has
+      shown none of the project's tests, and where that is all that keeps the Run from completing,
+      it ends at once. Only a test that ran on the work as it is can show the change: a file of
+      which nothing ran there is not said to fail without it. Tests that together need more
       memory than the session has are stopped before the service ends the session, and run in parts.
       Tests that the Run changed or removed also run in their earlier version, and one of these that
       fails now keeps the Run from completing until the reply gives the reason, which the owner is
@@ -3834,6 +3839,7 @@ invariants:
       - apps/core/src/api/sandbox/services/coding/check_guest.py::held
       - apps/core/src/api/sandbox/services/coding/check_guest.py::private_view
       - apps/core/src/api/sandbox/services/coding/check_guest.py::patched_packages
+      - apps/core/src/api/sandbox/services/coding/check_guest.py::pytest_only
       - apps/core/src/api/sandbox/services/coding/check.py::clean
       - apps/core/src/api/sandbox/services/coding/check.py::with_limits
       - apps/core/src/api/sandbox/services/coding/service.py::_note_state

@@ -116,8 +116,8 @@ In `build` and `approve` mode, how to work (tasks T121) and the rule of the chec
 > Tests: a task that changes code is done only when tests show it, and the platform checks that itself. Add or
 > extend a test in the project's own suite that fails without your change and passes with it. When you reply
 > without a tool call, the platform runs all tests of the project {with `test_command`} and compares them with
-> the state before the task: what passed there must still pass, what failed there does not count. You read what
-> it finds and go on until it passes. Where no test can show a change, say why in your last reply, in a line
+> the state before the task: what passed there must still pass, what failed there does not count. So do not run
+> all of them yourself. You read what it finds and go on until it passes. Where no test can show a change, say why in your last reply, in a line
 > `No new test: <why>`; where the task itself asks for something that an existing test forbids, change that test,
 > or what it runs with, and say why, in a line `Changed tests: <why>`.
 

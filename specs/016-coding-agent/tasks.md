@@ -503,6 +503,13 @@ A Run ends one paid call sooner when a summary and the reply behind it are both 
 - [X] T210 MEDIUM [US4] Refuse nothing for a stop in the tests as they were before the work, and say that the check
   saw only part (research E121; FR-097; INV-COD-41) [done 2026-12-24]
 
+## Phase 30: what a run of real tasks found in the check (built on 2026-12-25)
+
+- [X] T211 MEDIUM [US4] Where Python's own runner stands in for pytest, name the test files that it did not run and
+  pass no check where it ran none of the project's (research E122; FR-101; INV-COD-42; GAP-141) [done 2026-12-25]
+- [X] T212 MEDIUM [US4] Give the model what a check found in a message of the platform's, never the check's call as
+  one of its own (research E122; FR-102; INV-COD-41; GAP-142) [done 2026-12-25]
+
 ## Dependencies
 
 - Phase 1 depends on nothing and can start at once. Phase 2a needs spec 014 (merged) and uses spec

@@ -41,7 +41,7 @@ from projectdavid.clients.synchronous_inference_wrapper import (
 from projectdavid_orm import Action
 
 from src.api.entities_api.harness import vocabulary as v
-from src.api.entities_api.services import coding_check, coding_tool
+from src.api.entities_api.services import coding_check, coding_condensation, coding_tool
 from src.api.entities_api.utilities import safe_errors
 
 agent = importlib.import_module("test_coding_agent")
@@ -2585,6 +2585,229 @@ def test_without_pytest_pythons_own_runner_finds_the_tests(project, tmp_path):
     assert (suite["new"], suite["flaky"]) == ([], ["test_now.Now.test_now_and_then"])
 
 
+def _without_pytest(tmp_path):
+    """An environment in which pytest is not installed."""
+    away = tmp_path / "away"
+    _write(away, {"pytest.py": "raise ImportError('not installed')\n"})
+    return {"PYTHONPATH": str(away)}
+
+
+#: A test as pytest takes it and as Python's own runner does not.
+PLAIN_TEST = "import calc\n\n\ndef test_sub():\n    assert calc.sub(3, 1) == 2\n"
+UNIT_ADD = (
+    "import unittest\n\nimport calc\n\n\nclass Add(unittest.TestCase):\n"
+    "    def test_add(self):\n        self.assertEqual(calc.add(3, 1), 4)\n"
+)
+#: What the reply's line says first where Python's own runner stood in for pytest.
+STOOD_IN = "Python's own runner stood in for pytest"
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_without_pytest_a_project_whose_tests_did_not_run_is_not_checked(
+    project, tmp_path
+):
+    env = _without_pytest(tmp_path)
+    start = {"calc.py": CALC, "tests/test_calc.py": PLAIN_TEST}
+    work = {"calc.py": FIXED, "tests/test_add.py": UNIT_ADD}
+    facts = project(work, start).check(env=env)
+    suite = _only(facts)
+    # the Run's own test ran and shows the change; none of the project's did
+    assert (suite["whole"]["passed"], suite["added"]["fail_before"]) == (1, True)
+    assert (suite["unrun"], suite["unrun_all"]) == (["tests/test_calc.py"], True)
+    verdict = _passes(facts)
+    assert verdict.error == E.UNVERIFIED_NOT_RUN and verdict.final
+    assert (
+        "ran none of the project's test files: pytest is not installed"
+        in verdict.line()
+    )
+    assert STOOD_IN in verdict.told and "`tests/test_calc.py`" in verdict.told
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_without_pytest_a_module_that_needs_it_is_no_test_that_ran(project, tmp_path):
+    # a test of Python's own kind that only loads where pytest is installed
+    env = _without_pytest(tmp_path)
+    old = "import pytest\n" + UNIT_ADD.replace("add", "sub").replace("4)", "2)")
+    start = {"calc.py": CALC, "test_sub.py": old}
+    work = project({"calc.py": FIXED}, start)
+    facts = work.check(env=env, explained={"no_new_test": True})
+    suite = _only(facts)
+    assert (suite["unrun"], suite["unrun_all"]) == (["test_sub.py"], True)
+    assert _passes(facts, no_new_test=True).error == E.UNVERIFIED_NOT_RUN
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_without_pytest_what_pythons_own_runner_leaves_out_is_told(project, tmp_path):
+    env = _without_pytest(tmp_path)
+    both = UNIT_ADD.replace("Add", "Sub").replace("add", "sub").replace("4)", "2)")
+    start = {
+        "calc.py": CALC,
+        # a test of each kind in one file: only the one of Python's own kind runs
+        "test_both.py": both + PLAIN_TEST.replace("import calc\n\n", ""),
+        "test_plain.py": PLAIN_TEST,
+        # a name that Python's own runner does not look for: it runs only where it is near the
+        # change and asked for by name
+        "calc_test.py": both,
+        "far_test.py": "import unittest\n\n\nclass Far(unittest.TestCase):\n"
+        "    def test_far(self):\n        pass\n",
+    }
+    # a test of the Run's own of the other kind does not run either
+    work = {"calc.py": FIXED, "test_add.py": UNIT_ADD, "test_mine.py": NEW_TEST}
+    facts = project(work, start).check(env=env)
+    suite = _only(facts)
+    left_out = ["far_test.py", "test_both.py", "test_plain.py", "test_mine.py"]
+    assert (suite["unrun"], suite["unrun_all"]) == (left_out, False)
+    verdict = _passes(facts)
+    assert verdict.passed and verdict.checked == coding_check.PART
+    assert STOOD_IN in verdict.told
+    for name in left_out:
+        assert f"`{name}`" in verdict.told
+    # of the Run's two tests, only the one that ran is said to show the change
+    assert suite["added"] == {"files": ["test_add.py"], "fail_before": True}
+    assert "fail without the change: `test_add.py`." in verdict.told
+    # a file of which some tests ran is not one of which none did
+    work = project(
+        {"calc.py": FIXED},
+        {"calc.py": CALC, "test_both.py": start["test_both.py"]},
+        "one",
+    )
+    suite = _only(work.check(env=env, explained={"no_new_test": True}))
+    assert (suite["unrun"], suite["unrun_all"]) == (["test_both.py"], False)
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_without_pytest_a_new_test_that_did_not_run_shows_nothing(project, tmp_path):
+    """Python's own runner cannot load such a file with the starting code, which lacks what it
+    imports, and runs nothing of it on the work: that is no test that fails without the change
+    and passes with it."""
+    env = _without_pytest(tmp_path)
+    old = UNIT_ADD.replace("Add", "Sub").replace("add", "sub").replace("4)", "2)")
+    new = "from calc import mul\n\n\ndef test_mul():\n    assert mul(2, 3) == 6\n"
+    work = {
+        "calc.py": FIXED + "\n\ndef mul(a, b):\n    return a * b\n",
+        "test_mul.py": new,
+    }
+    facts = project(work, {"calc.py": CALC, "test_sub.py": old}).check(env=env)
+    suite = _only(facts)
+    assert suite["added"] == {"files": ["test_mul.py"], "fail_before": False}
+    verdict = _passes(facts)
+    assert (
+        not verdict.passed and not verdict.final
+    )  # a test of the runner's kind can show it
+    assert verdict.kept["error"] == safe_errors.UNVERIFIED_NO_NEW_TEST
+    assert "fail without the change" not in verdict.told
+    # where none of the project's own tests ran, no test of the Run's can help: the Run ends
+    facts = project(work, {"calc.py": CALC, "test_sub.py": PLAIN_TEST}, "none").check(
+        env=env
+    )
+    verdict = _passes(facts)
+    assert not verdict.passed and verdict.final
+    assert [p.error for p in verdict.problems] == [safe_errors.UNVERIFIED_NOT_RUN]
+    # a project that had no test has no owner to wait for: the test can be written so
+    work = {"calc.py": FIXED, "test_add.py": PLAIN_TEST}
+    verdict = _passes(project(work, {"calc.py": CALC}, "fresh").check(env=env))
+    assert not verdict.passed and not verdict.final
+    assert any("as `unittest.TestCase` classes" in p.advice for p in verdict.problems)
+    assert "fail without the change" not in verdict.told
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_without_pytest_a_run_that_wrote_no_test_and_saw_none_run_is_told(
+    project, tmp_path
+):
+    """The tests near the change are all of pytest's kind: none of them runs, so there is none to
+    look at on the starting state."""
+    env = _without_pytest(tmp_path)
+    # the task was to make this one pass: before it, it could not even be loaded
+    needs = "from calc import mul\n\n\ndef test_mul():\n    assert mul(2, 3) == 6\n"
+    both = {"calc.py": FIXED + "\n\ndef mul(a, b):\n    return a * b\n"}
+    for name, work, test in (
+        ("fixed", {"calc.py": FIXED}, PLAIN_TEST),
+        ("added", both, needs),
+    ):
+        facts = project(work, {"calc.py": CALC, "test_calc.py": test}, name).check(
+            env=env
+        )
+        suite = _only(facts)
+        assert not suite.get("added") and suite["unrun_all"] is True
+        verdict = _passes(facts)
+        assert not verdict.passed and verdict.final
+        assert [p.error for p in verdict.problems] == [safe_errors.UNVERIFIED_NOT_RUN]
+    # nor does one that ends the runner where the feature is missing, and runs nothing else
+    ends = (
+        "import os\n\nimport calc\n\nif not hasattr(calc, \"mul\"):\n    os._exit(3)\n\n\n"
+        "def test_mul():\n    assert calc.mul(2, 3) == 6\n"
+    )
+    facts = project(both, {"calc.py": CALC, "test_calc.py": ends}, "ends").check(env=env)
+    assert not _only(facts).get("added")
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_without_pytest_only_what_ran_on_the_work_counts_as_run(project, tmp_path):
+    """The earlier version of a changed test runs too: a file that ran there and not on the work
+    did not run."""
+    env = _without_pytest(tmp_path)
+    old = UNIT_ADD.replace("Add", "Sub").replace("add", "sub").replace("4)", "2)")
+    muted = UNIT_ADD + (
+        "\n\ndef load_tests(loader, tests, pattern):\n    return unittest.TestSuite()\n"
+    )
+    start = {"calc.py": CALC, "test_add.py": UNIT_ADD, "test_sub.py": old}
+    work = project({"calc.py": FIXED, "test_add.py": muted}, start)
+    facts = work.check(env=env, explained={"no_new_test": True})  # the whole suite too
+    suite = _only(facts)
+    assert suite["replaced"]["complete"] is True  # the earlier version ran, and passed
+    assert (suite["unrun"], suite["unrun_all"]) == (["test_add.py"], False)
+    # nor did one that the work keeps from loading, which runs on the starting state
+    other = (
+        "import unittest\n\nimport util\n\n\nclass Other(unittest.TestCase):\n"
+        "    def test_other(self):\n        self.assertEqual(util.thing(), 1)\n"
+    )
+    start = {
+        "calc.py": CALC + "\n\ndef helper():\n    return 1\n",
+        "util.py": "from calc import helper\n\n\ndef thing():\n    return helper()\n",
+        "test_other.py": other,
+        "test_sub.py": old,
+    }
+    work = project({"calc.py": FIXED}, start, "gone")
+    facts = work.check(env=env, explained={"no_new_test": True})
+    suite = _only(facts)
+    assert suite["new_count"] == 1 and suite["unrun"] == ["test_other.py"]
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_without_pytest_a_project_of_pythons_own_kind_is_checked_in_full(
+    project, tmp_path
+):
+    env = _without_pytest(tmp_path)
+    old = UNIT_ADD.replace("Add", "Sub").replace("add", "sub").replace("4)", "2)")
+    helper = (
+        "import unittest\n\n\nclass Base(unittest.TestCase):\n    pass\n\n\n"
+        "def test_suite():\n    return unittest.TestSuite()\n"
+    )
+    # a class that its tests are made of runs under the name of the one that it is part of
+    mixed = (
+        "import unittest\n\n\nclass TestShared:\n    def test_one(self):\n        pass\n\n\n"
+        "class Real(TestShared, unittest.TestCase):\n    pass\n"
+    )
+    start = {"calc.py": CALC, "test_sub.py": old, "test_base.py": helper}
+    start["test_shared.py"] = mixed
+    facts = project({"calc.py": FIXED, "test_add.py": UNIT_ADD}, start).check(env=env)
+    suite = _only(facts)
+    assert (suite["unrun"], suite["unrun_all"]) == ([], False)
+    verdict = _passes(facts)
+    assert verdict.passed and verdict.checked == coding_check.ALL
+    assert STOOD_IN not in verdict.told
+    # where the whole suite has not run yet, no file is blamed for what has not run so far
+    waiting = project({"calc.py": FIXED}, start, "waiting").check(env=env)
+    assert "whole" not in _only(waiting) and _only(waiting)["unrun"] == []
+    # nor one in a folder of tests, which Python's own runner names without the folder
+    far = "import unittest\n\n\nclass Far(unittest.TestCase):\n    def test_far(self):\n        pass\n"
+    start = {"calc.py": CALC, "tests/test_add.py": UNIT_ADD, "tests/test_far.py": far}
+    apart = project({"calc.py": FIXED}, start, "apart")
+    facts = apart.check(env=env, explained={"no_new_test": True})
+    assert (_only(facts)["unrun"], _only(facts)["unrun_all"]) == ([], False)
+
+
 @pytest.mark.invariant("INV-COD-42")
 def test_what_both_states_share_or_what_moves_under_the_tests_is_told(
     project, tmp_path
@@ -3223,6 +3446,77 @@ def test_work_that_does_not_pass_goes_back_to_the_model_with_what_was_found(
         if e.event_type == v.CHECKPOINT
     ]
     assert turns == [(1, "continue"), (2, "continue"), (3, "continue")]
+
+
+@pytest.mark.invariant("INV-COD-41")
+@pytest.mark.parametrize("protocol", ["native", "legacy"])
+def test_the_model_is_sent_what_a_check_found_and_never_the_call_of_it(
+    db, make, sandbox, no_pause, steering_queue, protocol, monkeypatch
+):
+    """A call of the platform's that stood as the model's own would be written again, and all
+    tests would run once more instead of the Run ending."""
+    import test_coding_condensation as condensing
+
+    if protocol == "legacy":
+        from src.api.entities_api.orchestration.workers.base_workers.deepseek_base import (
+            DeepSeekBaseWorker,
+        )
+
+        engine_class = agent._engine_class
+        text = {
+            "TOOL_MESSAGE_FORMAT": "legacy",
+            "_legacy_tool_message": staticmethod(
+                DeepSeekBaseWorker._legacy_tool_message
+            ),
+        }
+        monkeypatch.setattr(
+            agent, "_engine_class", lambda: type("Text", (engine_class(),), text)
+        )
+    sandbox(check=_checks(BROKEN_WORK, GOOD_WORK))
+    bundle = agent._bundle(db, make)
+    _frames, run, _engine = agent._play(
+        db, bundle, [EDIT, DONE, EDIT, ("answer", "Now it does.")]
+    )
+    assert agent._status(run) == "completed"
+
+    engine = condensing._new_engine(bundle)
+    of = SimpleNamespace(run=run, owner=bundle.owner, model=condensing.QWEN)
+    condensing._prepare(engine, of)
+    built, build = [], coding_condensation.Conversation.build
+    monkeypatch.setattr(
+        coding_condensation.Conversation,
+        "build",
+        lambda self, system: built.append(self) or build(self, system),
+    )
+    sent = condensing._context(engine, bundle)[1:]
+    calls = json.dumps([m.get("tool_calls") or m.get("content") for m in sent])
+    assert "the platform checks the work" not in calls
+    assert not [
+        m for m in sent if m.get("tool_call_id", "").startswith("call_platform_")
+    ]
+    told = [
+        m["content"]
+        for m in sent
+        if m["role"] == "user" and "Note from the platform" in str(m["content"])
+    ]
+    assert len(told) == 2
+    assert told[0].startswith(coding_condensation.PLATFORM_CHECK + "\n\n")
+    assert "The task is not done yet." in told[0] and CANARY in told[0]
+    assert "The check of the platform passed." in told[1]
+    # the words of each reply stay the model's, before what the check found
+    words = [
+        m["content"]
+        for m in sent
+        if m["role"] == "assistant" and not m.get("tool_calls")
+    ]
+    assert "Done, and every test passes." in " ".join(map(str, words))
+    # nor is the call in what a summary is made from, which the model reads in its place later
+    summed = built[-1].transcript(built[-1].visible())
+    assert "the platform checks the work" not in summed
+    assert summed.count("Note from the platform") == 2
+    # in the thread both stand as before: a client shows them, and a new worker answers them
+    stored = [m.tool_call_id for m in agent._tool_messages(db, bundle.thread.id)]
+    assert sum(str(i).startswith("call_platform_") for i in stored) == 2
 
 
 @pytest.mark.invariant("INV-COD-41", "INV-COD-42")

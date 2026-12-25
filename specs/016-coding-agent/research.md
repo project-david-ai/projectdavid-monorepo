@@ -1032,6 +1032,12 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
 - **E121** (2026-12-24, a sixth independent check, played with the real program) Honest work was refused. The look
   behind a stop ran a changed test file on the starting code, which could not load it, ran nothing and was taken
   for a pass. A stop in the tests as they were before the work was taken for one in the work's own.
+- **E122** (2026-12-25, ten tasks of real projects run with a real model) In more than half of the tasks the model
+  ran all tests itself again after a check instead of ending, often by writing the platform's call of the check
+  again as its own, and one task ran out of its time that way. Without pytest, which some of these projects'
+  environments lack, the check passed work on which Python's own runner had run none of the project's tests. Its
+  repair was played again in the real application without pytest, where a new test that had not run was still
+  said to fail without the change: only what ran on the work counts for that now.
 
 
 ## 3. Outside facts (read 2026-12-17)

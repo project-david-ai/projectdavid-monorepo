@@ -211,6 +211,20 @@ UNIT_LINE = re.compile(
     r"^(\w+) \(([\w.<>]+)\)(?:\n[^\n]*?)?? \.\.\. (ok|FAIL|ERROR|skipped|expected failure)",
     re.M,
 )
+#: The same line as far as it says which module the test is of: what a test prints may follow it.
+UNIT_BEGAN = re.compile(r"^\w+ \(([\w.]+)\)(?:\n[^\n]*?)?? \.\.\. ", re.M)
+#: A test that pytest takes and Python's own runner does not: a function of the module, or a class
+#: that stands on no other.
+PYTEST_ONLY = re.compile(
+    r"^(?:async[ \t]+)?def[ \t]+test(?!_suite\b|_main\b)"
+    r"|^class[ \t]+(Test\w*)[ \t]*(?:\([ \t]*(?:object)?[ \t]*\))?[ \t]*:[^\n]*\n"
+    r"(?:(?:[ \t][^\n]*)?\n)*?[ \t]+(?:async[ \t]+)?def[ \t]+test",
+    re.M,
+)
+#: A file of Python's that holds a test.
+HOLDS_A_TEST = re.compile(
+    r"^[ \t]*(?:async[ \t]+)?def[ \t]+test(?!_suite\b|_main\b)", re.M
+)
 #: How test runners name a test that failed.
 FAILED_NAMES = re.compile(
     r"^(?:FAIL|ERROR): (?P<unit>\S+) \((?P<of>[\w.<>]+)\)"
@@ -467,6 +481,21 @@ def read(root, path, limit=1 << 20):
             return handle.read(limit).decode("utf-8", "replace")
     except OSError:
         return ""
+
+
+def pytest_only(text):
+    """Whether a file holds a test that pytest takes and Python's own runner does not: a function
+    of the module, or a class that stands on no other and that no other class is made of. A module
+    that says itself what that runner gets (``load_tests``) is taken at its word."""
+    if re.search(r"^def load_tests\b", text, re.M):
+        return False
+    for found in PYTEST_ONLY.finditer(text):
+        name = found.group(1)  # of a class; none for a function
+        if not name or not re.search(
+            r"^class\s+\w+\s*\([^)]*\b{}\b".format(name), text, re.M
+        ):
+            return True
+    return False
 
 
 @functools.lru_cache(maxsize=None)
@@ -951,6 +980,11 @@ class Suite:
         self.own = None  # what the tests that this Run wrote showed on its work
         self.removed = False  # this work took all its tests away
         self.says = None  # whether a file says that it holds tests, by its path
+        #: Python's own runner stands in for a pytest that is not installed; then the test files
+        #: that were there before this work, by pytest's names, and the modules that it ran.
+        self.stand_in = False
+        self.earlier = []
+        self.modules = set()
 
     @property
     def counts(self):
@@ -1040,7 +1074,8 @@ class Suite:
             name[len(self.at) :] if name.startswith(self.at) else name for name in names
         ]
         if self.kind == "unittest":
-            command = "python -m unittest"
+            # where it stands in for pytest, only the names that it writes say what it ran
+            command = "python -m unittest" + (" -v" if self.stand_in else "")
         elif self.kind == "pytest":
             command = self.pytest("-m pytest")
         elif self.kind == "labels":
@@ -1057,12 +1092,25 @@ class Suite:
             "python " + asked
         )
 
-    def without_pytest(self, files):
+    def without_pytest(self, had, files):
         """The tests of a project where pytest is not installed may still be Python's own kind."""
+        self.earlier = [path for path in self.tests(had) if path in files]
+        self.stand_in = True
         apart = self.at + "tests/__init__.py" not in files
         apart = apart and any(path.startswith(self.at + "tests/") for path in files)
         self.kind, self.names = "unittest", ["test*.py"]
         self.command = "python -m unittest discover -v" + (" -s tests" if apart else "")
+
+    def ran_tests_of(self, path):
+        """Whether Python's own runner ran a test of that file: it names a module from the folder in
+        which it looked, or from the command's own."""
+        name = path[len(self.at) : -len(".py")].replace("/", ".")
+        names = [name, name[len("tests.") :] if name.startswith("tests.") else name]
+        return any(
+            module == name or module.startswith(name + ".")
+            for module in self.modules
+            for name in names
+        )
 
     def program(self):
         return re.search(r"\S+\.py", self.command).group(0)
@@ -1497,6 +1545,7 @@ class Ran:
         )  # files that could not be loaded, so that none of their tests ran
         self.silent = set()  # files for which the runner alone broke off
         self.files = None  # those that it was asked for, if not for all
+        self.modules = []  # where Python's own runner stands in: those that it ran
 
     @property
     def tests(self):
@@ -1653,6 +1702,10 @@ class Runner:
             unplug(env)
             ran = self.stage(suite, asked, seconds, back, configuration, env)
         self.read_results(suite, ran, results)
+        # what ran of the starting state, or of an earlier version of a test, says nothing of
+        # what ran of the work
+        if not back and not suite.tests(configuration):
+            suite.modules.update(ran.modules)
         if (suite.at, command) in self.unplugged and STOPPED.search(ran.output):
             ran.ended, ran.stopped = False, True
         if whole:
@@ -1867,6 +1920,10 @@ class Runner:
                             int(value) if value.isdigit() else 1
                         )
         ran.ended = ran.complete and ran.counted or ran.code == 0 and not suite.counts
+        # a module that Python's own runner could not load is named in unittest's own
+        if suite.stand_in:
+            began = UNIT_BEGAN.findall(ran.output)
+            ran.modules = [m for m in began if not m.startswith("unittest.")]
         if not ran.counted and suite.kind in ("labels", "unittest"):
             # without its last words it still said how each test did, as it went
             for unit, of, how in UNIT_LINE.findall(ran.output):
@@ -2271,7 +2328,7 @@ class Check:
             and suite.declared != "owner"
             and not runner.has_pytest(suite)
         ):
-            suite.without_pytest(work.files)
+            suite.without_pytest(work.had, work.files)
         report = dict(suite.view(), new=[], old=[], flaky=[], unseen=[])
         report["concerned"] = suite.concerned(work.mine)
         report["removed"] = suite.removed
@@ -2340,6 +2397,10 @@ class Check:
         explained = self.explained.get("no_new_test")
         if explained or not self.work.apart or now.seconds > room:
             return None
+        if suite.stand_in:  # only a test that ran on the work can have passed there
+            others = [path for path in others if suite.ran_tests_of(path)]
+            if not others:
+                return None
         say_so = "The same tests on the starting state, where one may fail"
         before = self.runner.each(suite, others, room, back, say_so=say_so)
         shown = self.shown(suite, now, before.failed)
@@ -2355,6 +2416,11 @@ class Check:
     def on_the_start(self, suite, added, now):
         """The new and changed tests on the starting code: one that shows the change was seen to
         fail there and to pass ``now``."""
+        if suite.stand_in:  # only a test that ran on the work can have passed there
+            ran_there = [path for path in added if suite.ran_tests_of(path)]
+            if not ran_there:
+                return {"files": added, "fail_before": False}
+            added = ran_there
         back = [path for path in self.work.back if not self.work.is_test(path)]
         settings = [path for path in self.work.settings(suite) if path in back]
         if len(settings) == len(back):
@@ -2503,6 +2569,31 @@ class Check:
             failed = sorted({*replaced["failed"], *made})[:NAMES]
             report["replaced"] = dict(replaced, failed=failed)
 
+    def left_out_of(self, suite, report):
+        """Which test files Python's own runner, standing in for pytest, did not run every test
+        of: the project's from before this work and the Run's own."""
+        work = self.work
+        # before the whole suite's end, the time may be all that kept a file from running
+        ended = (report.get("whole") or {}).get("complete") is True
+
+        def holds(path):
+            return HOLDS_A_TEST.search(read(work.root, path, LARGE))
+
+        there = [path for path in suite.earlier if holds(path)]
+        own = [path for path in work.mine if suite.holds(path) and path in work.files]
+        missed = [
+            path
+            for path in dict.fromkeys(there + list(filter(holds, suite.tests(own))))
+            if pytest_only(read(work.root, path, LARGE))
+            or (ended and not suite.ran_tests_of(path))
+        ]
+        return {
+            "unrun": missed[:NAMES],
+            "unrun_count": len(missed),
+            "unrun_all": bool(there)
+            and all(p in missed and not suite.ran_tests_of(p) for p in there),
+        }
+
     def all(self, suite, report, configuration, say_so):
         """The whole suite once, with what is new of its failures in the report."""
         runner, files = self.runner, self.work.had if configuration else self.work.files
@@ -2631,6 +2722,9 @@ def run_check(config):
             report[name + "_count"] = len(named or report[name])
             report[name] = named[:NAMES]
         report["config"] = report["config"][:NAMES]
+    for suite, report in zip(suites, reports):
+        if suite.stand_in:
+            report.update(check.left_out_of(suite, report))
     told["suites"] = reports
     told["packages"] = patched_packages(check.runner.env)[:NAMES]
     told["moved"] = Work(config).changed != work.changed
