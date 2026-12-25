@@ -398,6 +398,33 @@ def test_a_suite_that_runs_out_of_its_time_says_what_ran_and_what_failed(project
     assert "tests/test_wait.py::test_wait" in _only(facts)["new"]
 
 
+@pytest.mark.invariant("INV-COD-42")
+def test_once_tests_near_the_change_ran_a_long_suite_is_not_waited_for(project):
+    slow = "import time\n\n\ndef test_slow():\n    time.sleep(8)\n"
+    start = {**PROJECT, "tests/test_zz_slow.py": slow}
+    facts = project(start=start).check(source=_patched(AFTER_NEAR_SECONDS=4))
+    suite = _only(facts)
+    assert suite["near"]["passed"] >= 1
+    assert suite["whole"]["complete"] is False and suite["whole"]["code"] is None
+    verdict = _passes(facts)
+    assert verdict.kept["passed"] is True and verdict.checked == coding_check.PART
+    assert "the rest did not run" in verdict.told
+
+
+@pytest.mark.invariant("INV-COD-42")
+def test_a_command_whose_tests_run_only_as_a_whole_keeps_all_the_time(project):
+    run = (
+        "import sys, time, calc\ntime.sleep(8)\nbad = calc.add(1, 2) != 3\n"
+        "print('1 failed' if bad else '1 passed')\nsys.exit(1 if bad else 0)\n"
+    )
+    start = {"Makefile": "test:\n\tpython3 run.py\n", "run.py": run, "calc.py": CALC}
+    work = {"calc.py": FIXED, "test_add.py": NEW_TEST}
+    facts = project(work, start).check(source=_patched(AFTER_NEAR_SECONDS=4))
+    suite = _only(facts)
+    assert "near" not in suite and suite["whole"]["complete"] is True
+    assert _passes(facts).kept["passed"] is True
+
+
 def _patched(**constants):
     """The guest with other times, so that a test need not wait for minutes."""
     source = GUEST

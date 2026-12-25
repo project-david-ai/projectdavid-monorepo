@@ -5141,3 +5141,23 @@ mutants:
     tests:
       - test_coding_check.py::test_without_pytest_a_new_test_that_did_not_run_shows_nothing
     rationale: "The model is told to install what no one can install where it works."
+
+  - id: M-COD42-318
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "                left = min(left, until - time.monotonic())\n"
+        replace: "                pass\n"
+    tests:
+      - test_coding_check.py::test_once_tests_near_the_change_ran_a_long_suite_is_not_waited_for
+    rationale: "A task waits up to ten minutes for a long suite after the tests near its change passed."
+
+  - id: M-COD42-319
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        until = time.monotonic() + AFTER_NEAR_SECONDS if ran_near else None\n"
+        replace: "        until = time.monotonic() + AFTER_NEAR_SECONDS\n"
+    tests:
+      - test_coding_check.py::test_a_command_whose_tests_run_only_as_a_whole_keeps_all_the_time
+    rationale: "A project whose tests cannot be chosen by file is cut off and never passes."

@@ -1038,6 +1038,9 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   environments lack, the check passed work on which Python's own runner had run none of the project's tests. Its
   repair was played again in the real application without pytest, where a new test that had not run was still
   said to fail without the change: only what ran on the work counts for that now.
+- **E123** (2026-12-25, fifteen runs of real tasks with a real model, read stage by stage) The whole suite ran only
+  where the check had nothing to send back, found no test that a change had broken, and took more than half of the
+  time of all checks: up to ten minutes for one run of a project with thousands of tests.
 
 
 ## 3. Outside facts (read 2026-12-17)
@@ -3384,6 +3387,15 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   is there, and a variable that the command set would be lost unseen); refusing every command that follows one that
   has not ended (a server started by hand would end every command of the Run). Rules: INV-COD-27 and INV-COD-46
   restated (GAP-140).
+- **D142 Once the task's own tests or tests near its change have run, a long suite is not waited for (T213, 2026-12-25, E123).** One run of
+  a whole suite then gets 120 seconds (`AFTER_NEAR_SECONDS`), and the reply says where the rest did not run. A command
+  of another runner than pytest and Node's own runs only as a whole: cut short it would show no test, and its Run
+  could never be verified, so it keeps the whole time. `CODING_CHECK_SECONDS` stays the time of all of them together.
+  The price: where the change broke a test far from it, that test can stand behind the cut.
+- **D143 A coding Run may take 500 steps (T214, 2026-12-25).** The engine's 200 stays for other Runs. A
+  coding Run gets 500 where its Assistant names no number, and never more; an Assistant that names fewer
+  keeps them. Tasks in large repositories use up a hundred steps. The price: a task that goes in circles
+  can make up to 500 model calls before it ends, each held and billed like any other.
 
 ## 5. Relation to each bounded context
 

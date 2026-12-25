@@ -416,6 +416,10 @@ def run_tools_refusal(run_tools: Any, assistant_tools: Any) -> Optional[str]:
 
 # -- the steps of a Run (INV-COD-38) ------------------------------------------------------------
 
+#: The most steps that a coding Run may take, and how many it gets where its owner named no number.
+#: Other Runs keep the engine's own number.
+CODING_STEPS = 500
+
 
 #: What the newest result ends with once half of a Run's steps are used, in its last quarter and
 #: at its last step (contracts/coding-tools.md, 6). A reply of the model is one step.
@@ -435,7 +439,8 @@ def step_budget(run_id: str, most: int) -> int:
 
     An Assistant whose owner allows it more than one turn (``max_turns``; 1 is what every
     Assistant has that nobody asked for more) gives its coding Runs that many, never more than
-    ``most``. The Run's own snapshot decides, as it does for everything the tool offers.
+    ``CODING_STEPS``; the coding Runs of any other Assistant get all of those. The Run's own
+    snapshot decides, as it does for everything the tool offers.
     """
     from src.api.entities_api.db.database import SessionLocal
     from src.api.entities_api.models.models import Run
@@ -445,7 +450,7 @@ def step_budget(run_id: str, most: int) -> int:
         if run_declaration(run) is None:
             return most
         own = run.max_turns
-        return min(own, most) if own and own > 1 else most
+        return min(own, CODING_STEPS) if own and own > 1 else CODING_STEPS
 
 
 def closing(step: int, budget: int) -> bool:

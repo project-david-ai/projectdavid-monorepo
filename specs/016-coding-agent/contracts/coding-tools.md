@@ -496,9 +496,9 @@ outcome only (INV-COD-10). A command that was not run is `refused` since tasks T
 - **The steps of a task (INV-COD-38, tasks T112, research D102).** A step is one reply of the model,
   however many tools it calls: a turn of the Run's budget. The budget is the Assistant's `max_turns`,
   as the Run took it over when it was created, when the owner allows more than one there, and never
-  more than the 200 that the engine gives every Run. One is what every Assistant has that nobody asked
-  for more, and a task of one step could not use the result of a tool, so it means the engine's
-  number. The Run's record names the budget (`turn_budget`), and a Run that uses it up fails with the
+  more than 500 (tasks T214; other Runs keep the engine's 200). One is what every Assistant has that
+  nobody asked for more, and a task of one step could not use the result of a tool, so it means those
+  500. The Run's record names the budget (`turn_budget`), and a Run that uses it up fails with the
   words `Maximum conversation turns exceeded` as before. The instruction block (section 2) names the
   number. Then the newest tool result of each call ends with one more line:
 

@@ -510,6 +510,13 @@ A Run ends one paid call sooner when a summary and the reply behind it are both 
 - [X] T212 MEDIUM [US4] Give the model what a check found in a message of the platform's, never the check's call as
   one of its own (research E122; FR-102; INV-COD-41; GAP-142) [done 2026-12-25]
 
+## Phase 31: what the time of real checks showed (built on 2026-12-25)
+
+- [X] T213 MEDIUM [US4] Once the task's own tests or those near its change have run, give one run of a whole suite 120 seconds; keep all the
+  time for a command whose tests cannot be chosen by file (research E123, D142; FR-103; INV-COD-42) [done 2026-12-25]
+- [X] T214 MEDIUM [US4] Give a coding Run 500 steps where its Assistant names no number, and never more than 500
+  (research D143; FR-067; INV-COD-38) [done 2026-12-25]
+
 ## Dependencies
 
 - Phase 1 depends on nothing and can start at once. Phase 2a needs spec 014 (merged) and uses spec

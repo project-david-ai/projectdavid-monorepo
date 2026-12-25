@@ -289,6 +289,10 @@ LARGE = 32 << 20
 OUTPUT = 8 << 20
 #: Seconds of the stages beside the whole suite, and what is kept of them for its failures.
 NEAR_SECONDS = 150
+#: What one run of a whole suite gets once the task's own tests or those near its change have run
+#: (``report["near"]``): a long suite is not waited for to its end. A command whose tests cannot be
+#: chosen by file runs only as a whole, and keeps all the time of the whole suites.
+AFTER_NEAR_SECONDS = 120
 KEPT_SECONDS = 120
 #: How often a failure is looked at by itself on either side, since a test can fail by chance: again
 #: only where a look took no longer than this.
@@ -2595,11 +2599,22 @@ class Check:
         }
 
     def all(self, suite, report, configuration, say_so):
-        """The whole suite once, with what is new of its failures in the report."""
+        """The whole suite once, with what is new of its failures in the report. Once the
+        task's own tests or those near its change have run, it has ``AFTER_NEAR_SECONDS`` at
+        most."""
         runner, files = self.runner, self.work.had if configuration else self.work.files
-        room = max(5.0, runner.suite_room())
+        near = report.get("near") or {}
+        ran_near = near.get("counted") and near.get("passed", 0) + near.get("failed", 0)
+        until = time.monotonic() + AFTER_NEAR_SECONDS if ran_near else None
+
+        def time_left():
+            left = runner.suite_room()
+            if until is not None:
+                left = min(left, until - time.monotonic())
+            return max(5.0, left)
+
         ran = runner.run(
-            suite, suite.command, room, (), configuration, say_so, whole=True
+            suite, suite.command, time_left(), (), configuration, say_so, whole=True
         )
         units = suite.units(files) if ran.full else []
         if units:
@@ -2610,9 +2625,8 @@ class Check:
             most = max(1, len(units) // 2)
             while most > 1 and suite.only(units[:most]) == suite.command:
                 most //= 2  # more names than one command can hold
-            room = max(5.0, runner.suite_room())
             ran = runner.each(
-                suite, units, room, (), configuration, whole=True, most=most
+                suite, units, time_left(), (), configuration, whole=True, most=most
             )
             emit(say_so + ": " + summary(ran))
         # of the work as it is: where its earlier tests stop, the check says that it saw only part

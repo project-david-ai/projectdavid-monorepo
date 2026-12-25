@@ -1098,7 +1098,8 @@ Phase 2 (coding tools):
 - **FR-067** (the steps of a task; tasks T112, built on 2026-12-23): A coding Run's model MUST be told
   how many steps its task has and that a reply without a tool call ends it, and from the middle of the
   budget on how many are left. The budget MUST be the number of turns that the Assistant's owner
-  allowed, when they allowed more than one, and never more than what the platform gives a Run. At the last
+  allowed, when they allowed more than one, and never more than what the platform gives a Run; for a coding
+  Run that is 500, which it also gets when its owner allowed no more than one (task T214). At the last
   step the model MUST be asked for a reply, and a call that comes there all the same MUST NOT be run. What a
   call is told of the steps that are left MUST stay in the Run's later calls at the result that first
   showed it (since tasks T114; before, the next call took it back), MUST be told to no later Run of the
@@ -1627,6 +1628,9 @@ Clients and self-hosted deployments (contract: contracts/clients-and-self-hostin
   as a call of its own. It MUST read what the check found in a message of the platform's, which says that it need not
   run all tests, after the words of the reply that the check was made for. The thread, the client's stream and the
   Run's Actions MUST keep the call.
+- **FR-103** (long suites; task T213): Where the task's own tests or tests near its change have run, one run of a
+  whole suite MUST get 120 seconds at most, and what did not run MUST be told. A command whose tests cannot be chosen by file MUST keep all the
+  time of the whole suites, for only that run tries them.
 
 ### Key Entities *(include if feature involves data)*
 

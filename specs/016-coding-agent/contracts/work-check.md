@@ -226,15 +226,16 @@ Without the plugin too, one module that cannot be loaded keeps no other from run
 
 Times: the whole suites have `CODING_CHECK_SECONDS` together (600 as a default), the other stages 300 seconds
 together, and up to 240 more for the failures of a whole suite, whose comparison with the starting state may also
-take what the suites have left of their time. A suite that runs out of its time is judged by
-what ran, and the result says so. Where pytest runs them, the whole suites print no details of what fails, and
-neither does a run on the starting state: with
-thousands of old failures these take longer than the tests. A failure that is new is looked at again by itself,
-and that run prints them. Everything ends before the service gives the check up. The session's own
-limits (memory, processor time, lifetime) hold as for any command. When the tests bring the session to its limit
-of memory or of disk, the next check leaves the whole suites out and says so. A session that ended for another
-reason, or an answer of the sandbox that never came, says nothing of the tests: the next check asks for all of
-them.
+take what the suites have left of their time. Where the tests that the Run wrote or changed, or those near the
+change, have run, one run of a whole suite gets 120 seconds at most: a long suite is not waited for to its end. A
+command whose tests cannot be chosen by file runs only as a whole and keeps all the time. A suite that runs out of
+its time is judged by what ran, and the result says so. Where pytest runs them, the whole suites print no details
+of what fails, and neither does a run on the starting state: with thousands of old failures these take longer than
+the tests. A failure that is new is looked at again by itself, and that run prints them. Everything ends before the
+service gives the check up. The session's own limits (memory, processor time, lifetime) hold as for any command.
+When the tests bring the session to its limit of memory or of disk, the next check leaves the whole suites out and
+says so. A session that ended for another reason, or an answer of the sandbox that never came, says nothing of the
+tests: the next check asks for all of them.
 
 **What was not seen is no evidence**, neither for the work nor against it:
 

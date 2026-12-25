@@ -3582,7 +3582,8 @@ invariants:
       A coding Run's model knows how many steps its task has and how a task ends. A step is one
       reply of the model, however many tools it calls. The budget is the `max_turns` that the Run
       took over from its Assistant when it was created, if the owner allowed more than one turn
-      there, and never more than the engine gives every Run (200); the Run's record names it, and a
+      there, and never more than 500, which it also gets where the owner named no number (other
+      Runs keep the engine's 200); the Run's record names it, and a
       Run that uses it up fails in the fixed words (INV-HRN-05). The instruction block says the
       number, and that a reply without a tool call ends the task. From the middle of the budget on
       the newest tool result of each call, or behind it the message that follows a cut-off reply
@@ -3822,8 +3823,10 @@ invariants:
       change the starting state. That state is mounted in an empty folder that the environment's
       root has already, for nothing is made in a root for a session; a root without one is refused
       when the service starts. When the workspace changed under the tests the result does not count.
-      The whole suites have a time of their own (`CODING_CHECK_SECONDS`, 600 seconds as a default);
-      what did not run in it is said openly, and so are new files of code or of test settings that a
+      The whole suites have a time of their own (`CODING_CHECK_SECONDS`, 600 seconds as a default),
+      of which one run gets 120 seconds at most once the task's own tests or those near its change
+      have run; a command whose
+      tests cannot be chosen by file keeps all of it. What did not run is said openly, and so are new files of code or of test settings that a
       `.gitignore` leaves out, which run with the tests and are in no download, a command that the Run itself declared, what
       it changed of what the tests run with, and installed packages that it patched, which both states share. The
       guest gives each state of the work a name, a digest of what is changed, of what it is compared

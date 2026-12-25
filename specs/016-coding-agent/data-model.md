@@ -470,7 +470,7 @@ path, a name or a body. In phase 2c `coding_session_opened` also holds `git` and
 | `CODING_SESSIONS_PER_OWNER` | 2 | workspace-session |
 | `CODING_SESSIONS_TOTAL`, `CODING_WORKSPACES_PER_OWNER` | 8 sessions in all (explorers' and the ones being opened included), 10 workspaces for an owner | workspace-session (T087) |
 | `CODING_SESSION_CPUS`, `CODING_SESSION_CPU_SECONDS` | 2, 7,200 | workspace-session |
-| `CODING_CHECK_SECONDS` (T118) | 600 (how long a project's whole test suites may take in the check of a Run's work; read by the sandbox) | work-check |
+| `CODING_CHECK_SECONDS` (T118) | 600 (how long a project's whole test suites may take in the check of a Run's work; one run gets 120 of it at most once the task's own tests or those near its change have run; read by the sandbox) | work-check |
 | `CODING_CALLS_TOGETHER` (T122) | 4 (how many calls of one reply that only read run at the same time, 1 to 8, where 1 runs each alone; read by the API) | coding-tools |
 | `CODING_EGRESS_ENABLED`, `CODING_EGRESS_OWNERS`, `CODING_EGRESS_DENIED_OWNERS` | `false`, nobody, nobody | egress-and-abuse |
 | `CODING_EGRESS_DEFAULT_HOSTS`, `CODING_EGRESS_DENIED_HOSTS`, `CODING_EGRESS_MAX_OWNER_HOSTS` | registries and git hosts, none, 20 | egress-and-abuse |
