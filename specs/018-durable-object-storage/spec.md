@@ -17,7 +17,7 @@ Date: 2026-12-22.
 |---|---|---|---|
 | Core file service | `packages/services/src/projectdavid_services/services/file_service.py` | Eager `SambaClient`; hard-coded `storage_system="samba"` | Lazy per-row dispatch via `StorageBackend`; writes `config.backend` |
 | Files router | `apps/core/src/api/entities_api/routers/files_router.py` | `remove_samba_replicas` on hard delete | `remove_storage_replicas` (validates keys, confirms absence, fails closed) |
-| Workspaces router | `apps/core/src/api/entities_api/routers/workspaces_router.py` | Via `FileService` | Unchanged call site; automatically uses configured backend |
+| Workspaces router | `apps/core/src/api/entities_api/routers/workspaces_router.py`, `services/coding_workspaces.py` | Exports via `FileService`; an import read the share with `FileService.samba_client` | Exports: unchanged call site, automatically use the configured backend. An import dispatches via `get_storage_backend(storage_system).download_to_path(...)` ([016](../016-coding-agent/tasks.md) T113, GAP-86) |
 | Message & execution hydration | `apps/core/src/api/entities_api/services/message_service.py`, `native_execution_service.py` | Via `FileService` | Unchanged call site; automatically uses per-row backend |
 | Knowledge ingestion download | `apps/core/src/api/entities_api/services/ingestion/execution.py` | Hard-required `storage_system == "samba"` | Dispatches via `get_storage_backend(storage_system).download_to_path(...)` |
 | Knowledge source deletion | `apps/core/src/api/entities_api/services/ingestion/source_deletion.py` | Hard-required `storage_system == "samba"` | Allows `local`, `s3`, `samba`; adds `remove_storage_replicas` |

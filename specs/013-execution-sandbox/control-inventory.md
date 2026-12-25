@@ -47,7 +47,7 @@ refused unless the operator states the acknowledgement, which is how GAP-21 to G
 |---|---|---|---|---|---|---|
 | C30 | Wall time, enforced while the code keeps printing | service | Yes (300 s default) | Yes (300 s default) | Yes (300 s default) | INV-SBX-06 |
 | C31 | Output cap | service | Yes (16 MiB default) | Yes (16 MiB default) | Yes (16 MiB default) | INV-SBX-06 |
-| C32 | Memory: address-space limit plus a watchdog charging proportional share | runtime and service | Watchdog only (1 GiB default) | Yes (1 GiB default) | Yes (1 GiB default) | INV-SBX-06 |
+| C32 | Memory: address-space limit plus a watchdog charging what the sandbox holds | runtime and service | Watchdog only (1 GiB default) | Yes (1 GiB default) | Yes (1 GiB default) | INV-SBX-06 |
 | C33 | Workspace size watchdog, links not followed | service | Yes (1 GiB default) | Yes (1 GiB default) | Yes (1 GiB default) | INV-SBX-06 |
 | C34 | CPU time, processes, file size, open files | runtime | No (named at start-up) | Yes (rlimits, defaults set) | Yes (rlimits, defaults set) | INV-SBX-05 |
 | C35 | Hardened default limits for every runtime | policy | Yes | Yes | Yes | INV-SBX-05; GAP-24 closed |

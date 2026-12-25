@@ -9,8 +9,10 @@ from urllib.parse import urlsplit
 import httpx
 
 from src.api.entities_api.utilities.safe_errors import InsufficientManagedCredit
+from src.api.entities_api.utilities.trust_store import trust_store
 
 from .bedrock_models import MODELS
+from .call_faults import ProviderFault, is_passing_status
 
 _UNAVAILABLE = "Managed billing unavailable."
 _MAX_BIGINT = 2**63 - 1
@@ -82,6 +84,7 @@ class ManagedBillingBridge:
         try:
             async with httpx.AsyncClient(
                 timeout=httpx.Timeout(15.0, connect=5.0),
+                verify=trust_store(),
                 trust_env=False,
                 follow_redirects=False,
             ) as client:
@@ -92,11 +95,16 @@ class ManagedBillingBridge:
                 )
                 if action == "admit" and response.status_code == 402:
                     raise InsufficientManagedCredit()
+                # An admission that is refused (409: the account, the model or the budget) would
+                # be refused again; a settlement that meets a conflict is about its own attempt.
+                refused = action == "admit" and response.status_code == 409
+                if is_passing_status(response.status_code) and not refused:
+                    raise ProviderFault(_UNAVAILABLE)
                 if response.status_code != 200:
                     raise RuntimeError(_UNAVAILABLE)
                 return response.json()
         except (httpx.HTTPError, ValueError):
-            raise RuntimeError(_UNAVAILABLE) from None
+            raise ProviderFault(_UNAVAILABLE) from None
 
     async def admit(self, identity, attempt_id, model, completion_cap):
         spec = MODELS.get(model)

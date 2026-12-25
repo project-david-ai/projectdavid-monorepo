@@ -282,8 +282,8 @@ class ShellExecutionMixin:
                     LOG.warning(
                         "[FILE_DEBUG] Could not refresh signed URL for %s: %s — "
                         "using sandbox URL as fallback.",
-                        filename,
-                        url_err,
+                        file_id,
+                        type(url_err).__name__,
                     )
 
                 yield json.dumps(
@@ -302,7 +302,11 @@ class ShellExecutionMixin:
                 )
 
             except Exception as e:
-                LOG.error("[FILE_DEBUG] Error generating URL for %s: %s", filename, e)
+                LOG.error(
+                    "[FILE_DEBUG] Error generating URL for %s: %s",
+                    file_id,
+                    type(e).__name__,
+                )
                 yield self._shell_status(
                     f"Could not generate download URL for {filename}",
                     "error",

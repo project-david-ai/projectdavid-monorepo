@@ -1005,6 +1005,7 @@ class McpRegistrationService:
                     McpToolExecutor(
                         discovered_tool,
                         runtime_client_factory,
+                        server_name=registration.name,
                     )
                 )
 

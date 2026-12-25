@@ -41,7 +41,7 @@ attempt is claimed, so a refused request spends nothing.
 | `max_tokens` | required, as on Anthropic's own service; 1 to the model's completion cap |
 | `messages` | required; 1 to `OPENAI_COMPAT_MAX_MESSAGES` messages, sent to the model in their order |
 | `system` | a string or a list of text blocks, joined; sent to the model as the first system message |
-| a `user` message | a string, or a list of blocks: `tool_result` blocks first, then `text` and `image` blocks (an image as `base64` data of `image/jpeg`, `image/png`, `image/gif` or `image/webp`, or as a `url`, for a model the registry marks as vision, as on Chat Completions) |
+| a `user` message | a string, or a list of blocks: `tool_result` blocks first, then `text` and `image` blocks (an image as `base64` data of `image/jpeg`, `image/png`, `image/gif` or `image/webp`, or as a `url`, for a model the registry marks as vision; what Core sends such a model is less, PNG and JPEG data alone, as on Chat Completions, and the rest is refused with the reason) |
 | a `tool_result` block | its `tool_use_id` must answer a `tool_use` of the closest preceding assistant message, as a `tool` message must on Chat Completions; otherwise 400 naming `messages.<i>.content.<j>.tool_use_id` (a provider would refuse it after admission). Its `content` is a string, or a list of `text` blocks, joined; it reaches the model as a `tool` message |
 | an `assistant` message | a string, or a list of `text` and `tool_use` blocks (`id` of 1 to 256 characters, `name`, `input` an object), sent as one assistant turn whose calls keep the caller's ids |
 | a `system` message in `messages` | a string or text blocks, sent as a system message in its place (Claude Code sends them, research O37) |
@@ -115,8 +115,9 @@ and a model of the `local` source is served without admission or settlement (INV
 - `stop_reason`: `max_tokens` when the model's turn ended at `max_tokens`, `refusal` when the
   provider's content filter ended it, `tool_use` when the reply has calls, otherwise `end_turn`;
   `stop_sequence` is null;
-- `usage`: `input_tokens` (the prompt less its cached part), `cache_read_input_tokens` (the cached
-  part), `cache_creation_input_tokens` 0 and `output_tokens`, the attempt's final usage, the
+- `usage`: `cache_read_input_tokens` (the part of the prompt that the host served from its prompt cache),
+  `cache_creation_input_tokens` (the part that it stored there, 0 for a host that reports none; tasks T114,
+  GAP-90), `input_tokens` (the rest of the prompt) and `output_tokens`, the attempt's final usage, the
   numbers that were settled; zero for a model of the `local` source, whose servers report none.
 
 Headers: `request-id` and `X-Request-Id` (the same value), and `X-ProjectDavid-Ignored-Params` when
@@ -132,8 +133,9 @@ anything in section 2's second list was named.
    reasoning to text, or back, closes one block and opens the next.
 3. When the model's turn ends, each call whole, in the order of the provider's indexes:
    `content_block_start` with the `tool_use` block (`input` `{}`), one `input_json_delta` with all
-   of its input, and `content_block_stop`. A call whose input is not a JSON object, or nests deeper
-   than Core can read, fails the reply (section 6); a call left unfinished by `max_tokens` is left out, and the stop reason says so.
+   of its input, and `content_block_stop`. A call whose input is not a JSON object, nests deeper than
+   a request may or holds a number that JSON cannot carry fails the reply (section 6); a call left
+   unfinished by `max_tokens` is left out, and the stop reason says so.
 4. Only after the final usage and, for a managed model, settlement: `message_delta`, with the
    `stop_reason` and the whole usage, and `message_stop`.
 
@@ -163,11 +165,13 @@ Every refusal is Anthropic's error object, with the request's id:
 The statuses are those of chat-completions.md, section 7, and the message is its fixed text, with
 the field it names first (`<parameter>: <text>`); an unknown field's text is
 `Extra inputs are not permitted`. A body gets such an answer whatever JSON it holds: a list or an
-object where a word belongs is refused by its field's name, and a body that is not a JSON object
-or nests deeper than Core can read names no field (tasks T101, GAP-70). An input longer than the model's window is 400
+object where a word belongs is refused by its field's name, and a body that is not a JSON object,
+nests more than 200 lists and objects inside each other or holds a number that JSON cannot carry
+names no field (tasks T101, GAP-70; T137, GAP-114). An input longer than the model's window is 400
 `invalid_request_error` with the message `prompt is too long: the messages and max_tokens exceed
 the model's context window`, on which Claude Code compacts its conversation and goes on (research
-O37). No provider text, exception text, host, key or other tenant's identifier is ever part of an
+O37); one that is longer than Core itself sends a managed vision model gets the same message with that
+limit behind it (chat-completions.md, section 7; tasks T139). No provider text, exception text, host, key or other tenant's identifier is ever part of an
 error, streamed or not.
 
 ## 7. Logs and records
@@ -181,7 +185,7 @@ Run or Action is created (INV-INF-10, INV-INF-16).
 
 | Client | Settings |
 |---|---|
-| Claude Code | `ANTHROPIC_BASE_URL=https://<core-host>/anthropic`, `ANTHROPIC_API_KEY=<key>`, `--model bedrock/qwen.qwen3-coder-next` (or `ANTHROPIC_MODEL`), `CLAUDE_CODE_MAX_OUTPUT_TOKENS` at most the model's completion cap (16384 for Qwen3 Coder Next; Claude Code asks for 32000 otherwise, which is refused), `CLAUDE_CODE_MAX_CONTEXT_TOKENS` the model's window from `GET /v1/models`, and `CLAUDE_CODE_ATTRIBUTION_HEADER=0` so that the system text is the same on every turn |
+| Claude Code | `ANTHROPIC_BASE_URL=https://<core-host>/anthropic`, `ANTHROPIC_API_KEY=<key>`, `--model projectdavid/qwen3-coder-next` (or `ANTHROPIC_MODEL`), `CLAUDE_CODE_MAX_OUTPUT_TOKENS` at most the model's completion cap (16384 for Qwen3 Coder Next; Claude Code asks for 32000 otherwise, which is refused), `CLAUDE_CODE_MAX_CONTEXT_TOKENS` the model's window from `GET /v1/models`, and `CLAUDE_CODE_ATTRIBUTION_HEADER=0` so that the system text is the same on every turn |
 | Anthropic Python client | `Anthropic(base_url="https://<core-host>/anthropic", api_key="<key>")`, then `client.messages.create(...)` or `client.messages.stream(...)` |
 | `curl` | `-H "x-api-key: <key>"` on `POST https://<core-host>/anthropic/v1/messages` |
 

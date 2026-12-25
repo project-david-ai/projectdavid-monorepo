@@ -105,13 +105,15 @@ call to a model of the `local` source and gives its slot back, as in chat-comple
   `assistant`, one `output_text` part), and, last, one `function_call` item for each call, with its
   `call_id`, `name` and `arguments`, and `namespace` for a function of a namespace (its own name,
   not the flat one);
-- `usage`: `input_tokens`, `input_tokens_details.cached_tokens`, `output_tokens`,
+- `usage`: `input_tokens`, `input_tokens_details.cached_tokens` and, when the provider reports it,
+  `input_tokens_details.cache_write_tokens` (tasks T114, GAP-90), `output_tokens`,
   `output_tokens_details.reasoning_tokens` and `total_tokens`, the attempt's final usage, the
   numbers that were settled;
 - the request's own values: `instructions`, `max_output_tokens`, `metadata`, `parallel_tool_calls`,
   `reasoning.effort`, `tool_choice` and `tools`; and the route's fixed ones: `store` `false`,
   `background` `false`, `previous_response_id` null, `truncation` `disabled`, `text.format` text,
-  `reasoning.summary`, `temperature`, `top_p` and `user` null.
+  `reasoning.summary`, `temperature`, `top_p` and `user` null. A request whose values a reply could not
+  repeat is refused before the call (chat-completions.md, section 7; tasks T137, GAP-114).
 
 Headers: `X-Request-Id`, and `X-ProjectDavid-Ignored-Params` when anything in section 2's second
 list was sent.
@@ -145,7 +147,8 @@ retries a failure whose code it does not know (research O36), as the official cl
 
 Before the stream begins, every error is the error object of chat-completions.md, section 7, with
 the same statuses, types and codes; `param` names the field in this dialect's terms (section 2), and
-an input longer than the model's window is 400 `context_length_exceeded` with `param` `input`. No
+an input longer than the model's window, or than Core itself sends a managed vision model, is 400
+`context_length_exceeded` with `param` `input`. No
 provider text, exception text, host, key or other tenant's identifier is ever part of an error,
 streamed or not.
 
@@ -160,7 +163,7 @@ Message, Run or Action is created, and no response is kept (INV-INF-10, INV-INF-
 
 | Client | Settings |
 |---|---|
-| Codex CLI | in `config.toml`: `model = "bedrock/qwen.qwen3-coder-next"`, `model_provider = "projectdavid"`, `model_context_window = 262144`, and a `[model_providers.projectdavid]` table with `name = "Project David"`, `base_url = "https://<core-host>/v1"`, `env_key = "PROJECTDAVID_API_KEY"` and `wire_api = "responses"`; the key in that variable |
+| Codex CLI | in `config.toml`: `model = "projectdavid/qwen3-coder-next"`, `model_provider = "projectdavid"`, `model_context_window = 262144`, and a `[model_providers.projectdavid]` table with `name = "Project David"`, `base_url = "https://<core-host>/v1"`, `env_key = "PROJECTDAVID_API_KEY"` and `wire_api = "responses"`; the key in that variable |
 | OpenAI Python client | `OpenAI(base_url="https://<core-host>/v1", api_key="<key>")`, then `client.responses.create(...)` or `client.responses.stream(...)` |
 | `curl` | `-H "Authorization: Bearer <key>"` on `POST https://<core-host>/v1/responses` |
 

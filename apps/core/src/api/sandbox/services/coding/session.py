@@ -15,13 +15,14 @@ import os
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Awaitable, Callable
+from typing import Any, AsyncIterator, Awaitable, Callable, Iterable
 
 from sandbox.services.isolation import Launched, terminate_process
 from sandbox.services.isolation.watchdog import process_tree
 
 from . import git as session_git
 from . import helper
+from .check import CHECK_SOURCE
 from .egress import guest_network_environment, relay_config
 from .environments import CodingEnvironment
 from .settings import CodingSettings
@@ -35,6 +36,13 @@ TEXT_WORKSPACES = (
 )
 TEXT_UNAVAILABLE = "The coding session is not available."
 TEXT_ENDED = "The coding session ended."
+#: The answer to a command that was written for a session which is gone (INV-COD-27). Core gives the
+#: same text to the calls behind it in the same reply.
+TEXT_OTHER_SESSION = (
+    "This command was not run: it was written for the session before, and the shell has started "
+    "again since. It stands in the workspace's top folder now, without the variables that were "
+    "set. Make the call again if it still fits, from the folder that it needs."
+)
 TEXT_NO_UNDO = "There is no edit of this file to undo."
 TEXT_PLAN = helper.TEXT_PLAN
 TEXT_PARAMETER = helper.TEXT_PARAMETER
@@ -111,16 +119,34 @@ def helper_config(
         "shell": environment.shell,
         "env": guest_environment(environment, network=network, git=git),
         "max_output_chars": settings.max_output_chars,
+        "output_file_bytes": settings.output_file_bytes,
+        "output_files_bytes": settings.output_files_bytes,
+        "background_commands": settings.background_commands,
         "no_output_seconds": settings.no_output_seconds,
         "call_timeout_seconds": settings.call_timeout_seconds,
         "max_call_timeout_seconds": settings.max_call_timeout_seconds,
         "max_edit_bytes": settings.max_edit_bytes,
     }
+    if mode == "build":
+        config["check"] = CHECK_SOURCE
     if network:
         config["relay"] = relay_config()
     if git:
         config["git_relay"] = session_git.relay_config()
     return config
+
+
+def checked_guide(found: Any, limit: int) -> dict[str, Any] | None:
+    """What the guest says that the repository tells agents: one of two files, bounded text."""
+    if (
+        not isinstance(found, dict)
+        or found.get("file") not in helper.GUIDE_FILES
+        or not isinstance(found.get("text"), str)
+    ):
+        return None
+    text = found["text"]
+    cut = found.get("cut") is True or len(text) > limit
+    return {"file": found["file"], "text": text[:limit], "cut": cut}
 
 
 def cpu_seconds(pid: int, proc_root: str = "/proc") -> float:
@@ -176,12 +202,14 @@ class HelperChannel:
             raise SessionFailed("message")
         return message
 
-    async def start(self, config: dict[str, Any]) -> None:
+    async def start(self, config: dict[str, Any]) -> dict[str, Any] | None:
+        """Start the helper. What it found that the repository tells agents, if anything."""
         await self._write(helper.bootstrap_message(HELPER_SOURCE, config))
         deadline = time.monotonic() + START_SECONDS
         message = await self._read(deadline)
         if message.get("type") != "ready":
             raise SessionFailed("start")
+        return checked_guide(message.get("guide"), config.get("guide_bytes") or 0)
 
     async def call(
         self,
@@ -191,6 +219,27 @@ class HelperChannel:
         limit: int,
         on_output: Callable[[str], Awaitable[None]] | None = None,
     ) -> dict[str, Any]:
+        result: dict[str, Any] = {}
+        async for _call, message in self.exchange(
+            request, timeout=timeout, limit=limit
+        ):
+            if message.get("type") == "result":
+                result = message
+            elif on_output is not None:
+                await on_output(message["data"])
+        return result
+
+    async def exchange(
+        self,
+        request: dict[str, Any],
+        *,
+        timeout: float,
+        limit: int,
+        calls: Iterable[int | None] = (None,),
+    ) -> AsyncIterator[tuple[int | None, dict[str, Any]]]:
+        """The guest's messages to a request until each of its calls has a result: pieces of
+        output, at most ``limit`` characters of a call, and the results, each with the place of
+        its call (``calls``; None for a request that is one call)."""
         self.next_id += 1
         ident = self.next_id
         payload = dict(request, id=ident)
@@ -198,22 +247,27 @@ class HelperChannel:
             (json.dumps(payload, separators=(",", ":")) + "\n").encode("utf-8")
         )
         deadline = time.monotonic() + timeout + CALL_GRACE_SECONDS
-        streamed = 0
-        while True:
+        room = dict.fromkeys(calls, limit)
+        while room:
             message = await self._read(deadline)
-            if message.get("id") != ident:
+            call = message.get("call")
+            named = isinstance(call, int) and not isinstance(call, bool)
+            if (
+                message.get("id") != ident
+                or not (call is None or named)
+                or call not in room
+            ):
                 continue
             kind = message.get("type")
             if kind == "output":
                 data = message.get("data")
-                if not isinstance(data, str) or streamed >= limit:
-                    continue
-                data = data[: limit - streamed]
-                streamed += len(data)
-                if on_output is not None and data:
-                    await on_output(data)
+                data = data[: room[call]] if isinstance(data, str) else ""
+                room[call] -= len(data)
+                if data:
+                    yield call, dict(message, data=data)
             elif kind == "result":
-                return message
+                del room[call]
+                yield call, message
 
 
 @dataclass
@@ -242,6 +296,18 @@ class CodingSession:
     git_socket: str | None = None
     git_policy: tuple = ("none",)
     calls: int = 0
+    #: The Actions of its calls: the only ones that a background command can belong to.
+    actions: set[str] = field(default_factory=set)
+    #: What the repository tells agents, as the session read it when it opened (INV-COD-48).
+    guide: dict[str, Any] | None = None
+    #: No answer has said yet that the session is new.
+    fresh: bool = True
+    #: A command that was written for another session has been refused here (INV-COD-27).
+    refused_once: bool = False
+    #: The state in which the Run found the workspace is recorded (INV-COD-42).
+    noted: bool = False
+    #: Where the guest finds the state that the thread began with.
+    start_path: str = ""
     cpu_seconds: float = 0.0
     closed_reason: str | None = None
     watchdog: Any = None

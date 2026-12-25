@@ -1145,14 +1145,18 @@ class NativeExecutionService:
         *,
         strict_images: bool = False,
         expected_owner_id: Optional[str] = None,
+        run_id: Optional[str] = None,
     ) -> list:
-        """The LLM path's messages with their ids and roles: (id, role, payload) each.
+        """The LLM path's messages with what a coding Run ``run_id`` needs to know of each: its
+        id, its role, what the model is sent for it, whether it is steering, its turn, and what
+        the repository tells agents, where a result brought it.
 
         FOR THE CONDENSATION OF CODING RUNS ONLY (spec 016 phase 3).
         """
         return await run_tracked_sync(
             self.message_svc.get_identified_messages_internal,
             thread_id,
+            run_id=run_id,
             strict_images=strict_images,
             **(
                 {"expected_owner_id": expected_owner_id}
@@ -1205,8 +1209,17 @@ class NativeExecutionService:
         is_error: bool = False,
         *,
         web_media: Optional[Dict[str, Any]] = None,
+        coding_guide: Optional[Dict[str, Any]] = None,
+        coding_outside: Optional[Dict[str, Any]] = None,
     ) -> Any:
         metadata = {"action_id": action_id, "is_error": is_error}
+        if coding_guide is not None:
+            # What the repository tells agents, kept with the result that brought it: the
+            # context builder reads it from here (spec 016, INV-COD-48).
+            metadata["coding_guide"] = coding_guide
+        if coding_outside is not None:
+            # Where the text from outside stands in the content, and what brought it (INV-COD-49).
+            metadata["coding_outside"] = coding_outside
         if web_media is not None:
             if is_error or not action_id or not tool_call_id:
                 raise ValueError("Media requires a successful correlated tool action")
@@ -1351,7 +1364,8 @@ class NativeExecutionService:
     async def read_url(
         self, url: str, force_refresh: bool = False, *, run_id: str
     ) -> str:
-        LOG.info(f"NativeExec ▸ read_url: {url} (force_refresh={force_refresh})")
+        # Which page a Run opens and what it looks for there is content: no line names it.
+        LOG.info("NativeExec ▸ read_url (force_refresh=%s)", force_refresh)
         reader = await self._web_reader_for(run_id)
         # The read's connections are the Run's, for the agent egress plane (spec 017).
         with agent_egress_run(run_id):
@@ -1363,17 +1377,17 @@ class NativeExecutionService:
         return await reader.get_favicon(url)
 
     async def scroll_url(self, url: str, page: int, *, run_id: str) -> str:
-        LOG.info(f"NativeExec ▸ scroll_url: {url} page={page}")
+        LOG.info("NativeExec ▸ scroll_url page=%s", page)
         reader = await self._web_reader_for(run_id)
         return await reader.scroll(url, page)
 
     async def search_url(self, url: str, query: str, *, run_id: str) -> str:
-        LOG.info(f"NativeExec ▸ search_url: '{query}' in {url}")
+        LOG.info("NativeExec ▸ search_url")
         reader = await self._web_reader_for(run_id)
         return await reader.search(url, query)
 
     async def serp_search(self, query: str, *, run_id: str) -> str:
-        LOG.info(f"NativeExec ▸ serp_search: '{query}'")
+        LOG.info("NativeExec ▸ serp_search")
         reader = await self._web_reader_for(run_id)
         with agent_egress_run(run_id):
             return await reader.perform_serp_search(query)

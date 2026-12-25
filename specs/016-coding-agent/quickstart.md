@@ -26,12 +26,16 @@ amendment, the pull requests), then the contracts.
 The operator sets `OPENAI_COMPAT_ENABLED=true` beside the managed switches that exist
 (`BEDROCK_ENABLED`, `MANAGED_BILLING_TRANSPORT_ENABLED`, `MANAGED_BILLING_ROUTING_ENABLED`).
 
+Most examples of this section name Qwen3 Coder Next, with which the routes were tested. The model for
+coding is Ergo 1.0 since 2026-12-23 (research M23), `projectdavid/ergo-1.0`: with it, take the
+window and the completion cap from the answer of `GET /v1/models`.
+
 ```bash
 curl -s https://<core-host>/v1/models -H "Authorization: Bearer $PD_KEY"
 
 curl -s https://<core-host>/v1/chat/completions \
   -H "Authorization: Bearer $PD_KEY" -H "Content-Type: application/json" \
-  -d '{"model": "bedrock/qwen.qwen3-coder-next", "stream": true,
+  -d '{"model": "projectdavid/qwen3-coder-next", "stream": true,
        "stream_options": {"include_usage": true},
        "messages": [{"role": "user", "content": "Write a Python function that reverses a list."}]}'
 ```
@@ -41,12 +45,12 @@ from openai import OpenAI
 
 client = OpenAI(base_url="https://<core-host>/v1", api_key=PD_KEY)
 reply = client.chat.completions.create(
-    model="bedrock/qwen.qwen3-coder-next",
+    model="projectdavid/qwen3-coder-next",
     messages=[{"role": "user", "content": "Explain what a race condition is."}],
 )
 ```
 
-OpenHands: in its LLM settings, custom model `openai/bedrock/qwen.qwen3-coder-next`, base URL
+OpenHands: in its LLM settings, custom model `openai/projectdavid/ergo-1.0`, base URL
 `https://<core-host>/v1`, API key `$PD_KEY`. Every call is billed to the key's owner like a Run's
 call, and shows in `GET /v1/usage` (where the operator has turned usage persistence on) without a
 Run id.
@@ -56,7 +60,7 @@ Codex speaks only OpenAI's Responses API (research O36), which the route serves 
 `~/.codex/config.toml`:
 
 ```toml
-model = "bedrock/qwen.qwen3-coder-next"
+model = "projectdavid/qwen3-coder-next"
 model_provider = "projectdavid"
 model_context_window = 262144
 
@@ -73,7 +77,7 @@ never offered. The same route from the OpenAI client:
 
 ```python
 reply = client.responses.create(
-    model="bedrock/qwen.qwen3-coder-next",
+    model="projectdavid/qwen3-coder-next",
     instructions="Answer briefly.",
     input="Explain what a race condition is.",
 )
@@ -92,7 +96,7 @@ export ANTHROPIC_API_KEY=$PD_KEY
 export CLAUDE_CODE_MAX_OUTPUT_TOKENS=16384     # at most the model's completion cap
 export CLAUDE_CODE_MAX_CONTEXT_TOKENS=262144   # the model's window, from GET /v1/models
 export CLAUDE_CODE_ATTRIBUTION_HEADER=0        # the same system text on every turn
-claude --model bedrock/qwen.qwen3-coder-next
+claude --model projectdavid/qwen3-coder-next
 ```
 
 Without `CLAUDE_CODE_MAX_OUTPUT_TOKENS` Claude Code asks for 32000 tokens, which the route
@@ -106,7 +110,7 @@ from anthropic import Anthropic
 
 claude = Anthropic(base_url="https://<core-host>/anthropic", api_key=PD_KEY)
 message = claude.messages.create(
-    model="bedrock/qwen.qwen3-coder-next",
+    model="projectdavid/qwen3-coder-next",
     max_tokens=1024,
     messages=[{"role": "user", "content": "Explain what a race condition is."}],
 )
@@ -123,7 +127,7 @@ container says whether coding sessions can start in each environment. The limits
 
 ```text
 1. Create an Assistant in Agent Mode with tools [{"type": "coding", "mode": "build"}]
-   and a managed model, for example bedrock/qwen.qwen3-coder-next.
+   and a managed model, for example projectdavid/ergo-1.0.
 2. Upload the project as an archive (Files API) and create a thread.
 3. PUT /v1/threads/{thread_id}/workspace  {"source_file_id": "<file id>"}
 4. Add a message ("make the failing test in tests/test_parser.py pass") and start a Run.
@@ -138,7 +142,7 @@ With the SDK:
 from projectdavid import CodingCallEvent, CodingOutputEvent, Entity
 
 client = Entity(base_url="https://<core-host>", api_key=PD_KEY)
-model = "bedrock/qwen.qwen3-coder-next"
+model = "projectdavid/ergo-1.0"
 assistant = client.assistants.create_assistant(
     name="coder", model=model, tools=[{"type": "coding", "mode": "build"}], agent_mode=True
 )
@@ -162,23 +166,69 @@ for event in stream.stream_events(model=model):
 print(client.workspaces.download_diff(thread.id))  # apply it on your side
 ```
 
+A Run that changed code ends as completed only after the platform itself has run the project's tests on
+the work (tasks T118 to T120, [contracts/work-check.md](contracts/work-check.md)). It reads the command from the
+project; an owner who wants another one names it in the declaration:
+
+```python
+tools=[{"type": "coding", "mode": "build", "test_command": "python -m pytest -q tests"}]
+```
+
+The stream shows that run as a `CodingCallEvent` whose `operation` is `check`, and the reply ends with a line
+such as ``Checked by the platform: `python -m pytest`: 212 passed. The tests of this task fail without the
+change: `tests/test_parser.py`.`` A Run whose work the tests do not bear out ends as `failed`, with a `last_error`
+that begins with `Not verified:`; its changes stay in the workspace, so you can read the diff, answer in the
+thread and let the next Run go on.
+
 For a review without changes, use an Assistant with `{"type": "coding", "mode": "plan"}` on the same
 thread: it sees the same workspace, read-only. To see each command and change before it runs, use
 `{"type": "coding", "mode": "approve"}` (tasks T045): each call but a view waits, at most
 `CODING_APPROVAL_SECONDS` (600), for the owner's decision, which the stream asks for with a
-`coding_approval` frame:
+`coding_approval` frame. (To give yourself longer, raise `CODING_SESSION_IDLE_SECONDS` with it: a command whose
+session has closed meanwhile is not run, and the model asks again.)
 
 ```python
 from projectdavid import CodingApprovalEvent
 
 for event in stream.stream_events(model=model):
     if isinstance(event, CodingApprovalEvent):  # after the call's CodingCallEvent
-        print(event.command or event.path, event.new_str or event.file_text or "")
+        # what it does ("command", "input", "reset", "create", ...), and all that it would run or write
+        print(event.operation, event.command or event.path or "", event.new_str or event.file_text or "")
         client.actions.decide_coding_call(event.action_id, approve=input("Run it? ") == "y")
 ```
 
 A declined call, or one that nobody decided in time, never reaches the sandbox, and the model is
-told so ([contracts/coding-tools.md](contracts/coding-tools.md), section 7).
+told so ([contracts/coding-tools.md](contracts/coding-tools.md), section 7). A call can also start its
+command in the background (`event.background`), or wait for, type into or stop one that runs there
+(`event.background_id`, tasks T126), and `event.note` is what the model says that the call is for (tasks
+T127): show it beside what the call does, never in its place
+([contracts/clients-and-self-hosting.md](contracts/clients-and-self-hosting.md), section 3).
+
+A coding Assistant can also search the web, read pages and use the tools of an MCP server, when its owner
+switches that on as for any other Assistant (tasks T141 to T146). Its stream then shows each such call like a
+command, and in approve mode each search, page and call to a server waits for a yes. In plan mode a call to a
+server waits too:
+
+```python
+assistant = client.assistants.create_assistant(
+    name="coder",
+    model=model,
+    tools=[{"type": "coding", "mode": "approve"}],
+    agent_mode=True,
+    web_access=True,
+)
+# client.mcp.create_server and client.mcp.attach_assistant_tools add a server's tools, as for any Assistant
+
+for event in stream.stream_events(model=model):
+    if isinstance(event, CodingApprovalEvent):
+        # an operation of "web_search", "web_read" or "mcp_call" brings what it would send:
+        asked = event.query or event.url or f"{event.server}: {event.name} {event.arguments}"
+```
+
+What comes back is marked for the model as the words of others, who give it no orders. That does not stop a
+text that convinces it. An agent with these tools reads your code, reads what strangers wrote and can send
+something out, and a server acts with the credential that you gave it. Before you switch one on beside build
+mode, read [contracts/coding-tools.md](contracts/coding-tools.md), section 13.
 
 To tell the agent something while it works, in any mode (tasks T079), send the Run a message; the
 agent reads it after its current step, and the stream says when:
@@ -418,10 +468,19 @@ default used and the setting named in the log (contracts/context-condensation.md
 ```bash
 CODING_CONDENSE_AT=0.8              # condense past this share of the input budget
 CODING_CONDENSE_TARGET=0.5          # and aim at this share
-CODING_KEEP_RECENT_EXCHANGES=10     # the newest exchanges that are never masked
-CODING_SUMMARY_MAX_TOKENS=4096      # the completion budget of a summary call
+CODING_KEEP_RECENT_EXCHANGES=10     # the newest exchanges that stay unmasked while there is room
+CODING_SUMMARY_MAX_TOKENS=4096      # the budget of a summary, without a managed model's reasoning
 CODING_DEFAULT_CONTEXT_WINDOW=32768 # a model with no window in the registry, its deployment or MODEL_LIMITS
 ```
+
+The model is also told the `AGENTS.md` at the top of the workspace, else the `CLAUDE.md`
+(contracts/coding-tools.md, section 12), and keeps it through every condensation:
+
+```bash
+CODING_GUIDE_CHARS=16000            # how much of it the model is told, 0 to 64000; 0 reads none
+```
+
+The proofs of it: `python -m pytest test_coding_guide.py`.
 
 An Ollama server must hold at least the model's window itself (`OLLAMA_CONTEXT_LENGTH`, or the
 model's `num_ctx`), because Core sends it none (research E51).
@@ -472,7 +531,7 @@ run = client.runs.create_run(assistant_id=assistant.id, thread_id=thread.id)
 
 stream = client.synchronous_inference_stream
 stream.setup(thread_id=thread.id, assistant_id=assistant.id, message_id=message.id, run_id=run.id)
-for event in stream.stream_events(model="bedrock/qwen.qwen3-coder-next"):
+for event in stream.stream_events(model="projectdavid/ergo-1.0"):
     if isinstance(event, CodingCallEvent):
         print("$", event.command or event.path)
     elif isinstance(event, (CodingOutputEvent, ContentEvent)):

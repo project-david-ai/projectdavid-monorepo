@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import json
 from contextlib import aclosing
 from io import BytesIO
 from types import SimpleNamespace
@@ -98,14 +99,43 @@ def test_budget_accounts_for_image_and_tool_schema(monkeypatch):
     monkeypatch.setattr(vision, "MAX_ESTIMATED_INPUT_TOKENS", 20_000)
     msg = image_message()
     assert vision.prepare_managed_vision_request([msg])
-    with pytest.raises(ValueError, match="local budget"):
+    with pytest.raises(vision.ManagedVisionTooLong):
         vision.prepare_managed_vision_request([msg, msg])
-    with pytest.raises(ValueError, match="local budget"):
+    with pytest.raises(vision.ManagedVisionTooLong):
         vision.prepare_managed_vision_request([msg], [{"description": "x" * 5000}])
-    with pytest.raises(ValueError, match="local budget"):
+    with pytest.raises(vision.ManagedVisionTooLong):
         vision.prepare_managed_vision_request(
             [{"role": "user", "content": "x" * 20_001}]
         )
+
+
+def test_the_budget_is_the_bytes_of_the_request_and_an_allowance_for_each_image():
+    """What a coding Run sums message by message is what the whole request is measured by."""
+    exchange = tool_exchange()
+    tools = [{"type": "function", "function": {"name": "add", "description": "é"}}]
+    whole = [{"role": "system", "content": "x"}, image_message(), *exchange]
+
+    def size(messages):
+        body = {"messages": messages, "tools": tools}
+        return len(json.dumps(body, ensure_ascii=True, separators=(",", ":")))
+
+    drawn = vision.prepare_managed_vision_request(whole, tools)
+    drawn[1]["content"][1] = {"type": "image_url", "image_url": {"url": ""}}
+    room = 131_072 - 16_384 - size(drawn)
+    for text, fits in (
+        ("x" * room, True),
+        ("x" * (room + 1), False),
+        # a character that is not ASCII counts as its escape
+        ("x" * (room % 6) + "é" * (room // 6), True),
+        ("x" * (room % 6 + 1) + "é" * (room // 6), False),
+    ):
+        asked = [{"role": "system", "content": "x" + text}, *whole[1:]]
+        if fits:
+            assert vision.prepare_managed_vision_request(asked, tools)
+        else:
+            with pytest.raises(vision.ManagedVisionTooLong) as refused:
+                vision.prepare_managed_vision_request(asked, tools)
+            assert refused.value.public_message == vision.TOO_LONG
 
 
 def test_budget_does_not_count_base64_as_text(monkeypatch):

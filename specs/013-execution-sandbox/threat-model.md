@@ -62,7 +62,7 @@ provided** cell is a property of a development runtime and no longer a registere
 | T7 | An operator misconfiguration exposes the service or tenants to the guest | refusal of read-only mounts of the forbidden roots and below | n/a | n/a | closed | INV-SBX-03 |
 | T8 | A configuration typo silently removes isolation or a limit | strict parsing, fail closed, start-up check, no fallback | closed | closed | closed | INV-SBX-02, INV-SBX-05, INV-SBX-08 |
 | T9 | The platform's own tooling generates an unisolated configuration | selection of an isolating runtime in every generated file, the runtime in the image, the privileges of the compose files checked | n/a | n/a | closed | INV-SBX-09; GAP-21 closed |
-| T10 | The code exhausts CPU, memory, processes, disk or output | nine limits with hardened defaults for every runtime, a host watchdog, a stream cap | partial (wall time, output, memory and workspace; the other five are named at start-up as not enforced) | closed (all but the size of `/tmp`, named at start-up) | closed | INV-SBX-05, INV-SBX-06; GAP-24 closed |
+| T10 | The code exhausts CPU, memory, processes, disk or output | nine limits with hardened defaults for every runtime, a host watchdog, a stream cap | partial (wall time, output, memory and workspace; the other five are named at start-up as not enforced) | closed (all but the size of `/tmp`, named at start-up) | closed | INV-SBX-05, INV-SBX-06; GAP-24, GAP-101, GAP-131 closed |
 | T11 | The code leaves processes, files or runtime state after it ends | one ending for every outcome, kill of the process group, disposal | partial (a detached process survives, R4) | partial (held until the idle timeout, then killed) | closed | PI-14, INV-SBX-07 |
 | T12 | The code leaves a tree that cannot be removed (permissions, links, depth) so data stays after erasure or fills the disk | non-recursive descriptor-based removal in the handler, the sweepers and the drain | closed | closed | closed | INV-SBX-07; GAP-25 closed |
 | T13 | A link in the workspace is uploaded or measured as the tenant's file | regular, non-link files only; links are never followed | closed | closed | closed | PI-14, INV-SBX-06 |
@@ -79,8 +79,9 @@ provided** cell is a property of a development runtime and no longer a registere
 
 ## Not covered, and residual risks
 
-- **R1 Soft limits.** Memory and workspace size are polled every half second; a spike shorter than
-  that is not seen. Inside gVisor an address-space limit bounds such spikes; an optional cgroup
+- **R1 Soft limits.** Memory and workspace size are polled every half second, the size of a coding session's
+  workspace every five seconds; a spike shorter than that is not seen. Inside gVisor an address-space limit
+  bounds such spikes, except in a coding session, which has none; an optional cgroup
   backstop (`SANDBOX_GVISOR_CGROUPS=true`) is implemented but was not exercised in CI.
 - **R2 Runtime and kernel vulnerabilities.** A flaw in gVisor, Firejail or the host kernel is
   outside this model. gVisor narrows the host's attack surface compared with a shared kernel, which

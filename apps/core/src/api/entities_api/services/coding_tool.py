@@ -18,21 +18,25 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import threading
 import time
-from typing import Any, AsyncIterator, Iterable, Mapping, Optional
+from typing import Any, AsyncGenerator, Iterable, Mapping, Optional, Sequence
 
 import httpx
 import jwt
 
 from src.api.entities_api.egress import policy as egress_policy
 from src.api.entities_api.harness.activation import is_agent_mode, run_is_agent_mode
+from src.api.entities_api.harness.vocabulary import CODING_CHECK
 from src.api.entities_api.services import (
     coding_credentials,
     coding_egress,
     coding_explore,
     coding_git,
+    coding_outside,
 )
+from src.api.entities_api.utilities.trust_store import trust_store
 
 log = logging.getLogger(__name__)
 
@@ -40,6 +44,10 @@ CODING_TYPE = "coding"
 TERMINAL = "terminal"
 FILE_EDITOR = "file_editor"
 CODING_TOOL_NAMES: frozenset[str] = frozenset({TERMINAL, FILE_EDITOR})
+#: The platform's own two calls before a Run that changed its workspace may end (INV-COD-41,
+#: ``coding_check``): which tests there are, and their run. The model cannot make them.
+PLAN_CHECK = "plan"
+CHECK = "check"
 #: Approve mode (tasks T045): build mode's tools and session, and each call but a ``view`` runs
 #: only after its owner's yes (``coding_approval``, INV-COD-27).
 APPROVE = "approve"
@@ -47,6 +55,8 @@ MODES = ("plan", "build", APPROVE)
 #: The modes whose calls may change the workspace (approve mode's once approved).
 WRITE_MODES = ("build", APPROVE)
 DEFAULT_ENVIRONMENT = "standard"
+#: Where a session has its workspace, unless its environment names another folder.
+DEFAULT_WORKSPACE_PATH = "/workspace"
 EDITOR_COMMANDS = {
     "build": ["view", "create", "str_replace", "insert", "undo_edit"],
     "plan": ["view"],
@@ -61,14 +71,18 @@ DECLARATION_FIELDS = frozenset(
         "credentials",
         "git",
         "explore",
+        "test_command",
     }
 )
+#: The longest test command that an Assistant may name for the check of its Runs' work.
+TEST_COMMAND_CHARS = 1_000
 TOKEN_SECONDS = 60
 TOKEN_TYPE = "coding"  # nosec B105 - a token type, not a secret
 TOKEN_SCOPE = "coding"  # nosec B105 - a scope name, not a secret
 
 # Fixed texts (contracts/coding-tools.md, sections 1, 5 and 6).
 TEXT_NEEDS_AGENT_MODE = "The coding tool needs Agent Mode."
+TEXT_NO_RESEARCH = "An Assistant with the coding tool cannot have deep research too: switch one of them off."
 TEXT_MODE = "The coding tool needs a mode: plan, build or approve."
 TEXT_ENVIRONMENT = (
     "The coding tool names an environment that this deployment does not have."
@@ -79,6 +93,9 @@ TEXT_NETWORK = egress_policy.TEXT_NETWORK
 TEXT_HOST_INVALID = egress_policy.TEXT_HOST_INVALID
 TEXT_HOST_COUNT = egress_policy.TEXT_HOST_COUNT
 TEXT_HOST_DENIED = egress_policy.TEXT_HOST_DENIED
+TEXT_TEST_COMMAND = (
+    "The coding tool's test_command is one line of at most 1,000 characters."
+)
 TEXT_GIT = coding_git.TEXT_NOT_ENABLED
 TEXT_GIT_BUILD = coding_git.TEXT_BUILD
 TEXT_RUN_OVERRIDE = "A Run cannot switch on or change the coding tool."
@@ -87,13 +104,38 @@ TEXT_CUT_OFF = (
     "Your last reply was cut off before its tool call was complete. "
     "Make the change in smaller steps."
 )
+TEXT_NO_STEP = "Not run: the steps of this task are used up."
+#: Why a coding Run goes on after a reply of which nothing is kept, and what its model is told of it
+#: (INV-COD-39; contracts/coding-tools.md, 6). The reason is what is kept, never the text.
+CUT_OFF, UNREAD_CALL = "cut_off", "unread_call"
+TEXTS_GOES_ON = {
+    CUT_OFF: (
+        "Note from the platform: your last reply reached the limit of output tokens before it "
+        "called a tool, so it was cut off and nothing of it was kept. Think less at a time and "
+        "work in smaller steps: call the next tool soon, and write a long file in several calls. "
+        "If the work is done, reply with a shorter summary."
+    ),
+    UNREAD_CALL: (
+        "Note from the platform: your last reply began a tool call that could not be read, so no "
+        "tool call of that reply was run and nothing of it was kept. Make the call again in the "
+        "form that you were given for tool calls. Its name and arguments must be one valid JSON "
+        'object: write a line break inside a text as \\n, a quotation mark as \\" and a backslash '
+        "as \\\\. If you did not mean to call a tool, reply in words alone."
+    ),
+}
 TEXT_UNAVAILABLE = "The coding session is not available."
 TEXT_ENDED = "The coding session ended."
+#: Said with the first result of a session when the thread had one before: that one was idle for
+#: too long or ended with its Run, and what the model knows of it holds no more (INV-COD-46).
+TEXT_NEW_SESSION = (
+    "[this is a new session: the shell started again in the workspace, /tmp is empty and "
+    "nothing runs in the background any more]"
+)
 TEXT_PLAN = "This Run is in plan mode: the workspace is read-only."
 TEXT_PARAMETER = "A parameter that this command needs is missing or not valid."
 TEXT_NAME_TAKEN = (
-    "An Assistant that declares the coding tool cannot have a function named terminal or "
-    "file_editor."
+    "An Assistant that declares the coding tool cannot have a function named terminal, "
+    "file_editor or coding.check."
 )
 
 #: The most output a call shows a client, as the model's view is capped (contracts,
@@ -146,20 +188,33 @@ def completion_cap(model: Any) -> Optional[int]:
 # -- the declaration ------------------------------------------------------------------------
 
 
-def environment_names(environ: Mapping[str, str] | None = None) -> frozenset[str]:
-    """The names of the operator's environments (``CODING_ENVIRONMENTS``), as the sandbox
-    reads them; unset, the coding toolset of the sandbox image (``standard``)."""
+def _environments(environ: Mapping[str, str] | None) -> dict[str, Any]:
+    """The operator's environments (``CODING_ENVIRONMENTS``) by name, as the sandbox reads
+    them; unset, the coding toolset of the sandbox image (``standard``)."""
     environ = os.environ if environ is None else environ
     raw = (environ.get("CODING_ENVIRONMENTS") or "").strip()
     if not raw:
-        return frozenset({DEFAULT_ENVIRONMENT})
+        return {DEFAULT_ENVIRONMENT: {}}
     try:
         document = json.loads(raw)
     except ValueError:
-        return frozenset()
-    if not isinstance(document, dict):
-        return frozenset()
-    return frozenset(name for name in document if isinstance(name, str))
+        return {}
+    return document if isinstance(document, dict) else {}
+
+
+def environment_names(environ: Mapping[str, str] | None = None) -> frozenset[str]:
+    """The names of the operator's environments."""
+    return frozenset(_environments(environ))
+
+
+def workspace_path(environment: Any, environ: Mapping[str, str] | None = None) -> str:
+    """Where a session in this environment has its workspace: the ``workspace_path`` that the
+    operator gave it, else ``/workspace`` (contracts/workspace-session.md, section 5).
+    """
+    entry = _environments(environ).get(environment)
+    path = entry.get("workspace_path") if isinstance(entry, dict) else None
+    path = path.rstrip("/") if isinstance(path, str) else ""
+    return path or DEFAULT_WORKSPACE_PATH
 
 
 def coding_entries(tools: Any) -> list[dict[str, Any]]:
@@ -176,6 +231,7 @@ def declaration_refusal(
     agent_mode: Any,
     environ: Mapping[str, str] | None = None,
     owner_id: Any = None,
+    deep_research: Any = False,
 ) -> Optional[str]:
     """The fixed text that refuses a declaration the rules do not allow (422 at the
     Assistant's routes), or None when ``tools`` may be stored. ``owner_id`` is the owner
@@ -195,6 +251,8 @@ def declaration_refusal(
         environ
     ):
         return TEXT_ENVIRONMENT
+    if "test_command" in entry and _test_command(entry) is None:
+        return TEXT_TEST_COMMAND
     # The allow-listed network (phase 2b): the operator's switch, the owner's permission,
     # exact names, their number and the deny list (contracts/egress-and-abuse.md, 1).
     refusal = egress_policy.declaration_refusal(
@@ -213,11 +271,25 @@ def declaration_refusal(
     refusal = coding_explore.declaration_refusal(entry, function_names(tools), environ)
     if refusal is not None:
         return refusal
-    if CODING_TOOL_NAMES & set(function_names(tools)):
+    if (CODING_TOOL_NAMES | {CODING_CHECK}) & set(function_names(tools)):
         return TEXT_NAME_TAKEN
     if not is_agent_mode(agent_mode):
         return TEXT_NEEDS_AGENT_MODE
+    # Deep research hands work to workers of its own, which the tool's rules do not reach.
+    if deep_research:
+        return TEXT_NO_RESEARCH
     return None
+
+
+def _test_command(entry: Mapping[str, Any]) -> Optional[str]:
+    """The owner's own command for the project's tests, or None: one line, at most
+    ``TEST_COMMAND_CHARS`` long. It runs in the session, with the session's rights only.
+    """
+    command = entry.get("test_command")
+    if not isinstance(command, str) or not command.isprintable():
+        return None
+    command = command.strip()
+    return command if 0 < len(command) <= TEST_COMMAND_CHARS else None
 
 
 def function_names(tools: Any) -> list[str]:
@@ -270,6 +342,10 @@ def declaration(tools: Any) -> Optional[dict[str, Any]]:
     if entry.get(coding_explore.FIELD) is True:
         # The same for explorers (tasks T081).
         result[coding_explore.FIELD] = True
+    command = _test_command(entry)
+    if command is not None:
+        # The same for the owner's own test command (INV-COD-41).
+        result["test_command"] = command
     return result
 
 
@@ -338,6 +414,102 @@ def run_tools_refusal(run_tools: Any, assistant_tools: Any) -> Optional[str]:
     return None
 
 
+# -- the steps of a Run (INV-COD-38) ------------------------------------------------------------
+
+
+#: What the newest result ends with once half of a Run's steps are used, in its last quarter and
+#: at its last step (contracts/coding-tools.md, 6). A reply of the model is one step.
+STEPS_LEFT = "[steps left: {left} of {budget}, this reply included]"
+STEPS_CLOSE = (
+    "[steps left: {left} of {budget}, this reply included; do what is still missing, check it, "
+    "then reply without a tool call]"
+)
+STEPS_LAST = (
+    "[last step: the result of a tool call would not reach you; reply with what is done, how "
+    "you checked it and what is still open]"
+)
+
+
+def step_budget(run_id: str, most: int) -> int:
+    """How many replies of its model the Run may take, ``most`` for one that is no coding Run.
+
+    An Assistant whose owner allows it more than one turn (``max_turns``; 1 is what every
+    Assistant has that nobody asked for more) gives its coding Runs that many, never more than
+    ``most``. The Run's own snapshot decides, as it does for everything the tool offers.
+    """
+    from src.api.entities_api.db.database import SessionLocal
+    from src.api.entities_api.models.models import Run
+
+    with SessionLocal() as db:
+        run = db.get(Run, run_id)
+        if run_declaration(run) is None:
+            return most
+        own = run.max_turns
+        return min(own, most) if own and own > 1 else most
+
+
+def closing(step: int, budget: int) -> bool:
+    """Whether step ``step`` lies in the last quarter of the budget, in which a Run is to bring
+    its work to an end."""
+    return (budget - step + 1) * 4 <= budget
+
+
+def steps_line(step: Optional[int], budget: Optional[int]) -> Optional[str]:
+    """What the newest result says of the steps that are left before step ``step`` is taken;
+    None in the first half of the budget, which the instruction block has named."""
+    if not step or not budget:
+        return None
+    left = budget - step + 1
+    if left <= 1:
+        return STEPS_LAST
+    if left * 2 > budget:
+        return None
+    text = STEPS_CLOSE if closing(step, budget) else STEPS_LEFT
+    return text.format(left=left, budget=budget)
+
+
+#: After how many turns in a row that changed no file a Run in build or approve mode is reminded,
+#: and of what (INV-COD-38). It is not told to change something: a task may need no change.
+REMIND_AFTER = 12
+NO_CHANGE = (
+    "[no change of a file seen in the last {idle} steps: if the task needs one, make a small one "
+    "now and test it; if not, reply without a tool call]"
+)
+#: A command that shows that it changes a file: a redirection into one, a tool that edits in place,
+#: git or patch with somebody's change, a script that writes. What it does not show is not seen, and
+#: a reminder too many costs a line; what goes to ``/tmp`` is no work on the project.
+_CHANGES = re.compile(
+    r"(?<![<>&\d=-])>{1,2}\s*[\"']?(?!/dev/|/tmp/|&)[\w~$/{}-]*[./]\w"
+    r"|\b(?:sed|perl)\s+(?:-\S+\s+)*-(?:\w*i|-in-place)|\btee\s+(?!/dev/|/tmp/)"
+    r"|\bgit\s+(?:apply|am|revert|cherry-pick|merge|mv|rm|restore)(?![\w-])|\bpatch\s+-"
+    r"|(?<!stdin)(?<!stdout)(?<!stderr)\.write(?:_text|_bytes|lines)?\("
+    r"|\bopen\([^()]*,\s*[\"'][wa]"
+)
+
+
+def changes_a_file(tool: Any, arguments: Any) -> bool:
+    """Whether a call shows that it changes a file of the project."""
+    command = arguments.get("command") if isinstance(arguments, Mapping) else None
+    if tool == FILE_EDITOR:
+        return command != "view"
+    return isinstance(command, str) and _CHANGES.search(command) is not None
+
+
+def no_change_line(idle: int) -> Optional[str]:
+    """What the newest result says after ``idle`` turns in a row that changed no file."""
+    if not idle or idle % REMIND_AFTER:
+        return None
+    return NO_CHANGE.format(idle=idle)
+
+
+def goes_on_text(reason: str, step: Optional[int], budget: Optional[int]) -> str:
+    """What the model is told when its reply without a tool call did not end its Run, before it
+    takes step ``step``: why (``reason``), and the steps that are left by the same rule.
+    """
+    said = (TEXTS_GOES_ON.get(reason), steps_line(step, budget))
+    return "\n".join(text for text in said if text)
+
+
 # -- what the model is offered ---------------------------------------------------------------
 
 
@@ -372,6 +544,24 @@ def explorer_count(coding: Optional[Mapping[str, Any]]) -> int:
     return coding_explore.explorers() if coding_explore.declared(coding) else 0
 
 
+#: The first field of every call: what it is for, in the model's words, for whoever follows the
+#: work (INV-COD-47). The definitions ask for it; a call that comes without one runs all the same.
+NOTE = {
+    "type": "string",
+    "description": "What this call is for, in a few words, for the user who follows the work.",
+}
+NOTE_CHARS = 200
+
+
+def note(arguments: Mapping[str, Any]) -> Optional[str]:
+    """The note of a call as whoever follows the work is shown it: one line of at most
+    ``NOTE_CHARS`` printable characters. None when the call has none."""
+    value = arguments.get("note")
+    words = value.split() if isinstance(value, str) else []
+    text = "".join(c for c in " ".join(words) if c.isprintable())
+    return text[:NOTE_CHARS].strip() or None
+
+
 def tool_definitions(
     mode: str, *, network: bool = False, explorers: int = 0
 ) -> list[dict[str, Any]]:
@@ -382,23 +572,35 @@ def tool_definitions(
             "name": TERMINAL,
             "description": (
                 "Run a command in a persistent bash shell inside the workspace sandbox. "
-                "The working directory and environment persist between calls. "
+                "Each task starts in a new shell, in the workspace and with an empty /tmp; "
+                "from then on the working directory and environment persist between calls. "
                 f"{NETWORK_ALLOWLIST if network else NETWORK_NONE} "
-                "A call returns when the command finishes, after 30 seconds without "
-                "new output, or at its timeout; a command that is still running keeps "
-                "running. With is_input, the text is typed into the running program (C-c "
-                "interrupts it); an empty command reads more output. Long output keeps its "
-                "head and tail."
+                "A call returns when the command finishes or at its timeout in seconds "
+                "(120 unless you give one, at most 600); without one of yours it also "
+                "returns after 30 seconds without new output, so give one to a command that "
+                "may be silent for longer, such as a long test run. A command that has not "
+                "finished keeps running: an empty command waits for it and reads more "
+                "output; with is_input, the text is typed into it (C-c interrupts it); "
+                "another command moves it to the background. With background, a command "
+                "starts there, so that you can go on beside a server, a build or a long "
+                "test run: at most four run at once, and every result says which run and "
+                "how one ended. background_id names one of them: an empty command waits for "
+                "it and reads its output, is_input types into it, reset stops it. All of "
+                "them end with the task. Long output keeps its head and tail, and names the "
+                "file that has all of it."
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
+                    "note": dict(NOTE),
                     "command": {"type": "string"},
                     "is_input": {"type": "boolean", "default": False},
                     "timeout": {"type": "number", "minimum": 1, "maximum": 600},
                     "reset": {"type": "boolean", "default": False},
+                    "background": {"type": "boolean", "default": False},
+                    "background_id": {"type": "integer", "minimum": 1},
                 },
-                "required": ["command"],
+                "required": ["note", "command"],
             },
         },
     }
@@ -414,6 +616,7 @@ def tool_definitions(
             "parameters": {
                 "type": "object",
                 "properties": {
+                    "note": dict(NOTE),
                     "command": {"type": "string", "enum": list(commands)},
                     "path": {"type": "string"},
                     "file_text": {"type": "string"},
@@ -427,7 +630,7 @@ def tool_definitions(
                         "maxItems": 2,
                     },
                 },
-                "required": ["command", "path"],
+                "required": ["note", "command", "path"],
             },
         },
     }
@@ -510,8 +713,9 @@ def git_line(coding: Mapping[str, Any]) -> Optional[str]:
     )
 
 
-def instructions(coding: Mapping[str, Any], workspace_path: str = "/workspace") -> str:
+def instructions(coding: Mapping[str, Any]) -> str:
     """The instruction block of the coding tool (the include list of the ``coding`` type)."""
+    environment = coding.get("environment", DEFAULT_ENVIRONMENT)
     mode = coding.get("mode")
     if mode == "build":
         mode_line = "You are in build mode: you may change files in the workspace and run commands."
@@ -532,30 +736,102 @@ def instructions(coding: Mapping[str, Any], workspace_path: str = "/workspace") 
     return "\n".join(
         [
             "### CODING WORKSPACE",
-            f"The workspace is at {workspace_path}. {network_line(coding)}",
+            f"The workspace is at {workspace_path(environment)}. {network_line(coding)}",
             *([git] if git else []),
             mode_line,
             *([coding_explore.instruction_line(explorers)] if explorers else []),
             (
                 "The environment has bash, the core utilities, git, rg (ripgrep), diff, "
-                "patch, Python 3 and build tools."
-                if coding.get("environment", DEFAULT_ENVIRONMENT) == DEFAULT_ENVIRONMENT
+                "patch, Python 3 with pytest, Node.js with npm, and build tools."
+                if environment == DEFAULT_ENVIRONMENT
                 else "The environment is one that the operator prepared; check what it "
                 "contains with the terminal."
             ),
-            "Habits: view a file before editing it; keep each edit small; run the tests "
-            "after a change; search with rg.",
+            *(
+                [HOW_TO_WORK, tests_rule(coding.get("test_command"))]
+                if mode in WRITE_MODES
+                else [HABITS]
+            ),
+            *([together_line(coding)] if coding.get("together", 1) > 1 else []),
+            *([steps_rule(coding["steps"])] if coding.get("steps") else []),
         ]
     )
 
 
-def extend_system_message(content: str, coding: Mapping[str, Any]) -> str:
+def together_line(coding: Mapping[str, Any]) -> str:
+    """How the model gets several calls run at the same time (``coding_together``, INV-COD-44).
+    In approve mode a command waits for its owner, so only views are among them."""
+    reads = "views of files"
+    if coding.get("mode") != APPROVE:
+        reads += (
+            " and commands that only read, such as rg, cat, ls, sed -n and git diff"
+        )
+    return (
+        f"Send calls that do not need each other's results together in one reply: up to "
+        f"{coding['together']} neighbouring ones run at the same time when they are {reads}. Every "
+        "other call runs alone, in its place."
+    )
+
+
+HABITS = (
+    "Habits: view a file before editing it; keep each edit small; run the tests after a change; "
+    "search with rg."
+)
+#: How a Run that may change files goes about its task. Long tasks lose their time before the first
+#: change, on what a small change and a test would have told at once.
+HOW_TO_WORK = (
+    "How to work:\n"
+    "- Work from the code in front of you: read what the task is about, make a small change early "
+    "and let a test decide, then go on from what it shows. Do not search the repository's history, "
+    "the disk or installed packages for a finished fix; the history is worth reading when the task "
+    "is about something that worked before.\n"
+    "- Turn the task into a short list of what must be true when it is done, and have a test for "
+    "each point that a test can show. While you work, run the tests near the change, not the "
+    "whole suite. In your last reply name each point with its test, or say why it has none.\n"
+    "- A question or a review needs no change: find out what it asks and answer it.\n"
+    "- View a file before editing it, keep each edit small, search with rg."
+)
+
+
+def tests_rule(command: Optional[str] = None) -> str:
+    """How the work of a task is checked before the task may end (INV-COD-41 to 43), and the two
+    lines that ``coding_check`` reads in the last reply."""
+    named = f" with `{command}`" if command else ""
+    return (
+        "Tests: a task that changes code is done only when tests show it, and the platform checks "
+        "that itself. Add or extend a test in the project's own suite that fails without your "
+        "change and passes with it. When you reply without a tool call, the platform runs all "
+        f"tests of the project{named} and compares them with the state before the task: what "
+        "passed there must still pass, what failed there does not count. So do not run all of "
+        "them yourself. You read what it finds and go on until it passes. Where no test can show "
+        "a change, say why in your last reply, in a line `No new test: <why>`; where the task "
+        "itself asks for something that an existing test forbids, change that test, or what it "
+        "runs with, and say why, in a line `Changed tests: <why>`."
+    )
+
+
+def steps_rule(budget: int) -> str:
+    """How many steps the task has and how it ends: a model that is not told goes on checking
+    until its budget ends the Run as failed."""
+    return (
+        f"Steps: this task has at most {budget}. Each reply of yours is one step, however many "
+        "tools it calls; once half of them are used, the newest result ends with the number that "
+        "is left. When the work is done and checked, reply without a tool call and say what you "
+        "did or found: that ends the task."
+    )
+
+
+def extend_system_message(
+    content: str, coding: Mapping[str, Any], *, servers: bool = False
+) -> str:
     """A system message with the coding tool's definitions and its instruction block.
 
     The builders end the message with ``tools:`` and a JSON list on one line (the workers that
     call tools natively take the list from there). The two definitions (and ``explore`` for a
     Run that declares explorers, tasks T081) join that list, in place of any entry with the same
-    names, and the instruction block goes before it.
+    names, and the instruction block goes before it. The block says what comes from outside the
+    session where the list has the platform's web tools, or where the Run has tools of MCP
+    ``servers`` (INV-COD-49).
     """
     marker = "tools:\n"
     at = content.rfind(marker)
@@ -580,6 +856,7 @@ def extend_system_message(content: str, coding: Mapping[str, Any]) -> str:
                 and tool["function"].get("name") in names
             )
         ]
+    tools, web = coding_outside.web_definitions(tools)
     tools.extend(
         tool_definitions(
             coding.get("mode", "plan"),
@@ -587,7 +864,10 @@ def extend_system_message(content: str, coding: Mapping[str, Any]) -> str:
             explorers=explorers,
         )
     )
-    block = instructions(coding)
+    outside = coding_outside.instruction_line(
+        coding.get("mode"), web=web, servers=servers
+    )
+    block = "\n".join(filter(None, [instructions(coding), outside]))
     head = head.rstrip()
     heading = "### AVAILABLE TOOLS"
     if head.endswith(heading):
@@ -609,6 +889,63 @@ def operation(tool: str, arguments: Mapping[str, Any]) -> str:
     return command if command in EDITOR_COMMANDS["build"] else "view"
 
 
+def background_of(tool: str, arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """What a call has to do with the background, for whoever sees or approves it: that its
+    command starts there, or the number of the one that it reads, types into or stops.
+    """
+    number = arguments.get("background_id")
+    if tool != TERMINAL:
+        return {}
+    if isinstance(number, int) and not isinstance(number, bool) and number > 0:
+        return {"background_id": number}
+    return {"background": True} if arguments.get("background") is True else {}
+
+
+#: What a result can say of a command in the background, and of how many it can.
+BACKGROUND_STATES = ("running", "ended", "stopped")
+MOST_IN_BACKGROUND = 32
+
+
+def background_facts(told: Any) -> list[dict[str, Any]]:
+    """What a result says of the commands in the background, checked: the Action that started
+    each, its number, whether it runs, ended or was stopped, for how long it ran and its exit
+    code. Never a command (INV-COD-10)."""
+    facts = []
+    for command in (told if isinstance(told, list) else [])[:MOST_IN_BACKGROUND]:
+        if not isinstance(command, Mapping):
+            continue
+        action_id, state = command.get("action_id"), command.get("state")
+        if not isinstance(action_id, str) or state not in BACKGROUND_STATES:
+            continue
+        fact: dict[str, Any] = {"action_id": action_id[:64], "state": state}
+        for key in ("number", "exit_code", "duration_ms"):
+            value = command.get(key)
+            if isinstance(value, int) and not isinstance(value, bool):
+                fact[key] = value
+        facts.append(fact)
+    return facts
+
+
+def called_before(thread_id: str, action_ids: Sequence[Optional[str]]) -> bool:
+    """Whether the thread has another call of the tool, so that a session that has just opened
+    for ``action_ids`` is not the first that its model works in."""
+    from src.api.entities_api.db.database import SessionLocal
+    from src.api.entities_api.models.models import Action, Run
+
+    with SessionLocal() as db:
+        other = (
+            db.query(Action.id)
+            .join(Run, Action.run_id == Run.id)
+            .filter(
+                Run.thread_id == thread_id,
+                Action.tool_name.in_((TERMINAL, FILE_EDITOR)),
+                Action.id.notin_([known for known in action_ids if known]),
+            )
+            .first()
+        )
+        return other is not None
+
+
 def stored_arguments(tool: str, arguments: Mapping[str, Any]) -> dict[str, str]:
     """What the Action keeps of a call: the operation, never a command, a path or content."""
     return {"operation": operation(tool, arguments)}
@@ -617,8 +954,15 @@ def stored_arguments(tool: str, arguments: Mapping[str, Any]) -> dict[str, str]:
 # -- the token of one call --------------------------------------------------------------------
 
 
-def mint_token(*, run_id: str, attempt_id: str, action_id: str) -> str:
-    """A token for one call: the Run, its attempt, the Action and the scope, for 60 s."""
+def mint_token(
+    *,
+    run_id: str,
+    attempt_id: str,
+    action_id: Optional[str] = None,
+    action_ids: Sequence[str] = (),
+) -> str:
+    """A token for one call, or for the calls that run together (``action_ids``): the Run, its
+    attempt, the Action or each of the Actions, and the scope, for 60 s."""
     secret = os.getenv("SANDBOX_AUTH_SECRET")
     if not secret:
         raise RuntimeError("Sandbox secret missing.")
@@ -629,7 +973,11 @@ def mint_token(*, run_id: str, attempt_id: str, action_id: str) -> str:
             "type": TOKEN_TYPE,
             "scopes": [TOKEN_SCOPE],
             "attempt_id": attempt_id,
-            "action_id": action_id,
+            **(
+                {"action_ids": list(action_ids)}
+                if action_ids
+                else {"action_id": action_id}
+            ),
             "iat": now,
             "exp": now + TOKEN_SECONDS,
         },
@@ -651,6 +999,12 @@ def coding_call_url() -> Optional[str]:
     return f"{base}/ws/coding/call" if base else None
 
 
+def coding_calls_url() -> Optional[str]:
+    """Where the calls of one reply that run at the same time go (INV-COD-44)."""
+    base = sandbox_base_url()
+    return f"{base}/ws/coding/calls" if base else None
+
+
 def max_output_chars(environ: Mapping[str, str] | None = None) -> int:
     """The cap of what a client is shown of one call (the sandbox's setting, same default)."""
     environ = os.environ if environ is None else environ
@@ -661,26 +1015,49 @@ def max_output_chars(environ: Mapping[str, str] | None = None) -> int:
     return value if value > 0 else DEFAULT_MAX_OUTPUT_CHARS
 
 
-async def stream_call(
-    token: str, tool: str, arguments: Mapping[str, Any]
-) -> AsyncIterator[dict[str, Any]]:
-    """The sandbox's answer to one call, as it comes: output lines, then the result.
+class CallsNotServed(ValueError):
+    """The sandbox service knows no calls that run together (an older release); none ran."""
+
+
+def stream_call(
+    token: str, tool: str, arguments: Mapping[str, Any], follows: Optional[str] = None
+) -> AsyncGenerator[dict[str, Any], None]:
+    """The sandbox's answer to one call, as it comes: output lines, then the result. One that
+    ``follows`` another call, named by its Action, is run only in the session where that one ran.
 
     Raises ``httpx.HTTPError`` or ``ValueError`` when the sandbox cannot be reached or refuses
     the call; the caller turns that into a fixed text.
     """
-    url = coding_call_url()
+    payload = {"token": token, "tool": tool, "arguments": dict(arguments)}
+    if follows is not None:
+        payload["follows"] = follows
+    return _stream(coding_call_url(), payload)
+
+
+def stream_calls(
+    token: str, calls: Sequence[Mapping[str, Any]]
+) -> AsyncGenerator[dict[str, Any], None]:
+    """The sandbox's answer to calls that run at the same time, as it comes: each message names
+    its call by its place (``call``). Raises as ``stream_call`` does, and ``CallsNotServed``
+    when the service has no such route."""
+    return _stream(coding_calls_url(), {"token": token, "calls": list(calls)})
+
+
+async def _stream(
+    url: Optional[str], payload: Mapping[str, Any]
+) -> AsyncGenerator[dict[str, Any], None]:
     if not url:
         raise ValueError("The sandbox service is not configured.")
     timeout = httpx.Timeout(CALL_READ_SECONDS, connect=5, write=30, pool=5)
     async with httpx.AsyncClient(
-        timeout=timeout, follow_redirects=False, trust_env=False
+        timeout=timeout,
+        verify=trust_store(),
+        follow_redirects=False,
+        trust_env=False,
     ) as client:
-        async with client.stream(
-            "POST",
-            url,
-            json={"token": token, "tool": tool, "arguments": dict(arguments)},
-        ) as response:
+        async with client.stream("POST", url, json=payload) as response:
+            if response.status_code == 404:
+                raise CallsNotServed("The sandbox does not serve this call.")
             if response.status_code != 200:
                 raise ValueError("The sandbox refused the call.")
             async for line in response.aiter_lines():

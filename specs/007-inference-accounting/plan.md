@@ -35,7 +35,14 @@ mutants. A second reading of the merged coding agent then found bodies whose JSO
 500 (GAP-70, low, closed the same day; T017): 20 invariants, 73 test functions and 133 required
 mutants. On 2026-12-22 the first run of the suite on a MySQL server found that the revocation of a
 provider key failed when it met a call that uses it (GAP-78, medium, closed the same day; T019): 20
-invariants, 77 test functions and 135 required mutants.
+invariants, 77 test functions and 135 required mutants. On 2026-12-23 prompt caching was asked for
+([contracts/prompt-caching.md](contracts/prompt-caching.md)). The hosts that have it need no switch, but
+all owners share one cache there, and what it stored was shown to nobody (GAP-88, medium, and GAP-90, low,
+both closed the same day): every request to such a model begins with its owner's mark, and the compatible
+routes show the written tokens (INV-INF-18, T020): 21 invariants, 83 test functions and 155 required
+mutants. The same day an independent reading of the released code found five promises that did not hold at
+their edges (GAP-109, GAP-112 and GAP-114 to GAP-116, all medium and closed the same day; INV-INF-09,
+INV-INF-11 and INV-INF-12 restated; T021 to T025): 21 invariants, 94 test functions and 195 required mutants.
 On 2026-12-18 the review of that pull request found that an erasure could delete the attempt of a
 managed call that ran on after its caller left, and refused the call's end: the end of an attempt
 admitted before the quarantine is now recorded while the erasure is pending, the erasure waits for
@@ -57,7 +64,9 @@ arithmetic, transport status and authority), `provider_keys`, `credentials`; the
 SQLite database per test bound to Core's `SessionLocal`, and a MySQL server for the requests that meet
 
 **Testing**: pytest (`tests/invariants/test_inference_accounting.py`,
-`tests/invariants/test_credentials.py`), the required kill list
+`tests/invariants/test_credentials.py`, `tests/invariants/test_openai_compat.py`,
+`tests/invariants/test_managed_bridge_policy.py` and `tests/invariants/test_prompt_cache.py`), the
+required kill list
 (`python mutation/run_kill_list.py --context accounting`)
 
 **Target Platform**: the Core API container and the run worker that dispatches inference
@@ -70,23 +79,25 @@ minute on 4 cores
 **Constraints**: no edit under `apps/` or `packages/`; offline; encryption and fingerprint keys
 generated at test time (gitleaks runs on every commit)
 
-**Scale/Scope**: 3 aggregates, 17 invariants (14 aggregate, 3 process), no open gap (GAP-52 and GAP-54 closed)
+**Scale/Scope**: 3 aggregates, 21 invariants (18 aggregate, 3 process), no open gap (GAP-52, GAP-54,
+GAP-70, GAP-88 and GAP-90 closed, and this context's part of GAP-78)
 
 ## Constitution Check
 
 *GATE: checked against [.specify/memory/constitution.md](../../.specify/memory/constitution.md)
-v1.8.0 (principle II rechecked on 2026-12-18; the other rows unchanged since v1.0.0).*
+v1.8.0 (principle II rechecked on 2026-12-18; the other rows unchanged since v1.0.0), and principle I
+against v6.2.0 on 2026-12-23.*
 
 | Principle | Today | Evidence |
 |---|---|---|
-| I Tenant isolation | Passes | INV-INF-02, INV-INF-03, INV-INF-05, INV-INF-06 enforced; foreign provider keys are not found; since 2026-12-19 an Agent Mode Run's calls are verified under the live harness actor of its own attempt (INV-INF-02 restated, GAP-54 closed) |
+| I Tenant isolation | Passes | INV-INF-02, INV-INF-03, INV-INF-05, INV-INF-06 enforced; foreign provider keys are not found; since 2026-12-19 an Agent Mode Run's calls are verified under the live harness actor of its own attempt (INV-INF-02 restated, GAP-54 closed); since 2026-12-23 no owner is served what another owner's request left in the prompt cache of a managed model (INV-INF-18, GAP-88 closed) |
 | II Erasure fenced and durable | Passes | PI-03 enforced: accounting admission takes the quarantine fence; since 2026-12-18 the end of an admitted attempt is recorded while erasure is pending, and erasure waits for it (PI-18, owned by identity) |
 | III Aggregates own their invariants | Passes | usage arithmetic held in the service and the database (INV-INF-01) |
 | IV Evidence append-only and verifiable | Passes | attempt identity is immutable; observations are written once (INV-INF-02, PI-03, PI-04) |
 | V Secrets never leave, errors say nothing | Passes | INV-INF-04, INV-INF-06, INV-INF-07, PI-09 enforced; keyed operations fail closed |
 | VI Outbound access policy-gated | Not applicable | provider calls are made by the run worker, outside this context |
 | VII One published language | Passes | no finding in this context |
-| VIII Invariants are executable | Passes | 17 of 17 invariants proved, 47 of 47 mutants killed |
+| VIII Invariants are executable | Passes | 21 of 21 invariants proved, 195 of 195 mutants killed |
 
 ## Project Structure
 
@@ -98,7 +109,8 @@ specs/007-inference-accounting/
 ├── plan.md                  # this file
 ├── data-model.md            # attempts, provider keys, credentials, their lifecycles
 ├── contracts/
-│   └── invariants.md        # generated: this context's invariants and mutants
+│   ├── invariants.md        # generated: this context's invariants and mutants
+│   └── prompt-caching.md    # what a host's prompt cache serves, which models have one, what Core does for it
 ├── checklists/
 │   └── requirements.md      # spec quality checklist
 └── tasks.md                 # done baseline tasks
@@ -116,6 +128,10 @@ apps/core/src/api/entities_api/
 ├── services/inference_usage_query_service.py  # run usage summaries
 ├── services/provider_key_service.py           # _fingerprint, resolve_for_inference, revoke
 ├── services/credential_service.py             # Fernet encryption, owner and kind checks
+├── clients/bedrock_models.py                  # the managed models: prompt_reuse, whether a host may serve a prompt again
+├── clients/prompt_cache.py                    # owner_mark, mark_request (INV-INF-18)
+├── clients/unified_async_client.py            # the one transport: adds the mark, settles or refuses cached and written tokens
+├── services/openai_compat_service.py, openai_responses_service.py, anthropic_messages_service.py  # what a caller is shown
 ├── routers/usage_router.py
 └── routers/provider_keys_router.py
 packages/orm/src/projectdavid_orm/projectdavid_orm/inference_usage.py   # InferenceUsageAttempt
@@ -123,6 +139,8 @@ packages/orm/src/projectdavid_orm/projectdavid_orm/provider_keys.py     # Provid
 packages/common/src/projectdavid_common/schemas/provider_keys_schemas.py  # write-only secret
 tests/invariants/test_inference_accounting.py  # the proofs (new)
 tests/invariants/test_credentials.py           # the proofs (new)
+tests/invariants/test_prompt_cache.py          # the proofs of INV-INF-18, beside those of INV-RUN-08 and INV-CNV-10
+tests/invariants/mutation/kill_list_prompt_cache.yaml  # M-INF18-01 to M-INF18-20
 tests/invariants/mutation/kill_list.yaml       # M-INF-01 to M-INF-12, M-PI03-01, M-PI03-02, M-PI04-01, M-PI09-01 (new)
 ```
 

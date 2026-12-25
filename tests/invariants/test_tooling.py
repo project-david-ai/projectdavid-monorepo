@@ -6,18 +6,22 @@ DNS and the browser are replaced by in-process stand-ins; nothing leaves the mac
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import importlib
 import inspect
+import itertools
 import json
+import logging
 import re
 import shutil
 import subprocess
 from types import SimpleNamespace
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import httpx2
 import pytest
+import websockets
 from fastapi import HTTPException
 from projectdavid_common import ValidationInterface
 from src.api.entities_api.orchestration.mcp_outbound_transport import (
@@ -721,3 +725,128 @@ def test_a_page_cannot_send_udp_from_the_browser(monkeypatch, dns, internet, att
     assert "public-guide-text" in answer, answer[:200]
     assert browser.udp == []
     assert browser.direct == []
+
+
+# --- INV-RUN-11: what the Computer tool and the code interpreter do stays out of the log -------------
+TOLD, WROTE, NAMED = "canary-told-71c2", "canary-wrote-71c2", "canary-name-71c2"
+
+
+class _RunTools:
+    """What the two handlers ask of the Run around them."""
+
+    def __init__(self):
+        self.handed = []
+
+    async def create_action(self, **_kwargs):
+        return SimpleNamespace(id="act_a")
+
+    async def update_action_status(self, *_args, **_kwargs):
+        return None
+
+    async def submit_tool_output(self, *, content, **_kwargs):
+        self.handed.append(content)
+
+
+async def _sandbox(frames, ending, opened, speaks):
+    """A server that answers the first message of a connection as the sandbox's do, and may break off."""
+
+    async def serve(connection):
+        opened.append(connection.request.path)
+        async for message in connection:
+            asked = json.loads(message)
+            if asked.get("action") == "disconnect":
+                return
+            for frame in [] if asked.get("action") == "harvest_files" else frames:
+                await connection.send(json.dumps(frame))
+            if ending != "done":
+                return await connection.close(1011)
+            done = {"type": "command_complete", "status": "complete", "uploaded_files": []}
+            await connection.send(json.dumps(done))
+
+    return await websockets.serve(serve, "127.0.0.1", 0, subprotocols=speaks)
+
+
+@pytest.mark.invariant("INV-RUN-11")
+@pytest.mark.parametrize(
+    "tool, ending",
+    [
+        ("computer", "done"),
+        ("computer", "cut off"),
+        ("code_interpreter", "done"),
+        ("code_interpreter", "cut off"),
+        ("code_interpreter", "refused"),
+    ],
+)
+def test_the_log_says_nothing_of_what_a_command_or_a_program_was_or_wrote(
+    monkeypatch, caplog, tool, ending
+):
+    """The real handlers and their real clients, against a server that speaks as the sandbox does."""
+    from src.api.entities_api.orchestration.mixins import code_interpreter_mixin as code
+    from src.api.entities_api.orchestration.mixins import shell_execution_mixin as shell
+    from src.api.entities_api.platform_tools.handlers.code_interpreter import (
+        code_execution_client as code_client,
+    )
+    from src.api.entities_api.platform_tools.handlers.computer import (
+        shell_command_client as shell_client,
+    )
+
+    caplog.set_level(logging.INFO)  # as Core runs: the library writes each frame at DEBUG
+    caplog.set_level(logging.DEBUG, logger="ShellClient")
+    monkeypatch.setenv("SANDBOX_AUTH_SECRET", "s" * 40)
+    # a line of the program stands in such an answer, and the word "Security" refuses it
+    word = "Security" if ending == "refused" else "Sum"
+    failure = f"Syntax Error during validation:\n    class {word}: '{TOLD}'\n{WROTE}"
+    frames = [
+        {"type": "shell_output", "content": WROTE},
+        {"type": "computer_file", "filename": NAMED, "file_id": "file_a"},
+        {"type": "something_new", "content": WROTE},
+    ]
+    run, opened, speaks = _RunTools(), [], None
+    if tool == "code_interpreter":
+        frames = [{"type": "stdout", "content": WROTE}, {"error": failure}]
+        speaks = [code_client.CODE_EXECUTION_SUBPROTOCOL]
+
+    async def play():
+        server = await _sandbox(frames, ending, opened, speaks)
+        address = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+        monkeypatch.setattr(shell_client, "SHELL_SERVER_URL", address)
+        config = dataclasses.replace(code_client.ExecutionClientConfig(), endpoint=address)
+        monkeypatch.setattr(code_client, "ExecutionClientConfig", lambda: config)
+
+        def no_address(**_kwargs):
+            raise OSError(f"{NAMED} is not there")
+
+        class Handler(code.CodeInterpreterMixin, shell.ShellExecutionMixin):
+            _native_exec, submit_tool_output = run, run.submit_tool_output
+            project_david_client = SimpleNamespace(files=SimpleNamespace(get_signed_url=no_address))
+
+        handler, given = Handler(), {"commands": [f"echo {TOLD}"]}
+        handle = handler.handle_shell_action
+        if tool == "code_interpreter":
+            stderr = json.dumps({"type": "stderr", "content": WROTE})
+            real = code_client.StreamOutput().stream_output
+            handler.code_execution_client = SimpleNamespace(
+                stream_output=lambda *a, **k: itertools.chain([stderr], real(*a, **k))
+            )
+            handle, given = handler.handle_code_interpreter_action, {"code": f"x = '{TOLD}'"}
+        async for _ in handle("thread_a", "run_a", "asst_a", given, tool_call_id="call_a"):
+            pass
+        server.close()
+
+    asyncio.run(play())
+
+    assert (WROTE in run.handed[0]) is (ending != "refused"), "the model reads what the log leaves out"
+    passes = parse_qs(urlsplit(opened[0]).query)["token"]
+    logged = "\n".join(logging.Formatter().format(record) for record in caplog.records)
+    for canary in (TOLD, WROTE, NAMED, *passes):
+        assert canary not in logged, canary
+    said = ["Execution Error: Syntax Error during validation", f"Sandbox stderr of {len(WROTE)} characters"]
+    if tool == "computer":
+        said = ["Connecting to room 'thread_a'", "Sending command 1/1", "URL for file_a: OSError"]
+    said += {
+        ("computer", "cut off"): ["output for command 1/1: ConnectionClosedError"],
+        ("code_interpreter", "cut off"): ["StreamOutput Bridge Error: CodeExecutionClientError"],
+        ("code_interpreter", "refused"): ["StreamOutput Bridge Error: ExecutionSecurityViolation"],
+    }.get((tool, ending), [])
+    for words in said:
+        assert words in logged, words

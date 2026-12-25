@@ -10,6 +10,8 @@ from dotenv import load_dotenv
 from projectdavid_common.validation import StatusEnum
 
 from src.api.entities_api.constants.platform import ERROR_NO_CONTENT
+from src.api.entities_api.harness.recorder import status_text
+from src.api.entities_api.harness.vocabulary import TERMINAL_RUN_STATUSES
 from src.api.entities_api.orchestration.mcp_run_session_manager import (
     McpRunSessionManager,
     get_mcp_run_session_manager,
@@ -30,6 +32,7 @@ from src.api.entities_api.services.web_media_selection import (
     media_events,
     selected_media_ids,
 )
+from src.api.entities_api.utilities.content_free_log import is_content_free, loggable
 from src.api.entities_api.utilities.safe_errors import TOOL_FAILED, public_text
 
 load_dotenv()
@@ -237,6 +240,28 @@ class ConsumerToolHandlersMixin:
             cancel=cancel,
         )
 
+    async def _end_mcp_run_sessions(self, run_id: str) -> None:
+        """Let a Run's sessions with MCP servers end with the Run (INV-TOL-07).
+
+        A Run that is not over keeps them: its caller runs a tool of its own next, or
+        another worker has taken it over. They end by themselves after a while if nothing
+        comes of that.
+        """
+        manager = get_mcp_run_session_manager()
+        if not manager.has_run(run_id):
+            return
+        try:
+            run = await self._native_exec.retrieve_run(run_id)
+        except Exception as exc:  # noqa: BLE001
+            LOG.warning(
+                "MCP sessions of run %s are kept, its state could not be read: %s",
+                run_id,
+                loggable(exc),
+            )
+            return
+        if status_text(run.status) in TERMINAL_RUN_STATUSES:
+            manager.end_run(run_id)
+
     def bind_mcp_tool_executor(self, executor: McpToolExecutor) -> None:
         """Bind one provider-visible MCP alias for this orchestrator instance."""
 
@@ -322,7 +347,7 @@ class ConsumerToolHandlersMixin:
                 call.name,
                 progress,
                 total,
-                message,
+                "(not kept)" if is_content_free() else message,
             )
 
         # Stateful MCP servers require protocol-session affinity across
@@ -425,7 +450,7 @@ class ConsumerToolHandlersMixin:
                     LOG.debug(
                         "MCP cancellation cleanup raised for run %s: %s",
                         call.run_id,
-                        exc,
+                        loggable(exc),
                     )
 
                 await self._close_mcp_run_sessions(
@@ -453,7 +478,7 @@ class ConsumerToolHandlersMixin:
                     "MCP task cleanup raised during parent cancellation "
                     "for run %s: %s",
                     call.run_id,
-                    exc,
+                    loggable(exc),
                 )
 
             await self._close_mcp_run_sessions(
@@ -591,6 +616,17 @@ class ConsumerToolHandlersMixin:
 
             return
 
+        mcp_executor = self._get_mcp_tool_executor(call.name)
+
+        if mcp_executor is not None and getattr(self, "_coding", None):
+            # A coding Run's call to an MCP server goes the way of its other calls
+            # (spec 016, INV-COD-49, INV-COD-50).
+            async for chunk in self.handle_mcp_call(
+                mcp_executor, call, decision=decision
+            ):
+                yield chunk
+            return
+
         action = await self._native_exec.create_action(
             tool_name=call.name,
             run_id=call.run_id,
@@ -598,8 +634,6 @@ class ConsumerToolHandlersMixin:
             function_args=call.arguments,
             decision=decision,
         )
-
-        mcp_executor = self._get_mcp_tool_executor(call.name)
 
         if mcp_executor is not None:
             await self._native_exec.update_run_status(
@@ -677,6 +711,8 @@ class ConsumerToolHandlersMixin:
         assistant_id: str,
         run_id: str,
         final_status: Optional[str] = None,
+        *,
+        note: Optional[Dict[str, Any]] = None,
     ) -> None:
         """Persist assistant output without implicitly completing the Run.
 
@@ -685,6 +721,10 @@ class ConsumerToolHandlersMixin:
         status transition. ``final_status`` remains as an explicit
         compatibility escape hatch for callers that intentionally want
         this operation to perform a transition.
+
+        ``note``: what a coding Run's model wrote beside the calls that ``assistant_reply``
+        holds, and which turn of the Run it was; it is stored with them
+        (``coding_condensation.turn_note``, INV-COD-35, INV-COD-38).
         """
         if not assistant_reply:
             return
@@ -715,6 +755,7 @@ class ConsumerToolHandlersMixin:
             is_error=False,
             **({"bind_generated_artifacts": True} if bind_artifacts else {}),
             **({"web_media_run_id": run_id} if select_media else {}),
+            **({"note": note} if note else {}),
         )
         if select_media and message is not None:
             # Queue only data returned by durable assistant-message persistence.
@@ -770,6 +811,7 @@ class ConsumerToolHandlersMixin:
         forced_status: Optional[str] = None,
         web_media_run_id: Optional[str] = None,
         bind_generated_artifacts: bool = False,
+        note: Optional[Dict[str, Any]] = None,
     ) -> Any:
         harness = getattr(self._native_exec, "harness", None)
         message = self._native_exec.message_svc.save_assistant_message_chunk(
@@ -783,6 +825,7 @@ class ConsumerToolHandlersMixin:
             **({"harness_epoch_id": harness.epoch_id} if harness is not None else {}),
             **({"bind_generated_artifacts": True} if bind_generated_artifacts else {}),
             **({"web_media_run_id": web_media_run_id} if web_media_run_id else {}),
+            **({"note": note} if note else {}),
         )
 
         # Push to Redis cache so the next turn's context build sees this message.

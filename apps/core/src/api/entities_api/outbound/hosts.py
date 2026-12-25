@@ -29,9 +29,6 @@ DEFAULT_HOSTS: tuple[str, ...] = (
     "crates.io",
     "index.crates.io",
     "static.crates.io",
-    # Go
-    "proxy.golang.org",
-    "sum.golang.org",
     # Java
     "repo.maven.apache.org",
     "repo1.maven.org",

@@ -12,7 +12,7 @@ pip install -r /tmp/core-reqs.txt pytest pyyaml
 
 cd tests/invariants
 python -m pytest -m "not mutation"     # invariants, gaps and registry checks (about 12 min on 4 cores)
-python -m pytest                       # everything, including the 1826 required mutants (about 80 min on 4 cores)
+python -m pytest                       # everything, including the 3367 required mutants (about 80 min on 4 cores)
 ```
 
 The tests that let two requests meet on MySQL (marker `mysql`, and 14 of the mutants) are skipped
@@ -38,7 +38,7 @@ decision since 2026-12-19 until the maintainer decides whether ordinary Runs ado
 condensation of coding Runs (see [005](../005-run-execution/tasks.md) and
 [016](../016-coding-agent/research.md), M11); every other gap is closed. A gap that is registered
 and not yet fixed is a strict expected failure; an `XPASS(strict)` failure means that a gap was fixed: update the invariant's
-`status` and the gap entry in `invariants.yaml`, then re-render the contracts.
+`status` in `invariants.yaml` and the gap entry in `gaps.yaml`, then re-render the contracts.
 
 ## Work with the kill list
 
@@ -47,6 +47,7 @@ python mutation/run_kill_list.py --check             # fragments still match the
 python mutation/run_kill_list.py                     # all that need no server, one job per CPU (max 4)
 python mutation/run_kill_list.py M-RUN-01 M-IAM-03   # selected mutants
 python mutation/run_kill_list.py --json /tmp/kill.json
+python mutation/run_kill_list.py --part 2/5          # the second of five parts, as the nightly jobs run them
 ```
 
 The runner never writes to the checkout. A `survived` mutant means the mapped tests did not
@@ -55,12 +56,22 @@ invisible, mutate both layers in one mutant.
 
 ## Change an invariant
 
-1. Edit `invariants.yaml` (rule, status, code locations, gaps).
+1. Edit `invariants.yaml` (rule, status, code locations) and `gaps.yaml` (the gaps).
 2. Add or change the tests; mark them `@pytest.mark.invariant("INV-...")`, and gap tests with
    `@gap("GAP-..", "...")` from `invariant_support`.
 3. Add a mutant to `mutation/kill_list.yaml` (or, for the coding agent's context,
-   `mutation/kill_list_coding.yaml`, for the outbound gateway's,
-   `mutation/kill_list_gateway.yaml`, and for a fault that only MySQL shows,
+   `mutation/kill_list_coding.yaml`, for what its session may send while it downloads,
+   `mutation/kill_list_downloads.yaml`, for the tools of a long task,
+   `mutation/kill_list_tools.yaml`, for the check of a coding Run's work,
+   `mutation/kill_list_check.yaml`, for a context where room is scarce,
+   `mutation/kill_list_context.yaml`, for calls that run at the same time,
+   `mutation/kill_list_together.yaml`, for web searches, pages and MCP servers,
+   `mutation/kill_list_outside.yaml`, for the outbound gateway's,
+   `mutation/kill_list_gateway.yaml`, for what a prompt cache can serve,
+   `mutation/kill_list_prompt_cache.yaml`, for how a model's reply ended,
+   `mutation/kill_list_reply_ends.yaml`, for what an independent reading of released code found,
+   `mutation/kill_list_second_reading.yaml`, for what one of the whole change before its merge found,
+   `mutation/kill_list_second_check.yaml`, and for a fault that only MySQL shows,
    `mutation/kill_list_mysql.yaml`) for every enforced invariant.
 4. `python render_contracts.py` to refresh `specs/001-platform-baseline/contracts/` and the
    `contracts/invariants.md` of every context spec.
@@ -75,7 +86,7 @@ When a fix makes a gap's strict expected failures report `XPASS(strict)`:
 
 1. Remove the `@gap(...)` marker from those tests; they stay as the gap's regression tests.
 2. In `invariants.yaml`, set the invariant's `status` (usually `enforced`) and drop the gap from
-   its `gaps` list; on the gap, set `status: closed`, `encoded_by: []`, a `resolution` and the
+   its `gaps` list; on the gap, in `gaps.yaml`, set `status: closed`, `encoded_by: []`, a `resolution` and the
    `regression_tests`. The gap stays registered and in `gap-report.md`.
 3. Add at least one required mutant that reopens the gap and maps to its regression tests
    (`test_registry.py` checks this), then run the steps of "Change an invariant" from step 4.
@@ -113,8 +124,9 @@ before it: the proofs of the fix fail there and pass here.
 ## In CI
 
 The `invariants` job of `ci.yml` runs `python -m pytest -m "not mutation"` on every pull request
-and push, and `ci-gate` requires it. `invariants-nightly.yml` runs the kill list every night
-against `dev` (and on demand from the Actions tab). Both use `.github/workflows/_invariants.yml`;
+and push, in three parts beside each other (`--part K/N`), and `ci-gate` requires it.
+`invariants-nightly.yml` runs the kill list every night against `dev` (and on demand from the
+Actions tab), in five parts. Both use `.github/workflows/_invariants.yml`;
 the installation steps there are the canonical ones, and the commands above are their local
 equivalent. When the job fails on your change, run the same command in `tests/invariants` with
 Python 3.11. A failure of the nightly run names the surviving mutant: strengthen the test, as

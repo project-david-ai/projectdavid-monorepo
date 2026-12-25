@@ -32,6 +32,15 @@ against the thread's owner, so messages live inside this boundary.
   as the sender of its replies (INV-CNV-07; GAP-03, closed).
 - Lists are ordered by `sequence_no` (INV-CNV-08).
 
+**History in Redis** (a copy, no entity of its own; `thread:<thread id>:history`, written by
+`cache/message_cache.py` and `routers/messages_router.py`): the thread's messages as the model path
+needs them (role, content, attachments by file id, tool call ids), for the first call of a Run. It holds
+the whole thread or its end, at most 200 messages; when there would be more, the oldest 50 go at once.
+It expires an hour after a Run last wrote to it (`REDIS_HISTORY_TTL_SECONDS`). A message is appended only to a
+copy that is there; a read that finds none loads the thread from `messages`, which stays the record, and
+writes the copy (INV-CNV-10; GAP-89 closed 2026-12-23). A Run's later calls, every call of a coding Run
+or to a managed vision model, and a call whose copy holds a message with an attachment read the database.
+
 ### Scratchpad (root)
 
 | Field | Meaning | Rule |
@@ -59,6 +68,8 @@ unique constraint on `scratchpads`. Mutant M-CNV-11 removes both.
   resources, participants; nothing else is applied) -> deleted by the owner. No
   status field; deletion removes the thread and, through foreign keys, its scratchpad.
 - Message: written once by the owner or by a run; tool and assistant messages carry run linkage.
+- History in Redis: made by the first read -> appended to by every message while it lasts -> gone an hour
+  after a Run last wrote to it -> made again by the next read.
 
 ## Locks (proved on MySQL)
 

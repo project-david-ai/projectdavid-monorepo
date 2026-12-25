@@ -19,6 +19,9 @@ import yaml
 SUITE_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SUITE_DIR.parents[1]
 CATALOGUE = SUITE_DIR / "invariants.yaml"
+#: The gaps, in a file of their own beside the catalogue: with them it passed the 500 KB that the
+#: repository's pre-commit check allows a file. The two are one book.
+GAPS = "gaps.yaml"
 KILL_LIST = SUITE_DIR / "mutation" / "kill_list.yaml"
 CONTRACTS_DIR = REPO_ROOT / "specs" / "001-platform-baseline" / "contracts"
 # Modules that check the suite itself rather than prove an invariant.
@@ -45,7 +48,10 @@ class Index:
 
 
 def load_catalogue(path: Path = CATALOGUE) -> dict:
-    return yaml.safe_load(path.read_text(encoding="utf-8"))
+    book = yaml.safe_load(path.read_text(encoding="utf-8"))
+    gaps = yaml.safe_load(path.with_name(GAPS).read_text(encoding="utf-8"))
+    assert set(gaps) == {"gaps"} and not set(book) & set(gaps), f"{GAPS} holds gaps only"
+    return {**book, **gaps}
 
 
 def kill_list_files() -> list[Path]:

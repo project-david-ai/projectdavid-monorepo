@@ -11,8 +11,9 @@ never unpacks an archive or reads a tree that a tenant controls (INV-COD-03).
   unpacked bytes than the workspace limit, is refused as a whole: one JSON line with a code.
 - ``export``: the workspace is mounted read-only at ``/export``; the export's bytes go to
   standard output: a ``git diff --no-index --binary`` between the baseline and the tree, with
-  paths relative to the workspace root, or a ``.tar.gz`` of the tree. More bytes than the limit
-  end the export with exit status 3.
+  paths relative to the workspace root, or a ``.tar.gz`` of the tree. The diff leaves out the
+  new files that the workspace's ``.gitignore`` files leave out of a repository. More bytes than
+  the limit end the export with exit status 3.
 - ``clone`` (phase 2c): the workspace's repository is cloned into ``tree`` through the clone's
   own git socket, the only way out of this sandbox (a relay on the guest's loopback carries
   git's requests to it); the whole history, then the session's branch checked out when the
@@ -33,6 +34,7 @@ import stat
 import subprocess  # nosec B404 - runs git inside the export's own sandbox
 import sys
 import tarfile
+import tempfile
 import threading
 import time
 import zipfile
@@ -341,12 +343,66 @@ def link_diff(relative, old_target, new_target):
     return ("\n".join(lines) + "\n").encode("utf-8", "surrogateescape")
 
 
+def folders(paths):
+    """The folders that hold ``paths``, the workspace's own (the empty name) among them."""
+    found = {""}
+    for path in paths:
+        while "/" in path:
+            path = path.rsplit("/", 1)[0]
+            found.add(path)
+    return found
+
+
+def ignored(tree, paths):
+    """Of ``paths``, relative to ``tree``, those that the tree's ``.gitignore`` files leave out of a
+    repository. None where git does not say: what is not known to be left out is shown.
+    """
+    if not paths:
+        return set()
+    env = {
+        "PATH": os.environ.get("PATH", os.defpath),
+        "HOME": "/",
+        "GIT_CONFIG_NOSYSTEM": "1",
+    }
+    repository = tempfile.mkdtemp()  # in the sandbox's own /tmp, and of nothing
+    ask = ["git", "--git-dir=" + repository, "--work-tree=.", "check-ignore"]
+    try:
+        subprocess.run(  # nosec B603 B607 - fixed program and arguments
+            ["git", "init", "-q", "--bare", repository], env=env, check=True
+        )
+        done = subprocess.run(  # nosec B603 - the paths go in as data
+            ask + ["-z", "--stdin"],
+            cwd=tree,
+            env=env,
+            # "./" keeps a name that starts with ":" a name; git would read it as a pattern.
+            input=b"".join(b"./" + os.fsencode(path) + b"\0" for path in paths),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return set()
+    finally:
+        shutil.rmtree(repository, ignore_errors=True)
+    if done.returncode not in (0, 1):
+        return set()
+    return {os.fsdecode(name[2:]) for name in done.stdout.split(b"\0") if name}
+
+
 def do_diff(base, out):
     if shutil.which("git") is None:
         os._exit(EXIT_NO_GIT)
     old = entries(os.path.join(base, "baseline"))
     new = entries(os.path.join(base, "tree"))
-    for relative in sorted(set(old) | set(new)):
+    # A new file that git would not add to a repository is no part of the change: installed
+    # packages, caches. What the workspace began with is compared whatever is ignored, and a
+    # .gitignore in a folder of it is shown whatever it says: it says why something is missing.
+    began = folders(old)
+    left_out = {
+        path
+        for path in ignored(os.path.join(base, "tree"), sorted(set(new) - set(old)))
+        if os.path.basename(path) != ".gitignore" or os.path.dirname(path) not in began
+    }
+    for relative in sorted((set(old) | set(new)) - left_out):
         left, right = old.get(relative), new.get(relative)
         if left and right and same(left, right):
             continue

@@ -62,7 +62,8 @@ def test_native_content_is_never_a_textual_tool_envelope():
     assert events == [
         {"type": "reasoning", "content": "summary", "run_id": "run"},
         {"type": "content", "content": text, "run_id": "run"},
-        {"type": "provider_finish", "reason": "stop", "run_id": "run"},
+        # The text is no call; that the reply began one in words is said beside its end.
+        {"type": "provider_finish", "reason": "stop", "run_id": "run", "calls": 1},
     ]
 
 

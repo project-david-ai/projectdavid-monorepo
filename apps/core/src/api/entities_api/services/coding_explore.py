@@ -33,6 +33,7 @@ from dataclasses import dataclass
 from typing import Any, AsyncIterator, Callable, Mapping, Optional
 
 import httpx
+from anyio import CancelScope
 
 from src.api.entities_api.harness import vocabulary as v
 
@@ -62,6 +63,8 @@ MAX_TASK_CHARS = 4000
 #: explorer's thread and Assistant in place rather than delete them under a working Run.
 SETTLE_SECONDS = 10.0
 SETTLE_POLL_SECONDS = 0.5
+#: How often a call whose explorers work asks whether its Run has been cancelled.
+ACTIVE_POLL_SECONDS = 1.0
 
 #: The outcomes of one explorer (the ledger's vocabulary, ``CODING_EXPLORER_OUTCOMES``).
 COMPLETED = "completed"
@@ -527,6 +530,10 @@ async def run_explorer(
                     # What came before a call was not the explorer's last answer.
                     text.clear()
                     on_event(_call_event(explorer.index, frame))
+                elif kind == "status" and frame.get("status") == "started":
+                    # A model call begins. Text of the one before was kept only if it ended the
+                    # Run or came with a call: a reply that was cut off is asked for again.
+                    text.clear()
         finally:
             close = getattr(frames, "aclose", None)
             if close is not None:
@@ -571,8 +578,8 @@ def _call_event(index: int, frame: Mapping[str, Any]) -> dict[str, Any]:
         "tool": frame.get("tool"),
         "operation": frame.get("operation"),
     }
-    for name in ("command", "path"):
-        if isinstance(frame.get(name), str):
+    for name in ("note", "command", "path", "background", "background_id"):
+        if frame.get(name) is not None:
             event[name] = frame[name]
     return event
 
@@ -598,9 +605,10 @@ async def _end(native_exec: Any, parent: Parent, explorer: Explorer) -> None:
 
 
 async def create_assistant(
-    native_exec: Any, *, owner_id: str, model: str, environment: str
+    native_exec: Any, *, owner_id: str, model: str, environment: str, steps: int
 ) -> Any:
-    """The call's Assistant: the coding tool in plan mode, with the parent's environment.
+    """The call's Assistant: the coding tool in plan mode, with the parent's environment and as
+    many steps for each explorer as the parent has (``steps``).
 
     Shielded like an explorer's start: a cancel that comes while it is created deletes it once
     it exists.
@@ -615,14 +623,17 @@ async def create_assistant(
             tools=[{"type": "coding", "mode": "plan", "environment": environment}],
             meta_data=dict(ASSISTANT_METADATA),
             agent_mode=True,
+            max_turns=steps,
         )
     )
     try:
         return await asyncio.shield(creating)
     except asyncio.CancelledError:
-        created = (await asyncio.gather(creating, return_exceptions=True))[0]
-        if not isinstance(created, BaseException):
-            await delete_assistant(native_exec, owner_id, created.id)
+        # The request of a client that went away is cancelled again at every wait.
+        with CancelScope(shield=True):
+            created = (await asyncio.gather(creating, return_exceptions=True))[0]
+            if not isinstance(created, BaseException):
+                await delete_assistant(native_exec, owner_id, created.id)
         raise
 
 

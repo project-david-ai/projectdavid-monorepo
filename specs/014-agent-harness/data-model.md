@@ -8,8 +8,9 @@ its Actions ([005](../005-run-execution/data-model.md)), the thread's messages
 ([003](../003-conversation/data-model.md)) and the execution ledger's epochs, actors and events
 ([006](../006-execution-ledger/data-model.md)). The one new thing in a table is a vocabulary: fourteen
 event types, nine reason codes and two allow-listed detail keys (`turn`, `turn_budget`) in the
-ledger (the coding agent of [016](../016-coding-agent/data-model.md) adds its own events and a
-tenth reason code for a Run, `context_exhausted`).
+ledger (the coding agent of [016](../016-coding-agent/data-model.md) adds its own events and four more
+reason codes for a Run, `context_exhausted`, `reply_cut_off`, `reply_broken`, `reply_withheld`,
+`model_away`, `billing_away` and `unverified`).
 
 ## Where the harness sits
 
@@ -41,7 +42,7 @@ Run, its Actions and the events of its attempts.
 |---|---|---|
 | mode | `Run.agent_mode`, a snapshot of `Assistant.agent_mode` taken when the Run was created | the only input: `1`, `true` or `autonomous` (any case, trimmed) is on, anything else and a missing value is ordinary chat; no request carries a switch, and a later change of the Assistant starts nothing for a Run that exists (INV-HRN-01; one that switches it off in the middle of a Run is read once per call, research M3) |
 | turn | `Run.current_turn`, which the engine writes at the start of every turn | the count is the Run's, not the call's: the session reads it from the row at the start of every call (the engine's own read model does not carry it, M4), and every call's turns count against the budget (INV-HRN-05) |
-| turn budget | the `max_turns` the engine was called with: 200 unless the caller passes another value (research workers pass the Assistant's; the `max_turns` snapshot on the Run is advisory, M1) | recorded as `turn_budget` on the session event; a Run that reaches it fails with the reason code `max_turns` and leaves no Action open (INV-HRN-05) |
+| turn budget | the `max_turns` the engine was called with: 200 unless the caller passes another value (research workers pass the Assistant's). For a Run that declares the coding tool it is the `max_turns` snapshot on the Run when that is more than one, and never more than what the engine was called with ([016](../016-coding-agent/spec.md), INV-COD-38); for every other Run the snapshot is advisory (M1) | recorded as `turn_budget` on the session event; a Run that reaches it fails with the reason code `max_turns` and leaves no Action open (INV-HRN-05) |
 | steps | the Run's ordinary Actions, each with `turn_index` = the turn that asked for it | the start of each Action and its terminal status are events written in the transaction that writes the Action; an Action that a client completes is recorded like one a handler completes, once (INV-HRN-03) |
 | record | the `agent_*` events of the Run's attempts | in the attempt's hash chain, under the actor of the Run's Assistant; never a prompt, a tool argument, a tool output, reasoning text or the text of an error (INV-HRN-03, INV-HRN-10) |
 | outcome | the Run's terminal status, its `last_error`, one `agent_run_<status>` event and the attempt's end | changed together by whichever process ends the Run (PI-15); a reason code says why (INV-HRN-05) |
@@ -137,7 +138,11 @@ makes the step. Its `details` use only the ledger's allow-list of detail keys.
 Reason codes (the ledger's `reason_code`, machine-readable, never an exception text):
 `empty_reply`, `internal_error`, `max_turns`, `worker_lost`, `run_failed`, `cancelled`, `expired`,
 `lease_expired`, `outcome_unknown`, and, since the coding agent's phase 3, `context_exhausted` (a
-coding Run whose context cannot fit its model's window, [016](../016-coding-agent/data-model.md)).
+coding Run whose context cannot fit its model's window, [016](../016-coding-agent/data-model.md)), and,
+since 2026-12-23, `reply_cut_off` and `reply_broken` (a coding Run whose second reply in a row that was of no
+use reached its limit of output tokens, or did not arrive whole), `reply_withheld`, `model_away` and `billing_away`
+(one whose provider held the reply back, whose model's service gave none, or whose call the platform's billing
+service did not admit or settle) and `unverified` (one whose work the project's own tests do not bear out).
 `run_failed` is the code for a failure that none of the others names; the Run's `last_error` is
 always one of the fixed texts of `utilities/safe_errors.py`. The coding agent's events (its calls,
 its sessions, its pushes and its context's condensation) are events of the attempt too, with

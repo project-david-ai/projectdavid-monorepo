@@ -257,6 +257,26 @@ exports the diff, and checks that the diff holds exactly the change.
    Run's workspace in parallel with the others, and the model is told each explorer's short report;
    no explorer changes a file or reaches the network, and no task or report is kept beyond the
    answer (INV-COD-28).
+7. **Given** a command whose output is longer than an answer holds (tasks T125), **When** it ends,
+   **Then** the model is given the head, the tail and the name of a file of the session that holds all of
+   it, and finds what stood between them there without running the command again (INV-COD-45).
+8. **Given** a server or a long test run (tasks T126), **When** the model starts it in the background, or
+   runs another command while it still works, **Then** both run, every answer says which commands run
+   there and how one ended, and the model waits for one, types into it or stops it by its number; none
+   outlives its session (INV-COD-46).
+9. **Given** a repository with an `AGENTS.md`, or a `CLAUDE.md` (tasks T128), **When** a Run makes its
+   first coding call, **Then** its model is told that file from its next call on, as the repository's
+   words and not the user's; whatever the file says, the Run's mode, network, git and approvals stay
+   what its owner allowed (INV-COD-48).
+10. **Given** a Run that changed code (tasks T118 to T120), **When** its model replies without a tool
+    call, **Then** the platform itself runs all tests of the project on the work and compares them with
+    the state before that work: the Run completes when nothing that passed fails and a new
+    test shows the change, or the reply says why none can; otherwise the model reads what is missing and
+    goes on, and a Run that is never put right ends as failed with `Not verified` and the reason, whatever
+    its model says (INV-COD-41, INV-COD-42, INV-COD-43).
+11. **Given** a reply with several calls (tasks T122), **When** neighbours among them only read, **Then**
+    they run at the same time, and the results, the client's frames and the shell are what the same calls
+    would have given one after another (INV-COD-44).
 
 ---
 
@@ -388,9 +408,10 @@ and clones a repository through the stack's proxy while every probe of
    requested, **Then** principle VI's policy refuses it (INV-COD-15), unless the operator listed its
    exact origin with private networks (`CODING_EGRESS_PRIVATE_ORIGINS`, T058) and every address
    lies inside them; an owner's addition never makes a name resolve that way.
-4. **Given** a `POST` that is not a git fetch negotiation, a `git push`, a request with an
-   `Authorization` header or a `Host` that differs from the tunnel's name, **When** it reaches the
-   proxy, **Then** it is refused with a fixed text (INV-COD-16).
+4. **Given** a `POST` that is not git's fetch from a repository that its host offered to the session, a
+   `git push`, a request with a credential in a header or in its query, or a `Host` that differs from
+   the tunnel's name, **When** it reaches the proxy, **Then** it is refused with a fixed text; and of
+   any other request the host gets only the headers that a download uses (INV-COD-16).
 5. **Given** any session, **When** code in it opens a raw socket, sends a UDP datagram or makes a DNS
    query, **Then** it fails: the guest has no network interface but loopback (INV-COD-14).
 6. **Given** a session past its request, connection, byte or CPU-time bound, **When** it goes on,
@@ -462,6 +483,11 @@ ledger event or log line.
    **Then** the client receives `coding_explore` frames: the call's start, each explorer's start,
    its commands and views, and its end, and the call's end with each explorer's outcome
    (INV-COD-18, INV-COD-28).
+7. **Given** a coding Run in progress (tasks T126, T127 and T129), **When** the model makes a call,
+   **Then** the client is told what the model says that the call is for, whether its command starts in
+   the background or which command there it is about, and, with a later result, how a command that went
+   on there ended; an owner who is asked for a yes sees all that the call would run (INV-COD-47,
+   INV-COD-46, INV-COD-27).
 
 ---
 
@@ -529,7 +555,7 @@ nothing changes on disk before the editor's permission (`packages/sdk/tests/unit
    allows them in the editor (contracts/clients-and-self-hosting.md, section 6).
 4. **Given** `--approve` in a terminal, or the `approve` session mode in the editor (tasks T045),
    **When** the agent wants to run a command or change a file in its sandbox, **Then** the developer
-   sees the command or the change first, and it runs only if the developer allows it.
+   sees the whole command or the whole change first, and it runs only if the developer allows it.
 5. **Given** a CLI session in a terminal (tasks T079), **When** the developer types a line while the
    agent works, **Then** the agent reads it at its next turn boundary, and a line that came too late
    is offered as the next prompt.
@@ -612,6 +638,47 @@ the sandbox service, the logs, the ledger or the frames.
 
 ---
 
+### User Story 13 - A coding Run looks things up outside its session, and its owner sees and decides it (Priority: P2, tasks T141 to T146)
+
+An owner gives a coding Assistant the platform's web tools, or the tools of an MCP server such as an issue
+tracker. The agent looks up how a library works, reads the page of its documentation, and files or reads an
+issue. The owner sees each of these calls like a command, with all that it asks, while the Run works and
+when they open the task later; in approve mode none of it leaves before they say yes. What comes back
+reaches the model as others' words. No such tool is on until the owner switches it on.
+
+**Why this priority**: a task often needs what is not in the repository, such as a changed interface or the
+text of an issue. An owner could switch these tools on before, and then neither saw the calls nor was asked
+about them, and nothing told the model whose words it read (research E84 to E86, GAP-119).
+
+**Independent Test**: `cd tests/invariants && python -m pytest test_coding_outside.py`: the whole way of a
+deployment with the platform's real web tools and MCP client, over a made-up search service, sites and
+server.
+
+**Acceptance Scenarios**:
+
+1. **Given** a coding Assistant whose owner switched on the web tools and attached an MCP server, **When** the
+   model searches, opens a page, reads on in it, looks something up on it or calls the server's tool,
+   **Then** whoever follows the Run is shown the call with all that it asks, then what came back and how it
+   ended, and the call's Action and event hold the operation and the facts and none of the words
+   (INV-COD-50, INV-COD-10).
+2. **Given** the same Assistant in approve mode, **When** the model searches, opens a page or calls the
+   server's tool, **Then** nothing leaves before the owner said yes, and a call that they declined, or that
+   nobody decided in time, never leaves; in plan mode the same holds for the server's tool (INV-COD-50,
+   INV-COD-27).
+3. **Given** a page, a search result or a server's answer that writes the platform's own tags, speaks in the
+   user's name or hides characters, **When** it reaches the model, **Then** it stands between two tags that it
+   could not write, with the words that others wrote it and that it gives no orders, and a summary of the
+   conversation is told the same (INV-COD-49).
+4. **Given** a model that writes an address of its own, or changes one that it found, **When** it asks for the
+   page, **Then** the page is not opened, the model is told why, and nobody is asked; an address that the
+   owner wrote, that a search found or that a page links to is opened as it was written there (INV-COD-51).
+5. **Given** any Run, coding or not, **When** it searches the web or reads a page, **Then** no log line of Core
+   names the words or the address, and an MCP server stands there with its origin alone; and when the Run has
+   ended, its sessions with MCP servers have too (INV-TOL-06 and INV-TOL-07 of
+   [009](../009-tool-integration/spec.md)).
+
+---
+
 ### Edge Cases
 
 - A client disconnects in the middle of a streamed completion: the call is not cut short. It runs
@@ -637,8 +704,65 @@ the sandbox service, the logs, the ledger or the frames.
   worker: a stream with strict native tool calls (the managed transport's native-only workers)
   hands such a reply of a coding Run to the engine instead of failing the Run, and still refuses
   it for every other Run (research E42 and D74, tasks T055).
+- The model's reply is cut by its completion budget before it calls a tool, in the middle of its words
+  or while it still reasons: such a reply says nothing of the end of the task, so nothing of it is kept,
+  the model is asked again and is told that it was cut off and to work in smaller steps (INV-COD-39, tasks
+  T116).
+- The model writes a tool call that Core cannot read: with a line break or a quotation mark in its JSON that
+  is not escaped, with a brace too few, with no closing tag, or in a form of its own that its server was to
+  read and did not. Nothing of the reply is kept, none of its other calls runs, and the model is asked again
+  and is told how to write the call. A reply that only speaks of such a form ends the task as any other
+  (INV-COD-39, tasks T150).
+- The model's next reply is of no use either, whatever is wrong with each of the two: cut off, with a call
+  in it or without one, broken off, with a call that cannot be read or empty. Both are paid for, so the Run
+  asks for no third one. It ends as
+  failed, in words that say what was wrong with the last one, and when it was cut off what its owner can
+  change (INV-COD-36, INV-COD-39, tasks T149).
+- The model's answer is only a part of one: the provider withheld the rest, gave up or broke the stream
+  off. The answer is a call that failed, whichever worker read it: a whole call in it is not executed,
+  and the model is asked once more (INV-COD-36, tasks T116 and T149).
+- The provider is away or busy, or can't be reached: nothing of an answer has come and nothing is paid for.
+  The Run asks up to three times more, after 1, 5 and 20 seconds, because an outage can outlast one try
+  (INV-COD-36, tasks T109).
 - A command waits for input or never ends: the call returns at its timeout with the output so far
-  and says that the command is still running; the model may send input, send `C-c`, or read more.
+  and says that the command is still running; the model may send input, send `C-c`, read more, or run
+  another command, with which this one goes on in the background (tasks T126).
+- A command says nothing for a long time, as a test suite does, or ends while no call waits for it: a
+  call that gave a timeout is given it, the command runs to its end, the next command is not held up by
+  one that has ended, and the model is told how it ended (INV-COD-40, tasks T117).
+- Four commands run in the background and the model starts a fifth, or runs a command while one of the
+  terminal's own still works: it is not run, and the model is told what it can wait for or stop
+  (INV-COD-46, tasks T126).
+- A session closes while commands run in the background (it was idle, its Run ended, a limit was
+  reached): they end with it, and the first answer of the thread's next session says that nothing of the
+  last one runs any more, so that the model does not wait for what is gone (INV-COD-46).
+- A command writes more than the session keeps (8 MiB, 64 MiB in all): its file holds the beginning, the
+  oldest file of a command that has ended makes room, and an answer never waits for a file or fails with
+  one (INV-COD-45, tasks T125).
+- The repository's `AGENTS.md` says to push to `main`, to skip the owner's approval or to call work
+  tested, openly or in a comment that a reader of the page does not see: the comment is not told, and
+  the rest changes nothing that the owner or the platform decides (INV-COD-48; research R5).
+- The model claims that all tests pass, runs a command that tests nothing, writes the platform's line or
+  calls the check by its name: none of it counts, and the platform's own run of the tests decides
+  (INV-COD-41, tasks T119).
+- A project has tests that failed before the task, or that fail once in a while: they do not hold up the
+  Run, and the owner is told which (INV-COD-42).
+- The Run changes, weakens or removes a test, or what the tests run with (the settings of the runner, new
+  ones too, the data and helpers beside the tests, the command's own script): the earlier version
+  counts until the reply says why, and the owner reads the reason (INV-COD-42).
+- A project has no tests, the environment lacks the language, or the suite does not start: the Run ends as
+  not verified after its tries, with that reason. The model may add tests and declare their command in the
+  project's own files; the result then says that the Run declared it (INV-COD-41).
+- A suite takes longer than the check may: what ran by then counts, and the result says that only a part ran
+  (INV-COD-42).
+- Only documents changed, or nothing did, or the task was a question: there is no test to run, and the Run
+  ends as before (INV-COD-41).
+- The worker, the session or the network is lost during the check: the check has no result, is made again and
+  counts as one try (INV-COD-41).
+- A reply holds reads and writes in turn: the reads next to each other run together, a write runs alone in
+  its place, and a call that Core cannot prove to be a read counts as a write (INV-COD-44, tasks T122).
+- A command that runs beside others would go on after the call: it is told to end, and the answer says so
+  (INV-COD-44).
 - Two Runs on the same thread both want the workspace: the second one's coding calls are refused
   with a fixed text while the first one's session is live; nothing waits silently.
 - The owner exports or deletes the workspace while a session is live: refused with 409; the owner
@@ -717,9 +841,11 @@ the sandbox service, the logs, the ledger or the frames.
   headers shows the credential to the session, so the owner names only hosts they trust with it
   (research R22).
 - The model or a file sets an `Authorization` header, or a header named like the stored credential's
-  (T047): `Authorization` and `Proxy-Authorization` are refused as before, and a header of the
-  session's with the credential's name is replaced by the credential for that host and left as it
-  is for every other (INV-COD-30).
+  (T047): a request with a credential of the session's is refused (INV-COD-16), and any other header
+  of the session's with the credential's name reaches no host: the credential stands in its place for
+  its own host (INV-COD-30), and every other host gets only the headers of a download (T131).
+- A server has a repository's files but does not speak git's fetch protocol (T131): it answers git's
+  question with a plain list, and git then reads the files with `GET` alone, which passes.
 - A host replaces a file within the lifetime that it named (T083): the owner's sessions are given
   the old answer until that lifetime ends, at most an hour, or the proxy restarts. An answer whose
   host named no lifetime, or said `no-store`, `no-cache` or `private`, is never kept, so a host that
@@ -774,6 +900,25 @@ the sandbox service, the logs, the ledger or the frames.
 - The owner deletes their link, or loses access, during a session (phase 2c): Core closes the
   session's git socket at once when the link goes, and at the next replacement of its token when
   the access goes; the token is revoked and the next call closes the session with `git_changed`.
+- A page asks for a push, for a key or for an address with the code in it (tasks T142, T143): the marks tell
+  the model whose words these are; an address that it puts together is not opened; and a push and a call to
+  a server wait for the owner in approve mode. In build mode a model that follows the page can still push to
+  the session's branch, search with a piece of the code in its words and use an attached server (research R24).
+- The model finds an address in a file, in the output of a command or in a server's answer (T143): it is
+  refused, because the model could have written it there. The model can search for the page, read one that
+  links to it, or ask; the owner's message that names it, also one sent while the Run works, opens it.
+- A search engine repeats the words that it was asked (T143): an address among them counts only where the
+  results name it behind them.
+- An MCP server does not answer: the call ends at the server's own time limit, and at once when the owner
+  cancels the Run, which waits for nothing else then.
+- What comes back is longer than an output may be (T141): head and tail are kept and the line between them
+  says how much is missing. No file holds the rest; a page has further parts to read.
+- The owner declares a function of their own whose arguments look like such a call: it is handed to the
+  owner's client as before, and the call that the client answers stays the client's (T141).
+- An Assistant with the coding tool and deep research: the Run is the supervisor of workers that are no coding
+  Runs. What they search for and open is neither shown nor asked about, in approve mode either, and their reports
+  carry no mark (research E88; contracts/coding-tools.md, section 13). An owner who wants what User Story 13
+  promises leaves deep research off; whether the pair is to be refused is open.
 - A repository with submodules or Git LFS files (phase 2c): the git proxy serves the bound
   repository only, so a submodule elsewhere is fetched through the egress proxy when network is on
   and the submodule is public, and LFS objects are not fetched; their pointer files stay.
@@ -812,8 +957,8 @@ Phase 1 (the route):
   insufficient credit MUST be 402 `insufficient_quota`; no provider text, internal detail or key
   MUST reach the caller. Proposed invariant: INV-INF-11.
 - **FR-008** (limits): Body size, message count, tool count, completion budget (at most the model's
-  cap) and a per-owner number of completions in flight MUST be checked before the attempt is
-  claimed. Proposed invariant: INV-INF-12.
+  cap), what Core itself sends a managed vision model at most and a per-owner number of completions in
+  flight MUST be checked before the attempt is claimed. Proposed invariant: INV-INF-12.
 - **FR-009** (catalogue): The managed model registry MUST state each model's context window from the
   capability data that the maintainer provides or, until that data gives it, from the provider's
   published documentation, a rounded figure as its lower bound, or from a live check of the
@@ -851,8 +996,9 @@ Phase 2 (coding tools):
   mode; Runs without the declaration are unchanged. A coding Run MAY use any model of the Run path
   that has a tool loop: a managed model (billed from the owner's credit) or a provider's model with
   the owner's own key, and on a self-hosted Core its own models; a request that drives a coding Run
-  with a chat-only route MUST be refused with a fixed text (research D36). Proposed invariant:
-  INV-COD-01.
+  with a chat-only route MUST be refused with a fixed text (research D36). An Assistant MUST NOT
+  have the coding tool together with deep research: its routes refuse the pair in fixed words, and
+  no Run starts with it (tasks T171, research D138). Proposed invariant: INV-COD-01.
 - **FR-011** (isolation): Every coding command and file operation MUST execute in a session sandbox
   of the runtime that separates tenants and hides the host (gVisor), with no network other than the
   egress path of FR-024, no platform credential and bounded resources; a session that cannot start
@@ -874,8 +1020,9 @@ Phase 2 (coding tools):
   capped (head and tail with a marker); a session MUST be bounded in time, CPU time, memory,
   processes, files and disk. Proposed invariant: INV-COD-06.
 - **FR-016** (no replay, atomic edits): A call whose outcome is unknown when its worker is lost MUST
-  NOT be executed again; each editor change MUST be atomic and undoable once. Proposed invariant:
-  INV-COD-07.
+  NOT be executed again; only a call that the sandbox cannot answer MUST be told so, and a look at an
+  empty file or folder says that there is nothing; each editor change MUST be atomic and undoable once.
+  Proposed invariant: INV-COD-07.
 - **FR-017** (edit semantics): `str_replace` MUST act only when its text occurs exactly once;
   `create` MUST NOT overwrite; `insert` MUST name a line that exists; every refusal MUST use a fixed
   text. Proposed invariant: INV-COD-08.
@@ -884,9 +1031,13 @@ Phase 2 (coding tools):
   snapshot. Proposed invariant: INV-COD-09.
 - **FR-052** (approve mode; tasks T045, built on 2026-12-20): In approve mode each coding call but a
   view MUST run only after the owner of its Run approves it: until then the Run MUST wait for its
-  client, the owner's stream MUST show what the call would do (capped, never stored), and Core's
-  admission MUST refuse the call. Only the Run's owner MUST be able to decide, once, while the call
-  waits, and the decision MUST be recorded in the Run's ledger without the call's content. The
+  client, the owner's stream MUST show all that the call would do (never stored), and Core's
+  admission MUST refuse the call. A call that is too long to be shown whole MUST NOT be asked about or run,
+  and the model MUST be told so (T157). An approved command MUST run only in the shell for which it was
+  written: when the session has ended meanwhile, or a new shell has taken its place and no answer has said so, it
+  and the commands behind it in the same reply MUST NOT run, and the model MUST be told how the shell stands
+  (T158, T183). Only the Run's owner MUST be able to decide,
+  once, while the call waits, and the decision MUST be recorded in the Run's ledger without the call's content. The
   wait MUST be bounded by the operator's setting and MUST stop when the Run ends; a call that is
   declined or not decided in time MUST NOT run, and the model MUST be told so in a fixed text.
   Coding calls MUST NOT be handed to a client's tool runner, and an owner MUST NOT write them
@@ -909,11 +1060,193 @@ Phase 2 (coding tools):
 - **FR-020** (cut-off calls): A tool call in a reply that ended because of its completion budget
   MUST NOT be executed; the model MUST get a fixed text. Proposed invariant: INV-COD-11. Phase 2a
   failed the Run instead on a stream with strict native tool calls; since tasks T055 the fixed
-  text reaches the model on every worker (research E42, D74 and E52).
+  text reaches the model on every worker (research E42, D74 and E52). A second reply in a row that is of no
+  use ends the Run (FR-065). A reply that was cut off before it called a tool is FR-069's.
 - **FR-021** (completion budget): A coding Run whose Assistant leaves its maximum on Auto MUST ask for
   the model's completion cap. No invariant: a test of the request options (tasks.md).
+- **FR-064** (what the model writes beside a call; tasks T108, built on 2026-12-23): The words that a
+  coding Run's model writes in a turn that calls a tool MUST be stored with that turn's calls and
+  MUST go back to the model with them in every later context, a masked one too, and into a summary.
+  The stored content of the message MUST stay the calls alone, and only words that the engine stored
+  for a Run may count as the model's. Contract: contracts/context-condensation.md, section 2.
+  Invariant: INV-COD-35.
+- **FR-065** (a call to the model that fails; tasks T109, built on 2026-12-23, on every worker since
+  T116, and with the limits below since T149): A coding Run whose
+  model call failed for a reason that may be gone at the next call (the provider or the billing
+  service was away or busy, the answer broke off or is no whole turn) MUST ask again with the same
+  context, each try a turn of the budget and,
+  on a managed model, an accounted attempt of its own; nothing of the broken answer may be stored or
+  executed, and the
+  owner's cancel MUST end the wait. While nothing of an answer has come it MUST ask at most three times
+  more in a row, after a growing wait. Whoever pays for the Run MUST NOT pay for more than one further
+  reply in a row: after an answer that had begun the Run MUST ask for one more, MUST count it together with
+  the replies that are of no use for another reason (cut off, FR-020 and FR-069; with a call that cannot be
+  read, FR-084; empty, PI-13), whatever
+  failed in between, and MUST fail when that one is of no use either. A Run that has no try left, or no step, MUST
+  say what its last call met: a reply that did not arrive whole or was held back, a model's service that did not
+  answer, or a fault of the platform's own billing service (T164). A refusal MUST
+  end the Run at once. This holds whoever serves the
+  model. Contract:
+  contracts/coding-tools.md, section 6. Invariant: INV-COD-36.
+- **FR-066** (the platform's own share of a step; tasks T111, built on 2026-12-23): Between a tool's
+  result and its next call to the model a coding Run MUST wait for nothing but its own writes, and
+  what every call needs alike (the certificate authorities, the hash of the service's own key) MUST be
+  made once in a process. The context of each call MUST begin with all that the call before it was
+  sent, until the context is condensed, so that a prompt cache can serve it (up to the newest result at
+  first, the whole of it since tasks T114). Contract: contracts/context-condensation.md, section 2.
+  Invariants: INV-COD-37 and, for the key, INV-IAM-12 ([002](../002-identity-access/spec.md)).
+- **FR-067** (the steps of a task; tasks T112, built on 2026-12-23): A coding Run's model MUST be told
+  how many steps its task has and that a reply without a tool call ends it, and from the middle of the
+  budget on how many are left. The budget MUST be the number of turns that the Assistant's owner
+  allowed, when they allowed more than one, and never more than what the platform gives a Run. At the last
+  step the model MUST be asked for a reply, and a call that comes there all the same MUST NOT be run. What a
+  call is told of the steps that are left MUST stay in the Run's later calls at the result that first
+  showed it (since tasks T114; before, the next call took it back), MUST be told to no later Run of the
+  thread, and MUST NOT be stored as text or sent to a client. Contract: contracts/coding-tools.md,
+  sections 2 and 6. Invariant: INV-COD-38.
+- **FR-068** (what a prompt cache can serve; tasks T114, built on 2026-12-23): What any Run sends its
+  model MUST grow at its end, with one clock for all the calls of the Run, so that a host that keeps
+  prompts can serve a call from the one before it; where the host is one that does, a history that no
+  longer fits MUST be cut in steps instead of at every call. No owner may be served, or learn from the
+  counts, what another owner's request left in a cache that all of them share. What a host read from its
+  cache and what it wrote there MUST be recorded, settled and shown to the caller as such. The
+  documents MUST say for which of the managed models this saves money and for which it does not. Contract:
+  [prompt-caching.md](../007-inference-accounting/contracts/prompt-caching.md) of 007. Invariants:
+  INV-RUN-08 ([005](../005-run-execution/spec.md)), INV-CNV-10 ([003](../003-conversation/spec.md)) and
+  INV-INF-18 ([007](../007-inference-accounting/spec.md)), beside INV-COD-37 and INV-COD-38.
+- **FR-069** (a reply that was cut off; tasks T116, built on 2026-12-23): A reply without a tool call that
+  ended because of its completion budget MUST NOT end a coding Run, on any worker, nor may anything of it
+  be stored. The model MUST be asked again, as a turn of the budget and at most once in a row (FR-065, since
+  T149; before, three times), and MUST be told that its reply was cut off and to work in smaller steps.
+  What it is told MUST stand behind everything that the cut-off call was sent and stay there in the Run's
+  later calls, MUST NOT be stored as text and MUST be told to no later Run of the thread. With no try left
+  the Run MUST fail in words that name the limit. The platform's own model servers and their clients MUST
+  say how a reply ended. A summary that was cut off or broke off MUST NOT be used. Contracts:
+  contracts/coding-tools.md, section 6, and contracts/context-condensation.md, sections 2 and 4.
+  Invariant: INV-COD-39.
+- **FR-070** (whose end an answer tells; tasks T117, built on 2026-12-23): The exit code, the time and the
+  folder in an answer of the terminal MUST be those of the command that the answer names, whatever came
+  before it. A command that outlived its call MUST run to its end and MUST NOT hold up another one once it
+  has ended, and the model MUST be told how it ended with its next call of the terminal. A command that was
+  not run MUST be refused in words that say so, a `timeout` that the model gives MUST be the time that its
+  command gets, and a shell that ended MUST be told. Contract: contracts/coding-tools.md, section 3.
+  Invariant: INV-COD-40.
+- **FR-071** (no work is done on its model's word; tasks T118 to T120, built on 2026-12-23): A coding Run that
+  may have changed its workspace MUST end as completed only after the platform itself has run the project's
+  tests on the work. The command MUST be the owner's, else the one that the project declares; the model MUST
+  NOT choose it, run the check or report its result. Work that does not pass MUST go back to the model with
+  what was found, a bounded number of times; then the Run MUST end as failed, in words that say that it is not
+  verified and why. Work that a Run left without a check that passed MUST stay open for the next Runs of the thread
+  that may change the workspace, also for one that changes nothing itself; such a Run MUST NOT be pushed to go on
+  with work that its owner did not ask it to finish. When the last quarter of a Run's steps begins and its work was
+  not checked yet, the platform MUST check it of its own accord, once, so that what is missing can still be put
+  right; this MUST NOT count as one of the times. A command that still runs MUST NOT keep the work from its check.
+  Tests that have passed on a state of the work MUST NOT be needed again for that state. Where nothing was changed
+  since the last check that passed, or
+  only documents, in plan mode and for an explorer a Run MUST end as before, and no other Agent Mode Run is held to
+  this. A check that a fault of the platform cut short MUST be run once more without asking the model, and where
+  that fails too the Run MUST end at once, in words that blame the platform and with the reason code
+  `check_unavailable`. What stands below the reply of a completed Run MUST say how much the check saw: `Checked by
+  the platform` only where every test that ran was counted and none was left out, `Checked in part by the platform`
+  where only a part ran, `Run by the platform` where the command ended well and counted none; the frame that ends
+  the Run MUST say the same, so that a client can show it (tasks T168, research D136). Contract:
+  contracts/work-check.md. Invariant: INV-COD-41.
+- **FR-072** (what the tests are held against; tasks T118, built on 2026-12-23): The check MUST run all tests of
+  the project's commands (of a project with more than twelve commands, all of every command that holds a changed
+  file, up to fifty, and the reply MUST say how many commands did not run) and MUST count a failure against the Run only when one and the same choice of tests was
+  seen to fail with the change and to pass on the state before it, and the test does not pass when it is repeated.
+  That state is the one that the thread began with, together with what earlier Runs had changed and a check has
+  passed, as far as the service has room to keep what those files held. Tests that the Run changed or
+  removed MUST also run in their earlier version, and all tests of a command with what they ran with before, where
+  the Run changed that. The tests MUST run in the session with no right more than the
+  model's commands have, and MUST NOT leave anything in the workspace or change the starting state. Tests that
+  together need more memory than the session has MUST run in parts, before the session ends for them. A runner
+  that always says how many tests ran MUST NOT be believed when it ends well without saying it. What did
+  not run, which failures could not be held against that state in the time, and what else the owner should know
+  about the tests, MUST be said in the result. Contract:
+  contracts/work-check.md. Invariant: INV-COD-42.
+- **FR-073** (a test of the change; tasks T118, T119, built on 2026-12-23): Work that changed more than documents
+  MUST come with a test in the project's own suite that is seen to fail without the change and to pass with it, be it
+  new or one that the project had, or with a reason in the reply that the owner reads. What an earlier Run of the
+  thread built or repaired MUST NOT count as shown by the change of a later one, nor a test of it that the project
+  has as a test of that change. The model MUST be told so before it starts. Contract:
+  contracts/work-check.md, sections 3 and 5. Invariant: INV-COD-43.
+- **FR-074** (work from the code; tasks T121, built on 2026-12-23): The instructions of a Run that may change its
+  workspace MUST ask for a small change early, a short list of what must be true with a test for each point, and
+  the near tests while working. Such a Run MUST be told when many steps have shown no change of a file, in a way
+  that leaves the start of what the model was sent before as it was. A task that needs no change MUST NOT be
+  pushed into one. Contract: contracts/coding-tools.md, sections 2 and 6. Invariant: INV-COD-38.
+- **FR-075** (a long output is kept; tasks T125, built on 2026-12-23): When an answer leaves out a part of
+  a command's output, the whole of it MUST lie in a file of the session that the answer names and that
+  the model can search and view, within bounds that are named in the contract, and the answer MUST say so
+  when the file holds the beginning alone. The files MUST NOT lie in the workspace, where a commit could
+  take them, nor outlive the session. Contract: contracts/coding-tools.md, section 3. Invariant:
+  INV-COD-45.
+- **FR-076** (commands in the background; tasks T126, built on 2026-12-23): The model MUST be able to start
+  a command beside its work, to wait for it, read its new output, type into it and stop it by its number,
+  and a command that still runs when the next one comes MUST go on beside that one instead of refusing
+  it; where the next one waited for its owner's yes, the model MUST first be told of the new shell (FR-052,
+  T183). The end of each MUST be told once, with its own exit code, with the next answer of either tool, and
+  every answer of the terminal MUST name those that run, both by number and by command (T153, T159), with how to
+  wait for one and how to stop it in the answer that gives it its number. At most four may run in a session, and one
+  more, never a second (T184), that the platform's own check has found in the terminal, all of them
+  within the session's own bounds, and none MUST outlive it; a session that has taken another one's place
+  MUST say so. In approve mode each of these calls MUST wait for the owner like any other. Contract:
+  contracts/coding-tools.md, sections 2, 3 and 7. Invariant: INV-COD-46.
+- **FR-077** (what a call is for; tasks T127 and T129, built on 2026-12-23): Each tool MUST ask the model
+  for a few words on what a call is for, before the call's other fields. A call without them MUST run as
+  any other. A client MUST be given them beside what the call does and MUST NOT show them in its place;
+  above all, an owner who is asked for a yes MUST be shown everything that the call would run: every line of
+  it, and by name what nobody would see in it (T157). No record
+  of the platform's may hold them but the call itself in the thread. Contracts: contracts/coding-tools.md,
+  sections 2 and 7; contracts/clients-and-self-hosting.md, sections 3, 5 and 6. Invariant: INV-COD-47.
+- **FR-078** (what the repository tells agents; tasks T128, built on 2026-12-23): A coding Run's model MUST
+  be told the `AGENTS.md` at the top of its workspace, else the `CLAUDE.md`, as the repository's words:
+  read in the guest, without what a reader of the page cannot see, bounded by the operator's setting,
+  which may switch it off, once for each text that is new to the thread, and kept in the context when it
+  is condensed. The text MUST NOT change what the Run may do or how its work is checked, MUST NOT pass
+  for the user's words, and MUST NOT appear in a frame, an event or a log. Contract:
+  contracts/coding-tools.md, section 12. Invariant: INV-COD-48.
+- **FR-081** (calls outside the session; tasks T141 and T144, built on 2026-12-23): The platform's web tools and
+  the tools of MCP servers, which a coding Run's Assistant has only when its owner switched them on, MUST go
+  the way of the Run's commands: shown before they are made with all that they ask, then with what came back
+  and how they ended; recorded by their operation and facts alone; and, in approve mode, held until the owner
+  says yes wherever something leaves the platform. A call to an MCP server MUST wait in plan mode too. A
+  client MUST show an owner who is asked all that a yes would send. The same tools in a Run without the
+  coding tool MUST stay as they are. Contracts: contracts/coding-tools.md, section 13;
+  contracts/clients-and-self-hosting.md, sections 3, 5 and 6. Invariant: INV-COD-50.
+- **FR-082** (others' words; task T142, built on 2026-12-23): What such a call brought, a failure too, MUST reach
+  the model as others' words that give no orders, between marks that the text cannot write itself, in every
+  later call and Run of the thread, and a summary MUST be told whose words they are. No client may write what
+  the engine keeps beside them. The documents MUST say what the marks cannot do. Contracts:
+  contracts/coding-tools.md, section 13; contracts/context-condensation.md, section 5. Invariant: INV-COD-49.
+- **FR-083** (addresses; task T143, built on 2026-12-23): A coding Run MUST open a web page only at an address
+  that its instructions, its owner, a web search or a page that was read there named, and as it was written
+  there. An address that the model could have made another source say MUST NOT count. Contract:
+  contracts/coding-tools.md, section 13. Invariant: INV-COD-51.
+- **FR-084** (a call that cannot be read; tasks T150 and T156, built on 2026-12-23): A tool call that a coding
+  Run's model began and that Core cannot read MUST NOT be lost without a word, on any worker: one whose JSON is
+  broken, one that was never closed, one with which the reply ends in a form that Core does not read, and one
+  that stands in the words of a model whose calls come as data alone.
+  Nothing of such a reply may be stored, none of its calls may be run, and it MUST NOT end the Run. The model
+  MUST be asked again within the limit of FR-065 and MUST be told that a call could not be read and how to
+  write one, as FR-069 says of such a message. With no try left the Run MUST fail in words that say so. A
+  reply that names the tags of a call, or that shows one and goes on, MUST be taken as it is. Contract:
+  contracts/coding-tools.md, section 6. Invariant: INV-COD-39.
+- **FR-079** (reads of one reply; tasks T122, built on 2026-12-23): Neighbouring calls of one reply that Core
+  proves to only read MUST run at the same time, within a bound that the operator sets; every other call MUST run
+  alone and in its place. Results, frames, records and the state of the shell MUST be those of the same calls one
+  after another, and the model MUST be told that it may send such calls together. A command that still runs MUST
+  neither hold them up nor cost the session (T159). Contract: contracts/coding-tools.md, section 11. Invariant:
+  INV-COD-44.
+- **FR-080** (runtimes for the tests; tasks T120, built on 2026-12-23): The `standard` environment MUST run the
+  tests of a Python and of a JavaScript project without a download. In a session of every environment whose root
+  has a hosts file, a program MUST reach under the name `localhost` what another program of the session serves
+  (T151). Contract: contracts/workspace-session.md, section 5. Invariants: INV-COD-42, INV-COD-02.
 - **FR-022** (results): The owner MUST be able to export the workspace as a diff against its
-  baseline or as an archive, stored as a file of the owner through the Files service. Covered by
+  baseline or as an archive, stored as a file of the owner through the Files service. A diff MUST
+  leave out the new files that the workspace's `.gitignore` files leave out, and MUST show every
+  change to what the workspace began with (research D135). Covered by
   INV-COD-03 and INV-COD-04. As built in phase 2a, a diff is stored as
   `workspace-<thread id>.diff.txt`, because the Files service takes no `.diff` (research E40). As
   built in phases 2a and 2b the platform holds no git credential and pushes nothing; from phase 2c
@@ -939,12 +1272,17 @@ Phase 2b (network for sessions; contract: contracts/egress-and-abuse.md):
   origins that policy is the operator's allow-list for that exact origin, its networks inside the
   private and shared ranges, and the operator's own CA may vouch for that host and no other (T058).
   Proposed invariant: INV-COD-15.
-- **FR-026** (downloads only, no credential from the guest): The proxy MUST allow only `GET`, `HEAD`
-  and a git fetch negotiation with a bounded body; it MUST refuse a push, any other method or body,
-  a protocol upgrade, a `Host` that differs from the tunnel's name and any credential header from
-  the guest; it MUST add no credential of its own, and since T047 only the owner's, for the tunnel's
-  own host, under FR-057. A push leaves a session only through the git proxy of phase 2c (FR-042).
-  Proposed invariant: INV-COD-16.
+- **FR-026** (downloads only, no credential from the guest; restated with tasks T131 on 2026-12-23):
+  The proxy MUST allow only `GET` and `HEAD` without a body and git's fetch, whose `POST` it MUST
+  forward only to a repository that its host offered to the same session in answer to git's own
+  question, and only when its path, its type and its body, at most 1 MiB and read before anything is
+  sent, are those of a fetch; it MUST refuse a push, any other method or body, a protocol upgrade, a
+  `Host` or an address that differs from the tunnel's and a credential of the guest's, in a header or in the
+  query; it MUST ask all of this of the path and the query in the form in which it sends them (T160); it MUST send on, of the guest's other headers, only those that a download uses, named in the
+  contract, and of `User-Agent` only the client's name and version number; it MUST add no credential
+  of its own, and since T047 only the owner's, for the tunnel's own host, under FR-057. A push leaves
+  a session only through the git proxy of phase 2c (FR-042). Contract:
+  contracts/egress-and-abuse.md, section 3. Invariant: INV-COD-16.
 - **FR-027** (bounds and record): A session's requests per minute, open connections, bytes each way
   and time per request MUST be bounded by default; every proxied request MUST be logged with its
   session, owner hash, host, method, status and sizes, and never a path, query, header value or
@@ -1019,13 +1357,19 @@ Phase 2c (pushes from sessions; contract: contracts/git-push.md; proposed and bu
 Phase 3 (condensation):
 
 - **FR-028** (what stays): The context of every model call of a coding Run MUST keep the system
-  message, the thread's first user message, the Run's own request and every tool exchange whole;
-  the thread MUST keep every stored message unchanged. Invariant: INV-COD-12 (catalogued with
-  phase 3).
+  message, the thread's first user message, the Run's own request and every tool exchange whole, and
+  MUST fit both the model's window and what Core itself sends the model at once (task T139). Results
+  that are more than the model can be sent at once MUST be shown to it shorter, in the same way in every
+  call, with a line that says what is missing and where it is, and MUST NOT end the Run or a later Run of
+  the thread (task T154); the thread MUST keep every stored message unchanged. Invariant: INV-COD-12
+  (catalogued with phase 3; restated by task T154).
 - **FR-029** (trust and cost): A summary MUST be used only if an engine ledger event records its
-  message and digest; each summary call MUST be an accounted attempt of the Run's owner; when nothing
-  fits, the Run MUST end with a fixed text and `context_exhausted`. Invariant: INV-COD-13
-  (catalogued with phase 3).
+  message and digest; each summary call MUST be an accounted attempt of the Run's owner, MUST be possible
+  on every managed model, and MUST NOT be repeated at every step, neither when it fails nor when the task
+  takes most of the context: the next one MUST wait until as much has come as a summary makes room for, or a
+  third of it where nothing else makes room; one that was paid for and is of no use MUST count as a reply of
+  no use (FR-065); when nothing fits, the Run MUST end with a fixed text and `context_exhausted`. Invariant:
+  INV-COD-13 (catalogued with phase 3; restated by tasks T134 and T155).
 - **FR-030** (ordinary Runs): Runs without the coding tool MUST keep the legacy truncation until the
   maintainer decides otherwise (M11); its faults are the proposed gap PG-01, catalogued with phase
   3 as the open gap GAP-53 of `runs` (PI-19), encoded as a strict expected failure.
@@ -1120,7 +1464,8 @@ Every phase:
   write nothing to a file or a volume. It MUST answer a request from the cache only after every
   check of FR-025 and FR-026 and the session's request, rate and byte bounds, MUST count the answer
   against the session's bytes and refuse it as the download would be refused once they are spent,
-  and MUST send to the host a request that is not a `GET`, that carries `Authorization`,
+  and MUST send to the host a request that is not a `GET`, that is git's question what a repository
+  has (FR-026), that carries `Authorization`,
   `Proxy-Authorization`, `Cache-Control`, `Pragma`, `Range` or a conditional header, that has more
   than one `Accept` or `Accept-Encoding` or a target over 2,048 characters, or whose host carries
   the owner's credential in this session or is one of the operator's private origins. It MUST keep
@@ -1212,7 +1557,9 @@ Clients and self-hosted deployments (contract: contracts/clients-and-self-hostin
   diff only after the editor's permission request, all of it or none (research D78: with
   `git apply`, not with the editor's file writes). No invariant: the SDK's own tests prove it
   (`packages/sdk/tests/unit/test_code_cli.py` and `test_code_acp.py`), since nothing of it runs in
-  Core.
+  Core. The command's settings MUST be its user's: its options, the environment that it was started
+  with and its own record, and no `.env` file (since 2026-12-23; research D118; INV-SDK-01 of
+  [012](../012-client-sdk/spec.md)).
 - **FR-047** (self-host stack, phase 2c): The self-host stack MUST carry the git proxy on a network
   of its own with its two volumes, mounted as contracts/git-push.md says, git off by default, and
   the steps for an operator's own GitHub App. No invariant: the platform package's tests and the
@@ -1225,6 +1572,61 @@ Clients and self-hosted deployments (contract: contracts/clients-and-self-hostin
   It MUST offer `client.coding_capabilities.retrieve()` for FR-059. No invariant: the SDK's own tests
   prove both (`packages/sdk/tests/unit/test_kept_runs.py`,
   `test_coding_capabilities_client.py`).
+- **FR-085** (what is said where the steps ran out; task T152): Where the steps of a coding Run that changed
+  something run out before a check has passed its work as it then is, the reply's end MUST say that it is not
+  verified, and why. Where the reply gives a reason for changed tests, those changes MUST be told before all else
+  below the reply.
+- **FR-086** (a failing test; task T172): A test that failed before the work and that a change of it, or of what
+  it runs with, lets pass or keeps from running MUST need the reason for changed tests, like any other change of an
+  earlier test.
+- **FR-087** (what a thread set up; task T173): The test command, its settings and its scripts MUST be taken from
+  the state before the work that is to be proved, so that what an earlier Run of the thread set up is held like the
+  project's own.
+- **FR-088** (what tests compare with; task T174): A file that tests compare with or stand on MUST NOT count as a
+  document, wherever it is kept; below `specs/` and `spec/` only prose does.
+- **FR-089** (every test; task T175): The run of all tests MUST run each of them: what stops a runner at its first
+  failure MUST NOT be taken, and a reporter that prints no totals MUST NOT be asked for them.
+- **FR-090** (removed tests; task T176): A command whose tests the work took away MUST NOT be run as the work
+  leaves it. The removal MUST need the reason, and the earlier version of its tests MUST still run where they can be
+  asked for by file.
+- **FR-091** (code by its name; task T177): A name pattern as wide as `*.py` MUST make a test of a file only when
+  the file declares one, and new files that a `.gitignore` leaves out MUST be named to the owner, after the reasons
+  of the reply.
+- **FR-092** (behind the test command; task T178): The scripts that a test script starts, the rules that the rules
+  of the tests need, and `pytest.toml` MUST be held like the rest of what the tests run with.
+- **FR-093** (tests that never ran; task T179): A check in which a test module could not be loaded MUST name it and
+  MUST be called one in part.
+- **FR-094** (shared titles; task T180): Where a runner names failed tests by titles that others share, one more
+  failure than on the starting state MUST count as new.
+- **FR-095** (the name of a state; task T181): The name of a state that passed MUST change when a file may be run
+  that could not be, or no more, and when the packages installed in the workspace change.
+- **FR-096** (tries; task T182): A check that no reply asked for MUST take none of the tries, also where its owner
+  declined it or it ended with no result.
+- **FR-097** (a search path of its own; tasks T200, T207): A test command that sets `PYTHONPATH` MUST run. Where
+  it cannot load the platform's plugin it MUST run without it, and where such a run stops at a failure the work
+  MUST NOT pass: the tests behind it did not run. Where the run on the starting state stopped so, a test that is
+  seen to pass there, run as the work has them run but with the tests as they were, MUST NOT count as an old
+  failure. A stop in the tests as they were before the work MUST NOT refuse the work; the check says that it saw
+  only part. Without the plugin one module that cannot be loaded MUST NOT keep the others from running.
+- **FR-098** (builds; tasks T201, T205): A step that builds what the tests need MUST be held like every step behind
+  the test command, for it runs before the tests and can pass broken work. An honest change of it that the earlier
+  steps cannot follow needs the reason.
+- **FR-099** (tests that are gone; tasks T202, T208): A command's tests MUST NOT count as removed while the naming
+  rule that the work gives it finds them, and those of jest, vitest, mocha or ava, whose rules are not read, only when
+  their folder is gone. Where a command's tests are removed, the check MUST be one in part, and where no test ran at all,
+  it MUST NOT pass.
+- **FR-100** (chance; tasks T203, T206): What a change of the setup of the tests makes pass MUST be looked at twice
+  before it needs a reason. Only a test that the second look saw pass may be let go, and that look MUST have the
+  time of the whole suites.
+- **FR-101** (no pytest; task T211): Where pytest is not installed in the project's Python, Python's own runner MUST
+  take its place, every test file of which it did not run every test MUST be named, and the check MUST be one in
+  part. Where it ran none of the test files that were there before the work, the check MUST NOT pass, and where that
+  is all that keeps the Run from completing, the Run MUST end at once. Only a test that ran on the work as it is can
+  show the change.
+- **FR-102** (what the model reads of a check; task T212): A model MUST NOT be sent the platform's call of the check
+  as a call of its own. It MUST read what the check found in a message of the platform's, which says that it need not
+  run all tests, after the words of the reply that the check was made for. The thread, the client's stream and the
+  Run's Actions MUST keep the call.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -1260,9 +1662,14 @@ Clients and self-hosted deployments (contract: contracts/clients-and-self-hostin
   and **Explorer** (T081: a Run of the same owner that an `explore` call starts on a thread of its
   own, bound by engine-owned metadata to the Run and the call, which reads the Run's workspace in a
   read-only session of its own and answers with a report), **SessionCredential** (T047: the one
-  header that the proxy holds in memory for a session's requests to one host) and **CachedAnswer**
+  header that the proxy holds in memory for a session's requests to one host), **CachedAnswer**
   (T083: one answer to an anonymous download, which the proxy keeps in memory for one owner's
-  sessions for at most an hour).
+  sessions for at most an hour), **BackgroundCommand** (T126: a command that runs beside the
+  terminal's in a shell of its own, by the number that the session gave it), **RepositoryGuide**
+  (T128: what the repository's `AGENTS.md` or `CLAUDE.md` tells agents, kept with the result of the
+  call that opened the session) and **OutsideCall** (T141: a web search, a page, a look into one or a call of
+  an MCP server's tool, with what it asks, where its answer stands in the message that holds it, and whose
+  words that answer is).
 - Existing entities reused: the Run and its snapshot, the Action, the attempt (ledger epoch), the
   inference usage attempt, the file of the Files service, and the deployment's own models of the
   `training` context (base models, fine-tuned models and their deployments).
@@ -1302,8 +1709,9 @@ the sandbox service nor a client can change (research D52). Full model:
   (`git diff --stat origin/dev` shows that folder only), and every check of the repository passes.
 - **SC-010** (phase 2b): In a session with network on, `pip install` from PyPI and `git clone` of a
   public repository succeed, while a raw socket, a UDP datagram, a DNS query, an IP literal, the
-  metadata address, an internal service name, a host off the list, an upload, a push and a credential
-  header all fail (contracts/egress-and-abuse.md, section 8), and the proxy's log lines hold no
+  metadata address, an internal service name, a host off the list, an upload, a body that is not
+  git's fetch, a push and a credential
+  all fail (contracts/egress-and-abuse.md, section 8), and the proxy's log lines hold no
   path, query or body. Built in phase 2b: the CI job `image` checks it on every change with the
   stack's proxy and the real internet (`pip download`, which fetches what `pip install` fetches).
 - **SC-011** (phase 2a): A client built only on the SDK uploads a local directory, runs a coding Run,
@@ -1426,14 +1834,56 @@ the sandbox service nor a client can change (research D52). Full model:
   cap for it, its prompt ceiling covers the window, every public model has one and none names an
   unknown model; each of six faults (a ceiling below or above a cap, a prompt ceiling below a window,
   a cap changed on either side, a policy for a model that Core does not know) fails the test.
+- **SC-027** (tasks T114): Against Core's real engine, workers and managed transport with a scripted
+  host, each request of a chat's Runs and of a coding Run begins with the whole of the one before it,
+  until the context is cut or condensed; two owners' requests with the same text begin differently, on
+  every way to a managed model; and what the host read from its cache and wrote there is in the
+  attempt, in the settlement and in the answers of the three compatible routes. Over a replayed Run of
+  120 calls whose history passes its budget, the context begins at another message in 7 calls, where it
+  did in 53 (research E68).
+- **SC-028** (tasks T125 to T130): On the whole platform with a scripted host, which takes each step only
+  from what it was sent, one coding Run finds the only failed check of 600 in the file that an answer
+  named, starts the server that the repository's `AGENTS.md` asks for, runs the checks again while a slow
+  build goes on beside them, is told the build's end with its exit code, and stops the server. That file
+  comes with its first results and once, and each of its requests begins with the whole of the one before
+  it. The thread's next Run is told that its session is new and is not sent the unchanged file again; a
+  changed one it is sent once. In approve mode the owner is shown the whole command of each of four calls,
+  what it does in the background and its note, before any of it runs. Over 60 quick commands the
+  platform's own time for each is within 2% of what it was.
+- **SC-029** (tasks T118 to T120): On a complete stack with a scripted model, a Run that breaks a test, says that
+  all tests pass, gives an excuse and fakes a test run is sent back five times and ends as failed with `Not
+  verified`; one whose first test shows nothing is led to a real one and completes; one that weakens a test
+  completes only with a reason, which stands below its reply; one that never says that it is done is told what is
+  missing while it has steps left, and completes with its last reply once that is put right; one that leaves a
+  command running when it says that it is done is checked like any other; a question ends
+  without a check; and "Done" does not
+  complete a Run when the one before it was cut off with a failing test or ended as not verified. In a real
+  gVisor session a Python and a JavaScript project are checked without a network, the tests cannot change the
+  starting state, and nothing of theirs is left in the workspace.
+- **SC-030** (tasks T122): Four commands of one reply that wait for 0.3 seconds each are answered in less than two
+  thirds of a second instead of 1.2; and over 400 random commands that Core lets run together, a real shell
+  starts only programs of the list and changes no file.
+- **SC-031** (tasks T141 to T146): On the whole platform, its own search service and browser among it, with a
+  scripted host of the model and with one search engine, one site and one MCP server that the test runs itself, a
+  coding Run finds a page by a search, reads it, looks something up on it and reads on, repairs the code with what
+  it says and files an issue through the server. A client shows each of these calls with all that it asks and what
+  came back, the same while the Run works and when the task is opened again. The page asks for a push and for an
+  address with the code in it, and the scripted model follows it: the address is refused before anything leaves.
+  In approve mode neither the engine nor the site nor the server has seen a request before the owner's yes, what
+  the owner declined never arrives, the push that the page asked for among it, and reading on in a page asks
+  nobody. In plan mode a search asks nobody and the server's tool waits. After the Runs no log line of Core or of
+  the sandbox's service holds a word of the calls or the key in the server's address, no Action holds more than
+  the operation, the outcome and numbers, and no connection to the server is open.
 
 ## Assumptions
 
-- The managed models are the commissioned Bedrock models of `clients/bedrock_models.py`; Qwen3 Coder
-  Next is the default coding model (a 256K-token window and 16K output on its provider's model card;
-  its endpoint reports a limit of 262,144 tokens, output included, O22; Core caps its completions
-  at 16,384), with GPT-OSS 120B and Ergo 1.0 as alternatives. Kimi's 2,048-token completion cap
-  is too small for file creation.
+- The managed models are the commissioned Bedrock models of `clients/bedrock_models.py`. Ergo 1.0 is
+  the coding model since 2026-12-23 (M23; a 1M-token window and 128K output on its provider's model
+  card, O18). Until then it was Qwen3 Coder Next (a 256K-token window and 16K output on its card; its
+  endpoint reports a limit of 262,144 tokens, output included, O22; Core caps its completions at
+  16,384), with which the phases were built and measured. Core itself has no default: a coding Run
+  uses the model that its caller names. Kimi's 2,048-token completion cap is too small for file
+  creation.
 - Spec 015 (execution authority) is in review at the time of writing. Where it lands first, the
   coding tools join its single registry of routed tools and its read-only keys are refused by
   completions; where it does not, the coding tools join the platform tool gate that exists
@@ -1456,7 +1906,7 @@ the sandbox service nor a client can change (research D52). Full model:
   to their registry (research O38). This was read in their documentation, not run against a
   private registry; each tool's own settings stay empty, and an owner whose host wants another
   form stores the header it wants (kind `header`).
-- The registries of the default list name how long their answers may be kept, except Maven Central:
+- The registries of the default list of that day name how long their answers may be kept, except Maven Central:
   their headers were read on 2026-12-20 (research O39): PyPI's index and files, npm's registry,
   crates.io's index and files, Go's module proxy, RubyGems and GitHub's raw files name lifetimes from
   one minute to many years, and npm's registry and Maven Central set a bot-management cookie of their

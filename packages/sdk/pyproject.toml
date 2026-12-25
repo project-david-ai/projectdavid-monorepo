@@ -48,7 +48,7 @@ acp = ["agent-client-protocol>=1.1.0,<2"]
 dev = ["agent-client-protocol>=1.1.0,<2"]
 
 [project.scripts]
-projectdavid-code = "projectdavid.cli.code:main"
+projectdavid-code = "projectdavid_code:main"
 
 [tool.setuptools.package-data]
 "projectdavid" = ["py.typed"]

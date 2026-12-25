@@ -1285,6 +1285,21 @@ def test_a_head_request_is_never_answered_from_the_cache_and_keeps_nothing(proxy
 
 
 @pytest.mark.invariant("INV-COD-31")
+@pytest.mark.invariant("INV-COD-16")
+def test_what_a_repository_has_is_asked_of_its_host_before_every_fetch(proxy, upstream):
+    """git's question before a fetch is about this moment, and its answer lets a fetch through: it
+    is neither given from the cache nor kept, whatever lifetime its host names."""
+    question = "/octocat/Hello-World.git/info/refs?service=git-upload-pack"
+    assert download(proxy, proxy.open(), question).text.startswith("v1:")
+    assert download(proxy, proxy.open(), question).text.startswith("v2:")
+    # A target that is not git's question is a download like any other.
+    other = question + "&a=1"
+    assert download(proxy, proxy.open(), other).text.startswith("v1:")
+    assert download(proxy, proxy.open(), other).text.startswith("v1:")
+    assert (upstream.asked(question), upstream.asked(other)) == (2, 1)
+
+
+@pytest.mark.invariant("INV-COD-31")
 def test_an_answer_is_kept_for_the_request_that_asked_in_that_way_and_no_other(proxy, upstream):
     def ask(path, host="pypi.org", *extra):
         return download(proxy, proxy.open(), path, host, *extra)

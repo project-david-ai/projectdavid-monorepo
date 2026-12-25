@@ -24,6 +24,7 @@ import re
 import select
 import socket
 import subprocess
+import sys
 import tarfile
 import threading
 import time
@@ -33,6 +34,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, Generator, Iterator, List, Optional, Set, Tuple, Union
 
+SDK = Path(__file__).resolve().parents[2]
 NOW = 1_766_000_000
 DONE = b"data: [DONE]\n\n"
 #: In a Run's frames: where the connection of the stream that reads them is lost (``{"cut": True}``).
@@ -128,6 +130,65 @@ def _waits(action_id: str, seconds: float, approved: List[Dict[str, Any]]):
         "declined": [_not_run(action_id, "declined")],
         "expired": [_not_run(action_id, "expired")],
     }
+
+
+#: What a coding Run asked outside of its session, by its call (tasks T144).
+OUTSIDE_CALLS = {
+    "act_s": ("perform_web_search", "web_search", {"query": "stable sort `python`"}),
+    "act_r": ("read_web_page", "web_read", {"url": "https://docs.example/sort"}),
+    "act_p": (
+        "scroll_web_page",
+        "web_scroll",
+        {"url": "https://docs.example/sort", "page": 1},
+    ),
+    "act_f": (
+        "search_web_page",
+        "web_find",
+        {"url": "https://docs.example/sort", "query": "timsort"},
+    ),
+    "act_m": (
+        "mcp_a1b2c3d4_create_issue",
+        "mcp_call",
+        {
+            "server": "Tracker",
+            "name": "create_issue",
+            "arguments": '{\n  "title": "Sort is slow",\n  "labels": []\n}',
+        },
+    ),
+}
+
+
+def outside_frames(mode: str, asks: List[str], seconds: float = 5) -> List[Dict]:
+    """A Run that searches the web, reads a page and calls an MCP server's tool: the calls in
+    ``asks`` wait for the owner's decision, and the page can't be read."""
+    frames: List[Dict[str, Any]] = []
+    for action_id, (tool, operation, asked) in OUTSIDE_CALLS.items():
+        about = {"action_id": action_id, "tool": tool, "operation": operation, **asked}
+        failed = operation == "web_read"
+        ran = [
+            {
+                "type": "web_status",
+                "tool": tool,
+                "tool_call_id": f"call_{action_id}",
+                "status": "failed" if failed else "success",
+                "message": "THE TOOL'S OWN WORD",
+            },
+            {"type": "coding_output", "action_id": action_id, "content": "OTHERS SAY"},
+            {
+                "type": "coding_result",
+                "action_id": action_id,
+                "outcome": "failed" if failed else "ok",
+                "exit_code": None,
+                "duration_ms": 9,
+                "truncated": operation == "web_search",
+            },
+        ]
+        frames.append({"type": "coding_call", "mode": mode, **about})
+        if action_id in asks:
+            frames.append({"type": "coding_approval", "seconds": int(seconds), **about})
+            ran = [_waits(action_id, seconds, ran)]
+        frames += ran
+    return frames
 
 
 def approve_frames(seconds: float = 5) -> List[Dict[str, Any]]:
@@ -231,6 +292,23 @@ def git(root: Path, *arguments: str) -> str:
         ["git", *arguments], cwd=root, check=True, capture_output=True, text=True
     )
     return done.stdout
+
+
+def installed_command(folder: Path) -> List[str]:
+    """How a shell or an editor starts ``projectdavid-code``: by the program that pip writes for
+    the entry point in pyproject.toml, here written into ``folder``."""
+    entry = re.search(
+        r'^projectdavid-code = "([\w.]+):(\w+)"$',
+        (SDK / "pyproject.toml").read_text(),
+        re.MULTILINE,
+    )
+    assert entry is not None, "the package installs no projectdavid-code"
+    module, function = entry.groups()
+    program = folder / "projectdavid-code"
+    program.write_text(
+        f"import sys\nfrom {module} import {function}\nsys.exit({function}())\n"
+    )
+    return [sys.executable, str(program)]
 
 
 def make_repo(root: Path) -> Path:

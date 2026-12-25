@@ -568,10 +568,10 @@ def usage_of(body) -> Optional[dict]:
         return None
     return {
         "input_tokens": body["prompt_tokens"],
+        # With `cache_write_tokens` where the model's host reports it.
         "input_tokens_details": {
-            "cached_tokens": body.get("prompt_tokens_details", {}).get(
-                "cached_tokens", 0
-            )
+            "cached_tokens": 0,
+            **body.get("prompt_tokens_details", {}),
         },
         "output_tokens": body["completion_tokens"],
         "output_tokens_details": {

@@ -274,6 +274,24 @@ def _bounded_id(value) -> str | None:
     return None
 
 
+def _claimed_actions(claims: dict) -> list[str]:
+    """The Actions that a coding token names: the one of a single call, or each of the calls of
+    one reply that run at the same time (INV-COD-44); an empty list for anything else.
+    """
+    if "action_ids" not in claims:
+        single = _bounded_id(claims.get("action_id"))
+        return [single] if single else []
+    named = claims["action_ids"]
+    if (
+        "action_id" in claims
+        or not isinstance(named, list)
+        or not 2 <= len(named) <= harness_vocabulary.CODING_TOGETHER_MAX
+        or not all(_bounded_id(value) for value in named)
+    ):
+        return []
+    return named
+
+
 def _close_session(run_id: str, attempt_id: str | None, reason: str) -> JSONResponse:
     """Refuse a coding call and tell the sandbox which sessions end with it (INV-COD-05)."""
     return JSONResponse(
@@ -296,6 +314,9 @@ def _admit_coding_call(claims: dict):
     session enforces (approve mode's approved calls run in build mode). A refusal executes
     nothing; when the attempt is over, it also closes that attempt's session.
 
+    Calls that run at the same time are admitted once, all of them or none (INV-COD-44): each
+    has an Action that passes the same checks, and is a view or a command.
+
     An explorer (tasks T081, INV-COD-28) works in plan mode on its parent's workspace: its
     calls are admitted only while its parent is in progress and the parent's ``explore`` call
     is open, and the answer names the parent's thread and the parent Run, which gives the
@@ -307,15 +328,15 @@ def _admit_coding_call(claims: dict):
         _deny_sandbox()
     subject = claims.get("sub")
     attempt_id = _bounded_id(claims.get("attempt_id"))
-    action_id = _bounded_id(claims.get("action_id"))
+    action_ids = _claimed_actions(claims)
     if not isinstance(subject, str) or not subject.startswith("run_"):
         _deny_sandbox()
     run_id = _bounded_id(subject.removeprefix("run_"))
-    if run_id is None or attempt_id is None or action_id is None:
+    if run_id is None or attempt_id is None or not action_ids:
         _deny_sandbox()
 
     with SessionLocal() as db:
-        # Lock order: Run, then the Action, then the attempt (spec 014).
+        # Lock order: Run, then its Actions, then the attempt (spec 014).
         run = db.execute(
             select(Run)
             .where(Run.id == run_id)
@@ -350,12 +371,16 @@ def _admit_coding_call(claims: dict):
             or db.get(User, run.user_id) is None
         ):
             return _close_session(run.id, None, "erasure")
-        action = db.execute(
-            select(Action)
-            .where(Action.id == action_id)
-            .with_for_update()
-            .execution_options(populate_existing=True)
-        ).scalar_one_or_none()
+        actions = (
+            db.execute(
+                select(Action)
+                .where(Action.id.in_(action_ids))
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+            .scalars()
+            .all()
+        )
         newest = recorder.latest_epoch(db, run.id, lock=True)
         if newest is None:
             _deny_sandbox()
@@ -366,15 +391,25 @@ def _admit_coding_call(claims: dict):
             return _close_session(run.id, attempt_id, "run_ended")
         if state != lease.HELD:
             _deny_sandbox()
-        if (
-            action is None
-            or action.run_id != run.id
+        # One Action for each name: none is unknown, and none is named twice.
+        if len(actions) != len(action_ids) or any(
+            action.run_id != run.id
             or recorder.status_text(action.status)
             in harness_vocabulary.TERMINAL_ACTION_STATUSES
+            for action in actions
         ):
             _deny_sandbox()
-        if coding_approval.refused_at_admission(coding, action):
+        if any(
+            coding_approval.refused_at_admission(coding, action) for action in actions
+        ):
             # Approve mode: a change or a command runs only with its owner's yes.
+            _deny_sandbox()
+        if len(actions) > 1 and any(
+            action.function_args
+            not in ({"operation": "view"}, {"operation": "command"})
+            for action in actions
+        ):
+            # Typed input, a reset or an edit never runs beside another call.
             _deny_sandbox()
         thread = db.get(Thread, run.thread_id)
         if thread is None or thread.owner_id != run.user_id:
@@ -417,7 +452,11 @@ def _admit_coding_call(claims: dict):
             "thread_id": workspace_thread,
             "run_id": run.id,
             "attempt_id": newest.id,
-            "action_id": action.id,
+            **(
+                {"action_ids": action_ids}
+                if len(action_ids) > 1
+                else {"action_id": action_ids[0]}
+            ),
             "mode": coding_tool.session_mode(coding["mode"]),
             "environment": coding["environment"],
             # The session's network (phase 2b): the Run's snapshot after the operator's

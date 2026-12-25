@@ -7,7 +7,6 @@ import os
 import uuid
 from abc import ABC, abstractmethod
 from contextlib import aclosing
-from datetime import datetime, timezone
 from typing import Any, AsyncGenerator, Dict, Optional, Union
 
 from projectdavid import StreamEvent
@@ -26,6 +25,7 @@ from src.api.entities_api.orchestration.engine.orchestrator_core import Orchestr
 
 # --- MIXINS ---
 from src.api.entities_api.orchestration.mixins.provider_mixins import _ProviderMixins
+from src.api.entities_api.services.coding_condensation import turn_note
 
 LOG = LoggingUtility()
 
@@ -318,6 +318,8 @@ class ErgoBaseWorker(
                     else None
                 ),
                 trunk=True,
+                structured_tool_call=self.USE_NATIVE_TOOLS,
+                native_research_tool_protocol=self.USE_NATIVE_TOOLS,
                 force_refresh=force_refresh,
                 agent_mode=agent_mode_setting,
                 decision_telemetry=decision_telemetry,
@@ -425,6 +427,7 @@ class ErgoBaseWorker(
 
             message_to_save = assistant_reply
             final_status = StatusEnum.completed.value
+            turn = self._judge_turn(run_id, assistant_reply, tool_calls_batch)
 
             if tool_calls_batch:
                 self._tool_queue = tool_calls_batch
@@ -453,24 +456,26 @@ class ErgoBaseWorker(
             defer_research_final = bool(
                 getattr(self, "_research_output_role", None) and not tool_calls_batch
             )
-            if message_to_save and not defer_research_final:
+            if message_to_save and not defer_research_final and turn.kept:
                 await self.finalize_conversation(
-                    message_to_save, thread_id, self.assistant_id, run_id
+                    message_to_save,
+                    thread_id,
+                    self.assistant_id,
+                    run_id,
+                    **turn_note(
+                        getattr(self, "_coding", None),
+                        assistant_reply,
+                        tool_calls_batch,
+                    ),
                 )
 
-            if not defer_research_final:
+            if not defer_research_final and turn.ends:
                 await self._native_exec.update_run_status(run_id, final_status)
 
-            if not tool_calls_batch and not defer_research_final:
+            if not tool_calls_batch and not defer_research_final and turn.ends:
                 yield json.dumps(
                     {"type": "status", "status": "complete", "run_id": run_id}
                 )
 
         finally:
             stop_event.set()
-
-    def _runtime_timestamp(self) -> str:
-        """Keep the automatic prompt cache prefix stable within each UTC hour."""
-        return datetime.now(timezone.utc).strftime(
-            "Today's date and time: %Y-%m-%d %H:00 UTC (hour precision)"
-        )

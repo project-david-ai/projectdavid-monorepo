@@ -5,8 +5,13 @@ Never parse a function from content or alter the managed transport terminal mark
 
 from contextlib import aclosing
 
+from src.api.entities_api.clients.call_faults import BrokenAnswer
+
 _OPEN = "<reasoning>"
 _CLOSE = "</reasoning>"
+#: How a reply ends that is whole, so one that has closed its reasoning. Any other may end inside of
+#: it: its budget cut it off there (``length``), or the provider withheld the rest.
+_WHOLE = frozenset({"stop", "tool_calls"})
 
 
 class ReasoningPrefix:
@@ -46,12 +51,13 @@ class ReasoningPrefix:
         reasoning, self.buffer = self.buffer[:cutoff], self.buffer[cutoff:]
         return reasoning, ""
 
-    def finish(self):
-        if self.state == "reasoning":
-            raise ValueError("Incomplete Bedrock GPT-OSS reasoning envelope")
-        content, self.buffer = self.buffer, ""
-        self.state = "content"
-        return content
+    def finish(self, finish_reason):
+        """What was held back until the reply ended, as (reasoning, content)."""
+        rest, self.buffer = self.buffer, ""
+        inside, self.state = self.state == "reasoning", "content"
+        if inside and finish_reason in _WHOLE:
+            raise BrokenAnswer("Incomplete Bedrock GPT-OSS reasoning envelope")
+        return (rest, "") if inside else ("", rest)
 
 
 async def normalize_reasoning(raw_stream):
@@ -80,9 +86,10 @@ async def normalize_reasoning(raw_stream):
                 continue
             reasoning, answer = parser.feed(content or "")
             if choice.get("finish_reason"):
-                answer += parser.finish()
+                held, rest = parser.finish(choice["finish_reason"])
+                reasoning, answer = reasoning + held, answer + rest
             if reasoning and (delta.get("reasoning_content") or delta.get("thinking")):
-                raise ValueError("Ambiguous GPT-OSS reasoning representation")
+                raise BrokenAnswer("Ambiguous GPT-OSS reasoning representation")
             clean = dict(delta)
             if content is not None or answer:
                 clean["content"] = answer
@@ -90,4 +97,4 @@ async def normalize_reasoning(raw_stream):
                 clean["reasoning_content"] = reasoning
             yield {**frame, "choices": [{**choice, "delta": clean}]}
     if parser.state == "reasoning" or parser.buffer:
-        raise ValueError("Incomplete Bedrock GPT-OSS content stream")
+        raise BrokenAnswer("Incomplete Bedrock GPT-OSS content stream")

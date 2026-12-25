@@ -26,6 +26,7 @@ from __future__ import annotations
 import ast
 import asyncio
 import base64
+import configparser
 import contextlib
 import errno
 import importlib
@@ -35,11 +36,14 @@ import logging
 import os
 import re
 import signal
+import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 import time
 import zipfile
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -64,6 +68,9 @@ from src.api.entities_api.services import coding_tool
 from src.api.entities_api.utilities import safe_errors
 
 from invariant_support import COMPOSE_SOURCES, SharedRedis, answer, principal
+
+#: The checkout itself, for the files that the copied trees of a mutant run do not hold.
+REPO_ROOT = Path(__file__).resolve().parents[2]
 
 validator = ValidationInterface()
 
@@ -124,13 +131,25 @@ def _engine_class():
                 self.on_turn(n + 1)
             kind = turn[0]
             if kind == "answer":
+                # As every worker ends a turn without calls: the engine says what becomes of it.
+                reply = turn[1] if len(turn) > 1 else "Done."
                 yield json.dumps(
-                    {"type": "content", "content": "Done.", "run_id": run_id}
+                    {"type": "content", "content": reply, "run_id": run_id}
                 )
-                yield json.dumps(
-                    {"type": "status", "status": "complete", "run_id": run_id}
-                )
+                self._provider_finish_reason = "stop"
+                end = self._judge_turn(run_id, reply, [])
+                if end.kept and self._coding:
+                    await self.finalize_conversation(
+                        reply, thread_id, self.assistant_id, run_id
+                    )
+                if end.ends:
+                    yield json.dumps(
+                        {"type": "status", "status": "complete", "run_id": run_id}
+                    )
                 return
+            if kind == "hang":
+                # a model whose reply does not come
+                await asyncio.Event().wait()
             calls = turn[1] if kind == "calls" else [(turn[1], turn[2])]
             if kind == "cut":
                 # the provider said the reply ended at its completion budget, and the worker
@@ -259,25 +278,75 @@ class _Sandbox:
     """The sandbox service as Core sees it: every call's token goes to Core's admission, and
     an admitted call answers what the test scripted (output lines, then the result)."""
 
-    def __init__(self, answer=None, fail=None):
+    def __init__(self, answer=None, fail=None, check=None, together=None):
         self.calls: list = []
         self.answer = answer or _ok
         self.fail = fail
+        #: The platform's own check before a Run may end (INV-COD-41), apart from the model's
+        #: calls. Unless a test says otherwise it finds that the Run changed nothing.
+        self.checks: list = []
+        self.check = check or _nothing_changed
+        #: The calls of one reply that run at the same time (INV-COD-44): a list for each
+        #: request. ``together`` gives their messages, each with the place of its call; unless a
+        #: test says otherwise the last call answers first.
+        self.groups: list = []
+        self.together = together or self._last_first
 
-    async def stream_call(self, token, tool, arguments):
+    async def stream_call(self, token, tool, arguments, follows=None):
         claims = jwt.decode(token, SECRET, algorithms=["HS256"])
         admitted = _admit(claims)
-        self.calls.append(
+        checks = tool == "check"
+        (self.checks if checks else self.calls).append(
             SimpleNamespace(
-                claims=claims, tool=tool, arguments=dict(arguments), admitted=admitted
+                claims=claims,
+                tool=tool,
+                arguments=dict(arguments),
+                admitted=admitted,
+                follows=follows,
             )
         )
         if self.fail is not None:
             raise self.fail
         if not isinstance(admitted, dict):
             raise ValueError("The sandbox refused the call.")
-        for message in self.answer(tool, dict(arguments)):
+        for message in (
+            self.check(dict(arguments))
+            if checks
+            else self.answer(tool, dict(arguments))
+        ):
             yield message
+
+    async def stream_calls(self, token, calls):
+        claims = jwt.decode(token, SECRET, algorithms=["HS256"])
+        admitted = _admit(claims)
+        group = [
+            SimpleNamespace(claims=claims, admitted=admitted, **call) for call in calls
+        ]
+        self.calls += group
+        self.groups.append(group)
+        if self.fail is not None:
+            raise self.fail
+        if not isinstance(admitted, dict):
+            raise ValueError("The sandbox refused the call.")
+        for message in self.together(calls):
+            yield message
+
+    def _last_first(self, calls):
+        answers = [
+            list(self.answer(call["tool"], dict(call["arguments"]))) for call in calls
+        ]
+        for place in reversed(range(len(calls))):
+            for message in answers[place]:
+                yield {**message, "call": place}
+
+
+def _checked(**facts):
+    """The answer of the sandbox to the platform's check, with these facts."""
+    return _result("", check={"unavailable": False, "touched": False, **facts})
+
+
+def _nothing_changed(arguments):
+    yield _checked()
 
 
 def _result(text, **facts):
@@ -323,6 +392,7 @@ def sandbox(monkeypatch):
         double = _Sandbox(**kwargs)
         double.closed = closed
         monkeypatch.setattr(coding_tool, "stream_call", double.stream_call)
+        monkeypatch.setattr(coding_tool, "stream_calls", double.stream_calls)
         return double
 
     install.closed = closed
@@ -514,6 +584,66 @@ def test_no_run_request_switches_the_tool_on_or_changes_it(db, make):
     assert coding_tool.run_declaration(db.get(Run, left_out.id)) is None
 
 
+@pytest.mark.invariant("INV-COD-01")
+def test_the_tool_and_deep_research_are_never_together(db, make, monkeypatch):
+    """Deep research hands work to workers of its own, which the tool's rules do not reach."""
+    from projectdavid_orm import Assistant
+
+    from src.api.entities_api.routers.assistants_router import (
+        create_assistant,
+        update_assistant,
+    )
+    from src.api.entities_api.services.runs_service import RunService
+
+    monkeypatch.delenv("CODING_ENVIRONMENTS", raising=False)
+    refused = (422, coding_tool.TEXT_NO_RESEARCH)
+    both = dict(tools=[DECLARED], agent_mode=True, deep_research=True)
+    assert coding_tool.declaration_refusal(
+        [DECLARED], agent_mode=True, deep_research=True
+    ) == (coding_tool.TEXT_NO_RESEARCH)
+    assert not coding_tool.declaration_refusal(
+        [_function("get_weather")], agent_mode=True, deep_research=True
+    )
+    owner = make.user()
+    caller = principal(owner.id)
+    body = validator.AssistantCreate(name="coder", model="model-x", **both)
+    assert answer(create_assistant, body, auth_key=caller) == refused
+
+    coder, researcher = (
+        create_assistant(
+            validator.AssistantCreate(name=name, model="model-x", **fields),
+            auth_key=caller,
+        )
+        for name, fields in (
+            ("coder", dict(tools=[DECLARED], agent_mode=True)),
+            ("researcher", dict(agent_mode=True, deep_research=True)),
+        )
+    )
+    for assistant, change in (
+        (coder, {"deep_research": True}),
+        (researcher, {"tools": [DECLARED]}),
+    ):
+        update = validator.AssistantUpdate(**change)
+        assert (
+            answer(update_assistant, assistant.id, update, auth_key=caller) == refused
+        )
+
+    # one that was stored with both before starts no Run with them; without the tool it may
+    stored = db.get(Assistant, coder.id)
+    stored.deep_research = True
+    db.commit()
+    body = validator.RunCreate(
+        id="run_both",
+        assistant_id=coder.id,
+        thread_id=make.thread(owner).id,
+        created_at=0,
+        expires_at=int(time.time()) + 10,
+        instructions="",
+    )
+    assert answer(RunService().create_run, body, user_id=owner.id) == refused
+    assert db.query(Run).count() == 0
+
+
 class _AssistantConfig:
     """The cached Assistant config the context builders read."""
 
@@ -614,6 +744,38 @@ def test_only_a_declared_agent_mode_run_is_offered_the_tools_in_its_own_mode(db,
 
 
 @pytest.mark.invariant("INV-COD-01")
+def test_the_model_is_told_the_folder_that_its_runs_environment_has(
+    db, make, monkeypatch
+):
+    """GAP-82: the block named /workspace also where an operator's environment has another
+    folder, so the model's first commands failed there."""
+    roots = {
+        "standard": {"root": "/opt/coding-environments/standard"},
+        "repo": {"root": "/srv/roots/repo", "workspace_path": "/testbed/"},
+    }
+    monkeypatch.setenv("CODING_ENVIRONMENTS", json.dumps(roots))
+    bundle = _bundle(db, make)
+    declared = coding_tool.run_declaration(bundle.run)
+
+    def told(environment):
+        coding = {**declared, "environment": environment}
+        block = _context(db, bundle, coding=coding)[0]["content"]
+        return block.split("### CODING WORKSPACE\n", 1)[1].split(". ", 1)[0]
+
+    assert told("standard") == "The workspace is at /workspace"
+    assert told("repo") == "The workspace is at /testbed"
+    monkeypatch.delenv("CODING_ENVIRONMENTS")
+    assert told("standard") == "The workspace is at /workspace"
+    # what the sandbox would refuse to start with names no folder, and breaks no context
+    for entry in ({}, {"workspace_path": ""}, {"workspace_path": 7}, "/testbed", None):
+        environ = {"CODING_ENVIRONMENTS": json.dumps({"repo": entry})}
+        assert coding_tool.workspace_path("repo", environ) == "/workspace", entry
+    for broken in ("", "{", "[]", "7"):
+        environ = {"CODING_ENVIRONMENTS": broken}
+        assert coding_tool.workspace_path("repo", environ) == "/workspace", broken
+
+
+@pytest.mark.invariant("INV-COD-01")
 def test_a_coding_run_cannot_be_driven_by_a_route_that_cannot_call_tools(db, make):
     bundle = _bundle(db, make)
     coding = coding_tool.run_declaration(bundle.run)
@@ -643,7 +805,8 @@ def test_a_coding_run_asked_for_at_the_route_reaches_its_model_and_its_sandbox(
 ):
     """The whole way of a deployment: the completions route, Core's own arbiter, selector and
     provider handler, and the worker they build. Only the provider's endpoint is scripted, and
-    the parser of calls written as text, a Rust extension that is not built for this suite."""
+    the parser of calls written as text, a Rust extension that is not built for this suite.
+    """
     from src.api.entities_api.orchestration.workers.togeterai.together_qwen import (
         TogetherQwenWorker,
     )
@@ -817,7 +980,9 @@ def _admission_bundle(db, make, *, mode="build"):
     return bundle
 
 
-def _open_action(bundle, session, tool, call_id, *, processing=False):
+def _open_action(
+    bundle, session, tool, call_id, *, processing=False, operation="command"
+):
     from src.api.entities_api.services.actions_service import ActionService
 
     service = ActionService()
@@ -826,7 +991,7 @@ def _open_action(bundle, session, tool, call_id, *, processing=False):
             tool_name=tool,
             run_id=bundle.run.id,
             tool_call_id=call_id,
-            function_args={"operation": "command"},
+            function_args={"operation": operation},
         ),
         harness_epoch_id=session.epoch_id,
     )
@@ -1059,7 +1224,7 @@ def test_a_call_is_admitted_after_its_worker_left_the_run_waiting_for_the_answer
             (
                 "calls",
                 [
-                    ("terminal", {"command": "ls"}),
+                    ("terminal", {"command": "make"}),
                     ("file_editor", {"command": "view", "path": "/workspace/a.py"}),
                 ],
             ),
@@ -1094,7 +1259,9 @@ def _approve_play(db, bundle, script, decide, monkeypatch, *, seconds=30):
     """
     from src.api.entities_api.services import coding_approval
 
-    monkeypatch.setattr(coding_approval, "approval_seconds", lambda environ=None: seconds)
+    monkeypatch.setattr(
+        coding_approval, "approval_seconds", lambda environ=None: seconds
+    )
     waiting: list = []
 
     def on_frame(frame):
@@ -1294,13 +1461,9 @@ def test_a_call_that_is_declined_or_not_decided_in_time_never_runs(
     assert written[-1] == StatusEnum.completed.value
     events = _events(db, run.id)
     assert [
-        e.details["outcome"]
-        for e in events
-        if e.event_type == v.CODING_CALL_FINISHED
+        e.details["outcome"] for e in events if e.event_type == v.CODING_CALL_FINISHED
     ] == [outcome]
-    assert [
-        e.details for e in events if e.event_type == v.CODING_CALL_DECIDED
-    ] == (
+    assert [e.details for e in events if e.event_type == v.CODING_CALL_DECIDED] == (
         [{"tool_name": "file_editor", "outcome": "declined", "operation": "create"}]
         if decision
         else []
@@ -1308,9 +1471,278 @@ def test_a_call_that_is_declined_or_not_decided_in_time_never_runs(
     stored = _stored(db)
     assert CONTENT_CANARY not in stored and PATH_CANARY not in stored
     # a decision after the end of the wait changes nothing
-    assert answer(
-        coding_approval.decide, action.id, bundle.owner.id, "approve"
-    ) == (409, coding_approval.TEXT_NOT_WAITING)
+    assert answer(coding_approval.decide, action.id, bundle.owner.id, "approve") == (
+        409,
+        coding_approval.TEXT_NOT_WAITING,
+    )
+
+
+#: A call for each text that an owner decides on, without that text.
+SHOWN_TEXTS = [
+    ("terminal", "command", {}),
+    ("file_editor", "path", {"command": "undo_edit"}),
+    ("file_editor", "file_text", {"command": "create", "path": "/workspace/a"}),
+    ("file_editor", "old_str", {"command": "str_replace", "path": "/workspace/a"}),
+    ("file_editor", "new_str", {"command": "insert", "path": "/workspace/a"}),
+]
+
+
+@pytest.mark.invariant("INV-COD-27")
+@pytest.mark.parametrize(
+    "tool, name, more", SHOWN_TEXTS, ids=[t[1] for t in SHOWN_TEXTS]
+)
+def test_an_owner_is_shown_all_of_a_call_or_is_not_asked_and_nothing_runs(
+    db, make, sandbox, no_pause, monkeypatch, tool, name, more
+):
+    """A yes runs the whole call, so none may hold a part that its owner was not shown."""
+    from src.api.entities_api.services import coding_approval
+
+    # what the operator lets an output take bounds nothing that an owner decides on
+    monkeypatch.setenv("CODING_MAX_OUTPUT_CHARS", "200")
+    double = sandbox()
+    bundle = _bundle(db, make, mode="approve")
+    middle = 30_000 // 2 - len(CONTENT_CANARY)
+    whole = f"{'a' * middle}{CONTENT_CANARY}".ljust(30_000, "b")
+    long, fits = ({**more, name: text} for text in (whole + "c", whole))
+    frames, run, waiting = _approve_play(
+        db,
+        bundle,
+        [("call", tool, long), ("call", tool, fits), ("answer",)],
+        lambda frame: "approve",
+        monkeypatch,
+    )
+
+    # the longer one was asked about by nobody and never reached the sandbox
+    (wait,), (ran,) = waiting, double.calls
+    assert (ran.tool, ran.arguments) == (tool, fits)
+    assert wait.frame["action_id"] == ran.claims["action_id"]
+    # the one that was asked about was shown whole, where the call is named as well
+    assert wait.frame[name] == whole
+    first, second = [f for f in _coding_frames(frames) if f["type"] == "coding_call"]
+    assert second["action_id"] == wait.frame["action_id"]
+    if name in second:
+        assert second[name] == whole and len(first[name]) < 5_000
+    # why it was not run is told to the model, with the way on, and to whoever follows the Run
+    told = [m.content for m in _tool_messages(db, bundle.thread.id)]
+    assert told[0] == coding_approval.TEXT_TOO_LONG != told[1]
+    assert "more than 30,000 characters" in told[0] and "smaller calls" in told[0]
+    call, output, result = [
+        f for f in _coding_frames(frames) if f["action_id"] == first["action_id"]
+    ]
+    assert (call["type"], output["type"]) == ("coding_call", "coding_output")
+    assert output["content"] == told[0][:200]
+    assert (result["type"], result["outcome"]) == ("coding_result", "refused")
+    action = db.get(Action, first["action_id"])
+    assert (action.status, action.result) == (
+        "completed",
+        {
+            "operation": wait.frame["operation"],
+            "outcome": "refused",
+            "output_chars": 0,
+            "truncated": False,
+            "duration_ms": 0,
+        },
+    )
+    assert _status(run) == "completed" and CONTENT_CANARY not in _stored(db)
+
+
+@pytest.mark.invariant("INV-COD-27")
+def test_a_yes_is_for_the_shell_in_which_the_last_command_ran(
+    db, make, sandbox, no_pause, monkeypatch
+):
+    """The sandbox is told after which command another one was written, and it finds that shell
+    gone: nothing behind it in the same reply is asked about, and what the model writes after it
+    was told is for the new shell."""
+    from src.api.entities_api.services import coding_approval
+
+    gone = coding_approval.TEXT_OTHER_SESSION
+
+    def answer(tool, arguments):
+        if arguments["command"] == "rm -rf ./*":
+            yield _result(gone, outcome="refused", rest=gone, session_opened=True)
+        else:
+            yield _result("[exit code: 0]", exit_code=0)
+
+    double = sandbox(answer=answer)
+    bundle = _bundle(db, make, mode="approve")
+    steps = [["cd build"], ["rm -rf ./*", "make", "y"], ["cd build && rm *"], ["make"]]
+    script = [
+        (
+            "calls",
+            [("terminal", {"command": each, "is_input": each == "y"}) for each in step],
+        )
+        for step in steps
+    ]
+    frames, run, waiting = _approve_play(
+        db, bundle, [*script, ("answer",)], lambda frame: "approve", monkeypatch
+    )
+    assert _status(run) == "completed"
+    asked = [wait.frame["command"] for wait in waiting]
+    assert asked == ["cd build", "rm -rf ./*", "cd build && rm *", "make"]
+    assert [call.arguments["command"] for call in double.calls] == asked
+    ids = [call.claims["action_id"] for call in double.calls]
+    # each names the command before it, but the first one and the one that knows of the new shell
+    assert [call.follows for call in double.calls] == [None, ids[0], None, ids[2]]
+
+    told = [m.content for m in _tool_messages(db, bundle.thread.id)]
+    assert told[1:4] == [f"{coding_tool.TEXT_NEW_SESSION}\n{gone}", gone, gone]
+    assert "Make the call again if it still fits" in gone
+    results = [f for f in _coding_frames(frames) if f["type"] == "coding_result"]
+    assert [f["outcome"] for f in results] == ["ok"] + ["refused"] * 3 + ["ok"] * 2
+    assert [f.get("new_session") for f in results] == [None, True] + [None] * 4
+    # who follows the Run reads why
+    shown = [f for f in _coding_frames(frames) if f["type"] == "coding_output"]
+    assert [f["content"] for f in shown] == [gone] * 3
+    kept = [
+        action.result.get("approval")
+        for action in db.query(Action)
+        .filter(Action.run_id == run.id, Action.tool_name == "terminal")
+        .order_by(Action.turn_index, Action.triggered_at)
+    ]
+    assert kept == ["approved"] * 2 + [None] * 2 + ["approved"] * 2
+
+
+@pytest.mark.invariant("INV-COD-27")
+def test_nothing_behind_a_command_that_ends_the_shell_is_asked_about(
+    db, make, sandbox, no_pause, monkeypatch
+):
+    """The model wrote the rest of its reply for the shell that this command ended."""
+    from src.api.entities_api.services import coding_approval
+
+    gone = coding_approval.TEXT_OTHER_SHELL
+
+    def answer(tool, arguments):
+        ended = {"new_shell": True} if arguments["command"] == "exit" else {}
+        yield _result("[exit code: 0]", exit_code=0, **ended)
+
+    double = sandbox(answer=answer)
+    bundle = _bundle(db, make, mode="approve")
+    steps = [["exit", "rm -rf ./*", "make"], ["make"]]
+    script = [
+        ("calls", [("terminal", {"command": each}) for each in step]) for step in steps
+    ]
+    frames, run, waiting = _approve_play(
+        db, bundle, [*script, ("answer",)], lambda frame: "approve", monkeypatch
+    )
+    assert _status(run) == "completed"
+    assert [wait.frame["command"] for wait in waiting] == ["exit", "make"]
+    ids = [call.claims["action_id"] for call in double.calls]
+    # the next reply's command names the one that ended the shell: the model has read of it
+    assert [call.follows for call in double.calls] == [None, ids[0]]
+    told = [m.content for m in _tool_messages(db, bundle.thread.id)]
+    assert told[1:3] == [gone, gone]
+    results = [f for f in _coding_frames(frames) if f["type"] == "coding_result"]
+    assert [f["outcome"] for f in results] == ["ok", "refused", "refused", "ok"]
+    first = (
+        db.query(Action)
+        .filter(Action.run_id == run.id, Action.tool_name == "terminal")
+        .order_by(Action.turn_index, Action.triggered_at)
+        .first()
+    )
+    assert first.result["new_shell"] is True
+
+
+RAN, NOT_RUN = {"outcome": "ok"}, {"outcome": "refused"}
+OPENED = {"new_session": True}
+# the call's answer is where the model reads that its shell is a new one
+MOVED = {"new_shell": True}
+
+
+@pytest.mark.invariant("INV-COD-27")
+@pytest.mark.parametrize(
+    "calls, shell, gone",
+    [
+        ([], None, False),
+        ([(1, "command", RAN)], 0, False),
+        ([(1, "input", RAN), (2, "reset", RAN)], 1, False),
+        # what ran in no shell leaves the last one as it is
+        (
+            [(1, "command", RAN)]
+            + [
+                (2, "command", {"outcome": outcome})
+                for outcome in ("refused", "declined", "expired")
+            ]
+            + [(3, name, RAN) for name in ("view", "create", "check", "plan")],
+            0,
+            False,
+        ),
+        # the model has read that the shell is a new one, and has run nothing there
+        ([(1, "command", RAN), (2, "view", {**RAN, **OPENED})], None, False),
+        ([(1, "command", RAN), (2, "check", {**RAN, **OPENED})], None, False),
+        ([(1, "command", RAN), (2, "command", {**NOT_RUN, **OPENED})], None, False),
+        # or has, in whatever order calls of the same second are read
+        ([(1, "command", RAN), (2, "command", {**RAN, **OPENED})], 1, False),
+        ([(1, "view", {**RAN, **OPENED}), (1, "command", RAN)], 1, False),
+        ([(1, "command", RAN), (1, "view", {**RAN, **OPENED})], 0, False),
+        # a call that failed says nothing of the shell, and a lost worker's shell is gone
+        ([(1, "command", RAN), (2, "command", {"outcome": "failed"})], 0, False),
+        ([(1, "command", RAN), (2, "command", {"outcome": "unknown"})], 1, False),
+        # the command stands behind others in its reply, whose answers the model has not read
+        ([(9, "command", RAN)], 0, False),
+        ([(1, "command", RAN), (9, "command", RAN)], 1, False),
+        ([(1, "command", RAN), (9, "command", {"outcome": "failed"})], 0, False),
+        ([(1, "command", RAN), (9, "view", {**RAN, **OPENED})], 0, True),
+        ([(1, "command", RAN), (9, "command", {**NOT_RUN, **OPENED})], 0, True),
+        ([(9, "command", RAN), (9, "command", {**NOT_RUN, **OPENED})], 0, True),
+        # what it knew was a new shell already
+        ([(9, "view", {**RAN, **OPENED})], None, False),
+        ([(9, "view", {**RAN, **OPENED}), (9, "command", RAN)], 1, False),
+        ([(9, "command", RAN), (9, "view", {**RAN, **OPENED})], 0, False),
+        ([(9, "command", {**RAN, **OPENED})], 0, False),
+        # a call of this reply had the shell replaced: the model has not read of it
+        ([(9, "command", {**RAN, **MOVED})], 0, "replaced"),
+        ([(1, "command", RAN), (9, "command", {**NOT_RUN, **MOVED})], 0, "replaced"),
+        ([(9, "command", {**NOT_RUN, **MOVED}), (9, "command", RAN)], 1, "replaced"),
+        # in a reply before this one it has read of it
+        ([(1, "command", {**RAN, **MOVED})], 0, False),
+        ([(1, "command", RAN), (2, "command", {**NOT_RUN, **MOVED})], 0, False),
+        ([(1, "command", {**RAN, **MOVED}), (9, "command", RAN)], 1, False),
+    ],
+)
+def test_which_shell_a_command_was_written_for(db, make, calls, shell, gone):
+    from src.api.entities_api.services import coding_approval
+
+    bundle, other = _bundle(db, make), _bundle(db, make)
+    actions = []
+    for turn, operation, result in calls:
+        action = make.action(bundle.run)
+        action.tool_name = {"plan": v.CODING_CHECK, "view": "file_editor"}.get(
+            operation, "file_editor" if operation == "create" else "terminal"
+        )
+        action.function_args, action.result = {"operation": operation}, result
+        action.turn_index = turn
+        # two calls of one turn can have the same second
+        action.triggered_at = datetime(2026, 1, 1, 0, turn)
+        actions.append(action)
+    another = make.action(other.run)
+    another.tool_name, another.function_args = "terminal", {"operation": "command"}
+    another.result, another.turn_index = RAN, 8
+    db.commit()
+    known = None if shell is None else actions[shell].id
+    why = {
+        False: None,
+        True: coding_approval.TEXT_OTHER_SESSION,
+        "replaced": coding_approval.TEXT_OTHER_SHELL,
+    }[gone]
+    assert coding_approval.written_for(bundle.run.id, 9) == (known, why)
+
+
+@pytest.mark.invariant("INV-COD-27")
+def test_a_long_call_runs_where_nobody_decides_on_it(
+    db, make, sandbox, no_pause, monkeypatch
+):
+    monkeypatch.setenv("CODING_MAX_OUTPUT_CHARS", "200")
+    double = sandbox()
+    calls = [(tool, {**more, name: "x" * 30_001}) for tool, name, more in SHOWN_TEXTS]
+    script = [*(("call", *call) for call in calls), ("answer",)]
+    frames, _, _ = _play(db, _bundle(db, make), script)
+    assert [(call.tool, call.arguments) for call in double.calls] == calls
+    # and what the stream shows of it has the bound of an output, or of a path
+    shown = [f for f in _coding_frames(frames) if f["type"] == "coding_call"]
+    command, path = shown[:2]
+    assert len(command["command"]) < 250 and len(path["path"]) < 4_200
+    assert "characters omitted" in command["command"]
+    assert "characters omitted" in path["path"]
 
 
 @pytest.mark.invariant("INV-COD-27")
@@ -1323,12 +1755,13 @@ def test_a_run_cancelled_while_its_call_waits_stops_waiting_and_runs_nothing(
 
     double = sandbox()
     bundle = _bundle(db, make, mode="approve")
+    cancelled: list = []
 
     def cancel(frame):
         _set(db, Run, bundle.run.id, status=StatusEnum.cancelled)
+        cancelled.append(time.monotonic())
         return None
 
-    started = time.monotonic()
     with pytest.raises(asyncio.CancelledError):
         _approve_play(
             db,
@@ -1339,10 +1772,12 @@ def test_a_run_cancelled_while_its_call_waits_stops_waiting_and_runs_nothing(
             seconds=5,
         )
     # the engine stopped at once, not when the wait ran out, and nothing ran
-    assert time.monotonic() - started < 4
+    assert time.monotonic() - cancelled[0] < 4
     assert double.calls == []
     db.expire_all()
-    (action,) = db.execute(select(Action).where(Action.run_id == bundle.run.id)).scalars()
+    (action,) = db.execute(
+        select(Action).where(Action.run_id == bundle.run.id)
+    ).scalars()
     assert action.result == {"operation": "command", "approval": "required"}
     assert _status(db.get(Run, bundle.run.id)) == "cancelled"
     # and its call can no longer be approved
@@ -1396,9 +1831,10 @@ def test_core_admits_an_approve_mode_call_only_once_its_owner_said_yes(db, make)
 
     # and build mode asks for none
     built = _admission_bundle(db, make)
-    assert _admit(
-        _claims(built.run.id, built.session.epoch_id, built.action.id)
-    )["mode"] == "build"
+    assert (
+        _admit(_claims(built.run.id, built.session.epoch_id, built.action.id))["mode"]
+        == "build"
+    )
 
 
 def _waiting_call(db, make, *, mode="approve"):
@@ -1698,9 +2134,7 @@ def test_the_owners_messages_are_taken_in_after_the_turns_tool_results_and_befor
                 sent.append(coding_steering.send(bundle.owner.id, bundle.run.id, text))
 
     def on_turn(n):
-        seen[n] = [
-            (m.role, m.content) for m in _thread_messages(db, bundle.thread.id)
-        ]
+        seen[n] = [(m.role, m.content) for m in _thread_messages(db, bundle.thread.id)]
 
     frames, run, _ = _play(
         db,
@@ -1803,7 +2237,10 @@ def test_messages_that_no_boundary_took_in_are_named_when_the_run_ends_and_dropp
     ]
     # it never reached the thread or the ledger, nothing waits, and a Run that ended takes
     # no more
-    assert [m.role for m in _thread_messages(db, bundle.thread.id)] == ["tool"]
+    assert [m.role for m in _thread_messages(db, bundle.thread.id)] == [
+        "tool",
+        "assistant",
+    ]
     assert v.CODING_STEERING_TAKEN not in [e.event_type for e in _events(db, run.id)]
     assert steering_queue.lists == {}
     assert answer(coding_steering.send, bundle.owner.id, run.id, "late") == (
@@ -1935,9 +2372,7 @@ def test_a_superseded_attempt_takes_no_message_in_and_leaves_them_for_the_curren
 
     # the lost worker's boundary writes nothing and leaves both, in order, for the current one
     with pytest.raises(HarnessFenced):
-        asyncio.run(
-            engine._take_in_steering(lost, bundle.run.id, bundle.thread.id, 3)
-        )
+        asyncio.run(engine._take_in_steering(lost, bundle.run.id, bundle.thread.id, 3))
     assert [m.role for m in _thread_messages(db, bundle.thread.id)] == []
     assert v.CODING_STEERING_TAKEN not in [
         e.event_type for e in _events(db, bundle.run.id)
@@ -1957,9 +2392,10 @@ def test_a_superseded_attempt_takes_no_message_in_and_leaves_them_for_the_curren
         "status": "taken",
         "ids": [first["id"], second["id"]],
     }
-    assert [
-        (m.role, m.content) for m in _thread_messages(db, bundle.thread.id)
-    ] == [("user", "first"), ("user", "second")]
+    assert [(m.role, m.content) for m in _thread_messages(db, bundle.thread.id)] == [
+        ("user", "first"),
+        ("user", "second"),
+    ]
     (record,) = [
         e for e in _events(db, bundle.run.id) if e.event_type == v.CODING_STEERING_TAKEN
     ]
@@ -1968,7 +2404,9 @@ def test_a_superseded_attempt_takes_no_message_in_and_leaves_them_for_the_curren
 
 
 @pytest.mark.invariant("PI-20")
-@pytest.mark.parametrize("failure", ["a_database_that_fails", "a_run_that_is_cancelled"])
+@pytest.mark.parametrize(
+    "failure", ["a_database_that_fails", "a_run_that_is_cancelled"]
+)
 def test_a_take_in_that_fails_for_any_reason_leaves_the_messages_for_the_next_boundary(
     db, make, steering_queue, failure
 ):
@@ -1998,9 +2436,14 @@ def test_a_take_in_that_fails_for_any_reason_leaves_the_messages_for_the_next_bo
     # The write fails, and the failure goes on: the messages are put back, in their order,
     # and nothing was written.
     with pytest.raises(type(error)):
-        asyncio.run(engine._take_in_steering(broken, bundle.run.id, bundle.thread.id, 3))
+        asyncio.run(
+            engine._take_in_steering(broken, bundle.run.id, bundle.thread.id, 3)
+        )
     assert [m.role for m in _thread_messages(db, bundle.thread.id)] == []
-    assert _waiting(steering_queue, bundle.owner.id, bundle.run.id) == ["first", "second"]
+    assert _waiting(steering_queue, bundle.owner.id, bundle.run.id) == [
+        "first",
+        "second",
+    ]
     # The next boundary takes them in, once and in their order.
     frame = asyncio.run(
         engine._take_in_steering(bundle.session, bundle.run.id, bundle.thread.id, 4)
@@ -2060,7 +2503,7 @@ def test_a_message_taken_in_is_never_the_task_or_the_runs_request(db, make):
     steered = stored("user", "use pytest", run_id=run.id, meta=marker)
 
     rows = MessageService().get_identified_messages_internal(thread.id)
-    flags = {message_id: steering for message_id, _, _, steering in rows}
+    flags = {message_id: steering for message_id, _, _, steering, *_ in rows}
     assert [flags[message_id] for message_id in (task, request, steered)] == [
         False,
         False,
@@ -2068,7 +2511,7 @@ def test_a_message_taken_in_is_never_the_task_or_the_runs_request(db, make):
     ]
     items = [
         condensation.Item(message_id, role, payload, steering=steering)
-        for message_id, role, payload, steering in rows
+        for message_id, role, payload, steering, *_ in rows
     ]
     conversation = condensation.Conversation(items, condensation.State())
     ids = [item.id for item in items]
@@ -2255,11 +2698,11 @@ class _GatedSandbox(_Sandbox):
         self.gate = asyncio.Event()
         self.reached = asyncio.Event()
 
-    async def stream_call(self, token, tool, arguments):
+    async def stream_call(self, token, tool, arguments, follows=None):
         if len(self.calls) + 1 == self.gate_at:
             self.reached.set()
             await self.gate.wait()
-        async for message in super().stream_call(token, tool, arguments):
+        async for message in super().stream_call(token, tool, arguments, follows):
             yield message
 
 
@@ -2569,6 +3012,99 @@ def test_the_owners_cancel_and_the_processs_stop_end_a_run_that_keeps_running(
     assert entries[-1][1] == {"end": "1"} and ttl == 600 * 1000
     # The API stops them when its process stops.
     assert coding_frames.stop_all in create_app(init_db=False).router.on_shutdown
+
+
+@pytest.mark.invariant("INV-RUN-12", "PI-21")
+@pytest.mark.parametrize("kind", ["chat", "coding", "coding, kept"])
+def test_a_stop_of_core_lets_every_open_reply_end_its_run(
+    kind, db, make, sandbox, no_pause, frame_store, monkeypatch
+):
+    """The server gives the open replies some seconds and then cancels their requests. Once the
+    last shutdown handler has returned it cancels all that still goes on, the last steps of a Run
+    included."""
+    from src.api.entities_api.app import create_app
+    from src.api.entities_api.services import request_activity as activity
+
+    coding = kind != "chat"
+    bundle = _bundle(db, make, agent_mode=coding, declared=coding)
+    script = [("call", "terminal", {"command": "ls"})] * coding + [("hang",)]
+    engine, ask = _route(
+        monkeypatch, db, bundle, script, keep_running=kind == "coding, kept"
+    )
+    reached = asyncio.Event()
+    engine.on_turn = lambda turn: reached.set() if turn == len(script) else None
+
+    async def app(scope, receive, send):
+        await (await ask())(scope, receive, send)
+
+    async def receive():
+        await asyncio.Event().wait()  # its client stays
+
+    async def send(message):
+        return None
+
+    async def serve():
+        scope = {"type": "http", "asgi": {"spec_version": "2.4"}}
+        served = activity.RequestActivityMiddleware(app)(scope, receive, send)
+        request = asyncio.create_task(served)
+        await asyncio.wait_for(reached.wait(), 60)
+        request.cancel(msg="Task cancelled, timeout graceful shutdown exceeded")
+        for handler in create_app(init_db=False).router.on_shutdown:
+            await handler()
+        assert request.done()
+
+    asyncio.run(serve())
+    db.expire_all()
+    assert _status(db.get(Run, bundle.run.id)) == "cancelled"
+    actions = db.query(Action).filter(Action.run_id == bundle.run.id).all()
+    assert [_status(action) for action in actions] == ["completed"] * coding
+
+
+@pytest.mark.invariant("INV-RUN-12")
+def test_a_stop_of_core_does_not_wait_for_ever(monkeypatch):
+    """A request that does not end holds the stop up for its seconds and no longer."""
+    from src.api.entities_api.services import coding_frames
+    from src.api.entities_api.services import request_activity as activity
+
+    monkeypatch.setattr(coding_frames, "STOP_SECONDS", 0.05)
+
+    async def app(scope, receive, send):
+        await asyncio.Event().wait()
+
+    async def serve():
+        request = asyncio.create_task(
+            activity.RequestActivityMiddleware(app)({"type": "http"}, None, None)
+        )
+        await asyncio.sleep(0)
+        await asyncio.wait_for(coding_frames.stop_all(), 30)
+        assert not request.done()
+        assert asyncio.all_tasks() == {asyncio.current_task(), request}
+
+    asyncio.run(serve())
+
+
+@pytest.mark.invariant("INV-RUN-12")
+def test_the_api_stops_within_the_time_that_a_container_is_given(code_root):
+    """Docker and supervisord both kill what has not ended ten seconds after they asked."""
+    from src.api.entities_api.services import coding_frames
+
+    path = code_root / "apps/core/docker/api/supervisord.conf"
+    found = configparser.RawConfigParser(inline_comment_prefixes=(";", "#"))
+    found.read_string(path.read_text(encoding="utf-8"))
+    api = found["program:entities_api"]
+    limit = re.search(r"--timeout-graceful-shutdown (\d+)(?!\S)", api["command"])
+    assert limit is not None, "without a limit the server waits for every open reply"
+    assert int(limit[1]) + coding_frames.STOP_SECONDS <= 8
+    assert int(api.get("stopwaitsecs", "10")) == 10
+
+
+@pytest.mark.invariant("INV-RUN-12")
+def test_the_development_example_stops_within_the_same_time():
+    """It starts the server itself, so it has to give the limit itself."""
+    example = REPO_ROOT / "apps/core/docker-compose.dev.example.yml"
+    api = yaml.safe_load(example.read_text(encoding="utf-8"))["services"]["api"]
+    command = api["command"]
+    assert command[command.index("--timeout-graceful-shutdown") + 1] == "4"
 
 
 async def _frames(*texts):
@@ -3001,12 +3537,14 @@ def test_a_call_the_sandbox_cannot_answer_fails_once_in_fixed_words(
     )
 
     assert len(double.calls) == 1  # never tried again
-    (action,) = db.query(Action).all()
+    (action,) = db.query(Action).filter(Action.tool_name == "terminal").all()
     assert action.status == "failed"
     assert action.result["outcome"] == "failed"
     (told,) = _tool_messages(db, bundle.thread.id)
     assert told.content == coding_tool.TEXT_UNAVAILABLE
-    assert _status(run) == "completed"
+    # nobody knows what the call did, and the check of the work reaches no session either
+    assert _status(run) == "failed"
+    assert run.last_error == safe_errors.UNVERIFIED_UNAVAILABLE
     assert PATH_CANARY not in json.dumps(frames)
 
 
@@ -3104,7 +3642,11 @@ def test_the_record_of_a_call_keeps_its_facts_and_the_frames_reach_the_stream_on
     finished = [
         e for e in _events(db, run.id) if e.event_type == v.CODING_CALL_FINISHED
     ]
-    assert [e.details["tool_name"] for e in finished] == ["terminal", "file_editor"]
+    assert [e.details["tool_name"] for e in finished] == [
+        "terminal",
+        "file_editor",
+        v.CODING_CHECK,  # the platform's own, before the Run may end (INV-COD-41)
+    ]
     assert finished[0].details == {
         "tool_name": "terminal",
         "turn": finished[0].details["turn"],
@@ -3269,7 +3811,10 @@ def test_a_cut_off_reply_executes_none_of_its_calls(db, make, sandbox, no_pause)
     assert [c.tool for c in sandbox.default.calls] == ["terminal"]
     told = [m.content for m in _tool_messages(db, bundle.thread.id)]
     assert told[0] == coding_tool.TEXT_CUT_OFF
-    assert [a.tool_name for a in db.query(Action).all()] == ["terminal"]
+    assert [a.tool_name for a in db.query(Action).all()] == [
+        "terminal",
+        v.CODING_CHECK,  # the platform's own, before the Run may end (INV-COD-41)
+    ]
     # the cut-off turn is a turn boundary like any other
     checkpoints = [e for e in _events(db, run.id) if e.event_type == v.CHECKPOINT]
     assert [(c.details["turn"], c.details["outcome"]) for c in checkpoints] == [
@@ -3301,7 +3846,10 @@ def test_a_cut_off_reply_executes_none_of_its_calls_whatever_the_worker(
     assert [c.arguments["command"] for c in sandbox.default.calls] == ["ls"]
     told = [m.content for m in _tool_messages(db, bundle.thread.id)]
     assert told[0] == coding_tool.TEXT_CUT_OFF
-    assert [a.tool_name for a in db.query(Action).all()] == ["terminal"]
+    assert [a.tool_name for a in db.query(Action).all()] == [
+        "terminal",
+        v.CODING_CHECK,  # the platform's own, before the Run may end (INV-COD-41)
+    ]
 
 
 # --- INV-COD-11 on a stream that requires native tool calls (tasks T055) -------------------------
@@ -3329,7 +3877,12 @@ def _native_call(index, call_id, name, arguments):
     return _native(
         {
             "tool_calls": [
-                {"index": index, "id": call_id, "type": "function", "function": function}
+                {
+                    "index": index,
+                    "id": call_id,
+                    "type": "function",
+                    "function": function,
+                }
             ]
         }
     )
@@ -3390,7 +3943,7 @@ def _strict_worker(kind, *, coding, transcript=CUT_OFF_REPLY):
             self.saved: list = []
             self._decision_payload = None
             self._batfish_owner_user_id = "owner"
-            self._coding = SimpleNamespace(mode="build") if coding else None
+            self._coding = {"mode": "build"} if coding else None
 
         def _get_client_instance(self, api_key):
             return self
@@ -3427,12 +3980,14 @@ def _strict_worker(kind, *, coding, transcript=CUT_OFF_REPLY):
 
 def _strict_turn(worker, model):
     async def go():
-        return [
-            json.loads(frame)
-            async for frame in worker.stream(
-                "thread", "message", "run", "assistant", model, api_key="k"
-            )
-        ]
+        frames = []
+        async for frame in worker.stream(
+            "thread", "message", "run", "assistant", model, api_key="k"
+        ):
+            # the engine reads each frame before the worker goes on
+            worker._note_provider_finish(frame)
+            frames.append(json.loads(frame))
+        return frames
 
     return asyncio.run(go())
 
@@ -3464,7 +4019,8 @@ def test_a_strict_stream_hands_a_coding_runs_cut_off_reply_to_the_engine(
     if kind == "managed":
         assert worker._provider_finish_reason == "length"
     else:
-        assert {"type": "provider_finish", "reason": "length", "run_id": "run"} in frames
+        [finish] = [f for f in frames if f.get("type") == "provider_finish"]
+        assert finish["reason"] == "length"
     assert [f for f in frames if f.get("type") == "error"] == []
 
 
@@ -3484,7 +4040,7 @@ def test_a_strict_stream_still_refuses_the_cut_off_reply_of_any_other_run(
     # only a reply that the provider says its budget cut off is handed over, and only a
     # coding Run's
     with pytest.raises(
-        ValueError, match="without tool_calls finish|without a complete turn"
+        ValueError, match="without tool_calls finish|The model's answer broke off"
     ):
         _strict_turn(worker, model)
 
@@ -3580,15 +4136,12 @@ def test_an_import_reads_only_a_file_of_the_threads_owner(db, make, monkeypatch)
     """The import reads the archive's storage by its id alone, so the route answers every
     file but the owner's own live one like a missing one before anything is read."""
     routes = importlib.import_module("src.api.entities_api.routers.workspaces_router")
-    services = importlib.import_module("projectdavid_services.services.file_service")
-    # the suite never opens a connection to the Files service's share
-    monkeypatch.setattr(services, "SambaClient", lambda *args, **kwargs: None)
 
     owner, other = make.user(), make.user()
     thread = make.thread(owner)
     reads, imported = [], []
 
-    def fetch(db_, samba, file_id, destination, *, limit):
+    def fetch(db_, file_id, destination, *, limit):
         reads.append(file_id)
         destination.write_bytes(b"archive")
 
@@ -3623,6 +4176,56 @@ def test_an_import_reads_only_a_file_of_the_threads_owner(db, make, monkeypatch)
 
 
 @pytest.mark.invariant("INV-COD-04")
+@pytest.mark.parametrize("now", ["local", "s3"])
+def test_an_import_reads_the_archive_where_the_files_service_stored_it(
+    db, make, monkeypatch, tmp_path, now
+):
+    """The real Files service stores an uploaded archive and the import hands its bytes on whole,
+    also when the deployment writes new files to another storage by then."""
+    routes = importlib.import_module("src.api.entities_api.routers.workspaces_router")
+    storages = importlib.import_module("projectdavid_services.storage.factory")
+
+    def elsewhere(*args, **kwargs):
+        raise AssertionError("the archive is not in this storage")
+
+    # the suite opens no connection to a share or to S3, and a faulty import must not either
+    monkeypatch.setattr(storages, "S3StorageBackend", elsewhere)
+    monkeypatch.setattr(storages, "SambaStorageBackend", elsewhere)
+    owner = make.user()
+    thread = make.thread(owner)
+    monkeypatch.setenv("STORAGE_BACKEND", "local")
+    monkeypatch.setenv("STORAGE_LOCAL_ROOT", str(tmp_path / "store"))
+    archive = b"an archive " * 200_000
+    uploaded = routes.FileService(db).upload_file(
+        file=SimpleNamespace(
+            filename="project.tar.gz", content_type=None, file=io.BytesIO(archive)
+        ),
+        request=SimpleNamespace(purpose="assistants", user_id=owner.id),
+    )
+    imported = []
+
+    def import_archive(owner_id, thread_id, source):
+        imported.append((owner_id, thread_id, source.read()))
+        return {"thread_id": thread_id}
+
+    monkeypatch.setattr(routes.coding_workspaces, "import_archive", import_archive)
+    monkeypatch.setenv("STORAGE_BACKEND", now)
+    monkeypatch.setenv("STORAGE_S3_BUCKET", "a-bucket")
+    monkeypatch.setenv("STORAGE_S3_REGION", "eu-west-1")
+
+    status, _ = answer(
+        routes.put_workspace,
+        thread.id,
+        routes.WorkspacePut(source_file_id=uploaded.id),
+        db=db,
+        auth_key=principal(owner.id),
+    )
+
+    assert status is None
+    assert imported == [(owner.id, thread.id, archive)]
+
+
+@pytest.mark.invariant("INV-COD-04")
 def test_deleting_a_thread_deletes_its_workspace(db, make, monkeypatch):
     from src.api.entities_api.services import coding_workspaces
     from src.api.entities_api.services.threads_service import ThreadService
@@ -3649,6 +4252,7 @@ def test_deleting_a_thread_deletes_its_workspace(db, make, monkeypatch):
 
 from sandbox.services import account_drain  # noqa: E402
 from sandbox.services.coding import helper  # noqa: E402
+from sandbox.services.coding import service as coding_service  # noqa: E402
 from sandbox.services.coding import session as coding_session  # noqa: E402
 from sandbox.services.coding import transfer_guest  # noqa: E402
 from sandbox.services.coding import workspaces  # noqa: E402
@@ -3679,7 +4283,7 @@ while len(data) < size:
 message = json.loads(data.decode('utf-8'))
 config = message['config']
 config['workspace'], config['tmp'] = sys.argv[1], sys.argv[2]
-config['env'] = dict(config['env'], HOME=os.path.join(sys.argv[2], 'home'), PD_STAND_IN_SANDBOX=sys.argv[3])
+config['env'] = dict(config.get('env') or {}, HOME=os.path.join(sys.argv[2], 'home'), PD_STAND_IN_SANDBOX=sys.argv[3])
 namespace = {'__name__': 'pd_coding_helper'}
 exec(compile(message['source'], 'pd_coding_helper', 'exec'), namespace)
 namespace['main'](config)
@@ -3783,6 +4387,9 @@ def _settings(root: Path, **overrides):
 def coding(tmp_path):
     """A coding service over the stand-in runtime; ``coding(**settings)`` builds another."""
     services: list = []
+    # where a guest that mounts nothing finds the starting state: an empty one
+    start = tmp_path / "start"
+    start.mkdir()
 
     def build(**overrides):
         runtime = _StandInRuntime(tmp_path)
@@ -3800,6 +4407,7 @@ def coding(tmp_path):
                     workspace_path="/workspace",
                     python=sys.executable,
                     shell="/bin/bash",
+                    start_path=str(start),
                 )
             },
             runtime=runtime,
@@ -4189,7 +4797,9 @@ def test_a_coding_tool_that_is_off_starts_nothing_and_still_deletes_what_it_kept
     coding.run(service.sweep())
     assert kept.meta("owner_a", "thread_old") is None  # its retention has ended
     assert kept.meta("owner_a", "thread_new") is not None
-    assert coding.run(service.delete("owner_a", "thread_a"))  # its owner's, or its thread's
+    assert coding.run(
+        service.delete("owner_a", "thread_a")
+    )  # its owner's, or its thread's
     assert kept.meta("owner_a", "thread_a") is None
 
 
@@ -4242,6 +4852,68 @@ def test_a_workspace_whose_record_cannot_be_read_is_refused_and_never_emptied(
     assert coding.run(service.create("owner_a", "thread_a"))["state"] == "ready"
     answered = coding.run(service.call(admission, "file_editor", view))
     assert answered["outcome"] == "ok" and not work.exists()
+
+
+#: In place of the transfer program: it takes more memory than it may have and keeps it.
+_HOLDS_MEMORY = """
+import time
+
+
+def main(config):
+    held = b"x" * (96 << 20)
+    while held:
+        time.sleep(0.01)
+"""
+
+
+@pytest.mark.invariant("INV-SBX-06", "INV-COD-03")
+@pytest.mark.parametrize("transfer", ["import", "export"])
+def test_a_transfer_that_passes_the_memory_limit_is_ended_and_leaves_nothing(
+    transfer, coding, monkeypatch
+):
+    service = coding(memory_bytes=64 << 20)
+    paths = service.store.paths("owner_a", "thread_a")
+    service.store.ensure("owner_a", "thread_a")
+    kept = Path(os.path.realpath(paths.tree)) / "kept.txt"
+    kept.write_text("work\n")
+    monkeypatch.setattr(coding_service, "TRANSFER_SOURCE", _HOLDS_MEMORY)
+    sink = io.BytesIO()
+    asked = {
+        "import": lambda: service.import_archive(
+            "owner_a", "thread_a", io.BytesIO(b"zip"), 3
+        ),
+        "export": lambda: service.export("owner_a", "thread_a", "archive", sink),
+    }[transfer]
+    with pytest.raises(WorkspaceError) as refused:
+        coding.run(asyncio.wait_for(asked(), 60))
+    assert refused.value.code == "too_large"
+    assert service.runtime.processes[-1].returncode == -signal.SIGKILL
+    # the workspace is as it was, nothing of the transfer is left, and it can be used again
+    assert kept.read_text() == "work\n" and sink.getvalue() == b""
+    assert not [
+        found.name
+        for found in Path(paths.account).iterdir()
+        if found.name.startswith("staging-")
+    ]
+    assert not service.busy
+
+
+@pytest.mark.invariant("INV-SBX-06")
+def test_a_sessions_memory_is_looked_at_every_half_second(coding):
+    """The address space of a coding session has no limit, so nothing else holds its memory."""
+    service = coding.default
+    admission = _admission()
+    answered = coding.run(
+        service.call(admission, "file_editor", _view(service, admission))
+    )
+    assert answered["outcome"] == "ok"
+    (session,) = service.sessions.values()
+    check = session.watchdog
+    assert check.memory_bytes == service.settings.memory_bytes
+    assert check.interval <= 0.5
+    # the walk through a workspace of many files may come more seldom, and holds up nothing
+    assert check.workspace_bytes == service.settings.workspace_bytes
+    assert check.workspace_interval <= 5
 
 
 @pytest.mark.invariant("INV-COD-04", "INV-COD-05")
@@ -4418,7 +5090,7 @@ def test_no_session_starts_without_a_runtime_that_separates_tenants_and_hides_th
 
     # A prepared root that the start-up check accepts: only the runtime can refuse it.
     root = tmp_path / "env"
-    for directory in ("proc", "dev", "tmp", "workspace", "usr/bin", "bin"):
+    for directory in ("proc", "dev", "tmp", "mnt", "workspace", "usr/bin", "bin"):
         (root / directory).mkdir(parents=True)
     (root / "usr/bin/python3").write_text("")
     (root / "bin/bash").write_text("")
@@ -4462,7 +5134,7 @@ def test_no_session_starts_without_a_runtime_that_separates_tenants_and_hides_th
     assert not list(workspaces.iterdir())  # no workspace was made either
 
 
-@pytest.mark.invariant("INV-COD-02")
+@pytest.mark.invariant("INV-COD-02", "INV-COD-42")
 def test_the_guest_gets_no_credential_and_its_spec_closes_the_network(
     coding, monkeypatch
 ):
@@ -4489,9 +5161,13 @@ def test_the_guest_gets_no_credential_and_its_spec_closes_the_network(
     assert process["noNewPrivileges"] is True
     assert all(caps == [] for caps in process["capabilities"].values())
     assert spec["root"]["readonly"] is True
+    # the last is the state that the Run found, which nothing in the session can change
+    start = service.environments["standard"].start_path
     assert sorted(m["destination"] for m in spec["mounts"]) == sorted(
-        ["/proc", "/dev", "/dev/shm", "/tmp", "/workspace"]
+        ["/proc", "/dev", "/dev/shm", "/tmp", "/workspace", start]
     )
+    (mount,) = [m for m in spec["mounts"] if m["destination"] == start]
+    assert "ro" in mount["options"]
     assert "--network=none" in runsc_command(
         GVisorSettings(), bundle="b", container_id="c", rootless=True
     )
@@ -4522,7 +5198,12 @@ def test_plan_mode_mounts_the_workspace_read_only_and_refuses_every_change(codin
         refused = service._request("file_editor", arguments, plan)
         assert (refused["outcome"], refused["text"]) == ("refused", helper.TEXT_PLAN)
         editor = helper.Editor(
-            {"workspace": str(target.parent), "mode": "plan", "max_output_chars": 400}
+            {
+                "workspace": str(target.parent),
+                "tmp": "/tmp",
+                "mode": "plan",
+                "max_output_chars": 400,
+            }
         )
         assert editor.run(dict(arguments))["text"] == helper.TEXT_PLAN
     assert list(_tree(service, plan).iterdir()) == []
@@ -4540,6 +5221,7 @@ def _editor(tmp_path, mode="build", **config):
     workspace.mkdir(exist_ok=True)
     values = {
         "workspace": str(workspace),
+        "tmp": str(tmp_path / "tmp"),
         "mode": mode,
         "max_output_chars": 4000,
         "max_edit_bytes": 1 << 20,
@@ -4595,6 +5277,26 @@ def test_the_editor_resolves_every_path_inside_the_guest_and_refuses_one_that_le
     assert _edit(editor, command="view", path=str(workspace / "real.txt"))["text"] == (
         "     1\tfine\n"
     )
+
+
+@pytest.mark.invariant("INV-COD-07")
+def test_a_look_at_nothing_says_that_there_is_nothing(tmp_path):
+    """An answer without a text reads as a session that is gone, once Core has it."""
+    editor, workspace = _editor(tmp_path)
+    (workspace / "__init__.py").touch()
+    (workspace / "void").mkdir()
+    (workspace / "void" / ".hidden").touch()
+
+    def looked(name, **more):
+        result = _edit(editor, command="view", path=str(workspace / name), **more)
+        return result["outcome"], result["text"]
+
+    assert looked("__init__.py") == ("ok", helper.TEXT_EMPTY_FILE)
+    assert looked("__init__.py", view_range=[1, -1]) == ("ok", helper.TEXT_EMPTY_FILE)
+    assert looked("void") == ("ok", helper.TEXT_EMPTY_FOLDER)
+    (workspace / "void" / "a.py").write_text("\n")
+    assert looked("void") == ("ok", f"{workspace}/void/a.py\n")
+    assert looked("void/a.py") == ("ok", "     1\t\n")
 
 
 @pytest.mark.invariant("INV-COD-08")
@@ -4799,6 +5501,74 @@ def test_a_tree_that_cannot_hold_an_archive_is_too_large_and_any_other_write_fai
     assert not (base / "baseline").exists()
 
 
+def _files(base, where, files):
+    for path, text in files.items():
+        (base / where / path).parent.mkdir(parents=True, exist_ok=True)
+        (base / where / path).write_text(text)
+
+
+def _in_the_diff(base):
+    out = io.BytesIO()
+    transfer_guest.do_diff(str(base), out)
+    return [
+        line[len("diff --git a/") :].split(" b/")[0]
+        for line in out.getvalue().decode().splitlines()
+        if line.startswith("diff --git ")
+    ]
+
+
+@pytest.mark.invariant("INV-COD-03")
+def test_a_diff_leaves_out_the_new_files_that_gitignore_leaves_out_and_no_other_change(
+    tmp_path,
+):
+    """A download of the changes is what a pull request would carry: installed packages and
+    caches that the workspace's `.gitignore` files name are no part of it. What the workspace
+    began with is compared whatever is ignored, and a `.gitignore` in a folder of it is shown,
+    whatever it says of itself."""
+    rules = "node_modules/\n*.log\n"
+    began = {".gitignore": rules, "kept.log": "one\n", "docs/readme.md": "d\n"}
+    _files(tmp_path, "baseline", {**began, "gone.log": "old\n"})
+    _files(tmp_path, "tree", {**began, "kept.log": "two\n", "src/b.py": "b = 1\n"})
+    _files(
+        tmp_path,
+        "tree",
+        {
+            "new.log": "x\n",
+            ":(glob)odd.log": "x\n",  # a name, not a pattern
+            "node_modules/left-pad/index.js": "x\n",
+            "node_modules/left-pad/.gitignore": "x\n",
+            ".pytest_cache/.gitignore": "*\n",
+            ".pytest_cache/v/data": "x\n",
+            "docs/.gitignore": "*\n",
+            "docs/hidden.txt": "h\n",
+        },
+    )
+    (tmp_path / "tree" / "link.log").symlink_to("/nowhere")
+    assert _in_the_diff(tmp_path) == [
+        "docs/.gitignore",
+        "gone.log",
+        "kept.log",
+        "src/b.py",
+    ]
+
+
+@pytest.mark.invariant("INV-COD-03")
+def test_a_diff_shows_every_new_file_when_git_does_not_say_what_is_ignored(
+    tmp_path, monkeypatch
+):
+    _files(tmp_path, "baseline", {".gitignore": "*.log\n"})
+    _files(tmp_path, "tree", {".gitignore": "*.log\n", "a.log": "a\n", "b.py": "b\n"})
+    run = subprocess.run
+
+    def fails(command, *args, **kwargs):
+        if "check-ignore" in command:
+            return subprocess.CompletedProcess(command, 128, stdout=b"./b.py\0")
+        return run(command, *args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", fails)
+    assert _in_the_diff(tmp_path) == ["a.log", "b.py"]
+
+
 @pytest.mark.invariant("INV-COD-07")
 @pytest.mark.invariant("INV-COD-03")
 def test_an_edit_can_be_undone_once_from_a_history_the_guest_cannot_reach(coding):
@@ -4843,7 +5613,8 @@ def _undo_files(paths):
 @pytest.mark.invariant("INV-COD-04", "INV-COD-07")
 def test_a_workspace_reads_its_record_back_however_many_files_a_run_edits(coding):
     """A Run may edit hundreds of files, and the record holds each one's undo history: a record
-    that is written and cannot be read again would lose the workspace with the next session."""
+    that is written and cannot be read again would lose the workspace with the next session.
+    """
     store = coding.default.store
     where = ("owner_a", "thread_a")
     store.ensure(*where)
@@ -4951,7 +5722,7 @@ def test_a_shell_call_returns_at_its_timeout_and_its_output_is_capped(coding):
     )
     assert time.monotonic() - began < 3.5
     assert slow["still_running"] is True
-    assert "[still running after the call's timeout of 1 s]" in slow["text"]
+    assert "[still running after 1 s, the longest timeout of a call]" in slow["text"]
     stopped = coding.run(
         service.call(admission, "terminal", {"command": "C-c", "is_input": True})
     )
@@ -4968,7 +5739,8 @@ def test_a_shell_call_returns_at_its_timeout_and_its_output_is_capped(coding):
     # follows it
     body, _, facts = view.rpartition("\n[exit code: ")
     assert facts.startswith("0] ")
-    assert len(body) <= 200 + len(helper.omission_line(99_999))
+    head, _, tail = re.split(r"\n(\[\.\.\. [\d,]+ characters omitted.* \.\.\.\])\n", body)
+    assert len(head) + len(tail) <= 200
 
 
 @pytest.mark.invariant("INV-COD-06")
@@ -5010,6 +5782,90 @@ def test_a_session_closes_when_it_is_idle_too_old_or_past_its_cpu_time(
     ]
 
 
+@pytest.mark.invariant("INV-COD-27")
+def test_a_call_that_follows_another_runs_in_no_other_session(coding):
+    from sandbox.services.coding.session import TEXT_OTHER_SESSION
+    from src.api.entities_api.services import coding_approval
+
+    assert TEXT_OTHER_SESSION == coding_approval.TEXT_OTHER_SESSION
+    service = coding.default
+    admission = _admission()
+    tree = _tree(service, admission)
+
+    def call(number, command, follows=None):
+        return coding.run(
+            service.call(
+                _admission(action_id=f"act_{number}"),
+                "terminal",
+                {"command": command},
+                follows=follows,
+            )
+        )
+
+    def closed():
+        (session,) = service.live_sessions()
+        idle = session.last_call_at + service.settings.idle_seconds + 1
+        coding.run(service.sweep(now=idle))
+        assert session.closed_reason == "idle"
+
+    assert call(1, "mkdir build && cd build")["outcome"] == "ok"
+    assert call(2, "touch kept && pwd", follows="act_1")["text"].startswith(
+        f"{tree}/build\n"
+    )
+    closed()
+    refused = call(3, "touch ran", follows="act_2")
+    assert (refused["outcome"], refused["exit_code"]) == ("refused", None)
+    assert refused["text"] == refused["rest"] == TEXT_OTHER_SESSION
+    assert refused["session_opened"] is True
+    assert sorted(path.name for path in tree.rglob("*")) == ["build", "kept"]
+    # once: the model knows it then, whatever its next call names
+    assert call(4, "touch ran", follows="act_2")["outcome"] == "ok"
+    assert (tree / "ran").exists()
+    closed()
+    # it says so too when a view has opened the session and said it already
+    view = {"command": "view", "path": str(tree)}
+    opened = coding.run(service.call(admission, "file_editor", view))
+    refused = call(5, "touch again", follows="act_4")
+    assert opened["session_opened"] is refused["session_opened"] is True
+    assert refused["text"] == TEXT_OTHER_SESSION and not (tree / "again").exists()
+    closed()
+    # what follows nothing runs in any
+    assert call(6, "touch again")["outcome"] == "ok" and (tree / "again").exists()
+
+
+@pytest.mark.invariant("INV-COD-27")
+def test_a_call_that_follows_another_runs_in_no_replaced_shell(coding):
+    """The session is the same, but its shell would not be the one that the owner knew."""
+    from sandbox.services.coding.helper import TEXT_KEPT_SHELL
+
+    service = coding.default
+    tree = _tree(service, _admission())
+
+    def call(number, command, follows=None, **more):
+        return coding.run(
+            service.call(
+                _admission(action_id=f"act_{number}"),
+                "terminal",
+                {"command": command, **more},
+                follows=follows,
+            )
+        )
+
+    assert call(1, "mkdir build && touch kept")["outcome"] == "ok"
+    assert call(2, "cd build && sleep 30", "act_1", timeout=0.5)["still_running"]
+    refused = call(3, "rm -r ./*", "act_2")
+    assert (refused["outcome"], refused["new_shell"]) == ("refused", True)
+    assert refused["rest"] == TEXT_KEPT_SHELL and (tree / "kept").exists()
+    # the model has read how the shell stands now
+    ran = call(4, "pwd", "act_2")
+    assert ran["outcome"] == "ok" and ran["text"].startswith(f"{tree}\n")
+    assert "new_shell" not in ran
+    # without a yes to it, a command moves the running one aside and runs, as before
+    assert call(5, "sleep 30", timeout=0.5)["still_running"]
+    ran = call(6, "pwd")
+    assert (ran["outcome"], ran["new_shell"]) == ("ok", True)
+
+
 @pytest.mark.invariant("INV-COD-06")
 def test_every_session_bound_has_a_default_and_refuses_a_value_that_is_not_positive():
     from sandbox.services.coding.settings import (
@@ -5040,6 +5896,419 @@ def test_every_session_bound_has_a_default_and_refuses_a_value_that_is_not_posit
             with pytest.raises(CodingConfigError) as refused:
                 coding_settings_from_env({setting: bad})
             assert bad not in str(refused.value)
+
+
+@pytest.mark.invariant("INV-COD-06")
+@pytest.mark.parametrize("timeout", [float("nan"), "60", True])
+def test_a_timeout_that_no_clock_can_measure_starts_nothing(coding, timeout):
+    admission = _admission()
+    refused = coding.run(
+        coding.default.call(
+            admission, "terminal", {"command": "sleep 60", "timeout": timeout}
+        )
+    )
+    assert (refused["outcome"], refused["text"]) == ("refused", helper.TEXT_PARAMETER)
+    assert coding.default.sessions == {}
+
+
+# --- INV-COD-40: an answer of the terminal belongs to its own command ------------------------------
+
+
+@pytest.fixture
+def terminal(tmp_path):
+    """The terminal of a session as the guest's helper runs it, with a real bash.
+
+    What a call answers does not depend on the machine's speed. A command that ends by itself is
+    waited for; only a call that gives ``silence`` returns after so many seconds without output.
+    ``held`` keeps a command running until ``go`` is called. ``pause`` is the time between two
+    calls."""
+    gate = tmp_path / "go"
+    shell = helper.Shell(
+        dict(
+            workspace=str(tmp_path),
+            tmp=str(tmp_path),
+            shell="/bin/bash",
+            env={"PATH": os.environ["PATH"], "HOME": str(tmp_path), "TERM": "dumb"},
+            max_output_chars=400,
+            output_file_bytes=1 << 20,
+            output_files_bytes=1 << 23,
+            background_commands=4,
+            no_output_seconds=10,
+            call_timeout_seconds=20,
+            max_call_timeout_seconds=30,
+        )
+    )
+
+    def call(command="", *, silence=10, **more):
+        shell.config["no_output_seconds"] = silence
+        streamed = []
+        result = shell.run({"command": command, **more}, streamed.append)
+        # what a client was streamed, and then the rest, is the output that the model gets
+        output = "".join(streamed) + result["rest"]
+        assert result["text"].startswith(output.strip("\n"))
+        assert result["truncated"] or len(output) == result["output_chars"]
+        return result
+
+    def pause(until=lambda: not shell.running):
+        """No call comes until ``until`` is true; the helper listens meanwhile."""
+        come, send = os.pipe()
+        deadline = time.monotonic() + 10
+
+        def next_call():
+            while not until() and time.monotonic() < deadline:
+                time.sleep(0.02)
+            os.write(send, b"x")
+
+        caller = threading.Thread(target=next_call)
+        caller.start()
+        shell.listen(come)
+        caller.join()
+        os.close(come)
+        os.close(send)
+        assert until()
+
+    call.shell = shell
+    call.pause = pause
+    call.held = f"until [ -e {gate} ]; do sleep 0.02; done"
+    call.go = gate.touch
+    call.wait = lambda: gate.unlink(missing_ok=True)  # the next command that is held waits again
+    call.own = lambda: [call(f"echo {n}; (exit {n})")["exit_code"] for n in (0, 5, 0)]
+    yield call
+    shell.kill_everything(reset=True)
+
+
+def _left_running(terminal, command, listening=True):
+    """Start a command that holds until its call has returned, and let it end while there is no
+    call: the helper was listening, or finds the end with the next call."""
+    terminal.wait()
+    slow = terminal(command, silence=0.3)
+    assert slow["still_running"] is True and slow["exit_code"] is None
+    assert slow["text"].startswith(
+        "[still running after 0.3 s without new output] [an empty command waits for it"
+    )
+    terminal.go()
+    if listening:
+        terminal.pause()
+    else:
+        ended, _, _ = helper.select.select([terminal.shell.marker], [], [], 10)
+        assert ended, "the command did not end"
+
+
+@pytest.mark.invariant("INV-COD-40")
+@pytest.mark.parametrize("listening", [True, False])
+def test_a_command_that_ended_unnoticed_is_told_and_the_next_one_runs(
+    terminal, listening
+):
+    held = terminal.held
+    _left_running(terminal, f"{held}; echo 2 failed; (exit 3)", listening)
+    result = terminal("echo next")
+    told = re.match(
+        r"\[the command before this one has ended with exit code 3 after ([\d.]+) s; its last "
+        r"output:\]\n2 failed\n\[the output of this command:\]\nnext\n\[exit code: 0\] ",
+        result["text"],
+    )
+    assert told and 0.3 <= float(told[1]) < 10
+    assert (result["outcome"], result["exit_code"]) == ("ok", 0)
+
+    _left_running(terminal, f"{held}; (exit 4)", listening)  # it said nothing more
+    result = terminal("(exit 6)")
+    assert re.match(
+        r"\[the command before this one has ended with exit code 4 after [\d.]+ s\]\n"
+        r"\[the output of this command:\]\n\[exit code: 6\] ",
+        result["text"],
+    )
+
+    # its last output gets half of what an answer may hold, and the cut is said
+    _left_running(terminal, f"{held}; seq 1 2000; echo 7 failed", listening)
+    result = terminal("seq 5001 9000")
+    earlier, _, own = result["text"].partition("\n[the output of this command:]\n")
+    assert "\n1\n2\n" in earlier and "characters omitted" in earlier
+    assert earlier.endswith("\n2000\n7 failed")
+    assert own.startswith("5001\n") and "\n9000\n[exit code: 0] " in own
+    assert result["truncated"] is True
+    said = re.sub(r"\[[^]]+\]", "", result["text"])  # without the lines of facts
+    assert len(said) < 420
+    # and a cut of that output alone is said as well
+    _left_running(terminal, f"{held}; seq 1 2000", listening)
+    assert terminal("true")["truncated"] is True
+    assert terminal("true")["truncated"] is False
+
+
+@pytest.mark.invariant("INV-COD-40")
+def test_a_command_goes_on_and_ends_while_no_call_reads_its_terminal(coding):
+    """Through the service: a program that has much to say stops when nobody reads its terminal."""
+    service = coding(no_output_seconds=3)
+    admission = _admission()
+
+    def call(command):
+        return coding.run(service.call(admission, "terminal", {"command": command}))
+
+    held = "until [ -e go ]; do sleep 0.02; done"
+    slow = call(f"{held}; seq 1 50000; touch ended; (exit 1)")
+    assert slow["still_running"] is True
+    tree, deadline = _tree(service, admission), time.monotonic() + 20
+    (tree / "go").touch()
+    while not (tree / "ended").exists() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert (tree / "ended").exists(), "the command did not end by itself"
+    time.sleep(1)  # it wrote that file just before its end
+    result = call("echo next")
+    assert result["text"].startswith(
+        "[the command before this one has ended with exit code 1 after "
+    )
+    assert (
+        "\n50000\n[the output of this command:]\nnext\n[exit code: 0] "
+        in result["text"]
+    )
+    assert call("(exit 5)")["exit_code"] == 5
+
+
+@pytest.mark.invariant("INV-COD-40")
+@pytest.mark.parametrize("late", ["", "echo hi", "C-c", "C-d"])
+@pytest.mark.parametrize("listening", [True, False])
+def test_input_that_comes_after_the_end_is_not_sent_and_later_answers_keep_their_ends(
+    terminal, late, listening
+):
+    terminal("kept=1")
+    _left_running(terminal, f"{terminal.held}; echo slow; (exit 3)", listening)
+    result = terminal(late, is_input=True)
+    assert result["exit_code"] == 3 and result["still_running"] is False
+    assert result["text"].startswith("slow\n[exit code: 3] [working directory: /")
+    assert (helper.TEXT_INPUT_LATE in result["text"]) is bool(late)
+    duration = re.search(r"\[duration: ([\d.]+) s\]$", result["text"])
+    assert 0.3 <= float(duration[1]) < 10  # of the command, not of this call
+    assert terminal.own() == [0, 5, 0]
+    assert terminal("echo $kept")["text"].startswith("1\n")  # and it is the same shell
+    nothing = terminal(late, is_input=True)
+    assert nothing["text"] == helper.TEXT_NOTHING_RUNNING
+
+
+@pytest.mark.invariant("INV-COD-40")
+@pytest.mark.parametrize("unread", ["touch typed", "C-d"])
+def test_what_a_command_leaves_unread_is_never_run_as_a_command(
+    terminal, unread, tmp_path
+):
+    terminal("kept=1")
+    slow = terminal(f"{terminal.held}; echo slow", silence=0.3)
+    assert slow["still_running"] is True
+    typed = terminal(unread, is_input=True, silence=0.3)
+    assert typed["still_running"] is True
+    terminal.go()
+    ended = terminal(timeout=10)
+    assert ended["text"].startswith("slow\n[exit code: 0] ")
+    assert terminal.own() == [0, 5, 0]
+    assert terminal("echo $kept")["text"].startswith("1\n")
+    assert not (tmp_path / "typed").exists()
+
+
+@pytest.mark.invariant("INV-COD-40")
+def test_only_input_is_typed_into_a_running_command(terminal):
+    terminal("read -r line; echo got=$line", silence=0.3)
+    for only_read in ("", "  "):
+        assert terminal(only_read, silence=0.3)["still_running"] is True
+    assert terminal("one", is_input=True)["text"].startswith("got=one\n[exit code: 0] ")
+
+
+@pytest.mark.invariant("INV-COD-40")
+def test_a_line_that_slips_in_after_the_end_reports_no_end(terminal):
+    """Between the look at the running command and the write to its terminal the command can
+    end: then the shell itself gets the text, whatever the helper does."""
+    _left_running(terminal, f"{terminal.held}; (exit 3)", listening=False)
+    os.write(terminal.shell.fd, b"sleep 0.5; echo slipped; false\n")
+    result = terminal("echo mine; (exit 7)", timeout=10)
+    assert result["exit_code"] == 7
+    assert "\nmine\n[exit code: 7] " in result["text"]
+    assert terminal.own() == [0, 5, 0]
+
+
+@pytest.mark.invariant("INV-COD-40")
+def test_only_the_end_of_the_command_that_is_waited_for_is_taken(terminal):
+    descriptor = helper.MARKER_FD
+    result = terminal(f"echo '0 0 L3g=' >&{descriptor}; echo x >&{descriptor}; false")
+    assert result["exit_code"] == 1
+    assert terminal.own() == [0, 5, 0]
+
+
+@pytest.mark.invariant("INV-COD-40")
+def test_a_command_that_takes_the_low_descriptors_still_ends(terminal):
+    for number in range(3, 10):
+        assert terminal(f"exec {number}>&1; echo {number}")["exit_code"] == 0
+    assert terminal.own() == [0, 5, 0]
+
+
+@pytest.mark.invariant("INV-COD-40")
+def test_a_call_that_gives_a_timeout_is_given_it_however_silent_its_command_is(
+    terminal,
+):
+    whole = terminal("sleep 0.9; echo done; (exit 2)", timeout=10, silence=0.3)
+    assert whole["text"].startswith("done\n[exit code: 2] ")
+
+    began = time.monotonic()
+    terminal("sleep 30", silence=0.3)  # without one, silence ends the wait
+    assert time.monotonic() - began < 10
+    time.sleep(0.4)
+    began = time.monotonic()
+    again = terminal(silence=0.3)  # and an empty command waits anew
+    assert again["still_running"] is True
+    assert time.monotonic() - began >= 0.3
+    began = time.monotonic()
+    waited = terminal(timeout=1, silence=0.3)
+    assert time.monotonic() - began >= 1
+    assert waited["still_running"] is True
+    assert waited["text"].startswith(
+        "[still running after the call's timeout of 1 s] [an empty command waits for it"
+    )
+    assert terminal("C-c", is_input=True)["exit_code"] == 130
+
+
+@pytest.mark.invariant("INV-COD-40")
+def test_a_command_that_was_not_run_is_told_so(terminal, tmp_path):
+    for number in range(4):
+        terminal(f"sleep 30; echo {number}", background=True, timeout=1)
+    terminal(f"{terminal.held}; echo slow; (exit 3)", silence=0.3)
+    for more in ({}, {"background": True}):
+        refused = terminal("touch wrong", **more)
+        assert (refused["outcome"], refused["still_running"]) == ("refused", False)
+        assert refused["text"].startswith(
+            "[this command was not run: 4 commands run in the background, which is the most; "
+            "wait for one with its background_id and an empty command, or stop it with reset]\n"
+        )
+    terminal.go()
+    ended = terminal(timeout=10)  # and the running one is as it was
+    assert ended["text"].startswith("slow\n[exit code: 3] ")
+    assert not (tmp_path / "wrong").exists()
+
+
+@pytest.mark.invariant("INV-COD-40")
+@pytest.mark.parametrize("listening", [True, False])
+def test_a_shell_that_ended_unnoticed_is_told_with_its_command(terminal, listening):
+    def ends_with(command):
+        shell = terminal.shell.pid
+        _left_running(terminal, command, listening)
+        if not listening:  # its descriptors close before the process ends
+            os.waitid(os.P_PID, shell, os.WEXITED | os.WNOWAIT)
+
+    terminal("kept=1")
+    ends_with(f"{terminal.held}; echo last words; exit 7")
+    result = terminal("echo kept=$kept")
+    assert re.match(
+        r"\[the command before this one has ended with exit code 7 after [\d.]+ s; its last "
+        r"output:\]\nlast words\n\[the shell exited; a new shell was started\]\n"
+        r"\[the output of this command:\]\nkept=\n\[exit code: 0\] ",
+        result["text"],
+    )
+
+    ends_with(f"{terminal.held}; echo last words; exit 7")
+    result = terminal()
+    assert result["exit_code"] == 7
+    assert result["text"].startswith("last words\n[exit code: 7] ")
+    assert helper.TEXT_NEW_SHELL in result["text"]
+
+    def killed():  # a shell that ends with no command running
+        shell = terminal.shell.pid
+        os.kill(shell, signal.SIGKILL)
+        if listening:
+            terminal.pause(lambda: terminal.shell.pid not in (shell, None))
+        else:
+            os.waitid(os.P_PID, shell, os.WEXITED | os.WNOWAIT)
+
+    killed()
+    result = terminal("echo next")
+    assert result["text"].startswith(
+        "[the shell exited; a new shell was started]\n[the output of this command:]\nnext\n"
+    )
+    _left_running(terminal, f"mkdir sub; cd sub; {terminal.held}; (exit 3)", listening)
+    killed()  # after an end that no answer has told yet
+    result = terminal()
+    assert re.search(
+        r"^\[exit code: 3\] \[working directory: [^\]]*(?<!/sub)\] "
+        r"\[the shell exited; a new shell was started\] \[duration: ",
+        result["text"],
+    )
+    assert terminal.own() == [0, 5, 0]
+
+
+@pytest.mark.invariant("INV-COD-40")
+def test_the_end_of_a_shell_is_heard_although_a_process_it_left_holds_its_terminal(
+    terminal,
+):
+    began = time.monotonic()
+    _left_running(terminal, f"sleep 20 & {terminal.held}; exit 7")
+    assert time.monotonic() - began < 5
+    assert terminal()["exit_code"] == 7
+
+
+@pytest.mark.invariant("INV-COD-40")
+def test_a_terminal_that_was_closed_does_not_keep_the_helper_busy(terminal):
+    # its end can no longer be told
+    slow = terminal(f"exec {helper.MARKER_FD}>&-", silence=0.3)
+    assert slow["still_running"] is True
+    looks, take = [], terminal.shell._take
+    terminal.shell._take = lambda *args: looks.append(1) or take(*args)
+    until = time.monotonic() + 0.5
+    terminal.pause(lambda: time.monotonic() > until)
+    assert 1 <= len(looks) <= 10
+    assert terminal(timeout=1)["still_running"] is True
+    assert len(looks) <= 25
+    terminal.shell._take = take
+    assert terminal("echo new", reset=True)["text"].startswith("new\n[exit code: 0] ")
+
+
+@pytest.mark.invariant("INV-COD-40")
+def test_a_command_starts_with_what_the_one_before_it_left(terminal):
+    terminal("set -- a b; (exit 9)")
+    assert terminal('echo "$? $# $1"')["text"].startswith("9 2 a\n")
+    # nothing of what the terminal types or reports for itself is a command's output
+    terminal("set -u; IFS=1; PS1='(env) '; set -x")
+    traced = terminal("echo traced")["text"]
+    assert "\n++ echo traced\ntraced\n[exit code: 0] " in traced
+    assert "__pd" not in traced and "(env)" not in traced
+    terminal("set +x; PS1='(env) '")
+    assert terminal("echo plain")["text"].startswith("plain\n[exit code: 0] ")
+    assert terminal.own() == [0, 5, 0]
+
+
+@pytest.mark.invariant("INV-COD-40")
+def test_what_a_background_process_writes_between_two_calls_is_kept(terminal, tmp_path):
+    written = (tmp_path / "written").exists
+    terminal(f"({terminal.held}; echo from the background; touch written) &")
+    terminal.go()
+    terminal.pause(written)
+    result = terminal()
+    assert result["text"] == f"from the background\n{helper.TEXT_NOTHING_TO_READ}"
+    (tmp_path / "written").unlink()
+    terminal.wait()
+    terminal(f"({terminal.held}; echo from the background; touch written) &")
+    terminal.go()
+    terminal.pause(written)
+    assert terminal("echo mine")["text"].startswith("from the background\nmine\n")
+
+
+@pytest.mark.invariant("INV-COD-27")
+@pytest.mark.invariant("INV-COD-40")
+@pytest.mark.invariant("INV-COD-45")
+@pytest.mark.invariant("INV-COD-46")
+def test_the_model_is_told_when_a_call_returns_and_what_becomes_of_its_command():
+    (tool, *_others) = coding_tool.tool_definitions("build")
+    description = tool["function"]["description"]
+    defaults = CodingSettings()
+    assert (
+        "A call returns when the command finishes or at its timeout in seconds "
+        f"({defaults.call_timeout_seconds} unless you give one, at most "
+        f"{defaults.max_call_timeout_seconds}); without one of yours it also returns after "
+        f"{defaults.no_output_seconds} seconds without new output, so give one to a command "
+        "that may be silent for longer, such as a long test run."
+    ) in description
+    # a command that goes on, one in the background, a long output, and before a task's first
+    # command where that one will run
+    for said in (
+        "Each task starts in a new shell, in the workspace and with an empty /tmp",
+        "an empty command waits for it and reads more output",
+        "another command moves it to the background",
+        f"at most {['none', 'one', 'two', 'three', 'four'][defaults.background_commands]} run",
+        "names the file that has all of it",
+    ):
+        assert said in description, said
 
 
 # --- INV-COD-33: the service's own bounds, the sessions it holds and the workspaces an owner has ---
@@ -5115,14 +6384,17 @@ def test_no_number_of_calls_at_once_passes_the_total_and_a_failed_start_gives_it
 
     async def together():
         return await asyncio.gather(
-            *(
-                service.call(a, "file_editor", _view(service, a))
-                for a in admissions
-            )
+            *(service.call(a, "file_editor", _view(service, a)) for a in admissions)
         )
 
     answers = coding.run(together())
-    assert sorted(a["outcome"] for a in answers) == ["ok", "ok", "refused", "refused", "refused"]
+    assert sorted(a["outcome"] for a in answers) == [
+        "ok",
+        "ok",
+        "refused",
+        "refused",
+        "refused",
+    ]
     assert {a["text"] for a in answers if a["outcome"] == "refused"} == {
         coding_session.TEXT_SANDBOX_FULL
     }
@@ -5142,7 +6414,10 @@ def test_no_number_of_calls_at_once_passes_the_total_and_a_failed_start_gives_it
     assert fresh._opening == set()
     monkeypatch.setattr(fresh, "_open", real)
     later = _admission(owner="owner_y", run="run_y")
-    assert coding.run(fresh.call(later, "file_editor", _view(fresh, later)))["outcome"] == "ok"
+    assert (
+        coding.run(fresh.call(later, "file_editor", _view(fresh, later)))["outcome"]
+        == "ok"
+    )
 
 
 @pytest.mark.invariant("INV-COD-05", "INV-COD-33")
@@ -5150,8 +6425,8 @@ def test_no_number_of_calls_at_once_passes_an_owners_runs_or_a_runs_explorers(
     coding, monkeypatch
 ):
     """The owner's limit counts Runs and a Run holds at most its number of explorers: the
-    sessions that are being opened count, so that calls that begin together pass neither."""
-    from sandbox.services.coding import service as coding_service
+    sessions that are being opened count, so that calls that begin together pass neither.
+    """
 
     async def together(service, calls):
         return await asyncio.gather(
@@ -5173,18 +6448,28 @@ def test_no_number_of_calls_at_once_passes_an_owners_runs_or_a_runs_explorers(
     # a refusal opened no directory
     refused = [r for r, a in zip(runs, answers) if a["outcome"] == "refused"]
     for admission in refused:
-        assert not Path(service.store.paths("owner_a", admission.thread_id).directory).exists()
+        assert not Path(
+            service.store.paths("owner_a", admission.thread_id).directory
+        ).exists()
     # the Runs that are live go on, and a Run that ends makes room for another
     held = next(r for r, a in zip(runs, answers) if a["outcome"] == "ok")
     assert coding.run(service.close_run(held.run_id, "run_ended")) == 1
     again = refused[0]
-    assert coding.run(service.call(again, "file_editor", _view(service, again)))["outcome"] == "ok"
+    assert (
+        coding.run(service.call(again, "file_editor", _view(service, again)))["outcome"]
+        == "ok"
+    )
 
     # four explorers of one Run at once, two allowed
     monkeypatch.setattr(coding_service, "EXPLORERS_PER_RUN", 2)
     service = coding(sessions_per_owner=5, sessions_total=8)
     parent = _admission()
-    assert coding.run(service.call(parent, "file_editor", _view(service, parent)))["outcome"] == "ok"
+    assert (
+        coding.run(service.call(parent, "file_editor", _view(service, parent)))[
+            "outcome"
+        ]
+        == "ok"
+    )
     explorers = [
         _admission(
             run=f"run_x{n}", attempt=f"att_x{n}", mode="plan", parent_run_id="run_a"
@@ -5242,7 +6527,9 @@ def test_an_import_or_a_clone_that_would_pass_the_limit_is_refused_before_it_sta
     account = Path(store.paths("owner_a", "t1").account)
 
     def staging_directories():
-        return sorted(p.name for p in account.iterdir() if p.name.startswith("staging-"))
+        return sorted(
+            p.name for p in account.iterdir() if p.name.startswith("staging-")
+        )
 
     # one place left: the first import takes a staging directory; a workspace that lands first
     # takes the place, and the import that lands later is refused with nothing left behind
@@ -5250,9 +6537,7 @@ def test_an_import_or_a_clone_that_would_pass_the_limit_is_refused_before_it_sta
     assert len(staging_directories()) == 1
     coding.run(service.create("owner_a", "t_other"))
     with pytest.raises(WorkspaceError) as late:
-        store.install_import(
-            "owner_a", "t_new", staging, source_sha256=None, files=0
-        )
+        store.install_import("owner_a", "t_new", staging, source_sha256=None, files=0)
     assert late.value.code == "limit"
     assert not Path(store.paths("owner_a", "t_new").directory).exists()
     # no place left: a start is refused before it makes a staging directory
@@ -5270,15 +6555,15 @@ def test_an_import_or_a_clone_that_would_pass_the_limit_is_refused_before_it_sta
 
 @pytest.mark.invariant("INV-COD-33")
 def test_two_creations_at_once_cannot_both_pass_the_owners_limit(coding, monkeypatch):
-    import threading
-
     service = coding(workspaces_per_owner=2)
     store = service.store
     real = type(store).count
 
     def slow(self, owner_id):
         found = real(self, owner_id)
-        time.sleep(0.05)  # every creation has counted before the first one has made its directory
+        time.sleep(
+            0.05
+        )  # every creation has counted before the first one has made its directory
         return found
 
     monkeypatch.setattr(type(store), "count", slow)
@@ -5302,15 +6587,15 @@ def test_two_creations_at_once_cannot_both_pass_the_owners_limit(coding, monkeyp
 
 @pytest.mark.invariant("INV-COD-33")
 def test_two_imports_at_once_cannot_both_pass_the_owners_limit(coding, monkeypatch):
-    import threading
-
     service = coding(workspaces_per_owner=2)
     store = service.store
     real = type(store).count
 
     def slow(self, owner_id):
         found = real(self, owner_id)
-        time.sleep(0.05)  # every import has counted before the first one has made its directory
+        time.sleep(
+            0.05
+        )  # every import has counted before the first one has made its directory
         return found
 
     monkeypatch.setattr(type(store), "count", slow)
@@ -5319,7 +6604,9 @@ def test_two_imports_at_once_cannot_both_pass_the_owners_limit(coding, monkeypat
     def land(thread):
         try:
             staging = store.staging("owner_d", thread)
-            store.install_import("owner_d", thread, staging, source_sha256=None, files=0)
+            store.install_import(
+                "owner_d", thread, staging, source_sha256=None, files=0
+            )
         except WorkspaceError as error:
             refused.append(error.code)
 
@@ -5353,13 +6640,17 @@ def test_a_coding_call_for_a_thread_without_a_workspace_is_refused_at_the_limit_
     )
     # the thread that has its workspace works, and so does another owner's
     mine = _admission(thread="t1", run="run_t1")
-    assert coding.run(service.call(mine, "file_editor", _view(service, mine)))[
-        "outcome"
-    ] == "ok"
+    assert (
+        coding.run(service.call(mine, "file_editor", _view(service, mine)))["outcome"]
+        == "ok"
+    )
     theirs = _admission(owner="owner_b", thread="t1", run="run_b")
-    assert coding.run(service.call(theirs, "file_editor", _view(service, theirs)))[
-        "outcome"
-    ] == "ok"
+    assert (
+        coding.run(service.call(theirs, "file_editor", _view(service, theirs)))[
+            "outcome"
+        ]
+        == "ok"
+    )
 
 
 @pytest.mark.invariant("INV-COD-33")
@@ -5444,6 +6735,7 @@ class _Explorers:
         self.script = script
         self.started: list = []
         self.admitted: dict = {}
+        self.waiting = False
 
     @property
     def requests(self) -> list:
@@ -5473,6 +6765,12 @@ class _Explorers:
         )
         return _admit(_claims(run_id, opened.session.epoch_id, action.id)), action.id
 
+    @staticmethod
+    async def _pass(seconds):
+        """Let this time pass; ``asyncio.sleep`` is none in these proofs (``no_pause``)."""
+        with contextlib.suppress(asyncio.TimeoutError):
+            await asyncio.wait_for(asyncio.Event().wait(), seconds)
+
     async def stream(self, parent, payload, seconds):
         from projectdavid_orm.enums import StatusEnum
 
@@ -5487,10 +6785,12 @@ class _Explorers:
             kind = step[0]
             if kind == "say":
                 yield {"type": "content", "content": step[1], "run_id": run.id}
+            elif kind == "model_call":
+                yield {"type": "status", "status": "started", "run_id": run.id}
             elif kind == "call":
                 admitted, action_id = await self._admit_call(run.id)
                 self.admitted[index] = admitted
-                yield {
+                call_frame = {
                     "type": "coding_call",
                     "run_id": run.id,
                     "action_id": action_id,
@@ -5498,12 +6798,21 @@ class _Explorers:
                     "operation": "command",
                     "command": step[1],
                 }
+                yield call_frame
             elif kind == "refused":
                 raise coding_explore.Refused("The route refused the explorer's Run.")
             elif kind == "broken":
                 raise ValueError("The explorer's stream ended early.")
             elif kind == "hang":
                 await asyncio.Event().wait()
+            elif kind == "event":
+                # one more call of the same Action, a hundred in a second
+                await self._pass(0.01)
+                yield {**call_frame, "command": step[1]}
+            elif kind == "wait":
+                self.waiting = True
+                await self._pass(step[1])
+                self.waiting = False
             elif kind == "run_failed":
                 # the stream ended, but the Run itself failed
                 _set(self.db, Run, run.id, status=StatusEnum.failed)
@@ -5522,12 +6831,19 @@ def _explore_play(db, bundle, script, explorers, monkeypatch, *, seconds=None, *
     return _play_with_key(db, bundle, script, **play)
 
 
-def _play_with_key(db, bundle, script, *, close_after=None, on_task=None):
+def _play_with_key(
+    db, bundle, script, *, close_after=None, on_task=None, on_turn=None, gone=None
+):
     """``_play`` with the owner's key on the request, as the completions route passes it;
     ``close_after(frame)`` closes the stream after the frame for which it is true, and
-    ``on_task(task)`` is given the request's task, which a test may cancel as a server does
-    when its client goes away."""
-    attrs = {"script": list(script), "played": [], "on_turn": None}
+    ``on_task(task)`` is given the request's task, which a test may cancel once. The client of
+    the request goes away when the event ``gone`` is set: the route's own response then cancels
+    the task again at every wait, as in a server, and nothing that it started may go on."""
+    attrs = {
+        "script": list(script),
+        "played": [],
+        "on_turn": staticmethod(on_turn) if on_turn is not None else None,
+    }
     engine = type("ScriptedEngine", (_engine_class(),), attrs)(
         assistant_id=bundle.assistant.id,
         thread_id=bundle.thread.id,
@@ -5537,6 +6853,26 @@ def _play_with_key(db, bundle, script, *, close_after=None, on_task=None):
     engine.assistant_id = bundle.assistant.id
     engine.stub_config = _AssistantConfig([EXPLORING])
     frames: list = []
+
+    def seen(frame):
+        frames.append(json.loads(frame))
+        return close_after is not None and close_after(frames[-1])
+
+    async def to_a_client_that_goes_away(stream):
+        from src.api.entities_api.routers.inference_router import (
+            _ExecutionStreamingResponse,
+        )
+
+        async def receive():
+            await gone.wait()
+            return {"type": "http.disconnect"}
+
+        async def send(message):
+            if message.get("body", b"").startswith(b"{"):
+                seen(message["body"])
+
+        await _ExecutionStreamingResponse(stream)({"type": "http"}, receive, send)
+        assert asyncio.all_tasks() == {asyncio.current_task()}
 
     async def go():
         if on_task is not None:
@@ -5550,10 +6886,11 @@ def _play_with_key(db, bundle, script, *, close_after=None, on_task=None):
             api_key="deployment-provider-key",
             project_david_api_key=CORE_KEY,
         )
+        if gone is not None:
+            return await to_a_client_that_goes_away(stream)
         try:
             async for frame in stream:
-                frames.append(json.loads(frame))
-                if close_after is not None and close_after(frames[-1]):
+                if seen(frame):
                     break
         finally:
             await stream.aclose()
@@ -5667,7 +7004,9 @@ def test_explore_is_offered_only_to_a_run_whose_snapshot_declares_explorers(
     kept = coding_tool.extend_system_message(
         content, coding_tool.run_declaration(plain.run)
     )
-    assert _offered({"content": kept})["explore"]["description"] == "the Assistant's own"
+    assert (
+        _offered({"content": kept})["explore"]["description"] == "the Assistant's own"
+    )
     extended = coding_tool.extend_system_message(content, declared)
     listed = json.loads(extended.rsplit("tools:\n", 1)[1].splitlines()[0])
     assert [tool["function"]["name"] for tool in listed].count("explore") == 1
@@ -5690,7 +7029,14 @@ def test_an_explore_call_runs_read_only_explorers_on_the_runs_workspace_and_answ
                 ("call", "rg -n 'def add'"),
                 ("say", f"<think>scratch</think>add is in calc.py:1 {REPORT_CANARY}"),
             ],
-            2: [("call", "git log --oneline"), ("say", "No test covers add.")],
+            2: [
+                ("call", "git log --oneline"),
+                # a reply that its token limit cut off: its model is asked again (INV-COD-39)
+                ("model_call",),
+                ("say", "I would look at the tests that"),
+                ("model_call",),
+                ("say", "No test covers add."),
+            ],
         },
     )
     tasks = [f"Where is add defined? {TASK_CANARY}", "Which test covers add?"]
@@ -5756,7 +7102,11 @@ def test_an_explore_call_runs_read_only_explorers_on_the_runs_workspace_and_answ
         {"explorer": 1, "outcome": "completed"},
         {"explorer": 2, "outcome": "completed"},
     ]
-    started = {f["explorer"]: f["explorer_run_id"] for f in seen if f["event"] == "explorer_started"}
+    started = {
+        f["explorer"]: f["explorer_run_id"]
+        for f in seen
+        if f["event"] == "explorer_started"
+    }
     assert started == {1: runs[0].id, 2: runs[1].id}
     calls = sorted(
         (f["explorer"], f["tool"], f["operation"], f["command"])
@@ -5909,7 +7259,11 @@ def test_an_explore_call_whose_tasks_are_not_valid_starts_no_explorer(
     bundle = _explore_bundle(db, make)
     explorers = _Explorers(db, {})
     frames, run, engine = _explore_play(
-        db, bundle, [("call", "explore", arguments), ("answer",)], explorers, monkeypatch
+        db,
+        bundle,
+        [("call", "explore", arguments), ("answer",)],
+        explorers,
+        monkeypatch,
     )
     assert explorers.requests == []
     assert [f["event"] for f in _explore_frames(frames)] == ["refused"]
@@ -6029,6 +7383,109 @@ def test_closing_the_runs_stream_stops_its_explorers_and_removes_their_threads(
     assert _explorer_assistants(db, bundle.owner.id) == []
 
 
+@pytest.mark.invariant("INV-COD-28")
+@pytest.mark.parametrize("busy", [False, True])
+def test_the_owners_cancel_stops_a_run_while_it_explores(
+    db, make, sandbox, no_pause, monkeypatch, busy
+):
+    """A cancelled Run waited for its explorers, for as long as they may run (ten minutes), and
+    they went on to call their model for nobody. ``busy``: an explorer that makes one call after
+    another never leaves the engine without an event to pass on. The other explorers are silent
+    when the cancel comes, so that only the clock can bring the engine to ask again."""
+    from projectdavid_orm import Thread
+    from projectdavid_orm.enums import StatusEnum
+
+    from src.api.entities_api.services.native_execution_service import (
+        NativeExecutionService,
+    )
+
+    monkeypatch.delenv("CODING_EXPLORERS", raising=False)
+    bundle = _explore_bundle(db, make)
+    goes_on = [("event", "ls")] * 2_000 if busy else []
+    explorers = _Explorers(
+        db,
+        {
+            1: [("call", "rg -n add"), *goes_on, ("hang",)],
+            2: [("call", "ls"), ("hang",)],
+        },
+    )
+    at_work: set = set()
+    cancelled: list = []
+    active = NativeExecutionService.assert_execution_active
+
+    def passed_on(frame):
+        if frame.get("event") == "explorer_call":
+            at_work.add(frame["explorer"])
+        elif frame.get("event") == "explorer_finished":
+            at_work.discard(frame["explorer"])
+        return False
+
+    async def then_cancelled(self, run_id):
+        """The Run is active when the engine asks while both explorers work, and cancelled just
+        after it. Where the engine never asks meanwhile, it is not cancelled at all."""
+        await active(self, run_id)
+        if run_id == bundle.run.id and at_work == {1, 2} and not cancelled:
+            _set(db, Run, run_id, status=StatusEnum.cancelled)
+            cancelled.append(time.monotonic())
+
+    monkeypatch.setattr(
+        NativeExecutionService, "assert_execution_active", then_cancelled
+    )
+    with pytest.raises(asyncio.CancelledError):
+        _explore_play(
+            db,
+            bundle,
+            [("call", "explore", {"tasks": ["a", "b"]}), ("answer",)],
+            explorers,
+            monkeypatch,
+            seconds=12,
+            close_after=passed_on,
+        )
+    assert time.monotonic() - cancelled[0] < 4
+    db.expire_all()
+    assert _status(db.get(Run, bundle.run.id)) == "cancelled"
+    assert len(explorers.requests) == 2
+    for request in explorers.requests:
+        assert _status(db.get(Run, request.payload["run_id"])) == "cancelled"
+        assert db.get(Thread, request.payload["thread_id"]) is None
+    assert _explorer_assistants(db, bundle.owner.id) == []
+
+
+@pytest.mark.invariant("INV-COD-28")
+def test_explorers_go_on_when_their_runs_state_cannot_be_read(
+    db, make, sandbox, no_pause, monkeypatch
+):
+    """Whether the Run was cancelled is asked while its explorers work. A database that is away for
+    a moment is no cancel, and must not cost them what they have found."""
+    from src.api.entities_api.services.native_execution_service import (
+        NativeExecutionService,
+    )
+
+    monkeypatch.delenv("CODING_EXPLORERS", raising=False)
+    monkeypatch.setattr(coding_explore, "ACTIVE_POLL_SECONDS", 0.05)
+    bundle = _explore_bundle(db, make)
+    explorers = _Explorers(db, {1: [("wait", 0.4), ("say", "It is in calc.py.")]})
+    active = NativeExecutionService.assert_execution_active
+    asked: list = []
+
+    async def away(self, run_id):
+        if explorers.waiting and run_id == bundle.run.id:
+            asked.append(run_id)
+            raise RuntimeError("The database is away.")
+        return await active(self, run_id)
+
+    monkeypatch.setattr(NativeExecutionService, "assert_execution_active", away)
+    frames, run, _engine = _explore_play(
+        db,
+        bundle,
+        [("call", "explore", {"tasks": ["a"]}), ("answer",)],
+        explorers,
+        monkeypatch,
+    )
+    assert _status(run) == "completed" and len(asked) >= 2
+    assert _explore_frames(frames)[-1]["outcome"] == "ok"
+
+
 def _explorer_runs(db, parent_run_id):
     """The explorers' Runs of a parent Run, by their numbers."""
     db.expire_all()
@@ -6056,6 +7513,31 @@ def _explorer_assistants(db, owner_id):
         if assistant.name == coding_explore.ASSISTANT_NAME
         and assistant.deleted_at is None
     ]
+
+
+@pytest.mark.invariant("INV-COD-28", "INV-COD-38")
+@pytest.mark.parametrize("own, steps", [(7, 7), (200, 200), (1000, 200), (1, 200)])
+def test_an_explorer_has_as_many_steps_as_the_owner_gave_its_run(
+    own, steps, db, make, sandbox, no_pause, monkeypatch
+):
+    monkeypatch.delenv("CODING_EXPLORERS", raising=False)
+    bundle = _explore_bundle(db, make)
+    bundle.run.max_turns = own
+    db.commit()
+    explorers = _Explorers(db, {})
+    _, run, _ = _explore_play(
+        db,
+        bundle,
+        [("call", "explore", {"tasks": ["a", "b"]}), ("answer",)],
+        explorers,
+        monkeypatch,
+    )
+    assert _status(run) == "completed"
+
+    # what the explorers' own engine takes from their Runs, as the Run's engine did from it
+    assert coding_tool.step_budget(run.id, 200) == steps
+    runs = [r.payload["run_id"] for r in explorers.requests]
+    assert [coding_tool.step_budget(one, 200) for one in runs] == [steps, steps]
 
 
 @pytest.mark.invariant("INV-COD-28")
@@ -6119,9 +7601,103 @@ def test_what_is_being_created_as_the_stream_closes_is_removed_all_the_same(
 
     monkeypatch.setattr(NativeExecutionService, "create_assistant", slow_assistant)
     again = _explore_bundle(db, make)
-    _explore_play(db, again, script, _Explorers(db, {}), monkeypatch, on_task=tasks.append)
+    _explore_play(
+        db, again, script, _Explorers(db, {}), monkeypatch, on_task=tasks.append
+    )
     assert _explorer_runs(db, again.run.id) == []
     assert _explorer_assistants(db, again.owner.id) == []
+
+    # and the same as its client goes away
+    gone = asyncio.Event()
+
+    async def slower_assistant(self, *args, **kwargs):
+        created = await create_assistant(self, *args, **kwargs)
+        if kwargs.get("name") == coding_explore.ASSISTANT_NAME:
+            gone.set()
+            await _Explorers._pass(0.2)
+        return created
+
+    monkeypatch.setattr(NativeExecutionService, "create_assistant", slower_assistant)
+    third = _explore_bundle(db, make)
+    _explore_play(db, third, script, _Explorers(db, {}), monkeypatch, gone=gone)
+    assert gone.is_set() and _explorer_runs(db, third.run.id) == []
+    assert _explorer_assistants(db, third.owner.id) == []
+
+
+@pytest.mark.invariant("INV-HRN-08", "INV-COD-28", "PI-20")
+@pytest.mark.parametrize("working_on", ["a reply", "a command", "two explorers"])
+def test_a_client_that_goes_away_cuts_none_of_a_runs_last_steps_short(
+    db, make, sandbox, no_pause, steering_queue, monkeypatch, working_on
+):
+    """The request of a client that went away is cancelled again at every wait, not once. The
+    steps at the end of its Run stopped at the first of them: the session renewed the Run's
+    lease until the process ended, what still waited for the Run stayed in its queue, and the
+    explorers' Assistant stayed in place."""
+    from src.api.entities_api.services import coding_steering
+    from src.api.entities_api.services.runs_service import RunService
+
+    monkeypatch.delenv("CODING_EXPLORERS", raising=False)
+    bundle = _explore_bundle(db, make)
+    explorers = _Explorers(db, {n: [("call", "ls"), ("hang",)] for n in (1, 2)})
+    gone = asyncio.Event()
+    calling: set = set()
+    transition = RunService._transition_with_artifact_recovery
+
+    def slow_transition(session, run, status):
+        # a database that takes its time: the steps after the cancel wait for it
+        if gone.is_set():
+            time.sleep(0.2)
+        transition(session, run, status)
+
+    monkeypatch.setattr(
+        RunService, "_transition_with_artifact_recovery", staticmethod(slow_transition)
+    )
+
+    def leave(*_):
+        coding_steering.send(bundle.owner.id, bundle.run.id, "One more thing.")
+        assert len(steering_queue.lists) == 1
+        gone.set()
+
+    def frame(seen):
+        if seen.get("event") == "explorer_call":
+            calling.add(seen["explorer"])
+            if calling == {1, 2}:
+                leave()
+
+    class Waiting(_Sandbox):
+        async def stream_call(self, token, tool, arguments, follows=None):
+            leave()
+            await asyncio.Event().wait()
+            yield
+
+    script = {
+        "a reply": [("hang",)],
+        "a command": [("call", "terminal", {"command": "sleep 600"})],
+        "two explorers": [("call", "explore", {"tasks": ["a", "b"]})],
+    }[working_on]
+    monkeypatch.setattr(coding_tool, "stream_call", Waiting().stream_call)
+    _explore_play(
+        db,
+        bundle,
+        script,
+        explorers,
+        monkeypatch,
+        gone=gone,
+        close_after=frame,
+        on_turn=leave if working_on == "a reply" else None,
+    )
+
+    assert gone.is_set()
+    runs = [db.get(Run, bundle.run.id), *_explorer_runs(db, bundle.run.id)]
+    assert len(runs) == (3 if working_on == "two explorers" else 1)
+    for run in runs:
+        assert _status(run) == "cancelled"
+        attempts = select(RunExecutionEpoch.state).where(
+            RunExecutionEpoch.run_id == run.id
+        )
+        assert db.execute(attempts).scalars().all() == ["cancelled"]
+    assert steering_queue.lists == {}
+    assert _explorer_assistants(db, bundle.owner.id) == []
 
 
 @pytest.mark.invariant("INV-COD-28")
@@ -6239,7 +7815,9 @@ def test_an_explorers_calls_are_admitted_read_only_on_its_parents_workspace_whil
     ):
         assert _admit(explorer(tools=tools).claims) == ("denied", 403), tools
     # plan mode never carries git: a snapshot that names it gets none
-    named = _admit(explorer(tools=[{"type": "coding", "mode": "plan", "git": "push"}]).claims)
+    named = _admit(
+        explorer(tools=[{"type": "coding", "mode": "plan", "git": "push"}]).claims
+    )
     assert named["mode"] == "plan" and "git" not in named
     # it is bound to a Run of its own owner that declares explorers, in its environment
     stranger = make.user()
@@ -6381,7 +7959,9 @@ def test_the_ledger_keeps_only_checked_facts_of_an_explore_call():
         "explorers_completed": 1,
         "duration_ms": 1200,
     }
-    assert REPORT_CANARY not in json.dumps(facts) and TASK_CANARY not in json.dumps(facts)
+    assert REPORT_CANARY not in json.dumps(facts) and TASK_CANARY not in json.dumps(
+        facts
+    )
     bad = hooks.coding_explore_facts(
         SimpleNamespace(
             turn_index=None,
@@ -6437,9 +8017,9 @@ def test_an_explorers_report_is_cut_to_its_share_and_says_what_was_left_out():
     # a share is never cut below 1000 characters
     small = coding_explore.answer(reports[:1], 600, 10)
     assert "x" * 1000 + "\n[the rest" in small
-    assert coding_explore.clean_report("<think>a\nb</think> Found <think>c</think>it ") == (
-        "Found it"
-    )
+    assert coding_explore.clean_report(
+        "<think>a\nb</think> Found <think>c</think>it "
+    ) == ("Found it")
 
 
 @pytest.mark.invariant("INV-COD-28")
@@ -6534,8 +8114,6 @@ def test_an_explorer_runs_through_cores_route_with_its_owners_key_and_no_deploym
 def test_an_explorers_session_reads_its_parents_workspace_beside_the_parents_own(
     coding, monkeypatch
 ):
-    from sandbox.services.coding import service as coding_service
-
     service = coding.default
     parent = _admission()
     wrote = coding.run(
@@ -6600,9 +8178,7 @@ def test_an_explorers_session_reads_its_parents_workspace_beside_the_parents_own
     # owner is at the limit
     other = _admission(thread="thread_b", run="run_c", attempt="att_c")
     assert (
-        coding.run(service.call(other, "file_editor", _view(service, other)))[
-            "outcome"
-        ]
+        coding.run(service.call(other, "file_editor", _view(service, other)))["outcome"]
         == "ok"
     )
     second = explorer(2)
@@ -6618,7 +8194,10 @@ def test_an_explorers_session_reads_its_parents_workspace_beside_the_parents_own
     # and a Run holds at most the service's number of explorers
     monkeypatch.setattr(coding_service, "EXPLORERS_PER_RUN", 2)
     third = coding.run(service.call(explorer(3), "file_editor", notes))
-    assert (third["outcome"], third["text"]) == ("refused", coding_session.TEXT_TOO_MANY)
+    assert (third["outcome"], third["text"]) == (
+        "refused",
+        coding_session.TEXT_TOO_MANY,
+    )
 
     # the workspace is in use while any session mounts it, the explorers' included
     assert coding.run(service.close_run("run_a", "run_ended")) == 1

@@ -150,6 +150,7 @@ def test_orchestrator_does_not_dispatch_when_admission_fails(admission_error):
         assistant_config={},
         _ensure_config_loaded=AsyncMock(),
         _native_exec=native,
+        _end_mcp_run_sessions=AsyncMock(),
         stream=Mock(),
     )
 

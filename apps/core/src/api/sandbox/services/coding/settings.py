@@ -40,9 +40,25 @@ class CodingSettings:
     call_timeout_seconds: int = 120
     max_call_timeout_seconds: int = 600
     no_output_seconds: int = 30
+    #: How long the project's whole test suite may run in the check of a Run's work (INV-COD-42).
+    check_seconds: int = 600
     max_output_chars: int = 30_000
     max_edit_bytes: int = 1 * MIB
     undo_depth: int = 10
+    #: The most commands that one session runs in the background at once (INV-COD-46).
+    background_commands: int = 4
+    #: How much a session reads of what its repository tells agents (INV-COD-48).
+    guide_bytes: int = 64 * KIB
+
+    @property
+    def output_files_bytes(self) -> int:
+        """What the long outputs of one session may take of its ``/tmp`` (INV-COD-45)."""
+        return self.tmp_bytes // 8
+
+    @property
+    def output_file_bytes(self) -> int:
+        """What the output of one command may take of it."""
+        return self.output_files_bytes // 8
 
 
 DEFAULTS = CodingSettings()
@@ -144,6 +160,11 @@ def coding_settings_from_env(environ: Mapping[str, str]) -> CodingSettings:
             "CODING_NO_OUTPUT_SECONDS",
             environ.get("CODING_NO_OUTPUT_SECONDS"),
             DEFAULTS.no_output_seconds,
+        ),
+        check_seconds=_positive(
+            "CODING_CHECK_SECONDS",
+            environ.get("CODING_CHECK_SECONDS"),
+            DEFAULTS.check_seconds,
         ),
         max_output_chars=_positive(
             "CODING_MAX_OUTPUT_CHARS",

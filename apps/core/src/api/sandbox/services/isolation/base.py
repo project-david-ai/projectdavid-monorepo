@@ -53,6 +53,16 @@ class SessionLaunchRequest:
     ``git_dir`` is set only for a session with git (spec 016 phase 2c): the host directory that
     holds the session's own socket of the git proxy, mounted alone and read-only at
     ``GIT_GUEST_PATH``, beside the egress socket or without it (INV-COD-19).
+
+    ``start_dir`` is the workspace's baseline, mounted alone and read-only at ``start_path`` in a
+    session that can change the workspace: the project's tests are run on it too, to tell a new
+    failure from one that was there (INV-COD-42).
+
+    ``hosts`` is mounted alone and read-only over the root's ``/etc/hosts``, where that names no
+    ``localhost``: a session has no resolver, so nothing else gives that name an address.
+
+    Each mount goes to a folder or file that the root has: one that it lacks would be made in the
+    root, which may itself be mounted read-only.
     """
 
     root: str
@@ -65,12 +75,17 @@ class SessionLaunchRequest:
     cpus: int | None = None
     egress_dir: str | None = None
     git_dir: str | None = None
+    start_dir: str | None = None
+    start_path: str | None = None
+    hosts: str | None = None
 
 
 #: Where a session with network finds its egress socket and the CA's certificate.
 EGRESS_GUEST_PATH = "/run/egress"
 #: Where a session with git finds its own socket of the git proxy (phase 2c).
 GIT_GUEST_PATH = "/run/git"
+#: What gives `localhost` its address in a session.
+HOSTS_GUEST_PATH = "/etc/hosts"
 
 
 @dataclass

@@ -55,7 +55,7 @@ mutants:
     invariant: INV-COD-01
     file: apps/core/src/api/entities_api/routers/assistants_router.py
     edits:
-      - find: "    refusal = coding_tool.declaration_refusal(\n        assistant.tools, agent_mode=assistant.agent_mode, owner_id=auth_key.user_id\n    )\n"
+      - find: "    refusal = coding_tool.declaration_refusal(\n        assistant.tools,\n        agent_mode=assistant.agent_mode,\n        owner_id=auth_key.user_id,\n        deep_research=assistant.deep_research,\n    )\n"
         replace: "    refusal = None\n"
     tests: [test_coding_agent.py::test_the_assistant_routes_refuse_a_declaration_the_rules_do_not_allow]
     rationale: The create route stores a declaration that the rules refuse (no mode, no Agent Mode).
@@ -64,7 +64,7 @@ mutants:
     invariant: INV-COD-01
     file: apps/core/src/api/entities_api/services/assistants_service.py
     edits:
-      - find: "            refusal = coding_tool.declaration_refusal(\n                db_asst.tool_configs,\n                agent_mode=db_asst.agent_mode,\n                owner_id=user_id,\n            )\n"
+      - find: "            refusal = coding_tool.declaration_refusal(\n                db_asst.tool_configs,\n                agent_mode=db_asst.agent_mode,\n                owner_id=user_id,\n                deep_research=db_asst.deep_research,\n            )\n"
         replace: "            refusal = None\n"
     tests: [test_coding_agent.py::test_the_assistant_routes_refuse_a_declaration_the_rules_do_not_allow]
     rationale: An update turns Agent Mode off and leaves the coding tool declared.
@@ -136,8 +136,8 @@ mutants:
     invariant: INV-COD-03
     file: apps/core/src/api/sandbox/services/coding/helper.py
     edits:
-      - find: "        real = os.path.realpath(path)\n        if real != self.root and not real.startswith(self.root + os.sep):\n"
-        replace: "        real = os.path.abspath(path)\n        if real != self.root and not real.startswith(self.root + os.sep):\n"
+      - find: "        real = os.path.realpath(path)\n        roots = "
+        replace: "        real = os.path.abspath(path)\n        roots = "
     tests: [test_coding_agent.py::test_the_editor_resolves_every_path_inside_the_guest_and_refuses_one_that_leads_out]
     rationale: The editor checks the path without following its links, so a link in the workspace leads it outside.
 
@@ -279,6 +279,24 @@ mutants:
     tests: [test_coding_agent.py::test_an_import_reads_only_a_file_of_the_threads_owner]
     rationale: "An import reads any tenant's archive, or a deleted one, by its id alone."
 
+  - id: M-COD04-25
+    invariant: INV-COD-04
+    file: apps/core/src/api/entities_api/services/coding_workspaces.py
+    edits:
+      - find: "        backend = get_storage_backend(storage.storage_system)\n"
+        replace: "        backend = get_storage_backend()\n"
+    tests: ["test_coding_agent.py::test_an_import_reads_the_archive_where_the_files_service_stored_it[s3]"]
+    rationale: An import looks for every archive where the deployment stores new files, so one that was stored before the operator changed the storage is not found.
+
+  - id: M-COD04-26
+    invariant: INV-COD-04
+    file: apps/core/src/api/entities_api/services/coding_workspaces.py
+    edits:
+      - find: "        backend = get_storage_backend(storage.storage_system)\n"
+        replace: "        backend = get_storage_backend(\"samba\")\n"
+    tests: ["test_coding_agent.py::test_an_import_reads_the_archive_where_the_files_service_stored_it[local]"]
+    rationale: An import reads the Samba share alone, so no archive that lies anywhere else can be imported.
+
   - id: M-COD05-01
     invariant: INV-COD-05
     file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
@@ -355,7 +373,7 @@ mutants:
     invariant: INV-COD-06
     file: apps/core/src/api/sandbox/services/coding/helper.py
     edits:
-      - find: "            return head + omission_line(self.omitted) + self.tail\n"
+      - find: "            return head + omission_line(self.omitted, self.record) + self.tail\n"
         replace: "            return head + self.tail\n"
     tests: [test_coding_agent.py::test_output_keeps_its_head_and_tail_and_marks_what_was_left_out]
     rationale: Output is cut without saying so, and the model takes the head and the tail for the whole output.
@@ -445,7 +463,7 @@ mutants:
     invariant: INV-COD-09
     file: apps/core/src/api/sandbox/services/coding/service.py
     edits:
-      - find: "            read_only=admission.mode != \"build\",\n"
+      - find: "            read_only=not changes,\n"
         replace: "            read_only=False,\n"
     tests: [test_coding_agent.py::test_plan_mode_mounts_the_workspace_read_only_and_refuses_every_change]
     rationale: A plan-mode session mounts the workspace writable, so its shell can change files.
@@ -479,10 +497,10 @@ mutants:
 
   - id: M-COD10-01
     invariant: INV-COD-10
-    file: apps/core/src/api/entities_api/services/coding_tool.py
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
     edits:
-      - find: "    return {\"operation\": operation(tool, arguments)}\n"
-        replace: "    return {\"operation\": operation(tool, arguments), **dict(arguments)}\n"
+      - find: "            function_args={\"operation\": operation, **(noted or {})},\n            decision=decision,\n        )\n        action_id = getattr(action, \"id\", None)\n        limit = "
+        replace: "            function_args={\"operation\": operation, **(noted or {}), **dict(arguments)},\n            decision=decision,\n        )\n        action_id = getattr(action, \"id\", None)\n        limit = "
     tests: [test_coding_agent.py::test_the_record_of_a_call_keeps_its_facts_and_the_frames_reach_the_stream_only]
     rationale: The Action keeps the call's arguments, with its command, path and content.
 
@@ -508,8 +526,8 @@ mutants:
     invariant: INV-COD-11
     file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
     edits:
-      - find: "                    and getattr(self, \"_provider_finish_reason\", None) == \"length\"\n"
-        replace: "                    and getattr(self, \"_provider_finish_reason\", None) == \"never\"\n"
+      - find: "                cut_off = bool(self._coding) and reason == \"length\"\n"
+        replace: "                cut_off = bool(self._coding) and reason == \"never\"\n"
     tests: [test_coding_agent.py::test_a_cut_off_reply_executes_none_of_its_calls]
     rationale: A tool call cut off by the completion budget is executed with its truncated arguments.
 
@@ -571,8 +589,8 @@ mutants:
     invariant: INV-COD-11
     file: apps/core/src/api/entities_api/clients/delta_normalizer.py
     edits:
-      - find: "            cut_off_calls and effective_finish_reason == \"length\" and pending_tool_calls\n"
-        replace: "            cut_off_calls and effective_finish_reason != \"stop\" and pending_tool_calls\n"
+      - find: "        cut_off = bool(cut_off_calls and effective_finish_reason == \"length\")\n"
+        replace: "        cut_off = bool(cut_off_calls and effective_finish_reason != \"stop\")\n"
     tests: [test_coding_agent.py::test_a_strict_stream_still_refuses_the_cut_off_reply_of_any_other_run]
     rationale: A coding Run's strict stream hands over a reply that ended for any reason, not only one that its budget cut off.
 
@@ -1202,19 +1220,24 @@ mutants:
     invariant: INV-COD-16
     file: apps/core/src/api/entities_api/egress/rules.py
     edits:
-      - find: "    elif method != \"POST\" or not path.endswith(GIT_FETCH):\n"
-        replace: "    elif method != \"POST\":\n"
-    tests: [test_coding_egress.py::test_only_downloads_reach_the_host_and_never_a_credential]
+      - find: "            or tunnel_host + repository not in offered\n        ):\n            return NOT_DOWNLOAD\n"
+        replace: "            or tunnel_host + repository not in offered\n        ):\n            return None\n"
+      - find: "            if code is None and not negotiation(headers, body):\n                code = NOT_DOWNLOAD\n"
+        replace: ""
+        file: apps/core/src/api/entities_api/egress/proxy.py
+    tests:
+      - "test_coding_egress.py::test_only_downloads_reach_the_host_and_never_a_credential[post-upload]"
     rationale: "Any POST is forwarded: a session uploads to a listed host."
 
   - id: M-COD16-02
     invariant: INV-COD-16
     file: apps/core/src/api/entities_api/egress/rules.py
     edits:
-      - find: "    if path.endswith(\"/\" + GIT_PUSH) or GIT_PUSH in query.lower():\n        return NOT_DOWNLOAD\n"
+      - find: "    if unquote(path).endswith(\"/\" + GIT_PUSH) or GIT_PUSH in unquote(query).lower():\n        return NOT_DOWNLOAD\n"
         replace: ""
-    tests: [test_coding_egress.py::test_only_downloads_reach_the_host_and_never_a_credential]
-    rationale: The start of a git push (its ref advertisement) reaches the host.
+    tests:
+      - "test_coding_egress.py::test_only_downloads_reach_the_host_and_never_a_credential[push-advertisement]"
+    rationale: "The start of a git push (its ref advertisement) reaches the host."
 
   - id: M-COD16-03
     invariant: INV-COD-16
@@ -1236,12 +1259,14 @@ mutants:
 
   - id: M-COD16-05
     invariant: INV-COD-16
-    file: apps/core/src/api/entities_api/egress/proxy.py
+    file: apps/core/src/api/entities_api/egress/rules.py
     edits:
-      - find: "        \"cookie\",\n"
-        replace: ""
-    tests: [test_coding_egress.py::test_a_download_and_a_git_fetch_are_forwarded_without_cookies_or_credentials]
-    rationale: The guest's cookies reach the host.
+      - find: "        \"cargo-protocol\",\n"
+        replace: "        \"cargo-protocol\",\n        \"cookie\",\n"
+    tests:
+      - test_coding_egress.py::test_a_download_and_a_git_fetch_are_forwarded_without_cookies_or_credentials
+      - test_coding_egress.py::test_of_a_requests_headers_only_what_a_download_uses_reaches_the_host
+    rationale: "The guest's cookies reach the host."
 
   - id: M-COD16-06
     invariant: INV-COD-16
@@ -1258,8 +1283,9 @@ mutants:
     edits:
       - find: "                    if size > MAX_POST_BYTES:\n"
         replace: "                    if False:\n"
-    tests: [test_coding_egress.py::test_only_downloads_reach_the_host_and_never_a_credential]
-    rationale: A git fetch negotiation carries an unbounded body, an upload in disguise.
+    tests:
+      - "test_coding_egress.py::test_a_request_with_a_body_is_a_git_fetch_or_goes_nowhere[more than a body may be]"
+    rationale: "A git fetch negotiation carries an unbounded body, an upload in disguise."
 
   - id: M-COD16-08
     invariant: INV-COD-16
@@ -2651,8 +2677,8 @@ mutants:
     invariant: INV-COD-27
     file: apps/core/src/api/entities_api/services/coding_approval.py
     edits:
-      - find: "        and coding.get(\"mode\") == APPROVE\n"
-        replace: "        and coding.get(\"mode\") == \"never\"\n"
+      - find: "    if mode == APPROVE:\n        return operation not in UNASKED\n"
+        replace: "    if mode == \"never\":\n        return operation not in UNASKED\n"
     tests: [test_coding_agent.py::test_an_approve_mode_call_waits_for_its_owners_yes_and_then_runs_as_in_build_mode]
     rationale: "No call of an approve-mode Run waits for its owner: each is sent to its session without a yes, and only Core's admission stands between it and the sandbox."
 
@@ -2660,8 +2686,8 @@ mutants:
     invariant: INV-COD-27
     file: apps/core/src/api/entities_api/services/coding_approval.py
     edits:
-      - find: "        and coding_tool.operation(tool, arguments) != \"view\"\n"
-        replace: "        and True\n"
+      - find: "UNASKED = frozenset({\"view\", coding_outside.WEB_SCROLL, coding_outside.WEB_FIND})\n"
+        replace: "UNASKED = frozenset({coding_outside.WEB_SCROLL, coding_outside.WEB_FIND})\n"
     tests: [test_coding_agent.py::test_an_approve_mode_call_waits_for_its_owners_yes_and_then_runs_as_in_build_mode]
     rationale: "A view waits for its owner's yes like a change, so reading a file needs a decision."
 
@@ -2669,7 +2695,7 @@ mutants:
     invariant: INV-COD-27
     file: apps/core/src/api/entities_api/services/coding_approval.py
     edits:
-      - find: "    return operation != \"view\" and state(action) != APPROVED\n"
+      - find: "    return not reads and state(action) != APPROVED\n"
         replace: "    return False\n"
     tests:
       - test_coding_agent.py::test_core_admits_an_approve_mode_call_only_once_its_owner_said_yes
@@ -2680,7 +2706,7 @@ mutants:
     invariant: INV-COD-27
     file: apps/core/src/api/entities_api/services/coding_approval.py
     edits:
-      - find: "    return operation != \"view\" and state(action) != APPROVED\n"
+      - find: "    return not reads and state(action) != APPROVED\n"
         replace: "    return state(action) != APPROVED\n"
     tests:
       - test_coding_agent.py::test_core_admits_an_approve_mode_call_only_once_its_owner_said_yes
@@ -2691,7 +2717,7 @@ mutants:
     invariant: INV-COD-27
     file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
     edits:
-      - find: "        if coding_approval.refused_at_admission(coding, action):\n"
+      - find: "        if any(\n            coding_approval.refused_at_admission(coding, action) for action in actions\n        ):\n"
         replace: "        if False:\n"
     tests:
       - test_coding_agent.py::test_core_admits_an_approve_mode_call_only_once_its_owner_said_yes
@@ -2733,8 +2759,8 @@ mutants:
     invariant: INV-COD-27
     file: apps/core/src/api/entities_api/services/coding_approval.py
     edits:
-      - find: "            or coding.get(\"mode\") != APPROVE\n"
-        replace: "            or False\n"
+      - find: "            not asks(coding, stored.get(\"operation\"))\n            or recorder"
+        replace: "            False\n            or recorder"
     tests: [test_coding_agent.py::test_only_the_runs_owner_decides_a_waiting_call_once_and_the_ledger_keeps_it]
     rationale: "A call of a Run that is not in approve mode, whose Action says it waits, is approved through the decision route."
 
@@ -2753,7 +2779,7 @@ mutants:
     invariant: INV-COD-27
     file: apps/core/src/api/entities_api/services/coding_approval.py
     edits:
-      - find: "            or action.tool_name not in coding_tool.CODING_TOOL_NAMES\n"
+      - find: "            or not (\n                action.tool_name in coding_tool.CODING_TOOL_NAMES\n                or coding_outside.is_outside_call(action, run)\n            )\n"
         replace: ""
     tests: [test_coding_agent.py::test_only_the_runs_owner_decides_a_waiting_call_once_and_the_ledger_keeps_it]
     rationale: "An Action that is not a coding call, whose result a client wrote, is decided through the coding call's route."
@@ -2858,7 +2884,7 @@ mutants:
     invariant: INV-COD-27
     file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
     edits:
-      - find: "                    **self._proposed(tool, arguments, limit),\n"
+      - find: "                    **self._proposed(tool, arguments),\n"
         replace: ""
     tests:
       - test_coding_agent.py::test_an_approve_mode_call_waits_for_its_owners_yes_and_then_runs_as_in_build_mode
@@ -2878,8 +2904,8 @@ mutants:
     invariant: INV-COD-27
     file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
     edits:
-      - find: "            await self._native_exec.assert_execution_active(run_id)\n"
-        replace: ""
+      - find: "            await self._native_exec.assert_execution_active(run_id)\n            await asyncio.sleep(coding_approval.POLL_SECONDS)\n"
+        replace: "            await asyncio.sleep(coding_approval.POLL_SECONDS)\n"
     tests: [test_coding_agent.py::test_a_run_cancelled_while_its_call_waits_stops_waiting_and_runs_nothing]
     rationale: "A Run cancelled while its call waits holds its session until the wait runs out."
 
@@ -2914,8 +2940,8 @@ mutants:
     invariant: INV-COD-27
     file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
     edits:
-      - find: "        if waits:\n            facts[\"approval\"] = coding_approval.APPROVED\n"
-        replace: ""
+      - find: "            added={\"approval\": coding_approval.APPROVED} if waits else {},\n"
+        replace: "            added={},\n"
     tests: [test_coding_agent.py::test_an_approve_mode_call_waits_for_its_owners_yes_and_then_runs_as_in_build_mode]
     rationale: "An approved call's Action does not say that it was approved, so its facts look like a build-mode call's."
 
@@ -2945,6 +2971,231 @@ mutants:
         replace: "    elif mode == \"never\":\n"
     tests: [test_coding_agent.py::test_approve_mode_offers_builds_tools_and_says_each_change_waits]
     rationale: "The model is not told that each change waits for the user's yes, and takes a declined call for a failure to retry."
+
+  - id: M-COD27-38
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "        if waits and coding_approval.too_long(\n"
+        replace: "        if False and coding_approval.too_long(\n"
+    tests: [test_coding_agent.py::test_an_owner_is_shown_all_of_a_call_or_is_not_asked_and_nothing_runs]
+    rationale: "The owner is asked about a call that is longer than a client shows, and a yes runs the part that nobody saw."
+
+  - id: M-COD27-39
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/services/coding_approval.py
+    edits:
+      - find: "        len(text) > MOST_CHARS for text in shown.values() if isinstance(text, str)\n"
+        replace: "        len(text) >= MOST_CHARS for text in shown.values() if isinstance(text, str)\n"
+    tests: [test_coding_agent.py::test_an_owner_is_shown_all_of_a_call_or_is_not_asked_and_nothing_runs]
+    rationale: "A call that can be shown whole is not made, and its owner never learns that they could have allowed it."
+
+  - id: M-COD27-40
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "            self._proposed(tool, arguments) if outside is None else outside.shown\n        ):\n"
+        replace: "            {} if outside is None else outside.shown\n        ):\n"
+    tests: [test_coding_agent.py::test_an_owner_is_shown_all_of_a_call_or_is_not_asked_and_nothing_runs]
+    rationale: "Only a call to an MCP server is measured before its owner is asked, and not a command or a file."
+
+  - id: M-COD27-41
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "            return {\"command\": command if isinstance(command, str) else \"\"}\n"
+        replace: "            command = command if isinstance(command, str) else \"\"\n            return {\"command\": _capped(command, coding_tool.max_output_chars())}\n"
+    tests: [test_coding_agent.py::test_an_owner_is_shown_all_of_a_call_or_is_not_asked_and_nothing_runs, test_coding_check.py::test_the_owner_who_approves_the_tests_is_shown_every_command_of_them]
+    rationale: "The question holds the head and the tail of a command, and a yes runs its middle too."
+
+  - id: M-COD27-42
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "                proposed[key] = value\n        return proposed\n"
+        replace: "                proposed[key] = _capped(value, coding_tool.max_output_chars())\n        return proposed\n"
+    tests: [test_coding_agent.py::test_an_owner_is_shown_all_of_a_call_or_is_not_asked_and_nothing_runs]
+    rationale: "The question holds the head and the tail of a new file, and a yes writes its middle too."
+
+  - id: M-COD27-43
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "            return value if whole else _capped(value, limit)\n"
+        replace: "            return _capped(value, limit)\n"
+    tests: [test_coding_agent.py::test_an_owner_is_shown_all_of_a_call_or_is_not_asked_and_nothing_runs, test_coding_check.py::test_the_owner_who_approves_the_tests_is_shown_every_command_of_them]
+    rationale: "The line that names a call beside its question holds a part of the command only."
+
+  - id: M-COD27-44
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "            return value if whole else _capped(value, limit)\n"
+        replace: "            return value\n"
+    tests: [test_coding_agent.py::test_a_long_call_runs_where_nobody_decides_on_it]
+    rationale: "A command of any length goes into the stream of a Run that asks nobody."
+
+  - id: M-COD27-55
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "                self._ask_session, run_id, harness, tool, arguments, follows=shell\n"
+        replace: "                self._ask_session, run_id, harness, tool, arguments\n"
+    tests: [test_coding_agent.py::test_a_yes_is_for_the_shell_in_which_the_last_command_ran, test_coding_together.py::test_a_yes_that_comes_after_the_session_has_closed_runs_nothing_in_another_folder]
+    rationale: "The sandbox runs an approved command in whatever session there is by then, in the top folder of the workspace."
+
+  - id: M-COD27-56
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "            if gone:\n                waits, refusal = False, gone\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_a_yes_is_for_the_shell_in_which_the_last_command_ran]
+    rationale: "The owner is asked about the rest of a reply that was written for a shell which is known to be gone."
+
+  - id: M-COD27-57
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "        if waits and operation in (\"command\", \"input\"):\n"
+        replace: "        if waits and operation == \"command\":\n"
+    tests: [test_coding_agent.py::test_a_yes_is_for_the_shell_in_which_the_last_command_ran]
+    rationale: "Text for a program of the session before is asked about and typed into the new shell."
+
+  - id: M-COD27-58
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/services/coding_approval.py
+    edits:
+      - find: "            gone = bool(opened) and (last is None or \"refused\" in opened)\n"
+        replace: "            gone = bool(opened)\n"
+    tests: [test_coding_agent.py::test_which_shell_a_command_was_written_for]
+    rationale: "No command runs behind the one that opened the first session of a Run in the same reply."
+
+  - id: M-COD27-59
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/services/coding_approval.py
+    edits:
+      - find: "            gone = bool(opened) and (last is None or \"refused\" in opened)\n"
+        replace: "            gone = bool(opened) and last is None\n"
+    tests: [test_coding_agent.py::test_which_shell_a_command_was_written_for]
+    rationale: "A command behind one that was refused for its shell in the same reply runs in the new shell, which refuses only once."
+
+  - id: M-COD27-60
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/services/coding_approval.py
+    edits:
+      - find: "        elif opened and last is None:\n            break\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_which_shell_a_command_was_written_for]
+    rationale: "A model that has read that the shell is new is refused its next command all the same."
+
+  - id: M-COD27-61
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/services/coding_approval.py
+    edits:
+      - find: "                and tool == coding_tool.TERMINAL\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_which_shell_a_command_was_written_for]
+    rationale: "A view counts as a command, so the shell of the last command is no longer known."
+
+  - id: M-COD27-62
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/services/coding_approval.py
+    edits:
+      - find: "                and operation != coding_tool.CHECK\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_which_shell_a_command_was_written_for]
+    rationale: "The platform's own run of the tests counts as a command of the model."
+
+  - id: M-COD27-63
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/services/coding_approval.py
+    edits:
+      - find: "                and outcome not in (None, \"failed\", *NEVER_RAN)\n"
+        replace: "                and outcome not in (None, *NEVER_RAN)\n"
+    tests: [test_coding_agent.py::test_which_shell_a_command_was_written_for]
+    rationale: "A command that never reached its session stands for the shell, so the next one is refused in the right shell."
+
+  - id: M-COD27-64
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/services/coding_approval.py
+    edits:
+      - find: "                and outcome not in (None, \"failed\", *NEVER_RAN)\n"
+        replace: "                and outcome not in (None, \"failed\")\n"
+    tests: [test_coding_agent.py::test_which_shell_a_command_was_written_for]
+    rationale: "A declined command stands for the shell in which it never ran."
+
+  - id: M-COD27-65
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/services/coding_approval.py
+    edits:
+      - find: "        if made_in >= turn:\n"
+        replace: "        if made_in > turn:\n"
+    tests: [test_coding_agent.py::test_which_shell_a_command_was_written_for]
+    rationale: "The model counts as told of a new shell by an answer that it has not read yet."
+
+  - id: M-COD27-66
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/services/coding_approval.py
+    edits:
+      - find: "            .where(Action.run_id == run_id, Action.tool_name.in_(v.CODING_TOOL_NAMES))\n"
+        replace: "            .where(Action.tool_name.in_(v.CODING_TOOL_NAMES))\n"
+    tests: [test_coding_agent.py::test_which_shell_a_command_was_written_for]
+    rationale: "Another Run's command stands for the shell of this one."
+
+  - id: M-COD27-67
+    invariant: INV-COD-27
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "        if follows is None or follows in session.actions or session.refused_once:\n"
+        replace: "        if True:\n"
+    tests: [test_coding_agent.py::test_a_call_that_follows_another_runs_in_no_other_session, test_coding_together.py::test_a_yes_that_comes_after_the_session_has_closed_runs_nothing_in_another_folder]
+    rationale: "An approved command runs in a session that opened while its owner decided, in another folder than they saw."
+
+  - id: M-COD27-68
+    invariant: INV-COD-27
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "        session.refused_once = True\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_a_call_that_follows_another_runs_in_no_other_session]
+    rationale: "A model that was told of the new shell is refused for ever, because its last command ran in the old one."
+
+  - id: M-COD27-69
+    invariant: INV-COD-27
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "        return {**result, \"session_opened\": True, \"rest\": TEXT_OTHER_SESSION}\n"
+        replace: "        return {**result, \"rest\": TEXT_OTHER_SESSION}\n"
+    tests: [test_coding_agent.py::test_a_call_that_follows_another_runs_in_no_other_session]
+    rationale: "After a view has opened the session, a refused command does not say that the shell is new, and the ones behind it run there."
+
+  - id: M-COD27-70
+    invariant: INV-COD-27
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "        return {**result, \"session_opened\": True, \"rest\": TEXT_OTHER_SESSION}\n"
+        replace: "        return {**result, \"session_opened\": True}\n"
+    tests: [test_coding_agent.py::test_a_call_that_follows_another_runs_in_no_other_session]
+    rationale: "Whoever said yes sees a command refused and does not see why."
+
+  - id: M-COD27-71
+    invariant: INV-COD-27
+    file: apps/core/src/api/sandbox/routers/coding.py
+    edits:
+      - find: "                follows=call.follows,\n"
+        replace: ""
+    tests: [test_coding_together.py::test_a_yes_that_comes_after_the_session_has_closed_runs_nothing_in_another_folder]
+    rationale: "The route drops for which session a command was approved."
+
+  - id: M-COD27-72
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "    if follows is not None:\n        payload[\"follows\"] = follows\n"
+        replace: ""
+    tests: [test_coding_together.py::test_a_yes_that_comes_after_the_session_has_closed_runs_nothing_in_another_folder]
+    rationale: "Core knows for which session a command was approved and does not say it."
 
   - id: M-PI16-01
     invariant: PI-16
@@ -2996,8 +3247,8 @@ mutants:
     invariant: INV-COD-12
     file: apps/core/src/api/entities_api/services/coding_condensation.py
     edits:
-      - find: "        return sorted({p for p in (self.first, self.request) if p is not None})\n"
-        replace: "        return sorted({p for p in (self.request,) if p is not None})\n"
+      - find: "        head = (self.first, self.request, self.guide)\n"
+        replace: "        head = (self.request, self.guide)\n"
     tests: [test_coding_condensation.py::test_every_context_of_two_coding_runs_keeps_the_task_the_request_and_whole_exchanges]
     rationale: Once a summary or a truncation covers it, the task is left out of the context, as the legacy truncation leaves it out.
 
@@ -3005,8 +3256,8 @@ mutants:
     invariant: INV-COD-12
     file: apps/core/src/api/entities_api/services/coding_condensation.py
     edits:
-      - find: "        tool = item.role == \"assistant\" and bool(_tool_calls(item.payload))\n"
-        replace: "        tool = False\n"
+      - find: "        tool = bool(\n            end > index + 1 or _tool_calls(item.payload) or _text_calls(item.payload)\n        )\n"
+        replace: "        end, tool = index + 1, False\n"
     tests: [test_coding_condensation.py::test_every_context_of_two_coding_runs_keeps_the_task_the_request_and_whole_exchanges]
     rationale: A tool call and its answers are separate units, so a boundary may fall between them and an answer reaches the model without its call.
 
@@ -3104,10 +3355,10 @@ mutants:
     invariant: INV-COD-13
     file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
     edits:
-      - find: "        if conversation.minimal_size(system) > budget:\n"
+      - find: "        if minimal > budget:\n"
         replace: "        if False:\n"
-      - find: "        if cut is None:\n            self._context_exhausted = True\n"
-        replace: "        if cut is None:\n            return conversation, size\n            self._context_exhausted = True\n"
+      - find: "        if cut is None:\n            LOG.warning(\n"
+        replace: "        if cut is None:\n            return conversation, size\n            LOG.warning(\n"
     tests: [test_coding_condensation.py::test_a_run_whose_context_cannot_fit_ends_before_any_call]
     rationale: A context that cannot fit is sent over budget instead of ending the Run.
 
@@ -3115,17 +3366,17 @@ mutants:
     invariant: INV-COD-13
     file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
     edits:
-      - find: "                if self._context_exhausted:\n"
-        replace: "                if False:\n"
+      - find: "                    await fail_run(self._native_exec, run_id, authored or RUN_FAILED)\n\n                    stream_failed = True"
+        replace: "                    await fail_run(self._native_exec, run_id, RUN_FAILED)\n\n                    stream_failed = True"
     tests: [test_coding_condensation.py::test_a_run_whose_context_cannot_fit_ends_before_any_call]
-    rationale: When a worker reports the failure as a frame, the Run fails without the reason code context_exhausted.
+    rationale: "The Run fails without the reason code context_exhausted, so its owner is not told that the task no longer fits."
 
   - id: M-COD13-07
     invariant: INV-COD-13
     file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
     edits:
-      - find: "            self._managed_request_options(model, max_tokens)\n"
-        replace: "            self._managed_request_options(\n                model, self._completion_budget(self._condensation_requested_model)\n            )\n"
+      - find: "            options = {\"max_completion_tokens\": max_tokens}\n"
+        replace: "            options = {\"max_completion_tokens\": self._completion_budget(self._condensation_requested_model)}\n"
     tests: [test_coding_condensation.py::test_a_summary_is_one_accounted_call_of_the_runs_own_model_without_tools]
     rationale: The summary call takes the Run's completion budget instead of the summary's own.
 
@@ -3142,8 +3393,8 @@ mutants:
     invariant: INV-COD-13
     file: apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py
     edits:
-      - find: "                    base_url=base_url,\n                    tools=[],\n"
-        replace: "                    base_url=self.base_url,\n                    tools=[],\n"
+      - find: "                base_url=base_url,\n                tools=[],\n"
+        replace: "                base_url=self.base_url,\n                tools=[],\n"
     tests: [test_coding_condensation.py::test_a_local_coding_runs_summary_goes_to_its_own_deployment_and_its_context_stays_whole]
     rationale: A local coding Run's summary call goes to the configured server instead of the deployment that the operator's registry resolved.
 
@@ -3151,8 +3402,8 @@ mutants:
     invariant: INV-COD-13
     file: apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py
     edits:
-      - find: "                    base_url=base_url,\n                    tools=[],\n"
-        replace: "                    base_url=base_url,\n                    tools=None,\n"
+      - find: "                base_url=base_url,\n                tools=[],\n"
+        replace: "                base_url=base_url,\n                tools=None,\n"
     tests: [test_coding_condensation.py::test_a_local_coding_runs_summary_goes_to_its_own_deployment_and_its_context_stays_whole]
     rationale: The summary call is offered the Run's tools, so the model may call one instead of writing the summary.
 
@@ -3671,7 +3922,7 @@ mutants:
     invariant: INV-INF-16
     file: apps/core/src/api/entities_api/services/anthropic_messages_service.py
     edits:
-      - find: "        \"input_tokens\": max(body[\"prompt_tokens\"] - cached, 0),\n"
+      - find: "        \"input_tokens\": max(body[\"prompt_tokens\"] - cached - written, 0),\n"
         replace: "        \"input_tokens\": body[\"prompt_tokens\"],\n"
     tests: [test_openai_compat.py::test_a_message_is_one_accounted_attempt_whose_end_follows_settlement]
     rationale: Cached input is counted twice, so a client that adds the three input counts to know how full its context is (as Claude Code does) compacts its conversation too early.
@@ -3945,8 +4196,8 @@ mutants:
     invariant: PI-20
     file: apps/core/src/api/entities_api/services/coding_condensation.py
     edits:
-      - find: "            if item.role == \"user\" and index not in self.hidden and not item.steering\n"
-        replace: "            if item.role == \"user\" and index not in self.hidden\n"
+      - find: "            and not (item.steering or item.guide)\n"
+        replace: "            and not item.guide\n"
     tests: [test_coding_agent.py::test_a_message_taken_in_is_never_the_task_or_the_runs_request]
     rationale: "The newest message that a Run took in becomes its request to the condensation, and the Run's own request may be summarised away."
 
@@ -4541,8 +4792,10 @@ mutants:
     invariant: INV-COD-28
     file: apps/core/src/api/entities_api/services/coding_explore.py
     edits:
-      - find: "                    text.clear()\n"
-        replace: ""
+      - find: "                    # What came before a call was not the explorer's last answer.\n                    text.clear()\n"
+        replace: "                    # What came before a call was not the explorer's last answer.\n"
+      - find: "                elif kind == \"status\" and frame.get(\"status\") == \"started\":\n"
+        replace: "                elif False:\n"
     tests: [test_coding_agent.py::test_an_explore_call_runs_read_only_explorers_on_the_runs_workspace_and_answers]
     rationale: "What an explorer said before its calls joins its report."
 
@@ -4820,8 +5073,8 @@ mutants:
     invariant: INV-COD-28
     file: apps/core/src/api/entities_api/services/coding_tool.py
     edits:
-      - find: "        \"git\",\n        \"explore\",\n    }\n"
-        replace: "        \"git\",\n    }\n"
+      - find: "        \"explore\",\n        \"test_command\",\n"
+        replace: "        \"test_command\",\n"
     tests: [test_coding_agent.py::test_explorers_are_declared_by_a_boolean_where_the_deployment_allows_them]
     rationale: "A declaration of explorers is refused as an unknown field."
 
@@ -4883,8 +5136,8 @@ mutants:
     invariant: INV-COD-28
     file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
     edits:
-      - find: "                await coding_explore.delete_assistant(\n                    self._native_exec, owner_id, assistant.id\n                )\n"
-        replace: "                pass\n"
+      - find: "                    await coding_explore.delete_assistant(\n                        self._native_exec, owner_id, assistant.id\n                    )\n"
+        replace: "                    pass\n"
     tests: [test_coding_agent.py::test_an_explore_call_runs_read_only_explorers_on_the_runs_workspace_and_answers]
     rationale: "The explorers' Assistant is kept after they all ended."
 
@@ -5065,8 +5318,8 @@ mutants:
     invariant: INV-COD-28
     file: apps/core/src/api/sandbox/services/coding/service.py
     edits:
-      - find: "        if admission.parent_run_id and (\n            admission.mode != \"plan\"\n"
-        replace: "        if False and (\n            admission.mode != \"plan\"\n"
+      - find: "        return not admission.parent_run_id or (\n            admission.mode == \"plan\"\n"
+        replace: "        return True or (\n            admission.mode == \"plan\"\n"
     tests: [test_coding_agent.py::test_an_explorers_session_reads_its_parents_workspace_beside_the_parents_own]
     rationale: "An explorer's admission that names build mode, network or git is run."
 
@@ -7104,17 +7357,18 @@ mutants:
     invariant: INV-COD-31
     file: apps/core/src/api/entities_api/egress/proxy.py
     edits:
-      - find: "            code is None\n            and self.cache is not None\n            and host"
-        replace: "            code is None\n            and host"
-    tests: [test_coding_egress_cache.py::test_a_proxy_without_a_cache_asks_the_host_every_time_and_forgets_without_one]
+      - find: "            code is None\n            and self.cache is not None\n            and asked"
+        replace: "            code is None\n            and asked"
+    tests:
+      - test_coding_egress_cache.py::test_a_proxy_without_a_cache_asks_the_host_every_time_and_forgets_without_one
     rationale: "A proxy that the operator gave no cache stops answering downloads, with an error that the guest sees."
 
   - id: M-COD31-86
     invariant: INV-COD-31
     file: apps/core/src/api/entities_api/egress/proxy.py
     edits:
-      - find: "            key = request_key(\n                session.owner, host, method, _origin_form(target), headers\n            )\n"
-        replace: "            key = request_key(\n                session.session_id, host, method, _origin_form(target), headers\n            )\n"
+      - find: "            key = request_key(session.owner, host, method, path, headers)\n"
+        replace: "            key = request_key(session.session_id, host, method, path, headers)\n"
     tests:
       - test_coding_egress_cache.py::test_a_download_is_kept_and_given_again_to_the_same_owners_later_sessions
       - test_coding_egress_cache.py::test_one_tunnel_carries_a_kept_answer_between_two_that_come_from_the_host
@@ -7346,3 +7600,120 @@ mutants:
         replace: "      - CODING_EGRESS_REQUEST_SECONDS\n"
     tests: [test_coding_egress.py::test_every_compose_file_runs_the_proxy_alone_on_its_own_network]
     rationale: "The compose file that the platform ships does not pass the cache's size on to the proxy."
+
+  - id: M-COD27-80
+    invariant: INV-COD-27
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "            if request.get(\"approved\"):  # for the shell that its owner knew\n                refused = self._not_where_written(operation, began)\n                if refused:\n                    return refused\n"
+        replace: ""
+    tests: [test_coding_terminal.py::test_an_approved_command_does_not_run_while_another_holds_its_shell, test_coding_terminal.py::test_an_approved_command_does_not_run_in_a_shell_that_came_after_an_exit, test_coding_terminal.py::test_an_approved_command_does_not_run_after_the_check_moved_a_command_aside]
+    rationale: "An approved command moves the running one aside and runs in another folder than its owner saw."
+
+  - id: M-COD27-81
+    invariant: INV-COD-27
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "        exited = self.ended is not None and TEXT_NEW_SHELL in self.ended[3]\n"
+        replace: "        exited = False\n"
+    tests: [test_coding_terminal.py::test_an_approved_command_does_not_run_in_a_shell_that_came_after_an_exit]
+    rationale: "A command written for a shell that has exited runs in the new one, in the workspace's top folder."
+
+  - id: M-COD27-82
+    invariant: INV-COD-27
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "        unsaid = [c for c in self.beside.values() if c.news == TEXT_MOVED]\n"
+        replace: "        unsaid = []\n"
+    tests: [test_coding_terminal.py::test_an_approved_command_does_not_run_while_another_holds_its_shell, test_coding_terminal.py::test_an_approved_command_does_not_run_after_the_check_moved_a_command_aside]
+    rationale: "A shell that was replaced by a move, in this call or by the check of the work, goes unnoticed."
+
+  - id: M-COD27-83
+    invariant: INV-COD-27
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "        for command in unsaid:\n            command.news = None  # said, though ``tell`` names only what still runs\n"
+        replace: ""
+    tests: [test_coding_terminal.py::test_an_approved_command_does_not_run_after_the_check_moved_a_command_aside]
+    rationale: "A command that ended before the model was told of its move refuses every later approved command."
+
+  - id: M-COD27-84
+    invariant: INV-COD-27
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "                    moved = moved or command.news == TEXT_MOVED\n"
+        replace: ""
+    tests: [test_coding_terminal.py::test_an_answer_that_tells_of_a_new_shell_says_so]
+    rationale: "Core does not learn that an answer told of a new shell, and asks about the rest of the reply."
+
+  - id: M-COD27-85
+    invariant: INV-COD-27
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "            **({\"new_shell\": True} if TEXT_NEW_SHELL in more else {}),\n"
+        replace: ""
+    tests: [test_coding_terminal.py::test_an_answer_that_tells_of_a_new_shell_says_so, test_coding_agent.py::test_nothing_behind_a_command_that_ends_the_shell_is_asked_about]
+    rationale: "Core does not learn that a command ended the shell, and asks about the rest of the reply."
+
+  - id: M-COD27-86
+    invariant: INV-COD-27
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "        if follows is not None and request.get(\"op\") == \"terminal\":\n            request[\"approved\"] = True\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_a_call_that_follows_another_runs_in_no_replaced_shell]
+    rationale: "The guest cannot tell an approved command from another one and moves the running command aside for it."
+
+  - id: M-COD27-87
+    invariant: INV-COD-27
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "            **({\"new_shell\": True} if result.get(\"new_shell\") is True else {}),\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_a_call_that_follows_another_runs_in_no_replaced_shell]
+    rationale: "The service drops that the shell is a new one, so Core does not refuse what stands behind."
+
+  - id: M-COD27-88
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "        if result.get(\"new_shell\") is True:\n            facts[\"new_shell\"] = True\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_nothing_behind_a_command_that_ends_the_shell_is_asked_about]
+    rationale: "Core keeps no note that the answer told of a new shell, and asks about the rest of the reply."
+
+  - id: M-COD27-89
+    invariant: INV-COD-27
+    file: apps/core/src/api/entities_api/services/coding_approval.py
+    edits:
+      - find: "            if made_in >= turn and facts.get(\"new_shell\") is True:\n                replaced = True\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_which_shell_a_command_was_written_for, test_coding_agent.py::test_nothing_behind_a_command_that_ends_the_shell_is_asked_about]
+    rationale: "The owner is asked about the rest of a reply whose shell has been replaced."
+
+  - id: M-COD46-60
+    invariant: INV-COD-46
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "        if shell.running and not shell.full(more=1):  # one more at most (INV-COD-46)\n"
+        replace: "        if shell.running:\n"
+    tests: [test_coding_terminal.py::test_the_check_of_the_work_sets_one_command_more_aside_and_no_further]
+    rationale: "The check of the work moves one command after another aside: the limit of the background is none."
+
+  - id: M-COD46-61
+    invariant: INV-COD-46
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "        if shell.running and not shell.full(more=1):  # one more at most (INV-COD-46)\n"
+        replace: "        if shell.running and not shell.full(more=2):\n"
+    tests: [test_coding_terminal.py::test_the_check_of_the_work_sets_one_command_more_aside_and_no_further]
+    rationale: "The check of the work may make six commands run beside the shell."
+
+  - id: M-COD46-62
+    invariant: INV-COD-46
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "        if self.running:  # no room in the background: a copy of this shell says them\n"
+        replace: "        if False:\n"
+    tests: [test_coding_terminal.py::test_the_check_of_the_work_sets_one_command_more_aside_and_no_further]
+    rationale: "The variables of a shell that a command still holds are asked of it by typing into the command."

@@ -56,8 +56,10 @@ READ_COUNT = 100
 #: How long a write to the buffer may take: a later one is counted as failed, never waited for
 #: by the Run.
 WRITE_SECONDS = 5.0
-#: How long a stop of the process waits for the Runs that keep running to end their cancel.
-STOP_SECONDS = 10.0
+#: How long a stop of the process waits for its Runs to end their cancel. The server waits first
+#: for the replies that are nearly done (``--timeout-graceful-shutdown`` in
+#: docker/api/supervisord.conf), and a container is given ten seconds for both.
+STOP_SECONDS = 4.0
 
 TEXT_CODING_ONLY = "Only a coding Run keeps running when its stream closes."
 TEXT_NEEDS_STREAM = "A Run keeps running only when it is streamed: set stream to true."
@@ -324,13 +326,16 @@ async def start(owner_id: str, run_id: str, frames: Any) -> KeptRun:
 
 
 async def stop_all() -> None:
-    """A stop of the process cancels the Runs that keep running in it, as it cancels a Run whose
-    stream is open (E31); each ends its buffer."""
+    """A stop of the process cancels the Runs that keep running in it, as its server has
+    cancelled the requests whose stream was open (E31). It waits for the last steps of both, or
+    they would be cut short: each Run ends its record, and a kept one its buffer."""
     tasks = list(_KEPT)
     for task in tasks:
         task.cancel()
-    if tasks:
-        await asyncio.wait(tasks, timeout=STOP_SECONDS)
+    ended = request_activity.request_activity.requests_ended(STOP_SECONDS)
+    await asyncio.gather(
+        ended, *([asyncio.wait(tasks, timeout=STOP_SECONDS)] if tasks else [])
+    )
 
 
 async def kept_runs() -> None:

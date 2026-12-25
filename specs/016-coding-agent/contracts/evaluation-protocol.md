@@ -14,8 +14,9 @@ tooling's pure parts do. How each condition below is enforced in each arm is res
 | A | OpenHands, a pinned release, its default agent and default condenser, unmodified | Core's route (phase 1): custom model `openai/bedrock/qwen.qwen3-coder-next`, base URL of the deployment, a key of the evaluation account |
 | B | Core's coding agent: an Assistant in Agent Mode with `{"type": "coding", "mode": "build", "environment": "<instance root>"}` | Core's managed path for Runs |
 
-Both arms use Qwen3 Coder Next (the default coding model); a second pass with GPT-OSS 120B is
-optional. Versions, settings and the deployment's commit are written into the report.
+Both arms use Qwen3 Coder Next (the default coding model until 2026-12-23, research M23); a second
+pass with GPT-OSS 120B is optional. Versions, settings and the deployment's commit are written into
+the report.
 
 ## 2. Tasks
 

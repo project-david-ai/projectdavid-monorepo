@@ -88,11 +88,14 @@ from projectdavid.cli.code import (
     WORKSPACE,
     CodeError,
     CodingAgent,
+    Commands,
     Declaration,
     FileChange,
     _http_failure,
     apply_diff,
     declaration_of,
+    exact,
+    exact_line,
     explore_line,
     find_root,
     mode_of,
@@ -101,6 +104,7 @@ from projectdavid.cli.code import (
     result_facts,
     settle_apply,
     stream_note,
+    unseen,
     write_private,
 )
 from projectdavid.clients.workspaces_client import WorkspaceTooLarge
@@ -160,7 +164,7 @@ SKIP = "skip"
 RUN = "run"
 NOT_RUN = ("declined", "expired")
 
-ToolKind = Literal["read", "edit", "execute", "other"]
+ToolKind = Literal["read", "edit", "execute", "search", "fetch", "other"]
 #: A file_editor operation's words in a tool call's title, and the call's kind.
 EDITOR_CALLS: Dict[str, Tuple[str, ToolKind]] = {
     "view": ("Read", "read"),
@@ -169,6 +173,23 @@ EDITOR_CALLS: Dict[str, Tuple[str, ToolKind]] = {
     "insert": ("Edit", "edit"),
     "undo_edit": ("Undo the last edit of", "edit"),
 }
+#: What a call outside of the session does (tasks T144), for a tool call's title, and its kind.
+OUTSIDE_CALLS: Dict[str, Tuple[str, ToolKind]] = {
+    "web_search": ("Search the web for {query}", "search"),
+    "web_read": ("Open {url}", "fetch"),
+    "web_scroll": ("Read part {part} of {url}", "read"),
+    "web_find": ("Look for {query} on {url}", "search"),
+    "mcp_call": ("Call {name} of the MCP server {server}", "other"),
+}
+#: The words for a yes and for a no to such a call that waits.
+OUTSIDE_ANSWERS = {
+    "web_search": ("Search", "Don't search"),
+    "web_read": ("Open the page", "Don't open it"),
+    "mcp_call": ("Make the call", "Don't make it"),
+}
+
+#: Beside a change whose text holds characters that the editor may not show.
+TEXT_UNSEEN = "The change holds characters that nobody would see in it: {}."
 
 Update = Union[AgentMessageChunk, ToolCallStart, ToolCallProgress]
 PromptBlock = Union[
@@ -194,8 +215,9 @@ def _fenced(text: str, info: str = "") -> str:
     return f"{fence}{info}\n{text.rstrip(chr(10))}\n{fence}"
 
 
-def _code(text: str) -> str:
-    """``text`` as inline Markdown code."""
+def _code(text: Optional[str]) -> str:
+    """``text`` as inline Markdown code, with nothing in it that nobody would see."""
+    text = exact_line(text)
     longest = max((len(run) for run in re.findall(r"`+", text)), default=0)
     fence = "`" * (longest + 1)
     padded = f" {text} " if text.startswith("`") or text.endswith("`") else text
@@ -252,7 +274,10 @@ class _Call:
     call_id: str
     tool: str
     output: str = ""
-    #: What the call would change, shown while it waited for the user (approve mode).
+    #: The last answer of a call that is no command, until its result is known.
+    answer: str = ""
+    #: What the call would do, as the editor shows it: from its start for a call to an MCP server,
+    #: else from when it waited for the user (approve mode).
     proposed: List[Union[FileEditToolCallContent, ContentToolCallContent]] = field(
         default_factory=list
     )
@@ -270,6 +295,7 @@ class _Session:
     stream: Optional[asyncio.Task[None]] = None
     cancelled: bool = False
     calls: Dict[str, _Call] = field(default_factory=dict)
+    commands: Commands = field(default_factory=Commands)
     last_call: Optional[str] = None
     counter: int = 0
 
@@ -529,6 +555,8 @@ class CodingAcpAgent:
                         content=[_shown(_fenced(call.output))],
                     ),
                 )
+            elif call is not None:
+                call.answer = event.content
         elif isinstance(event, CodingEditEvent):
             call = self._call_of(session, event.action_id)
             if call is not None and event.diff:
@@ -550,23 +578,45 @@ class CodingAcpAgent:
         elif isinstance(event, CodingExploreEvent):
             await self._explore(session, event)
         elif isinstance(event, WebStatusEvent) and event.status == "failed":
-            await self._say(session, f"Error: {event.message}")
+            # A web tool's own word on a call: the call's result says how it ended.
+            if event.tool_call_id is None:
+                await self._say(session, f"Error: {event.message}")
 
     async def _call(self, session: _Session, event: CodingCallEvent) -> None:
         session.counter += 1
         call_id = event.action_id or f"call-{session.counter}"
         session.calls[call_id] = _Call(call_id, event.tool)
+        session.commands.add(event)
         session.last_call = call_id
-        locations = None
+        locations = content = None
         kind: ToolKind
-        if event.tool == "terminal":
+        if event.operation in OUTSIDE_CALLS:
+            title, kind = OUTSIDE_CALLS[event.operation]
+            title = title.format(
+                query=_code(event.query),
+                url=_code(event.url),
+                part=(event.page or 0) + 1,
+                name=_code(event.name),
+                server=_code(event.server),
+            )
+            if event.arguments:
+                content = [_shown(_fenced(exact(event.arguments), "json"))]
+                session.calls[call_id].proposed = [*content]
+        elif event.tool == "terminal":
             kind = "execute"
+            where = "the terminal"
+            if event.background_id:
+                where = f"{_code(session.commands.numbered(event.background_id))} in the background"
             if event.operation == "reset":
-                title = "Reset the terminal"
+                title = f"Stop {where}" if event.background_id else "Reset the terminal"
+                title += f", then run {_code(event.command)}" if event.command else ""
             elif event.operation == "input":
-                title = f"Type {_code(event.command or '')} into the terminal"
+                title = f"Type {_code(event.command)} into {where}"
+            elif event.background_id:
+                title = f"Read {where}"
             else:
-                title = _code(event.command or "")
+                title = _code(event.command)
+                title += " in the background" if event.background else ""
         else:
             local = _local_path(session.root, event.path)
             shown = event.path or ""
@@ -578,7 +628,7 @@ class CodingAcpAgent:
             verb, kind = EDITOR_CALLS.get(
                 event.operation, (event.operation or event.tool, "other")
             )
-            title = f"{verb} {shown}".rstrip()
+            title = f"{verb} {exact_line(shown)}".rstrip()
         raw_input = {
             key: value
             for key, value in (
@@ -586,8 +636,15 @@ class CodingAcpAgent:
                 ("operation", event.operation),
                 ("command", event.command),
                 ("path", event.path),
+                ("note", event.note),
+                ("query", event.query),
+                ("url", event.url),
+                ("page", event.page),
+                ("server", event.server),
+                ("name", event.name),
+                ("arguments", event.arguments),
             )
-            if value
+            if value or (key == "page" and value is not None)
         }
         await self._update(
             session,
@@ -597,6 +654,7 @@ class CodingAcpAgent:
                 kind=kind,
                 status="in_progress",
                 locations=locations,
+                content=[*content] if content else None,
                 raw_input=raw_input,
             ),
         )
@@ -605,7 +663,8 @@ class CodingAcpAgent:
         call = self._call_of(session, event.action_id)
         if call is None:
             return
-        facts = result_facts(event)
+        session.commands.number(event)
+        facts = result_facts(event, session.commands)
         failed = event.outcome in ("refused", "failed") + NOT_RUN or (
             event.outcome == "ok" and event.exit_code not in (None, 0)
         )
@@ -618,6 +677,10 @@ class CodingAcpAgent:
         elif event.outcome in NOT_RUN:
             # The change stays shown, under the fact that it was not made.
             content = call.proposed + [_shown("[" + "] [".join(facts) + "]")]
+        elif event.outcome == "refused" and call.answer:
+            # The user did not refuse it: the platform's own words say why it was not run.
+            content = call.proposed + [_shown(_fenced(call.answer))]
+        call.answer = ""
         await self._update(
             session,
             ToolCallProgress(
@@ -701,21 +764,20 @@ class CodingAcpAgent:
                 content=[*call.proposed] if call.proposed else None,
             ),
         )
-        terminal = event.tool == "terminal"
+        run, skip = OUTSIDE_ANSWERS.get(
+            event.operation,
+            (
+                ("Run", "Don't run")
+                if event.tool == "terminal"
+                else ("Make the change", "Don't change")
+            ),
+        )
         permission = await self._client().request_permission(
             session_id=session.thread_id,
             tool_call=ToolCallUpdate(tool_call_id=call.call_id, status="pending"),
             options=[
-                PermissionOption(
-                    option_id=RUN,
-                    name="Run" if terminal else "Make the change",
-                    kind="allow_once",
-                ),
-                PermissionOption(
-                    option_id=SKIP,
-                    name="Don't run" if terminal else "Don't change",
-                    kind="reject_once",
-                ),
+                PermissionOption(option_id=RUN, name=run, kind="allow_once"),
+                PermissionOption(option_id=SKIP, name=skip, kind="reject_once"),
             ],
         )
         outcome = permission.outcome
@@ -736,16 +798,26 @@ class CodingAcpAgent:
     def _proposed(
         session: _Session, event: CodingApprovalEvent
     ) -> List[Union[FileEditToolCallContent, ContentToolCallContent]]:
-        """What a call that waits would do, as the tool call's content."""
+        """What a call that waits would do, as the tool call's content: all of it. What nobody would
+        see in it is written out, or named beside a change that the editor shows."""
+        if event.operation in OUTSIDE_CALLS:
+            asked = event.arguments or event.query or event.url or ""
+            lang = "json" if event.arguments else ""
+            return [_shown(_fenced(exact(asked), lang))] if asked else []
         if event.tool == "terminal":
-            return [_shown(_fenced(event.command or "", "sh"))] if event.command else []
+            command = exact(event.command)
+            return [_shown(_fenced(command, "sh"))] if command else []
+        texts = (event.file_text, event.old_str, event.new_str)
+        hidden = unseen("".join(text or "" for text in texts))
+        beside = [_shown(TEXT_UNSEEN.format(hidden))] if hidden else []
         local = _local_path(session.root, event.path)
         path = str(local) if local is not None else (event.path or "")
         if event.operation == "create":
             return [
                 FileEditToolCallContent(
                     path=path, old_text=None, new_text=event.file_text or ""
-                )
+                ),
+                *beside,
             ]
         if event.operation == "str_replace":
             return [
@@ -753,13 +825,14 @@ class CodingAcpAgent:
                     path=path,
                     old_text=event.old_str or "",
                     new_text=event.new_str or "",
-                )
+                ),
+                *beside,
             ]
         if event.operation == "insert":
             where = (
                 f"after line {event.insert_line}" if event.insert_line else "at the top"
             )
-            return [_shown(f"Insert {where}:\n{_fenced(event.new_str or '')}")]
+            return [_shown(f"Insert {where}:\n{_fenced(exact(event.new_str))}")]
         if event.operation == "undo_edit":
             return [_shown("Undo the last edit of this file.")]
         return []

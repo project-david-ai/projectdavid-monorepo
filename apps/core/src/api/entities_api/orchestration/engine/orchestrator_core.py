@@ -25,7 +25,14 @@ Coding tool (specs/016-coding-agent, phase 2a):
   Run is offered nothing new and is refused both names by the gate that exists.
 - A reply that its completion budget cut off executes none of its tool calls (INV-COD-11), on
   every worker: the turn's finish reason comes from ``_provider_deltas`` or from the frame that
-  a worker passes on (``_note_provider_finish``).
+  a worker passes on (``_note_provider_finish``). One that called no tool does not end the Run:
+  the model is asked again, and told why (INV-COD-39). A reply that began a call which nobody can
+  read does not end it either, and none of its other calls runs.
+- A coding Run whose model call failed for a passing reason asks its model again: up to three times
+  in a row while nothing of an answer has come (the provider was away), and once in a row after a
+  reply that came and is of no use, because that one is paid for (INV-COD-36).
+- Every worker asks ``_judge_turn`` what to do with a turn whose stream has ended, before it saves
+  anything, and raises what fails: how a Run ends is decided here (INV-RUN-10).
 """
 
 from __future__ import annotations
@@ -39,15 +46,25 @@ import uuid
 from abc import ABC, abstractmethod
 from contextlib import aclosing
 from dataclasses import dataclass
-from typing import Any, AsyncGenerator, Dict, List, Optional, Union
+from typing import Any, AsyncGenerator, Dict, List, NamedTuple, Optional, Union
 from urllib.parse import urldefrag
 
+from anyio import CancelScope
 from projectdavid import StreamEvent
 from projectdavid_common import ToolValidator
 from projectdavid_common.utilities.logging_service import LoggingUtility
 from projectdavid_common.validation import StatusEnum
 
 from src.api.entities_api.cache.assistant_cache import AssistantCache
+from src.api.entities_api.clients.call_faults import (
+    BillingFault,
+    BrokenAnswer,
+    UnreadCall,
+    WithheldAnswer,
+    broke_off,
+    is_passing,
+    not_whole,
+)
 from src.api.entities_api.clients.inference_accounting_context import (
     bind_accounting_harness,
     bind_accounting_supervisor,
@@ -62,6 +79,9 @@ from src.api.entities_api.orchestration.mixins.assistant_cache_mixin import (
 )
 from src.api.entities_api.orchestration.mixins.code_interpreter_mixin import (
     CodeInterpreterMixin,
+)
+from src.api.entities_api.orchestration.mixins.coding_check_mixin import (
+    CodingCheckMixin,
 )
 from src.api.entities_api.orchestration.mixins.coding_mixin import CodingMixin
 from src.api.entities_api.orchestration.mixins.condensation_mixin import (
@@ -88,12 +108,16 @@ from src.api.entities_api.orchestration.mixins.tool_routing_mixin import (
 from src.api.entities_api.platform_tools.delegated_model_map.delegation_model_map import (
     get_delegated_model,
 )
-from src.api.entities_api.services import coding_tool
+from src.api.entities_api.services import coding_together, coding_tool
 from src.api.entities_api.services.request_activity import run_tracked_sync
 from src.api.entities_api.utilities.assistant_manager import AssistantManager
 from src.api.entities_api.utilities.safe_errors import (
-    CONTEXT_EXHAUSTED,
+    BILLING_AWAY,
     EMPTY_REPLY,
+    MODEL_AWAY,
+    REPLY_BROKEN,
+    REPLY_CUT_OFF,
+    REPLY_WITHHELD,
     RUN_ALREADY_EXECUTING,
     RUN_FAILED,
     RUN_SUPERSEDED,
@@ -106,8 +130,26 @@ from src.api.entities_api.utilities.safe_errors import (
 
 LOG = LoggingUtility()
 
-# A model turn that ends with no reply and no tool call is asked once more, then fails.
-EMPTY_TURN_RETRIES = 1
+# A reply that is of no use is paid for all the same, so a Run asks for only one more in a row and
+# then fails. For every Run that is a reply that says nothing and calls nothing (PI-13), and for a
+# coding Run also one that broke off (INV-COD-36) or was cut off (INV-COD-11, INV-COD-39).
+LOST_REPLY_RETRIES = 1
+
+# A coding Run whose model call failed for a passing reason before a reply began asks again: how many
+# seconds it waits before each further try in a row, after which the failure ends the Run
+# (INV-COD-36). After a reply that broke off it waits as before the first of them.
+CALL_FAULT_WAITS = (1, 5, 20)
+
+
+class TurnEnd(NamedTuple):
+    """What a worker does with a model turn whose stream has ended (``_judge_turn``)."""
+
+    #: What the model said goes into the thread.
+    kept: bool
+    #: The Run takes the status that the turn gives it (it waits for its calls, or it is
+    #: completed), and the client is told when that was the last. When not, the Run stays in
+    #: progress and the engine asks the model again.
+    ends: bool
 
 
 @dataclass
@@ -120,6 +162,27 @@ class StreamState:
     decision_buffer: str = ""
     plan_buffer: str = ""
     current_block: str | None = None
+
+
+def _what_failed(fault: Exception) -> str:
+    """The fixed words for a coding Run whose model's last call failed with ``fault``, one that another
+    call might not have met."""
+    if isinstance(fault, BillingFault):
+        return BILLING_AWAY
+    if isinstance(fault, WithheldAnswer):
+        return REPLY_WITHHELD
+    return REPLY_BROKEN if isinstance(fault, BrokenAnswer) else MODEL_AWAY
+
+
+def _holds_words(chunk: Any) -> bool:
+    """Whether a worker's frame shows the client words of the model's reply."""
+    return isinstance(chunk, str) and '"type": "content"' in chunk
+
+
+def _blank_line(run_id: str) -> str:
+    """The frame that parts a reply which the model is asked for again from the next one: a client
+    has shown the words of the first, and writes those of the next right behind them."""
+    return json.dumps({"type": "content", "content": "\n\n", "run_id": run_id})
 
 
 def _should_handoff_to_sdk_user_tool(
@@ -155,6 +218,7 @@ class OrchestratorCore(
     CodeInterpreterMixin,
     ShellExecutionMixin,
     CodingMixin,
+    CodingCheckMixin,
     CondensationMixin,
     ABC,
 ):
@@ -200,6 +264,11 @@ class OrchestratorCore(
     code_mode: bool = False
     # Set by a worker when its last model turn ended with no reply and no tool call.
     _empty_turn: bool = False
+    # Why a coding Run goes on after its last model turn, of which nothing is kept (INV-COD-39): one
+    # of the reasons in ``coding_tool.TEXTS_GOES_ON``, or None.
+    _goes_on: Optional[str] = None
+    # How many tool calls the last model turn began, those that nobody can read among them.
+    _calls_begun: int = 0
 
     # ------------------------------------------------------------------
     # Abstract provider interface
@@ -616,9 +685,10 @@ class OrchestratorCore(
             state.current_block = "decision"
 
     def _note_provider_finish(self, chunk: Any) -> None:
-        """Keep the finish reason of a turn whose worker passes the normaliser's last frame on.
+        """Keep what the normaliser's last frame says of a turn whose worker passes it on: its
+        finish reason and how many calls it began.
 
-        ``_provider_deltas`` keeps it for the workers that read the stream through it; the
+        ``_provider_deltas`` keeps them for the workers that read the stream through it; the
         workers that read the normaliser themselves pass the frame on instead, so the engine
         reads it here, and the cut-off rule holds whatever the worker (INV-COD-11).
         """
@@ -630,6 +700,7 @@ class OrchestratorCore(
             return
         if isinstance(frame, dict) and frame.get("type") == "provider_finish":
             self._provider_finish_reason = frame.get("reason")
+            self._calls_begun = frame.get("calls") or 0
 
     def _flag_empty_turn(self, run_id: str, reply: str, tool_calls_batch: Any) -> bool:
         """
@@ -663,6 +734,91 @@ class OrchestratorCore(
             getattr(self, "_provider_finish_reason", None),
         )
         return True
+
+    def _judge_turn(self, run_id: str, reply: str, tool_calls_batch: Any) -> TurnEnd:
+        """
+        What the worker does with a model turn whose stream has ended.
+
+        Every worker asks this once, with the visible reply of the turn and the tool calls that
+        it parsed, before it saves anything. A turn without a reply and without a call is no turn
+        of any Run (``_flag_empty_turn``).
+
+        A coding Run goes on for as long as its model calls tools, and the first reply without a
+        call ends it. So for a coding Run the finish reason is asked first:
+
+        - a reply that is only a part of one is a call that failed, whatever came with it: a call
+          in it is not executed and its words are not kept (INV-COD-36);
+        - a reply that the limit of output tokens cut off before it called a tool says nothing of
+          the end of the task. Nothing of it is kept, and the Run goes on (INV-COD-39). With a
+          call it goes to the engine, which refuses the call (INV-COD-11);
+        - a reply that began more calls than the worker could read lost one of them. Its model would
+          wait for a result that nobody owes it, or take the command as done, and a reply that
+          seems to call no tool would end the Run. Nothing of it is kept or run (INV-COD-39).
+
+        A whole reply without a call would end the Run. When the Run may have changed its workspace,
+        the engine keeps the reply and checks the work first (``_check_work``, INV-COD-41).
+        """
+        if getattr(self, "_coding", None):
+            reason = getattr(self, "_provider_finish_reason", None)
+            if broke_off(reason):
+                raise not_whole(reason)
+            if reason == "length":
+                if not tool_calls_batch:
+                    self._goes_on = coding_tool.CUT_OFF
+                    return TurnEnd(kept=False, ends=False)
+                return TurnEnd(kept=True, ends=True)
+            if self._calls_begun > len(tool_calls_batch or ()):
+                self._goes_on = coding_tool.UNREAD_CALL
+                return TurnEnd(kept=False, ends=False)
+        if self._flag_empty_turn(run_id, reply, tool_calls_batch):
+            return TurnEnd(kept=False, ends=False)
+        if (
+            getattr(self, "_coding", None)
+            and not tool_calls_batch
+            and self._keep_for_check(reply)
+        ):
+            return TurnEnd(kept=False, ends=False)
+        return TurnEnd(kept=True, ends=True)
+
+    def _ask_for_another_reply(self) -> bool:
+        """
+        Whether the Run may ask for one more reply after one that is of no use.
+
+        Whoever pays for the Run's calls pays for such a reply too, and so for at most one further
+        one in a row, whatever was wrong with each and whatever failed in between: only a reply
+        that is of use begins the count anew. Behind the last step there is none for another reply.
+        """
+        if self._last_step or self._lost_replies >= LOST_REPLY_RETRIES:
+            return False
+        self._lost_replies += 1
+        return True
+
+    def _wait_before_asking_again(self, fault: Exception) -> Optional[int]:
+        """
+        How long a coding Run waits before it asks its model again after ``fault``; None ends it.
+
+        A task is many calls, one after another, so one answer that broke off must not end the
+        work of all the calls before it (INV-COD-36). Only a fault that the next call may not
+        meet is asked again (``clients/call_faults.py``), only so many times in a row and only while
+        the Run has steps: a refusal, a cancel, a wrong setting and a fault of our own end the Run as
+        they always did.
+        """
+        if not self._coding or self._last_step or not is_passing(fault):
+            return None
+        if isinstance(fault, BrokenAnswer):
+            if not self._ask_for_another_reply():
+                return None
+            return 0 if isinstance(fault, UnreadCall) else CALL_FAULT_WAITS[0]
+        if self._call_faults >= len(CALL_FAULT_WAITS):
+            return None
+        self._call_faults += 1
+        return CALL_FAULT_WAITS[self._call_faults - 1]
+
+    async def _pause(self, run_id: str, seconds: int) -> None:
+        """Wait, but no longer than the Run may be executed: a cancel ends the wait."""
+        for _ in range(seconds):
+            await asyncio.sleep(1)
+            await self._native_exec.assert_execution_active(run_id)
 
     # ------------------------------------------------------------------
     # Assistant configuration loading
@@ -805,16 +961,19 @@ class OrchestratorCore(
         self._research_synthesis_retry_pending = False
         self._research_synthesis_retry_reason = ""
         self._empty_turn = False
-        self._empty_turn_retries = 0
+        self._goes_on = None
+        self._call_faults = self._lost_replies = 0
+        self._last_step = False
+        # The time that the model is told, one for all the calls that follow (INV-RUN-08).
+        self._run_clock = None
         # The coding tool's declaration from the Run's own snapshot (spec 016); set below,
         # once the harness has opened the Run's attempt.
         self._coding = None
         # Condensation of a coding Run's context (spec 016 phase 3): the model and key that the
-        # summary call uses, what the previous call was sent, and whether nothing fits.
+        # summary call uses, and what the previous call was sent.
         self._condensation_requested_model = model if isinstance(model, str) else None
         self._condensation_api_key = api_key
         self._condensation_sent = None
-        self._context_exhausted = False
         # Non-secret child-inference reference; do not forward to provider clients.
         provider_key_id = kwargs.pop("provider_key_id", None)
 
@@ -871,6 +1030,12 @@ class OrchestratorCore(
             # research M3); whether this Run is an Agent Mode Run is decided by its own snapshot
             # (``open_session``). A Run that another worker is executing is refused here,
             # before this engine touches anything.
+            if self.assistant_config.get("agent_mode"):
+                # A coding Run has the budget that its owner set, if they set one (INV-COD-38).
+                max_turns = await run_tracked_sync(
+                    coding_tool.step_budget, run_id, max_turns
+                )
+                self._research_turn_ceiling = max_turns
             opened = (
                 await open_harness_session(run_id, budget=max_turns)
                 if self.assistant_config.get("agent_mode")
@@ -895,6 +1060,11 @@ class OrchestratorCore(
                 self._coding = await run_tracked_sync(
                     coding_tool.load_run_declaration, run_id
                 )
+                if self._coding:
+                    # The instruction block names the budget (INV-COD-38), and how many calls
+                    # that only read run at the same time (INV-COD-44).
+                    self._coding["steps"] = max_turns
+                    self._coding["together"] = coding_together.limit()
                 if self._coding and opened.superseded_attempt_id:
                     # The lost worker's sessions end with its attempt (INV-COD-05).
                     coding_tool.notify_sessions_closed(
@@ -926,7 +1096,11 @@ class OrchestratorCore(
                 await self._native_exec.assert_execution_active(run_id)
                 self._research_synthesis_retry_pending = False
                 turn_count += 1
+                self._last_step = turn_count >= max_turns
                 self._research_turn_number = turn_count
+                if self._coding:
+                    # Kept beside the calls that this turn makes (INV-COD-38).
+                    self._coding["step"] = turn_count
                 self._research_turn_state_persisted = False
                 self._research_finalizing = False
                 self._research_output_role = None
@@ -950,6 +1124,11 @@ class OrchestratorCore(
                     if started_at is None:
                         started_at = int(time.time())
                         fields["started_at"] = started_at
+                    if self._run_clock is None:
+                        # When the Run began; or the present, for one that goes on an hour or
+                        # more later, once its client has answered.
+                        now = int(time.time())
+                        self._run_clock = started_at if now - started_at < 3600 else now
 
                     await self._native_exec.update_run_fields(
                         run_id,
@@ -975,8 +1154,13 @@ class OrchestratorCore(
                 self._current_tool_call_id = None
                 self._pending_web_media_events = []
                 self._empty_turn = False
-                # Each turn reports its own finish reason (the cut-off rule reads it).
-                self._provider_finish_reason = None
+                self._goes_on = None
+                self._reply_to_check = None
+                self._back_to_work = False
+                # Each turn reports its own finish reason (the cut-off rule reads it) and calls.
+                self._provider_finish_reason, self._calls_begun = None, 0
+                # Whether the client was shown words of this turn.
+                shown = False
 
                 # ------------------------------------------------------
                 # Inference turn
@@ -1042,6 +1226,7 @@ class OrchestratorCore(
                                 for event in self._web_media_before_completion(chunk):
                                     yield event
                             yield chunk
+                            shown = shown or _holds_words(chunk)
 
                 except TimeoutError:
                     if self._research_output_role and not self._research_finalizing:
@@ -1057,6 +1242,34 @@ class OrchestratorCore(
                         stream_exc,
                         exc_info=True,
                     )
+
+                    wait = self._wait_before_asking_again(stream_exc)
+                    if wait is not None:
+                        # The turn saved nothing, so the model is asked with the same context:
+                        # a call of its own, with its own admission, and a turn of the budget.
+                        if isinstance(stream_exc, UnreadCall):
+                            # The worker refused the reply itself; only what was wrong is told.
+                            self._coding.setdefault("went_on", []).append(
+                                (turn_count, coding_tool.UNREAD_CALL)
+                            )
+                        LOG.warning(
+                            "ORCHESTRATOR ▸ [Run: %s] Turn %s: the model call failed (%s); "
+                            "asking again in %d s (failed in a row: %d calls, %d replies)",
+                            run_id,
+                            turn_count,
+                            type(stream_exc).__name__,
+                            wait,
+                            self._call_faults,
+                            self._lost_replies,
+                        )
+                        if shown:
+                            yield _blank_line(run_id)
+                        await self._pause(run_id, wait)
+                        continue
+
+                    if self._coding and is_passing(stream_exc):
+                        words = _what_failed(stream_exc)
+                        raise SafeError(words) from stream_exc
 
                     authored = public_text(stream_exc, "")
                     await fail_run(self._native_exec, run_id, authored or RUN_FAILED)
@@ -1086,19 +1299,32 @@ class OrchestratorCore(
 
                     break
 
-                if self._context_exhausted:
-                    # A coding Run's context no longer fits (INV-COD-13): no call was sent. A
-                    # worker that reports its own failures as a frame lands here.
-                    await fail_run(self._native_exec, run_id, CONTEXT_EXHAUSTED)
-                    stream_failed = True
-                    yield json.dumps(
-                        {
-                            "type": "error",
-                            "content": f"Stream failure: {CONTEXT_EXHAUSTED}",
-                            "run_id": run_id,
-                        }
+                reason = self._provider_finish_reason
+                cut_off = bool(self._coding) and reason == "length"
+                if not (cut_off or self._goes_on or self._empty_turn):
+                    # A reply of use: the next call that fails has all its tries.
+                    self._call_faults = self._lost_replies = 0
+
+                if self._goes_on is not None:
+                    if not self._ask_for_another_reply():
+                        cut = self._goes_on == coding_tool.CUT_OFF
+                        raise SafeError(REPLY_CUT_OFF if cut else REPLY_BROKEN)
+                    # A coding Run's reply of which nothing is kept and that does not end the Run:
+                    # the model is asked again, a turn of the budget, and its context says why
+                    # (INV-COD-39).
+                    LOG.warning(
+                        "ORCHESTRATOR ▸ [Run: %s] Turn %s is not kept and does not end "
+                        "the Run: %s",
+                        run_id,
+                        turn_count,
+                        self._goes_on,
                     )
-                    break
+                    self._coding.setdefault("went_on", []).append(
+                        (turn_count, self._goes_on)
+                    )
+                    if shown:
+                        yield _blank_line(run_id)
+                    continue
 
                 # ------------------------------------------------------
                 # Determine whether the model produced tool calls
@@ -1235,7 +1461,7 @@ class OrchestratorCore(
                     # Ask once more: the thread is unchanged, so the model sees
                     # the same context. An empty turn again fails the Run, in
                     # words of our own.
-                    if self._empty_turn_retries >= EMPTY_TURN_RETRIES:
+                    if not self._ask_for_another_reply():
                         LOG.warning(
                             "ORCHESTRATOR ▸ [Run: %s] Turn %s ended with no reply "
                             "and no tool call again; failing the Run",
@@ -1244,19 +1470,34 @@ class OrchestratorCore(
                         )
                         raise SafeError(EMPTY_REPLY)
 
-                    self._empty_turn_retries += 1
                     LOG.warning(
                         "ORCHESTRATOR ▸ [Run: %s] Turn %s ended with no reply "
-                        "and no tool call; asking again (%d of %d)",
+                        "and no tool call; asking once more",
                         run_id,
                         turn_count,
-                        self._empty_turn_retries,
-                        EMPTY_TURN_RETRIES,
                     )
                     continue
 
-                # A turn that gave something earns the next empty one its own try.
-                self._empty_turn_retries = 0
+                if self._reply_to_check is not None and not batch:
+                    # A coding Run that may have changed its workspace ends here once the
+                    # project's own tests bear its work out, and not before (INV-COD-41).
+                    async with aclosing(
+                        self._check_work(
+                            thread_id=thread_id,
+                            run_id=run_id,
+                            turn=turn_count,
+                            shown=shown,
+                        )
+                    ) as check:
+                        async for frame in check:
+                            yield frame
+                    if self._back_to_work:
+                        current_message_id = None
+                        continue
+
+                if self._coding:
+                    # What went before a turn with calls was stored beside them.
+                    self._coding.pop("went_on", None)
 
                 if not batch:
                     LOG.info(
@@ -1295,10 +1536,7 @@ class OrchestratorCore(
                 # A coding Run's reply that its completion budget cut off
                 # ------------------------------------------------------
 
-                if (
-                    self._coding
-                    and getattr(self, "_provider_finish_reason", None) == "length"
-                ):
+                if cut_off:
                     # Its tool calls may be incomplete: none of them is executed, and the
                     # model is told to work in smaller steps (INV-COD-11). The turn counts.
                     await self._refuse_cut_off_calls(
@@ -1308,7 +1546,21 @@ class OrchestratorCore(
                         batch=batch,
                         harness=harness,
                     )
+                    if not self._ask_for_another_reply():
+                        raise SafeError(REPLY_CUT_OFF)
                     current_message_id = None
+                    continue
+
+                if self._coding and turn_count >= max_turns:
+                    # No result would reach the model any more (INV-COD-38).
+                    await self._refuse_cut_off_calls(
+                        thread_id=thread_id,
+                        run_id=run_id,
+                        turn=turn_count,
+                        batch=batch,
+                        harness=harness,
+                        text=coding_tool.TEXT_NO_STEP,
+                    )
                     continue
 
                 # ------------------------------------------------------
@@ -1404,6 +1656,20 @@ class OrchestratorCore(
                     turn_count,
                 )
 
+                if self._coding and harness is not None:
+                    # Not every model says that it is done before its steps are used up: the work
+                    # is checked while some are left to put it right (INV-COD-41).
+                    async with aclosing(
+                        self._check_ahead(
+                            thread_id=thread_id,
+                            run_id=run_id,
+                            turn=turn_count,
+                            calls=batch,
+                        )
+                    ) as check:
+                        async for frame in check:
+                            yield frame
+
                 if harness is not None:
                     await harness.checkpoint(turn_count, "continue")
 
@@ -1418,7 +1684,11 @@ class OrchestratorCore(
 
                 if self._research_output_role:
                     self._research_protocol_retries = 0
-                await asyncio.sleep(0.5)
+                if not self._coding:
+                    # Nothing that a turn writes needs time to settle: every write of a turn is
+                    # committed before this line. A coding Run makes a hundred short calls in a
+                    # row and goes on at once (INV-COD-37); the other Runs keep their pause.
+                    await asyncio.sleep(0.5)
 
                 current_message_id = None
                 continue
@@ -1429,6 +1699,20 @@ class OrchestratorCore(
 
             if turn_count >= max_turns and not clean_exit and not stream_failed:
                 LOG.error("ORCHESTRATOR ▸ Max turns reached.")
+
+                if self._coding and harness is not None:
+                    try:
+                        line = await self._tell_unproven(
+                            thread_id=thread_id, run_id=run_id
+                        )
+                    except Exception as exc:  # the Run ends all the same
+                        LOG.warning("CODING ▸ Could not say what is unproven: %s", exc)
+                        line = ""
+                    if line:
+                        content = f"\n\n{line}"
+                        yield json.dumps(
+                            {"type": "content", "content": content, "run_id": run_id}
+                        )
 
                 try:
                     details = (
@@ -1486,12 +1770,15 @@ class OrchestratorCore(
         except (asyncio.CancelledError, GeneratorExit):
             # A closed consumer is not a successful execution. Preserve already
             # terminal Runs; stop ledger-linked descendants before unwinding.
-            try:
-                await self._native_exec.cancel_execution_tree(run_id)
-            except Exception:
-                LOG.exception(
-                    "ORCHESTRATOR ▸ Cancellation persistence failed: %s", run_id
-                )
+            # Shielded, like the steps below: the request of a client that went away is
+            # cancelled again at every wait, not once.
+            with CancelScope(shield=True):
+                try:
+                    await self._native_exec.cancel_execution_tree(run_id)
+                except Exception:
+                    LOG.exception(
+                        "ORCHESTRATOR ▸ Cancellation persistence failed: %s", run_id
+                    )
             raise
 
         except Exception as exc:
@@ -1523,91 +1810,96 @@ class OrchestratorCore(
         # --------------------------------------------------------------
 
         finally:
-            # SDK tool handoff is not a terminal Run outcome.
-            # The durable actor and Assistant must survive it.
+            # A client that went away cuts none of these steps short. A lease whose session was
+            # never closed, for one, would be renewed for ever.
+            with CancelScope(shield=True):
+                # SDK tool handoff is not a terminal Run outcome.
+                # The durable actor and Assistant must survive it.
 
-            if (
-                self.ephemeral_supervisor_id
-                and self._ledger_epoch_id
-                and self._ledger_actor_id
-            ):
-                try:
-                    persisted = await self._native_exec.retrieve_run(run_id)
+                if (
+                    self.ephemeral_supervisor_id
+                    and self._ledger_epoch_id
+                    and self._ledger_actor_id
+                ):
+                    try:
+                        persisted = await self._native_exec.retrieve_run(run_id)
 
-                    raw_status = getattr(
-                        persisted,
-                        "status",
-                        None,
-                    )
-
-                    run_status = str(
-                        getattr(
-                            raw_status,
-                            "value",
-                            raw_status,
-                        )
-                    )
-
-                    if run_status in {
-                        "completed",
-                        "failed",
-                        "cancelled",
-                        "expired",
-                    }:
-                        # Record retirement before deleting the
-                        # Assistant, preserving forensic identity.
-                        #
-                        # If ledger finalization fails, do not
-                        # delete the Assistant. Leave it available
-                        # for explicit recovery.
-
-                        await self._native_exec.retire_execution_actor(
-                            actor_id=self._ledger_actor_id
+                        raw_status = getattr(
+                            persisted,
+                            "status",
+                            None,
                         )
 
-                        await self._native_exec.complete_execution_epoch(
-                            epoch_id=self._ledger_epoch_id,
-                            terminal_status=run_status,
+                        run_status = str(
+                            getattr(
+                                raw_status,
+                                "value",
+                                raw_status,
+                            )
                         )
 
-                        await self._ephemeral_clean_up(
-                            assistant_id=(self.ephemeral_supervisor_id),
-                            thread_id=thread_id,
-                            delete_thread=False,
+                        if run_status in {
+                            "completed",
+                            "failed",
+                            "cancelled",
+                            "expired",
+                        }:
+                            # Record retirement before deleting the
+                            # Assistant, preserving forensic identity.
+                            #
+                            # If ledger finalization fails, do not
+                            # delete the Assistant. Leave it available
+                            # for explicit recovery.
+
+                            await self._native_exec.retire_execution_actor(
+                                actor_id=self._ledger_actor_id
+                            )
+
+                            await self._native_exec.complete_execution_epoch(
+                                epoch_id=self._ledger_epoch_id,
+                                terminal_status=run_status,
+                            )
+
+                            await self._ephemeral_clean_up(
+                                assistant_id=(self.ephemeral_supervisor_id),
+                                thread_id=thread_id,
+                                delete_thread=False,
+                            )
+
+                        else:
+                            LOG.info(
+                                "ORCHESTRATOR ▸ Supervisor retained at "
+                                "nonterminal Run status %s (epoch=%s)",
+                                run_status,
+                                self._ledger_epoch_id,
+                            )
+
+                    except Exception as lifecycle_exc:
+                        LOG.warning(
+                            "ORCHESTRATOR ▸ Supervisor finalization "
+                            "deferred for recovery (Run=%s): %s",
+                            run_id,
+                            lifecycle_exc,
                         )
 
-                    else:
-                        LOG.info(
-                            "ORCHESTRATOR ▸ Supervisor retained at "
-                            "nonterminal Run status %s (epoch=%s)",
-                            run_status,
-                            self._ledger_epoch_id,
+                # What still waits for a coding Run that has ended is dropped (PI-20).
+                if self._coding and harness is not None:
+                    await self._discard_steering(harness, run_id)
+
+                await self._end_mcp_run_sessions(run_id)
+
+                # Stop renewing the lease. The Run's ledger attempt was ended by whoever moved
+                # the Run to a terminal status, and a handoff released it.
+                if harness is not None:
+                    self._native_exec.harness = None
+                    try:
+                        await harness.close()
+                    except Exception as harness_exc:
+                        LOG.warning(
+                            "ORCHESTRATOR ▸ Harness close failed (Run=%s): %s",
+                            run_id,
+                            harness_exc,
                         )
-
-                except Exception as lifecycle_exc:
-                    LOG.warning(
-                        "ORCHESTRATOR ▸ Supervisor finalization "
-                        "deferred for recovery (Run=%s): %s",
-                        run_id,
-                        lifecycle_exc,
-                    )
-
-            # What still waits for a coding Run that has ended is dropped (PI-20).
-            if self._coding and harness is not None:
-                await self._discard_steering(harness, run_id)
-
-            # Stop renewing the lease. The Run's ledger attempt was ended by whoever moved the Run
-            # to a terminal status, and a handoff released it.
-            if harness is not None:
-                self._native_exec.harness = None
-                try:
-                    await harness.close()
-                except Exception as harness_exc:
-                    LOG.warning(
-                        "ORCHESTRATOR ▸ Harness close failed (Run=%s): %s",
-                        run_id,
-                        harness_exc,
-                    )
 
             # Only clear request-scoped Python state.
             # This does not delete ledger records or Assistants.

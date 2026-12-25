@@ -1,11 +1,12 @@
 # src/api/entities_api/services/message_service.py
 import json
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
 from fastapi import HTTPException
 from projectdavid_common import UtilsInterface, ValidationInterface
 from projectdavid_orm import File
+from sqlalchemy.exc import DBAPIError, InterfaceError, OperationalError
 
 from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.harness import hooks as harness_hooks
@@ -19,8 +20,23 @@ from src.api.entities_api.services.web_media_selection import (
     selected_media_ids,
 )
 
+if TYPE_CHECKING:
+    from src.api.entities_api.services.coding_condensation import Turn
+
 validator = ValidationInterface()
 logging_utility = LoggingUtility()
+
+# How long the engine waits before it writes a reply again after a fault of the database that
+# passes (INV-CNV-11).
+_SAVE_WAITS = (0.5, 2.0)
+
+
+def _passes(exc: Exception) -> bool:
+    """A fault of the database that the next try may not meet."""
+    return isinstance(exc, DBAPIError) and (
+        exc.connection_invalidated
+        or isinstance(exc, (OperationalError, InterfaceError))
+    )
 
 
 class MessageService:
@@ -547,19 +563,43 @@ class MessageService:
         *,
         strict_images: bool = False,
         expected_owner_id: Optional[str] = None,
-    ) -> List[Tuple[str, str, Dict[str, Any], bool]]:
+        run_id: Optional[str] = None,
+    ) -> List[
+        Tuple[
+            str,
+            str,
+            Dict[str, Any],
+            bool,
+            "Optional[Turn]",
+            Optional[Dict[str, Any]],
+        ]
+    ]:
         """``get_formatted_messages_internal`` with each message's id and role beside it.
 
         FOR THE CONDENSATION OF CODING RUNS ONLY (spec 016 phase 3): a boundary and a summary
         are named by message id. System messages are left out, as the context builder leaves
-        them out; what the model is sent for a message is exactly what the LLM path builds.
+        them out; what the model is sent for a message is what the LLM path builds, and a
+        turn's calls carry the words that the model wrote beside them (INV-COD-35).
         The fourth value says whether the message is one of the owner's messages that a Run
-        took in while it worked (steering, spec 016 T079), which is never the Run's request.
+        took in while it worked (steering, spec 016 T079), which is never the Run's request. The
+        fifth is the turn of the Run ``run_id`` that made the message's calls (INV-COD-38,
+        INV-COD-39), None for every other message. The sixth is what the repository tells agents,
+        which the engine kept with the result that brought it (INV-COD-48).
         """
+        from src.api.entities_api.services import coding_guide
+        from src.api.entities_api.services.coding_condensation import note_of, turn_of
         from src.api.entities_api.services.coding_steering import is_steering
         from src.api.entities_api.services.generated_artifact_history import (
             is_artifact_recovery_message,
         )
+
+        def with_note(message: Message, payload: Dict[str, Any]) -> Dict[str, Any]:
+            note = note_of(message.role, message.run_id, message.meta_data)
+            return (
+                {**payload, "content": note}
+                if note and payload.get("tool_calls")
+                else payload
+            )
 
         with SessionLocal() as db:
             db_thread = db.query(Thread).filter(Thread.id == thread_id).first()
@@ -591,8 +631,16 @@ class MessageService:
                 (
                     message.id,
                     message.role,
-                    payload,
+                    with_note(message, payload),
                     is_steering(message.role, message.run_id, message.meta_data),
+                    (
+                        turn_of(message.role, message.run_id, message.meta_data)
+                        if message.run_id == run_id
+                        else None
+                    ),
+                    coding_guide.stored(
+                        message.role, message.sender_id, message.meta_data
+                    ),
                 )
                 for message, payload in zip(messages, formatted)
             ]
@@ -676,6 +724,19 @@ class MessageService:
         if "condensation" in (message.meta_data or {}):
             raise HTTPException(
                 status_code=422, detail="Reserved condensation metadata"
+            )
+        # What a repository tells agents (spec 016, INV-COD-48): the engine alone keeps it, with
+        # the result of the call that brought it.
+        if "coding_guide" in (message.meta_data or {}):
+            raise HTTPException(
+                status_code=422, detail="Reserved coding_guide metadata"
+            )
+        # Where a text from outside a coding Run's session stands in its message (INV-COD-49): from
+        # it Core reads which addresses that Run may open, so a client that could write it could
+        # name one.
+        if "coding_outside" in (message.meta_data or {}):
+            raise HTTPException(
+                status_code=422, detail="Reserved coding_outside metadata"
             )
 
     def create_message(
@@ -829,13 +890,75 @@ class MessageService:
         run_id: Optional[str] = None,
         harness_epoch_id: Optional[str] = None,
         bind_generated_artifacts: bool = False,
+        note: Optional[Dict[str, Any]] = None,
     ) -> Optional[validator.MessageRead]:
+        """``note``: what a coding Run's model wrote beside the calls that ``content`` holds, and
+        which turn of the Run it was (INV-COD-35, INV-COD-38, ``coding_condensation.turn_note``);
+        kept in the message's metadata, which only the engine can reach here.
+
+        What the engine saves (no ``user_id``) is a reply that a model was paid for. After a fault
+        of the database that passes it is written again, at most twice, under the same id, so that
+        a write of which only the answer was lost is not made a second time (INV-CNV-11). A caller
+        over HTTP is told at once.
+        """
         if bind_generated_artifacts and (
             not run_id or user_id is not None or role != "assistant"
         ):
             raise ValueError(
                 "Generated artifact binding is internal assistant output only"
             )
+        if note and (not run_id or user_id is not None or role != "assistant"):
+            raise ValueError("A turn's note is internal assistant output only")
+        reply = {
+            "id": UtilsInterface.IdentifierService.generate_message_id(),
+            "text": None,  # taken from the chunks once
+        }
+        for wait in (*(() if user_id is not None else _SAVE_WAITS), None):
+            try:
+                return self._write_reply(
+                    reply,
+                    wait is not None,
+                    thread_id,
+                    content,
+                    role,
+                    assistant_id,
+                    sender_id,
+                    is_last_chunk,
+                    user_id=user_id,
+                    is_protected_key=is_protected_key,
+                    web_media_run_id=web_media_run_id,
+                    run_id=run_id,
+                    harness_epoch_id=harness_epoch_id,
+                    bind_generated_artifacts=bind_generated_artifacts,
+                    note=note,
+                )
+            except DBAPIError as exc:
+                if wait is None or not _passes(exc):
+                    raise
+                logging_utility.warning("A reply could not be written; trying again")
+                time.sleep(wait)
+
+    def _write_reply(
+        self,
+        reply: Dict[str, Any],
+        again: bool,
+        thread_id: str,
+        content: str,
+        role: str,
+        assistant_id: str,
+        sender_id: str,
+        is_last_chunk: bool,
+        *,
+        user_id: Optional[str],
+        is_protected_key: bool,
+        web_media_run_id: Optional[str],
+        run_id: Optional[str],
+        harness_epoch_id: Optional[str],
+        bind_generated_artifacts: bool,
+        note: Optional[Dict[str, Any]],
+    ) -> Optional[validator.MessageRead]:
+        """One try of ``save_assistant_message_chunk``. ``again``: another try follows a fault
+        that passes, so the fault is left to the caller."""
         with SessionLocal() as db:
             if user_id is not None:
                 self._assert_thread_owner(db, thread_id, user_id)
@@ -867,14 +990,21 @@ class MessageService:
                         "Web media Run does not match assistant output Run"
                     )
 
-            # Keep concurrent internal Runs from sharing a thread-only buffer.
-            buffer_key = (thread_id, run_id) if run_id is not None else thread_id
-            self.message_chunks.setdefault(buffer_key, []).append(content)
+            if reply["text"] is None:
+                # Keep concurrent internal Runs from sharing a thread-only buffer.
+                buffer_key = (thread_id, run_id) if run_id is not None else thread_id
+                self.message_chunks.setdefault(buffer_key, []).append(content)
 
-            if not is_last_chunk:
-                return None
+                if not is_last_chunk:
+                    return None
 
-            complete_message = "".join(self.message_chunks.pop(buffer_key, []))
+                reply["text"] = "".join(self.message_chunks.pop(buffer_key, []))
+            elif (stored := db.get(Message, reply["id"])) is not None:
+                # The write before had arrived; only its answer was lost.
+                return validator.MessageRead.model_validate(
+                    self._prepare_for_read(stored)
+                )
+            complete_message = reply["text"]
             metadata = {}
             if web_media_run_id is not None:
                 if user_id is not None or role != "assistant":
@@ -884,8 +1014,12 @@ class MessageService:
                 metadata = self._resolve_reply_media(
                     db, thread_id, assistant_id, web_media_run_id, complete_message
                 )
+            if note:
+                from src.api.entities_api.services.coding_condensation import NOTE_KEY
+
+                metadata = {**metadata, NOTE_KEY: note}
             db_message = Message(
-                id=UtilsInterface.IdentifierService.generate_message_id(),
+                id=reply["id"],
                 assistant_id=assistant_id,
                 attachments=[],
                 completed_at=int(time.time()),
@@ -914,8 +1048,10 @@ class MessageService:
             except HarnessFenced:
                 db.rollback()
                 raise
-            except Exception:
+            except Exception as exc:
                 db.rollback()
+                if again and _passes(exc):
+                    raise
                 raise HTTPException(status_code=500, detail="Failed to save message")
 
             return validator.MessageRead.model_validate(

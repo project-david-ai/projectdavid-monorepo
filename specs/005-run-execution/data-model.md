@@ -17,7 +17,7 @@ Invariant ids refer to [contracts/invariants.md](contracts/invariants.md).
 | `started_at`, `completed_at`, `failed_at`, `cancelled_at` | lifecycle clocks | exactly the current terminal status's timestamp, written only by a status transition (INV-RUN-04; GAP-13 closed 2026-12-12); `started_at` is also a lifecycle field a patch may write |
 | `expires_at` | the deadline, stamped by the server at admission one hour after `created_at` | server-assigned (INV-RUN-02); not a terminal timestamp, and no status change moves it (INV-RUN-04); informational: the run's read model returns it and no Core code decides on it (the purge looks at the status and at `created_at`) |
 | `usage` | token usage | read model fed by the usage attempt ledger; never patched (INV-RUN-06) |
-| `current_turn`, `last_error`, `incomplete_details`, `meta_data` | lifecycle fields | the only fields a patch may write (`MUTABLE_RUN_FIELDS`), together with `started_at`; a patch that carries `completed_at`, `failed_at` or `usage` is refused (422), whole. `last_error` and `incomplete_details` are the failure text: a failure keeps it, as does a change between two active statuses, and completion, cancellation, expiry and the return to an active status from a terminal one clear it; the engine writes none of these fields into a cancelled run (409; INV-RUN-04, GAP-76 closed 2026-12-22). `last_error` is a 256-character column: the engine stores a fixed message in it, or the words of a failure raised for the caller cut to the width, never the text of an exception, and the `failed` transition does not wait for that write (INV-ARC-03; GAP-18 closed 2026-12-12). A run that reaches its turn limit stores `Maximum conversation turns exceeded` there, and the turn limit and the size of the last tool batch in `incomplete_details`; a run whose model ends two turns in a row with no reply and no tool call stores `EMPTY_REPLY` (PI-13) |
+| `current_turn`, `last_error`, `incomplete_details`, `meta_data` | lifecycle fields | the only fields a patch may write (`MUTABLE_RUN_FIELDS`), together with `started_at`; a patch that carries `completed_at`, `failed_at` or `usage` is refused (422), whole. `last_error` and `incomplete_details` are the failure text: a failure keeps it, as does a change between two active statuses, and completion, cancellation, expiry and the return to an active status from a terminal one clear it; the engine writes none of these fields into a cancelled run (409; INV-RUN-04, GAP-76 closed 2026-12-22). `last_error` is a 256-character column: the engine stores a fixed message in it, or the words of a failure raised for the caller cut to the width, never the text of an exception, and the `failed` transition does not wait for that write (INV-ARC-03; GAP-18 closed 2026-12-12). A run that reaches its turn limit stores `Maximum conversation turns exceeded` there, and the turn limit and the size of the last tool batch in `incomplete_details`; a run whose model ends two turns in a row with no reply and no tool call stores `EMPTY_REPLY` (PI-13); a run whose call to its model failed stores the words of that failure, on every worker (INV-RUN-10), and a coding run whose second reply in a row that is of no use was cut off at its limit or did not arrive whole stores `REPLY_CUT_OFF` or `REPLY_BROKEN` (INV-COD-39 and INV-COD-36 of [016](../016-coding-agent/data-model.md)) |
 | instructions, tools, generation settings, `required_action`, `tool_resources` | execution inputs and outputs | written by admission and the worker |
 
 **Action** (entity inside Run, table `actions`): a tool call (`tool_call_id`, `tool_name`,
@@ -59,14 +59,31 @@ What the code enforces:
   does): an engine that checked the status just before the cancel gets its next write refused and
   reports the refusal as a failure, which a cancelled run does not have (INV-RUN-04, GAP-76). The
   owner's own patch is taken as before.
-- A model turn finishes a run only when it gave something. The workers that save what a model
-  said (DeepSeek, Qwen and the default worker) ask `_flag_empty_turn` when their stream ends: a
+- A model turn finishes a run only when it gave something. Every worker of the engine asks
+  `_judge_turn` when its stream ends, before it saves anything, and `_flag_empty_turn` is part of the
+  answer: a
   turn with no tool call and no text that a reader can read (reasoning, a plan and white space
   are not text) saves nothing to the thread or its history, writes no status and sends no
-  `complete` frame. The engine then asks the model once more (`EMPTY_TURN_RETRIES`, a turn of the
+  `complete` frame. The engine then asks the model once more (`LOST_REPLY_RETRIES`, a turn of the
   same run, so it counts against `max_turns`) and fails the run with `EMPTY_REPLY` when that turn
-  is empty too; a turn that gave something earns the next empty one its own second try. A research
-  role is judged by the research branch of the engine instead (PI-13; GAP-19 closed 2026-12-13).
+  is empty too, or when an empty one was the last that the run had; a turn that gave something earns the next
+  empty one its own second try. A research
+  role is judged by the research branch of the engine instead (PI-13; GAP-19 closed 2026-12-13, on every
+  worker since 2026-12-23).
+- A run whose call to its model failed is `failed`, never `completed` (INV-RUN-10; GAP-93 closed
+  2026-12-23). No worker tells the client of a failure or ends the run itself: it raises, and
+  `process_conversation` stores the fixed words, writes the status and sends one error frame. A server's
+  own text is in the log alone. Until then six workers (vLLM, Ollama, Hermes, Llama, and the text protocols
+  of DeepSeek and the default worker) sent an error frame of their own and returned, which the engine read
+  as a finished turn.
+- What is said in a run lives in its thread's messages and in its actions, never in Core's log (INV-RUN-11;
+  GAP-122 closed 2026-12-23). A worker writes how many messages it sends, a reader of calls how long the one was
+  that it could not read, and the computer's and the interpreter's clients the size of a command and of an output.
+- A run that the API was serving when it was asked to stop is `cancelled` (INV-RUN-12; GAP-132 closed 2026-12-23). The
+  server gives its open requests four seconds (`--timeout-graceful-shutdown` in `docker/api/supervisord.conf`) and
+  cancels the rest; `stop_all`, the application's shutdown handler, waits up to `STOP_SECONDS` more until each has
+  written the last status of its run. The registry of open requests is the one that account erasure reads
+  (`request_activity.py`). A process that was killed leaves its runs `in_progress`.
 - A run's tool exchanges (the call turns of the assistant and the `tool` messages with their
   results) reach the model however its prompt is written. Where Core writes it as text itself (the
   vLLM worker, and the local source of the OpenAI-compatible route in
@@ -81,6 +98,20 @@ What the code enforces:
   `user`, with the metadata key `condensation`, which only the engine writes. Every other run goes
   through the legacy truncation (`ConversationTruncator`), which leaves out the oldest messages
   first and may cut through an exchange (GAP-53, open).
+- What a run sends its model grows at its end, so that a host with a prompt cache can serve each call
+  from the one before (INV-RUN-08; GAP-87 closed 2026-12-23; what such a host serves is in
+  [prompt-caching.md](../007-inference-accounting/contracts/prompt-caching.md) of 007). The engine sets one
+  clock for all the calls that one worker makes of a run (`_run_clock`): the run's `started_at`, or the
+  present when that lies an hour or more back. Nothing of it is stored. Where the managed model's host may
+  serve a prompt again (`prompt_reuse` in Core's catalogue) the clock names the hour alone and the legacy
+  truncation leaves out whole quarters of its budget at a time; elsewhere it names the second and cuts to
+  fit.
+- A model is asked for its calls in the form that its worker reads (INV-RUN-09; GAP-91 closed 2026-12-23).
+  A worker says that it takes them as data alone (`NATIVE_STREAM_ONLY`, every managed model's), and none of
+  its models is told the text protocol (`TEXT_PROTOCOL_INSTRUCTIONS`: `<fc>`, `<plan>` and `<decision>`
+  tags), whatever the role of the run. The workers that read calls from the text go on telling it. Four kinds
+  of them offer the tools to their provider as data all the same (Qwen, Kimi, GPT-OSS and Llama): they take
+  the calls that come as data, and read the text where none did (GAP-117 closed 2026-12-23).
 - One non-terminal run per thread (INV-RUN-01), at admission and when a finished run resumes;
   the terminal statuses are `completed`, `failed`,
   `cancelled` and `expired`. `cancelling` exists in the vocabulary without special handling in

@@ -59,7 +59,7 @@ class ShellClient:
             f"&elevated={str(self.elevated).lower()}"
             f"&token={self.token}"
         )
-        logger.info("Connecting: %s", conn_str)
+        logger.info("Connecting to room '%s' at %s", self.room, self.endpoint)
         self.ws = await websockets.connect(conn_str, ping_interval=self.timeout)
         logger.info("Connected to room '%s'", self.room)
         return self
@@ -97,7 +97,7 @@ class ShellClient:
             if msg_type in ("shell_output", "shell_error"):
                 content = data.get("content", "")
                 if content:
-                    logger.debug("Output chunk: %s", content.rstrip())
+                    logger.debug("Output chunk of %d characters", len(content))
                     yield content
 
             elif msg_type == "computer_file":
@@ -106,9 +106,7 @@ class ShellClient:
                 # the mixin detects these by attempting json.loads and checking
                 # for the "computer_file" type key, exactly as code_interpreter
                 # mixin does for "code_interpreter_file".
-                logger.info(
-                    "computer_file received: %s", data.get("filename", "<unknown>")
-                )
+                logger.info("computer_file received")
                 yield json.dumps({"type": "computer_file", **data})
 
             elif msg_type == "command_complete":
@@ -119,7 +117,7 @@ class ShellClient:
                 pass  # heartbeat reply — ignore
 
             else:
-                logger.debug("Unrecognised message type '%s': %s", msg_type, data)
+                logger.debug("Unrecognised message type")
 
     # ── Command streaming ─────────────────────────────────────────────────────
 
@@ -136,7 +134,12 @@ class ShellClient:
             raise RuntimeError("WebSocket not connected.")
 
         for idx, cmd in enumerate(commands):
-            logger.info("Sending command %d/%d: %s", idx + 1, len(commands), cmd)
+            logger.info(
+                "Sending command %d/%d of %d characters",
+                idx + 1,
+                len(commands),
+                len(cmd),
+            )
             await self.ws.send(json.dumps({"action": "shell_command", "command": cmd}))
 
             try:
@@ -144,7 +147,10 @@ class ShellClient:
                     yield chunk
             except Exception as exc:
                 logger.error(
-                    "Error while receiving output for command '%s': %s", cmd, exc
+                    "Error while receiving output for command %d/%d: %s",
+                    idx + 1,
+                    len(commands),
+                    type(exc).__name__,
                 )
                 yield "\n[Connection Error]\n"
                 return

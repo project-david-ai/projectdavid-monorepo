@@ -13,10 +13,11 @@
 The Conversation context owns threads, their messages and participants, and the scratchpad a
 thread can carry. It takes the authenticated owner from Identity and access
 ([002](../002-identity-access/spec.md)) and supplies threads to Run execution
-([005](../005-run-execution/spec.md)). Its rules are the invariants `INV-CNV-01` to `INV-CNV-09`
+([005](../005-run-execution/spec.md)). Its rules are the invariants `INV-CNV-01` to `INV-CNV-11`
 in [contracts/invariants.md](contracts/invariants.md), each proved by tests in
-`tests/invariants/test_conversation.py`. Where the code does not keep a rule, the rule still
-stands and the shortfall is a registered gap.
+`tests/invariants/test_conversation.py`, INV-CNV-10 in `tests/invariants/test_prompt_cache.py` and
+INV-CNV-11 also in `tests/invariants/test_coding_model_calls.py`.
+Where the code does not keep a rule, the rule still stands and the shortfall is a registered gap.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -86,7 +87,8 @@ owns, and appears in the order it was stored.
 deletes messages by sender (GAP-03 was high; closed 2026-12-12).
 
 **Independent Test**: `cd tests/invariants && python -m pytest test_conversation.py -k
-"message or attachments or reserved or run_engine or tool_output"`.
+"message or attachments or reserved or run_engine or tool_output"`, and for scenarios 6 and 7
+`python -m pytest test_prompt_cache.py -k "pause or begins_a_history or long_history"`.
 
 **Acceptance Scenarios**:
 
@@ -103,6 +105,13 @@ deletes messages by sender (GAP-03 was high; closed 2026-12-12).
    HTTP or a tool output (INV-CNV-07; GAP-03, closed; tool outputs, task T021).
 5. **Given** messages whose clocks disagree with their insertion order, **When** they are
    listed, **Then** they come back in persistence order (INV-CNV-08).
+6. **Given** a conversation in which nobody wrote for more than an hour, so that Redis let its
+   history go, **When** its owner writes again, **Then** the assistant is sent the whole
+   conversation and not the new message alone (INV-CNV-10; GAP-89, closed 2026-12-23).
+7. **Given** a thread of more than two hundred messages, **When** messages are added one by one,
+   **Then** the history that Redis holds is the thread's end and begins at the same message for
+   fifty more, whoever adds them and whether it was read from the database or appended to
+   (INV-CNV-10).
 
 ---
 
@@ -141,6 +150,12 @@ that thread's owner.
   can never reassign the owner (side finding, task T020).
 - Two messages stored in the same clock tick: order comes from `sequence_no`, which the suite's
   SQLite harness assigns on insert like MySQL does.
+- Redis holds a copy of a thread's newest messages for the first call of a Run, until an hour after a
+  Run last wrote to it (`REDIS_HISTORY_TTL_SECONDS`). A message that comes while there is no copy is not written to
+  Redis at all: a list with that one message would be taken for the whole conversation. The next read
+  finds none and makes the copy from the database, so the first message of every thread, and the first
+  after a pause, costs one read of the database (INV-CNV-10; M-CNV10-01 to M-CNV10-04 begin a list with
+  it). The database is the record: nothing that Redis loses is lost.
 - Erasure deletes messages by `sender_id`, so a forged sender (GAP-03) made erasure delete the
   wrong messages and miss the right ones; since GAP-03 was closed every message that arrives over
   HTTP carries its caller's id, so erasure reaches exactly the erased user's own messages.
@@ -196,6 +211,17 @@ that thread's owner.
   or wall clock. Invariant: INV-CNV-08.
 - **FR-009** (scratchpad): A thread MUST have at most one scratchpad, created and read only by
   the thread owner. Invariant: INV-CNV-09.
+- **FR-010** (the history that Redis holds): The copy of a thread that Redis holds MUST be the thread's
+  own messages, all of them or its end: a message MUST be appended to a copy that is there and MUST
+  never begin one, and a read that finds none MUST load the thread from the database. The copy MUST hold
+  at most two hundred messages and lose its oldest fifty at a time, so that the contexts made from it go
+  on beginning alike ([005](../005-run-execution/spec.md), INV-RUN-08). Invariant: INV-CNV-10 (enforced
+  since GAP-89 was closed).
+- **FR-011** (a reply outlasts a short fault): A reply that the engine writes MUST NOT be lost to a
+  fault of the database that passes: it MUST be written again, at most twice more, under the same id,
+  so that a write of which only the answer was lost is not made a second time. A fault that lasts, and
+  any other, MUST be reported, and nothing of the reply is released then. A caller over HTTP is told at
+  once. Invariant: INV-CNV-11.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -210,17 +236,19 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 9 conversation invariants are proved by at least one test (22 test functions, 2 of
+- **SC-001**: All 11 conversation invariants are proved by at least one test (30 test functions, 2 of
   them on a MySQL server); checked by `test_registry.py`.
 - **SC-002**: All required conversation mutants are killed (11 at baseline, 14 since GAP-01
   was closed, 22 since the other four gaps were, 29 since the side findings of the second
-  convergence pass were fixed, 30 since GAP-78 was closed); checked by
+  convergence pass were fixed, 30 since GAP-78 was closed, 36 since GAP-89 was closed, 41 with
+  INV-CNV-11); checked by
   `python mutation/run_kill_list.py --context conversation`.
 - **SC-003**: After remediation, the 5 gaps of the baseline (GAP-01 critical, GAP-02 and GAP-03
   high, GAP-11 medium, GAP-12 low) are closed, each detected by its strict expected failure
   turning into an unexpected pass. GAP-01 was closed on 2026-12-11 and the other four on
   2026-12-12. This context's part of GAP-78 (medium: the second of two requests to delete one thread
-  answered 500) was registered and closed on 2026-12-22; none remains open.
+  answered 500) was registered and closed on 2026-12-22, and GAP-89 (medium: the first answer after a
+  pause was given without the conversation before it) on 2026-12-23; none remains open.
 - **SC-004**: A stranger's read, list, change or delete of a thread, and a stranger's use of its
   messages, is indistinguishable from the same call on a missing thread or message (INV-IAM-08;
   GAP-10 of [002](../002-identity-access/spec.md), closed on 2026-12-12).

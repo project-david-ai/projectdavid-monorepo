@@ -1,0 +1,442 @@
+# Required mutation kill list, part 10: what a coding session may send while it downloads (spec 016,
+# contracts/egress-and-abuse.md, section 3; GAP-107): a request with a body is a git fetch, and only the
+# headers of a download reach a host (INV-COD-16). Same schema as kill_list.yaml, whose header describes
+# it; read after kill_list_coding.yaml, which holds the older ones of INV-COD-16.
+version: 1
+mutants:
+  # ---------------------------------------------------------------- INV-COD-16: which request with a body is a fetch
+  - id: M-COD16-11
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "            or question\n"
+        replace: ""
+    tests:
+      - "test_coding_egress.py::test_a_request_with_a_body_is_a_git_fetch_or_goes_nowhere[a query]"
+      - "test_coding_egress.py::test_a_request_with_a_body_is_a_git_fetch_or_goes_nowhere[an empty query]"
+    rationale: "A fetch carries a query, which its host may read as something else than git does."
+
+  - id: M-COD16-12
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "            or _values(named, \"content-type\") != [NEGOTIATION_TYPE]\n"
+        replace: ""
+    tests:
+      - "test_coding_egress.py::test_a_request_with_a_body_is_a_git_fetch_or_goes_nowhere[no content type]"
+      - "test_coding_egress.py::test_a_request_with_a_body_is_a_git_fetch_or_goes_nowhere[another content type]"
+    rationale: "The type of a fetch's body is not looked at."
+
+  - id: M-COD16-13
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "_values(named, \"content-type\") != [NEGOTIATION_TYPE]"
+        replace: "NEGOTIATION_TYPE not in _values(named, \"content-type\")"
+    tests:
+      - "test_coding_egress.py::test_a_request_with_a_body_is_a_git_fetch_or_goes_nowhere[two content types]"
+    rationale: "A body has a second type beside git's, and the host may take that one."
+
+  - id: M-COD16-14
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "            or _values(named, \"content-encoding\") not in ([], [\"gzip\"])\n"
+        replace: ""
+    tests:
+      - "test_coding_egress.py::test_a_request_with_a_body_is_a_git_fetch_or_goes_nowhere[another compression]"
+    rationale: "A body is said to be compressed in a way that the proxy does not read."
+
+  - id: M-COD16-15
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "            or tunnel_host + repository not in offered\n"
+        replace: ""
+    tests:
+      - "test_coding_egress.py::test_a_request_with_a_body_is_a_git_fetch_or_goes_nowhere[another repository]"
+      - "test_coding_egress.py::test_only_downloads_reach_the_host_and_never_a_credential[fetch-that-nobody-offered]"
+      - test_coding_egress.py::test_only_a_host_that_offers_a_repository_is_sent_a_fetch
+    rationale: "A fetch goes to a path that no host offered as a repository."
+
+  - id: M-COD16-16
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "            or tunnel_host + repository not in offered\n"
+        replace: "            or not any(known.endswith(repository) for known in offered)\n"
+    tests:
+      - "test_coding_egress.py::test_a_request_with_a_body_is_a_git_fetch_or_goes_nowhere[another host]"
+    rationale: "What one host offered is taken for an offer of every host."
+
+  - id: M-COD16-17
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "    if len(repository) > MAX_REPOSITORY or not _REPOSITORY.fullmatch(repository):\n"
+        replace: "    if len(repository) > MAX_REPOSITORY:\n"
+    tests:
+      - "test_coding_egress.py::test_a_fetch_names_its_repository_as_every_host_reads_it[/a;b=c/repo.git-False]"
+      - "test_coding_egress.py::test_a_fetch_names_its_repository_as_every_host_reads_it[/a%3Fb/repo.git-False]"
+    rationale: "A repository's path holds what hosts read in more than one way."
+
+  - id: M-COD16-18
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "|%20|%[89A-Fa-f][0-9A-Fa-f])"
+        replace: "|%[0-9A-Fa-f]{2})"
+    tests:
+      - "test_coding_egress.py::test_a_fetch_names_its_repository_as_every_host_reads_it[/a%2Frepo.git-False]"
+      - "test_coding_egress.py::test_a_fetch_names_its_repository_as_every_host_reads_it[/a/%2e%2e/repo.git-False]"
+    rationale: "An encoded separator is part of a repository's name for the proxy and a separator for its host."
+
+  - id: M-COD16-19
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "    if any(part in (\".\", \"..\") for part in repository.split(\"/\")):\n        return None\n"
+        replace: ""
+    tests:
+      - "test_coding_egress.py::test_a_fetch_names_its_repository_as_every_host_reads_it[/a/../repo.git-False]"
+      - "test_coding_egress.py::test_a_fetch_names_its_repository_as_every_host_reads_it[/a/./repo.git-False]"
+    rationale: "A repository's path steps up, so that its host reads another one than the proxy."
+
+  - id: M-COD16-20
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "    if len(repository) > MAX_REPOSITORY or not"
+        replace: "    if not"
+    tests:
+      - "test_coding_egress.py::test_a_fetch_names_its_repository_as_every_host_reads_it[a path of 1,025 characters]"
+    rationale: "A repository's path has no bound, and a session remembers every one that was offered."
+
+  - id: M-COD16-21
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "    elif method not in (\"GET\", \"HEAD\") or has_body:\n"
+        replace: "    elif has_body:\n"
+    tests:
+      - "test_coding_egress.py::test_only_downloads_reach_the_host_and_never_a_credential[delete]"
+      - "test_coding_egress.py::test_only_downloads_reach_the_host_and_never_a_credential[options]"
+    rationale: "Any method goes to the host as long as it has no body."
+
+  - id: M-COD16-22
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "    if unquote(path).endswith("
+        replace: "    if path.endswith("
+    tests:
+      - "test_coding_egress.py::test_only_downloads_reach_the_host_and_never_a_credential[push-path-encoded]"
+    rationale: "The path of git's push is not recognised when a letter of it is encoded."
+
+  - id: M-COD16-23
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "GIT_PUSH in unquote(query).lower()"
+        replace: "GIT_PUSH in query.lower()"
+    tests:
+      - "test_coding_egress.py::test_only_downloads_reach_the_host_and_never_a_credential[push-advertisement-encoded]"
+    rationale: "The start of a push is not recognised when a letter of its service is encoded."
+
+  # ---------------------------------------------------------------- INV-COD-16: credentials
+  - id: M-COD16-24
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "        \"deploy-token\",\n"
+        replace: ""
+      - find: "        \"job-token\",\n"
+        replace: ""
+      - find: "        \"private-token\",\n"
+        replace: ""
+      - find: "        \"x-access-token\",\n"
+        replace: ""
+      - find: "        \"x-api-key\",\n"
+        replace: ""
+      - find: "        \"x-auth-token\",\n"
+        replace: ""
+    tests:
+      - "test_coding_egress.py::test_only_downloads_reach_the_host_and_never_a_credential[private-token]"
+      - "test_coding_egress.py::test_only_downloads_reach_the_host_and_never_a_credential[x-api-key]"
+    rationale: "Only the standard's two headers count as a credential, so a guest's own is dropped without a word and nobody learns why its download fails."
+
+  - id: M-COD16-25
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "    if _CREDENTIAL_FIELD.search(unquote_plus(query)):\n        return CREDENTIAL\n"
+        replace: ""
+    tests:
+      - "test_coding_egress.py::test_only_downloads_reach_the_host_and_never_a_credential[private-token-in-the-query]"
+      - "test_coding_egress.py::test_only_downloads_reach_the_host_and_never_a_credential[access-token-in-the-query]"
+    rationale: "A credential goes to the host in the query."
+
+  - id: M-COD16-26
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "_CREDENTIAL_FIELD.search(unquote_plus(query))"
+        replace: "_CREDENTIAL_FIELD.search(query)"
+    tests:
+      - "test_coding_egress.py::test_only_downloads_reach_the_host_and_never_a_credential[encoded-name-in-the-query]"
+    rationale: "A credential's field is not recognised when a letter of its name is encoded."
+
+  - id: M-COD16-27
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "    r\"(?:^|[&;])\\s*(?:access_token|job_token|private_token)\\s*(?:$|[&;=\\[])\",\n    re.IGNORECASE,\n"
+        replace: "    r\"(?:^|&)(?:access_token|job_token|private_token)=\",\n"
+    tests:
+      - "test_coding_egress.py::test_only_downloads_reach_the_host_and_never_a_credential[job-token-in-the-query]"
+    rationale: "A credential's field is recognised only as clients usually write it."
+
+  - id: M-COD16-28
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "    r\"(?:^|[&;])\\s*(?:access_token|job_token|private_token)\\s*(?:$|[&;=\\[])\",\n"
+        replace: "    r\"token|sig|jwt|credential\",\n"
+    tests: [test_coding_egress.py::test_an_address_that_a_host_signed_is_a_download_like_any_other]
+    rationale: "An address that a host signed for a download is refused as a credential, and releases and packages cannot be downloaded."
+
+  # ---------------------------------------------------------------- INV-COD-16: what the body of a fetch is
+  - id: M-COD16-29
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "            if code is None and not negotiation(headers, body):\n                code = NOT_DOWNLOAD\n"
+        replace: ""
+    tests:
+      - "test_coding_egress.py::test_a_request_with_a_body_is_a_git_fetch_or_goes_nowhere[a body that is not git's]"
+      - "test_coding_egress.py::test_a_request_with_a_body_is_a_git_fetch_or_goes_nowhere[no body]"
+    rationale: "A body goes to the host whatever it holds, once its path and its type are a fetch's."
+
+  - id: M-COD16-30
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "    if not body.startswith(_FIRST_LINES, 4):\n        return False\n"
+        replace: ""
+    tests:
+      - "test_coding_egress.py::test_a_request_with_a_body_is_a_git_fetch_or_goes_nowhere[lines after another first line]"
+      - "test_coding_egress.py::test_a_request_with_a_body_is_a_git_fetch_or_goes_nowhere[no body]"
+    rationale: "Any lines in git's framing are a fetch, whatever they ask for."
+
+  - id: M-COD16-31
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "    offset = 0\n    for _ in range(MAX_LINES):\n"
+        replace: "    return True\n    offset = 0\n    for _ in range(MAX_LINES):\n"
+    tests:
+      - "test_coding_egress.py::test_a_request_with_a_body_is_a_git_fetch_or_goes_nowhere[a first line and then no lines]"
+      - "test_coding_egress.py::test_a_request_with_a_body_is_a_git_fetch_or_goes_nowhere[a line that is cut]"
+    rationale: "Only the first line of a body is read, and anything may follow it."
+
+  - id: M-COD16-32
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "        if offset == len(body):\n"
+        replace: "        if offset >= len(body):\n"
+    tests:
+      - "test_coding_egress.py::test_a_request_with_a_body_is_a_git_fetch_or_goes_nowhere[a line that is cut]"
+    rationale: "A body ends within a line."
+
+  - id: M-COD16-33
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "        if length == 3:  # neither a line nor one of git's markers\n            return False\n"
+        replace: ""
+    tests:
+      - "test_coding_egress.py::test_a_request_with_a_body_is_a_git_fetch_or_goes_nowhere[a length that no line has]"
+    rationale: "A length that git never writes is taken for a marker."
+
+  - id: M-COD16-34
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "        if not _LINE_LENGTH.fullmatch(digits):\n"
+        replace: "        if len(digits) < 4:\n"
+    tests:
+      - "test_coding_egress.py::test_a_request_with_a_body_is_a_git_fetch_or_goes_nowhere[a length with a sign]"
+    rationale: "A line's length is read as Python reads a number, so the proxy and the host may see other lines."
+
+  - id: M-COD16-35
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "    for _ in range(MAX_LINES):\n"
+        replace: "    while True:\n"
+    tests:
+      - "test_coding_egress.py::test_a_request_with_a_body_is_a_git_fetch_or_goes_nowhere[more lines than a body may have]"
+    rationale: "A body of the shortest lines holds up every session of the proxy while it is read."
+
+  - id: M-COD16-36
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "        if not unpacking.eof or unpacking.unused_data:\n            return False\n"
+        replace: ""
+    tests: [test_coding_egress.py::test_a_compressed_negotiation_is_read_and_goes_on_as_it_came]
+    rationale: "Something follows a compressed body, or its end is missing, and it goes to the host unread."
+
+  - id: M-COD16-37
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "unpacking.decompress(body, MAX_UNPACKED)"
+        replace: "unpacking.decompress(body)"
+    tests: [test_coding_egress.py::test_a_compressed_negotiation_is_read_and_goes_on_as_it_came]
+    rationale: "A small compressed body unpacks to more than the proxy can hold."
+
+  - id: M-COD16-38
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "    if \"gzip\" in _values(headers, \"content-encoding\"):\n"
+        replace: "    if \"gzip\" in _values(headers, \"content-encoding\"):\n        return True\n"
+    tests: [test_coding_egress.py::test_a_compressed_negotiation_is_read_and_goes_on_as_it_came]
+    rationale: "A compressed body goes to the host unread."
+
+  # ---------------------------------------------------------------- INV-COD-16: who offered the repository
+  - id: M-COD16-39
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "        status == 200\n        and len(types) == 1\n"
+        replace: "        len(types) == 1\n"
+    tests:
+      - "test_coding_egress.py::test_only_a_host_that_offers_a_repository_is_sent_a_fetch[404 application/x-git-upload-pack-advertisement]"
+      - "test_coding_egress.py::test_only_a_host_that_offers_a_repository_is_sent_a_fetch[204 application/x-git-upload-pack-advertisement]"
+    rationale: "An answer that is no success counts as an offer."
+
+  - id: M-COD16-40
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "        and types[0].partition(\";\")[0].strip().lower() == ADVERTISEMENT_TYPE\n"
+        replace: ""
+    tests:
+      - "test_coding_egress.py::test_only_a_host_that_offers_a_repository_is_sent_a_fetch[200 text/plain]"
+      - "test_coding_egress.py::test_only_a_host_that_offers_a_repository_is_sent_a_fetch[200 text/html; charset=utf-8]"
+    rationale: "Any answer to git's question counts as an offer, also one that is no git service's."
+
+  - id: M-COD16-41
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "types[0].partition(\";\")[0].strip().lower() == ADVERTISEMENT_TYPE"
+        replace: "types[0] == ADVERTISEMENT_TYPE"
+    tests: [test_coding_egress.py::test_only_a_host_that_offers_a_repository_is_sent_a_fetch]
+    rationale: "A host that writes its type in another case, or with a parameter, can no longer be cloned from."
+
+  - id: M-COD16-42
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "    if method != \"GET\" or query != f\"service={GIT_FETCH}\":\n"
+        replace: "    if query != f\"service={GIT_FETCH}\":\n"
+    tests: [test_coding_egress.py::test_only_gits_own_question_makes_an_offer_and_only_for_the_session_that_asked]
+    rationale: "An answer without a body counts as an offer."
+
+  - id: M-COD16-43
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "    if method != \"GET\" or query != f\"service={GIT_FETCH}\":\n"
+        replace: "    if method != \"GET\" or f\"service={GIT_FETCH}\" not in query:\n"
+    tests: [test_coding_egress.py::test_only_gits_own_question_makes_an_offer_and_only_for_the_session_that_asked]
+    rationale: "A question that is not the one git asks makes an offer."
+
+  - id: M-COD16-44
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "        while len(self.offered) > MAX_OFFERED:\n"
+        replace: "        while False:\n"
+    tests: [test_coding_egress.py::test_only_gits_own_question_makes_an_offer_and_only_for_the_session_that_asked]
+    rationale: "A session makes the proxy remember repositories without end."
+
+  - id: M-COD16-45
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "        self.offered.move_to_end(repository)\n"
+        replace: ""
+    tests: [test_coding_egress.py::test_only_gits_own_question_makes_an_offer_and_only_for_the_session_that_asked]
+    rationale: "A repository that is asked about again is forgotten before one that nobody asked about since, between git's question and its fetch."
+
+  - id: M-COD16-46
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "    offered: collections.OrderedDict = field(default_factory=collections.OrderedDict)\n"
+        replace: "    offered: collections.OrderedDict = field(\n        default_factory=lambda shared=collections.OrderedDict(): shared\n    )\n"
+    tests: [test_coding_egress.py::test_only_gits_own_question_makes_an_offer_and_only_for_the_session_that_asked]
+    rationale: "What a host offered to one session counts for every other."
+
+  - id: M-COD16-47
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "            and asked is None\n"
+        replace: ""
+    tests: [test_coding_egress_cache.py::test_what_a_repository_has_is_asked_of_its_host_before_every_fetch]
+    rationale: "git's question is answered from the cache, so a fetch follows that no host was asked about, and a clone gets an old state."
+
+  # ---------------------------------------------------------------- INV-COD-16: the headers of a download
+  - id: M-COD16-48
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "        if name not in allowed or name in dropped:\n"
+        replace: "        if name in {\"cookie\", \"host\", \"content-length\"} or name in dropped:\n"
+    tests: [test_coding_egress.py::test_of_a_requests_headers_only_what_a_download_uses_reaches_the_host]
+    rationale: "The headers that must not go upstream are listed by name, and one that nobody thought of goes."
+
+  - id: M-COD16-49
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "    allowed = DOWNLOAD_HEADERS | BODY_HEADERS if fetch else DOWNLOAD_HEADERS\n"
+        replace: "    allowed = DOWNLOAD_HEADERS | BODY_HEADERS\n"
+    tests: [test_coding_egress.py::test_of_a_requests_headers_only_what_a_download_uses_reaches_the_host]
+    rationale: "A download says that it has a body."
+
+  - id: M-COD16-50
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "        kept = client_name(value) if name == \"user-agent\" else value\n"
+        replace: "        kept = value\n"
+    tests: [test_coding_egress.py::test_a_client_is_named_to_the_host_by_its_name_and_version_alone]
+    rationale: "What a client says of its machine and its run goes to the host beside its name."
+
+  - id: M-COD16-51
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "        return f\"{name}/2\" if name == \"git\" else name\n"
+        replace: "        return name\n"
+    tests:
+      - "test_coding_egress.py::test_a_client_is_named_to_the_host_by_its_name_and_version_alone[git/oxide-0.66.0-git/2]"
+    rationale: "A git client that names no version number is not recognised by its host, which answers it with a page."
+
+  - id: M-COD16-52
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "        \"git-protocol\",\n"
+        replace: ""
+    tests:
+      - test_coding_egress.py::test_of_a_requests_headers_only_what_a_download_uses_reaches_the_host
+      - "test_coding_egress.py::test_a_real_git_clones_and_fetches_through_the_proxy[2]"
+    rationale: "Every clone falls back to git's oldest protocol."

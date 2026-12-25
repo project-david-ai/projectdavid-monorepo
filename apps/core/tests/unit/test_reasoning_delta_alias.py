@@ -153,6 +153,7 @@ def test_reasoning_and_tool_call(native):
         "type": "provider_finish",
         "reason": "tool_calls",
         "run_id": RUN,
+        **({} if native else {"calls": 1}),
     }
 
 

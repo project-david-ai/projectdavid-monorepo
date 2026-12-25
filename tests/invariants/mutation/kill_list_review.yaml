@@ -245,8 +245,8 @@ mutants:
     invariant: INV-INF-14
     file: apps/core/src/api/entities_api/routers/openai_compat_router.py
     edits:
-      - find: "    finally:\n        producer.abandon()\n        line.emit()\n    # Sent only now: after the provider's final usage and, for a managed model, settlement.\n    return JSONResponse(reply.body(), headers=headers)\n"
-        replace: "    finally:\n        line.emit()\n    # Sent only now: after the provider's final usage and, for a managed model, settlement.\n    return JSONResponse(reply.body(), headers=headers)\n"
+      - find: "    finally:\n        producer.abandon()\n        line.emit()\n    # Sent only now: after the provider's final usage and, for a managed model, settlement.\n    return JSONReply(reply.body(), headers=headers)\n"
+        replace: "    finally:\n        line.emit()\n    # Sent only now: after the provider's final usage and, for a managed model, settlement.\n    return JSONReply(reply.body(), headers=headers)\n"
     tests:
       - test_openai_compat.py::test_a_caller_who_leaves_a_whole_reply_ends_a_local_call_and_gives_its_slot_back
       - test_openai_compat.py::test_a_cancelled_request_for_a_whole_reply_gives_its_local_call_up_and_logs_once
@@ -550,8 +550,8 @@ mutants:
     invariant: INV-HRN-08
     file: apps/core/src/api/entities_api/services/message_service.py
     edits:
-      - find: "            except HarnessFenced:\n                db.rollback()\n                raise\n            except Exception:\n                db.rollback()\n                raise HTTPException(status_code=500, detail=\"Failed to save message\")\n"
-        replace: "            except Exception:\n                db.rollback()\n                raise HTTPException(status_code=500, detail=\"Failed to save message\")\n"
+      - find: "            except HarnessFenced:\n                db.rollback()\n                raise\n            except Exception as exc:\n"
+        replace: "            except Exception as exc:\n"
     tests: [test_agent_harness.py::test_a_worker_that_was_taken_over_can_no_longer_write_the_thread]
     rationale: The refusal of a late reply is turned into an internal error, so the engine cannot tell that it was superseded.
 
@@ -609,8 +609,8 @@ mutants:
     invariant: INV-COD-12
     file: apps/core/src/api/entities_api/services/coding_condensation.py
     edits:
-      - find: "                else unit_payloads(self.items, unit)\n            )\n            self._sizes[key]"
-        replace: "                else [self.items[i].payload for i in range(unit.start, unit.end)]\n            )\n            self._sizes[key]"
+      - find: "            self._sizes[key] = sum(size(p) for p in self._sent(unit, masked))\n"
+        replace: "            show = masked_unit if masked else unit_payloads\n            own = {id(self.items[i].payload) for i in range(unit.start, unit.end)}\n            answered = {self.items[i].payload.get(\"tool_call_id\") for i in range(unit.start, unit.end)}\n            self._sizes[key] = sum(\n                size(p)\n                for p in show(self.items, unit)\n                if p.get(\"role\") != \"tool\" or p.get(\"tool_call_id\") in answered\n            )\n"
     tests: [test_coding_condensation.py::test_exchanges_without_an_answer_or_with_a_late_one_are_condensed_as_whole_ones]
     rationale: The fixed answers that a call is given are not counted, so a context is measured smaller than it is sent.
 
@@ -618,7 +618,7 @@ mutants:
     invariant: INV-COD-12
     file: apps/core/src/api/entities_api/services/coding_condensation.py
     edits:
-      - find: "                else unit_payloads(self.items, unit)\n            )\n            names = _call_names"
+      - find: "                else self._shown(plain, unit)\n            )\n            names = _call_names"
         replace: "                else [self.items[i].payload for i in range(unit.start, unit.end)]\n            )\n            names = _call_names"
     tests: [test_coding_condensation.py::test_exchanges_without_an_answer_or_with_a_late_one_are_condensed_as_whole_ones]
     rationale: A summary is written from a call without the words that its outcome is not known.
@@ -655,7 +655,7 @@ mutants:
     invariant: INV-COD-04
     file: apps/core/src/api/sandbox/services/coding/workspaces.py
     edits:
-      - find: "handle.read(RECORD_BYTES)"
+      - find: "handle.read(limit)"
         replace: "handle.read(65536)"
     tests: [test_coding_agent.py::test_a_workspace_reads_its_record_back_however_many_files_a_run_edits]
     rationale: A record longer than 64 KiB is cut when it is read, so a workspace in which a Run edited some hundreds of files is taken for one without a record.
@@ -838,21 +838,22 @@ mutants:
     invariant: INV-COD-16
     file: apps/core/src/api/entities_api/egress/proxy.py
     edits:
-      - find: "if name not in dropped]"
-        replace: "if name not in REQUEST_DROPPED | _connection_tokens(headers)]"
-    tests: [test_coding_egress.py::test_the_work_on_a_requests_headers_grows_with_their_number_and_no_faster]
-    rationale: The whole head is read again for each of its headers, so one request of a guest stops every session of the shared proxy for seconds.
+      - find: "        forwarded = upstream_headers(headers, dropped, fetch=method == \"POST\")\n"
+        replace: "        forwarded = [\n            kept\n            for header in headers\n            for kept in upstream_headers(\n                [header], _connection_tokens(headers), fetch=method == \"POST\"\n            )\n        ]\n"
+    tests:
+      - test_coding_egress.py::test_the_work_on_a_requests_headers_grows_with_their_number_and_no_faster
+    rationale: "The whole head is read again for each of its headers, so one request of a guest stops every session of the shared proxy for seconds."
 
   - id: M-COD16-10
     invariant: INV-COD-16
     file: apps/core/src/api/entities_api/egress/proxy.py
     edits:
-      - find: "        dropped = REQUEST_DROPPED | _connection_tokens(headers)\n"
-        replace: "        dropped = REQUEST_DROPPED\n"
+      - find: "        dropped = _connection_tokens(headers)\n"
+        replace: "        dropped = frozenset()\n"
     tests:
       - test_coding_egress.py::test_the_work_on_a_requests_headers_grows_with_their_number_and_no_faster
-      - test_coding_egress.py::test_a_download_and_a_git_fetch_are_forwarded_without_cookies_or_credentials
-    rationale: The headers that a request's `Connection` names are passed on to the host.
+      - test_coding_egress.py::test_of_a_requests_headers_only_what_a_download_uses_reaches_the_host
+    rationale: "The headers that a request's `Connection` names are passed on to the host."
 
   - id: M-COD31-111
     invariant: INV-COD-31
@@ -941,8 +942,8 @@ mutants:
     invariant: INV-INF-11
     file: apps/core/src/api/entities_api/services/openai_compat_service.py
     edits:
-      - find: "    except (ValueError, RecursionError):\n"
-        replace: "    except ValueError:\n"
+      - find: "    except RecursionError:\n        raise ValueError(\"Nested too deep.\") from None\n"
+        replace: "    except KeyError:\n        raise\n"
     tests: [test_openai_compat.py::test_a_body_with_any_json_anywhere_gets_the_dialects_refusal_and_never_a_plain_500]
     rationale: A body that is nested deeper than JSON can be read answers a plain 500.
 
@@ -959,8 +960,8 @@ mutants:
     invariant: INV-INF-16
     file: apps/core/src/api/entities_api/services/anthropic_messages_service.py
     edits:
-      - find: "            except (ValueError, RecursionError):\n"
-        replace: "            except ValueError:\n"
+      - find: "                value = read_json(arguments) if arguments.strip() else {}\n"
+        replace: "                value = json.loads(arguments) if arguments.strip() else {}\n"
     tests: [test_openai_compat.py::test_the_callers_messages_reach_the_model_in_order_and_its_calls_come_back_whole]
     rationale: A call whose input a model nested deeper than JSON can be read ends a streamed Messages reply without a word and answers a whole one with a plain 500.
 

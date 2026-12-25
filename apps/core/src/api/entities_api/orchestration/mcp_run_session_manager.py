@@ -7,6 +7,12 @@ remote MCP connection per tenant/run/registration execution scope.
 The connection is owned by a dedicated asyncio task.  This is intentional:
 async context managers used by the MCP SDK may own AnyIO task groups/cancel
 scopes and must be entered and exited by the same task.
+
+A session ends with its Run (``end_run``). A Run that is not over keeps it: its
+caller may be running a tool of its own, with the next request to come. If that
+request never comes, or the Run's worker was lost, the session ends by itself
+once it has had no call for ``IDLE_SECONDS`` (INV-TOL-07). Until it has ended,
+its account counts as active, and an active account is not erased.
 """
 
 from __future__ import annotations
@@ -15,6 +21,7 @@ import asyncio
 import threading
 import weakref
 from dataclasses import dataclass
+from functools import partial
 from typing import Any, AsyncContextManager
 
 from src.api.entities_api.services.request_activity import create_tracked_task
@@ -22,6 +29,12 @@ from src.api.entities_api.services.request_activity import create_tracked_task
 from .mcp_remote_client import RemoteMcpClient
 from .mcp_tool_executor import McpToolExecutor
 from .tool_abi import ToolCallEnvelope, ToolResultEnvelope
+
+#: Seconds without a call after which a session ends although its Run has not.
+#: A call that comes later opens a new one.
+IDLE_SECONDS = 3600.0
+#: Seconds that the end of a session may take, its goodbye to the server included.
+GOODBYE_SECONDS = 30.0
 
 
 @dataclass(frozen=True)
@@ -60,11 +73,39 @@ class _McpSessionActor:
     def task(self) -> asyncio.Task[None]:
         return self._task
 
+    @property
+    def ending(self) -> bool:
+        """Whether the session takes no more calls."""
+        return self._closing or self._task.done()
+
+    def end(self) -> None:
+        """Let the session end once the calls that it has are answered. Nobody waits for it."""
+        if not self.ending:
+            self._leave()
+            self._queue.put_nowait(None)
+
+    def _leave(self) -> None:
+        self._closing = True
+        asyncio.get_running_loop().call_later(GOODBYE_SECONDS, self._task.cancel)
+
+    async def _next(self) -> _Invocation | None:
+        """The next call, or None when the session is to end."""
+        while True:
+            try:
+                async with asyncio.timeout(IDLE_SECONDS):
+                    return await self._queue.get()
+            except TimeoutError:
+                # A call that came at the last moment is still served. Nothing
+                # comes between this look and the end.
+                if self._queue.empty():
+                    self._leave()
+                    return None
+
     async def _serve(self) -> None:
         try:
             async with self._client_context as client:
                 while True:
-                    invocation = await self._queue.get()
+                    invocation = await self._next()
 
                     if invocation is None:
                         return
@@ -123,7 +164,7 @@ class _McpSessionActor:
         call: ToolCallEnvelope,
         progress_callback: Any | None,
     ) -> ToolResultEnvelope:
-        if self._closing or self._task.done():
+        if self.ending:
             raise RuntimeError("MCP run session is closing or terminated")
 
         future: asyncio.Future[ToolResultEnvelope] = (
@@ -145,15 +186,14 @@ class _McpSessionActor:
         return await future
 
     async def close(self, *, cancel: bool = False) -> None:
-        if not self._task.done():
-            if not self._closing:
+        # A second close waits for the same shutdown, without injecting
+        # another cancellation into an in-progress context teardown.
+        if not self.ending:
+            if cancel:
                 self._closing = True
-                if cancel:
-                    self._task.cancel()
-                else:
-                    self._queue.put_nowait(None)
-            # A second close waits for the same shutdown, without injecting
-            # another cancellation into an in-progress context teardown.
+                self._task.cancel()
+            else:
+                self.end()
         try:
             await asyncio.shield(self._task)
         except asyncio.CancelledError:
@@ -177,12 +217,33 @@ class McpRunSessionManager:
         async with self._registry_lock:
             actor = self._actors.get(key)
 
-            if actor is not None and not actor.task.done():
+            if actor is not None and not actor.ending:
                 return actor
 
             actor = _McpSessionActor(executor.client_context())
             self._actors[key] = actor
+            actor.task.add_done_callback(partial(self._forget, key, actor))
             return actor
+
+    def _forget(
+        self,
+        key: McpRunSessionKey,
+        actor: _McpSessionActor,
+        _task: asyncio.Task[None],
+    ) -> None:
+        """Drop a session that has ended, unless another took its place."""
+        if self._actors.get(key) is actor:
+            self._actors.pop(key)
+
+    def has_run(self, run_id: str) -> bool:
+        return any(key.run_id == run_id for key in self._actors)
+
+    def end_run(self, run_id: str) -> None:
+        """Let the sessions of a Run that is over end. Nobody waits for them: a
+        server that is slow to answer the goodbye holds up no Run."""
+        for key, actor in list(self._actors.items()):
+            if key.run_id == run_id:
+                actor.end()
 
     async def execute(
         self,

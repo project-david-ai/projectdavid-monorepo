@@ -32,7 +32,8 @@ from src.api.entities_api.orchestration.mixins.provider_mixins import _ProviderM
 from src.api.entities_api.platform_tools.delegated_model_map.delegation_model_map import (
     get_delegated_model,
 )
-from src.api.entities_api.utilities.safe_errors import STREAM_FAILED
+from src.api.entities_api.services.coding_condensation import turn_note
+from src.api.entities_api.utilities.safe_errors import SafeError
 
 load_dotenv()
 LOG = LoggingUtility()
@@ -308,8 +309,10 @@ class LlamaBaseWorker(
             # ------------------------------------------------------------------
             # CAPTURE REAL USER ID
             # ------------------------------------------------------------------
+            run_instructions = None
             try:
                 run = await self._native_exec.retrieve_run(run_id)
+                run_instructions = run.instructions
                 self._run_user_id = run.user_id
 
                 meta = run.meta_data or {}
@@ -363,6 +366,11 @@ class LlamaBaseWorker(
             ctx = await self._set_up_context_window(
                 assistant_id=self.assistant_id,
                 thread_id=thread_id,
+                run_instructions=(
+                    run_instructions
+                    if self.assistant_id == _original_assistant_id
+                    else None
+                ),
                 trunk=True,
                 force_refresh=force_refresh,
                 agent_mode=agent_mode_setting,
@@ -375,8 +383,7 @@ class LlamaBaseWorker(
             )
 
             if not api_key:
-                yield json.dumps({"type": "error", "content": "Missing API key."})
-                return
+                raise SafeError("Missing API key.")
 
             yield json.dumps({"type": "status", "status": "started", "run_id": run_id})
 
@@ -443,9 +450,21 @@ class LlamaBaseWorker(
                 stream=True,
             )
 
-            async for chunk in DeltaNormalizer.async_iter_deltas(raw_stream, run_id):
+            structured_tool_calls: list[Dict[str, Any]] = []
+
+            async for chunk in DeltaNormalizer.async_iter_deltas(
+                raw_stream,
+                run_id,
+                # a coding Run's cut-off call is answered, not lost (INV-COD-11)
+                cut_off_calls=bool(getattr(self, "_coding", None)),
+            ):
                 if stop_event.is_set():
                     break
+
+                if chunk.get("type") == "tool_call":
+                    structured_call = chunk.get("content")
+                    if isinstance(structured_call, dict):
+                        structured_tool_calls.append(structured_call)
 
                 (
                     current_block,
@@ -481,12 +500,17 @@ class LlamaBaseWorker(
                 except Exception:
                     LOG.warning("Failed to parse decision buffer")
 
-            tool_calls_batch = self.parse_and_set_function_calls(
-                accumulated, assistant_reply
-            )
+            # The tools were offered as data, and a provider sends its calls in kind. A
+            # call that the model wrote into its text is read from there.
+            tool_calls_batch = self.set_structured_function_calls(structured_tool_calls)
+            if not tool_calls_batch:
+                tool_calls_batch = self.parse_and_set_function_calls(
+                    accumulated, assistant_reply
+                )
 
             message_to_save = assistant_reply
             final_status = StatusEnum.completed.value
+            turn = self._judge_turn(run_id, assistant_reply, tool_calls_batch)
 
             # ------------------------------------------------------------------
             # 10. TOOL CALL ENVELOPE CONSTRUCTION
@@ -518,23 +542,31 @@ class LlamaBaseWorker(
             # ------------------------------------------------------------------
             # 11. FINALIZE & PERSIST
             # ------------------------------------------------------------------
-            if message_to_save:
+            if message_to_save and turn.kept:
                 await self.finalize_conversation(
-                    message_to_save, thread_id, self.assistant_id, run_id
+                    message_to_save,
+                    thread_id,
+                    self.assistant_id,
+                    run_id,
+                    **turn_note(
+                        getattr(self, "_coding", None),
+                        assistant_reply,
+                        tool_calls_batch,
+                    ),
                 )
 
-            await self._native_exec.update_run_status(run_id, final_status)
+            if turn.ends:
+                await self._native_exec.update_run_status(run_id, final_status)
 
-            if not tool_calls_batch:
+            if not tool_calls_batch and turn.ends:
                 yield json.dumps(
                     {"type": "status", "status": "complete", "run_id": run_id}
                 )
 
         except Exception as exc:
             LOG.error("[%s] Stream exception: %s", run_id, type(exc).__name__)
-            yield json.dumps(
-                {"type": "error", "content": STREAM_FAILED, "run_id": run_id}
-            )
+            # OrchestratorCore owns run failure lifecycle.
+            raise
 
         finally:
             stop_event.set()

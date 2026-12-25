@@ -9,6 +9,8 @@ from typing import Any, AsyncGenerator, Dict, List
 import httpx
 from projectdavid_common.utilities.logging_service import LoggingUtility
 
+from src.api.entities_api.clients.call_faults import http_fault, server_words
+
 LOG = LoggingUtility()
 
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").removesuffix(
@@ -243,9 +245,12 @@ async def stream_ollama_raw(
         async with client.stream("POST", url, json=payload) as response:
             if response.status_code != 200:
                 body = await response.aread()
-                raise RuntimeError(
-                    f"Ollama returned HTTP {response.status_code}: {body.decode()}"
+                LOG.error(
+                    "Ollama: HTTP %d: %s",
+                    response.status_code,
+                    server_words(body.decode(errors="replace")),
                 )
+                raise http_fault("Ollama", response.status_code)
 
             async for raw_line in response.aiter_lines():
                 raw_line = raw_line.strip()
@@ -256,8 +261,12 @@ async def stream_ollama_raw(
                     chunk = json.loads(raw_line)
                 except json.JSONDecodeError as exc:
                     LOG.warning(
-                        "Ollama: malformed JSON line skipped (%s): %r", exc, raw_line
+                        "Ollama: malformed JSON line of %d characters (%s)",
+                        len(raw_line),
+                        exc,
                     )
+                    # DeltaNormalizer's mark of a frame that could not be read.
+                    yield {"_projectdavid_sse_malformed": True}
                     continue
 
                 yield chunk

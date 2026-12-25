@@ -19,10 +19,23 @@
 # The list is split in files so that each stays under the 500 KB that the repository's
 # pre-commit check allows: this one, then `kill_list_*.yaml` in name order, each with the same
 # schema and a section of mutants (`kill_list_coding.yaml`: the coding agent's, spec 016 from
-# phase 2a; `kill_list_gateway.yaml`: the outbound gateway's, spec 017; `kill_list_limits.yaml`:
+# phase 2a; `kill_list_check.yaml`: the check of its work by the project's tests, and what it is told
+# while it works; `kill_list_context.yaml`: what its context keeps where room is scarce, and what
+# making room may cost; `kill_list_together.yaml`: calls of one reply that run at the same time;
+# `kill_list_downloads.yaml`: what its session may send while it downloads;
+# `kill_list_gateway.yaml`: the outbound gateway's, spec 017; `kill_list_limits.yaml`:
 # what a deployment offers and bounds for coding, and the shipped policy's ceilings;
-# `kill_list_review.yaml`: the eight minor points of an independent review). Ids are
-# unique across the files; the runner and the registry read them all.
+# `kill_list_model_calls.yaml`: the calls that a coding Run makes to its model, one after another;
+# `kill_list_outside.yaml`: what a coding Run asks outside its session, what the log says of any Run's
+# searches and servers, and the sessions with MCP servers;
+# `kill_list_prompt_cache.yaml`: what a provider's prompt cache can serve, whom, and how it is counted;
+# `kill_list_reply_ends.yaml`: how a model's reply ended, on every worker, and what the Run does then;
+# `kill_list_review.yaml`: the eight minor points of an independent review;
+# `kill_list_second_check.yaml`: what an independent reading of a whole change before its merge found;
+# `kill_list_second_reading.yaml`: what an independent reading of the released code found;
+# `kill_list_terminal.yaml`: whose end an answer of the coding agent's terminal tells;
+# `kill_list_tools.yaml`: long outputs, commands in the background, a call's note and what the
+# repository tells agents). Ids are unique across the files; the runner and the registry read them all.
 version: 1
 mutants:
   # ---------------------------------------------------------------- identity and access
@@ -48,7 +61,7 @@ mutants:
     invariant: INV-IAM-02
     file: apps/core/src/api/entities_api/dependencies.py
     edits:
-      - find: "if not key or not key.verify_key(api_key_header):"
+      - find: "if not key or not _is_key_of(key, api_key_header):"
         replace: "if not key:"
     tests: [test_iam.py::test_authentication_admits_only_active_unexpired_unquarantined_keys]
     rationale: Authentication trusts the 8-character prefix and skips hash verification.
@@ -777,6 +790,51 @@ mutants:
     tests: [test_conversation.py::test_the_create_route_answers_a_refused_participant_list_with_its_refusal]
     rationale: The create route turns the service's refusal of an unknown participant into a 500 again, so a client cannot tell its own mistake from a server fault.
 
+  - id: M-CNV-31
+    invariant: INV-CNV-11
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "        for wait in (*(() if user_id is not None else _SAVE_WAITS), None):\n"
+        replace: "        for wait in (None,):\n"
+    tests: [test_conversation.py::test_a_reply_is_stored_once_through_a_fault_that_passes, test_conversation.py::test_a_reply_is_stored_when_the_first_read_meets_a_dead_connection, test_coding_model_calls.py::test_a_reply_outlasts_a_short_fault_of_the_store]
+    rationale: One dropped connection loses a reply that the model was paid for, and fails the Run.
+
+  - id: M-CNV-32
+    invariant: INV-CNV-11
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "            elif (stored := db.get(Message, reply[\"id\"])) is not None:\n"
+        replace: "            elif (stored := None) is not None:\n"
+    tests: [test_conversation.py::test_a_reply_is_stored_once_through_a_fault_that_passes]
+    rationale: A write of which only the answer was lost is made again, meets its own row and is reported as a failure.
+
+  - id: M-CNV-33
+    invariant: INV-CNV-11
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "                id=reply[\"id\"],\n"
+        replace: "                id=UtilsInterface.IdentifierService.generate_message_id(),\n"
+    tests: [test_conversation.py::test_a_reply_is_stored_once_through_a_fault_that_passes]
+    rationale: Each try has an id of its own, so a write whose answer was lost is stored twice.
+
+  - id: M-CNV-34
+    invariant: INV-CNV-11
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "    return isinstance(exc, DBAPIError) and (\n        exc.connection_invalidated\n        or isinstance(exc, (OperationalError, InterfaceError))\n    )\n"
+        replace: "    return isinstance(exc, DBAPIError)\n"
+    tests: [test_conversation.py::test_a_reply_that_cannot_be_stored_is_given_up]
+    rationale: A fault of its own, which every try meets alike, is tried again and keeps the Run waiting.
+
+  - id: M-CNV-35
+    invariant: INV-CNV-11
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "        for wait in (*(() if user_id is not None else _SAVE_WAITS), None):\n"
+        replace: "        for wait in (*_SAVE_WAITS, None):\n"
+    tests: [test_conversation.py::test_a_caller_over_http_is_told_at_once]
+    rationale: A caller over HTTP is held on the server's loop while the store is away.
+
   # ---------------------------------------------------------------- agent configuration
   - id: M-AGT-01
     invariant: INV-AGT-01
@@ -1325,19 +1383,21 @@ mutants:
     invariant: PI-13
     file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
     edits:
-      - find: "EMPTY_TURN_RETRIES = 1\n"
-        replace: "EMPTY_TURN_RETRIES = 0\n"
-    tests: [test_run_completion.py::test_the_engine_asks_once_more_and_then_fails_the_run_in_fixed_words, test_run_completion.py::test_a_second_try_that_answers_completes_the_run]
+      - find: "LOST_REPLY_RETRIES = 1\n"
+        replace: "LOST_REPLY_RETRIES = 0\n"
+    tests:
+      - test_run_completion.py::test_the_engine_asks_once_more_and_then_fails_the_run_in_fixed_words
+      - test_run_completion.py::test_a_second_try_that_answers_completes_the_run
     rationale: "An empty turn is never asked again: a model that stops once fails its run."
 
   - id: M-PI13-06
     invariant: PI-13
     file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
     edits:
-      - find: "EMPTY_TURN_RETRIES = 1\n"
-        replace: "EMPTY_TURN_RETRIES = 2\n"
+      - find: "LOST_REPLY_RETRIES = 1\n"
+        replace: "LOST_REPLY_RETRIES = 2\n"
     tests: [test_run_completion.py::test_the_engine_asks_once_more_and_then_fails_the_run_in_fixed_words]
-    rationale: An empty turn is asked twice more, so a model that always stops costs three provider calls.
+    rationale: "An empty turn is asked twice more, so a model that always stops costs three provider calls."
 
   - id: M-PI13-07
     invariant: PI-13
@@ -1352,8 +1412,8 @@ mutants:
     invariant: PI-13
     file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
     edits:
-      - find: "                # A turn that gave something earns the next empty one its own try.\n                self._empty_turn_retries = 0\n"
-        replace: "                # A turn that gave something earns the next empty one its own try.\n"
+      - find: "                    # A reply of use: the next call that fails has all its tries.\n                    self._call_faults = self._lost_replies = 0\n"
+        replace: "                    self._call_faults = 0\n"
     tests: [test_run_completion.py::test_each_turn_has_its_own_second_try]
     rationale: "The second try is spent once per run: an empty turn after a tool round fails the run at once."
 
@@ -1370,7 +1430,7 @@ mutants:
     invariant: PI-13
     file: apps/core/src/api/entities_api/orchestration/workers/base_workers/deepseek_base.py
     edits:
-      - find: "            if message_to_save and not defer_research_final and not empty_turn:\n"
+      - find: "            if message_to_save and not defer_research_final and turn.kept:\n"
         replace: "            if message_to_save and not defer_research_final:\n"
     tests: [test_run_completion.py::test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run]
     rationale: The DeepSeek worker saves the wrapper of an empty turn as the agent's message.
@@ -1379,7 +1439,7 @@ mutants:
     invariant: PI-13
     file: apps/core/src/api/entities_api/orchestration/workers/base_workers/deepseek_base.py
     edits:
-      - find: "            if not defer_research_final and not empty_turn:\n                await self._native_exec.update_run_status(run_id, final_status)\n"
+      - find: "            if not defer_research_final and turn.ends:\n                await self._native_exec.update_run_status(run_id, final_status)\n"
         replace: "            if not defer_research_final:\n                await self._native_exec.update_run_status(run_id, final_status)\n"
     tests: [test_run_completion.py::test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run]
     rationale: The DeepSeek worker completes the run itself at the end of an empty turn.
@@ -1388,7 +1448,7 @@ mutants:
     invariant: PI-13
     file: apps/core/src/api/entities_api/orchestration/workers/base_workers/deepseek_base.py
     edits:
-      - find: "            if not tool_calls_batch and not defer_research_final and not empty_turn:\n"
+      - find: "            if not tool_calls_batch and not defer_research_final and turn.ends:\n"
         replace: "            if not tool_calls_batch and not defer_research_final:\n"
     tests: [test_run_completion.py::test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run]
     rationale: The DeepSeek worker tells the stream that an empty turn is complete.
@@ -1397,8 +1457,8 @@ mutants:
     invariant: PI-13
     file: apps/core/src/api/entities_api/orchestration/workers/base_workers/deepseek_base.py
     edits:
-      - find: "                run_id, state.assistant_reply, tool_calls_batch\n"
-        replace: "                run_id, state.accumulated, tool_calls_batch\n"
+      - find: "            turn = self._judge_turn(run_id, state.assistant_reply, tool_calls_batch)\n"
+        replace: "            turn = self._judge_turn(run_id, state.accumulated, tool_calls_batch)\n"
     tests: [test_run_completion.py::test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run]
     rationale: The DeepSeek worker takes the wrapper it keeps in place of the reasoning for a reply, so a turn of reasoning only is saved and completed.
 
@@ -1406,7 +1466,7 @@ mutants:
     invariant: PI-13
     file: apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py
     edits:
-      - find: "            if message_to_save and not defer_research_final and not empty_turn:\n"
+      - find: "            if message_to_save and not defer_research_final and turn.kept:\n"
         replace: "            if message_to_save and not defer_research_final:\n"
     tests: [test_run_completion.py::test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run]
     rationale: The Qwen worker saves a reply of white space as the agent's message.
@@ -1415,7 +1475,7 @@ mutants:
     invariant: PI-13
     file: apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py
     edits:
-      - find: "            if not defer_research_final and not empty_turn:\n                await self._native_exec.update_run_status(run_id, final_status)\n"
+      - find: "            if not defer_research_final and turn.ends:\n                await self._native_exec.update_run_status(run_id, final_status)\n"
         replace: "            if not defer_research_final:\n                await self._native_exec.update_run_status(run_id, final_status)\n"
     tests: [test_run_completion.py::test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run]
     rationale: The Qwen worker completes the run itself at the end of an empty turn.
@@ -1424,7 +1484,7 @@ mutants:
     invariant: PI-13
     file: apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py
     edits:
-      - find: "            if not tool_calls_batch and not defer_research_final and not empty_turn:\n"
+      - find: "            if not tool_calls_batch and not defer_research_final and turn.ends:\n"
         replace: "            if not tool_calls_batch and not defer_research_final:\n"
     tests: [test_run_completion.py::test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run]
     rationale: The Qwen worker tells the stream that an empty turn is complete.
@@ -1433,8 +1493,8 @@ mutants:
     invariant: PI-13
     file: apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py
     edits:
-      - find: "                run_id, assistant_reply, tool_calls_batch\n"
-        replace: "                run_id, accumulated, tool_calls_batch\n"
+      - find: "            turn = self._judge_turn(run_id, assistant_reply, tool_calls_batch)\n"
+        replace: "            turn = self._judge_turn(run_id, accumulated, tool_calls_batch)\n"
     tests: [test_run_completion.py::test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run]
     rationale: The Qwen worker takes the wrapper it keeps in place of the reasoning for a reply, so a turn of reasoning only completes the run.
 
@@ -1442,7 +1502,7 @@ mutants:
     invariant: PI-13
     file: apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py
     edits:
-      - find: "            if message_to_save and not empty_turn:\n"
+      - find: "            if message_to_save and turn.kept:\n"
         replace: "            if message_to_save:\n"
     tests: [test_run_completion.py::test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run]
     rationale: The default worker saves the wrapper of an empty turn as the agent's message.
@@ -1451,7 +1511,7 @@ mutants:
     invariant: PI-13
     file: apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py
     edits:
-      - find: "            if not empty_turn:\n                await self._native_exec.update_run_status(run_id, final_status)\n"
+      - find: "            if turn.ends:\n                await self._native_exec.update_run_status(run_id, final_status)\n"
         replace: "            await self._native_exec.update_run_status(run_id, final_status)\n"
     tests: [test_run_completion.py::test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run]
     rationale: The default worker completes the run itself at the end of an empty turn.
@@ -1460,7 +1520,7 @@ mutants:
     invariant: PI-13
     file: apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py
     edits:
-      - find: "            if not tool_calls_batch and not empty_turn:\n"
+      - find: "            if not tool_calls_batch and turn.ends:\n"
         replace: "            if not tool_calls_batch:\n"
     tests: [test_run_completion.py::test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run]
     rationale: The default worker tells the stream that an empty turn is complete.
@@ -1469,10 +1529,218 @@ mutants:
     invariant: PI-13
     file: apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py
     edits:
-      - find: "                run_id, state.assistant_reply, tool_calls_batch\n"
-        replace: "                run_id, state.accumulated, tool_calls_batch\n"
+      - find: "            turn = self._judge_turn(run_id, state.assistant_reply, tool_calls_batch)\n"
+        replace: "            turn = self._judge_turn(run_id, state.accumulated, tool_calls_batch)\n"
     tests: [test_run_completion.py::test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run]
     rationale: The default worker takes the wrapper it keeps in place of the reasoning for a reply, so a turn of reasoning only is saved and completed.
+
+  - id: M-PI13-22
+    invariant: PI-13
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/ergo_base.py
+    edits:
+      - find: "            if message_to_save and not defer_research_final and turn.kept:\n"
+        replace: "            if message_to_save and not defer_research_final:\n"
+    tests: ["test_run_completion.py::test_a_managed_model_that_only_thinks_is_asked_once_more[ergo]"]
+    rationale: "The Ergo worker saves a reply of white space as the agent's message."
+
+  - id: M-PI13-23
+    invariant: PI-13
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/ergo_base.py
+    edits:
+      - find: "            if not defer_research_final and turn.ends:\n                await self._native_exec.update_run_status(run_id, final_status)\n"
+        replace: "            if not defer_research_final:\n                await self._native_exec.update_run_status(run_id, final_status)\n"
+    tests: ["test_run_completion.py::test_a_managed_model_that_only_thinks_is_asked_once_more[ergo]"]
+    rationale: "The Ergo worker completes the run itself at the end of an empty turn."
+
+  - id: M-PI13-24
+    invariant: PI-13
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/ergo_base.py
+    edits:
+      - find: "            if not tool_calls_batch and not defer_research_final and turn.ends:\n"
+        replace: "            if not tool_calls_batch and not defer_research_final:\n"
+    tests: ["test_run_completion.py::test_a_managed_model_that_only_thinks_is_asked_once_more[ergo]"]
+    rationale: "The Ergo worker tells the stream that an empty turn is complete."
+
+  - id: M-PI13-25
+    invariant: PI-13
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/ergo_base.py
+    edits:
+      - find: "            turn = self._judge_turn(run_id, assistant_reply, tool_calls_batch)\n"
+        replace: "            turn = self._judge_turn(run_id, accumulated, tool_calls_batch)\n"
+    tests: ["test_run_completion.py::test_a_managed_model_that_only_thinks_is_asked_once_more[ergo]"]
+    rationale: "The Ergo worker takes the wrapper it keeps in place of the reasoning for a reply, so a turn of reasoning only completes the run."
+
+  # ---------------------------------------------------------------- INV-RUN-09: how a model is asked for its calls
+  - id: M-RUN09-01
+    invariant: INV-RUN-09
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/ergo_base.py
+    edits:
+      - find: "                structured_tool_call=self.USE_NATIVE_TOOLS,\n"
+        replace: "                structured_tool_call=False,\n"
+    tests: [test_run_completion.py::test_the_managed_families_are_told_the_same_of_a_task]
+    rationale: "Ergo is told other things of a task than the other managed models, so a comparison of them says nothing."
+
+  - id: M-RUN09-02
+    invariant: INV-RUN-09
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/ergo_base.py
+    edits:
+      - find: "                native_research_tool_protocol=self.USE_NATIVE_TOOLS,\n"
+        replace: "                native_research_tool_protocol=False,\n"
+    tests: ["test_run_completion.py::test_no_managed_model_is_told_to_write_its_calls_as_text[ergo]"]
+    rationale: "A research role on Ergo that made no progress is told to write its next call as text, and nobody reads it."
+
+  - id: M-RUN09-03
+    invariant: INV-RUN-09
+    file: apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py
+    edits:
+      - find: "        if getattr(self, \"NATIVE_STREAM_ONLY\", False) is True:\n            keys = "
+        replace: "        if False:\n            keys = "
+    tests: ["test_run_completion.py::test_a_worker_asks_for_calls_as_text_exactly_when_it_reads_them_there[chat]", "test_run_completion.py::test_no_managed_model_is_told_to_write_its_calls_as_text[qwen]"]
+    rationale: "A worker that never reads its model's text for calls tells it to write them there; a model that obeys has given its last answer."
+
+  - id: M-RUN09-04
+    invariant: INV-RUN-09
+    file: apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py
+    edits:
+      - find: "        if getattr(self, \"NATIVE_STREAM_ONLY\", False) is True:\n            keys = "
+        replace: "        if True:\n            keys = "
+    tests: ["test_run_completion.py::test_a_worker_asks_for_calls_as_text_exactly_when_it_reads_them_there[chat]", test_run_completion.py::test_every_instruction_with_a_tag_of_the_text_protocol_is_known_as_one]
+    rationale: "A worker that reads calls from the text no longer says how to write one, so its model never calls a tool."
+
+  - id: M-RUN09-05
+    invariant: INV-RUN-09
+    file: apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py
+    edits:
+      - find: "        return assemble_instructions(include_keys=keys or NO_CORE_INSTRUCTIONS)\n"
+        replace: "        return assemble_instructions(include_keys=keys)\n"
+    tests: [test_run_completion.py::test_every_instruction_with_a_tag_of_the_text_protocol_is_known_as_one]
+    rationale: "With nothing left to say the model is told every instruction that the platform has, the text protocol among them."
+
+  - id: M-RUN09-06
+    invariant: INV-RUN-09
+    file: apps/core/src/api/entities_api/orchestration/instructions/include_lists.py
+    edits:
+      - find: "        \"TOOL_USAGE_PROTOCOL\",\n"
+        replace: ""
+    tests: [test_run_completion.py::test_every_instruction_with_a_tag_of_the_text_protocol_is_known_as_one]
+    rationale: "A model whose calls are read as data alone is told the exact shape of a call as text."
+
+  - id: M-RUN09-07
+    invariant: INV-RUN-09
+    file: apps/core/src/api/entities_api/orchestration/instructions/include_lists.py
+    edits:
+      - find: "        \"TOOL_DECISION_PROTOCOL\",\n"
+        replace: ""
+    tests: [test_run_completion.py::test_every_instruction_with_a_tag_of_the_text_protocol_is_known_as_one]
+    rationale: "A model whose calls are read as data alone is told to write a decision record in tags and the call after it."
+
+  - id: M-RUN09-08
+    invariant: INV-RUN-09
+    file: apps/core/src/api/entities_api/orchestration/instructions/include_lists.py
+    edits:
+      - find: "        \"FUNCTION_CALL_FORMATTING\",\n"
+        replace: ""
+    tests: [test_run_completion.py::test_every_instruction_with_a_tag_of_the_text_protocol_is_known_as_one]
+    rationale: "A model whose calls are read as data alone is told that a call fails unless it stands in the plain text."
+
+  - id: M-RUN09-09
+    invariant: INV-RUN-09
+    file: apps/core/src/api/entities_api/orchestration/instructions/include_lists.py
+    edits:
+      - find: "        \"FUNCTION_CALL_WRAPPING\",\n"
+        replace: ""
+    tests: [test_run_completion.py::test_every_instruction_with_a_tag_of_the_text_protocol_is_known_as_one]
+    rationale: "A model whose calls are read as data alone is told to wrap every call in tags."
+
+  - id: M-RUN09-10
+    invariant: INV-RUN-09
+    file: apps/core/src/api/entities_api/orchestration/instructions/include_lists.py
+    edits:
+      - find: "        \"L3_IDENTITY\",\n"
+        replace: ""
+    tests: [test_run_completion.py::test_every_instruction_with_a_tag_of_the_text_protocol_is_known_as_one]
+    rationale: "A model whose calls are read as data alone is told to write a plan in tags before it acts."
+
+  - id: M-RUN09-11
+    invariant: INV-RUN-09
+    file: apps/core/src/api/entities_api/orchestration/instructions/include_lists.py
+    edits:
+      - find: "        \"L3_PLANNING_PROTOCOL\",\n"
+        replace: ""
+    tests: [test_run_completion.py::test_every_instruction_with_a_tag_of_the_text_protocol_is_known_as_one]
+    rationale: "A model whose calls are read as data alone is told that it cannot call a tool without a plan in tags."
+
+  - id: M-RUN09-12
+    invariant: INV-RUN-09
+    file: apps/core/src/api/entities_api/orchestration/instructions/include_lists.py
+    edits:
+      - find: "        \"L3_PARALLEL_EXECUTION\",\n"
+        replace: ""
+    tests: [test_run_completion.py::test_every_instruction_with_a_tag_of_the_text_protocol_is_known_as_one]
+    rationale: "A model whose calls are read as data alone is told to write several calls in tags at once."
+
+  - id: M-RUN09-13
+    invariant: INV-RUN-09
+    file: apps/core/src/api/entities_api/orchestration/instructions/include_lists.py
+    edits:
+      - find: "        \"L3_SYNTAX_ENFORCEMENT\",\n"
+        replace: ""
+    tests: [test_run_completion.py::test_every_instruction_with_a_tag_of_the_text_protocol_is_known_as_one]
+    rationale: "A model whose calls are read as data alone is told by example to write a plan and its calls in tags."
+
+  - id: M-RUN09-14
+    invariant: INV-RUN-09
+    file: apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py
+    edits:
+      - find: "                    *(L3_INSTRUCTIONS if agent_mode else L2_INSTRUCTIONS),\n                    *tool_specific_keys,\n                ]\n            )\n        )\n\n        platform_instructions = self._operational_protocols(instruction_keys)\n"
+        replace: "                    *(L3_INSTRUCTIONS if agent_mode else L2_INSTRUCTIONS),\n                    *tool_specific_keys,\n                ]\n            )\n        )\n\n        platform_instructions = assemble_instructions(include_keys=instruction_keys)\n"
+    tests: ["test_run_completion.py::test_a_worker_asks_for_calls_as_text_exactly_when_it_reads_them_there[chat]"]
+    rationale: "The message of an ordinary Run is built without a look at how its worker takes a call."
+
+  - id: M-RUN09-15
+    invariant: INV-RUN-09
+    file: apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py
+    edits:
+      - find: "                    *L4_SENIOR_ENGINEER_INSTRUCTIONS,\n                    *tool_specific_keys,\n                ]\n            )\n        )\n\n        platform_instructions = self._operational_protocols(instruction_keys)\n"
+        replace: "                    *L4_SENIOR_ENGINEER_INSTRUCTIONS,\n                    *tool_specific_keys,\n                ]\n            )\n        )\n\n        platform_instructions = assemble_instructions(include_keys=instruction_keys)\n"
+    tests: ["test_run_completion.py::test_a_worker_asks_for_calls_as_text_exactly_when_it_reads_them_there[senior engineer]"]
+    rationale: "The message of a senior engineer is built without a look at how its worker takes a call."
+
+  - id: M-RUN09-16
+    invariant: INV-RUN-09
+    file: apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py
+    edits:
+      - find: "                    *L4_JUNIOR_ENGINEER_INSTRUCTIONS,\n                    *tool_specific_keys,\n                ]\n            )\n        )\n\n        platform_instructions = self._operational_protocols(instruction_keys)\n"
+        replace: "                    *L4_JUNIOR_ENGINEER_INSTRUCTIONS,\n                    *tool_specific_keys,\n                ]\n            )\n        )\n\n        platform_instructions = assemble_instructions(include_keys=instruction_keys)\n"
+    tests: ["test_run_completion.py::test_a_worker_asks_for_calls_as_text_exactly_when_it_reads_them_there[junior engineer]"]
+    rationale: "The message of a junior engineer is built without a look at how its worker takes a call."
+
+  - id: M-RUN09-17
+    invariant: INV-RUN-09
+    file: apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py
+    edits:
+      - find: "                    *(L3_INSTRUCTIONS if agent_mode else NO_CORE_INSTRUCTIONS),\n                    *tool_specific_keys,\n                ]\n            )\n        )\n\n        platform_instructions = self._operational_protocols(instruction_keys)\n"
+        replace: "                    *(L3_INSTRUCTIONS if agent_mode else NO_CORE_INSTRUCTIONS),\n                    *tool_specific_keys,\n                ]\n            )\n        )\n\n        platform_instructions = assemble_instructions(include_keys=instruction_keys)\n"
+    tests: ["test_run_completion.py::test_no_managed_model_is_told_to_write_its_calls_as_text[qwen]"]
+    rationale: "The message of a Run that asked for the native message is built without a look at how its worker takes a call."
+
+  - id: M-RUN09-18
+    invariant: INV-RUN-09
+    file: apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py
+    edits:
+      - find: "                    *LEVEL_4_SUPERVISOR_INSTRUCTIONS,\n                    *tool_specific_keys,\n                ]\n            )\n        )\n\n        if native_tool_protocol:\n            instruction_keys = [\n                key\n                for key in instruction_keys\n                if key\n                not in {\n                    \"TOOL_USAGE_PROTOCOL\",\n                    \"FUNCTION_CALL_FORMATTING\",\n                    \"FUNCTION_CALL_WRAPPING\",\n                }\n            ]\n        platform_instructions = self._operational_protocols(instruction_keys)\n"
+        replace: "                    *LEVEL_4_SUPERVISOR_INSTRUCTIONS,\n                    *tool_specific_keys,\n                ]\n            )\n        )\n\n        if native_tool_protocol:\n            instruction_keys = [\n                key\n                for key in instruction_keys\n                if key\n                not in {\n                    \"TOOL_USAGE_PROTOCOL\",\n                    \"FUNCTION_CALL_FORMATTING\",\n                    \"FUNCTION_CALL_WRAPPING\",\n                }\n            ]\n        platform_instructions = assemble_instructions(include_keys=instruction_keys)\n"
+    tests: ["test_run_completion.py::test_a_worker_asks_for_calls_as_text_exactly_when_it_reads_them_there[supervisor]"]
+    rationale: "The message of a research supervisor is built without a look at how its worker takes a call."
+
+  - id: M-RUN09-19
+    invariant: INV-RUN-09
+    file: apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py
+    edits:
+      - find: "                    *L4_RESEARCH_INSTRUCTIONS,\n                    *tool_specific_keys,\n                ]\n            )\n        )\n\n        if native_tool_protocol:\n            instruction_keys = [\n                key\n                for key in instruction_keys\n                if key\n                not in {\n                    \"TOOL_USAGE_PROTOCOL\",\n                    \"FUNCTION_CALL_FORMATTING\",\n                    \"FUNCTION_CALL_WRAPPING\",\n                }\n            ]\n        platform_instructions = self._operational_protocols(instruction_keys)\n"
+        replace: "                    *L4_RESEARCH_INSTRUCTIONS,\n                    *tool_specific_keys,\n                ]\n            )\n        )\n\n        if native_tool_protocol:\n            instruction_keys = [\n                key\n                for key in instruction_keys\n                if key\n                not in {\n                    \"TOOL_USAGE_PROTOCOL\",\n                    \"FUNCTION_CALL_FORMATTING\",\n                    \"FUNCTION_CALL_WRAPPING\",\n                }\n            ]\n        platform_instructions = assemble_instructions(include_keys=instruction_keys)\n"
+    tests: ["test_run_completion.py::test_a_worker_asks_for_calls_as_text_exactly_when_it_reads_them_there[research worker]"]
+    rationale: "The message of a research worker is built without a look at how its worker takes a call."
 
   - id: M-PI17-01
     invariant: PI-17
@@ -2493,10 +2761,10 @@ mutants:
 
   - id: M-ARC03-18
     invariant: INV-ARC-03
-    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py
+    file: apps/core/src/api/entities_api/orchestration/workers/deepseek/deepseek_chat_inference.py
     edits:
-      - find: "                {\"type\": \"error\", \"content\": STREAM_FAILED, \"run_id\": run_id}"
-        replace: "                {\"type\": \"error\", \"content\": f\"Stream error: {exc}\", \"run_id\": run_id}"
+      - find: "            err = {\"type\": \"error\", \"content\": STREAM_FAILED}\n"
+        replace: "            err = {\"type\": \"error\", \"content\": f\"Stream error: {exc}\"}\n"
     tests: [test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
     rationale: A worker streams the raw text of the provider error to the caller.
 
@@ -2522,8 +2790,8 @@ mutants:
     invariant: INV-ARC-03
     file: apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py
     edits:
-      - find: "f\"{type(exc).__name__}. The details are in the server log.\""
-        replace: "f\"{type(exc).__name__}: {exc}\""
+      - find: "failed: {type(exc).__name__}.\"\n"
+        replace: "failed: {type(exc).__name__}: {exc}\"\n"
     tests: [test_error_text.py::test_an_mcp_tool_that_fails_names_its_failure_by_class_and_nothing_else]
     rationale: An MCP tool failure tells the model the host and the credentials of the server it called.
 
@@ -3711,8 +3979,8 @@ mutants:
     invariant: INV-SBX-06
     file: apps/core/src/api/sandbox/services/isolation/watchdog.py
     edits:
-      - find: "            if used > self.memory_bytes:\n"
-        replace: "            if used > self.memory_bytes * 1000:\n"
+      - find: "        if used > self.memory_bytes:\n"
+        replace: "        if used > self.memory_bytes * 1000:\n"
     tests: [test_sandbox.py::test_the_watchdog_stops_a_sandbox_past_its_memory_or_its_workspace_limit]
     rationale: The memory limit is applied a thousand times too high.
 
@@ -3720,8 +3988,8 @@ mutants:
     invariant: INV-SBX-06
     file: apps/core/src/api/sandbox/services/isolation/watchdog.py
     edits:
-      - find: "            if used > self.workspace_bytes:\n"
-        replace: "            if False:\n"
+      - find: "        if used > self.workspace_bytes:\n"
+        replace: "        if False:\n"
     tests: [test_sandbox.py::test_the_watchdog_stops_a_sandbox_past_its_memory_or_its_workspace_limit]
     rationale: The workspace size limit is never applied.
 
@@ -3729,8 +3997,8 @@ mutants:
     invariant: INV-SBX-06
     file: apps/core/src/api/sandbox/services/isolation/watchdog.py
     edits:
-      - find: "            used = tree_charged_bytes(self.pid, self.proc_root)\n"
-        replace: "            used = tree_resident_bytes(self.pid, self.proc_root)\n"
+      - find: "        used = tree_charged_bytes(self.pid, self.proc_root)\n"
+        replace: "        used = tree_resident_bytes(self.pid, self.proc_root)\n"
     tests: [test_sandbox.py::test_memory_shared_between_the_processes_of_one_sandbox_is_charged_once]
     rationale: Memory is summed by resident size, so the processes of one sandbox are charged several times for the same pages and a sandbox within its limit is killed.
 
@@ -3778,6 +4046,60 @@ mutants:
         replace: "    if False:\n"
     tests: [test_sandbox.py::test_the_words_of_a_limit_come_from_a_fixed_table]
     rationale: A value that is not a number is formatted into the words that the client reads.
+
+  - id: M-SBX06-12
+    invariant: INV-SBX-06
+    file: apps/core/src/api/sandbox/services/isolation/watchdog.py
+    edits:
+      - find: "os.stat(opened / name).st_blocks * 512"
+        replace: "os.stat(opened / name).st_size"
+    tests: [test_sandbox.py::test_what_gvisor_keeps_for_its_guest_is_charged_by_the_size_of_its_file]
+    rationale: "A sandbox is charged for all the memory that its programs may address, and ends at once."
+
+  - id: M-SBX06-13
+    invariant: INV-SBX-06
+    file: apps/core/src/api/sandbox/services/isolation/watchdog.py
+    edits:
+      - find: "shared=guest is None"
+        replace: "shared=True"
+    tests: [test_sandbox.py::test_what_gvisor_keeps_for_its_guest_is_charged_by_the_size_of_its_file]
+    rationale: "What the processes show of the guest's memory is added to it, twice for each program."
+
+  - id: M-SBX06-14
+    invariant: INV-SBX-06
+    file: apps/core/src/api/sandbox/services/isolation/watchdog.py
+    edits:
+      - find: "GUEST_MEMORY = \"/memfd:runsc-memory\""
+        replace: "GUEST_MEMORY = \"/memfd:memory\""
+    tests: [test_sandbox.py::test_what_gvisor_keeps_for_its_guest_is_charged_by_the_size_of_its_file]
+    rationale: "The file is not recognised, and what programs share is hardly charged."
+
+  - id: M-SBX06-15
+    invariant: INV-SBX-06
+    file: apps/core/src/api/sandbox/services/isolation/watchdog.py
+    edits:
+      - find: "    return (guest or 0) + sum(\n"
+        replace: "    return guest or sum(\n"
+    tests: [test_sandbox.py::test_what_gvisor_keeps_for_its_guest_is_charged_by_the_size_of_its_file]
+    rationale: "What the sandbox's own processes hold beside that file is not charged."
+
+  - id: M-SBX06-16
+    invariant: INV-SBX-06
+    file: apps/core/src/api/sandbox/services/isolation/watchdog.py
+    edits:
+      - find: "                continue  # closed since the folder was read\n"
+        replace: "                return None\n"
+    tests: [test_sandbox.py::test_what_gvisor_keeps_for_its_guest_is_charged_by_the_size_of_its_file]
+    rationale: "One file that is closed in that moment hides the one that counts."
+
+  - id: M-SBX06-17
+    invariant: INV-SBX-06
+    file: apps/core/src/api/sandbox/services/isolation/watchdog.py
+    edits:
+      - find: "        except OSError:\n            continue\n        for name in names:\n"
+        replace: "        except OSError:\n            return None\n        for name in names:\n"
+    tests: [test_sandbox.py::test_what_gvisor_keeps_for_its_guest_is_charged_by_the_size_of_its_file]
+    rationale: "One process that ends in that moment hides the file of the others."
 
   - id: M-SBX07-01
     invariant: INV-SBX-07
@@ -5097,7 +5419,7 @@ mutants:
     edits:
       - find: "                    await harness.close()\n"
         replace: "                    pass\n"
-    tests: [test_agent_harness.py::test_an_engine_renews_the_lease_while_it_works_and_stops_when_it_stops]
+    tests: [test_agent_harness.py::test_an_engine_that_cannot_write_how_its_run_ended_stops_renewing_the_lease]
     rationale: The engine goes on renewing the lease after it stopped, so a Run that nobody executes is held for ever.
 
   - id: M-HRN08-28
@@ -5649,8 +5971,8 @@ mutants:
     invariant: INV-AUT-09
     file: apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py
     edits:
-      - find: "            return\n\n        action = await self._native_exec.create_action(\n"
-        replace: "            pass\n\n        action = await self._native_exec.create_action(\n"
+      - find: "            return\n\n        mcp_executor = self._get_mcp_tool_executor(call.name)\n"
+        replace: "            pass\n\n        mcp_executor = self._get_mcp_tool_executor(call.name)\n"
     tests: [test_execution_authority.py::test_a_consumer_or_mcp_call_runs_only_when_the_assistant_declared_that_function]
     rationale: A refused consumer call is still recorded as an Action and handed to the client after the model has been told no.
 
@@ -6481,6 +6803,80 @@ mutants:
     tests: [test_iam.py::test_no_coroutine_of_core_computes_the_hash_of_a_key]
     rationale: The hash of a new key is computed on the event loop.
 
+  - id: M-IAM12-01
+    invariant: INV-IAM-12
+    file: apps/core/src/api/entities_api/dependencies.py
+    edits:
+      - find: "    if is_own and _own_key_checked == match:\n        return True\n"
+        replace: ""
+    tests: [test_iam.py::test_the_hash_of_the_services_own_key_is_checked_once_and_of_any_other_every_time]
+    rationale: "The hash of the service's own key is computed for every command of every coding Run again (GAP-83)."
+
+  - id: M-IAM12-02
+    invariant: INV-IAM-12
+    file: apps/core/src/api/entities_api/dependencies.py
+    edits:
+      - find: "    if is_own and _own_key_checked == match:\n"
+        replace: "    if _own_key_checked == match:\n"
+    tests: [test_iam.py::test_nothing_but_the_services_own_key_is_let_in_without_its_hash]
+    rationale: "Whoever knows the first eight characters of the service's own key passes as an administrator."
+
+  - id: M-IAM12-03
+    invariant: INV-IAM-12
+    file: apps/core/src/api/entities_api/dependencies.py
+    edits:
+      - find: "    is_own = hmac.compare_digest(own.encode(), presented.encode())\n"
+        replace: "    is_own = own[:8] == presented[:8]\n"
+    tests: [test_iam.py::test_nothing_but_the_services_own_key_is_let_in_without_its_hash]
+    rationale: "The first characters of a key are compared instead of the key."
+
+  - id: M-IAM12-04
+    invariant: INV-IAM-12
+    file: apps/core/src/api/entities_api/dependencies.py
+    edits:
+      - find: "    match = (key.hashed_key, own)\n"
+        replace: "    match = (key.prefix, own)\n"
+    tests: [test_iam.py::test_a_change_of_the_services_own_key_counts_at_the_next_request]
+    rationale: "A key that was replaced behind its prefix is let in until the process restarts."
+
+  - id: M-IAM12-05
+    invariant: INV-IAM-12
+    file: apps/core/src/api/entities_api/dependencies.py
+    edits:
+      - find: "    match = (key.hashed_key, own)\n"
+        replace: "    match = (key.hashed_key, \"\")\n"
+    tests: [test_iam.py::test_nothing_but_the_services_own_key_is_let_in_without_its_hash]
+    rationale: "Another key in the environment counts as checked because the one before it was."
+
+  - id: M-IAM12-06
+    invariant: INV-IAM-12
+    file: apps/core/src/api/entities_api/dependencies.py
+    edits:
+      - find: "    if not key.verify_key(presented):\n        return False\n    if is_own:\n        _own_key_checked = match\n    return True\n"
+        replace: "    if is_own:\n        _own_key_checked = match\n    return key.verify_key(presented)\n"
+    tests: [test_iam.py::test_nothing_but_the_services_own_key_is_let_in_without_its_hash]
+    rationale: "A key that its hash refused is let in at the second try, because it was remembered before the check."
+
+  - id: M-IAM12-07
+    invariant: INV-IAM-12
+    file: apps/core/src/api/entities_api/dependencies.py
+    edits:
+      - find: "    if is_own:\n        _own_key_checked = match\n    return True\n"
+        replace: "    _own_key_checked = match\n    return True\n"
+    tests: [test_iam.py::test_the_hash_of_the_services_own_key_is_checked_once_and_of_any_other_every_time]
+    rationale: "Every other key that is checked makes the process forget its own, so its hash is computed again each time."
+
+  - id: M-IAM12-08
+    invariant: INV-IAM-12
+    file: apps/core/src/api/entities_api/dependencies.py
+    edits:
+      - find: "    if is_own and _own_key_checked == match:\n        return True\n    if not key.verify_key(presented):\n        return False\n"
+        replace: "    if is_own:\n        return True\n    if not key.verify_key(presented):\n        return False\n"
+    tests:
+      - test_iam.py::test_nothing_but_the_services_own_key_is_let_in_without_its_hash
+      - test_iam.py::test_a_change_of_the_services_own_key_counts_at_the_next_request
+    rationale: "What the environment holds is a key although no hash ever said so."
+
   - id: M-INF08-01
     invariant: INV-INF-08
     file: apps/core/src/api/entities_api/services/openai_compat_service.py
@@ -6505,8 +6901,8 @@ mutants:
     edits:
       - find: "                            if not claimed:\n                                yield {\n"
         replace: "                            if True:\n                                yield {\n"
-    tests: [test_openai_compat.py::test_nothing_is_done_until_the_settlement_is_acknowledged]
-    rationale: The transport hands over its terminal marker when the provider ends, before the settlement, so the caller is told the completion is done when the wallet may never be charged.
+    tests: [test_openai_compat.py::test_no_end_goes_out_before_the_billing_service_was_asked_to_settle]
+    rationale: The transport hands over its terminal marker when the provider ends, before the settlement is asked for, so the caller is told the completion is done before the wallet was asked to pay.
 
   - id: M-INF09-02
     invariant: INV-INF-09
@@ -6521,8 +6917,8 @@ mutants:
     invariant: INV-INF-09
     file: apps/core/src/api/entities_api/clients/unified_async_client.py
     edits:
-      - find: "            if bridge is not None:\n                receipt = await bridge.admit(\n"
-        replace: "            if False:\n                receipt = await bridge.admit(\n"
+      - find: "            if bridge is not None:\n                with billing_step():\n                    receipt = await bridge.admit(\n"
+        replace: "            if False:\n                with billing_step():\n                    receipt = await bridge.admit(\n"
     tests: [test_openai_compat.py::test_insufficient_credit_is_402_and_the_provider_is_never_called, test_openai_compat.py::test_a_completion_is_one_accounted_attempt_and_its_body_follows_settlement]
     rationale: The managed model is called without the billing service's admission, so an account without credit still spends the provider's tokens.
 

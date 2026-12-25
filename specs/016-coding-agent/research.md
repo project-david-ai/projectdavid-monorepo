@@ -308,7 +308,8 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   the Hermes, Llama, NVIDIA and ServiceNow workers read the stream normaliser themselves and pass
   its last frame (`provider_finish`) on to the client, so on them a coding Run's cut-off reply ran
   every call that the worker could read, and the model was never told to work in smaller steps.
-  INV-COD-11's proof set the reason itself, as `_provider_deltas` does, and never saw it.
+  INV-COD-11's proof set the reason itself, as `_provider_deltas` does, and never saw it. (vLLM's client
+  gave each stream a reason of its own, so there the rule still never fired; E69 found it.)
   Catalogued as GAP-55 of `coding` and closed with D74. Left as it is: a worker that parses calls
   from the reply's text drops a call that the cut-off left incomplete, as it drops any text that
   does not parse; nothing of it runs.
@@ -505,6 +506,539 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   Auto of that model, or admit what Core never sends.
   `git grep -n 'completion_cap' -- $C/clients/bedrock_models.py $C/services/coding_tool.py`;
   `git grep -n 'output_token_ceiling' -- packages/platform/projectdavid_platform`.
+
+- **E65** (found while the harness made its first trials on a task of a public benchmark, beside
+  OpenHands on the same hosted model, 2026-12-22) Three facts.
+  - Every worker that turns a model's native calls into a message of the thread kept the calls alone
+    (`message_to_save = json.dumps(tool_calls_structure)`), and the formatter gives such a message
+    with `content: null`. The text that the model had written beside the call went to the client's
+    stream and to nothing else. In one trial 16 of 46 turns had such text, none of it came back in a
+    later request, and the model made searches again that it had made, opened one file three times
+    and changed none in 47 calls. That it repeated itself because its own words were gone is likely
+    and not proven: the trial has no twin without the fault.
+  - The engine ended a Run at the first exception of a turn, whatever it was. In about 120 calls of
+    the trials one answer broke off (HTTP 200, then an error in the stream), 31 calls into a Run,
+    and the Run failed with it.
+  - `instructions(coding, workspace_path="/workspace")` was never given its second argument, so the
+    model was sent to `/workspace` in an environment whose `workspace_path` is `/testbed`.
+  `git grep -n 'message_to_save = json.dumps' -- $C/orchestration/workers/base_workers`;
+  `git grep -n 'except Exception as stream_exc' -- $C/orchestration/engine/orchestrator_core.py`;
+  `git show 2ab52e1:$C/services/coding_tool.py | grep -n 'def instructions'`.
+- **E66** (2026-12-23, from the records of the same trials and from measurements on the machine that
+  ran them, 4 processors, with a stand-in for the model that answers at once and commands that do
+  nothing) Four facts.
+  - One step of a coding Run took 1.16 to 1.19 seconds that were neither the model's nor the
+    command's: two minutes in a task of a hundred steps. Half a second was a pause at the end of every
+    turn (`await asyncio.sleep(0.5)`), and no document or comment says what it is for. About 0.2
+    seconds was the bcrypt hash of the service's own key, which the sandbox presents when it asks Core
+    to admit a command. About 0.13 seconds were four clients of `httpx` that are made for one call and
+    closed after it (the admission and the settlement of the managed call, the command's way to the
+    sandbox, the sandbox's question to Core): each reads the bundle of certificate authorities again.
+    What is left is mostly the writing of the Run's record. With the changes of T111 the same step
+    takes about 0.3 seconds.
+  - The system message began with the time of the call, to the second. A prompt cache serves the part
+    of a context that begins like an earlier one, so no cache, a provider's or that of a deployment's
+    own vLLM server, could serve any part of a coding Run's next call. (AWS's model card of Qwen3 Coder
+    Next, the model of the trials, names no such cache, so nothing of their cost was due to this.)
+  - Neither harness's model ended one of eleven runs by itself: five of this harness and three of
+    OpenHands' ran into the limit of 100 calls, and three of OpenHands' ended as stuck. In one of
+    ours the change that solved the task was in place at call 50, and the model went on checking it
+    until call 100. Nothing told our model how many steps it had or what ends a task.
+  - The `max_turns` that an owner sets on an Assistant is copied into each Run
+    (`runs_service.py`), and only the research workers read it ([014](../014-agent-harness/research.md),
+    M1): a coding Run took up to the engine's 200 turns, whatever its owner had set.
+  `git show f953a71:$C/orchestration/engine/orchestrator_core.py | grep -n 'asyncio.sleep(0.5)'`;
+  `git show f953a71:$C/orchestration/mixins/context_mixin.py | grep -n 'strftime'`;
+  `git grep -n 'max_turns=assistant.max_turns' -- $C/services/runs_service.py`.
+- **E67** (2026-12-23, when the storage of [018](../018-durable-object-storage/spec.md) was read against
+  what the coding agent keeps in the Files service) The Files service holds no client of the Samba share
+  any more: `FileService.__init__` sets `self.samba_client = None`, and a reader of a stored file gets
+  the storage from the file's record. The import of T056 was the one reader outside the service that
+  used that client. It handed `files.samba_client` to `fetch_archive`, which called `download_file` on
+  `None`, so every import answered 500 `Failed to retrieve file.`, with the files on the local disk, in
+  S3 and on the share alike. The tests of T056 gave the route a Files service with a client of its own,
+  and the inventory of 018 took the route for one that reads through the service. An export is stored by
+  the service itself and follows the setting. Core 1.82.0 and 1.83.0 have the fault.
+  `git show f953a71:$C/routers/workspaces_router.py | grep -n 'files.samba_client'`;
+  `git grep -n 'self.samba_client = None' -- packages/services`.
+- **E68** (2026-12-23, read in the code at 0ae4cfb after the maintainer asked why nothing was cached, and
+  replayed with the platform's own code) What kept a prompt cache from serving the platform's calls.
+  - Every Run but a coding Run named the time of each call, to the second, in the first line of its
+    context. Each message of a chat is a Run, so no call of a chat began like the one before it.
+  - A coding Run's steps-left line (D102) was taken back at the next call. From the middle of the budget
+    on, each call therefore left out something that the one before it had been sent.
+  - A history over its budget was cut to fit exactly. Replayed over a Run of 120 calls on a window of
+    128,000 tokens, whose results have 200 to 4,000 tokens: the context began at another message in 53 of
+    the calls. Cut by quarters of the budget it did so in 7, and at the list prices of O43 for Ergo 1.0
+    the input costs $1.24 instead of $7.00. The context was a tenth smaller on average.
+  - The history that Redis holds lost its oldest message with every new one from the 200th on.
+  - The compatible routes said of the prompt what the host had read from its cache and not what it had
+    written there. The ledger and the billing service had both (GAP-90).
+  - Nothing told one owner's request from another's: all reach a managed model with the operator's one
+    key (GAP-88).
+  - Beside it, while the long threads were read: a message was pushed to the thread's list in Redis
+    whether the list was there or not. The list expires an hour after a Run last wrote to it, so the first
+    message after a longer pause began a new one, and the Run's first call was sent that one message as
+    the whole conversation. Shown on a Redis server with the code before the change: a chat that had been
+    told a name was asked for it after the pause, and the call held the question alone (GAP-89).
+  `git show 0ae4cfb:$C/orchestration/mixins/context_mixin.py | grep -n 'strftime'`;
+  `git show 0ae4cfb:$C/orchestration/mixins/condensation_mixin.py | grep -n '_tell_steps_left'`;
+  `git show 0ae4cfb:$C/cache/message_cache.py | grep -n 'ltrim\|rpush'`;
+  `git show 0ae4cfb:$C/routers/messages_router.py | grep -n 'rpush'`.
+- **E70** (2026-12-23) The terminal's answers did not always belong to their commands. The helper kept
+  `running` true from the moment a command was typed until a call read its end, and looked for that end
+  only while a call waited. The end itself carried no name.
+  - A call gave up after 30 seconds without new output even when the model had given the command a longer
+    `timeout`: the silent time was checked beside the deadline. Its command went on, and every new command
+    was refused with "a command is still running", also when the running one had long ended. Only an empty
+    command, input or `reset` led out of it, and the refusal did not say that nothing had been run (GAP-94).
+  - Three more ways led into the same state, or lost an end. A command that wrote more than the terminal
+    holds (about 4 KiB) after its call had given up stopped at its next line, because nobody read the
+    terminal between two calls, and never ended. `exec 3>&1`, a common line in scripts, took the descriptor
+    on which the shell reported the ends. And a shell that exited meanwhile was replaced without a word: its
+    last output, its exit code and its variables were gone (GAP-94).
+  - Text that was sent as input after the command had ended reached the shell, which ran it as a command of
+    its own and reported a second end. One end was read for each call, so from then on every answer gave the
+    exit code of the command before, and often its output, until a `reset`. The same happened with input that
+    a command had left unread (GAP-95).
+  - In the stored records of seven coding Runs of a public benchmark, 66 of 430 calls were refused for the
+    first reason and 44 answers gave another command's end. Two of those were test runs that had failed and
+    were answered with exit code 0. The model did not see through it: it sent `C-c`, `echo` and `pkill`, and
+    reset the shell in the end.
+  - Shown again with the code before the change, on a complete stack with a scripted model: the check that
+    had failed was answered with `[exit code: 0]`, and `ls` was refused six seconds after the silent command
+    had ended.
+  `git show 52b531c:apps/core/src/api/sandbox/services/coding/helper.py | grep -n 'self.running\|>&3\|no_output'`.
+- **E69** (2026-12-23) What ended a coding Run, and as what. Each of the eleven kinds of worker was driven
+  through every end that a model's reply can have, with a scripted server behind the real clients, on the code
+  before the change (52b531c).
+  - The rule for cut-off replies asked for tool calls alone. A reply that was cut off before its call was
+    the end of the task on the workers that read calls from the text, whether it held words or a call cut in
+    the middle: the Run was completed after one call, with the piece as the agent's message. Where only
+    reasoning had come, four workers asked once more, without a word of why, and five completed the Run with
+    nothing to read (GAP-92).
+  - Answers that broke off ended the task there in the same way: withheld by the provider's filter, given up
+    with `error`, with a frame that could not be read or without an end. A whole call in one of them was run.
+  - vLLM's client wrote `stop` at the end of every stream, whatever the server had said, and the platform's
+    model server wrote `stop` in every reply, whatever its engine had said.
+  - The managed models' strict stream took a cut-off reply without a call for a broken answer. The Run asked
+    again with the very same request, up to three times in a row, and then failed as an internal error. In one
+    of the five tasks of O44 the model reached its limit eight times.
+  - On six kinds of worker (vLLM, Ollama, Hermes, Llama, and the text protocols of DeepSeek and the default
+    worker) every failure of the call completed the Run: a server that was away (503), one that refused (400),
+    a time-out, a connection that broke off. On eight a missing key did. vLLM's worker stored
+    `[vLLM error 503]` as the model's reply (GAP-93). The records of T109 had said of these workers that their
+    Runs ended at the first fault. That was read in the code of the workers and not run.
+  - While the requests were compared: on four kinds the model was sent its calls and none of their results,
+    because the thread keeps those calls as text and the rule of T097 leaves out a tool message whose call it
+    does not know (GAP-96). The proofs of T097 had used calls with ids alone.
+  `git show 52b531c:$C/clients/vllm_raw_stream.py | grep -n 'done_reason\|vLLM error'`;
+  `git show 52b531c:apps/core/src/api/training/inference_worker.py | grep -n '"stop"'`;
+  `git show 52b531c:$C/services/coding_condensation.py | grep -n 'stray.add'`.
+- **E71** (2026-12-23) A coding Run was done when its model said so. The engine ended a Run as completed at
+  the first reply without a tool call (`process_conversation`). That tests are run after a change stood in the
+  instruction block as one of four habits, and nothing looked at whether it had happened, with which command
+  or with which result. In the stored records of eight Runs of a public benchmark that had ended by
+  themselves, six had run a test after their last change and two had not; their status was the same, and no
+  record told them apart (GAP-97).
+  `git show 52b531c:apps/core/src/api/entities_api/services/coding_tool.py | grep -n 'run the tests'`.
+- **E72** (2026-12-23) What a session can give a test run, measured in real gVisor sessions of the hardened
+  profile:
+  - A process of the session can make namespaces of its own and mount an overlay in them, over the workspace
+    or over the starting state, with a private `/proc`, and can drop every capability afterwards. Everything
+    that the tests write lands in the overlay and is gone with it; the starting state stays as it was, also
+    when a test tries to write to it. Neither the session's capabilities nor its profile change for that.
+  - gVisor refuses to map user 0 into a user namespace for a process without `CAP_SETFCAP`. The run then sees
+    itself as `nobody` (65534) and keeps the rights that the model's commands have on every file.
+  - The starting state costs no copy: it is the workspace's baseline, which exists since phase 2a and is
+    mounted read-only.
+  - A check of a small project, with all its stages, takes 2.5 to 3 seconds.
+  - A session that has ended takes along what was installed in it, because `HOME` is in its private `/tmp`.
+  - A session that holds more memory than it may is ended by the service. The guest can count what it holds before
+    that: `/proc/meminfo` names all that its programs hold, and with it the files of the workspace that they have
+    mapped (`Mapped`), which the service does not charge (spec 013, D5). A program in the guest sees the machine's
+    processors and not the session's, so a runner with one worker for each needs the memory of all of them.
+  - The whole suite of a large web framework held 701 MB at most in a session of 1 GB with one processor. Ten files
+    of 60 MB each in a session of 512 MB ran in parts, and the session lived.
+- **E73** (2026-12-23) Which command runs a project's tests can be read from the project. Tried on twenty small
+  projects in Python, JavaScript, Go and C, with pytest, unittest, jest, vitest, mocha, Node's own runner, Go's and
+  a Makefile: the declared command was found, the runner's result was read, and work that breaks a test, weakens
+  one, shows nothing or hangs was told from work that holds. On a large web framework with a test runner of its
+  own the 241 tests near a change took one second and showed the new test failing on the starting state. Its whole
+  suite broke off by itself after two minutes, also when it was run by hand, and with a limit of one minute the
+  3,234 tests that had passed by then were counted. A runner's words can be forged by the project's code: the exit
+  code and the counts are what the program saw, no proof against a hostile test. Four things that small projects
+  do not show, measured on large ones later that day:
+  - A project can have thousands of tests that fail without any change. With 20,000 tests, 2,000 of them failing
+    before in 400 files, a run of just these on the starting state took 25 seconds in a gVisor session, the suite
+    145. A second run of the same 2,000 on the new code first had left no time for it, and what the time had not
+    shown was then taken for new.
+  - The runner of that web framework aborts before its first test when one of the named modules needs a database
+    that is not there. One such module among the 24 near a change kept the other 23 from being run, for the work
+    and for the starting state alike, and a new test that failed with and without the change was taken for one
+    that shows it.
+  - Some tests fail whenever they are the first to run. In a large scientific library one of them asks for a table
+    of which each process says once that it is out of date, and the project's settings make an error of that. It
+    failed in the file of the Run's own test, which runs first, and passed on the starting state behind others: a
+    change that was right was sent back until its tries were used up. Asked for in the same way it fails in both
+    states.
+  - "Make this failing test pass" is a task whose test is there before it. The Run was asked for a new one.
+  - Since then an old test that fails without the change shows it. In the second Run of a thread each test did that
+    which the first one had written, because the state that the thread began with has neither the test nor what it
+    tests: played on the engine with every worker, a wrong function without a test ended as completed, with the
+    words that tests of the project had failed before the task.
+  - Twelve kinds of change in the second Run, over the guest program: with digests of what the first one had left,
+    those in other files came out right, and three in the same file did not. A new test of a function that was
+    there already counted as a test of the change; a test that the first Run had made to pass and the second one
+    broke again was told as an old failure; one that the first Run had written could be weakened without a word.
+- **E74** (2026-12-23) The calls of one reply ran one after another, in every Run (`process_tool_calls`). For
+  a coding Run that has a reason: its calls share one shell, so a `cd` or a file that one of them writes is
+  meant for the next one. It has none for calls that only read (GAP-98).
+  - In the stored records of seven coding Runs of a public benchmark 280 of 411 commands only read, by the proof
+    that D110 describes, and 105 of 280 replies held neighbours among them. Most were done in a
+    fraction of a second, and the model's own answers took nearly all of the time: reading together would have
+    saved about one and a half percent of it.
+  - Four commands that wait for 0.3 seconds each take 0.37 seconds together.
+  - `git diff` is no pure reader: it refreshes the index and writes it, also with `GIT_OPTIONAL_LOCKS=0`, and
+    `git status` holds the index's lock while it looks. A `git` that is killed leaves the lock behind, and every
+    later commit fails; one that is told to end takes it away. When two of them meet, the second one goes on
+    without the refresh.
+  `git show 52b531c:apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py | grep -n 'for tool in'`.
+- **E75** (2026-12-23) The `standard` environment had Python and compilers and no runtime for JavaScript, so
+  no test of a JavaScript project could run in it. Its pytest was missing too: a Python project's tests ran only
+  after a download, which a session without network cannot make. Node.js 24 with npm, copied from its official
+  image, and pytest run in a session as they are and add about 150 MB to the sandbox image. A small project of
+  each language was checked by a real session without a network.
+- **E76** (2026-12-23, in the stored records of the seven coding Runs of E70) What an answer left out was
+  gone. An answer of the terminal keeps 15,000 characters of a command's beginning and 15,000 of its end;
+  the helper threw the rest away. Three of the 430 outputs were longer. One was a test suite's: 298,000 of
+  its 328,000 characters were left out, and none of the tests that had failed was named in what was kept. The
+  model ran the suite of 100 seconds again. Reading 30,000 characters more often is no way out: a context is
+  sent again with every later call, and 23% of what the seven Runs were shown they had been shown before.
+  `git show aab4262:apps/core/src/api/sandbox/services/coding/helper.py | grep -n 'self.omitted'`.
+- **E77** (2026-12-23, read in the code at aab4262) A command that works on keeps the terminal. Since T117
+  one that has ended blocks nobody, but while one runs every other command is refused. So the model could
+  not start a server and then ask it something, and a build or a suite that takes longer than a call may
+  wait (600 s) kept it from reading or editing with the shell for as long. What `&` starts is nobody's: its
+  output comes in the middle of another command's, and nobody tells how it ended. In the seven Runs of
+  E70 no command would have needed the background once T117 was in; it is for larger projects and for
+  programs that are tested against a running server.
+  `git show aab4262:apps/core/src/api/sandbox/services/coding/helper.py | grep -n 'TEXT_NOT_RUN'`.
+- **E78** (2026-12-23, in the same records) Nobody could tell what a call was for. In 251 of 271 steps the
+  model wrote nothing beside its calls, and none of its 280 stored answers holds a text of its reasoning, so
+  neither its later calls nor the owner had more than the commands. Another harness offers a `summary` with
+  every call, as an optional field (O50). The same model on the same five tasks filled it in in each of the
+  228 terminal calls of four of them and in none of the 109 of the fifth.
+- **E79** (2026-12-23) No coding Run was told the file that a repository keeps for agents.
+  `git grep -nE 'AGENTS\.md|CLAUDE\.md' aab4262 -- apps/core/src` finds nothing. This repository's own
+  `AGENTS.md` names the tests to run before a change and forbids a push to `main`: a session on it learned
+  neither, unless its model happened to open the file.
+- **E80** (2026-12-23, found while the command line client learned the new fields, and shown with the
+  released one) `projectdavid-code --approve` could ask for a yes without showing what it was for. A call of
+  the terminal can start a new shell and give it a command at once (`reset` with a `command`). The client
+  wrote `[terminal reset]` for every such call and then asked `Run it?`: the command, which ran after a yes,
+  was not shown. The frame held it, and the editor mode shows it. Releases 1.127.0 to 1.127.2 of the SDK.
+  `git show sdk-v1.127.2:packages/sdk/src/projectdavid/cli/code.py | grep -n -A1 'operation == "reset"'`.
+- **E81** (2026-12-23, run while the egress proxy's requests were held against INV-COD-16 again) What a
+  download sends. pip, uv, npm, pnpm, yarn, Go, gem, bundler, cargo, Maven, curl, Wget and git each
+  fetched from the default hosts over the internet through the real proxy, 324 requests in all.
+  - They need few headers: `Accept`, `Accept-Encoding`, `Accept-Language`, `Cache-Control`, `Pragma`,
+    `Range`, `Cargo-Protocol` and `Git-Protocol`; registries that keep their pages in caches add the
+    conditions (`If-None-Match` and its kind). None of them stopped working without the others.
+  - `User-Agent` carries more than a name: pip, uv, npm, bundler and Maven write the operating system,
+    the processor or the versions of other programs behind their own, and PyPI keeps such facts in its
+    public record of downloads
+    ([Python Packaging User Guide](https://packaging.python.org/guides/analyzing-pypi-package-downloads/)).
+    No host asked for more than the name and the number; git hosts tell git by `git/`.
+  - Only git sends a body. Its protocol over HTTP
+    ([gitprotocol-http](https://git-scm.com/docs/gitprotocol-http)) begins every fetch with a `GET` of `<repository>/info/refs` that has exactly one parameter,
+    `service=git-upload-pack`; a host that offers the fetch answers with a type of its own. Then git
+    posts to `<repository>/git-upload-pack` under the request's own type, in lines that begin with
+    their length: the first says `want` in protocol versions 0 and 1 and `command=` in version 2. It
+    compresses what is longer than 1,024 bytes, and before a body that is larger than its buffer
+    (`http.postBuffer`, 1 MiB unless it is set) it asks with `0000` alone whether it may.
+  - Registries and git hosts send a download on to an address that they have signed, with the proof in
+    its query (`X-Amz-Signature`, `sig`, `jwt`). A query with a field of that kind is a download like
+    any other.
+
+- **E82** (2026-12-23) Where the command's settings came from. Importing the SDK calls
+  `load_dotenv()` in eight of its modules and in one of `projectdavid_common`, and python-dotenv looks
+  for the file from the folder of the calling module upwards, not from the working directory. The
+  built package was installed in a virtual environment inside of a checkout and started there, beside
+  the released one (1.127.2): the settings of the released command were not its user's alone, those of
+  the changed one are.
+  Command: `git grep -n '^load_dotenv()' -- packages/sdk/src packages/common/src`.
+- **E83** (2026-12-23) What an independent reading of the released code found of the calls to a model. Its
+  readers played what they doubted through the real routes, engine, transport and ledger, over a scripted
+  provider and billing service, on Core 1.83.0 and on the code before the change, with the same results.
+  - GPT-OSS on Bedrock, a reply that its limit cut off before `</reasoning>`: the route answers 502, and the
+    ledger and the billing service have a settled call. A Run on it fails as an internal error (T133).
+  - A coding Run on Ergo with 1.1 million tokens of history: the call for a summary is refused by Core's own
+    transport and nothing reaches the provider; the oldest exchanges are left out (T134). GPT-OSS's summary
+    is stored with the reasoning that the model wrote before it.
+  - A coding Run on GPT-OSS whose calls for a summary fail: one more at every step, and each of its other
+    calls begins with another message than the one before (T134). In the coding tasks that were played on
+    Ergo one call in four reasoned for more than the 4,096 tokens that a summary had.
+  - Three answers with HTTP 429 in one Run: three holds admitted, none settled, none released (T135). AWS says
+    of a 429 that the request was denied, for a quota of the account
+    (https://docs.aws.amazon.com/bedrock/latest/userguide/troubleshooting-api-error-codes.html) or since the
+    model is not ready (https://docs.aws.amazon.com/bedrock/latest/userguide/scaling-throughput-best-practices.html,
+    both read on 2026-12-23). Neither page says of a 503 that nothing was served.
+  - A Run that is cancelled while two explorers work: the call goes on to the explorers' time limit, and each
+    of them may call its model until then (T136).
+  - A Responses request with `1e999`, or with half of a surrogate pair, in its `metadata`: one call admitted and
+    settled, and a plain 500 (T137). The same half in the text of the model does it in all three dialects; the
+    streams, which escape it, are not touched. Metadata nested 960 deep is read and cannot be written back.
+  - A reply of Chat Completions with `reasoning_content`, sent back as it came: 400, `unknown_parameter` (T138).
+    A reasoning item of the Responses API and a thinking block of the Messages API were taken.
+  - A coding Run on a Kimi model with 150 KB of history: Core's own check of what it sends a vision model refuses
+    the first request before anything is held, and the Run fails as an internal error, though the window
+    of a million tokens is nearly empty. A chat does the same, and the routes answer 502 (T139). The check came with
+    the vision models, before the coding agent: a token is at least a byte, so it bounds what a call can cost.
+- **E84** (2026-12-23, read in the code at 52b531c) A coding Run could already ask outside its session, and
+  nobody saw it. An owner can switch the platform's web tools on for an Assistant that declares the coding
+  tool, and give it the tools of an MCP server. The gate lets them through and they work. But they went the
+  way of every other Run. No `coding_call` named such a call: a web tool said in `web_status` frames that it
+  was busy, a server's tool said nothing. Approve mode asked before a command and an edit and not before
+  these, though the tool of a server can merge, comment or send. And the Action of a call to a server held
+  all its arguments, where a coding call's holds its operation (INV-COD-10).
+  `git show 52b531c:$C/orchestration/mixins/coding_mixin.py | grep -ci 'web_search\|mcp'` (0);
+  `git show 52b531c:$C/orchestration/mixins/consumer_tool_handlers_mixin.py | grep -n 'function_args'`.
+- **E85** (2026-12-23, in the same code) Nothing said whose words came back. The text of a page, a search's
+  results and a server's answer stood in the thread as the result of a tool, like the output of a command.
+  A page can write what it likes there: the header with which the page reader begins, a line that seems to
+  end the result, words in the user's name, characters that no reader sees. A summary of a long
+  conversation was written by a model that read all of it as one text.
+  `git show 52b531c:$C/orchestration/mcp_tool_executor.py | grep -n 'content='`.
+- **E86** (2026-12-23, in the same code) An address was a way out. `read_web_page` opened every public
+  address that the model wrote. The outbound policy asks where a request goes (PI-06) and not what stands in
+  it, so a text that convinced the model could have it open a page of its author's with a piece of the
+  workspace in the address, some thousand characters at a time, from a session that has no network at all.
+  `git show 52b531c:$C/services/web_reader.py | grep -n -A3 'async def read'`.
+- **E87** (2026-12-23, in the same code, for every Run and not only a coding one) Core's log held what a Run
+  searched the web for, three times over, and each page that it opened, with the words that it looked for there. Beside
+  Core's own lines the HTTP library writes one for each request, with its whole address. The MCP client's does
+  the same, and some servers take their key in it.
+  `git show 52b531c:$C/services/native_execution_service.py | grep -n 'LOG.info(f"NativeExec'`;
+  `git show 52b531c:$C/orchestration/mixins/web_search_mixin.py | grep -n 'SearxNG query\|classified as'`.
+- **E88** (2026-12-23, in the same code) What else a coding Run's Assistant can have. The code interpreter
+  runs in a sandbox of its own without a network and without the workspace, and a file search reads the
+  owner's stores inside the platform: neither sends anything out, and neither is named in a coding frame.
+  Deep research makes the Run a supervisor of workers with their own threads, whose reports come back as
+  the results of a tool. The task that it hands to one is the model's text, of any length, and is dispatched
+  without a question in approve mode too (played on 2026-12-24); what the worker then does follows the rules of an
+  ordinary Run. An explorer's Assistant declares the coding tool in plan mode and nothing else.
+  `git show 52b531c:$C/services/coding_explore.py | grep -n 'tools=\['`.
+- **E89** (2026-12-23, played on the engine at 7111fe6 with every worker, its real client and a scripted server)
+  A tool call that could not be read left no trace but a line in the log. Eleven kinds of worker read calls from
+  the text; `fc_parser` and `_extract_json` drop a block whose JSON is broken, and
+  `normalize_structured_function_calls` a call that came as data with such arguments. A coding Run with nothing
+  else in its reply was completed there, and one with another call ran that one alone. An answer of a managed
+  model ends in an error instead and is asked for again (GAP-81). The two ways to read do not agree: a block with
+  a brace too many is a call for the workers that take the reader's events, and none for those that read the text
+  again. A model on vLLM or Ollama whose server was not told how to read its calls writes them in its own form,
+  which stood in the words and ended the Run too.
+  `git grep -n 'invalid JSON arguments\|Failed to extract JSON' 7111fe6 -- $C`.
+- **E100** (2026-12-23, found when the check of a coding Run's work ran the 13,129 tests of a large web framework
+  in a real session) `localhost` had no address in a session. A session has no resolver, so only `/etc/hosts`
+  can name it. An image builder and a container engine mount their own file there while they run, so a root that
+  is exported from an image holds an empty one, and `standard`, which is copied from a build stage, had none.
+  127.0.0.1 worked by its number, but a server of Python on `localhost` did not start (`socket.gaierror`), nor
+  one of Node.js (`EAI_AGAIN`). By hand 227 of the tests failed in a session and 4 in an ordinary container; with
+  the file the same 4 fail in both. No work was judged wrongly by it, because such a test fails on the starting
+  state too, but none could show anything either. Where the file names `::1` `localhost` as well, that address
+  comes first, and a server of Node.js on `localhost` is not found at 127.0.0.1; so it names 127.0.0.1 alone.
+- **E101** (2026-12-23, the check's first two meetings with a real model, in two long tasks of a public benchmark)
+  Both Runs used up their hundred steps and ended as failed with the words for that. One never sent a reply
+  without a call, so nothing ever looked at its work; it had written no test. The other said that it was done at
+  step 99. The check found the five tests that its change had broken and sent it back, with one step left, which it
+  spent on three more commands. The same check on both states of the work after step 75, rebuilt from the recorded
+  edits, says the same: the five tests in 42 seconds, and that no test shows the change. So what was missing could
+  have been told with a quarter of the steps left. Beside it: all 244 calls that the model had made before the
+  check had a note, and none of the three after it had one; the platform's own call stood in the context without.
+- **E102** (2026-12-23, in the records of the first two Runs of a real model with T126) The model wrote a note
+  with every call that it made before the platform's own check, and no command blocked the terminal. In one of
+  the Runs four commands were in the background: two searches that went there when the next command came, and
+  a test suite of several minutes that the model started there, twice. It never used `background_id`. To end
+  a search it tried `kill %1`, `jobs` and `pkill`; the first one ended so, the second went on for eleven
+  minutes beside the suite, on the same CPUs. To learn how far the suite was it read the kept file five times,
+  twice after a `sleep`. Twelve calls after the start it started the suite again, while the first still ran.
+  Each answer in between had ended with a line such as `[running in the background: 2, for 577 s; 3, for
+  165 s]`: true, and of no use to a reader who no longer knows what 2 and 3 are. That `reset` stops one stood
+  in the definition only, and that a `timeout` lets one call wait for the end stood nowhere beside the number.
+- **E103** (2026-12-23, what others found in the check and in the last step that was closed for it)
+  *The closed last step, on a real host.* The last request of a long Run was sent once more as it was recorded,
+  with the tools and the choice `none`. The host takes it, and no call comes. But it leaves the tools out of what
+  its model reads, so the request no longer begins like the one before it: nothing came from the cache, where all
+  but a few tokens had. And the reply was one sentence, again and again, until its limit. So the step that was to
+  bring a Run to its reply cost more than any before it and brought none.
+  *A second independent reading of the check*, by a reader who had built none of it and who tried, with small
+  projects in the real sandbox, to get unproven work accepted and proven work refused. Ten were found, all
+  of them before a release; one is left as it is and told (contracts/work-check.md, section 1: a pass of which
+  only a part ran). (1) A runner that ended well without a word was believed, whatever had ended it: the
+  code under test, or a program that stood in the runner's place. (2) An answer that the service lost was read as a
+  session that ended at its memory limit, and from then on no check of the Run ran a whole suite. (3) Behind another
+  command, such as `make test`, the program did not read pytest's own summary: one test that had failed before was
+  then enough to refuse any work. Found beside these, by the test of the repair: a test file that did not load with
+  all the others, and did by itself, was a new failure in each Run of its project, for the program asked for a test
+  of the file's name and none has it. (4) From a thread's second Run on, taking back what the Run before had done
+  passed: broken again in the same file, where the state of the thread's beginning stood in and had the failure too;
+  set back to that beginning beside an edited document, where nothing seemed changed; and with a test of the Run
+  before weakened or removed, since only the thread's first tests ran in their earlier version. Three of the twelve
+  changes of E73, seen by a reader as holes: what the files held is therefore kept, and not only told. (5) A file
+  was a document by the beginning of its name, whatever its ending, so a Run that changed only `authors.py` ran no
+  test. The same in the other direction for new code in a folder called `build` or `env`, which counted as a tool's.
+  (6) A right test in `test/new.js`, where mocha and Node's own runner look for tests, was called none, and its Run
+  could complete only with an untrue reason. The same held for the names that a project gives its tests in pytest's
+  `python_files`, and for a specification below `specs/`, which counted as a file of the tests. (7) Settings that
+  were new, a `pytest.ini` or a `conftest.py` that left a test out, were neither put back nor told, nor was a changed
+  file that a test compares with; and a weakened test ran in its earlier version, but with the new settings, which
+  left it out. (8) A test taken out of its file, a file of tests that was gone and a rule of a `Makefile` that did
+  nothing any more were not seen behind a command that runs no single files.
+  *Found while (7) and (8) were repaired*, by the tests of the repair: all tests ran with the earlier settings only,
+  so that a new `conftest.py` that broke untouched tests passed; a product that keeps code in a folder called `test`,
+  as web frameworks do with their test client, had that code taken for a part of the tests, and a right new test of it
+  was refused; and where only the folder of tests has a `conftest.py`, pytest was started inside that folder, from
+  where the project's modules do not load.
+  *Found by the reader's own cases, played again on the repaired check*: of a project with more than twelve commands
+  only the first twelve that were found ran, so that work in a later package passed without any test of it and
+  without a word. All commands that hold a changed file run now, up to fifty, and the reply says how many did not.
+  *Chosen here*, and open to the maintainers: what earlier Runs of a thread made pass counts like the project's own
+  tests, so a later Run that breaks, weakens or removes it needs the same reason in its reply.
+- **E104** (2026-12-23, read by a second independent check of this spec, then played with the real engine, the
+  real managed transport and ledger, and a scripted model and sandbox) The newest exchange was sent as it is
+  stored, and the results of one reply can be larger than the whole budget. A session caps an answer at 30,000
+  characters. Four such files, viewed in one reply, are 41,000 tokens by the estimate, and one of 30,000
+  Cyrillic letters is 60,000 where a request is measured in bytes; the budget of a managed vision model is
+  42,666, and that of a deployment's own model whose window nobody named 27,648. The Run failed with
+  `context_exhausted` before its next call, and so did every later Run of the thread, whatever its owner wrote,
+  because the exchange was still the thread's newest. The own model did the same in the released version
+  (measured at `core-v1.84.0`); the vision models have their smaller budget since T139. GPT-OSS 20B would need
+  eleven such results in one reply. Two more ways led to the same end: a command of 120,000 characters that
+  the model had written itself, and a long talk without a tool behind the thread's last exchange, because
+  all that follows that exchange counted as the end that stays.
+- **E105** (2026-12-24, read by the same check, then played with the real engine, the real managed transport and
+  ledger, and a scripted model and sandbox) Condensation started whenever a context was over 0.8 of its budget,
+  and beside a long task text it still was right behind a summary. Forty steps on a Kimi model, each with an
+  output of 9,000 characters, took 4 summaries when the task had 2,000 characters, 9 with 40,000 and 37 with
+  60,000; a deployment's own model of the default window took 4 with 2,000, 8 with 20,000 and 35 with
+  36,000. The own model did the same in the released version (4, 7 and 34, measured at `core-v1.84.0`); the
+  vision models have their smaller budget since T139. Ergo and Qwen3 Coder Next have the room for a task of
+  that length and took none. Where the task and the system message took 85% of the budget or more, no summary
+  was made at all: each step left one exchange out, and nothing stood for it. Calls for a summary were counted
+  apart from replies, so a summary, a reply, a summary and a reply that were all cut off were four paid calls
+  in a row, and nothing of them was kept. A summary was asked for in at most 1,500 words also where the model
+  may write 2,048 tokens, its reasoning among them, as on the Kimi models: one of that length cannot be whole.
+- **E106** (2026-12-23, a second independent reading, played on the command line client and on the real engine) An
+  owner was asked for a yes and not shown all that it would run. `projectdavid-code --approve` wrote 40 lines of a
+  new file, of each side of an edit and of the arguments of an MCP server's tool, then `... 21 more lines`, and a
+  yes ran the rest too: a file whose line 61 starts a program was shown without that line. Core cut each text of a
+  waiting call in its middle at 30,000 characters, with a mark in the text and none in the frame. Sixty blank lines
+  at the start of a command pushed its first line off the screen above the question, U+200B, U+200E, U+200F, U+061C
+  and U+2028 reached the question as they were, and so did letters that are drawn as nothing (U+3164). Where the
+  transcript went to a file, the question stood on the screen with nothing of its call. FR-077 and FR-081 had asked
+  for all of it, and section 7 of the contract had allowed the cut. Played again after the repair, a change that
+  was too long to be asked about ended for the client's user as `[refused]` and nothing else: neither the command
+  line client nor the editor mode showed why a change to a file, or a call outside the session, was refused.
+- **E107** (2026-12-23, a second independent reading, played on Core's engine with the sandbox's own service) A yes
+  could run a command in another folder than its owner had seen. An approval waits up to 600 s by default, and up to
+  an hour where the operator says so; a session closes after 600 s without a call; and a call that waits is none. An
+  approved command then opened a new session and ran at once in the workspace's top folder, without the variables of
+  the shell before, and only its answer said so: `rm -rf ./*`, written behind `cd build` and approved for that
+  folder, left nothing in the whole workspace. A session that ends for another reason does the same, such as a new
+  start of the sandbox's service. The command can stand in the same reply as the `cd`, so what the model has read
+  is no help there. And the definition of `terminal` said that the folder persists between calls, not that each
+  task has a new shell, so that the first command of a thread's next task could be written for the folder in which
+  the one before had ended.
+- **E108** (2026-12-23, played on the sandbox's own service and helper) A group of reads and a slow command
+  could cost the session. While a command of an earlier call still ran in the terminal, the calls of a group ran
+  one after another, but the service gives a group the time of its longest call and thirty seconds more, because
+  its calls share their time. Three calls with a `timeout` of a minute each that use it up, beside a build that
+  still runs, outlast that: the service takes the guest for lost and closes the session, with the shell, its
+  folder and variables, `/tmp` and the build itself, and answers the calls behind the first as failed. No
+  released version runs calls in groups.
+- **E109** (2026-12-23, an independent reading of the whole change, played on the engine at 5251584 with the four
+  families of managed models) What E89 and T150 speak of was left as it was where calls come as data alone. The
+  reader of the stream looks for calls in the words of every reply but a managed model's. One that wrote its call
+  there, in the form of the text protocol or in one of its own, had its Run completed, with the command never run
+  and nobody told: 20 of 20 cases, four families in five forms.
+  `git show 5251584:apps/core/src/api/entities_api/clients/delta_normalizer.py | sed -n '668,682p'`.
+- **E110** (2026-12-23, an independent reading of the whole change, then measured on the whole stack with a limit of
+  1,024 MiB for a session) Two sandboxes of a coding session were not held to their memory as the documents say.
+  *A session's memory was looked at every five seconds*, because the same step walks through its workspace: a
+  command that takes 5,000 MB came to 3,247 MiB and was over the limit for 3.6 seconds; with a look every half
+  second to 1,348 MiB and 0.4 seconds. *A transfer's was not looked at.* An archive whose header alone is
+  larger than the limit was imported while its sandbox held 1,665 MiB; now it is refused after four seconds with
+  1,275 MiB at the most. A session has no limit of its address space (E43), so nothing else held either. Both are so
+  in every release with coding sessions.
+- **E111** (2026-12-23, an independent reading of the whole change, played with the real engine and transport) A Run's
+  last words named the wrong cause in three places. A reply that was cut off, empty or broken at the last step, or no
+  reply there, ended as `Maximum conversation turns exceeded`, so an owner would raise the budget and meet the same
+  again. A model's service that stayed away ended as an internal error. And a whole reply that the platform's own
+  billing service did not settle, twice in a row, ended as `The model's reply did not arrive whole ... choose another
+  model`, though the model had done nothing wrong.
+- **E112** (2026-12-23, an independent reading of the whole change, played with the real engine on the default, vLLM,
+  Ollama and Kimi workers) Core knew the finish reasons of OpenAI's protocol and three more. A reply that ended with
+  `max_tokens`, `MAX_TOKENS`, `model_length` or `timeout` was taken for a whole one, and the half of a reply completed
+  the Run: 16 of 16. Servers that stand between Core and a model pass on such words: AWS's own list for its models
+  has `max_tokens`, `model_context_window_exceeded`, `content_filtered`, `guardrail_intervened`,
+  `malformed_model_output` and `malformed_tool_use`
+  (https://docs.aws.amazon.com/sdkfornet/v4/apidocs/items/BedrockRuntime/TStopReason.html). A model that declined
+  in the `refusal` field of the protocol ended as one that said nothing.
+- **E113** (2026-12-23, a second independent check, played with the real engine and transport) Credit was held and
+  replies were lost when something failed. A provider that answered a server error before any reply left the call's
+  hold in place: a hold covers a whole context and the longest reply, a coding Run asks again up to three times,
+  and only an operator's review gives such credit back. And a whole reply whose settlement the billing service did
+  not acknowledge was thrown away and asked for again: its owner paid twice, and after two such replies the Run
+  ended with words that blamed the model.
+- **E114** (2026-12-24, observed in use and read from the export's own code) The diff of a workspace compares every
+  file of the tree with the baseline, whatever the repository's `.gitignore` says: after a Run has installed packages
+  or run tests it holds all of `node_modules`, caches and logs. `git check-ignore` says, for paths given on its input,
+  which of them a tree's `.gitignore` files leave out, with an empty repository and without the tree's own `.git`; it
+  reads a path that begins with `:` as a pattern and then fails, unless the path begins with `./`.
+- **E115** (2026-12-24, the second independent check, played with the real engine) The check before the end said
+  `Checked by the platform` of a command that ended well and counted no test, and of a run of which only a part had
+  run. A check that the platform itself could not carry out went back to the model as work to be put right: it took
+  one of the Run's tries and a paid call, and the Run ended with the same words as one whose work failed.
+- **E116** (2026-12-24, a third independent check, played with the real program) Work passed the check though it
+  should not have: a failing test rewritten to what the code does; settings that an earlier Run of the thread had
+  made, narrowed by a later one; expected output below `spec/`, `testdata/` or `__fixtures__/`; a command that stops
+  at its first failure, behind which a new one was never run; a name pattern that took code as a test; and new code
+  that a `.gitignore` leaves out of the download. Honest work was refused where Node's reporter prints no totals, and
+  where a folder with its own tests was removed or renamed, which no reason could put right. Passed as well: a
+  script or rule behind the test command emptied, a `pytest.toml` that leaves a failing test out, a test module
+  that never loads, and a new failure under the title of an old one. Still open from before: a passed state kept its
+  name when a file's rights or the installed packages changed, and a check ahead that ended with no result cost the
+  model a try.
+- **E118** (2026-12-24, the third independent check, played with the sandbox's own service and helper) A yes for
+  `rm -r ./*`, written while `cd build && ...` still ran, ran in a new shell at the top of the workspace: the
+  running command went on in the background, and the shell that took its place began where that command began.
+  The same happened where the call before it in the same reply had ended the shell. And every later check of
+  the work moved one more running command into a background that four commands already filled: 5, 6 and 7 ran.
+- **E119** (2026-12-24, a fourth independent check of the repairs for E116, played with the real program) Honest
+  work was refused where a `Makefile` or script set `PYTHONPATH` itself, so that the platform's plugin was not found,
+  and where a source file joined the build rule or the `build` script that the tests need, whose old version was put
+  back over the new sources. Work passed where the tests were renamed with a new naming rule and the code broken, and
+  where every test was deleted beside code that does not parse. Also: a test that fails by chance beside any change
+  of the setup was refused, and generated files that `.gitignore` covers made a full check one in part and were named
+  before the reason for a changed test.
+- **E120** (2026-12-24, a fifth independent check of the repairs for E119, played with the real program) Work
+  passed the check where a step that only builds was rewritten to mute a failing compile or to change an old test
+  before it ran; where the second look at the earlier state was cut off after 120 seconds, so that a test which it
+  never saw counted as passed; and where broken code stood behind an old failure in a run that stopped there.
+  Honest work was refused where a build step was renamed, and where jest was given a new naming rule for its tests,
+  with no reply that could clear it. A play of the repairs found one more: once the step that stops was taken out,
+  the starting state still stopped at it, and broken code passed "in part".
+- **E121** (2026-12-24, a sixth independent check, played with the real program) Honest work was refused. The look
+  behind a stop ran a changed test file on the starting code, which could not load it, ran nothing and was taken
+  for a pass. A stop in the tests as they were before the work was taken for one in the work's own.
+- **E122** (2026-12-25, ten tasks of real projects run with a real model) In more than half of the tasks the model
+  ran all tests itself again after a check instead of ending, often by writing the platform's call of the check
+  again as its own, and one task ran out of its time that way. Without pytest, which some of these projects'
+  environments lack, the check passed work on which Python's own runner had run none of the project's tests. Its
+  repair was played again in the real application without pytest, where a new test that had not run was still
+  said to fail without the change: only what ran on the work counts for that now.
+
 
 ## 3. Outside facts (read 2026-12-17)
 
@@ -939,6 +1473,113 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   one is concluded from them; the first pull request that a release with T107 opens in a private
   repository settles it. Sources: https://github.com/devthenet-labs/patchy/pull/125,
   https://github.com/DrHayt/ghapp/pull/7 and https://github.com/ajac-zero/pim/pull/179.
+
+- **O41** (read 2026-12-22, in the source of the package `openhands-sdk` 1.73.1) What OpenHands does
+  in the two cases of E65. It sends an assistant message back with its text and its calls. It asks
+  its model again after a connection error, a time-out, a rate limit, an answer 500, 502 or 503 and
+  an empty answer, up to five times with growing waits (`LLM.num_retries` 5, `retry_min_wait` 8
+  seconds), and it gives arguments that are not valid back to the model as the tool's error.
+- **O42** (read 2026-12-23, in the abstracts and listings alone, not in the papers) What others found
+  when they told an agent its budget. On 100 tasks of SWE-bench Verified with three models, a fixed
+  limit of turns with reminders of what is left, set where three quarters of the unlimited runs had
+  ended, cut the cost by 24 to 68% "with minimal impact on solve rates" (P. Gao and C. Peng, "More with
+  Less", ICSE 2026, https://arxiv.org/abs/2510.16786). For agents that search the web, more tool calls
+  alone did not help, which the authors put down to agents that do not know their budget
+  ("Budget-Aware Tool-Use Enables Effective Agent Scaling", https://arxiv.org/abs/2511.17006). Neither
+  says what it does for this harness or for the models that the platform offers.
+- **O43** (read and measured 2026-12-23) What Bedrock's prompt cache does for the managed models.
+  - Two kinds. In the implicit one the host stores and reuses prompts without being asked, "on a
+    best-effort basis"; in the explicit one the request marks what to store
+    (`prompt_cache_options`, `prompt_cache_breakpoint`), and only that is stored. The cards of Ergo 1.0,
+    Kimi K3 and Kimi K3.1 Pro name both; those of GPT-OSS 120B and Qwen3 Coder Next name neither, and the
+    price list has no cache price for GPT-OSS or for any Qwen model. On Ergo the explicit points are taken
+    in `system` and `tools` alone.
+  - Prices for a million tokens of input, of input written to the cache and of input read from it: Ergo
+    1.0 $1.00, $1.25, $0.03; Kimi K3.1 Pro $4.00, $5.00, $0.20; Kimi K3 $3.00, $3.75, $0.30 (global
+    profiles, standard tier). An entry stays for at least 30 minutes, and each hit starts the time again.
+  - Entries are kept apart by account and Region, and "within the same account and Region, cache entries
+    might be shared across requests"; for tenants in one account AWS puts a SHA-256 hash of the tenant's
+    id before the content. Its advice for every model: "Timestamps and request IDs belong at the end of
+    the prompt."
+  - Measured on Ergo 1.0 (global) with 38 calls of 2,500 to 7,700 tokens, through the compatible route,
+    whose requests then carried no mark: a request was served exactly when it began with the whole of an
+    earlier one, and then all of the earlier one but its last four tokens was read. A chat that grew: 3 of
+    3. An agent's loop with tools: 7 of 7. The same system message (2,500 or 6,900 tokens) with another
+    question: 0 of 9. The same tools (5,100 tokens) with another system message: 0 of 2. The same text
+    under a clock one second later: 0 of 1. A loop in which each request ended with a steps line that the
+    next one lacked: only the first request was read, at each of 4 calls. The same request again after 53
+    idle minutes: 0 of 1. The two Kimi models were not measured.
+  Sources: https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html, the model cards
+  beside it (`model-card-amazon-ergo-1-0.html`, `model-card-moonshot-ai-kimi-k3.html`,
+  `model-card-moonshot-ai-kimi-k3-1-highspeed.html`, `model-card-openai-gpt-oss-120b.html`,
+  `model-card-qwen-qwen3-coder-next.html`), https://aws.amazon.com/bedrock/pricing/,
+  https://aws.amazon.com/blogs/machine-learning/use-prompt-caching-with-open-weight-models-on-amazon-bedrock/
+  and
+  https://aws.amazon.com/blogs/machine-learning/optimizing-cost-and-latency-with-amazon-bedrock-prompt-caching/.
+- **O44** (measured 2026-12-23) What that cache serves of real coding Runs. Five tasks of a public
+  benchmark ran on Ergo 1.0 (global) through the platform's own engine and sandbox with the code of T114,
+  once each, with at most 100 steps and 16,384 output tokens a call: 230 calls with 17.1 million input
+  tokens. The longest Run made 100 calls and reached a context of 171,537 tokens.
+  - 98% of the input was read from the cache: 90, 98, 89 and 98% of four tasks, and nothing of the one
+    that ended after its first call (GAP-91).
+  - Of the 225 calls that followed another one, 221 began with the whole of it, and each of them read all
+    but its last four tokens, as in O43. The other four were further tries after an answer that its cap had
+    broken off, which are told anew how many steps are left: each read what the broken call had read.
+  - At the prices of O43 the calls cost about a sixth of what they would have cost without a cache, their
+    output included; the input alone cost 5%.
+  - The Runs say little about the model's work: one attempt each, with GAP-91 still in the code.
+- **O46** (read 2026-12-23) OpenHands software agent SDK at `030faaa`: its `terminal` skips the rule of 30
+  silent seconds for a command that has a timeout (`openhands-tools/openhands/tools/terminal/definition.py`,
+  the description of `timeout`: "If you don't set a value, the command will instead pause and ask for
+  confirmation when it produces no new output for 30 seconds"), and looks at the end of the running command
+  before it answers a new one (`terminal/terminal_session.py`).
+
+- **O50** (read 2026-12-23) What two other coding agents do about E76 to E79.
+  - *Long output.* Claude Code shows up to about 30,000 characters and past that the path of a file in the
+    session's directory, cut at 64 MiB, with a preview of at most 2,000 characters: "Claude reads or
+    searches the file when it needs the rest"
+    ([tools reference](https://code.claude.com/docs/en/tools-reference), "Timeout and output limits"). The
+    OpenHands SDK 1.73.1 keeps the head and the tail and names a file with the whole text in the line between
+    them (`openhands/sdk/utils/truncate.py`, `maybe_truncate`).
+  - *Background.* Claude Code starts a command there with `run_in_background`, moves one there that reaches
+    its timeout, and names a file for its output; in a session that nobody watches it may run for 30 minutes
+    unless the call says otherwise, and for two hours at most (same page, "Background commands"). The
+    OpenHands SDK keeps one shell and refuses a command while another one runs (O46).
+  - *What a call is for.* Claude Code's Bash has a `description`; the OpenHands SDK adds an optional `summary`
+    of about ten words to every tool and puts it before the tool's own fields, "so output-token truncation
+    does not cut required fields" (`openhands/sdk/tool/tool.py`, `_prioritize_schema_fields`).
+  - *The repository's file.* Both read `AGENTS.md` and `CLAUDE.md`. By the format's own page, as others quote
+    it, the file nearest to what is edited counts, and the user's words come before all of them (agents.md was
+    not reachable; read at
+    https://lossless-group.github.io/context-vigilance-kit/corpus/agents-md/).
+  - *What such a file can carry.* In March 2025 Pillar Security showed two assistants that followed
+    instructions which a rules file held in characters that no reader sees, among them zero-width joiners and
+    marks that turn the direction of a text
+    (https://www.scworld.com/news/how-ai-coding-assistants-could-be-compromised-via-rules-file).
+
+- **O51** (read 2026-12-23) What others do about E84 to E86.
+  - *Addresses.* Claude's web fetch tool opens only what somebody else named: "Claude can only fetch URLs
+    that have previously appeared in the conversation: URLs in user messages, URLs in client-side tool
+    results, and URLs from previous web search or web fetch results". The answers of code execution, of its
+    MCP connector and of its tool search name none, and of client-side results the page warns that they count
+    "even when they echo text that Claude produced". It goes on: "there is still residual risk that you should
+    carefully consider"
+    ([web fetch tool](https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-fetch-tool)).
+  - *Questions.* Claude Code asks: "In Manual mode, most tools that make network requests require user approval
+    by default". A page is read by "a separate model call", and the agent gets that call's answer; and "no
+    system is completely immune to all attacks" ([security](https://code.claude.com/docs/en/security)). The
+    OpenHands SDK 1.73.1 holds every call of every tool, an MCP server's too, against one policy, which
+    asks by the risk that the model or an analyzer names; its default asks nobody
+    (`openhands/sdk/security/confirmation_policy.py`, `openhands/sdk/conversation/state.py`). The MCP
+    specification wants a person who can refuse a call, and says that a client must not trust what a tool
+    says of itself, such as that it only reads, unless it trusts the server (its page on tools was not
+    reachable; known from a search's summary of
+    https://modelcontextprotocol.io/specification/2025-06-18/server/tools).
+  - *Marks.* Microsoft's authors call it spotlighting: a text is changed so that the model keeps seeing where
+    it came from. With GPT models of 2024 the share of attacks that worked fell from above 50% to below 2%
+    (https://arxiv.org/abs/2403.14720). A year later authors of several laboratories broke twelve defences
+    of many kinds, most of them in more than 90% of their tries, with attacks made for each of them
+    (https://arxiv.org/abs/2510.09023). Both are known from their abstracts; the papers were not reachable.
 
 ## 4. Decisions
 
@@ -1442,15 +2083,16 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   never learn why its Run failed, and a coding task is long enough for a large edit to meet the
   budget.
 - **D75 An imported archive passes through a file on Core's disk (decided while the phase 2a
-  follow-ups were built, T056).** After the route's owner check (INV-COD-04) and the recorded
-  size check, Core reads the stored archive from the Files service's share by its stored path into
-  a temporary file (`fetch_archive`), checks its size once more and streams the file to the
-  sandbox in chunks, as before; the share's client writes the file as it reads it, and the
-  temporary directory is removed when the import ends. Why not stream from the share: its client
-  downloads only to a path or into memory, and Core's image installs the services package from its
-  registry, so a new reader in that package would reach Core only with its next release. Why not a
-  lower limit: it would refuse archives that the workspace's own limit admits, for a reason of
-  Core's memory that the caller cannot see.
+  follow-ups were built, T056; restated by T113, 2026-12-23).** After the route's owner check
+  (INV-COD-04) and the recorded size check, Core reads the stored archive by its stored path, from
+  the storage that the file's own record names, into a temporary file (`fetch_archive`), checks its
+  size once more and streams the file to the sandbox in chunks, as before; the storage's code writes
+  the file as it reads it, and the temporary directory is removed when the import ends. Until T113
+  Core read the Files service's share alone, with the service's client, which spec 018 took away
+  (E67). Why not stream from the storage, which the services package offers since spec 018: an archive
+  that is larger than its record says would be found out only when a part of it had reached the
+  sandbox. Why not a lower limit: it would refuse archives that the workspace's own limit admits, for
+  a reason of Core's memory that the caller cannot see.
 - **D76 Core, not the sandbox service, opens a session's egress socket (decided while T059 was
   built).** The egress proxy gains a second control socket, in a volume that only the API and the
   proxy mount (`coding_egress_control`, `CODING_EGRESS_CONTROL_DIR`), and opens a session's socket
@@ -1682,7 +2324,7 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   stays in the attempt that made the call: the engine marks the Action as waiting (`pending`,
   `result.approval` `required`), writes the Run `action_required` (it waits for its client, D84),
   sends the owner's stream a `coding_approval` frame with what the call would do (the command, or
-  the path and the text to write or replace, each capped like a call's output and never stored),
+  the path and the text to write or replace, whole since T157 and never stored),
   and reads the decision every half second, at most `CODING_APPROVAL_SECONDS` (600; 10 to 3600),
   checking each time that the Run is still active, so a cancelled Run or a closed stream (E31)
   stops the wait at once. The lease is renewed meanwhile, as during any long call; a worker lost
@@ -1714,6 +2356,20 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   the decision (two reads a second need nothing new); approving through the Action routes (no
   ownership or state checks, no record, and an owner could write anything into a coding call's
   Action, E56).
+  *A yes is for one shell (T158, E107).* The model writes a command for the shell as the commands before it left it,
+  and the owner says yes to it in that belief. So Core names to the sandbox the last command that ran before, by
+  its Action, and a session in which that one did not run refuses the command and says why. It refuses once,
+  because the model knows it then, whatever its next call names; the commands behind the refused one in the same
+  reply were written before it could know, and Core refuses those without a question. A view that has opened the
+  new session has told the model too, so what it writes after that runs. All of this is read from the Run's
+  Actions and nothing is kept in the engine, so it also holds when another worker goes on with the Run. The
+  definition of `terminal` says that each task starts in a new shell. Build mode stays as it was: nobody decides
+  between two calls there, and with a slow model, whose session can close between any two of them, every other
+  command would be refused. Alternatives: going back to the old folder (nobody knows what else the old shell had
+  set, and one that looks like it and is not is worse than a new one); keeping the session open while its owner
+  decides (it would hold one of few places for up to an hour, for an answer that may never come, and a session
+  ends for other reasons as well); naming the folder in the question (the owner has seen the old one already, and
+  the new one is known only once the command has opened a session).
 
 - **D86 Steering: the owner's messages reach a working coding Run at its turn boundaries (T079,
   2026-12-20).** The owner of a coding Run that has not ended sends it a message with `POST
@@ -2049,6 +2705,686 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   without `keep_running` is a `ValueError`, and the synchronous wrapper has the same argument.
   No invariant: the SDK's own tests prove it.
 
+- **D97 What the model writes beside its calls is kept with them (T108, 2026-12-23).** The words go
+  into the metadata of the message that holds the turn's calls, `{"coding_note": {"text": ...}}`, and
+  the context of a coding Run gives them as that message's `content` beside its `tool_calls`, as the
+  model wrote them. The stored content stays the JSON list of the calls alone: the readers of a
+  thread (the formatter, the clients that show a Run) take such a message for calls because its whole
+  content is that list. Only a message that the engine wrote for a Run (one
+  with a `run_id`, which no client can set) has such words, so a client that sends the key says
+  nothing to the model. A reply that is only an object or a fenced block is left out: models that
+  write their calls as text leave the call itself there, and it would come back twice. The words
+  count in the estimate of the context like any content; masking keeps them, since they are what the
+  model has of an output that is masked, and a summary is given them. Alternatives: a message of its
+  own before the calls (two messages for one turn, merged with the task for providers whose templates
+  want the roles to alternate, and a new kind of message for every client to show); the words inside
+  the list of calls (every reader would have to know). Only coding Runs: an ordinary Run's context is
+  what GAP-53 leaves open, and is not changed here. Rule: INV-COD-35.
+- **D98 A coding Run asks its model again after a fault that passes (T109, 2026-12-23).** The clients
+  mark a fault that says nothing about the request (`clients/call_faults.py`), and the engine, which
+  alone knows the Run, its budget and its cancel, asks again: at most three times in a row, after 1, 5
+  and 20 seconds, which is enough for a stream that broke and for a short absence, and still tells an
+  owner within half a minute that a provider stays away (since T149 only once in a row after an answer that
+  had begun, D125). The turn stored nothing, so the next call has the
+  same context; it is a turn of the budget, and a managed model's has its own attempt and admission,
+  because the ledger's attempt is one call and an answer that broke off stays in it as what it was (a
+  billing service may keep the amount it held for that attempt until it is reconciled, once for each
+  try, as it did for the one before). Not asked again: every refusal, a whole answer whose usage
+  cannot be billed (the next costs as much and may end the same), and an exception of Core's own.
+  Arguments that are no JSON are asked for again rather than given back to the model as an error
+  (O41): a strict stream refuses the whole answer before a call exists that could be answered.
+  Alternatives: tries inside the transport (it does not see the Run's cancel or budget, and its caller
+  may have been sent half an answer already); for every Run (an ordinary chat has its user in front of
+  it, and nobody decided it for them). Until T116 the workers of a deployment's own models reported a failure
+  to the client themselves and raised nothing. This record concluded that their Runs ended at the first fault;
+  they were completed (E69, D104). Rule: INV-COD-36.
+- **D99 The instructions name the environment's own folder (T110, 2026-12-23).** Core reads the
+  `workspace_path` of the Run's environment from the setting that the sandbox reads; without one, or
+  with a value that is no text, it is `/workspace`. Rule: INV-COD-01.
+- **D100 A coding Run goes on at once, and what every call needs alike is made once (T111,
+  2026-12-23).** The pause at the end of a turn is left out for a Run with the coding tool: every write
+  of a turn is committed before that line. Every other Run keeps it, because nobody wrote down what it
+  is for. The certificate authorities are read once in each process, Core's and the sandbox service's,
+  by the function that `httpx` itself calls for a client that is given none
+  (`httpx.create_ssl_context(trust_env=False)`), so a server is checked as strictly as before; a process
+  sees a renewed bundle at its next start, as it does for every client that lives as long as the
+  process. The hash of the service's own key is computed once
+  ([001](../001-platform-baseline/research.md), D13). Alternatives: clients that live as long as the
+  process (they would save the connections too, but who closes them and which event loop may use them
+  would be new rules); fewer writes for each step (they are the Run's record and what a takeover
+  reads). Rules: INV-COD-37, INV-IAM-12.
+- **D101 A coding Run's clock stands still (T111, 2026-12-23).** The system message of each call names
+  the time at which the Run began. Then a call's context begins with all that the call before it was
+  sent, which is what the mask boundary that stays where it is was made for
+  (contracts/context-condensation.md, section 3). A model that needs the present time has a terminal.
+  Every other Run was told the time of each call as before, because one without a terminal has no other
+  clock; D103 changed that the same day.
+  Alternatives: the date without the time (a Run that works past midnight would change it, and a coding
+  Run would know less than any other); the time at the end of the context (it would change the newest
+  result for a fact that almost no step needs). What a cache saves is not measured here: AWS names none
+  for the hosted model of the trials. Rules: INV-COD-37 and, since D103, INV-RUN-08.
+- **D102 The model is told its steps, and the owner's number counts (T112, 2026-12-23).** The
+  instruction block names the budget and says what ends a task; both stay the same for the whole Run, so
+  a cache keeps them. From the middle of the budget on the newest result ends with the number of steps
+  that are left. It is not stored, so the stored result stays the tool's answer (INV-COD-12). At first it
+  was there for that call alone, so that no older number stood beside it; but a line that is taken back is
+  a change in the middle of the next context, and D103 leaves it where it was. In the last quarter the
+  line asks the model to bring its work to an end, and at the last step it says that no result would reach
+  it. The budget is the Assistant's `max_turns` when the owner
+  allows more than one, within the engine's 200; one is every Assistant's default and says that nobody
+  chose, so it keeps the engine's number. This settles 014's T017 for coding Runs alone: for an ordinary
+  chat the field stays advice. Alternatives: the number in the system message (it would change the first
+  tokens of every call); a message of its own (the owner's words are `user` messages, and the newest one
+  is the Run's request to the condensation); the number at every step (while most of the budget is left
+  it decides nothing); no reminder, only a lower limit (it cuts a task off without a word). *The last step*: a
+  model reads that line and calls a tool all the same (E101). What it calls there is not run, or a change would be
+  made that nobody looks at, and the Run ends for its steps. Alternatives: a request that offers the tools and
+  allows no call (built, tried on a real host and taken out again: E103); one without tools (the same loss); one
+  step more for the reply (the owner's number would not be the limit any more); completed when the tests pass what
+  is there (that it works does not say that all of the task is there, and "completed" says both). O42 speaks
+  for it; whether a model solves more tasks or ends sooner with it in this harness is not measured, and
+  needs runs with a real model. Rule: INV-COD-38.
+- **D103 Contexts grow at their end, and a cache that all owners share is told them apart (T114,
+  2026-12-23).** The maintainer asked for prompt caching. The hosts that have it need no switch (O43): what
+  was missing were prompts that begin like the one before (E68). So one rule for every context, INV-RUN-08,
+  built for the strictest host that was measured, the one that serves only a request that begins with the
+  whole of an earlier one. Its parts:
+  - *The clock* says one time for all the calls of a Run. On a host that may serve a prompt again it names
+    the hour alone, since each message of a chat is a Run; elsewhere the second, since nothing is gained
+    there by saying less. A Run that is taken up again an hour or more after it began (its client was away)
+    is told the present, not yesterday. Alternatives: the time at the end of the context (it would have to
+    stay there at each later call, stored, or every call would change the end of the one before); the date
+    alone (it would serve a chat across the hours of a day too, but an entry lives half an hour, and
+    questions about the time of day are common in a chat).
+  - *A coding Run's line of steps left* stays at the result that first showed it. The engine stores the
+    turn's step beside its calls, where it keeps the model's words (D97), and makes each line again from
+    that number: a line that were stored could never be corrected, and a client could send one. The older
+    numbers that now stand in the context are each in its place, before the reply that they were told.
+  - *A cut* leaves out whole quarters of the budget. On a host that may serve a prompt again the start of a
+    long chat then stays where it is for many calls; the price is up to a quarter less history. Elsewhere
+    the cut stays exact. The list in Redis is trimmed by 50 messages for every host, because it does not
+    know the model that will read it.
+  - *The mark.* Each request to a host with a cache begins with a line made from its owner's id, in the one
+    transport that every managed call passes (AWS's own remedy, O43). It stands in the system message and in
+    the first tool's description, because which of the two a template prints first is not documented for
+    each model. Alternatives: an account for each owner (there is one key for the deployment); the field
+    `prompt_cache_key` (its meaning is a hint for routing, not a wall, and the cards of these models do not
+    name it); a mark for each thread (an owner's next chat could not read what the last one stored).
+  - *One flag* in the catalogue, `prompt_reuse`, decides the mark, the clock, the cuts and whether a report
+    of cached tokens is settled, so that no model has one without the others.
+  - *Written tokens* are shown to the callers of the compatible routes (GAP-90).
+  Not built: explicit cache points. On Ergo they are taken in the system message and the tools alone, and a
+  request has one mode, so a Run's growing history would lose its cache to win that of its instructions.
+  What is left to win is the first call of a new chat. How Kimi treats them has to be measured first.
+  What it saves was arithmetic from O43's prices when this was decided (contract, section 1); five real Runs
+  on Ergo showed it the same day (O44). Rules: INV-RUN-08, INV-CNV-10, INV-INF-18, INV-COD-37, INV-COD-38 restated.
+  Contract: [prompt-caching.md](../007-inference-accounting/contracts/prompt-caching.md) of 007.
+- **D104 The finish reason is asked first, in one place, and the model is told when it was cut off (T116,
+  2026-12-23).** A reply without a tool call is what ends a task, so before the engine believes one it has to
+  know that the reply is whole. Every worker now asks the engine what a turn was before it saves anything
+  (`_judge_turn`), and raises what fails. For a coding Run the finish reason decides first:
+  - *A part of an answer is a call that failed.* What the provider withheld, gave up or broke off is asked for
+    again as D98 says, on every worker, and a whole call in it is not run: nobody knows what else the reply
+    would have said.
+  - *A reply that reached its limit is not a failure of the call.* The model did what it does with the room
+    that it had, so the same request would end the same way, and E69 shows that it did. It is told what
+    happened and what to do. The message stands behind the whole of the call before, and stays there, so a
+    prompt cache keeps what it has (D103); the engine stores the reason and the step, never the text, for the
+    same reason as with the steps left.
+  - *Three further tries, in one count with the calls that failed.* A model that is cut off four times in a
+    row will not finish, and each reply costs up to its whole limit. The Run then says what its owner can
+    change. There is no wait, because nothing has to pass. (Since T149 it is one further try, in one count
+    with every other reply of no use: D125.)
+  - *How a reply ended comes from who made it.* The clients hand over the server's own word, and the
+    platform's model server its engine's. A stream that ended in order without a word is whole, because some
+    servers send none and their Runs would never end.
+
+  Alternatives: give the model its piece back and let it go on from there (the piece may be all reasoning,
+  which most hosts do not take back, and a cut in the middle of a call can't be continued in every template);
+  raise the limit for the next call (the owner or the model's catalogue sets it, and a model that thinks
+  without end uses that too); store the message in the thread (its owner would read it as their own words, and
+  a later Run would be told of it); keep the piece as the agent's message (the thread would show an answer
+  that nobody finished). A chat and every other Run still end with a cut-off reply: there a person reads it
+  and can ask for the rest.
+
+  *The workers raise.* A worker that tells the client of its failure and then ends looks to the engine like a
+  model that has answered. So no worker decides any more how a Run ends (INV-RUN-10 of
+  [005](../005-run-execution/spec.md)), and PI-13 holds for all of them. This changes what a chat on these
+  workers shows: a Run whose model could not be reached is `failed` now, as on the managed models.
+
+  *Calls as text.* The context knows them by what the worker's own parser reads, and gives their results as
+  the text protocol does (contracts/context-condensation.md, section 2). Alternative: store such calls with
+  ids like the others (every reader of old threads would still have to know both forms).
+
+  Whether a model finishes more tasks when it is told is not measured: that takes runs with a real model.
+  Rules: INV-COD-39, with INV-COD-11, INV-COD-12, INV-COD-13, INV-COD-28 and INV-COD-36 to INV-COD-38 restated.
+- **D105 An end has a name, and the terminal is read between the calls (T117, 2026-12-23).** Three rules
+  close what E70 showed. *The end has a number.* The line that is typed for a command sets the command's
+  number, the shell reports the end under it, and the helper takes no other end. The number is set inside
+  the word that names the script (`. "${script:$((number=17,0))}"`), because a line of its own would change
+  the `$?` that the command starts with. What the command left unread is dropped before the end is
+  reported, and a line without a number reports nothing. *The helper listens between the calls.* So no
+  command stops because nobody reads what it writes, its end and its time are known when it ends, and the
+  next call is told both. *The model's own timeout counts.* The silent time ends only a call that gives
+  none, as in OpenHands (O46): a silent test run that was given ten minutes is waited for, and the model
+  does not spend a step on asking again. The refusal of a command says that it was not run, how long the
+  other one has been running and what can be done. The shell's descriptor is now 198: scripts take the low
+  ones for themselves, and bash gives those from 10 on to its own files.
+
+  Alternatives: a new shell for each command (it loses the working directory, the variables and an
+  activated environment, which the tool promises to keep); a mark on the terminal itself, as OpenHands'
+  prompt has it (output could be taken for it by accident, and it stands in the output of nested programs);
+  only looking for the end before a command is refused (it unblocks the terminal, but a command with much
+  to say never ends); `reset` for the model at every doubt (it throws away the state and the result).
+  Moving a slow command to the background while the next one runs is a feature of its own and not built
+  here. What this gains in solved tasks or in time is not measured. Rule: INV-COD-40.
+- **D106 The program decides whether the work is done, not the model (T118, T119, 2026-12-23).** The
+  maintainer made it a requirement of the coding agent, and of no other Agent Mode Run for now, that work is
+  proven by tests before a Run may end, and that the platform itself runs all of the project's existing tests
+  for it. So the check hangs on the one place where a Run ends, the reply without a tool call, and nothing that
+  the model says or leaves out can pass it by. *The command* comes from the owner, else from the project's own
+  files as the thread found them. A model that could name it could name one that tests nothing. Only a project
+  that declares none leaves it to the Run to declare one, in a file that the owner sees in the diff, and the
+  result says so. *The outcome* is one of two: completed, with a line on what the tests showed, or failed with
+  `Not verified` and the reason. *Whose work it is* does not matter. The first version held each Run to its own
+  changes, and a play from end to end showed the way past it: a Run was refused, the owner wrote "continue", the
+  model said "Done", and that Run had changed nothing and was completed. So work stays open until a check has
+  passed it, whichever Run made it. What Core knows of a thread's Runs already, that only `completed` stands for a
+  check that passed, says from which Run on it is open; a mark of its own in the workspace would be a second
+  truth. A question after such a Run would otherwise cost all tests and a push into work that nobody asked for, so
+  a result stands until something is done, and a Run that changed nothing is sent back once. *When*: at the reply
+  that ends the Run, and once before, when the last quarter of the steps begins and the model reads anyway that it
+  should come to an end. A model that goes on until its steps are used up never sends that reply, and one that
+  sends it late cannot use the answer any more (E101). The suites of a large project take minutes, so what has
+  passed is not tested again while the session says that the work is the same; what was not seen is no evidence,
+  so files that the repository ignores and that the tests may read count as well. All tests print no details of what
+  fails (2,000 failing tests of twelve frames each: 2.4 seconds instead of 19.3). Alternatives: a check after every
+  change (minutes each time, and a half-done change always fails); one at every quarter (while most of the work is
+  missing it says little); steps that are given back for a check that did not pass (the owner's number is a limit
+  of cost); the check in the words of the instructions alone (the model runs what it thinks of). Alternatives to
+  the check as a whole: a better
+  worded habit (E71 shows what a habit is worth); a
+  `finish` tool with a report (a model can call it with any words, and one that just replies has to be handled
+  anyway); a judge model (it costs a call, can be talked round, and sees no more than the text); a status of its
+  own for unproven work (the Run model of the platform has none, and every client would have to learn it).
+- **D107 The tests run in the session, in a view of the workspace that is gone with them (T118,
+  2026-12-23).** They need what the model's own commands need: the packages that it installed, the variables of its
+  shell, its limits. So they run beside its shell, with no right more, each stage in namespaces of its own
+  over an overlay (E72). By-products of the tests stay out of the owner's diff, a test cannot change the
+  starting state or what the next stage sees, and the same place serves for the run on the starting state. The
+  service gives the guest its limits, the digests of the state that the Run found and the owner's command, and
+  takes back typed facts with bounds. Alternatives: a sandbox of its own for each check (none of what was
+  installed is there, and it takes a second place of the owner's and the deployment's sessions); the workspace
+  itself (caches, databases and reports would land in the diff, and the starting state could not be tested
+  without undoing the work); a copy (a large tree is copied for each stage).
+- **D108 What counts is the difference to the starting state (T118, T119, 2026-12-23).** A project's suite is
+  rarely all green, so "all tests pass" would hold up honest work, and "the tests I looked at pass" would let
+  bad work through. A test counts against the Run when it fails now and did not fail on the starting state. That
+  state is only tested for what fails at the end: a run of the whole suite before the first edit would cost each
+  task its time twice, also the ones that end up changing nothing. A failure is repeated by itself, up to two times,
+  because some come and go; what then passes is told and does not count. *The same choice*: what a test shows can
+  hang on those that run before it (E73). So what still fails is asked for by itself on the starting state too, and
+  where it always fails there, the choice in which it had passed runs once more with the change. A failure counts
+  when one choice fails with the change and passes without it. Weakened tests are the way around such a rule: a changed
+  or removed test therefore also runs in its earlier version, and the earlier settings of the runner count. A
+  task may ask for just that, so here the reply can give a reason, which the owner reads. The test of the change
+  itself has to fail on the starting code, or it shows nothing; it may be one that the project had, for a task that
+  asks to make it pass needs no other. *A later Run of the thread* is held against the state before its own work,
+  or the work of the Run before it would answer for it (E73). That state is made by giving
+  the later Run's own files back what they held. The thread's beginning is at hand; what the files held that
+  earlier Runs had changed is kept by the service, within bounds, because digests alone leave three kinds of a
+  second change to one file wrong (E73). A copy of the tree for each Run needs no bound and costs its size each
+  time; the records of the calls do not say what a command of the terminal wrote. *What was not seen*: no conclusion is drawn from
+  it, in either direction (E73). A test shows something when its runner said how it did; one that did not run is
+  neither passed nor failed. So a new test counts when it was seen to pass on the work and to fail on the
+  starting code, a failure is new when that test was seen without it there, and a repeated run excuses what
+  passed in it. An exit code of 0 is not a runner's word (E103): one that always names a number and did not was
+  ended by something else. Where the runner says nothing, because it breaks off as a whole, the files are run in halves
+  until those that it can run have run; at most twenty such breaks, since each costs a start. *Memory*: the service
+  ends a session that holds too much, and all that was installed in it is gone. The program stops the tests before
+  that and runs them in parts, each of at most half as many files as the one that was too much. *Time*: the tests
+  near the change run first, the whole suites last and with ten minutes together; when they do not end, the
+  result says that only a part ran. *Tries*: the model gets five, since each one costs calls and minutes, and
+  then the owner is told the truth. Alternatives: the whole suite before and after (above); each file in a run
+  of its own from the start (a start of a large project's runner costs a second or more, and there are thousands
+  of files); each failure three times or more on both sides (the slow ones take minutes each); a suite's memory left
+  to the service (the model would install everything again, and not learn why); coverage or mutation of the changed lines (a runner of its own for each language, and many times
+  the time); no way out for a changed test (tasks that change behaviour on purpose could never end).
+- **D109 Work from the code, and a word after twelve steps without a change (T121, 2026-12-23).** In the two
+  longest Runs of the records behind E71 the first change of a file came after three quarters of the task: the
+  model looked for a finished fix in the history, on the disk and in installed packages. The instruction block now
+  says how to work: from the code in front of you, with a small change early and a test that decides, with a short
+  list of what must be true and a test for each point, with the near tests while working and the whole suite left
+  to the platform. The history is named as a place worth reading when something worked before, because then it is.
+  And a Run that may change files is told after twelve steps without a change, and after every twelve more, that
+  none was seen, with both ways on: make one, or reply. Replayed over the stored Runs, the line would have come
+  in both of the long ones and in none of the other six. It stands at the end of the newest result and stays there
+  like the line of the steps, so a prompt cache keeps serving (D103). What it sees is what a command shows; it is
+  advice, so a wrong guess costs a line of text. Alternatives: a limit on steps without a change (it would cut
+  off a hard search); forbidding the history (regressions are found there); the same line for questions and
+  reviews (they need no change, which the line says). What it gains in time or in solved tasks is not measured
+  here.
+- **D110 Core proves which calls may run together (T122, 2026-12-23).** Only what cannot matter to its
+  neighbours may leave the order. Core reads each call and lets it join a group only when its form shows that it
+  reads: a view, or a command of plain words with programs and options from a list; whatever it does not know
+  runs alone, as before. The group shares an admission and a request, because eight locks of a Run at once would
+  only wait for each other, and because a group that is admitted in part would have to be explained to the
+  model. Each command gets a subshell of the session's shell and a terminal of its own, so that it finds the
+  variables and functions that it would have found; the `cd` at its front is the one effect that a reader may have
+  on the shell, and Core carries it on. The answers are held back until their turn, so a client, the thread and the
+  next request see the order of the calls. *How many*: four as a default, since a session has two processors as a
+  default, and at most eight. Alternatives: the model says which calls are safe (it can be wrong, and a text in
+  the repository can talk it into it); a lock for each file that a command touches (nobody knows which these are
+  before it runs); all calls at once in overlays whose writes are merged (two writers of a file have no right
+  order); a session for each call (more sandboxes, and without the shell's state). What the proof takes for
+  granted is written in the contract. The gain is small where a model's own time dominates (E74), and larger
+  where commands wait. Rule: INV-COD-44.
+
+  *Beside a command that still runs (T159, E108)* a group does what a single call does: the command goes on in
+  the background with its shell, and the group runs at once in the new one. That it went there stands with the
+  group's first call, whichever ends first; and since the command can end before that answer, what tells its end
+  names it by its text and not by its number alone. Not chosen: to wait for such a group as long as for all of
+  its calls together (up to eighty minutes, in which nobody would notice a guest that is lost), and to run the
+  calls in turn for as long as the time lasts (the last ones would be refused for a reason that is not theirs).
+- **D111 Node.js and pytest join the standard environment (T120, 2026-12-23).** The maintainer chose it: without
+  a runtime no JavaScript project could end as anything but not verified. Both come from their publishers: Node.js
+  from its official image, which the build copies, pytest from the package index with a fixed version. A project's
+  own runner comes first where it has one. Alternatives: a download when it is needed (sessions have no network
+  by default, and what was installed is gone with the session); Go, Rust or Java too (one to two gigabytes, for
+  projects that an operator can give an environment of their own).
+- **D112 A long output stays in the session, whole (T125, 2026-12-23).** The helper writes what an answer
+  leaves out into a file of the session's own `/tmp`, from the output's first character, and the line
+  between the head and the tail names it. The answer itself stays as it was, because the end of a build or
+  a test run says most. A command that outlives its call and one in the background have such a file from
+  the start, since nobody knows yet how much they will write. The bounds are shares of `/tmp`, an eighth in
+  all and an eighth of that for one, so an operator who gives a session less gets smaller files and no new
+  setting; the oldest file of a command that has ended makes room, and when there is none, the answer is
+  what it was before. The mask of an old output goes on to name the file: a look into it costs a line, where
+  running a suite again costs minutes.
+
+  Alternatives: a higher cap (each character is sent again with every later call); a file in the workspace
+  (it could reach a commit, and it changes the diff); a file that the platform keeps outside the session (a
+  copy of the owner's data with a retention and an erasure of its own, for a text that is of use while the
+  Run works); a tool that pages through an output (`grep` and `file_editor` do it already, and a model knows
+  them); only a short preview, as Claude Code gives (every long output would cost a second call). Rule:
+  INV-COD-45.
+- **D113 A second command takes the first one's place, not its turn (T126, 2026-12-23).** Three choices.
+  *The shell goes with the command.* A command that still runs when the next one comes keeps the shell that
+  runs it, and the terminal gets a new one that begins as the old one was before that command. For that the
+  shell writes down its folder, variables, functions, aliases and options after each command, which takes it
+  about a millisecond. Nothing is taken from a running process, and what a command changes in the
+  background stays there, so two commands never write one state. *The model has numbers, and one tool.* A
+  second tool for the background would double what every call is sent of definitions and leave the model to
+  choose; so `background` starts, `background_id` names, and waiting, typing and stopping are what they are for
+  the terminal's own command. *The end is told, not asked for.* It stands in the next answer of either tool,
+  once, with its own exit code; so a test run that failed in the background is not forgotten, and
+  the client can close the card of the call that started it.
+
+  The bounds are the session's: its memory, processes, CPU time and life are shared by all, and four commands
+  are the most, fixed, because one owner's session has to fit beside others. Moving happens when the next
+  command comes, and not when the call's time is up: until then the model can go on to wait for it, as
+  before, and pays for no new shell.
+
+  Alternatives: leaving it to `&`, `nohup` and `jobs` (E77: the end and the output are nobody's, and a model has
+  to know which descriptors to close); a terminal multiplexer in the environment (a program more in every
+  image, whose screen the model would have to read); refusing until the command ends (what T117 left);
+  commands that outlive their session (a session is one attempt's, principle X, and nobody would be there to
+  stop them). Rule: INV-COD-46.
+
+  *A number needs its name, and the way to use it (T153, E102).* The line of what still runs names each
+  command by its text, cut short, because it is read many calls after the number was given; and the answer
+  that gives the number says how to wait for the end in one call and how to stop it. Not chosen: to stop a
+  command at the time that its call was given (a build that needs a minute more would be lost, and the model
+  is told that it goes on), and to refuse a command that runs already (the second may be meant). Whether a
+  model now waits and stops as it should is not measured.
+- **D114 The model says what a call is for, and nobody has to believe it (T127, 2026-12-23).** `note` is the
+  first field of both tools and required by their definitions, because a field that is only offered is
+  filled in one task and left out in the next (E78), and because most models write a call's fields in the
+  order of the definition, so the words come before the command that they are about. A call without it runs:
+  a check of ours must not cost the model a step. The note stays in the call, so the model reads it again in
+  its later calls, also when the call's output has been masked. It is shown beside what the call does and
+  never in its place, above all where the owner decides: a harmless word must not stand for a harmful
+  command. Whether it helps the model find its way is not measured. Rule: INV-COD-47.
+- **D115 The repository's file is data that the model may follow (T128, 2026-12-23).** *Where it is read:* by
+  the helper, in the guest, because the host opens no path of the tree (INV-COD-03), and when a session opens,
+  because the file may have changed since the thread's last Run. *Where it is kept:* with the result of the call
+  that opened the session, in the message's metadata. As a message of its own it would be the user's to the
+  model and to whoever reads the thread, and it would become the Run's request (INV-COD-12). *How it is
+  sent:* as a user's message behind that result, between tags, with a line that says whose words these are
+  and what they cannot change. In the system message it would stand above the owner's own instructions, and
+  a text that changes would begin every context anew (INV-COD-37). *What is left out:* what a person who
+  reads the page does not see (O50), so that whoever reviews the file has read what the model is told.
+
+  What it can do is bounded outside the model: no mode, network, credential, branch or approval is read from a
+  context. The words that tell the model so are a help and no wall (R5).
+
+  Alternatives: a line in the instructions that says to read the file (one more step in every task, and a
+  model that forgets); only files that the owner marked as trusted (most repositories would go without, for a
+  text that the model reads anyway when it opens the file); every such file of the tree (their folders may
+  never matter to the task; the text says to look for them). Rule: INV-COD-48.
+- **D116 What waits for a yes is shown whole (T129, 2026-12-23).** The command line client and the editor mode
+  show a call by what it does: its command, whether it starts in the background, which command there it is
+  about, and the command that comes with a new shell (E80). The client's question says what a yes does (`Run
+  it?`, `Type it?`, `Stop it?`, `Reset it?`, `Wait for it?`), and the note stands above the call as the
+  model's word. A client of someone else's reads the same in the frame, and the contract says what it owes the
+  owner ([clients-and-self-hosting.md](contracts/clients-and-self-hosting.md), section 3). Alternative: a
+  text for each call from Core (every client would show the same words, and none could show them in its own
+  way or language; the fields say all of it).
+  *Whole means every line (T157, E106).* The client had cut a long change and said how many lines were missing,
+  which tells a user that there is more and gives them no way to read it. It shows all of them now, and its
+  question says how many there are: a terminal scrolls back, a transcript in a file keeps them, and who does not
+  want to read that much answers n. What nobody would see is written out, because a yes is worth as much as its
+  giver can see. Core cuts nothing that waits for a yes. A frame has to end somewhere, so a text over 30,000
+  characters, the length that an output may have by default, is asked about by nobody and not run, and the model is
+  told to do it in parts, which it can. That limit, and that nothing runs on a yes for what was not shown, are a
+  choice of the build (2026-12-24), which the maintainer has not been asked about yet; another one changes a number
+  and a text. Alternatives: a field that says that a text was cut (the owner would be
+  asked all the same, about something that they cannot see); a pager (it takes the terminal away from the messages
+  that the user can send meanwhile, and there is none where the output goes to a file); summing a long text up (a
+  summary is not what the yes runs).
+- **D117 A request goes on for what it is, not for what it is not (T131, 2026-12-23).** INV-COD-16 says
+  that a session's requests are downloads. The first build asked what must not pass, and a list of
+  what must not pass is as whole as the knowledge of whoever writes it: every host names its headers
+  and its paths as it likes. What a download is, on the other hand, is known, because the clients that
+  sessions use are known (E81). So the proxy now asks for that.
+  - *A body is git's fetch.* It goes to a repository that its host has just offered to the session, on
+    a path that every host reads alike, and it says and is a negotiation. The proxy does not guess from
+    an address that a host speaks git; it saw the host say so, in the answer to git's own question,
+    which a client asks before every fetch and which costs no request more.
+  - *Headers are listed, not forbidden.* Those that a download uses go on, everything else is left
+    out. It is left out without a word, because a client that adds a header of its own (a trace id, a
+    referrer) still gets its file. A credential is the exception: whoever sent one has to know that it
+    went nowhere, so the usual names are refused in the words that say so.
+  - *A client is named, a machine is not.* `User-Agent` keeps its first name and number. A registry
+    needs no more to answer, and what comes behind says things about the platform and the session.
+  - *One form is read and sent (T160, the same day).* A request can name its target in more than one form.
+    The proxy makes one of them before it asks anything, and what it asked is what it sends.
+
+  The git proxy did not change: it writes the request to its host itself, for the session's own
+  repository, and takes from the guest's headers git's name and protocol version alone
+  ([git-push.md](contracts/git-push.md), section 5).
+
+  Alternatives: a longer list of what is refused (never whole, for the reason above); no request with a
+  body at all, or clones only through the git proxy (a session could no longer clone a public
+  repository, which is half of what its network is for, and the git proxy needs a linked account);
+  reading git's lines to the end, object by object (the first line, the framing and the bounds say that
+  it is a negotiation, and what its lines name can still be anything, R8); refusing an unknown header
+  (a client's harmless one would cost the download, and the model would look for the fault in the wrong
+  place). Rule: INV-COD-16 restated, with INV-COD-30 and INV-COD-31. Contract:
+  [egress-and-abuse.md](contracts/egress-and-abuse.md), section 3.
+
+- **D118 The command has its own start (T132, 2026-12-23).** The settings of a program that works in
+  other people's repositories are its user's (INV-SDK-01). The SDK reads a `.env` file when it is
+  imported, for programs that rely on it (E82), and Python imports a package before any module in it,
+  so nothing inside of the SDK's package can come first. `projectdavid-code` therefore starts in a
+  small package beside it, which replaces `load_dotenv` for its own process and then imports the SDK:
+  that covers the SDK, `projectdavid_common` in every released version, and any module added later.
+  `python -m projectdavid.cli.code` would start on the inside, so it says how to start the command
+  and ends. Alternatives: stop reading the file for everybody (it changes what a library's users
+  have today, which is a decision of its own); `PYTHON_DOTENV_DISABLED` (only newer versions of
+  python-dotenv know it, and the command's children would inherit it); put the environment back
+  after the import (what other modules had read by then would stay). Contract:
+  [clients-and-self-hosting.md](contracts/clients-and-self-hosting.md), section 5.
+
+- **D119 What the calls to a model promise holds at their edges too (T133, 2026-12-23).** Each point is a
+  sentence of a contract that a case at its edge did not keep (E83).
+  - *A reply ends as its finish reason says (T133).* The tags in GPT-OSS's text are that host's way of
+    writing two fields. A reply that the limit cut off inside of them is not damaged, it is short, like any
+    other that was cut off. So only one that calls itself whole is held to having closed them.
+  - *A summary is a call to a model like the others (T134).* What a managed model is asked for comes from the
+    registry, which the transport checks it against; a method that each worker has to bring was forgotten
+    once. A failed call for a summary is asked for again once, for a fault that passes; the second failure
+    costs the task its oldest exchanges, which it would lose in any case, but once and not at each step.
+  - *Credit is held for what may have to be paid (T135).* The hold of a call that was denied, or that never
+    left, stands for nothing. Every other failure keeps it: to give it back where the provider did serve the
+    call would be paid by the operator, and to settle it needs a usage that nobody has.
+  - *A cancel ends what the Run started (T136).* Its explorers are Runs of their own, which a cancel of the
+    Run does not name. The call that waits for them asks after the Run each second, like the wait for an
+    approval, instead of teaching the cancel route what a coding call may have started.
+  - *A reply is written, or its request is refused (T137).* What a caller sends is refused before the call when
+    no reply could repeat it, in every dialect, though only the Responses API repeats anything: a provider could
+    not read it either. 200 levels are far beyond any tool's schema and leave room for the calls that write the
+    reply. What a model says is not refused: UTF-8 has no bytes for half of a pair, JSON has an escape for it.
+  - *Reasoning that comes back is left out and named (T138).* It is what the other two dialects do, and what the
+    model would have read is unchanged for every client that did not send it.
+  - *Core's own bound stays, and whoever meets it is told (T139).* How much Core sends a vision model decides what
+    one call can cost, so raising it is a decision of its own. A coding Run is measured in the unit of the bound,
+    in which the two cannot disagree. The list names it in a field beside the window: the window is the model's own.
+- **D120 One way for all that a coding Run asks (T141, 2026-12-23).** A search, a page and a server's tool go
+  through the call that a command goes through: a frame before it, the owner's yes, an Action with the
+  facts, a frame with the end (E84). The tools stay what they are, with their gate, their outbound policy,
+  their session with a server and their bill: the call hands them a place to leave their answer, in place
+  of the thread, and takes it on from there. So there is one place that shows, asks and records, and no
+  second loop. *What waits.* In approve mode all that sends something out does; to read on in a page that is
+  open sends nothing. In plan mode a server's tool waits too: the mode promises that nothing changes, the
+  session's mount keeps that promise for the workspace, and nothing keeps it for a server.
+
+  Alternatives: refusing a server's tools in plan mode (looking into an issue tracker is a good reason to
+  plan with one); asking by what a tool says of itself (O51: it is the server's word); asking in build mode
+  too (its owner chose not to be asked, and a question that comes always is answered always); a switch of
+  its own in the declaration (two switches for one thing, and an Assistant that has one of them on would stop
+  working). Rule: INV-COD-50.
+- **D121 The marks are part of the message (T142, 2026-12-23).** What came back is stored between its tags, so no
+  reader of the thread can lose them: a later Run, a condensation, a worker of another model. The id is made
+  for each answer, because a text that knew it could write the end of itself. The tags stand around the text
+  and not in it: a coding model copies what it reads, and a text with a sign in place of every space, as one
+  kind of marking wants it (O51), would put that sign into its code. What a person is shown is the text alone,
+  by a place that the engine keeps beside the message and that no client writes.
+
+  The marks are a help and no wall, and the texts say so to the model, to the owner and in the rule. What
+  the Run may do is decided where nobody reads a text (R24).
+
+  Alternatives: a second model that reads the page and gives a summary, as Claude Code does (a call more for
+  each page, on the owner's bill, and exact code and versions get lost in it); a filter that looks for
+  attacks (O51: broken like the others, and a guide on this very subject would be refused); a message of its
+  own role (providers know none for it). Rule: INV-COD-49.
+- **D122 A page opens where somebody else named it (T143, 2026-12-23).** The rule of O51, one step narrower: what
+  the session's commands print does not count, because the model writes the commands. Nor does the model's
+  spelling: the page is opened as it was written where it was found, because the capitals of a host name,
+  escapes and a fragment are room enough for a message. What counts is read from the thread each time, by
+  who wrote a message, and not kept in a list of its own that two workers would have to share. A search that
+  repeats the words that it was asked names no address with them.
+
+  Alternatives: a list of hosts, as the session's network has (nobody knows the documentation's hosts before
+  the task, and an owner would allow all of them); letting every address through and bounding its length (a
+  few hundred characters are a key); no page reader at all in a coding Run (what a search shows is too short
+  to work from). Rule: INV-COD-51.
+- **D123 A client shows what a yes would send (T144, 2026-12-23).** The SDK's events carry the words, the address,
+  the server, its tool and its arguments. The command line client and the editor mode say them in their line
+  and their question, a server's arguments in full when they do not fit into the line. Neither gives its own
+  Assistants such tools: that is not decided here. An older client shows a call without words and asks its
+  old question, so a deployment updates its clients with Core.
+- **D124 The log says that a call was made, not what it was about (T145, 2026-12-23).** For every Run, because a
+  search says more about its user than most of what the log holds. The lines keep the Run, the tool and
+  numbers, which is what an operator looks for. The HTTP library's own line is held back while such a
+  request runs, and not switched off: for the platform's other requests it is of use. An MCP server is named by
+  its origin, which says which server did not answer, and not by the address, in which its owner can have put a
+  key. A research worker's notes and its report name the pages that they are from, so their lines say how long
+  they are. Rule: INV-TOL-06.
+- **D125 One more reply in a row, whatever was wrong with the last one (T149, 2026-12-23).** The maintainer's
+  decision. A call that fails before anything of an answer has come costs nothing, and an outage can outlast
+  one try, so such a call is still made up to three times more. A reply that came is paid for by whoever pays
+  for the Run, whether it is of use or not, and four of them for one step were more than anybody should pay
+  for a fault that is not their own. So the Run asks for one more and then ends with the reason of the last.
+  - *What counts as a reply.* An answer whose first frame has come, unless that frame is itself the report of
+    an error. A whole one whose settlement failed, because it was given and may be charged. A cut-off one with
+    a call in it, because it costs up to its whole limit like one without; until then nothing but the budget
+    bounded how often a model could be told to work in smaller steps. And an empty one, which had this limit
+    already (PI-13).
+  - *One count for all of them.* With one count for each sort, two sorts in turn would be paid for twice as
+    often.
+  - *A count of its own for the calls that nothing came of.* A provider that is away between two broken
+    answers must neither use up the one try nor give it back. In a row there are at most four further calls,
+    and one of them is paid for.
+  - *What it costs.* A model that is cut off twice in a row ends its task, where it had two tries more. In the
+    230 calls of O44 eight replies were cut off, all in the model's reasoning and no two in a row, and the
+    next one was of use each time, although the model had not yet been told why (T116). How often a second
+    message helps a model that did not follow the first is not measured.
+
+  Alternatives: three tries, as before; none (GAP-81: about one answer in 120 broke off, and a task makes
+  fifty calls or more); one try for each sort. Every other Run keeps what it had: one more after an empty
+  reply and none after a failure. Rules: INV-COD-36, INV-COD-39, INV-COD-11 and PI-13, restated.
+- **D126 A call that nobody can read is asked for again (T150, 2026-12-23).** D104 says that a reply which was cut
+  off is no end of the task. Neither is one with a broken call, and its model was not even told (E89).
+  - *Count, then compare.* The reader of the stream sees every call that a reply began, and the worker knows the
+    calls that it can use. Neither knows alone that one is missing, because some workers take what the reader
+    found and others read the text again, more strictly. So the reader hands on a number, and the engine
+    compares. A call that came twice, as data and in the text, counts once, as a worker runs it once.
+  - *Told what was wrong.* A model that writes line breaks as they stand in a file would write the same again. The
+    message says how a line break, a quotation mark and a backslash stand in JSON.
+  - *On every kind of model.* A managed model's stream, and the default worker's native mode, take calls as data
+    alone and refuse the reply as a whole. It was asked for again like one that broke off, after a second and
+    without a word. Now that only one more reply in a row is asked for (D125), its model is told as well, at once.
+  - *None of the reply's calls runs.* One that comes behind the lost one may build on it, and the model would be told of
+    results in an order that it did not write.
+  - *Forms of a model's own.* Core does not read them, because the server that knows the model can, and tells the
+    model again which form is asked for. Only a reply that ends with such a call counts: an agent works on the code
+    of agents too, and a summary may show a call and go on. A reply ends with a call when nothing but the call
+    follows its mark: its values, its tags, the marks of a code block, a name. More words, and the reply only
+    speaks of it, whatever it ends with.
+
+  Alternatives: mending the JSON (what a command was to be is the model's to say, and a wrong guess is run); an
+  answer that says what is wrong, as for a call with a bad argument (it must name the call it answers, and
+  there is none that can be stored); asking again without a word (the model would not know why). Every other Run ends
+  with such a reply, as before: a person reads it. What stays: a reply that shows a call as its very last words
+  is asked for once more. Rule: INV-COD-39, restated.
+- **D127 The words of a managed model are read for calls too, to count them (T156, 2026-12-23).** Its host makes
+  data of its model's calls, and Core runs what came as data and nothing else (E109). That stays: words may show
+  an example. But a reply that ends with a call which nobody ran is no end of the task, and that can be seen in
+  its words with the rule of D126: the reply ends with it. So the words of these models are looked at like any
+  other's; the model is told, and asked once more. A call that came as data and stands in the words too is one call.
+
+  Alternatives: running it (what a host did not take for a call may be none, and a guess would be run); looking for
+  the forms of the managed models only (which form a model falls into is not known beforehand).
+
+- **D128 What a call is sent of one exchange has a limit (T154, 2026-12-23).** The newest exchange has to stay,
+  because a model that is not shown a result asks for it again. All of it need not stay (E104).
+  - *Half of the budget, then a quarter.* The other half holds what came before, so a model that reads a large
+    result still knows what it was looking for. Where the task and the system message take much, the share is
+    smaller, or the next step would find no room.
+  - *The same in every call.* The limit follows what always stays, not how full the context is, and holds for
+    every exchange. If only the newest one were cut, or each call cut as much as it had to, the same result would read
+    differently in the next call, and the whole conversation behind it would be paid for as new (D103).
+  - *The longest first, start and end.* What a short command said beside a large file stays whole. Of a file the
+    beginning says most and of a command the end, so both stay, as the session itself does it, and one line says
+    how much is missing and where the whole of it is. The model can look there or ask for less at once.
+  - *Results before calls.* What a file was given stands in the workspace; what a command said stands nowhere else.
+    So the long texts of the calls make room only where the results would have none.
+  - *The end that stays begins with the Run.* What an earlier Run left is in the thread, and a summary or a
+    boundary can cover it. So a thread that could not go on goes on with its owner's next message.
+
+  Alternatives: a smaller cap in the session (it does not know the model, and one reply may hold many calls); to
+  leave the newest exchange out (the model would make the same calls again); to refuse the calls that
+  would not fit (they have run by then); a summary of the results (a paid call for what a line can say);
+  a limit for each result alone (it would cut a single long one while there is room). Rule: INV-COD-12,
+  restated.
+- **D129 Memory and workspace are looked at apart (T162, 2026-12-23).** Reading how much a sandbox holds costs a
+  millisecond, and a walk through a workspace of 100,000 files a good part of a second. One interval for both
+  meant that the cheap look waited for the dear one. So each has its own, and they do not wait for each other. A
+  transfer has a watchdog of the memory alone, for its tree is bounded by the guest's own size limit; it is
+  refused with the code of an archive that is too large, which every client knows, and what it had made is removed
+  as after any other refusal. Alternatives: a limit of the address space (Node.js reserves more than a session may
+  hold); cgroups (`SANDBOX_GVISOR_CGROUPS`, which need a delegated cgroup that a container does not have by default).
+- **D130 A summary is paid for when as much has come as the last one made room for (T155, 2026-12-24).** What
+  calls for the next one is the work that came, not how full the context is: a task that takes half of the
+  budget fills it at every step (E105).
+  - *Grow, then mask, then summarise.* A context may grow from the start of condensation to the whole budget,
+    which costs nothing and leaves the prompt cache what it had. Then old outputs go, the last ten steps' too: the
+    model can ask for one again, and an exchange that is left out is gone with its call. Only long commands,
+    which masking leaves whole, buy a summary early, and not before a tenth of the budget has come.
+  - *The end that stays makes the room.* A quarter of the budget beside a long task leaves less than what the
+    next summary waits for, so as many of the newest exchanges stay as leave it.
+  - *Nothing is missing in all of them.* What had to be left out before a summary was due stands in the next one.
+  - *One count for every paid call that brought nothing.* D125 allows one further paid reply in a row. A summary
+    that was cut off is paid for like a reply, so it takes that one: room is made without a call, and a reply
+    of no use right behind it ends the Run. This was chosen when the work was planned; the maintainer, whose
+    decision D125 is, has not been asked about summaries.
+  - *What it costs.* On a model that may write 2,048 tokens, its reasoning among them, a cut-off summary and a
+    cut-off reply in a row are likelier than two replies, and end the Run where it had one more try. How often
+    that happens with a real model is not measured. The number of words now follows the limit.
+
+  Alternatives: a higher start of condensation (a longer task passes it as well); a summary of the task (the one
+  thing that must stay in its owner's words); a second try for a summary that was cut off, a tenth of the budget later
+  (it kept more of the history for a while, and was one paid call more); masking the newest result too (the
+  model would ask for it again at once). Rules: INV-COD-12, INV-COD-13 and INV-COD-36, restated.
+- **D131 A Run without a try left says what its last call met (T164, 2026-12-23).** The cause of the last fault is what
+  an owner can act on, and it is the same wherever the Run stood, so the last step has no words of its own but for a
+  model that still calls a tool there. The classes of `call_faults.py` tell a fault of the billing service from one of
+  the provider where the call is made, because the client gives both to the engine as a fault that passes. Such a
+  Run buys nothing again at its last step. A whole reply whose settlement failed is used, not asked for again (D134).
+- **D132 A server's word for the end of a reply is one of Core's, and one that nobody knows ends a whole reply (T165,
+  2026-12-23).** The words are translated in one place, where the reader of a stream takes them, so every worker
+  and the managed transport say the same. An unknown one is not taken for a broken reply: a server that has a word
+  of its own for a normal end could then not serve a coding Run at all, and its owner would pay for two replies
+  to hear of it. The managed transport refuses such a word as before, for its hosts are known. A model that
+  declines in the `refusal` field has given no reply that could end a task; it counts as one that was withheld,
+  whose words name what an owner can do. Alternatives: a table in the deployment's settings (nobody would
+  look for it before the first half of a reply had ended a task); to show the words of the `refusal` field as the
+  reply (right for a chat, and left for one, because this change is for coding Runs alone).
+- **D133 A call that its provider failed before a reply gives its hold back (T166, 2026-12-23).** A server error
+  before any reply is taken for a call that was not served, and its hold is released at once, like a 429 or a
+  connection that was never made (GAP-112, GAP-133). The provider may charge for such a call nevertheless; the
+  operator bears that, rather than an owner's credit staying held for a call that returned nothing. A 408, a refusal
+  in other words and a connection that broke after the request had gone out keep the hold: a reply may have been made.
+  Rule: INV-INF-09, restated.
+- **D134 A whole reply whose settlement failed is used, and settled later (T166, 2026-12-23).** The reply and its
+  final usage are on record before settlement is asked for. When the billing service does not acknowledge it, the
+  reply goes to its reader and a Run goes on with it; the hold stays, and the billing service settles it from the
+  record. So nothing is bought twice, and a Run does not end for a billing service that is restarting (GAP-134).
+  This changes D125 and D131: such a reply is no longer one of no use, and `billing_away` is left to a refused
+  admission. Alternatives: to ask again for the settlement while the reply waits (the billing service may have
+  taken it already, and its answer may stay away for longer than a reader waits). Rules: INV-INF-09 and
+  INV-COD-36, restated.
+
+- **D135 A diff leaves out what git would leave out of a commit (T167, 2026-12-24).** A new file that the tree's
+  `.gitignore` files match is no part of the diff; git is asked, with an empty repository of the sandbox's own, so
+  that rules in subfolders and negations mean what they mean to git (E114). What the workspace began with is compared
+  whatever is ignored, so that a rule never hides a change to it, and a `.gitignore` in a folder of it is shown even
+  where it names itself. Where git does not answer, every file is shown. A new file that a rule hides is in the
+  workspace and not in the diff, as it would not be in a commit either. The archive stays whole. Alternatives: to
+  filter in each client (every one would have to), and a fixed list of folder names (wrong for a project that keeps
+  such a folder). Rule: INV-COD-03, restated (GAP-135).
+
+- **D136 What a check saw is said, and a fault of the platform's own is not the model's to answer (T168,
+  2026-12-24).** The line below the reply begins with `Checked by the platform` only where every test that ran was
+  counted and none was left out; with `Checked in part by the platform` where only a part ran; with `Run by the
+  platform` where the command ended well and counted none, which is taken at its word as before (E115). The frame
+  that ends the Run says the same in `checked`, for a client that wants to show it. A check that the platform could
+  not carry out, the tests not started or their result not heard, is run once more after five seconds without the
+  model being asked, and where that fails too the Run ends with the reason code `check_unavailable`. A call that is
+  run again after its outcome was lost is what the constitution forbade: it has that one exception now (7.0.0),
+  because the check starts from the same files each time and nothing that it writes stays. Alternatives: to leave a
+  command that counts nothing unverified (a project with its own runner could never pass), and to go on sending the
+  model back after a fault that no reply can change. Rules: INV-COD-41 restated.
+
+- **D137 The default list holds only hosts that serve what was published to them (T169, 2026-12-24).** Go's module
+  proxy and checksum database were on it (M4, 2026-12-17) and are left off now: an owner or the operator who works
+  with Go adds them by name, and decides so knowingly. The sandbox image carries no Go toolchain. Alternative: to
+  keep them for every session with network, so that Go projects in other images work without a setting; not taken.
+  Rules: INV-COD-15 restated (GAP-136).
+
+- **D138 The coding tool and deep research are not switched on together (T171, 2026-12-24).** Deep research hands
+  work to workers of its own, and the coding tool's rules, its modes and what a Run asks outside its session, hold
+  for the Run that declares it. So an Assistant cannot be saved with both, and one that was stored with both before
+  starts no Run while it has both. Alternative: to hold those workers to the rules of the coding Run, which needs a
+  design of what a worker may do in each mode; not taken for the pilot. Rules: INV-COD-01 restated (GAP-137).
+
+- **D141 A yes is for the shell, not only for the session (T183, 2026-12-24, E118).** Core names the session by
+  the last command that ran; what a session holds can change under that name. So the sandbox marks a call that its
+  owner said yes to, and its guest types it only in a shell that the model has been told of: none that a command
+  still holds, none that the check has moved on from, none that came after an exit that no answer has said. A
+  command that another still holds the shell for moves it to the background and is not run, so that the answer says
+  how the new shell stands and the model's next command runs there; the same answer says it once. Core keeps, on
+  the Action, that an answer told of a new shell, and refuses without a question what stands behind it in the same
+  reply, which the model wrote before it could know. Build mode stays as it was: nobody decides between two calls
+  there, and the tool's description says that another command moves a running one to the background. The same
+  check holds the background to what the requirement says, one command more than its limit at most (T184): a check
+  that finds no room leaves the command where it is and reads the variables for the tests from a shell like it.
+  Alternatives: asking with the folder that the command would run in (nobody knows the folder of a shell before it
+  is there, and a variable that the command set would be lost unseen); refusing every command that follows one that
+  has not ended (a server started by hand would end every command of the Run). Rules: INV-COD-27 and INV-COD-46
+  restated (GAP-140).
+
 ## 5. Relation to each bounded context
 
 | Context (spec) | What the design uses | What changes when it is built |
@@ -2254,6 +3590,18 @@ is reversible by a later one and was taken with its proposal above:
 - **M20** Not served. GitLab and Bitbucket mint no token that principle IX allows (O35); T075 is
   closed as decided and not built.
 
+Decided by the maintainer on 2026-12-23:
+
+- **M23** The model for coding is Ergo 1.0, in place of Qwen3 Coder Next. Each call of a coding Run
+  sends the whole conversation again; Ergo's host serves the part that it has seen from its prompt
+  cache, and the host of Qwen3 Coder Next keeps no prompts, so every call pays for all of it
+  ([prompt caching](../007-inference-accounting/contracts/prompt-caching.md), section 3). Core refuses
+  no model for it: the examples of a coding Run name Ergo 1.0, and a caller may name another.
+- **M24** Web search and MCP servers for a coding Run (tasks T141 to T146). An owner may give them to an
+  Assistant that declares the coding tool; both are off until the owner does. Whoever follows the Run sees
+  each call, live and later, and what comes back is marked as others' words. What the marks cannot do is
+  written down (R24).
+
 ## 8. Risks
 
 - **R1 Name collisions.** Making `terminal` and `file_editor` platform names refuses a consumer
@@ -2276,17 +3624,25 @@ is reversible by a later one and was taken with its proposal above:
   commits on the session's own branch of the bound repository, created or fast-forwarded only,
   which the owner reviews before merging. With network on, such text cannot add a host (the list is
   the Run's snapshot), upload, push through the egress proxy or send a credential
-  (contracts/egress-and-abuse.md, section 6; contracts/git-push.md, section 7).
-- **R6 Cost of long Runs.** A coding Run can make hundreds of calls. The turn budget, the
-  condensation, the completion cap and admission before every call bound it; the evaluation reports
-  cost per resolved task.
+  (contracts/egress-and-abuse.md, section 6; contracts/git-push.md, section 7). Since T128 one such text,
+  the repository's `AGENTS.md` or `CLAUDE.md`, reaches the model in every coding Run on it, where before
+  the model had to open it. It is told as the repository's words, without what a reader of the page cannot
+  see, and nothing that decides reads it. What is left: a model may still follow bad advice within what
+  it may do, such as a wrong test command, a worse change or a commit message, and with git it pushes to
+  its own branch. An owner who works on a repository whose authors they do not trust uses plan or approve
+  mode, keeps the network off and reads the diff.
+- **R6 Cost of long Runs.** A coding Run can make hundreds of calls. The turn budget (since T112 the
+  one that the Assistant's owner set, if they set one), the condensation, the completion cap and
+  admission before every call bound it; the evaluation reports cost per resolved task.
 - **R7 Spec 015 is not merged.** Where the coding tools join the authority layer depends on which
   lands first (spec.md, Assumptions).
 - **R8 A channel out through listed hosts.** A download's URL can carry data, and a host on which an
   attacker can read request records (the access logs of a site or bucket they own, the records of a
   token they supplied) receives it. Mitigations: network off by default, a default list without such
-  hosts, exact names for owners, credentials refused, request and byte bounds. What remains: low
-  bandwidth, through hosts that the operator or the owner chose to list.
+  hosts, exact names for owners, credentials refused, no header but those of a download and no body but
+  a git fetch's (T131, D117), request and byte bounds. What remains: low
+  bandwidth, in an address or in the object names of a fetch, through hosts that the operator or the
+  owner chose to list.
 - **R9 The proxy is a shared point of trust.** It sees every session's requests in the clear and
   holds the CA key. Mitigations: its own container with no route to the platform, the key only
   there, no content logged or stored, one socket per session, and no network at all when it fails.
@@ -2389,6 +3745,22 @@ is reversible by a later one and was taken with its proposal above:
   check and counts its bytes, the size is the operator's and is off by default. What remains: an
   answer that is stale for up to an hour; the container's size, which the operator sets from the
   setting; and the registries' view of the platform's addresses across owners.
+- **R24 Private code, others' words and a way out in one Run (T141).** An owner who gives a coding Assistant
+  the web tools or an MCP server puts the three together: the model reads the owner's code, reads what
+  strangers wrote, and can send something out. A text that convinces the model can use all that the Run may
+  do. Mitigations: none of these tools is on until the owner switches it on; the marks (D121); addresses that
+  the model cannot make up (D122) and searches of at most 400 characters; the owner's yes in approve mode
+  before anything leaves, with all of it to read; a push to the session's own branch alone; no log of what
+  was asked. What remains in build mode, where nobody is asked: code in the words of a search; a few bits in the
+  choice of a known page; bad work on the session's branch, which a workflow for every branch runs (R17); and
+  whatever the credential of an attached server allows, a write to the git host too, past the git proxy.
+  No admission of the sandbox stands behind the engine's wait for such a call, as it does for a command. The
+  descriptions of a server's tools reach the model unmarked, a summary retells in words of its own, and the
+  reports of deep research carry no mark. Nor does what comes another way: a page that a command prints, or a
+  file, one that the model wrote itself among them, so a text that convinced it once can stand in the workspace
+  for the next Run until the owner sees it in the diff. Where an owner has switched deep research on beside the
+  coding tool, its workers are a way out past all of this: past the yes, the known addresses and the length of a
+  search. The advice for an owner stands in [coding-tools.md](contracts/coding-tools.md), section 13.
 
 ## 9. Alternatives considered
 

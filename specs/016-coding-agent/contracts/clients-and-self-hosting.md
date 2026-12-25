@@ -8,7 +8,9 @@ D62, [git-push.md](git-push.md)), and what it marks phase 3 in that phase (tasks
 research D77 and D78), and the Responses API for agents that speak it (tasks T048, 2026-12-19;
 research O36 and D82, [responses-api.md](responses-api.md)), and Anthropic's Messages API for
 agents that speak only that (tasks T076, 2026-12-20; research O37 and D83,
-[anthropic-messages.md](anthropic-messages.md)); the rest is as proposed. Added on 2026-12-17 in the
+[anthropic-messages.md](anthropic-messages.md)), and what a client sees of the check of a Run's work
+and what its settings are (tasks T118 to T122, 2026-12-23; [work-check.md](work-check.md)); the rest is
+as proposed. Added on 2026-12-17 in the
 review of this design (research D29 to D37, M15 and M16 decided the same day): a client app (a
 terminal CLI, a UI or an IDE) must be able to drive the coding agent, on the hosted platform and on
 a self-hosted Core alike. Rules: INV-COD-18, INV-INF-13 and INV-TRN-03
@@ -106,21 +108,44 @@ the SDK maps each to a typed event. Every frame also carries the Run's `run_id`:
 
 | Frame `type` | Fields | SDK event |
 |---|---|---|
-| `coding_call` | `action_id`, `tool`, `operation`, `mode`, and `command` (for `terminal`) or `path` (for `file_editor`) | `CodingCallEvent` |
-| `coding_output` | `action_id`, `content`: a piece of the command's output, terminal control sequences removed | `CodingOutputEvent` |
+| `coding_call` | `action_id`, `tool`, `operation`, `mode`, and `command` (for `terminal`) or `path` (for `file_editor`); since T127 `note`: what the model says that the call is for, on one line of at most 200 characters, when it says so; since T126 `background` (`true`) for a command that starts in the background, or `background_id` for a call that waits for, types into or stops one that runs there; since T141, for a call that goes out of the session, what it sends: `query`, `url` and `page` for a web tool, or `server`, `name` and `arguments` (JSON text) for the tool of an MCP server, whose `tool` is the name that the model called (coding-tools.md, section 13) | `CodingCallEvent` |
+| `coding_output` | `action_id`, `content`: a piece of the command's output, terminal control sequences removed; since T141 what a call outside the session brought, in one piece | `CodingOutputEvent` |
 | `coding_edit` | `action_id`, `path`, `operation`, `diff`: the change as a unified diff | `CodingEditEvent` |
-| `coding_result` | `action_id`, `outcome`, `exit_code`, `duration_ms`, `truncated`, and since phase 2b `refused_hosts`: at most five hosts whose requests the egress proxy refused during the call; in phase 2c `pushes`: one entry per push of the call, with the branch, the outcome (`pushed`, `refused`, `rejected` or `failed`) and the old and new commit ids; since T045 the outcome `declined` or `expired` for an approve-mode call that did not run | `CodingResultEvent` |
-| `coding_approval` (T045) | `action_id`, `tool`, `operation`, `seconds` (how long the call waits), and `command` (for `terminal`) or `path` with, as the call has them, `file_text`, `old_str`, `new_str` and `insert_line` (for `file_editor`): what an approve-mode call would do; it follows the call's `coding_call` and waits for `actions.decide_coding_call` | `CodingApprovalEvent` |
+| `coding_result` | `action_id`, `outcome`, `exit_code`, `duration_ms`, `truncated`, and since phase 2b `refused_hosts`: at most five hosts whose requests the egress proxy refused during the call; in phase 2c `pushes`: one entry per push of the call, with the branch, the outcome (`pushed`, `refused`, `rejected` or `failed`) and the old and new commit ids; since T045 the outcome `declined` or `expired` for an approve-mode call that did not run; since T126 `background`: one entry for each command in the background that the answer tells of, with the `action_id` of the call that started it, its `number`, its `state` (`running`, `ended` or `stopped`), its `exit_code` and its `duration_ms`; `new_session` (`true`) when the thread's last session is gone, and all that ran in it; and since T128 `guide`: the repository's file for agents that the model was given with this call, by its name (`file`), how much of it (`chars`) and whether it was cut (`truncated`), never its text; since T170, of the platform's own run of the tests, `told`: what the model is told of it, without the command's output | `CodingResultEvent` |
+| `coding_approval` (T045) | `action_id`, `tool`, `operation`, `seconds` (how long the call waits), and `command` (for `terminal`) or `path` with, as the call has them, `file_text`, `old_str`, `new_str` and `insert_line` (for `file_editor`): what an approve-mode call would do, each text whole and none over 30,000 characters (coding-tools.md, section 7), with the `note`, the `background` and the `background_id` of its `coding_call`; since T141 the fields of a call outside the session, as its `coding_call` has them, also in plan mode for the tool of an MCP server; since T170 `check` for the platform's own run of the tests: `early`, while the Run has steps left, where a no changes nothing, or `final`, without whose yes the Run cannot end as checked; it follows the call's `coding_call` and waits for `actions.decide_coding_call` | `CodingApprovalEvent` |
 | `coding_steering` (T079) | `status` and `ids` (`action_id` is null): `taken` with the ids of the owner's messages that a turn boundary took in, or `left` with those that the Run did not take in before it completed; never their text | `CodingSteeringEvent` |
 | `coding_stream` (T080) | `status`, and `frames` or `bytes`: what the stream of a Run that keeps running says of itself (coding-tools.md, section 9): `lost` (`frames`: how many are gone, when known), `omitted` (`bytes`: the size of a frame too long to keep), `worker_lost`, `ended` or `gone`; `behind` is the SDK's own and never an event | `CodingStreamEvent` (`status`, `frames`, `size`) |
-| `coding_explore` (T081) | `action_id`, `event` and its fields (coding-tools.md, section 10): `started` (`tasks`), `refused`, `explorer_started` (`explorer`, `explorer_run_id`), `explorer_call` (`explorer`, `tool`, `operation`, `command` or `path`), `explorer_finished` (`explorer`, `outcome`, `report_chars`) and `finished` (`outcome`, `explorers`); never a task or a report | `CodingExploreEvent` (`event`, `tasks`, `explorer`, `explorer_run_id`, `tool`, `operation`, `command`, `path`, `outcome`, `report_chars`, `explorers`) |
+| `coding_explore` (T081) | `action_id`, `event` and its fields (coding-tools.md, section 10): `started` (`tasks`), `refused`, `explorer_started` (`explorer`, `explorer_run_id`), `explorer_call` (`explorer`, `tool`, `operation`, `command` or `path`, and `note`, `background` and `background_id` as in a `coding_call`), `explorer_finished` (`explorer`, `outcome`, `report_chars`) and `finished` (`outcome`, `explorers`); never a task or a report | `CodingExploreEvent` (`event`, `tasks`, `explorer`, `explorer_run_id`, `tool`, `operation`, `command`, `path`, `note`, `background`, `background_id`, `outcome`, `report_chars`, `explorers`) |
 
 - The frames go only to the stream of the request that drives the Run, whose key is the Run's
   owner's, as every frame does today, and, for a Run that keeps running when its stream closes
   (T080), to its buffer, which only its owner follows. They are never stored in a table or logged;
   the record keeps only the facts that INV-COD-10 allows.
 - Output and diffs in the stream are capped per call like the output the model sees (30,000
-  characters, head and tail kept, coding-tools.md section 3).
+  characters, head and tail kept, coding-tools.md section 3). So is what a `coding_call` shows of a call
+  that nobody decides on; one that waits for a yes is shown whole (T157).
+- **The check of the work (tasks T119, [work-check.md](work-check.md)).** The platform's own run of the
+  project's tests stands in the stream like a call of the model: a `coding_call` of `terminal` whose
+  `operation` is `check`, with the commands in `command`, then `coding_output` with its progress, then a
+  `coding_result` whose `exit_code` is 0 when the check passed and 1 when it did not; in approve mode a
+  `coding_approval` stands between them. Since tasks T170 the `coding_result` carries `told`, what the model is
+  told of the check without the command's output (the SDK's `CodingResultEvent.told`). The reply that it checks has
+  come before it as `content`. When the
+  check sends the model back, its next turn follows, so the last reply of the stream is the one that
+  counts. What the tests showed comes as one more `content` frame after that reply. A Run whose work is not
+  verified ends with the `error` frame that every failed Run has; its text, and the Run's `last_error`, begin
+  with `Not verified:`. The SDK hands the frame out as a `WebStatusEvent` whose status is `failed` and whose
+  `message` is that text. A client that does not know the operation shows the check as a command.
+- **Calls that run at the same time (tasks T122).** The frames of such calls come in the order of the calls,
+  one call's after another's, as if they had run one by one. No client has to know of it.
+- **Calls outside the session (tasks T141 to T144).** A client tells one by its `operation`: `web_search`,
+  `web_read`, `web_scroll`, `web_find` or `mcp_call`. Its `tool` is no word of the platform's for `mcp_call`:
+  a server's owner chose it. The `web_status` frames that a web tool sends in every Run stand between the
+  `coding_call` and the `coding_result`, and each carries the call's `tool_call_id`; a client that shows the
+  call need not show them. All these texts, and what comes back, were written by a model or by others: a
+  client shows them as text, makes no link of an address by itself, and asks nobody for a yes without
+  showing the whole of what would be sent. A client that predates them has a call without a command or a
+  path to show, and in approve mode a question about it: the owner should answer no, or use a newer client.
 - Closing the stream cancels the Run, as it does for every Run (research E31), unless the owner
   streamed it with `keep_running` (T080): the session closes with its attempt, and the workspace
   keeps every change made so far. A client that comes back, or a second client, reads what the
@@ -129,7 +154,23 @@ the SDK maps each to a typed event. Every frame also carries the Run's `run_id`:
   not replayed. A Run streamed with `keep_running` goes on instead, and its owner follows its
   stream again from its buffer (coding-tools.md, section 9), after the last frame read.
 - An SDK that predates these types skips them (it skips every frame type it does not know), and
-  nothing else in the stream changes.
+  nothing else in the stream changes. An SDK that knows a type and not one of its later fields leaves
+  the field out, so a client of its own should show the fields that T126 to T128 add: without them a
+  call that waits for a background command, or stops it, looks like one that does nothing.
+- **What a client says of a call** (tasks T129). A `note` is the model's own word. A client may show it
+  beside a call, never in place of it, and an owner who decides sees all that the call would do: its
+  whole `command`, also one that comes with a new start of the shell (`operation` `reset` with a
+  `command`), whether it starts in the background, and which command there it is about. All of it means
+  every line, however many they are (T157): a client that cannot show a text whole says so beside its
+  question and never cuts one without a word. It also says what nobody would see in the text, because
+  a character that is drawn as nothing, or a stretch of blank lines, can make a command look like another
+  one. A command goes on in the background when a later call's result says so, and has ended when one says `ended` or
+  `stopped`, or `new_session`, or when its Run ends.
+- **A yes that came too late** (T158, T183). A yes is no promise that the call runs: the shell for which a command was
+  written can be gone by then, or another command can have taken its place. Its `coding_result` says `refused`, with
+  `new_session` where the session is a new one, a `coding_output` before it says why in words, and no yes is asked
+  for the commands behind it in the same reply. A client shows that like any other result; the model reads the same
+  words and asks again.
 
 ## 4. Self-hosted deployments
 
@@ -229,6 +270,19 @@ server must hold the model's window itself, because Core sends it none (research
   condensation with their defaults, which the API reads from `.env`; nothing needs to be set. The
   shipped Ollama overlay sets no context length, so an operator who runs coding Runs on its models
   sets Ollama's own `OLLAMA_CONTEXT_LENGTH` to at least the model's window (research E51).
+- Tasks T118 to T122: no service, volume, mount or network. The env examples document
+  `CODING_CHECK_SECONDS` (600; the sandbox reads it) and `CODING_CALLS_TOGETHER` (4; the API reads it)
+  with their defaults; nothing needs to be set. The sandbox image grows by Node.js and pytest, about
+  150 MB. The sandbox is replaced before the API: a sandbox from before these tasks cannot check a Run's work,
+  so a Run of a newer API that changed its workspace ends as not verified there, while an older API works with
+  the newer sandbox as before.
+- Tasks T125 to T129: no service, volume, mount, network or name in a compose file changes. The env
+  examples document `CODING_GUIDE_CHARS` (16,000; 0 switches the repository's file off), which the API
+  reads from its own configuration; nothing needs to be set. The long outputs and the commands in the
+  background live within the session's own bounds (workspace-session.md, section 6). Replace the sandbox
+  with the API or before it, as a release of the platform does: an older sandbox does not know the
+  background, so it runs such a command like any other and takes the stop of one for a new start of the
+  shell.
 - An upgraded stack keeps its local copy of the compose file: the launcher's reconciliation adds the
   new service, volumes, network and environment names in its overlay, but never an item of a list
   of an existing service, on purpose (research E45). The operator adds the sandbox's two volume lines
@@ -483,7 +537,10 @@ Core opens with the operator's app (git-push.md, section 10), and prints its add
 As built (research D77):
 
 - Settings: the SDK's `ENTITIES_API_KEY` and `ENTITIES_BASE_URL`; the model from `--model`, else
-  `PROJECTDAVID_CODE_MODEL`, else the one last used with that deployment. What the CLI remembers
+  `PROJECTDAVID_CODE_MODEL`, else the one last used with that deployment. The variables are those of
+  the environment that the command was started with: it opens no `.env` file (INV-SDK-01 of
+  [012](../../012-client-sdk/contracts/invariants.md), research D118). So it is started as
+  `projectdavid-code`, the program that pip installs, and not as a module of the SDK. What the CLI remembers
   (the model, its Assistants, the thread of each directory, the diffs) is in a file of the user's
   own under `$XDG_STATE_HOME/projectdavid-code` (`PROJECTDAVID_CODE_HOME`), kept apart per base URL
   and key; no key is stored. Each thing is written as soon as it is known, on top of what the file
@@ -494,16 +551,38 @@ As built (research D77):
 - The transcript goes to standard output: the model's text, `$ <command>` with its output,
   `[<operation>] <path>` for a file_editor call, each edit's diff, and what is worth saying of a
   call's end (`[exit 1]`, `[refused]`, `[output cut]`, `[network refused: <host>]`,
-  `[push pushed: <branch> <old>..<new>]`); notices and the question go to standard error. What a
+  `[push pushed: <branch> <old>..<new>]`, and since T126 and T128 `[background 1 ended: npm test, exit
+  1]`, `[new session: nothing of the last one runs any more]` and `[the model was given AGENTS.md]`);
+  notices and the question go to standard error. What the model says that a call is for stands above it
+  as `# <note>`. A change to a file, or a call outside the session, that Core or the sandbox refused
+  says why above its `[refused]`, in their own words: a file that exists already, or a change too
+  long for its owner to be asked about (tasks T157). A command says so in its output; a file's view
+  stays the model's to read, and a call that the user declined, or let wait too long, needs no
+  reason. A call that is about the background says so: `[in the background] $ npm start`,
+  `[background 1: npm start] $`, which waits and reads, `[background 1: npm start] > q`, which types,
+  and `[background 1: npm start] [stop]`. A new start of the shell is `[terminal reset]`, with the
+  command that comes with it behind: `[terminal reset] $ make` (tasks T129; before, that command was
+  not shown, also when the user was asked to allow it, research E80). A call outside the session, of an
+  Assistant that has such tools, is `[web search] <words>`, `[web page] <address>`, `[web page, part 2]
+  <address>`, `[web page, looking for: <words>] <address>` or `[MCP server <server>] <tool> <arguments>`
+  (tasks T144); the Assistants that the CLI makes itself have none. What a
   terminal would act on instead of showing is written out in all of it, as in `\x1b` (every control
   character but a tab and a line feed, and the characters that reorder text): a command, a file's
-  name or a reply cannot hide or change what the user is asked to allow or to apply (tasks T103).
+  name or a reply cannot hide or change what the user is asked to allow or to apply (tasks T103). In the
+  line of a call and in what stands above a question, everything that would be drawn as nothing or as a
+  blank is written out too (`\u200b`, `\u3164`, `\xa0`, `\r`), more than three blank lines or eighty
+  blanks in a row are named (`[60 blank lines]`), and the further lines of a command are indented by two, so
+  that none of them passes for a line of the transcript (tasks T157).
 - `-y` (`--yes`) applies without asking. With no terminal to ask and no `--yes`, nothing is
   applied, and the diff stays where the CLI said.
 - `--approve` (task T045) declares approve mode: before each command and each change in the
-  sandbox, the CLI shows the command, or the change as `-` and `+` lines (at most 40 lines of each
-  text), asks `Run it?` or `Make this change?` with the seconds left to answer, and sends the
-  answer; a call that no longer waits when the answer comes (its time ran out) is said not to have
+  sandbox, the CLI shows the whole command, or the whole change as `-` and `+` lines (tasks T157; until
+  then at most 40 lines of each text), asks `Run it?` or `Make this change?` (or `Type it?`, `Wait for it?`, `Stop it?` or `Reset it?`,
+  by what the call does, tasks T129; or `Search for it?`, `Open it?` or `Make this call?`, with all the
+  arguments of a call to an MCP server above it, tasks T144) with the seconds left to answer and, for a call
+  that may not fit on the screen, its size (`Make this change? (712 lines, 30,102 characters; 600 s to
+  answer)`), and sends the answer. Where the transcript goes to a file or a program (`> run.log`), the call
+  is written to standard error as well, beside its question; a call that no longer waits when the answer comes (its time ran out) is said not to have
   run. It needs a terminal, `--yes` answers none of these questions, and it does not go with
   `--plan`. `--push` goes with it: `git push` waits like any command.
 - While the Run works (task T079), with a terminal: each line that the user types and ends with
@@ -565,8 +644,8 @@ stdio (ACP v1, through the protocol's Python SDK, research O15; as built, `agent
 | `initialize`, `session/new` | the CLI's start: pack the session's directory (the repository it is in) into the workspace of a new thread; the session's id is the thread's. No `session/load`: each session starts a new thread, and `--continue` does not go with `--acp` |
 | `session/set_mode` | `build` (the first mode, or `plan` with `--plan`, or `approve` with `--approve`), `approve` or `plan`, the coding mode of the session's next Runs; `--network` declares the allow-listed network for all of them |
 | `session/prompt` | the prompt as a message on the thread (a link to a file of the session's directory becomes its path in the workspace) and a Run, streamed with `keep_running` since T080, so a lost connection is followed again and each frame shown once; `session/cancel` cancels the Run (`runs.cancel_run`) and closes the stream, and the prompt ends as `cancelled` |
-| `session/update` with tool calls | each `coding_call` as a tool call (kind `execute` for `terminal`; for `file_editor`, `read` for a view and `edit` for a change, with the file's location here), a command's `coding_output` as text content, a `coding_edit` as a diff in text content, and its `coding_result` as `completed` or `failed` (a refusal, a failure or an exit code other than 0) |
-| `session/request_permission` for a call (T045) | in approve mode, each call that waits: its tool call goes `pending` with what it would do (the command, or the change as a diff of the text it replaces), and the editor is asked with the options `Run` or `Make the change` (allow once) and `Don't run` or `Don't change` (reject once); the answer goes to Core, and a call that the user rejected ends `failed` with `[declined]` under the change that was not made. A call answered too late ends `[expired]`, and the agent says so |
+| `session/update` with tool calls | each `coding_call` as a tool call (kind `execute` for `terminal`; for `file_editor`, `read` for a view and `edit` for a change, with the file's location here), whose title is what the call does (the command, and since T126 `<command> in the background`, `Read <command> in the background`, `Type <text> into <command> in the background`, `Stop <command> in the background` and `Reset the terminal, then run <command>`; since T144 `Search the web for <words>`, `Open <address>`, `Read part 2 of <address>`, `Look for <words> on <address>` and `Call <tool> of the MCP server <server>`, of kind `search`, `fetch`, `read` or `other`, the last with its arguments as content) and never the model's note, which stands among the call's raw input; a command's `coding_output` as text content, a `coding_edit` as a diff in text content, and its `coding_result` as `completed` or `failed` (a refusal, a failure or an exit code other than 0), a refused change or call outside the session with the reason as its content, under what it would have asked (T157) |
+| `session/request_permission` for a call (T045) | in approve mode, each call that waits: its tool call goes `pending` with all that it would do (the command, or the change as a diff of the text it replaces, and beside such a diff the names of the characters in it that nobody would see, T157), and the editor is asked with the options `Run` or `Make the change` (allow once) and `Don't run` or `Don't change` (reject once), or, since T144, `Search`, `Open the page` or `Make the call` and their opposites; the answer goes to Core, and a call that the user rejected ends `failed` with `[declined]` under the change that was not made. A call answered too late ends `[expired]`, and the agent says so |
 | `session/request_permission`, then `git apply` | in build and approve mode, the workspace's changes as one `edit` tool call with each file's text before and after; applied only after the user allows it, all of them or none, and nothing is committed or pushed. An editor that can read files is asked for the buffers of the files that would change, and nothing is applied while one has changes that are not saved |
 
 - Explorers (task T081): with `--acp --explore` the session's Runs declare explorers, and each
@@ -585,7 +664,8 @@ stdio (ACP v1, through the protocol's Python SDK, research O15; as built, `agent
   and its file writes (`terminal/*`, `fs/write_text_file`) are not used, and its file reads only to
   see unsaved buffers (D78). The editor starts the command with the CLI's settings in its
   environment (`ENTITIES_API_KEY`, `ENTITIES_BASE_URL`) and its arguments (`--acp`, `--model`); a
-  missing key or model ends it at once, with the CLI's message on standard error.
+  missing key or model ends it at once, with the CLI's message on standard error, and none is taken
+  from a file of the project that the editor has open (section 5).
 - An agent that runs inside the editor and needs only models uses the OpenAI-compatible route
   (section 1).
 - Later, if needed: a VS Code extension over the CLI's event stream, for VS Code, Cursor and

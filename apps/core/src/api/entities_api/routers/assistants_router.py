@@ -39,7 +39,10 @@ def create_assistant(
     reject_reserved_function_names(assistant.tools)
     # The coding tool needs Agent Mode and an explicit mode (spec 016, INV-COD-01).
     refusal = coding_tool.declaration_refusal(
-        assistant.tools, agent_mode=assistant.agent_mode, owner_id=auth_key.user_id
+        assistant.tools,
+        agent_mode=assistant.agent_mode,
+        owner_id=auth_key.user_id,
+        deep_research=assistant.deep_research,
     )
     if refusal is not None:
         raise HTTPException(status_code=422, detail=refusal)

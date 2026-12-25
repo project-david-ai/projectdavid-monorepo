@@ -1,6 +1,7 @@
 # src/api/entities_api/services/conversation_truncator.py
 from __future__ import annotations
 
+import math
 import os
 from functools import lru_cache
 from typing import Any, List, Union
@@ -11,6 +12,9 @@ from transformers.utils import logging as hf_logging
 
 LOG = LoggingUtility()
 hf_logging.set_verbosity_error()
+
+#: A cut that is made in steps leaves out this part of the budget at a time: a quarter.
+STEPS_OF_A_CUT = 4
 
 
 @lru_cache(maxsize=8)
@@ -141,12 +145,54 @@ class ConversationTruncator:
             return len(text or "") // 4
         return len(self.tokenizer.encode(text or "", add_special_tokens=False))
 
-    def truncate(self, conversation: List[dict]) -> List[dict]:
+    @staticmethod
+    def _cut_in_steps(
+        messages: List[dict], counts: List[int], budget: float, fewest: int
+    ) -> int:
+        """
+        How many of the oldest messages to leave out, where ``fewest`` would fit.
+
+        A quarter of the budget goes at a time. A context that is cut to fit exactly starts
+        at another message in every call, and then no prompt cache can serve any of it; this
+        one keeps its start until a quarter of the budget has been added again.
+
+        What the shorter cut would have kept of the present work stays: the newest user
+        message, or the newest tool exchange where that message no longer fits. The first
+        message that is kept is never a result whose call is gone.
+        """
+        step = budget / STEPS_OF_A_CUT
+        leave_out = math.ceil((sum(counts) - budget) / step) * step
+        cut = fewest
+        left_out = sum(counts[:fewest])
+        while cut < len(counts) and left_out < leave_out:
+            left_out += counts[cut]
+            cut += 1
+
+        def newest(is_start) -> int:
+            starts = (i for i in range(len(messages) - 1, -1, -1) if is_start(i))
+            return next(starts, 0)
+
+        kept_from = newest(lambda i: messages[i].get("role") == "user")
+        if fewest > kept_from:
+            kept_from = newest(lambda i: messages[i].get("role") != "tool")
+        cut = max(fewest, min(cut, kept_from))
+
+        whole = cut
+        while whole < len(messages) and messages[whole].get("role") == "tool":
+            whole += 1
+        return whole if whole < len(messages) else cut
+
+    def truncate(
+        self, conversation: List[dict], *, in_steps: bool = False
+    ) -> List[dict]:
         """
         Trim conversation and merge consecutive same-role messages.
 
         Multimodal messages are token-counted by extracting their text blocks;
         the full content structure is preserved in the returned messages.
+
+        ``in_steps``: the model's host can serve the start of a prompt again, so the
+        context's start must not move at every call (INV-RUN-08, ``_cut_in_steps``).
         """
         system_msgs = [m for m in conversation if m.get("role") == "system"]
         other_msgs = [m for m in conversation if m.get("role") != "system"]
@@ -165,11 +211,16 @@ class ConversationTruncator:
             return self.merge_consecutive_messages(conversation)
 
         budget = threshold_tokens - sys_tokens
-        while msg_counts and oth_tokens > budget:
-            _, cost = msg_counts.pop(0)
-            oth_tokens -= cost
+        cut = 0
+        while cut < len(msg_counts) and oth_tokens > budget:
+            oth_tokens -= msg_counts[cut][1]
+            cut += 1
+        if in_steps and budget > 0:
+            cut = self._cut_in_steps(
+                other_msgs, [count for _, count in msg_counts], budget, cut
+            )
 
-        kept_others = [m for m, _ in msg_counts]
+        kept_others = other_msgs[cut:]
 
         # Restore original order using a pre-built id-index
         original_index = {id(m): i for i, m in enumerate(conversation)}

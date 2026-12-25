@@ -127,7 +127,8 @@ class RunService:
             expires_at=self._to_epoch(r.expires_at) or 0,
             failed_at=self._to_epoch(r.failed_at),
             incomplete_details=r.incomplete_details,
-            instructions=r.instructions,
+            # A client older than common 0.84.1 requires a string here.
+            instructions=r.instructions or "",
             last_error=r.last_error,
             max_completion_tokens=r.max_completion_tokens,
             max_prompt_tokens=r.max_prompt_tokens,
@@ -293,6 +294,12 @@ class RunService:
                 if tools_override is not None
                 else (assistant.tool_configs or [])
             )
+            # One stored before the two were refused together starts no Run with both.
+            research = getattr(assistant, "deep_research", False)
+            if research and coding_tool.coding_entries(effective_tools):
+                raise HTTPException(
+                    status_code=422, detail=coding_tool.TEXT_NO_RESEARCH
+                )
 
             # Resolve tool resources using the same precedence.
             # None means inherit; {} explicitly clears resources.

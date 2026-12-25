@@ -217,7 +217,7 @@ services:
         condition: service_started
       ollama:
         condition: service_started
-    command: ["./wait-for-it.sh", "db:3306", "--", "uvicorn", "src.api.entities_api.app:app", "--host", "0.0.0.0", "--port", "9000"]
+    command: ["./wait-for-it.sh", "db:3306", "--", "uvicorn", "src.api.entities_api.app:app", "--host", "0.0.0.0", "--port", "9000", "--timeout-graceful-shutdown", "4"]
     networks:
       - my_custom_network
       - sandbox_network
@@ -290,6 +290,7 @@ services:
       - CODING_CALL_TIMEOUT_SECONDS
       - CODING_CALL_MAX_TIMEOUT_SECONDS
       - CODING_NO_OUTPUT_SECONDS
+      - CODING_CHECK_SECONDS
       - CODING_MAX_OUTPUT_CHARS
       - CODING_MAX_EDIT_BYTES
       - CODING_UNDO_DEPTH

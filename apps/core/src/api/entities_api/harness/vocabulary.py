@@ -7,6 +7,8 @@ allow-list (``ExecutionLedgerService.SAFE_EVENT_DETAIL_KEYS``).
 
 from __future__ import annotations
 
+from typing import Any, Optional
+
 # One actor per execution attempt (epoch): the agent that the Run's own Assistant stands for.
 # It is not ephemeral: the Assistant belongs to the user and is never deleted by the harness.
 ACTOR_SLOT = "agent"
@@ -49,6 +51,11 @@ REASON_LEASE_EXPIRED = "lease_expired"
 REASON_OUTCOME_UNKNOWN = "outcome_unknown"
 REASON_MAX_TURNS = "max_turns"
 REASON_EMPTY_REPLY = "empty_reply"
+REASON_REPLY_CUT_OFF = "reply_cut_off"
+REASON_REPLY_BROKEN = "reply_broken"
+REASON_REPLY_WITHHELD = "reply_withheld"
+REASON_MODEL_AWAY = "model_away"
+REASON_BILLING_AWAY = "billing_away"
 REASON_INTERNAL_ERROR = "internal_error"
 REASON_WORKER_LOST = "worker_lost"
 REASON_RUN_FAILED = "run_failed"
@@ -57,26 +64,50 @@ REASON_EXPIRED = "expired"
 # A coding Run whose system message, task, request and newest exchange no longer fit the model's
 # window ends with this code, and no call is sent (spec 016 phase 3, INV-COD-13).
 REASON_CONTEXT_EXHAUSTED = "context_exhausted"
+# A coding Run that changed its workspace, and whose change the project's own tests do not bear out
+# (spec 016, INV-COD-42).
+REASON_UNVERIFIED = "unverified"
+# A coding Run whose change the platform could not check: the project's tests did not start, or
+# nobody heard how they did, also at the second try. It says nothing of the work.
+REASON_CHECK_UNAVAILABLE = "check_unavailable"
 
 # The coding tool (spec 016, data-model.md "Proposed ledger vocabulary"). A coding Action's facts
 # are recorded in the transaction that gives it its terminal status; a session's opening and
 # closing are reported by the sandbox service. No detail holds a command, a path, file content,
 # output or an error text (INV-COD-10).
-CODING_TOOL_NAMES = frozenset({"terminal", "file_editor"})
+# The platform's own question before a Run may end, what there is to check (INV-COD-41), is an Action
+# too. No Assistant declares its name, so a model's call of it is refused like that of any function
+# that is not declared; the dot in it is one that no provider takes in a function's name.
+CODING_CHECK = "coding.check"
+CODING_TOOL_NAMES = frozenset({"terminal", "file_editor", CODING_CHECK})
 CODING_CALL_FINISHED = "coding_call_finished"
 CODING_SESSION_OPENED = "coding_session_opened"
 CODING_SESSION_CLOSED = "coding_session_closed"
-CODING_OPERATIONS = frozenset(
-    {
-        "command",
-        "input",
-        "reset",
-        "view",
-        "create",
-        "str_replace",
-        "insert",
-        "undo_edit",
-    }
+# What a coding Run asks outside its session (T141): the platform's web tools and the tools of
+# MCP servers, which its Assistant has only when the owner switched them on.
+MCP_CALL = "mcp_call"
+CODING_OUTSIDE_OPERATIONS = frozenset(
+    {"web_search", "web_read", "web_scroll", "web_find", MCP_CALL}
+)
+CODING_OPERATIONS = (
+    frozenset(
+        {
+            "command",
+            "input",
+            "reset",
+            "view",
+            "create",
+            "str_replace",
+            "insert",
+            "undo_edit",
+            # The platform's own two calls before a Run may end (INV-COD-41): what there is to
+            # check (``coding.check``), and the run of the project's tests (``terminal``), whose
+            # exit code says whether the work passed.
+            "plan",
+            "check",
+        }
+    )
+    | CODING_OUTSIDE_OPERATIONS
 )
 # ``declined`` and ``expired``: an approve-mode call that its owner declined, or that nobody
 # decided in time, and that never ran (INV-COD-27).
@@ -110,6 +141,9 @@ CODING_EXPLORER_OUTCOMES = frozenset(
 )
 #: The most explorers that one call starts (``CODING_EXPLORERS`` is at most this).
 CODING_EXPLORERS_MAX = 8
+#: The most calls of one reply that run at the same time (``CODING_CALLS_TOGETHER`` is at most
+#: this, INV-COD-44).
+CODING_TOGETHER_MAX = 8
 # Condensation of a coding Run's context (phase 3, INV-COD-12, INV-COD-13): a mask boundary
 # moved, old whole exchanges were left out, or a summary was stored. No detail holds a text: the
 # boundary and summary are message ids, the sizes are token counts, and a summary's digest is the
@@ -135,3 +169,22 @@ CODING_CLOSE_REASONS = frozenset(
         "git_changed",
     }
 )
+
+
+def outside_operation(tools: Any, arguments: Any) -> Optional[str]:
+    """What a call did outside the session of a coding Run, or None for any other call.
+
+    ``tools`` is the Run's own snapshot, ``arguments`` what the call's Action holds: the engine
+    keeps the operation of such a call there and nothing else. For a Run without the coding tool
+    the same tools are what they always were.
+    """
+    if not isinstance(arguments, dict) or set(arguments) != {"operation"}:
+        return None
+    operation = arguments["operation"]
+    if not isinstance(operation, str) or operation not in CODING_OUTSIDE_OPERATIONS:
+        return None
+    declared = any(
+        isinstance(tool, dict) and tool.get("type") == "coding"
+        for tool in (tools if isinstance(tools, list) else ())
+    )
+    return operation if declared else None

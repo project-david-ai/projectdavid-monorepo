@@ -162,6 +162,7 @@ class ExecutionLedgerService:
             "exit_code",
             "output_chars",
             "truncated",
+            "together",
             "mode",
             "environment",
             "calls",

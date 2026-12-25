@@ -109,6 +109,7 @@ def worker(
         w
     )
     w._flag_empty_turn = QwenBaseWorker._flag_empty_turn.__get__(w)
+    w._judge_turn = QwenBaseWorker._judge_turn.__get__(w)
     w._completion_budget = QwenBaseWorker._completion_budget.__get__(w)
     w.events = []
     w.stop = asyncio.Event()
