@@ -4,14 +4,16 @@ Sync Impact Report (7.1.0)
   It takes effect when the pull request that carries it merges: a coding Run over long work (spec 016, tasks
   T222 to T227), which the maintainer asked for on 2026-12-25, after a study of the loops and tools of Claude
   Code and OpenHands.
-- Principle modified: X gains two sentences on coding Runs. Before the platform runs a Run's tests it may have
-  the change read once by a call of the model that has seen nothing of the Run: the call is admitted and
-  recorded like every other, has no tools, proves nothing and takes none of the check's tries. And each call
-  stays bounded also on a model whose window holds far more than a Run has use for: the context is condensed
-  to a working size well under it. Why: a test sees only what it asks for, and a case that the task names, a
-  scratch file or an edit that the task does not need pass every check; and with a window of a million tokens a
-  long Run sent up to 700,000 of them with every call before it condensed. The invariants line gains
-  INV-COD-12, INV-COD-13 and INV-COD-55.
+- Principle modified: X gains three sentences on coding Runs. A Run that goes in circles, its calls only
+  repeating what earlier ones gave, is told and then stopped as failed, and no Run is stopped for how long it
+  takes or what it costs (tasks T219 to T221, asked for the same day). Before the platform runs a Run's tests
+  it may have the change read once by a call of the model that has seen nothing of the Run: the call is
+  admitted and recorded like every other, has no tools, proves nothing and takes none of the check's tries.
+  And each call stays bounded also on a model whose window holds far more than a Run has use for: the context
+  is condensed to a working size well under it. Why: a test sees only what it asks for, and a case that the
+  task names, a scratch file or an edit that the task does not need pass every check; and with a window of a
+  million tokens a long Run sent up to 700,000 of them with every call before it condensed. The invariants
+  line gains INV-COD-12, INV-COD-13, INV-COD-54 and INV-COD-55.
 - Invariants: INV-COD-55 (the change is read once before its tests) is new; INV-COD-12, INV-COD-13 and
   INV-COD-41 are restated. 35 new test functions and 92 new required mutants.
 - Sections unchanged: principles I to IX and XI; Domain model and invariant catalogue; Development workflow
@@ -886,7 +888,9 @@ not the call's; and a cancel is honoured from any process and is final. A coding
 (principle IX) lives inside one attempt and is closed with it. A coding Run that may have changed its
 workspace is never completed on its model's word: the platform itself runs the project's own tests on the
 work, held against the state that the task began with, and work that they do not bear out ends as failed
-and says so. Once in a Run, before those tests, the platform may have the change read by a call of the Run's
+and says so. A coding Run that goes in circles, its calls only repeating what earlier ones gave, is told so and
+then ends as failed: its progress decides this, and no Run is stopped for how long it takes or what it costs.
+Once in a Run, before those tests, the platform may have the change read by a call of the Run's
 model that has seen nothing of the Run; such a call is admitted and recorded like every other, has no tools,
 proves nothing and takes none of the tries of the check, and what it finds reaches the Run as the platform's
 words. A call of a coding Run stays bounded also on a model whose window holds far more than the Run has use
@@ -906,9 +910,10 @@ word that changes at the beginning is paid for at each of them without an answer
 That work holds is said by the one who did it, a word that costs nothing: for code there is evidence, the
 project's own tests, and only the platform can say that they ran. A test sees only what it asks for, so a
 reader that did not write the change may look at it once, and a long Run pays for its whole context again
-with each call, so its size is the platform's to bound.
+with each call, so its size is the platform's to bound. A Run that only repeats itself pays at every step and
+gets nowhere, while a long one that moves on must not be cut short.
 Invariants: INV-HRN-01 to 10, INV-RUN-08, INV-CNV-10, INV-INF-18, INV-COD-12, INV-COD-13, INV-COD-37,
-INV-COD-38, INV-COD-41 to INV-COD-43, INV-COD-55, PI-15, PI-16.
+INV-COD-38, INV-COD-41 to INV-COD-43, INV-COD-54, INV-COD-55, PI-15, PI-16.
 
 ### XI. Authority is decided by the platform, never by the model or by a field a client can write
 
