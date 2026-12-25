@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from src.api.entities_api.clients.bedrock_models import (
     resolve_managed_model_id,
     to_public_model_id,
+    validate_reasoning_effort,
 )
 from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.db.isolation import read_committed
@@ -132,6 +133,7 @@ class RunService:
             last_error=r.last_error,
             max_completion_tokens=r.max_completion_tokens,
             max_prompt_tokens=r.max_prompt_tokens,
+            reasoning_effort=getattr(r, "reasoning_effort", None),
             meta_data=self._ensure_dict(r.meta_data),
             model=to_public_model_id(r.model or "") if public else (r.model or ""),
             object=r.object or "thread.run",
@@ -335,6 +337,26 @@ class RunService:
                 resolve_managed_model_id(effective_model) or effective_model
             )
 
+            # Resolve reasoning_effort: explicit Run override must be valid for
+            # the effective model; inherited Assistant defaults clear gracefully
+            # if this Run overrides the model to one without configurable effort.
+            requested_effort = getattr(run_data, "reasoning_effort", None)
+            if requested_effort is not None:
+                try:
+                    effective_reasoning_effort = validate_reasoning_effort(
+                        effective_model, requested_effort
+                    )
+                except ValueError as exc:
+                    raise HTTPException(status_code=422, detail=str(exc)) from exc
+            else:
+                inherited_effort = getattr(assistant, "reasoning_effort", None)
+                try:
+                    effective_reasoning_effort = validate_reasoning_effort(
+                        effective_model, inherited_effort
+                    )
+                except ValueError:
+                    effective_reasoning_effort = None
+
             new_run = Run(
                 id=UtilsInterface.IdentifierService.generate_run_id(),
                 user_id=user_id,
@@ -342,6 +364,7 @@ class RunService:
                 thread_id=run_data.thread_id,
                 status=StatusEnum.queued,
                 model=effective_model,
+                reasoning_effort=effective_reasoning_effort,
                 instructions=run_data.instructions,
                 tools=effective_tools,
                 temperature=getattr(run_data, "temperature", assistant.temperature),

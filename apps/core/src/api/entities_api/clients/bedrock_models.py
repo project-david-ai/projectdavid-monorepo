@@ -313,6 +313,34 @@ def may_reuse_prompts(model: str) -> bool:
     return spec is not None and spec.prompt_reuse
 
 
+def validate_reasoning_effort(model: str | None, effort: object) -> str | None:
+    """Normalize and validate an explicit reasoning_effort against model support.
+
+    Returns None when effort is None. Raises ValueError when a non-null effort
+    is requested for a model without configurable support or outside its
+    verified ``supported_reasoning_efforts``.
+    """
+    if effort is None:
+        return None
+    value = getattr(effort, "value", effort)
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("Invalid reasoning_effort value.")
+    value = value.strip()
+    spec = managed_model(model) if model else None
+    supported = spec.supported_reasoning_efforts if spec is not None else ()
+    if not supported:
+        raise ValueError(
+            "The selected model does not support configurable reasoning_effort."
+        )
+    if value not in supported:
+        allowed = ", ".join(supported)
+        raise ValueError(
+            f"Unsupported reasoning_effort '{value}' for this model. "
+            f"Supported values: {allowed}."
+        )
+    return value
+
+
 QWEN_VL_COMMISSIONING_MODEL = "bedrock/qwen.qwen3-vl-235b-a22b"
 
 

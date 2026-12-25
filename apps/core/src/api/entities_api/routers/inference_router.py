@@ -17,6 +17,7 @@ from src.api.entities_api.clients.bedrock_models import (
     permits_qwen_vl_commissioning,
     resolve_managed_model_id,
     to_public_model_id,
+    validate_reasoning_effort,
 )
 from src.api.entities_api.clients.bedrock_runtime_config import BedrockRuntimeConfig
 from src.api.entities_api.clients.inference_accounting_context import (
@@ -489,6 +490,10 @@ async def completions(
         effective_model = (
             resolve_managed_model_id(raw_effective_model) or raw_effective_model
         )
+        try:
+            validate_reasoning_effort(effective_model, stream_request.reasoning_effort)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
 
         # A coding Run needs a model that can call tools (spec 016, INV-COD-01): a chat-only
         # route is refused before anything runs. Only a chat-only model costs the read.
