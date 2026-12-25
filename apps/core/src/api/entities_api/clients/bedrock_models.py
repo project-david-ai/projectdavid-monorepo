@@ -9,6 +9,9 @@ from types import MappingProxyType
 LISTED_SINCE = 1797465600  # 2026-12-17T00:00:00Z
 # OpenAI's limit on the stop sequences of one request.
 MAX_STOP_SEQUENCES = 4
+# Platform default for models with configurable reasoning_effort.
+# Deliberately independent of upstream provider defaults (e.g. Bedrock's "max").
+DEFAULT_REASONING_EFFORT = "low"
 
 
 @dataclass(frozen=True)
@@ -103,7 +106,7 @@ MODELS = MappingProxyType(
             r"kimi-v1-[0-9a-f]{64}",
             _ERGO_USAGE,
             vision=True,
-            reasoning_effort="low",
+            reasoning_effort=DEFAULT_REASONING_EFFORT,
             supported_reasoning_efforts=(
                 "none",
                 "low",
@@ -123,7 +126,7 @@ MODELS = MappingProxyType(
             r"kimi-v1-[0-9a-f]{64}",
             _ERGO_USAGE,
             vision=True,
-            reasoning_effort="low",
+            reasoning_effort=DEFAULT_REASONING_EFFORT,
             supported_reasoning_efforts=(
                 "none",
                 "low",
@@ -339,6 +342,28 @@ def validate_reasoning_effort(model: str | None, effort: object) -> str | None:
             f"Supported values: {allowed}."
         )
     return value
+
+
+def resolve_reasoning_effort(
+    model: str | None,
+    *,
+    request_effort: object = None,
+    run_effort: object = None,
+    assistant_effort: object = None,
+) -> str | None:
+    """Resolve effective reasoning_effort in strict precedence order:
+
+    request -> Run -> Assistant -> platform model default.
+    """
+    spec = managed_model(model) if model else None
+    if spec is None or not spec.supported_reasoning_efforts:
+        if request_effort is not None:
+            validate_reasoning_effort(model, request_effort)
+        return spec.reasoning_effort if spec is not None else None
+    for candidate in (request_effort, run_effort, assistant_effort):
+        if candidate is not None:
+            return validate_reasoning_effort(model, candidate)
+    return spec.reasoning_effort or DEFAULT_REASONING_EFFORT
 
 
 QWEN_VL_COMMISSIONING_MODEL = "bedrock/qwen.qwen3-vl-235b-a22b"

@@ -17,7 +17,10 @@ from projectdavid_common.utilities.logging_service import LoggingUtility
 from projectdavid_common.validation import StatusEnum
 
 from src.api.entities_api.cache.assistant_cache import AssistantCache
-from src.api.entities_api.clients.bedrock_models import is_managed_vision_model
+from src.api.entities_api.clients.bedrock_models import (
+    is_managed_vision_model,
+    resolve_reasoning_effort,
+)
 from src.api.entities_api.clients.inference_accounting_context import (
     managed_research_scope_matches,
 )
@@ -347,9 +350,11 @@ class QwenBaseWorker(
             # CAPTURE REAL USER ID
             # ------------------------------------------------------------------
             run_instructions = None
+            run_reasoning_effort = None
             try:
                 run = await self._native_exec.retrieve_run(run_id)
                 run_instructions = run.instructions
+                run_reasoning_effort = getattr(run, "reasoning_effort", None)
                 self._run_user_id = run.user_id
                 if self.MANAGED_BEDROCK and is_managed_vision_model(pre_mapped_model):
                     if not self._run_user_id or run.thread_id != thread_id:
@@ -504,7 +509,25 @@ class QwenBaseWorker(
             )
 
             if self.MANAGED_BEDROCK:
-                request_options = self._managed_request_options(model, _max_tokens)
+                effective_reasoning_effort = resolve_reasoning_effort(
+                    pre_mapped_model,
+                    request_effort=kwargs.get("reasoning_effort"),
+                    run_effort=(
+                        run_reasoning_effort
+                        if self.assistant_id == _original_assistant_id
+                        else None
+                    ),
+                    assistant_effort=self.assistant_config.get("reasoning_effort"),
+                )
+                request_options = (
+                    self._managed_request_options(
+                        model,
+                        _max_tokens,
+                        reasoning_effort=effective_reasoning_effort,
+                    )
+                    if effective_reasoning_effort is not None
+                    else self._managed_request_options(model, _max_tokens)
+                )
                 ctx = self._apply_managed_prompt_cache(ctx, request_options, run=run)
             else:
                 request_options = {

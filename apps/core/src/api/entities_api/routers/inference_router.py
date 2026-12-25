@@ -452,6 +452,10 @@ async def completions(
         # Resolve it server-side after authorization, independently of the
         # SDK transport. Preserve existing budgets for other execution roles.
         execution_options = {}
+        if stream_request.reasoning_effort is not None:
+            execution_options["reasoning_effort"] = (
+                stream_request.reasoning_effort.value
+            )
         assistant = await native.retrieve_assistant(run.assistant_id)
         if assistant is None:
             raise HTTPException(status_code=404, detail="Assistant not found.")
