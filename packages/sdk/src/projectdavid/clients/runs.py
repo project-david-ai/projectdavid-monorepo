@@ -7,7 +7,11 @@ from typing import Any, Callable, Dict, List, Literal, Optional, Union
 import httpx
 import requests
 from projectdavid_common import UtilsInterface, ValidationInterface
-from projectdavid_common.validation import StatusEnum, TruncationStrategy
+from projectdavid_common.validation import (
+    ReasoningEffort,
+    StatusEnum,
+    TruncationStrategy,
+)
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sseclient import SSEClient
 
@@ -148,6 +152,7 @@ class RunsClient(BaseAPIClient):
         temperature: float = 1.0,
         top_p: float = 1.0,
         truncation_strategy: Optional[TruncationStrategy] = None,
+        reasoning_effort: Optional[Union[str, ReasoningEffort]] = None,
     ) -> Any:
         meta_data = meta_data or {}
         tool_choice = tool_choice or "none"
@@ -181,6 +186,7 @@ class RunsClient(BaseAPIClient):
             temperature=temperature,
             top_p=top_p,
             truncation_strategy=truncation_strategy,
+            reasoning_effort=reasoning_effort,
         )
 
         logging_utility.info(
@@ -190,7 +196,7 @@ class RunsClient(BaseAPIClient):
         )
 
         try:
-            payload_dict = run_payload.model_dump(exclude_none=True)
+            payload_dict = run_payload.model_dump(mode="json", exclude_none=True)
             resp = self.client.post("/v1/runs", json=payload_dict)
             resp.raise_for_status()
             run_out = ent_validator.Run(**resp.json())

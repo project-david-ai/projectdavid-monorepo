@@ -53,6 +53,13 @@
 
 * **mcp:** expose server credential rotation ([62760ca](https://github.com/project-david-ai/projectdavid/commit/62760caebbe0cea5bf9d63dff1f150f74a633a72))
 
+## [1.130.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/sdk-v1.129.0...sdk-v1.130.0) (2026-12-25)
+
+
+### Features
+
+* **common,orm,core,sdk:** configurable reasoning_effort for Kimi models ([6b60cb1](https://github.com/project-david-ai/projectdavid-monorepo/commit/6b60cb1631646e724cfc3dd082ae294f90e22d3f))
+
 ## [1.129.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/sdk-v1.128.0...sdk-v1.129.0) (2026-12-25)
 
 

@@ -442,6 +442,11 @@ class Run(Base):
     last_error = Column(String(256), nullable=True)
     max_completion_tokens = Column(Integer, nullable=True)
     max_prompt_tokens = Column(Integer, nullable=True)
+    reasoning_effort = Column(
+        String(16),
+        nullable=True,
+        comment="Requested or snapshotted reasoning effort for supported models.",
+    )
 
     meta_data = Column(MutableDict.as_mutable(JSON), nullable=True, default=dict)
 
@@ -523,6 +528,11 @@ class Assistant(Base):
         default=2048,
         server_default="2048",
         comment="Maximum tokens to generate per inference pass. Overrides provider defaults at runtime.",
+    )
+    reasoning_effort = Column(
+        String(16),
+        nullable=True,
+        comment="Default reasoning effort for supported models. NULL inherits the model default.",
     )
 
     tool_resources = Column(

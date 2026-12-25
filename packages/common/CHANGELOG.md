@@ -34,6 +34,14 @@
 
 * add public execution ledger response contracts ([df4377b](https://github.com/project-david-ai/entities-common/commit/df4377bef1ac334c3b45debc0d8993c897a3bfac))
 
+## [0.85.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/common-v0.84.1...common-v0.85.0) (2026-12-25)
+
+
+### Features
+
+* **common,orm,core,sdk:** configurable reasoning_effort for Kimi models ([6b60cb1](https://github.com/project-david-ai/projectdavid-monorepo/commit/6b60cb1631646e724cfc3dd082ae294f90e22d3f))
+* **common,orm,core:** add reasoning_effort schema, ORM, migration and Bedrock capability primitives ([bd1db9d](https://github.com/project-david-ai/projectdavid-monorepo/commit/bd1db9d9cd1d359f248129bde8a329e96dfb78e5))
+
 ## [0.84.1](https://github.com/project-david-ai/projectdavid-monorepo/compare/common-v0.84.0...common-v0.84.1) (2026-12-24)
 
 

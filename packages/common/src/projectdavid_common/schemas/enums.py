@@ -10,6 +10,21 @@ class ProviderEnum(str, Enum):
     local = "local"
 
 
+class ReasoningEffort(str, Enum):
+    """Canonical reasoning effort levels accepted across model contracts.
+
+    Individual models declare which subset they support; unsupported values
+    for a target model must be rejected server-side rather than ignored.
+    """
+
+    none = "none"
+    low = "low"
+    medium = "medium"
+    high = "high"
+    xhigh = "xhigh"
+    max = "max"
+
+
 class StatusEnum(str, Enum):
     deleted = "deleted"
     active = "active"

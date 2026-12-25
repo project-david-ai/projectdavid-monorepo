@@ -2,6 +2,7 @@ from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
 
+from projectdavid_common.schemas.enums import ReasoningEffort
 from projectdavid_common.schemas.vectors_schema import VectorStoreRead
 
 from ..constants.tools import PLATFORM_TOOLS
@@ -47,6 +48,10 @@ class AssistantCreate(BaseModel):
         None,
         ge=1,
         description="Maximum tokens to generate per inference pass. Overrides provider defaults at runtime.",
+    )
+    reasoning_effort: Optional[ReasoningEffort] = Field(
+        None,
+        description="Optional default reasoning effort for supported models. None inherits the model default.",
     )
 
     max_turns: int = Field(
@@ -111,6 +116,7 @@ class AssistantRead(BaseModel):
     temperature: float
     response_format: str
     max_tokens: Optional[int] = None
+    reasoning_effort: Optional[ReasoningEffort] = None
 
     max_turns: int
     agent_mode: bool
@@ -138,6 +144,10 @@ class AssistantUpdate(BaseModel):
         None,
         ge=1,
         description="Maximum tokens to generate per inference pass. Overrides provider defaults at runtime.",
+    )
+    reasoning_effort: Optional[ReasoningEffort] = Field(
+        None,
+        description="Optional default reasoning effort for supported models. None clears the override.",
     )
 
     max_turns: Optional[int] = Field(None, ge=1)

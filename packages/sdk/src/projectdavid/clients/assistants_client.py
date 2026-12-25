@@ -1,6 +1,6 @@
 # src/projectdavid/clients/assistants.py
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Union
 
 import httpx
 from dotenv import load_dotenv
@@ -140,6 +140,7 @@ class AssistantsClient(BaseAPIClient):
         temperature: float = 1.0,
         response_format: str = "auto",
         max_tokens: Optional[int] = None,  # ← ADDED
+        reasoning_effort: Optional[Union[str, ent_validator.ReasoningEffort]] = None,
         # --- Agentic Parameters (Level 3) ---
         max_turns: int = 1,
         agent_mode: bool = False,
@@ -169,6 +170,7 @@ class AssistantsClient(BaseAPIClient):
             "temperature": temperature,
             "response_format": response_format,
             "max_tokens": max_tokens,  # ← ADDED
+            "reasoning_effort": reasoning_effort,
             "max_turns": max_turns,
             "agent_mode": agent_mode,
             "web_access": web_access,
@@ -183,7 +185,7 @@ class AssistantsClient(BaseAPIClient):
             logging_utility.info("Creating assistant name=%s model=%s", name, model)
 
             resp = self._request_with_retries(
-                "POST", "/v1/assistants", json=validated.model_dump()
+                "POST", "/v1/assistants", json=validated.model_dump(mode="json")
             )
             created = self._parse_response(resp)
             validated_resp = ent_validator.AssistantRead(**created)
@@ -232,7 +234,7 @@ class AssistantsClient(BaseAPIClient):
         """
         Update an assistant.
         Supported kwargs include: model, name, instructions, tools,
-        agent_mode, web_access, deep_research, engineer, etc.
+        reasoning_effort, agent_mode, web_access, deep_research, engineer, etc.
         """
         logging_utility.info("Updating assistant id=%s", assistant_id)
 
@@ -245,7 +247,7 @@ class AssistantsClient(BaseAPIClient):
             resp = self._request_with_retries(
                 "PUT",
                 f"/v1/assistants/{assistant_id}",
-                json=validated_updates.model_dump(exclude_unset=True),
+                json=validated_updates.model_dump(mode="json", exclude_unset=True),
             )
             data = self._parse_response(resp)
             return ent_validator.AssistantRead(**data)
