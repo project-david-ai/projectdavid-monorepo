@@ -48,7 +48,8 @@ def run(*args, timeout=300):
 
 def compose(*args, timeout=300):
     return run('docker', 'compose', '-p', 'projectdavid-runtime', '-f', 'docker-compose.yml',
-               '-f', 'docker-compose.override.yml', *args, timeout=timeout)
+               '-f', '.projectdavid-billing.yml',
+               '-f', 'docker-compose.production.yml', *args, timeout=timeout)
 
 
 def image_id(ref):
@@ -179,11 +180,40 @@ def recreate(service):
     compose('up', '-d', '--no-deps', '--pull', 'never', '--force-recreate', service, timeout=timeout)
 
 
+
+def validate_platform_storage(model):
+    """Validate production storage using Platform 1.54.0."""
+    result = subprocess.run(
+        [
+            "/usr/bin/sudo", "-n", "-u", "ubuntu", "-H",
+            "/home/ubuntu/venvs/projectdavid-platform-1.54.0/bin/python",
+            "-I", "-B", "-c",
+            "import json, sys; "
+            "from importlib.metadata import version; "
+            "from projectdavid_platform.runtime_storage import validate_storage; "
+            "sys.exit(2) if version(\"projectdavid-platform\") != \"1.54.0\" else None; "
+            "validate_storage(json.load(sys.stdin), \"s3\")",
+        ],
+        cwd=ROOT,
+        input=json.dumps(model),
+        text=True,
+        capture_output=True,
+        timeout=60,
+        check=False,
+    )
+
+    if result.returncode:
+        raise RuntimeError("Platform production storage validation failed")
+
+    print("Platform 1.54.0 storage validation passed", flush=True)
+
+
 def deploy(version, digests, apply=False):
     target = refs(version, digests)
     base = ROOT / 'docker-compose.yml'
     original = base.read_bytes()
     before = config()
+    validate_platform_storage(before)
     others = companions(before)
     proposed = replace_images(original.decode(), target, others).encode()
     moving = SERVICES + others

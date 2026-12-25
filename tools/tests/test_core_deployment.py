@@ -35,6 +35,75 @@ WITH_PLANE = BASE + ''.join(f'  {s}:\n    image: {host.REPO}api:1.72.0\n' for s 
 
 
 class DeploymentTests(unittest.TestCase):
+    def test_unified_production_compose_assembly(self):
+        with patch.object(host, 'run') as run:
+            host.compose('config', '--format', 'json', timeout=60)
+        run.assert_called_once_with(
+            'docker', 'compose', '-p', 'projectdavid-runtime',
+            '-f', 'docker-compose.yml',
+            '-f', '.projectdavid-billing.yml',
+            '-f', 'docker-compose.production.yml',
+            'config', '--format', 'json', timeout=60,
+        )
+
+    def test_platform_storage_validation_contract(self):
+        model = {'services': {}}
+        with patch.object(host.subprocess, 'run') as run:
+            run.return_value.returncode = 0
+            host.validate_platform_storage(model)
+
+        args, kwargs = run.call_args
+        self.assertEqual(args[0][:6], [
+            '/usr/bin/sudo', '-n', '-u', 'ubuntu', '-H',
+            '/home/ubuntu/venvs/projectdavid-platform-1.54.0/bin/python',
+        ])
+        self.assertEqual(args[0][6:9], ['-I', '-B', '-c'])
+        self.assertIn('1.54.0', args[0][-1])
+        self.assertIn('validate_storage(json.load(sys.stdin), "s3")', args[0][-1])
+        self.assertEqual(json.loads(kwargs['input']), model)
+        self.assertEqual(kwargs['cwd'], host.ROOT)
+        self.assertEqual(kwargs['timeout'], 60)
+        self.assertTrue(kwargs['capture_output'])
+
+    def test_platform_storage_validation_fails_closed(self):
+        with patch.object(host.subprocess, 'run') as run:
+            run.return_value.returncode = 2
+            with self.assertRaisesRegex(
+                RuntimeError, 'Platform production storage validation failed'
+            ):
+                host.validate_platform_storage({'services': {}})
+
+    def test_invalid_storage_blocks_deployment_before_side_effects(self):
+        for apply in (False, True):
+            with self.subTest(apply=apply), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                base = root / 'docker-compose.yml'
+                base.write_bytes(BASE.encode())
+                model = {'services': {}}
+
+                with (
+                    patch.object(host, 'ROOT', root),
+                    patch.object(host, 'config', return_value=model),
+                    patch.object(
+                        host, 'validate_platform_storage',
+                        side_effect=RuntimeError('Invalid production storage'),
+                    ) as validate,
+                    patch.object(host, 'run') as run,
+                    patch.object(host, 'atomic_write') as write,
+                    patch.object(host, 'recreate') as recreate,
+                ):
+                    with self.assertRaisesRegex(
+                        RuntimeError, 'Invalid production storage'
+                    ):
+                        host.deploy('1.74.1', DIGESTS, apply=apply)
+
+                    validate.assert_called_once_with(model)
+                    run.assert_not_called()
+                    write.assert_not_called()
+                    recreate.assert_not_called()
+
+                self.assertEqual(base.read_bytes(), BASE.encode())
+
     def test_import_does_not_require_linux_lock_module(self):
         with patch.dict(sys.modules, {'fcntl': None}):
             load('core-production')
@@ -132,6 +201,7 @@ class DeploymentTests(unittest.TestCase):
             base.write_bytes(BASE.encode())
             config = {'services': {s: {'image': f'{host.REPO}{s}:1.72.0'} for s in host.SERVICES}}
             with (patch.object(host, 'ROOT', root), patch.object(host, 'config', return_value=config),
+                      patch.object(host, 'validate_platform_storage'),
                   patch.object(host, 'live_id', return_value='old'), patch.object(host, 'image_id', return_value='old'),
                   patch.object(host, 'container', return_value='cid'), patch.object(host, 'healthy'),
                   patch.object(host, 'db_revision', return_value='f2b7c91e4a63'),
@@ -165,6 +235,7 @@ class DeploymentTests(unittest.TestCase):
 
                 with (patch.object(host, 'ROOT', root), patch.object(host, 'STATE', root),
                       patch.object(host, 'config', side_effect=fake_config),
+                      patch.object(host, 'validate_platform_storage'),
                       patch.object(host, 'live_id', side_effect=old.__getitem__),
                       patch.object(host, 'image_id', side_effect=ids.__getitem__),
                       patch.object(host, 'container', return_value='cid'), patch.object(host, 'healthy'),
@@ -230,6 +301,7 @@ class DeploymentTests(unittest.TestCase):
 
             with (patch.object(host, 'ROOT', root), patch.object(host, 'STATE', root),
                   patch.object(host, 'config', side_effect=fake_config),
+                      patch.object(host, 'validate_platform_storage'),
                   patch.object(host, 'live_id', side_effect=old.__getitem__),
                   patch.object(host, 'image_id', side_effect=ids.__getitem__),
                   patch.object(host, 'container', return_value='cid'), patch.object(host, 'healthy'),
