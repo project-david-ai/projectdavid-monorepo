@@ -23,6 +23,7 @@ accounting scope, so it is an accounted attempt of the Run's owner wherever the 
 from __future__ import annotations
 
 import asyncio
+import functools
 import time
 from dataclasses import replace
 from typing import Any, Dict, List, Mapping, Optional, Tuple
@@ -33,7 +34,13 @@ from src.api.entities_api.clients.bedrock_models import managed_model
 from src.api.entities_api.clients.call_faults import BrokenAnswer, broke_off
 from src.api.entities_api.harness import vocabulary as v
 from src.api.entities_api.services import coding_condensation as condensation
-from src.api.entities_api.services import coding_guide, coding_tool
+from src.api.entities_api.services import (
+    coding_guide,
+    coding_progress,
+    coding_skills,
+    coding_tasks,
+    coding_tool,
+)
 from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.request_activity import run_tracked_sync
 from src.api.entities_api.utilities.conversation_truncator import ConversationTruncator
@@ -64,6 +71,9 @@ class CondensationMixin:
     _condensation_window: Optional[int] = None
     #: The estimate of the context the previous call was sent, and when (microseconds).
     _condensation_sent: Optional[Tuple[int, int]] = None
+    #: When a call of the Run's model that is none of its turns began after that one, or None:
+    #: what the provider counts for it says nothing of the estimate of the Run's calls.
+    _condensation_until: Optional[int] = None
     #: How many calls for a summary have failed in a row; a cut to the target begins anew.
     _condensation_failed: int = 0
     #: The newest message when the context was last cut because no summary could be had.
@@ -110,22 +120,37 @@ class CondensationMixin:
         )
         system = self._normalize_roles([dict(system_msg)])[0]
         items: List[condensation.Item] = []
-        guide_chars = coding_guide.most_chars(budget * condensation.CHARS_PER_TOKEN)
-        for message_id, _role, payload, steering, _turn, guide in rows:
+        room = budget * condensation.CHARS_PER_TOKEN
+        guide_chars = coding_guide.most_chars(room)
+        skills_chars = min(coding_skills.max_chars(), room // coding_guide.BUDGET_SHARE)
+        for message_id, _role, payload, steering, _turn, stored in rows:
             normalized = self._normalize_roles([payload])[0]
             if payload.get("tool_calls") and payload.get("content"):
                 # What the model wrote beside its calls goes back with them (INV-COD-35).
                 normalized["content"] = payload["content"]
+            tasks = stored.get(coding_tasks.METADATA_KEY)
             items.append(
                 condensation.Item(
-                    message_id, normalized["role"], normalized, steering=steering
+                    message_id,
+                    normalized["role"],
+                    normalized,
+                    steering=steering,
+                    tasks=tasks,
                 )
             )
+            if tasks is not None and getattr(self, "_coding", None):
+                # The list as it stands: the newest (INV-COD-53).
+                self._coding["tasks"] = tasks
+            guide = stored.get(coding_guide.METADATA_KEY)
             if guide is not None and guide_chars:
                 # What the repository tells agents (INV-COD-48): behind the result that brought
                 # it, where every later call finds it again (INV-COD-37). The answers of one turn
                 # still stand together (``Conversation``).
                 items.append(self._guide_item(message_id, guide, guide_chars))
+            skills = stored.get(coding_skills.METADATA_KEY)
+            if skills is not None and skills_chars:
+                # And its skills, alike (INV-COD-52).
+                items.append(self._skills_item(message_id, skills, skills_chars))
         # What the platform says to the model alone: the number of steps that are left, at the end
         # of the newest result (INV-COD-38), and why a reply did not end the Run (INV-COD-39).
         # Each still stands where an earlier reply of the Run was told it, so that the context
@@ -133,9 +158,27 @@ class CondensationMixin:
         # what they are.
         steps = getattr(self, "_research_turn_ceiling", None)
         mode = (getattr(self, "_coding", None) or {}).get("mode")
+        turns = {message_id: turn for message_id, *_, turn, _stored in rows if turn}
+        state = (
+            await run_tracked_sync(
+                _with_session, condensation.load_state, thread_id, owner, items
+            )
+            if owner
+            else condensation.State()
+        )
+        # A Run that goes in circles is told, and then stopped before another call of its model is
+        # paid for (INV-COD-54).
+        progress = coding_progress.read(
+            condensation.Conversation(items, state, measure),
+            turns,
+            (getattr(self, "_coding", None) or {}).setdefault("results", {}),
+        )
+        stuck = progress.stop()
+        if stuck:
+            raise stuck
         items = condensation.with_platform_lines(
             items,
-            {message_id: turn for message_id, *_, turn, _guide in rows if turn},
+            turns,
             self._coding_turn(),
             lambda step: coding_tool.steps_line(step, steps),
             lambda reason, step: coding_tool.goes_on_text(reason, step, steps),
@@ -145,13 +188,12 @@ class CondensationMixin:
                 if mode in coding_tool.WRITE_MODES
                 else {}
             ),
-        )
-        state = (
-            await run_tracked_sync(
-                _with_session, condensation.load_state, thread_id, owner, items
-            )
-            if owner
-            else condensation.State()
+            repeats=progress.after.get,
+            tasks_line=functools.partial(
+                coding_tool.tasks_line,
+                tracked=coding_tool.TASK_TRACKER
+                in coding_tool.engine_tools(getattr(self, "_coding", None)),
+            ),
         )
         # What the provider counted corrects an estimate of tokens. Core's own limit counts bytes.
         delta = (
@@ -175,7 +217,8 @@ class CondensationMixin:
                 minimal,
             )
             raise SafeError(condensation.TEXT_EXHAUSTED)
-        if size > config.condense_at * budget:
+        working = condensation.working_budget(budget, minimal, config)
+        if size > config.condense_at * working:
             conversation, size = await self._condense(
                 conversation,
                 system,
@@ -186,6 +229,7 @@ class CondensationMixin:
                 config,
                 outcome,
                 owner,
+                working,
             )
 
         context = conversation.build(system)
@@ -195,6 +239,7 @@ class CondensationMixin:
             # templates want the roles to alternate. Tool exchanges are never merged.
             context = ConversationTruncator.merge_consecutive_messages(context)
         self._condensation_sent = (conversation.size(system), _now_us())
+        self._condensation_until = None
         outcome.size_after = size
         self._condensation_outcome = outcome
         if outcome.steps:
@@ -223,6 +268,21 @@ class CondensationMixin:
             guide=True,
         )
 
+    def _skills_item(
+        self, message_id: str, skills: Mapping[str, Any], limit: int
+    ) -> condensation.Item:
+        """The repository's skills, as a call is sent their list (INV-COD-52). The Run
+        remembers which list its thread holds, like its guide."""
+        if getattr(self, "_coding", None):
+            self._coding["skills"] = skills["sha256"]
+        return condensation.Item(
+            f"{coding_skills.METADATA_KEY}:{message_id}",
+            "user",
+            {"role": "user", "content": coding_skills.message(skills, limit)},
+            guide=True,
+            kind="skills",
+        )
+
     # -- the steps -------------------------------------------------------------------------------
 
     async def _condense(
@@ -236,9 +296,14 @@ class CondensationMixin:
         config: condensation.Settings,
         outcome: condensation.Outcome,
         owner: Optional[str],
+        working: int,
     ) -> Tuple[condensation.Conversation, int]:
+        """The steps of section 2, from ``working`` (``condensation.working_budget``), which is
+        what the context is kept to; ``budget``, the most that a call may be sent, still says when
+        a context must be cut.
+        """
         harness = getattr(self._native_exec, "harness", None)
-        start, target = config.condense_at * budget, config.target * budget
+        start, target = config.condense_at * working, config.target * working
         # What a summary makes room for, and so what comes before the next one.
         growth = start - target
         may_ask, due = self._summary_is_due(conversation, growth)
@@ -270,9 +335,15 @@ class CondensationMixin:
         # as much to come as the next one waits for, where the newest exchange does.
         split = None
         if may_ask and harness is not None:
-            room = budget - growth - max(delta, 0) - conversation.always_size(system)
+            room = working - growth - max(delta, 0) - conversation.always_size(system)
             room -= self._condensation_summary_share(config)
-            split = conversation.split(min(budget // 4, int(room)))
+            # the line of edited files that the platform puts behind the summary
+            line = condensation.edited_line(
+                condensation.edited_files(conversation.items)
+            )
+            if line:
+                room -= conversation.measure.of({"role": "user", "content": line})
+            split = conversation.split(min(working // 4, int(room)))
         aim: float = budget
         if split is not None:
             summarised = await self._summarise(
@@ -383,16 +454,19 @@ class CondensationMixin:
         whole = conversation.transcript(middle)
         instruction = condensation.summary_request(whole, words)[0]
         measure = conversation.measure
+        asked = conversation.asked()
+        noted = {"role": "user", "content": condensation.asked_note(asked)}
         transcript = condensation.clip_transcript(
             whole,
             condensation.input_budget(window, max_tokens, measure.most)
-            - measure.of(instruction),
+            - measure.of(instruction)
+            - (measure.of(noted) if asked else 0),
             measure,
         )
         started = _now_us()
         try:
             text = await self._condensation_complete(
-                condensation.summary_request(transcript, words), max_tokens
+                condensation.summary_request(transcript, words, asked), max_tokens
             )
         except asyncio.CancelledError:
             raise
@@ -412,7 +486,9 @@ class CondensationMixin:
             self._summary_is_lost("it says nothing")
             return None
 
-        content = condensation.summary_content(text)
+        content = condensation.summary_content(
+            text, condensation.edited_files(conversation.items)
+        )
         attempt_id = (
             await run_tracked_sync(
                 _with_session, condensation.call_attempt_id, owner, run_id, started
@@ -512,9 +588,19 @@ class CondensationMixin:
             return 0
         estimate, since = sent
         reported = await run_tracked_sync(
-            _with_session, condensation.previous_call_size, owner, run_id, since
+            _with_session,
+            condensation.previous_call_size,
+            owner,
+            run_id,
+            since,
+            self._condensation_until,
         )
         return int(reported) - estimate if isinstance(reported, int) else 0
+
+    def _condensation_beside_turns(self) -> None:
+        """A call of the Run's model that is none of its turns begins: the correction of the
+        estimate stays that of the Run's own previous call."""
+        self._condensation_until = _now_us()
 
     def _condensation_summary_share(self, config: condensation.Settings) -> int:
         """What a summary may take of its call's output, whatever its model thinks before it."""

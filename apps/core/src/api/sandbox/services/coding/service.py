@@ -176,16 +176,44 @@ def refused(text: str, operation: str, outcome: str = "refused") -> dict[str, An
 
 def _with_opening(result: dict[str, Any], session: CodingSession) -> dict[str, Any]:
     """The answer to a call; a session's first one says that the session is new, and has what the
-    repository tells agents (INV-COD-48)."""
+    repository tells agents (INV-COD-48) and which skills it has (INV-COD-52)."""
     result["session_opened"], session.fresh = session.fresh, False
     if result["session_opened"] and session.guide is not None:
         result["guide"] = session.guide
+    if result["session_opened"] and session.skills:
+        result["skills"] = session.skills
     return result
+
+
+def checked_skill(found: Any) -> dict[str, Any] | None:
+    """What the guest says of the skill that a call read: its name, folder and other files."""
+    if not isinstance(found, dict):
+        return None
+    name, folder = found.get("name"), found.get("folder")
+    if not (
+        isinstance(name, str)
+        and helper.SKILL_NAME.fullmatch(name)
+        and isinstance(folder, str)
+    ):
+        return None
+    files = found.get("files")
+    return {
+        "name": name,
+        "folder": folder[:4096],
+        "files": [
+            item[:4096]
+            for item in (files if isinstance(files, list) else [])
+            if isinstance(item, str)
+        ][: helper.SKILL_OTHER_FILES],
+        "cut": found.get("cut") is True,
+    }
 
 
 def operation_of(tool: str, arguments: Mapping[str, Any]) -> str:
     if tool == "check":
         return "check"
+    if tool == "invoke_skill":
+        return "skill"
     if tool == "terminal":
         if arguments.get("reset"):
             return "reset"
@@ -462,8 +490,9 @@ class CodingService:
         if not admission.parent_run_id:
             # An explorer answers one question of the Run that sent it, which knows the guide.
             config["guide_bytes"] = settings.guide_bytes
+            config["skills"] = True
         try:
-            session.guide = await session.channel.start(config)
+            session.guide, session.skills = await session.channel.start(config)
         except SessionFailed:
             session.closed_reason = "sandbox_error"
             await session.kill()
@@ -899,6 +928,11 @@ class CodingService:
                     return refused(TEXT_PARAMETER, operation)
                 request["timeout"] = timeout
             return request
+        if tool == "invoke_skill":
+            name = arguments.get("name")
+            if not isinstance(name, str) or not 0 < len(name) <= 64:
+                return refused(TEXT_PARAMETER, operation)
+            return {"op": "skill", "name": name}
         if tool == "check":
             check = work_check.request_of(arguments)
             if check is None or admission.mode != "build" or admission.parent_run_id:
@@ -1146,6 +1180,13 @@ class CodingService:
             "edit": edit,
             "background": background,
             **({"new_shell": True} if result.get("new_shell") is True else {}),
+            **(
+                {"skill": skill}
+                if operation == "skill"
+                and outcome == "ok"
+                and (skill := checked_skill(result.get("skill")))
+                else {}
+            ),
             **(
                 {"check": work_check.clean(result.get("check"))}
                 if operation == "check" and outcome != "refused"

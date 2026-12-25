@@ -2604,10 +2604,11 @@ invariants:
       operation, the outcome, the exit code, sizes and durations (an explore call with its outcome and
       its explorers' numbers, INV-COD-28). The Action also says what became of the commands in the
       background (INV-COD-46), whether the session had taken another one's place, and which file for
-      agents the repository has, by its name and its size (INV-COD-48). Neither the Action nor the
-      ledger nor a log line holds a command, a note, a path, file content, the text of that file,
-      output, an error text, an explorer's task or its report, what a call outside the session asked
-      (INV-COD-50) or what it was told.
+      agents the repository has, by its name and its size (INV-COD-48), and how many skills
+      (INV-COD-52). Neither the Action nor the ledger nor a log line holds a command, a note, a path,
+      file content, the text of that file, a skill's name or text, a task of the Run's list
+      (INV-COD-53), output, an error text, an explorer's task or its report, what a call outside the
+      session asked (INV-COD-50) or what it was told.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/coding_tool.py::stored_arguments
@@ -2646,22 +2647,27 @@ invariants:
       that order) less the call's completion budget and a margin, the larger of 1,024 tokens and 2%
       of the window; a managed vision model, which Core itself sends no more than 131,072 bytes at
       once, has no larger budget than that, and its contexts are measured as that limit counts them.
-      Every context that the Run sends keeps the system message, the task, the Run's own request and
-      the newest text that the repository has for agents (INV-COD-48) in full, holds only whole tool
+      Every context that the Run sends keeps the system message, the task, the Run's own request,
+      the newest text that the repository has for agents (INV-COD-48) and the newest list of its
+      skills (INV-COD-52) in full, has the newest task list again where what wrote it is summarised or
+      left out (INV-COD-53), holds only whole tool
       exchanges and keeps the Run's newest exchange and what follows it, or its request and what
       follows that until it has one; its estimated size is within the budget. Of any one exchange it
       holds at most half of the budget, or a quarter, an eighth and so on where the system message and
       the task leave little: the longest results are shown shorter, the same in every call of the Run,
       with their start, their end and a line between them that says how much is missing and where it
       is. The thread keeps them whole, and neither what one reply brought nor what an earlier Run
-      left ends a Run. An exchange that the thread does not hold whole is completed in what a call
+      left ends a Run. A context is condensed to the input budget, or to less where the window is
+      much larger than a long Run has use for (`CODING_CONDENSE_WINDOW`, 400,000 tokens by
+      default and from 100,000 up), never to less than twice what no step can leave out; the budget still says when a
+      context must be cut. An exchange that the thread does not hold whole is completed in what a call
       sees, never in the thread: each call has one answer, directly behind it and in the order of
       the calls, the first that came, wherever the thread holds it; a call that has none (its Run
       was cancelled, or its worker was lost) has the fixed words that its outcome is not known; and
       a tool message that answers no call is left out. A worker that reads its model's calls from
       the text may keep them in the thread as text, without ids: the results directly behind such a
       message are its answers, the model is sent them as text too, and the exchange is kept whole,
-      completed, masked and summarised as any other. Past a share of the budget, the condensation
+      completed, masked and summarised as any other. Past a share of that size, the condensation
       first masks old tool outputs and long file contents (never in the newest exchange, and in the
       newest that the operator keeps, ten by default, only where nothing else makes room before the
       next summary is due, INV-COD-13), then summarises the middle, then leaves out the oldest whole
@@ -2673,6 +2679,7 @@ invariants:
       - apps/core/src/api/entities_api/services/coding_condensation.py::settings
       - apps/core/src/api/entities_api/services/coding_condensation.py::context_window
       - apps/core/src/api/entities_api/services/coding_condensation.py::input_budget
+      - apps/core/src/api/entities_api/services/coding_condensation.py::working_budget
       - apps/core/src/api/entities_api/services/coding_condensation.py::Measure
       - apps/core/src/api/entities_api/services/coding_condensation.py::Conversation
       - apps/core/src/api/entities_api/services/coding_condensation.py::exchange_payloads
@@ -2701,7 +2708,10 @@ invariants:
       calls are: an attempt of the Run's owner under the Run's attempt, which the event names. It is
       a whole reply, in the model's answer alone: one that its limit of output tokens cut off, or
       that broke off, is no summary, and neither is one so long that no call could be sent beside it;
-      it is asked for in as many words as it has output for. The next one is asked for when as much
+      it is asked for in as many words as it has output for. The call is told what the user asked
+      for, which stays in the context and is not in what it summarises. Behind its words the platform
+      names the files that editor calls of the thread were to change, from the calls themselves, the
+      newest of them in a bounded line, newest last. The next one is asked for when as much
       has come as a summary makes room for, the share between the start and the target of
       condensation, however much of the context the task takes, and where masking makes no room, not
       before a third of that; it covers what was left out since the last one. When a call for one
@@ -2715,6 +2725,7 @@ invariants:
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/coding_condensation.py::load_state
+      - apps/core/src/api/entities_api/services/coding_condensation.py::edited_files
       - apps/core/src/api/entities_api/services/coding_condensation.py::call_attempt_id
       - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_summarise
       - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_condense
@@ -3138,7 +3149,8 @@ invariants:
     aggregate: WorkspaceSession
     rule: >-
       A Run whose snapshot declares the coding tool in approve mode is offered build mode's tools and
-      works in a build session, and each of its calls but a view runs only after its owner said yes:
+      works in a build session, and each of its calls but a view, the read of a skill (INV-COD-52)
+      and a call of the task list (INV-COD-53) runs only after its owner said yes:
       until then the call's Action is marked as waiting, the Run waits for its client, the owner's
       stream is told all that the call would do, no text of it cut, whether it is about a command in
       the background and which (INV-COD-46), what the model says that it is for (INV-COD-47) and for
@@ -3563,8 +3575,9 @@ invariants:
       httpx makes for a client of its own. Each call's context begins with all that the call before
       it was sent, so a prompt cache can serve it, until the context is condensed (INV-COD-13): the
       clock of the system message stands still (INV-RUN-08), each line that named
-      the steps left stays where it was (INV-COD-38), and so does each message that said why a reply
-      did not end the Run (INV-COD-39).
+      the steps left stays where it was (INV-COD-38), and so does each that named the open steps of a
+      task list (INV-COD-53) and each message that said why a reply did not end the Run
+      (INV-COD-39).
     status: enforced
     code:
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
@@ -3582,7 +3595,8 @@ invariants:
       A coding Run's model knows how many steps its task has and how a task ends. A step is one
       reply of the model, however many tools it calls. The budget is the `max_turns` that the Run
       took over from its Assistant when it was created, if the owner allowed more than one turn
-      there, and never more than the engine gives every Run (200); the Run's record names it, and a
+      there, and never more than 500, which it also gets where the owner named no number (other
+      Runs keep the engine's 200); the Run's record names it, and a
       Run that uses it up fails in the fixed words (INV-HRN-05). The instruction block says the
       number, and that a reply without a tool call ends the task. From the middle of the budget on
       the newest tool result of each call, or behind it the message that follows a cut-off reply
@@ -3712,8 +3726,8 @@ invariants:
       project's tests: an Action `coding.check`, which runs nothing of the project. When nothing
       changed, or only documents, the Run ends as it always did; a document is known by all of its
       name and what tools wrote by its place, so that no code passes for either, and what tests compare
-      with is none wherever it is kept. Otherwise the engine itself makes
-      the call that runs the tests. Its command is the one that the Assistant's owner named
+      with is none wherever it is kept. Otherwise the change is read first, once
+      in a Run (INV-COD-55), and the engine itself makes the call that runs the tests. Its command is the one that the Assistant's owner named
       (`test_command`), else what the project declares, in the state before the work that is to be
       proved, and after that in the present one; no word and no argument of the model is part of it, and a
       model's call of the name `coding.check` is refused. The call stands in the thread, in the
@@ -3822,8 +3836,10 @@ invariants:
       change the starting state. That state is mounted in an empty folder that the environment's
       root has already, for nothing is made in a root for a session; a root without one is refused
       when the service starts. When the workspace changed under the tests the result does not count.
-      The whole suites have a time of their own (`CODING_CHECK_SECONDS`, 600 seconds as a default);
-      what did not run in it is said openly, and so are new files of code or of test settings that a
+      The whole suites have a time of their own (`CODING_CHECK_SECONDS`, 600 seconds as a default),
+      of which one run gets 120 seconds at most once the task's own tests or those near its change
+      have run; a command whose
+      tests cannot be chosen by file keeps all of it. What did not run is said openly, and so are new files of code or of test settings that a
       `.gitignore` leaves out, which run with the tests and are in no download, a command that the Run itself declared, what
       it changed of what the tests run with, and installed packages that it patched, which both states share. The
       guest gives each state of the work a name, a digest of what is changed, of what it is compared
@@ -4128,6 +4144,45 @@ invariants:
       - apps/core/src/api/entities_api/services/coding_outside.py::answered
       - apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::handle_web_call
       - apps/core/src/api/entities_api/services/message_service.py::_reject_reserved_metadata
+  - id: INV-COD-55
+    kind: aggregate
+    context: coding
+    aggregate: WorkspaceSession
+    rule: >-
+      Before the platform runs the tests at the end of a coding Run, the Run's change is read once:
+      one call of the Run's model with no tools, accounted like the Run's other calls, that is sent
+      what the owner wrote in the thread, the agent's reply that the newest of it answers, the names
+      of the new files and the change as a diff, and nothing else of how the Run came to it; what
+      it was sent corrects no estimate of the Run's own calls. The sandbox says the change, within
+      fixed bounds and without what tools write and what the repository ignores (settings of how
+      tests run stay, and code that it ignores is named without its lines), and which new files
+      look like leftovers: by their ending or name, or as code or notes at the root of a project
+      that keeps all its code in folders; none that the owner's words name. Where the reading names
+      a fault (three at most) or a new file looks like a leftover, a call of the platform's, which
+      runs nothing, says so and the Run goes back to its work; that takes none of the check's
+      tries, and the model reads it as the platform's words, never as its user's and never as a
+      call of its own, with the ask to give its whole final answer again, reasons included. A
+      change is read only where the Run itself changed more than documents and has eight steps
+      left, once in a Run (a worker that takes the Run over reads it again only where the reading
+      before found nothing). Where the reading passes the change anywhere in its reply, finds
+      nothing, is not whole or cannot be had, the tests run as without it, and it never decides
+      whether the work holds. The operator's `CODING_REVIEW` switches it off.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/coding_review.py::due
+      - apps/core/src/api/entities_api/services/coding_review.py::request
+      - apps/core/src/api/entities_api/services/coding_review.py::findings
+      - apps/core/src/api/entities_api/services/coding_review.py::leftovers
+      - apps/core/src/api/entities_api/services/coding_review.py::replied
+      - apps/core/src/api/entities_api/orchestration/mixins/coding_review_mixin.py::_read_change
+      - apps/core/src/api/entities_api/orchestration/mixins/coding_review_mixin.py::_findings
+      - apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py::_check_work
+      - apps/core/src/api/entities_api/services/coding_check.py::past
+      - apps/core/src/api/entities_api/services/coding_condensation.py::_as_platforms
+      - apps/core/src/api/sandbox/services/coding/check_guest.py::reading
+      - apps/core/src/api/sandbox/services/coding/check_guest.py::change
+      - apps/core/src/api/sandbox/services/coding/check_guest.py::is_leftover
+      - apps/core/src/api/sandbox/services/coding/check.py::clean
   - id: PI-16
     kind: process
     context: coding
@@ -4217,6 +4272,107 @@ invariants:
       - apps/core/src/api/entities_api/routers/runs_router.py::follow_run_stream
       - apps/core/src/api/entities_api/services/account_erasure.py::erase_user
       - apps/core/src/api/entities_api/app.py::create_app
+  - id: INV-COD-52
+    kind: aggregate
+    context: coding
+    aggregate: WorkspaceSession
+    rule: >-
+      A coding Run's model is told which skills the workspace's repository has and reads one when it
+      calls `invoke_skill`. When a session opens, the guest reads every SKILL.md under
+      `.claude/skills` and then `.agents/skills`, at the top of the workspace or of the one folder
+      that an archive was packed as: regular files inside the workspace in folders inside it, at most
+      50 skills, each with a name and what it is for, and none that says `disable-model-invocation: true`. The model
+      is sent the list behind the first result of that session, once for a thread unless it has
+      changed, cleaned of what a person does not see, at most `CODING_SKILLS_CHARS` of it (default
+      8,000, at most 32,000, 0 for none, with which the tool is not offered) and an eighth of the
+      call's input budget, and the newest list stays in every context (INV-COD-12). A call of
+      `invoke_skill` reads the skill through the session as a view does, so it waits for no yes and
+      runs in plan mode too, and answers with the skill's text between tags that the text cannot
+      write, its folder and the names of its other files; where old outputs are masked, what a skill
+      said is kept. The text is the repository's and nobody's word that decides: it widens nothing.
+      Only the engine writes the list; a client that sends one is refused with 422, and a row that a
+      client wrote brings none. The record holds how many skills there were and the call's
+      operation, never a name or a text. An Assistant's own function named `invoke_skill` stays its
+      client's, and an explorer has neither the list nor the tool.
+    status: enforced
+    code:
+      - apps/core/src/api/sandbox/services/coding/helper.py::find_skills
+      - apps/core/src/api/sandbox/services/coding/helper.py::front_matter
+      - apps/core/src/api/sandbox/services/coding/helper.py::use_skill
+      - apps/core/src/api/sandbox/services/coding/session.py::checked_skills
+      - apps/core/src/api/sandbox/services/coding/service.py::checked_skill
+      - apps/core/src/api/entities_api/services/coding_skills.py::accept
+      - apps/core/src/api/entities_api/services/coding_skills.py::stored
+      - apps/core/src/api/entities_api/services/coding_skills.py::message
+      - apps/core/src/api/entities_api/services/coding_skills.py::answer
+      - apps/core/src/api/entities_api/services/coding_tool.py::offered
+      - apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::handle_invoke_skill
+      - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_skills_item
+      - apps/core/src/api/entities_api/services/coding_condensation.py::Conversation
+      - apps/core/src/api/entities_api/services/message_service.py::MessageService
+  - id: INV-COD-53
+    kind: aggregate
+    context: coding
+    aggregate: WorkspaceSession
+    rule: >-
+      A coding Run's model keeps the steps of its task with `task_tracker`, and whoever follows the
+      Run sees which are done and which are not. `plan` replaces the whole list (at most 50 tasks,
+      each with a title, a status of todo, in_progress or done, and notes), `view` reads it, and a
+      list that is not valid changes nothing. The tool is Core's own: it needs no session, reaches
+      nothing of the workspace, waits for no yes and is no work that a check has to see. The list is
+      kept with the call's result, where a Run that goes on and a later Run of the thread find the
+      newest; only the engine writes it, a client that sends one is refused with 422, and the Action
+      holds the operation and the outcome, never a task. Each list that is written goes to the
+      client in a `coding_tasks` frame; the SDK's command line prints it, says at the end which tasks
+      are done and which are not, and gives it to an editor as the agent's plan. A context whose
+      summary or truncation hides the newest list holds it again, and after eight turns of the Run
+      without an update the newest result says how many steps are not done. A Run that has written
+      no list in its first three turns is asked for one at the newest result, and again every
+      eight turns. An Assistant's own function named `task_tracker` stays its client's, and an
+      explorer has no list.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/coding_tasks.py::parse
+      - apps/core/src/api/entities_api/services/coding_tasks.py::stored
+      - apps/core/src/api/entities_api/services/coding_tool.py::offered
+      - apps/core/src/api/entities_api/services/coding_tool.py::tasks_line
+      - apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::handle_task_tracker
+      - apps/core/src/api/entities_api/services/coding_condensation.py::Conversation
+      - apps/core/src/api/entities_api/services/coding_condensation.py::with_platform_lines
+      - apps/core/src/api/entities_api/services/message_service.py::MessageService
+      - packages/sdk/src/projectdavid/cli/code.py::task_lines
+      - packages/sdk/src/projectdavid/cli/code.py::tasks_at_end
+      - packages/sdk/src/projectdavid/cli/acp_agent.py::CodingAcpAgent
+      - packages/sdk/src/projectdavid/clients/synchronous_inference_wrapper.py::_coding_tasks
+  - id: INV-COD-54
+    kind: aggregate
+    context: coding
+    aggregate: WorkspaceSession
+    rule: >-
+      A coding Run that goes in circles is stopped, and no Run is stopped for how long it takes or
+      what it costs. A turn brings nothing new when each of its calls was made before in the Run
+      with the same result (run times, clock times, memory addresses and the names of temporary
+      files left aside) and the model can still read that earlier result: since the last change of
+      a file that had not been made before, since the newest message of the owner, and neither
+      masked nor summarised or left out. After five such turns in a row the newest result says
+      so, again every five, and after fifteen no further call of the model is sent. A wait for a
+      command that still runs counts apart: what that command has printed is something new, and a
+      wait that brings nothing, whether an empty command or a look after a sleep that shows what
+      it showed, neither adds to nor ends the turns with nothing new. After ten such waits since
+      anything new the model is told, again every ten, and after forty the Run is stopped. The
+      platform's own check is no turn of the Run's. A stopped Run fails with the fixed words for a
+      task that kept repeating itself (ledger reason `looping`); below its last reply its owner
+      reads why, with the call that was repeated, and what of its work was not shown to hold, and
+      the files are kept.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/coding_progress.py::read
+      - apps/core/src/api/entities_api/services/coding_progress.py::Looping
+      - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_condensed_coding_context
+      - apps/core/src/api/entities_api/services/coding_condensation.py::with_platform_lines
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
+      - apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py::_stop_looping
+      - apps/core/src/api/entities_api/harness/recorder.py::failure_code
   # ------------------------------------------------------------------ outbound gateway
   - id: INV-GWY-01
     kind: aggregate

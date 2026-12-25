@@ -62,8 +62,8 @@ mutants:
     invariant: INV-COD-12
     file: apps/core/src/api/entities_api/services/coding_condensation.py
     edits:
-      - find: "        if self.state.summary is not None:\n            total += self.measure.of(summary_payload(self.state.summary))\n        for unit in self.newest:\n"
-        replace: "        for unit in self.newest:\n"
+      - find: "        if self.state.summary is not None:\n            total += self.measure.of(summary_payload(self.state.summary))\n        total += sum(map(self.measure.of, self.listed_before(self.covered)))\n        for unit in self.newest:\n"
+        replace: "        total += sum(map(self.measure.of, self.listed_before(self.covered)))\n        for unit in self.newest:\n"
     tests: [test_coding_context_room.py::test_what_an_exchange_may_take_follows_what_always_stays_and_not_what_comes_and_goes]
     rationale: "The summary that every call is sent does not count, so a long reply behind it does not fit."
 
@@ -320,8 +320,8 @@ mutants:
     invariant: INV-COD-13
     file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
     edits:
-      - find: "            split = conversation.split(min(budget // 4, int(room)))\n"
-        replace: "            split = conversation.split(budget // 4)\n"
+      - find: "            split = conversation.split(min(working // 4, int(room)))\n"
+        replace: "            split = conversation.split(working // 4)\n"
     tests: [test_coding_context_room.py::test_room_is_made_without_a_call_until_the_next_summary_is_due]
     rationale: "The end of the thread that stays beside a summary fills the room that the summary made."
 
@@ -329,8 +329,8 @@ mutants:
     invariant: INV-COD-13
     file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
     edits:
-      - find: "            room = budget - growth - max(delta, 0) - conversation.always_size(system)\n"
-        replace: "            room = budget - growth - conversation.always_size(system)\n"
+      - find: "            room = working - growth - max(delta, 0) - conversation.always_size(system)\n"
+        replace: "            room = working - growth - conversation.always_size(system)\n"
     tests: [test_coding_context_room.py::test_room_is_made_without_a_call_until_the_next_summary_is_due]
     rationale: "What the provider counts beyond the estimate takes the room for what comes next."
 

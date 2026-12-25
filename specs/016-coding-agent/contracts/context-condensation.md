@@ -37,17 +37,26 @@ a research synthesis keeps its own path.
   overestimates code, and 1,000 tokens for each image, whose data is not text.
 - Measured size `M`: the estimate of the context, corrected by what the provider reported for the
   Run's previous call: the input tokens of the Run's newest accounted call made since the previous
-  context was built, less the estimate of what that context was sent. Where the Run's calls are not
+  context was built, less the estimate of what that context was sent. A call of the Run's model that is none
+  of its turns, the one reading of a change (tasks T222, T227), is left out: what it was sent says nothing of
+  the context. Where the Run's calls are not
   accounted (a deployment's own models), and for a worker's first call, the estimate alone. Core
   has no local tokenizer for the managed models, so it does not count tokens itself.
-- Condensation starts when `M` exceeds `CODING_CONDENSE_AT` times `B` (0.8, about 192,000 tokens in
-  the example) and aims at `CODING_CONDENSE_TARGET` times `B` (0.5, about 120,000).
+- Working size `S` (tasks T223, research D148): the context is condensed to `S`, the smaller of `B` and
+  `CODING_CONDENSE_WINDOW` (400,000 tokens), so that each call of a long Run stays bounded on a model whose window
+  is much larger; never less than twice what no step can leave out, so that condensing still makes room. For Ergo
+  1.0 (`W` 1,048,568, `C` 131,072) `B` is 896,524 and `S` 400,000; for the two models above, `S` is `B`.
+  `B` stays the most that a call may be sent, and where the fallback cuts the context and where a Run ends follow
+  from it.
+- Condensation starts when `M` exceeds `CODING_CONDENSE_AT` times `S` (0.8, about 192,000 tokens in
+  the Qwen3 Coder Next example, 320,000 for Ergo) and aims at `CODING_CONDENSE_TARGET` times `S` (0.5, about
+  120,000 and 200,000).
 
 The settings are read for each call. A value that is not valid is refused and its default used, and
 the log names the setting: the two shares must be above 0 and at most 1, and the target below the
 start (else both defaults); `CODING_KEEP_RECENT_EXCHANGES` is a whole number from 1 to 1,000,
-`CODING_SUMMARY_MAX_TOKENS` from 256 to 65,536 and `CODING_DEFAULT_CONTEXT_WINDOW` from 2,048 to
-10,000,000.
+`CODING_SUMMARY_MAX_TOKENS` from 256 to 65,536, `CODING_DEFAULT_CONTEXT_WINDOW` from 2,048 to
+10,000,000 and `CODING_CONDENSE_WINDOW` from 100,000 to 10,000,000 (research D148).
 
 ## 2. What always stays (INV-COD-12)
 
@@ -86,6 +95,12 @@ start (else both defaults); `CODING_KEEP_RECENT_EXCHANGES` is a whole number fro
   with the head items, before the summary. An older one is treated like any other message and is no part
   of a summary. It is stored in the result's metadata and is no message of its own, so it is never the
   task or the request, and no boundary names it.
+- The repository's skills (INV-COD-52, tasks T216; coding-tools.md, section 14): the newest list that a session of
+  the thread brought stays whole like the guide, behind the result that brought it and among the head items once a
+  boundary covers it.
+- The task list (INV-COD-53, tasks T217; coding-tools.md, section 15): the calls that write it are messages like any
+  other, but where a boundary hides the newest list, the list is sent again behind the summary, so that the model
+  still has it.
 - The newest tool exchange of the Run and every message after it (never masked, summarised or left out).
   Until the Run has an exchange of its own, its request and every message after that: what an earlier Run
   left is history for this one, however it ended (tasks T154).
@@ -149,7 +164,9 @@ message, and is kept or summarised with it.
   the boundary moves over as many of the oldest exchanges as it takes to come back to where condensation
   starts, those of the last ten among them, but never over the newest (tasks T155). An old output that the
   model can ask for again is a smaller loss than an exchange that is left out, and costs no call.
-- Up to the boundary, each tool result's content is shown as
+- What `invoke_skill` answered is kept where it stands, up to 8,000 characters with its start and end (tasks T216):
+  the model follows a skill long after it asked for it.
+- Up to the boundary, each other tool result's content is shown as
   `[output of <tool name> omitted: <n> characters]`, and each `file_editor` argument value
   (`file_text`, `old_str`, `new_str`) longer than 500 characters is shown as
   `[omitted: <n> characters]` inside valid JSON. A result that named the file of its whole output goes on
@@ -165,7 +182,7 @@ message, and is kept or summarised with it.
 ## 4. Step 2: a summary (one accounted call)
 
 - When it is paid for (tasks T155, GAP-126). A summary makes room for `G`, what lies between the start and the
-  target of condensation (0.3 of `B`), so the next one is due when as much has come behind the last one's
+  target of condensation (0.3 of `S`), so the next one is due when as much has come behind the last one's
   message, however much the task takes of the context. What has come is counted as calls are sent it when none
   of it is masked, whether it is still shown or not; the head items do not count, since no summary can stand
   for them.
@@ -177,7 +194,7 @@ message, and is kept or summarised with it.
   - Beside a task that leaves the room, nothing of this happens: the context is near the target after a summary,
     and over the start again only when as much has come.
 - The tail is the newest exchange with what follows it, and before them the newest whole exchanges
-  and messages while the tail's estimated size stays at most a quarter of `B`, or less: what always stays, a
+  and messages while the tail's estimated size stays at most a quarter of `S`, or less: what always stays, a
   summary of its full length and the tail leave `G` for what comes, where the newest exchange does (tasks T155).
   The middle is every shown exchange or message before the tail that is not a head item, in its masked form,
   after the previous trusted summary if there is one, and after what was left out of the context since then,
@@ -198,12 +215,20 @@ message, and is kept or summarised with it.
   reasoning as output, and a summary that this has used up is none (tasks T134).
 - A managed model is asked with what the registry says of it, its effort among that, so that no family is
   forgotten; until T134 Ergo's calls for a summary were refused by Core's own transport (GAP-110).
+- The call is told what the user asked for, the task and the Run's request (at most 12,000 characters of each),
+  behind the transcript and marked as data (tasks T227): these head messages stay in the context and are not in what
+  is summarised, and a summary that did not see them said that the task was unknown.
 - Its reply must be a whole one (tasks T116), and the summary is the answer alone, without what the model
   thought before it. One that its limit of output tokens cut off, or that broke off, would stand for all
   that it covers in every later call, so it is a call that failed.
 - It is stored as a message of the thread, role `user`, whose content starts with the fixed line
   `Summary of the earlier part of this conversation (made by the platform):`, with the metadata
-  `{"condensation": {"boundary_message_id": <id>}}`. The metadata key `condensation` is reserved for
+  `{"condensation": {"boundary_message_id": <id>}}`. Behind the summary's words the content names the files
+  that the Run's editor calls were to change (tasks T224, research D149), `Files that the editor was asked to
+  change, the newest last: <files>`, read from the calls of the conversation and never from the summary: the
+  50 changed last at most, and of them the newest that fit in 2,000 characters of names, with the number of
+  earlier ones before them, each path cut at 300 characters; the room that the summary makes counts the line.
+  The metadata key `condensation` is reserved for
   the engine: a client that sends it on a message or a tool output is refused with 422. A thread's
   message list shows the summary as a user message with that metadata.
 - It is recorded (`context_summarised`) in the transaction that stores the message, with the
@@ -224,11 +249,12 @@ event ignored.
 
 ## 5. The summary instruction (fixed text)
 
-> Summarise the conversation so far for the agent that will continue this task. Keep: the user's
-> goal and constraints; the decisions made and why; every file created, changed or deleted, and
-> what changed in it; the commands that mattered and their results; the errors met and whether they
-> were fixed; what remains to be done and the next step. Do not invent anything. Write plainly, in
-> at most 1,500 words.
+> Summarise the conversation so far for the agent that will continue this task. Keep: the user's goal,
+> constraints and each requirement, marked done or open; the decisions made and why; every file created, changed or
+> deleted, with what changed in it and the functions and classes concerned, and the files that were read and matter;
+> the commands that mattered and their results, with the failing tests of the latest test runs by name; what was
+> tried and did not work, and why; the errors met and whether they were fixed; what remains to be done and the next
+> step. Do not invent anything. Write plainly, in at most 1,500 words.
 
 The number of words follows what the summary may take of its call's output: 1,500 for 4,096 tokens and more,
 and in proportion for fewer, so 750 for the 2,048 tokens that the Kimi models and Qwen3 VL may write (tasks
@@ -253,7 +279,7 @@ counts as one that somebody named (INV-COD-51; [coding-tools.md](coding-tools.md
   like a mask boundary. A truncation newer than the newest summary covers up to its own boundary.
 - A call for a summary that failed before anything of an answer had come may have met a fault that passes, and
   nobody pays for it, so the next step asks again. When that one fails too, the oldest exchanges are left out
-  until `M` is within the target of condensation (0.5 of `B`), or as many as may be, also when the context was
+  until `M` is within the target of condensation (0.5 of `S`), or as many as may be, also when the context was
   within `B` (tasks T134, GAP-111). Until then a context stayed over the start of condensation, and every later
   step asked and paid for one more.
 - A summary that came and is of no use is paid for like any reply: one that was cut off or broke off, one that
@@ -293,7 +319,7 @@ every managed call of an Agent Mode Run, a coding Run's among them, was refused 
 
 - Masking costs nothing and is deterministic.
 - Each summary costs one call, billed to the owner; its tokens are in its usage attempt, which its
-  event names. The next one comes only after the history has grown by 30% of `B` again, however long the
+  event names. The next one comes only after the history has grown by 30% of `S` again, however long the
   task is (tasks T155); only where masking makes no room, after 10%. Where none can be made, one call for
   one is paid in that time, and no more.
 - The phase 4 evaluation reports the number of condensations of each kind per task.

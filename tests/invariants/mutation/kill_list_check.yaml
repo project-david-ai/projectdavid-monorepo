@@ -76,8 +76,8 @@ mutants:
     invariant: INV-COD-41
     file: apps/core/src/api/entities_api/services/coding_approval.py
     edits:
-      - find: "    reads = operation in (\"view\", coding_tool.PLAN_CHECK)\n"
-        replace: "    reads = operation in (\"view\", coding_tool.PLAN_CHECK, coding_tool.CHECK)\n"
+      - find: "    reads = operation in (\"view\", \"skill\", coding_tool.PLAN_CHECK)\n"
+        replace: "    reads = operation in (\"view\", \"skill\", coding_tool.PLAN_CHECK, coding_tool.CHECK)\n"
     tests: [test_coding_check.py::test_in_approve_mode_the_plan_is_admitted_like_a_view_and_the_tests_like_a_command]
     rationale: "Core admits a run of the project's tests that no owner approved."
 
@@ -85,7 +85,7 @@ mutants:
     invariant: INV-COD-41
     file: apps/core/src/api/entities_api/services/coding_approval.py
     edits:
-      - find: "    reads = operation in (\"view\", coding_tool.PLAN_CHECK)\n"
+      - find: "    reads = operation in (\"view\", \"skill\", coding_tool.PLAN_CHECK)\n"
         replace: "    reads = operation == \"view\"\n"
     tests:
       - test_coding_check.py::test_in_approve_mode_the_plan_is_admitted_like_a_view_and_the_tests_like_a_command
@@ -934,8 +934,8 @@ mutants:
     invariant: INV-COD-43
     file: apps/core/src/api/entities_api/services/coding_tool.py
     edits:
-      - find: "                [HOW_TO_WORK, tests_rule(coding.get(\"test_command\"))]\n"
-        replace: "                [HOW_TO_WORK]\n"
+      - find: "                    tests_rule(coding.get(\"test_command\")),\n                ]\n"
+        replace: "                ]\n"
     tests: [test_coding_check.py::test_the_model_is_told_the_rule_before_it_starts_and_only_where_it_holds]
     rationale: "The model learns of the rule only when its first reply comes back."
 
@@ -943,8 +943,8 @@ mutants:
     invariant: INV-COD-43
     file: apps/core/src/api/entities_api/services/coding_tool.py
     edits:
-      - find: "                [HOW_TO_WORK, tests_rule(coding.get(\"test_command\"))]\n                if mode in WRITE_MODES\n"
-        replace: "                [HOW_TO_WORK, tests_rule(coding.get(\"test_command\"))]\n                if mode\n"
+      - find: "                    tests_rule(coding.get(\"test_command\")),\n                ]\n                if mode in WRITE_MODES\n"
+        replace: "                    tests_rule(coding.get(\"test_command\")),\n                ]\n                if mode\n"
     tests: [test_coding_check.py::test_the_model_is_told_the_rule_before_it_starts_and_only_where_it_holds]
     rationale: "A Run in plan mode is told to write tests into a workspace that it cannot change."
 
@@ -1051,8 +1051,8 @@ mutants:
     invariant: INV-COD-38
     file: apps/core/src/api/entities_api/services/coding_tool.py
     edits:
-      - find: "                [HOW_TO_WORK, tests_rule(coding.get(\"test_command\"))]\n"
-        replace: "                [HABITS, tests_rule(coding.get(\"test_command\"))]\n"
+      - find: "                    HOW_TO_WORK,\n"
+        replace: "                    HABITS,\n"
     tests: [test_coding_model_calls.py::test_how_to_work_is_told_where_files_may_change_and_names_no_need_to]
     rationale: "The model is not told to try a small change early."
 
@@ -3900,8 +3900,8 @@ mutants:
     invariant: INV-COD-41
     file: apps/core/src/api/entities_api/services/coding_check.py
     edits:
-      - find: "    if not found.worked:\n        return \"\"\n    if found.unmet:\n"
-        replace: "    if found.unmet:\n"
+      - find: "    if not found.worked:\n        return \"\"\n    steps = \"the steps of this task\"\n"
+        replace: "    steps = \"the steps of this task\"\n"
     tests:
       - test_coding_check.py::test_a_run_whose_steps_ran_out_says_that_its_work_is_not_verified[nothing changed]
     rationale: "A Run that only read says that its work is not verified."
@@ -5141,3 +5141,23 @@ mutants:
     tests:
       - test_coding_check.py::test_without_pytest_a_new_test_that_did_not_run_shows_nothing
     rationale: "The model is told to install what no one can install where it works."
+
+  - id: M-COD42-318
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "                left = min(left, until - time.monotonic())\n"
+        replace: "                pass\n"
+    tests:
+      - test_coding_check.py::test_once_tests_near_the_change_ran_a_long_suite_is_not_waited_for
+    rationale: "A task waits up to ten minutes for a long suite after the tests near its change passed."
+
+  - id: M-COD42-319
+    invariant: INV-COD-42
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        until = time.monotonic() + AFTER_NEAR_SECONDS if ran_near else None\n"
+        replace: "        until = time.monotonic() + AFTER_NEAR_SECONDS\n"
+    tests:
+      - test_coding_check.py::test_a_command_whose_tests_run_only_as_a_whole_keeps_all_the_time
+    rationale: "A project whose tests cannot be chosen by file is cut off and never passes."

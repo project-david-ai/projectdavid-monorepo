@@ -1149,7 +1149,7 @@ class NativeExecutionService:
     ) -> list:
         """The LLM path's messages with what a coding Run ``run_id`` needs to know of each: its
         id, its role, what the model is sent for it, whether it is steering, its turn, and what
-        the repository tells agents, where a result brought it.
+        the engine kept with a result: the repository's guide, its skills and a task list.
 
         FOR THE CONDENSATION OF CODING RUNS ONLY (spec 016 phase 3).
         """
@@ -1211,6 +1211,8 @@ class NativeExecutionService:
         web_media: Optional[Dict[str, Any]] = None,
         coding_guide: Optional[Dict[str, Any]] = None,
         coding_outside: Optional[Dict[str, Any]] = None,
+        coding_skills: Optional[Dict[str, Any]] = None,
+        coding_tasks: Optional[List[Dict[str, str]]] = None,
     ) -> Any:
         metadata = {"action_id": action_id, "is_error": is_error}
         if coding_guide is not None:
@@ -1220,6 +1222,12 @@ class NativeExecutionService:
         if coding_outside is not None:
             # Where the text from outside stands in the content, and what brought it (INV-COD-49).
             metadata["coding_outside"] = coding_outside
+        if coding_skills is not None:
+            # The repository's skills, kept like its guide (INV-COD-52).
+            metadata["coding_skills"] = coding_skills
+        if coding_tasks is not None:
+            # The Run's task list as this call wrote it (INV-COD-53).
+            metadata["coding_tasks"] = coding_tasks
         if web_media is not None:
             if is_error or not action_id or not tool_call_id:
                 raise ValueError("Media requires a successful correlated tool action")

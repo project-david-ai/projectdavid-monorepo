@@ -30,6 +30,13 @@
 * **accounting:** integrate durable persistence into inference transport ([b7b473a](https://github.com/project-david-ai/projectdavid-core/commit/b7b473a734ba602ec29a2686e53f4bbf67fa3a09))
 * **db:** introduce durable inference usage ledger migration ([133a04f](https://github.com/project-david-ai/projectdavid-core/commit/133a04fd1c34f751908abeea4e534a6241858ae6))
 
+## [1.87.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.86.0...core-v1.87.0) (2026-12-25)
+
+
+### Features
+
+* **coding:** 500 steps, a stop for circles, skills, a task list and one reading of the change ([e6b7489](https://github.com/project-david-ai/projectdavid-monorepo/commit/e6b7489e84a37eadfe673ac08e6d122daf8d2915))
+
 ## [1.86.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.85.2...core-v1.86.0) (2026-12-25)
 
 

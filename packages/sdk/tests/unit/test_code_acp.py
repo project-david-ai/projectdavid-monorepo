@@ -18,6 +18,7 @@ import pytest
 from acp import PROTOCOL_VERSION, RequestError, spawn_agent_process
 from acp.schema import (
     AgentMessageChunk,
+    AgentPlanUpdate,
     AllowedOutcome,
     ClientCapabilities,
     DeniedOutcome,
@@ -1121,3 +1122,38 @@ def test_a_call_outside_of_the_session_names_what_it_asks_and_the_editor_is_aske
     ended = {name: editor.progress(f"act_{name}")[-1].status for name in "srpfm"}
     assert ended == {**dict.fromkeys("spf", "completed"), "r": "failed", "m": "failed"}
     assert "OWN WORD" not in editor.text() and "OTHERS SAY" not in repr(editor.updates)
+
+
+def test_the_task_list_is_the_editors_plan_and_a_skill_call_is_named(
+    repo, deployment, agent
+):
+    tasks = [
+        {"title": "Read", "status": "done"},
+        {"title": "Fix", "status": "in_progress"},
+        {"title": "Test", "status": "todo"},
+    ]
+    call = {"action_id": "act_s", "tool": "invoke_skill", "operation": "skill"}
+    deployment.frames = [
+        {"type": "coding_tasks", "action_id": "act_t", "tasks": tasks},
+        {"type": "coding_call", "mode": "plan", "name": "deploy", **call},
+        {"type": "coding_result", "action_id": "act_s", "outcome": "ok"},
+    ]
+    editor = Editor()
+
+    async def scenario():
+        async with agent.connected(editor, "--plan") as conn:
+            started = await conn.new_session(cwd=str(repo), mcp_servers=[])
+            await conn.prompt(
+                session_id=started.session_id, prompt=[TextContentBlock(text="go")]
+            )
+
+    run(scenario)
+
+    (plan,) = [u for u in editor.updates if isinstance(u, AgentPlanUpdate)]
+    assert [(e.content, e.status, e.priority) for e in plan.entries] == [
+        ("Read", "completed", "medium"),
+        ("Fix", "in_progress", "medium"),
+        ("Test", "pending", "medium"),
+    ]
+    named = editor.start("act_s")
+    assert (named.title, named.kind) == ("Use the skill `deploy`", "read")

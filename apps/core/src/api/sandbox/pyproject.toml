@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "entities_sandbox"
-version = "1.86.0"
+version = "1.87.0"
 description = "Core sandbox environment for AI and data analysis"
 readme = "README.md"
 authors = [
@@ -57,11 +57,6 @@ exclude = ["tests", "docs"]
 [tool.mypy]
 python_version = "3.9"
 strict = true
-
-[tool.black]
-line-length = 100
-target-version = ["py38"]
-skip-string-normalization = true
 
 [tool.flake8]
 max-line-length = 200

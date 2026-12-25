@@ -307,7 +307,7 @@ An environment is a prepared, read-only root filesystem that the operator lists 
 | live sessions in all (the sessions being opened, and explorers', included) | 8 | `CODING_SESSIONS_TOTAL` |
 | workspaces per owner (one for each thread; a workspace that its thread replaces is not another) | 10 | `CODING_WORKSPACES_PER_OWNER` |
 | call timeout | 120 s default, 600 s at most | `CODING_CALL_TIMEOUT_SECONDS` |
-| a project's whole test suites in the check of the work (tasks T118) | 600 s | `CODING_CHECK_SECONDS` |
+| a project's whole test suites in the check of the work (tasks T118, T213) | 600 s in all; 120 s for one run once the task's own tests or those near its change have run | `CODING_CHECK_SECONDS` |
 | retention after the last session closes | 72 hours | `CODING_WORKSPACE_RETENTION_SECONDS` |
 
 Every limit starts from a bounded default, as the hardened limits of spec 013 do; `0` does not mean

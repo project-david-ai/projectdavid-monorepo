@@ -180,6 +180,12 @@ change: `tests/test_parser.py`.`` A Run whose work the tests do not bear out end
 that begins with `Not verified:`; its changes stay in the workspace, so you can read the diff, answer in the
 thread and let the next Run go on.
 
+Once, before those tests, while at least eight steps are left, the platform has the change read by a call of the model
+that sees only what you asked for and the change (tasks T222 and T227, [contracts/work-check.md](contracts/work-check.md),
+section 8). Where that finds a fault, or a new file looks like a leftover, the stream shows a `CodingCallEvent` whose
+command is `# the platform has the change read once before it runs the tests`, the model acts on it and the tests run
+after. It is one more model call of the Run; the operator switches it off with `CODING_REVIEW=off`.
+
 For a review without changes, use an Assistant with `{"type": "coding", "mode": "plan"}` on the same
 thread: it sees the same workspace, read-only. To see each command and change before it runs, use
 `{"type": "coding", "mode": "approve"}` (tasks T045): each call but a view waits, at most
@@ -456,8 +462,9 @@ operator's CA vouches for (`-k host`; contracts/git-push.md, section 11).
 ## 4. Phase 3: long Runs (built on 2026-12-19)
 
 Nothing to switch on: a coding Run condenses when its context reaches 80% of the model's input
-budget. The `context_masked`, `context_summarised` and `context_truncated` events of its attempt say
-when and by how much; a summary also appears as a message of the thread, role `user`, starting with
+budget, or of `CODING_CONDENSE_WINDOW` (400,000 tokens) where the budget is larger. The
+`context_masked`, `context_summarised` and `context_truncated` events of its attempt say when and by
+how much; a summary also appears as a message of the thread, role `user`, starting with
 `Summary of the earlier part of this conversation (made by the platform):` and carrying the metadata
 key `condensation`, which no client may send (422). A Run that no longer fits ends with the reason
 code `context_exhausted`. Every other Run keeps the legacy truncation (GAP-53, research M11).
@@ -466,7 +473,8 @@ The operator's settings, read by the API for each call; a value that is not vali
 default used and the setting named in the log (contracts/context-condensation.md, section 1):
 
 ```bash
-CODING_CONDENSE_AT=0.8              # condense past this share of the input budget
+CODING_CONDENSE_WINDOW=400000       # the most that a context is condensed to, 100000 to 10000000
+CODING_CONDENSE_AT=0.8              # condense past this share of that size (of the input budget where that is less)
 CODING_CONDENSE_TARGET=0.5          # and aim at this share
 CODING_KEEP_RECENT_EXCHANGES=10     # the newest exchanges that stay unmasked while there is room
 CODING_SUMMARY_MAX_TOKENS=4096      # the budget of a summary, without a managed model's reasoning
@@ -482,8 +490,20 @@ CODING_GUIDE_CHARS=16000            # how much of it the model is told, 0 to 640
 
 The proofs of it: `python -m pytest test_coding_guide.py`.
 
+Skills of the repository (folders with a `SKILL.md` under `.claude/skills` or `.agents/skills`) are listed to the
+model, which reads one with `invoke_skill`, and the model keeps its task list with `task_tracker`, which the
+client shows (contracts/coding-tools.md, sections 14 and 15):
+
+```bash
+CODING_SKILLS_CHARS=8000            # how much the list of skills takes, 0 to 32000; 0 offers none
+```
+
+The proofs of them: `python -m pytest test_coding_skills.py test_coding_tasks.py`.
+
 An Ollama server must hold at least the model's window itself (`OLLAMA_CONTEXT_LENGTH`, or the
 model's `num_ctx`), because Core sends it none (research E51).
+
+The reading of a change and the working size are proved by `python -m pytest test_coding_long_runs.py`.
 
 The proofs: `cd tests/invariants && python -m pytest test_coding_condensation.py` (two Runs of one
 thread replayed over 300 turns with a managed model's window and with a window from `MODEL_LIMITS`,

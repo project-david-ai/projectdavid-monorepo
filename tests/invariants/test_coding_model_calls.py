@@ -1631,7 +1631,7 @@ def test_the_budget_is_the_owners_within_what_the_platform_gives(db, make):
 
     # one turn is what every Assistant has whose owner asked for nothing
     asked = (None, 1, 2, 60, 200, 5_000)
-    assert [budget(steps) for steps in asked] == [200, 200, 2, 60, 200, 200]
+    assert [budget(steps) for steps in asked] == [500, 500, 2, 60, 200, 500]
     # for a Run without the coding tool the setting stays advice (spec 014, T017)
     assert budget(3, declared=False) == 200
     assert coding_tool.step_budget("run_that_is_not_there", 200) == 200

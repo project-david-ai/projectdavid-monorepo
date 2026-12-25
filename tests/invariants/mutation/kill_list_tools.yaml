@@ -753,8 +753,8 @@ mutants:
     invariant: INV-COD-48
     file: apps/core/src/api/sandbox/services/coding/helper.py
     edits:
-      - find: "    folders = [root] + ([os.path.join(root, names[0])] if len(names) == 1 else [])\n"
-        replace: "    folders = [root]\n"
+      - find: "    return [root] + ([os.path.join(root, names[0])] if len(names) == 1 else [])\n"
+        replace: "    return [root]\n"
     tests: [test_coding_guide.py::test_the_first_of_the_two_files_that_has_a_text_is_read_at_the_top]
     rationale: "The file of a repository that was imported as an archive is not found, because it lies in the archive's folder."
 
@@ -866,7 +866,7 @@ mutants:
     invariant: INV-COD-48
     file: apps/core/src/api/entities_api/services/coding_condensation.py
     edits:
-      - find: "        head = (self.first, self.request, self.guide)\n"
+      - find: "        head = (self.first, self.request, *self.kept)\n"
         replace: "        head = (self.first, self.request)\n"
     tests: [test_coding_guide.py::test_the_newest_text_stays_in_every_context_and_names_no_boundary]
     rationale: "Once a long task is summarised, the model has forgotten how the repository is built and tested."

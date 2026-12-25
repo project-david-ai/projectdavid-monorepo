@@ -651,7 +651,7 @@ mutants:
     invariant: INV-COD-37
     file: apps/core/src/api/entities_api/services/coding_condensation.py
     edits:
-      - find: "            lines = filter(None, [no_change(idle), steps_left(first)])\n            told[newest] = \"\\n\".join(lines) or None\n"
+      - find: "            lines = filter(\n                None,\n                [\n                    repeats(previous),\n                    tasks_line(open_steps, since, written),\n                    no_change(idle),\n                    steps_left(first),\n                ],\n            )\n            told[newest] = \"\\n\".join(lines) or None\n"
         replace: "            pass\n"
     tests: [test_coding_model_calls.py::test_each_call_begins_with_all_that_the_call_before_it_was_sent]
     rationale: "From the middle of the budget on each call takes back the line that the one before it was sent, and nothing after it is served again (GAP-87)."
@@ -726,8 +726,8 @@ mutants:
     invariant: INV-COD-38
     file: apps/core/src/api/entities_api/services/coding_tool.py
     edits:
-      - find: "        return min(own, most) if own and own > 1 else most\n"
-        replace: "        return min(own, most) if own else most\n"
+      - find: "        return min(own, CODING_STEPS) if own and own > 1 else CODING_STEPS\n"
+        replace: "        return min(own, CODING_STEPS) if own else CODING_STEPS\n"
     tests: [test_coding_model_calls.py::test_the_budget_is_the_owners_within_what_the_platform_gives]
     rationale: "A coding Run whose owner set nothing ends after its first step."
 
@@ -735,8 +735,8 @@ mutants:
     invariant: INV-COD-38
     file: apps/core/src/api/entities_api/services/coding_tool.py
     edits:
-      - find: "        return min(own, most) if own and own > 1 else most\n"
-        replace: "        return own if own and own > 1 else most\n"
+      - find: "        return min(own, CODING_STEPS) if own and own > 1 else CODING_STEPS\n"
+        replace: "        return own if own and own > 1 else CODING_STEPS\n"
     tests: [test_coding_model_calls.py::test_the_budget_is_the_owners_within_what_the_platform_gives]
     rationale: "An owner gives a Run more steps than the platform gives any Run."
 
@@ -849,3 +849,12 @@ mutants:
         replace: "    return path or DEFAULT_WORKSPACE_PATH\n"
     tests: [test_coding_agent.py::test_the_model_is_told_the_folder_that_its_runs_environment_has]
     rationale: "A setting that is no text becomes the folder that the model is told."
+
+  - id: M-COD38-45
+    invariant: INV-COD-38
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "        return min(own, CODING_STEPS) if own and own > 1 else CODING_STEPS\n"
+        replace: "        return min(own, CODING_STEPS) if own and own > 1 else most\n"
+    tests: [test_coding_model_calls.py::test_the_budget_is_the_owners_within_what_the_platform_gives]
+    rationale: "A coding Run whose owner named no number stops at the engine's 200 steps."

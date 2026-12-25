@@ -86,7 +86,9 @@ TEXT_NOT_WAITING = "This call does not wait for a decision."
 
 #: What changes nothing and sends nothing out: a file that is viewed, and the pages that a web page
 #: was already loaded in.
-UNASKED = frozenset({"view", coding_outside.WEB_SCROLL, coding_outside.WEB_FIND})
+UNASKED = frozenset(
+    {"view", "skill", "tasks", coding_outside.WEB_SCROLL, coding_outside.WEB_FIND}
+)
 
 
 def asks(coding: Optional[Mapping[str, Any]], operation: Any) -> bool:
@@ -122,7 +124,11 @@ def written_for(run_id: str, turn: int) -> tuple[Optional[str], Optional[str]]:
                 Action.function_args,
                 Action.result,
             )
-            .where(Action.run_id == run_id, Action.tool_name.in_(v.CODING_TOOL_NAMES))
+            .where(
+                Action.run_id == run_id,
+                # A skill's read opens a session too, so it can be the one that says so.
+                Action.tool_name.in_(v.CODING_TOOL_NAMES | {coding_tool.INVOKE_SKILL}),
+            )
             .order_by(Action.turn_index.desc())
         ).all()
     gone = replaced = False
@@ -185,8 +191,9 @@ def refused_at_admission(coding: Mapping[str, Any], action: Any) -> bool:
     stored = getattr(action, "function_args", None)
     operation = stored.get("operation") if isinstance(stored, dict) else None
     # The plan of the platform's check reads the project's files, as a view does, and runs nothing
-    # of the project; the run of its tests needs the yes like any command (INV-COD-41).
-    reads = operation in ("view", coding_tool.PLAN_CHECK)
+    # of the project; the run of its tests needs the yes like any command (INV-COD-41). A skill
+    # is read from the workspace, as a view is (INV-COD-52).
+    reads = operation in ("view", "skill", coding_tool.PLAN_CHECK)
     return not reads and state(action) != APPROVED
 
 

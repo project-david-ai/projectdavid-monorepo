@@ -19,6 +19,7 @@ from projectdavid.events import (
     CodingResultEvent,
     CodingSteeringEvent,
     CodingStreamEvent,
+    CodingTasksEvent,
     ComputerExecutionOutputEvent,
     ComputerGeneratedFileEvent,
     ContentEvent,
@@ -52,6 +53,7 @@ _CODING_FRAMES = frozenset(
         "coding_steering",
         "coding_stream",
         "coding_explore",
+        "coding_tasks",
     }
 )
 # The fields of one push in a coding result (phase 2c); an entry of another shape is skipped.
@@ -103,6 +105,29 @@ def _coding_guide(value: Any) -> Optional[Dict[str, Any]]:
         "chars": chars if known else None,
         "truncated": value.get("truncated") is True,
     }
+
+
+def _coding_skills(value: Any) -> Optional[Dict[str, Any]]:
+    """The repository's skills that the model was given the list of: how many and their names."""
+    if not isinstance(value, dict) or not isinstance(value.get("names"), list):
+        return None
+    names = [name for name in value["names"] if isinstance(name, str)]
+    return {"count": len(names), "names": names} if names else None
+
+
+def _coding_tasks(value: Any) -> List[Dict[str, str]]:
+    """A task list: each entry with its title and status, and its notes where it has them."""
+    found = []
+    for entry in value if isinstance(value, list) else []:
+        if not isinstance(entry, dict) or not isinstance(entry.get("title"), str):
+            continue
+        if entry.get("status") not in ("todo", "in_progress", "done"):
+            continue
+        task = {"title": entry["title"], "status": entry["status"]}
+        if isinstance(entry.get("notes"), str):
+            task["notes"] = entry["notes"]
+        found.append(task)
+    return found
 
 
 class SynchronousInferenceStream:
@@ -803,6 +828,12 @@ class SynchronousInferenceStream:
                 background_id=number("background_id"),
                 **outside(),
             )
+        if c_type == "coding_tasks":
+            return CodingTasksEvent(
+                run_id=run_id,
+                action_id=action_id,
+                tasks=_coding_tasks(chunk.get("tasks")),
+            )
         if c_type == "coding_stream":
             return CodingStreamEvent(
                 run_id=run_id,
@@ -857,6 +888,7 @@ class SynchronousInferenceStream:
             new_session=chunk.get("new_session") is True,
             guide=_coding_guide(chunk.get("guide")),
             told=text("told"),
+            skills=_coding_skills(chunk.get("skills")),
         )
 
     def _map_web_media(self, chunk: dict) -> Optional[WebMediaEvent]:

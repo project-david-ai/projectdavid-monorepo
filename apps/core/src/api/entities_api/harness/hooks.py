@@ -150,6 +150,7 @@ def action_status_changed(
     if epoch_id is not None and (
         action.tool_name in v.CODING_TOOL_NAMES
         or v.outside_operation(run.tools, action.function_args)
+        or v.engine_operation(action.tool_name, run.tools, action.function_args)
     ):
         # The engine's own write of the end of a coding call, or of a coding Run's call outside
         # its session (spec 016, INV-COD-10): its facts, never its content, in the same

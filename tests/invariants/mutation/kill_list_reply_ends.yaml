@@ -201,8 +201,8 @@ mutants:
     invariant: INV-COD-39
     file: apps/core/src/api/entities_api/services/coding_condensation.py
     edits:
-      - find: "            lines = filter(None, [no_change(idle), steps_left(first)])\n            told[newest] = \"\\n\".join(lines) or None\n"
-        replace: "            lines = filter(None, [no_change(idle), steps_left(turn.step)])\n            told[newest] = \"\\n\".join(lines) or None\n"
+      - find: "                    steps_left(first),\n"
+        replace: "                    steps_left(turn.step),\n"
     tests:
       - test_coding_reply_ends.py::test_the_model_is_told_that_its_reply_was_cut_off_and_goes_on_to_see_it
       - test_coding_reply_ends.py::test_a_masked_or_summarised_exchange_goes_without_what_the_platform_said_there
