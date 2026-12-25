@@ -1529,7 +1529,7 @@ Method and the other contexts' mutants: [mutation-kill-list.md](../../../specs/0
 | M-COD53-28 | INV-COD-53 | `entities_api/services/coding_condensation.py` | The smallest context is measured without the list it has. | `test_what_is_hidden_of_the_conversation_leaves_the_list_behind` |
 | M-COD53-29 | INV-COD-53 | `entities_api/services/coding_condensation.py` | A list that the model emptied comes back. | `test_what_is_hidden_of_the_conversation_leaves_the_list_behind` |
 | M-COD53-30 | INV-COD-53 | `entities_api/services/coding_condensation.py` | The first list of the thread is said in place of the last. | `test_what_is_hidden_of_the_conversation_leaves_the_list_behind` |
-| M-COD53-31 | INV-COD-53 | `entities_api/services/coding_condensation.py` | A Run is reminded of the list of an earlier request. | `test_a_list_that_is_not_updated_is_named_every_eight_turns` |
+| M-COD53-31 | INV-COD-53 | `entities_api/services/coding_condensation.py` | A Run is reminded of the list of an earlier request. | `test_a_run_that_has_written_no_list_is_asked_to_write_it` |
 | M-COD53-32 | INV-COD-53 | `entities_api/services/coding_condensation.py` | The reminder comes although the list was just updated. | `test_a_list_that_is_not_updated_is_named_every_eight_turns` |
 | M-COD53-33 | INV-COD-53 | `entities_api/services/coding_tool.py` | A finished list is called stale. | `test_a_list_that_is_not_updated_is_named_every_eight_turns` |
 | M-COD53-34 | INV-COD-53 | `entities_api/services/coding_tool.py` | Every result says to update the list. | `test_a_list_that_is_not_updated_is_named_every_eight_turns` |
