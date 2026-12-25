@@ -30,6 +30,9 @@ class BedrockModel:
     tools: bool = True
     # The effort the Run path sends for the family; None when the family takes none.
     reasoning_effort: str | None = None
+    # Verified reasoning effort levels accepted by the upstream provider contract.
+    # Empty tuple means effort is not caller-configurable for this model.
+    supported_reasoning_efforts: tuple[str, ...] = ()
     # Whether a caller's `stop` is forwarded: only for a model whose endpoint was seen
     # to honour it and that hides no reasoning a stop sequence could end (research O22,
     # decided on 2026-12-18).
@@ -101,6 +104,14 @@ MODELS = MappingProxyType(
             _ERGO_USAGE,
             vision=True,
             reasoning_effort="low",
+            supported_reasoning_efforts=(
+                "none",
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max",
+            ),
             context_window=1_000_000,
             prompt_reuse=True,
             public_id="projectdavid/kimi-k3.1",
@@ -113,6 +124,14 @@ MODELS = MappingProxyType(
             _ERGO_USAGE,
             vision=True,
             reasoning_effort="low",
+            supported_reasoning_efforts=(
+                "none",
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max",
+            ),
             context_window=1_000_000,
             prompt_reuse=True,
             public_id="projectdavid/kimi-k3",
