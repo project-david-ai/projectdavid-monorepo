@@ -55,6 +55,14 @@
 
 * **orm:** add durable execution lineage and forensic audit models ([21f89d3](https://github.com/project-david-ai/projectdavid-orm/commit/21f89d385273d21e39fcc32911039fcde6457032))
 
+## [1.27.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/orm-v1.26.0...orm-v1.27.0) (2026-12-25)
+
+
+### Features
+
+* **common,orm,core,sdk:** configurable reasoning_effort for Kimi models ([6b60cb1](https://github.com/project-david-ai/projectdavid-monorepo/commit/6b60cb1631646e724cfc3dd082ae294f90e22d3f))
+* **common,orm,core:** add reasoning_effort schema, ORM, migration and Bedrock capability primitives ([bd1db9d](https://github.com/project-david-ai/projectdavid-monorepo/commit/bd1db9d9cd1d359f248129bde8a329e96dfb78e5))
+
 ## [1.26.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/orm-v1.25.0...orm-v1.26.0) (2026-12-21)
 
 
