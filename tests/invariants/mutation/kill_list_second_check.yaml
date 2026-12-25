@@ -132,14 +132,14 @@ mutants:
       - find: "            max_turns=steps,\n"
         replace: ""
     tests: ["test_coding_agent.py::test_an_explorer_has_as_many_steps_as_the_owner_gave_its_run[7-7]"]
-    rationale: "An owner allows a task a few steps, and each of its explorers may take 200."
+    rationale: "An owner allows a task a few steps, and each of its explorers may take 500."
   - id: M-COD28-106
     invariant: INV-COD-28
     file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
     edits:
       - find: "                steps=self._coding[\"steps\"],\n"
         replace: "                steps=2,\n"
-    tests: ["test_coding_agent.py::test_an_explorer_has_as_many_steps_as_the_owner_gave_its_run[200-200]"]
+    tests: ["test_coding_agent.py::test_an_explorer_has_as_many_steps_as_the_owner_gave_its_run[500-500]"]
     rationale: "Explorers of a long task stop after a step or two, and the task goes on with no answer."
 
   # ---------------------------------------------------------------- INV-SBX-06, INV-COD-03: memory, every half second
