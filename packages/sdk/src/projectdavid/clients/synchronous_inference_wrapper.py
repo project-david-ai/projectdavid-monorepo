@@ -202,6 +202,7 @@ class SynchronousInferenceStream:
         api_key: Optional[str] = None,
         meta_data: Optional[Dict[str, Any]] = None,
         provider_key_id: Optional[str] = None,
+        reasoning_effort: Optional[str] = None,
     ) -> None:
         """Configure a request using a direct or registered provider credential.
 
@@ -218,6 +219,7 @@ class SynchronousInferenceStream:
         self.run_id = run_id
         self.api_key = api_key
         self.provider_key_id = provider_key_id
+        self.reasoning_effort = reasoning_effort
         self.meta_data = meta_data
 
     def bind_clients(
@@ -244,6 +246,7 @@ class SynchronousInferenceStream:
         suppress_fc: bool = True,
         keep_running: bool = False,
         with_ids: bool = False,
+        reasoning_effort: Optional[str] = None,
     ) -> Generator[Any, None, None]:
         """The Run's stream, chunk by chunk. ``keep_running`` (a coding Run only, spec 016 T080):
         the Run goes on when the stream closes, and a lost connection is followed again; see
@@ -268,6 +271,15 @@ class SynchronousInferenceStream:
         if with_ids:
             # The client refuses it without keep_running; only a request that asks carries it.
             credential_kwargs["with_ids"] = True
+        effective_reasoning_effort = (
+            reasoning_effort
+            if reasoning_effort is not None
+            else getattr(self, "reasoning_effort", None)
+        )
+        if effective_reasoning_effort is not None:
+            credential_kwargs["reasoning_effort"] = getattr(
+                effective_reasoning_effort, "value", effective_reasoning_effort
+            )
 
         thread_id = self.thread_id
         message_id = self.message_id
@@ -395,6 +407,7 @@ class SynchronousInferenceStream:
         timeout_per_chunk: float = 280.0,
         max_turns: int = 10,
         keep_running: bool = False,
+        reasoning_effort: Optional[str] = None,
     ) -> Generator[Union[StreamEvent, Any], None, None]:
 
         schemas_unavailable = False
@@ -425,6 +438,7 @@ class SynchronousInferenceStream:
                 timeout_per_chunk=timeout_per_chunk,
                 suppress_fc=True,
                 keep_running=keep_running,
+                reasoning_effort=reasoning_effort,
             ):
                 event = self._map_chunk_to_event(chunk)
                 if not event:

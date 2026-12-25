@@ -120,6 +120,7 @@ class AssistantCache:
         raw_tool_resources = getattr(assistant, "tool_resources", {}) or {}
 
         # 6. Build payload
+        raw_reasoning_effort = getattr(assistant, "reasoning_effort", None)
         payload = {
             "instructions": assistant.instructions,
             "tools": clean_tools,
@@ -135,6 +136,11 @@ class AssistantCache:
             "max_tokens": getattr(
                 assistant, "max_tokens", None
             ),  # None = defer to model default
+            "reasoning_effort": (
+                raw_reasoning_effort.value
+                if hasattr(raw_reasoning_effort, "value")
+                else raw_reasoning_effort
+            ),
             "top_p": getattr(assistant, "top_p", 1.0),
             "temperature": getattr(assistant, "temperature", 1.0),
         }

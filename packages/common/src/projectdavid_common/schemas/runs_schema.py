@@ -9,6 +9,7 @@ from typing import Annotated, Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 
 from projectdavid_common.schemas.actions_schema import ActionRead
+from projectdavid_common.schemas.enums import ReasoningEffort
 
 
 # --------------------------------------------------------------------------- #
@@ -124,6 +125,7 @@ class Run(BaseModel):
     last_error: Optional[str]
     max_completion_tokens: Optional[int]
     max_prompt_tokens: Optional[int]
+    reasoning_effort: Optional[ReasoningEffort] = None
     meta_data: Dict[str, Any]
     model: str
     object: str
@@ -165,6 +167,7 @@ class RunCreate(BaseModel):
     last_error: Optional[str] = None
     max_completion_tokens: Optional[int] = 1000
     max_prompt_tokens: Optional[int] = 500
+    reasoning_effort: Optional[ReasoningEffort] = None
     meta_data: Dict[str, Any] = Field(default_factory=dict)
     model: Optional[str] = None
     object: str = "run"
@@ -201,6 +204,7 @@ class RunReadDetailed(BaseModel):
     last_error: Optional[str] = None
     max_completion_tokens: Optional[int] = 1000
     max_prompt_tokens: Optional[int] = 500
+    reasoning_effort: Optional[ReasoningEffort] = None
     meta_data: Dict[str, Any]
     model: str
     object: str

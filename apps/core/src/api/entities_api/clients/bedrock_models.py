@@ -9,6 +9,9 @@ from types import MappingProxyType
 LISTED_SINCE = 1797465600  # 2026-12-17T00:00:00Z
 # OpenAI's limit on the stop sequences of one request.
 MAX_STOP_SEQUENCES = 4
+# Platform default for models with configurable reasoning_effort.
+# Deliberately independent of upstream provider defaults (e.g. Bedrock's "max").
+DEFAULT_REASONING_EFFORT = "low"
 
 
 @dataclass(frozen=True)
@@ -30,6 +33,9 @@ class BedrockModel:
     tools: bool = True
     # The effort the Run path sends for the family; None when the family takes none.
     reasoning_effort: str | None = None
+    # Verified reasoning effort levels accepted by the upstream provider contract.
+    # Empty tuple means effort is not caller-configurable for this model.
+    supported_reasoning_efforts: tuple[str, ...] = ()
     # Whether a caller's `stop` is forwarded: only for a model whose endpoint was seen
     # to honour it and that hides no reasoning a stop sequence could end (research O22,
     # decided on 2026-12-18).
@@ -100,7 +106,15 @@ MODELS = MappingProxyType(
             r"kimi-v1-[0-9a-f]{64}",
             _ERGO_USAGE,
             vision=True,
-            reasoning_effort="low",
+            reasoning_effort=DEFAULT_REASONING_EFFORT,
+            supported_reasoning_efforts=(
+                "none",
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max",
+            ),
             context_window=1_000_000,
             prompt_reuse=True,
             public_id="projectdavid/kimi-k3.1",
@@ -112,7 +126,15 @@ MODELS = MappingProxyType(
             r"kimi-v1-[0-9a-f]{64}",
             _ERGO_USAGE,
             vision=True,
-            reasoning_effort="low",
+            reasoning_effort=DEFAULT_REASONING_EFFORT,
+            supported_reasoning_efforts=(
+                "none",
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max",
+            ),
             context_window=1_000_000,
             prompt_reuse=True,
             public_id="projectdavid/kimi-k3",
@@ -292,6 +314,56 @@ def may_reuse_prompts(model: str) -> bool:
     """Whether the host of a managed model may serve the start of a prompt again."""
     spec = managed_model(model)
     return spec is not None and spec.prompt_reuse
+
+
+def validate_reasoning_effort(model: str | None, effort: object) -> str | None:
+    """Normalize and validate an explicit reasoning_effort against model support.
+
+    Returns None when effort is None. Raises ValueError when a non-null effort
+    is requested for a model without configurable support or outside its
+    verified ``supported_reasoning_efforts``.
+    """
+    if effort is None:
+        return None
+    value = getattr(effort, "value", effort)
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("Invalid reasoning_effort value.")
+    value = value.strip()
+    spec = managed_model(model) if model else None
+    supported = spec.supported_reasoning_efforts if spec is not None else ()
+    if not supported:
+        raise ValueError(
+            "The selected model does not support configurable reasoning_effort."
+        )
+    if value not in supported:
+        allowed = ", ".join(supported)
+        raise ValueError(
+            f"Unsupported reasoning_effort '{value}' for this model. "
+            f"Supported values: {allowed}."
+        )
+    return value
+
+
+def resolve_reasoning_effort(
+    model: str | None,
+    *,
+    request_effort: object = None,
+    run_effort: object = None,
+    assistant_effort: object = None,
+) -> str | None:
+    """Resolve effective reasoning_effort in strict precedence order:
+
+    request -> Run -> Assistant -> platform model default.
+    """
+    spec = managed_model(model) if model else None
+    if spec is None or not spec.supported_reasoning_efforts:
+        if request_effort is not None:
+            validate_reasoning_effort(model, request_effort)
+        return spec.reasoning_effort if spec is not None else None
+    for candidate in (request_effort, run_effort, assistant_effort):
+        if candidate is not None:
+            return validate_reasoning_effort(model, candidate)
+    return spec.reasoning_effort or DEFAULT_REASONING_EFFORT
 
 
 QWEN_VL_COMMISSIONING_MODEL = "bedrock/qwen.qwen3-vl-235b-a22b"

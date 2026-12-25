@@ -302,7 +302,7 @@ class ProviderProtocolError(Exception):
 # --------------------------------------------------------------------------- the request
 _TOOL_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _ROLES = frozenset({"system", "developer", "user", "assistant", "tool"})
-_EFFORTS = frozenset({"low", "medium", "high"})
+_EFFORTS = frozenset({"none", "low", "medium", "high", "xhigh", "max"})
 _HONOURED = frozenset(
     {
         "model",
@@ -769,6 +769,7 @@ class CatalogueEntry:
     tools: bool = True
     vision: bool = False
     reasoning_effort: Optional[str] = None
+    supported_reasoning_efforts: tuple = ()
     stop: bool = False
     # Internal routing identity (`bedrock/<upstream>`) for managed entries.
     # Customer-facing responses always serialize `id`, never `internal_id`.
@@ -790,6 +791,10 @@ class CatalogueEntry:
             body["supports_tools"] = self.tools
             body["supports_vision"] = self.vision
             body["supports_reasoning_effort"] = self.reasoning_effort is not None
+            if self.supported_reasoning_efforts:
+                body["supported_reasoning_efforts"] = list(
+                    self.supported_reasoning_efforts
+                )
         return body
 
 
@@ -814,6 +819,7 @@ def _managed_entries(owner_user_id: str) -> list:
                 tools=spec.tools,
                 vision=spec.vision,
                 reasoning_effort=spec.reasoning_effort,
+                supported_reasoning_efforts=spec.supported_reasoning_efforts,
                 stop=spec.stop,
                 internal_id=internal_id,
             )
@@ -935,6 +941,12 @@ def check_for_model(request: ChatRequest, entry: CatalogueEntry) -> int:
             raise unsupported(request.effort_param)
         request.reasoning_effort = None
         request.ignored = tuple(sorted({*request.ignored, request.effort_param}))
+    if (
+        request.reasoning_effort is not None
+        and entry.supported_reasoning_efforts
+        and request.reasoning_effort not in entry.supported_reasoning_efforts
+    ):
+        raise invalid(request.effort_param)
     if request.stop and not entry.stop:
         raise unsupported(request.stop_param)
     if request.image_param is not None and not entry.vision:

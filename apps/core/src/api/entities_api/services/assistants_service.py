@@ -19,6 +19,7 @@ from sqlalchemy.exc import IntegrityError
 from src.api.entities_api.clients.bedrock_models import (
     resolve_managed_model_id,
     to_public_model_id,
+    validate_reasoning_effort,
 )
 from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.models.models import Assistant, User, VectorStore
@@ -397,13 +398,23 @@ class AssistantService:
                     detail=f"Assistant with ID '{assistant_id}' already exists",
                 )
 
+            effective_model = (
+                resolve_managed_model_id(assistant.model) or assistant.model
+            )
+            try:
+                effective_reasoning_effort = validate_reasoning_effort(
+                    effective_model, assistant.reasoning_effort
+                )
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+
             db_assistant = Assistant(
                 id=assistant_id,
                 object="assistant",
                 created_at=int(time.time()),
                 name=assistant.name,
                 description=assistant.description,
-                model=resolve_managed_model_id(assistant.model) or assistant.model,
+                model=effective_model,
                 instructions=assistant.instructions,
                 tool_configs=assistant.tools,
                 tool_resources=assistant.tool_resources,
@@ -420,6 +431,7 @@ class AssistantService:
                     and "max_tokens" in assistant.model_fields_set
                     else assistant.max_tokens
                 ),
+                reasoning_effort=effective_reasoning_effort,
                 max_turns=assistant.max_turns,
                 agent_mode=assistant.agent_mode,
                 web_access=assistant.web_access,
@@ -705,6 +717,14 @@ class AssistantService:
             )
             if refusal is not None:
                 raise HTTPException(status_code=422, detail=refusal)
+
+            if "reasoning_effort" in data or "model" in data:
+                try:
+                    db_asst.reasoning_effort = validate_reasoning_effort(
+                        db_asst.model, db_asst.reasoning_effort
+                    )
+                except ValueError as exc:
+                    raise HTTPException(status_code=422, detail=str(exc)) from exc
 
             db.commit()
 

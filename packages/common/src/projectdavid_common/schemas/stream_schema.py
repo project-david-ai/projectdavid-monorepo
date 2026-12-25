@@ -5,6 +5,7 @@ from typing import Any, Dict, Optional
 from pydantic import BaseModel, ConfigDict
 
 from projectdavid_common.constants.ai_model_map import MODEL_MAP
+from projectdavid_common.schemas.enums import ReasoningEffort
 
 
 class StreamRequest(BaseModel):
@@ -17,6 +18,7 @@ class StreamRequest(BaseModel):
     run_id: str
     assistant_id: str
     content: Optional[str] = None
+    reasoning_effort: Optional[ReasoningEffort] = None
     meta_data: Optional[Dict[str, Any]] = None
 
     # When True (default) the endpoint returns a text/event-stream SSE response.

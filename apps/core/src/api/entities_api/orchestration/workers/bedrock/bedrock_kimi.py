@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 
 from projectdavid_common.constants.ai_model_map import translate_model_id
 
-from src.api.entities_api.clients.bedrock_models import MODELS
+from src.api.entities_api.clients.bedrock_models import MODELS, resolve_reasoning_effort
 from src.api.entities_api.clients.bedrock_runtime_config import BedrockRuntimeConfig
 from src.api.entities_api.clients.inference_accounting_context import (
     current_accounting_scope,
@@ -45,7 +45,7 @@ class BedrockKimiWorker(KimiBaseWorker):
             api_key=config.api_key, base_url=config.base_url, enable_logging=False
         )
 
-    def _managed_request_options(self, model, max_tokens):
+    def _managed_request_options(self, model, max_tokens, reasoning_effort=None):
         spec = MODELS.get(model)
         if spec is None or spec.family != "kimi":
             raise ValueError("Unsupported Kimi model")
@@ -62,7 +62,14 @@ class BedrockKimiWorker(KimiBaseWorker):
             raise ValueError("Invalid Kimi completion token limit")
         if not 1 <= limit <= spec.completion_cap:
             raise ValueError("Invalid Kimi completion token limit")
-        options = {"max_completion_tokens": limit, "reasoning_effort": "low"}
+        effective_effort = resolve_reasoning_effort(
+            f"bedrock/{model}",
+            request_effort=reasoning_effort,
+        )
+        options = {
+            "max_completion_tokens": limit,
+            "reasoning_effort": effective_effort,
+        }
         if (
             spec.prompt_caching
             and os.getenv("BEDROCK_KIMI_EXPLICIT_PROMPT_CACHE", "false").strip().lower()

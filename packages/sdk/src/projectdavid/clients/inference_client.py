@@ -307,6 +307,7 @@ class InferenceClient(BaseAPIClient):
         timeout: float = 600.0,
         stream: bool = True,
         provider_key_id: Optional[str] = None,
+        reasoning_effort: Optional[str] = None,
         keep_running: bool = False,
         with_ids: bool = False,
     ) -> AsyncGenerator[Any, None]:
@@ -369,6 +370,10 @@ class InferenceClient(BaseAPIClient):
             if not stream:
                 raise ValueError("keep_running needs stream=True.")
             payload["keep_running"] = True
+        if reasoning_effort is not None:
+            payload["reasoning_effort"] = getattr(
+                reasoning_effort, "value", reasoning_effort
+            )
 
         try:
             StreamRequest(**payload)

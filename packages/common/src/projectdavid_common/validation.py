@@ -27,7 +27,7 @@ from projectdavid_common.schemas.deployment_schemas import (
     DeploymentListResponse,
     DeploymentRecord,
 )
-from projectdavid_common.schemas.enums import ProviderEnum, StatusEnum
+from projectdavid_common.schemas.enums import ProviderEnum, ReasoningEffort, StatusEnum
 from projectdavid_common.schemas.execution_ledger_schema import (
     DelegationPage,
     DelegationRead,
@@ -190,6 +190,7 @@ class ValidationInterface:
 
     # Enum schemas
     ProviderEnum = ProviderEnum
+    ReasoningEffort = ReasoningEffort
     StatusEnum = StatusEnum
 
     # Files schemas
