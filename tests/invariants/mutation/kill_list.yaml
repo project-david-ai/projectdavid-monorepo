@@ -33,6 +33,7 @@
 # `kill_list_review.yaml`: the eight minor points of an independent review;
 # `kill_list_second_check.yaml`: what an independent reading of a whole change before its merge found;
 # `kill_list_second_reading.yaml`: what an independent reading of the released code found;
+# `kill_list_skills_tasks.yaml`: the skills of a repository, and a coding Run's task list;
 # `kill_list_terminal.yaml`: whose end an answer of the coding agent's terminal tells;
 # `kill_list_tools.yaml`: long outputs, commands in the background, a call's note and what the
 # repository tells agents). Ids are unique across the files; the runner and the registry read them all.

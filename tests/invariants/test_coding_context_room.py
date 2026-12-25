@@ -184,10 +184,11 @@ def _engine(
     """A worker of the Run, with a stand-in for the model that writes a summary, and for the
     provider, which counts ``counted`` tokens more than the estimate."""
     monkeypatch.delenv("MODEL_LIMITS", raising=False)
+    condensing._two_tools_alone(monkeypatch)
 
     async def summariser(messages, max_tokens):
         if asked is not None:
-            asked.append(messages[1]["content"])
+            asked.append(messages[1]["content"].split(condensation.ASKED_NOTE)[0])
         return summary
 
     async def beyond(owner, run_id):
@@ -586,7 +587,7 @@ def _worked(
         (62_000, 0, "All was read.", True),
         # (some 50 tokens short of where the masked context stops fitting: what the ids and the
         # date take of it differs by a few tokens from run to run)
-        (67_800, 0, "All was read.", True),
+        (67_620, 0, "All was read.", True),
     ],
 )
 def test_room_is_made_without_a_call_until_the_next_summary_is_due(
@@ -737,7 +738,8 @@ def _spaced(db, make, monkeypatch, answers, steps, *, task=condensing.TASK, coun
     asked, done = [], []
 
     async def summariser(messages, max_tokens):
-        asked.append((len(done), messages[1]["content"]))
+        # the transcript, without the note of what was asked that follows it
+        asked.append((len(done), messages[1]["content"].split(condensation.ASKED_NOTE)[0]))
         said = answers[min(len(asked), len(answers)) - 1]
         if isinstance(said, Exception):
             raise said

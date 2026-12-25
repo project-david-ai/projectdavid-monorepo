@@ -47,6 +47,7 @@ class StreamEvent:
             "CodingSteeringEvent": "coding_steering",
             "CodingStreamEvent": "coding_stream",
             "CodingExploreEvent": "coding_explore",
+            "CodingTasksEvent": "coding_tasks",
         }
         return mapping.get(self.__class__.__name__, "unknown")
 
@@ -335,6 +336,8 @@ class ComputerGeneratedFileEvent(StreamEvent):
 #
 # One coding call of a Run that declares the coding tool arrives as a CodingCallEvent, then
 # CodingOutputEvents (terminal) or a CodingEditEvent (file_editor), then a CodingResultEvent.
+# A call of ``task_tracker`` sends no such frames: the list that it writes arrives as a
+# CodingTasksEvent.
 # They reach only the stream of the request that drives the Run and are never stored: a client
 # that needs them later reads the thread's tool messages instead.
 
@@ -354,6 +357,9 @@ class CodingCallEvent(StreamEvent):
     ``web_scroll`` and ``web_find`` (a further ``page`` of an open page, counted from 0, or
     ``query`` in it) and ``mcp_call`` (the tool ``name`` of ``server`` with ``arguments``, as JSON
     text).
+
+    A call that reads a skill of the workspace's repository (``tool`` ``invoke_skill``,
+    ``operation`` ``skill``) names it in ``name``.
     """
 
     action_id: Optional[str] = None
@@ -428,6 +434,8 @@ class CodingResultEvent(StreamEvent):
     was given (``file``, ``chars``, ``truncated``), else ``None``.
     ``told``: of the platform's own check of the work, what the model was told of it, without the
     command's output, which the call's ``coding_output`` events carry; else ``None``.
+    ``skills``: the skills of the repository that the session found and that the model was given
+    the list of (``count``, ``names``), else ``None``.
     """
 
     action_id: Optional[str] = None
@@ -441,6 +449,24 @@ class CodingResultEvent(StreamEvent):
     new_session: bool = False
     guide: Optional[Dict[str, Any]] = None
     told: Optional[str] = None
+    skills: Optional[Dict[str, Any]] = None
+
+
+@dataclass
+class CodingTasksEvent(StreamEvent):
+    """The task list of a coding Run, as the model just wrote it with ``task_tracker``.
+
+    It holds the whole list, in order: each task's ``title``, its ``status`` (``todo``,
+    ``in_progress`` or ``done``) and, where the model wrote them, ``notes``. A later event
+    replaces an earlier one.
+    """
+
+    action_id: Optional[str] = None
+    tasks: List[Dict[str, str]] = field(default_factory=list)
+
+    def __str__(self):
+        done = sum(task.get("status") == "done" for task in self.tasks)
+        return f"{done} of {len(self.tasks)} tasks done"
 
 
 @dataclass

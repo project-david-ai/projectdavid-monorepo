@@ -674,6 +674,43 @@ def test_the_transcript_says_what_a_call_is_for_and_what_runs_in_the_background(
     ]
 
 
+def test_the_task_list_is_shown_as_it_changes_and_what_is_left_at_the_end(
+    repo, deployment, cli
+):
+    def written(action_id, *statuses):
+        titles = ("Read the parser", "Run the tests")
+        tasks = [{"title": t, "status": s} for t, s in zip(titles, statuses)]
+        return {"type": "coding_tasks", "action_id": action_id, "tasks": tasks}
+
+    deployment.frames = [
+        written("act_a", "in_progress", "todo"),
+        written("act_b", "in_progress", "todo"),  # unchanged: not said twice
+        written("act_c", "done", "in_progress"),
+        {"type": "content", "content": "Read it."},
+    ]
+    status = cli("look at the parser", "--model", "bedrock/coder", "--plan", cwd=repo)
+
+    assert status == code.EXIT_OK, cli.err
+    first = "[tasks] 0 of 2 done\n  [~] Read the parser\n  [ ] Run the tests\n"
+    assert cli.out.count(first) == 1
+    assert (
+        "[tasks] 1 of 2 done\n  [x] Read the parser\n  [~] Run the tests\n" in cli.out
+    )
+    assert "Tasks: 1 of 2 done. Not done:\n  Run the tests\n" in cli.err
+
+
+def test_a_skill_that_a_call_uses_is_named_and_a_finished_list_is_said_to_be():
+    about = {"run_id": "run_1", "action_id": "act_1"}
+    skills = {"count": 2, "names": ["deploy", "review"]}
+    assert _shown(
+        CodingCallEvent(tool="invoke_skill", operation="skill", name="deploy", **about),
+        CodingResultEvent(outcome="ok", skills=skills, **about),
+    ) == ["[skill] deploy", "[the model was given 2 skills: deploy, review]"]
+    done = [{"title": "a", "status": "done"}]
+    assert code.tasks_at_end(done) == ["Tasks: all 1 done."]
+    assert code.tasks_at_end([]) == []
+
+
 def test_a_call_that_the_platform_refused_says_why_and_a_files_view_stays_the_models():
     def played(action_id, operation, answer, outcome):
         about = {"run_id": "run_1", "action_id": action_id}

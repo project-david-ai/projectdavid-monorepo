@@ -249,3 +249,9 @@ Full model: [data-model.md](data-model.md).
   its question how many there are, writes out what nobody would see in them, and writes the call beside its
   question where the transcript goes to a file or a program. No method, field or status is added, and PI-11 is
   unchanged.
+- Skills and a task list (016 T218, 2026-12-25): the `coding_tasks` frame arrives as `CodingTasksEvent` (`tasks`:
+  the whole list, each with its `title`, `status` and, when it has them, `notes`; an entry of another shape is left
+  out), `CodingResultEvent` carries `skills` (`count` and `names` of the repository's skills that the model was
+  told of), and a call of `invoke_skill` names the skill in `CodingCallEvent.name`. The CLI prints the list when it
+  changes and says at the end which tasks are done and which are not, and the ACP mode sends it as the agent's
+  plan. No method and no status is added, and PI-11 is unchanged; an older SDK skips the new frame.

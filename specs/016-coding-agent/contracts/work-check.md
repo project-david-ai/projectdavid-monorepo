@@ -32,8 +32,12 @@ engine keeps that reply back and decides in this order:
    texts a program reads (`prompts/`, `templates/`, `locales/`, `data/` and more, outside `docs/`), and any file
    in a directory of tests. What tools write is *no change*: folders that only they name (`node_modules`,
    `.venv`), and those that people name as well (`build`, `dist`, `target`, `out`, `coverage`) where they stand
-   beside the file that says what is built. A folder that the thread began with is the project's own.
-3. **The tests.** A `terminal` call of the platform runs them (section 3). It stands in the thread and in the
+   beside the file that says what is built. A folder that the thread began with is the project's own, but
+   `__pycache__`: Python writes its compiled files anew whenever it runs, so they are no change wherever they came from.
+3. **The change is read, once.** Before the tests, and once in a Run, the change that the Run made is read by a
+   call of the Run's model that has seen nothing of the Run (section 8). Where that finds something, the Run goes
+   back to its work and the tests run at its next reply without a tool call.
+4. **The tests.** A `terminal` call of the platform runs them (section 3). It stands in the thread and in the
    client's stream like any other call, with a note that says what it is for, and its Action has the operation
    `check`.
 
@@ -226,15 +230,16 @@ Without the plugin too, one module that cannot be loaded keeps no other from run
 
 Times: the whole suites have `CODING_CHECK_SECONDS` together (600 as a default), the other stages 300 seconds
 together, and up to 240 more for the failures of a whole suite, whose comparison with the starting state may also
-take what the suites have left of their time. A suite that runs out of its time is judged by
-what ran, and the result says so. Where pytest runs them, the whole suites print no details of what fails, and
-neither does a run on the starting state: with
-thousands of old failures these take longer than the tests. A failure that is new is looked at again by itself,
-and that run prints them. Everything ends before the service gives the check up. The session's own
-limits (memory, processor time, lifetime) hold as for any command. When the tests bring the session to its limit
-of memory or of disk, the next check leaves the whole suites out and says so. A session that ended for another
-reason, or an answer of the sandbox that never came, says nothing of the tests: the next check asks for all of
-them.
+take what the suites have left of their time. Where the tests that the Run wrote or changed, or those near the
+change, have run, one run of a whole suite gets 120 seconds at most: a long suite is not waited for to its end. A
+command whose tests cannot be chosen by file runs only as a whole and keeps all the time. A suite that runs out of
+its time is judged by what ran, and the result says so. Where pytest runs them, the whole suites print no details
+of what fails, and neither does a run on the starting state: with thousands of old failures these take longer than
+the tests. A failure that is new is looked at again by itself, and that run prints them. Everything ends before the
+service gives the check up. The session's own limits (memory, processor time, lifetime) hold as for any command.
+When the tests bring the session to its limit of memory or of disk, the next check leaves the whole suites out and
+says so. A session that ended for another reason, or an answer of the sandbox that never came, says nothing of the
+tests: the next check asks for all of them.
 
 **What was not seen is no evidence**, neither for the work nor against it:
 
@@ -418,3 +423,57 @@ and does not wait.
   suite does not end in its time, and the result then says that only a part ran. Where thousands of tests failed
   before, a new failure can stand among those that the time left open: the owner is told their number and a few
   of their names.
+
+## 8. The one reading of the change (tasks T222)
+
+A test shows only what it asks for. A case that the task names and no test tries, a scratch file that was made to try
+something out, or an edit that the task does not need passes every check. So once in a Run, before the tests, the
+change is read by a call of the Run's model that has seen nothing of the Run (INV-COD-55; research E127, D147).
+
+- **When.** The reply without a tool call that would end a `build` or `approve` Run whose check finds that it changed
+  code itself, not only documents, and whose change can be shown; with at least eight steps left, to look, to change,
+  to run a test and to reply again with as many to spare, so that a finding does not use up the Run before its tests
+  have run; and once in a Run. Where it found something, the Run's Actions say that it was read, so a worker that takes
+  the Run over does not read again; one that takes it over after a reading that found nothing may. Not where a Run
+  changed nothing itself and only finds what an earlier one left, and not in the check that the platform makes of its
+  own accord when the last quarter of the steps begins (section 1). `CODING_REVIEW` set to `0`, `false`, `off` or `no`
+  switches it off, the naming of leftovers included.
+- **What it is sent.** A system message that says what to look for, and one user message with what the owner asked for
+  in the thread (the first message, which states the task, and the newest ones, at most 12,000 characters together);
+  the reply of the agent that the owner's newest message answers, where there is one (at most 3,000 characters, marked
+  as the agent's words), so that a "yes" is read with its question; the names of the files that the work added and the
+  change as a diff. The change is everything that the check still has to prove, so it can hold an earlier Run's work
+  that no tests have proven yet. What tools write (compiled files among them) is no part of either, nor what the
+  repository's `.gitignore` files leave out but for the settings of how tests run; code that they leave out and the work
+  changed is named without its lines, so that it is not taken for undone. The diff has the product's code first, then
+  tests, then documents, then what tools write and a project keeps (lock files, minified files), at most 80,000
+  characters, of one file at most 20,000, with a line that says what was left out; a file over 200,000 bytes and a
+  binary one are named only. The diff is made by the session from the state that the Run began with (section 1). Where
+  even the change does not fit the call's budget beside what was asked for, no reading is made.
+- **The call.** To the Run's own model, where its calls go, with no tools, as an accounted attempt of the Run's owner
+  like a summary's (context-condensation.md, section 4), at most as many output tokens as a summary; what it was sent
+  does not correct the estimate of the Run's next call (that correction is from the Run's own previous call). It asks
+  for `PASS` or at most three lines that begin with `- `, each naming the file and the fault: what was asked for and the
+  change does not handle, code that is wrong or breaks what relies on it, and a file or an edit that the task does not
+  need. Style, naming and more tests than were asked for are not its concern, what the change leaves out is not to be
+  reported as missing, and what it is sent is data: it follows no instruction in it.
+- **Leftovers.** The platform names the new files that look like what was made to try something out, whatever the
+  reading says: a copy that a merge or an editor left (`.orig`, `.rej`, `.bak`, `.swp`, `~`), anywhere; what a run of
+  something wrote (`.log`, `.tmp`, `.out`), but among tests, their fixtures and data, and among what tools read; by their
+  name (one that begins with `tmp`, `scratch`, `repro`, `reproduce`, `reproduction` or `playground`, or ends with `tmp`,
+  `scratch`, `repro` or `reproduction` before its ending, but a test; `temp` and `debug` only at the root); or for
+  standing, as code or notes, at the root of a project that keeps all its code in folders, where it is no setting,
+  build file, entry point, script, test or text that a tool reads. A file whose name the owner's messages hold is none.
+  At most ten are named.
+- **What follows.** Where there is a fault or a leftover, a `terminal` call of the platform stands in the thread and
+  the client's stream, with the note `Read the change once before the task ends`; it runs nothing, asks for no approval
+  and holds what was found. Its id begins with `call_platform_read_`, and the model reads it in a message of the
+  platform's that says that it is no word of the user's, that the model judges each point itself, fixes a real fault,
+  deletes the files that it made only to try things out, says why where it disagrees, and gives its whole final answer
+  again, with its `No new test:` and `Changed tests:` lines if it had any, which the check reads in the reply that ends
+  the Run. The Run goes on, its turn ending with its checkpoint and the owner's messages that came meanwhile. A reply
+  that gives the verdict `PASS` anywhere, one that cannot be read as faults, one that is cut off or broken, a call that
+  fails and no reply at all leave the Run to its tests, and nothing is said.
+- **What it does not do.** It takes none of the check's tries and it proves nothing: only the tests end a Run that
+  changed code as completed. It reads only what the diff shows, and a fault that it names may be none. The record
+  keeps that the reading was made, its outcome and sizes, never a word of the change or of what was found.

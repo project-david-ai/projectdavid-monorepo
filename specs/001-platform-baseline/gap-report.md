@@ -95,15 +95,16 @@ platform could not make: INV-COD-41 restated, amendment 7.0.0; what the default 
 stand beside the coding tool: GAP-136 and GAP-137 registered and closed with INV-COD-15 and INV-COD-01 restated;
 what a yes is for within a session: GAP-140 registered and closed with INV-COD-27 restated, INV-COD-46 restated, no
 amendment), 2026-12-25 (what a run of real tasks found in the check of a coding Run's work: GAP-141
-and GAP-142 registered and closed with INV-COD-42 and INV-COD-41 restated, no amendment) |
-**Constitution**: v7.0.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (210 invariants, 134 gaps: 1 open, 133 closed)
+and GAP-142 registered and closed with INV-COD-42 and INV-COD-41 restated, no amendment; a coding Run over long
+work: INV-COD-55 new, INV-COD-12, INV-COD-13 and INV-COD-41 restated, amendment 7.1.0) |
+**Constitution**: v7.1.0 |
+**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (214 invariants, 134 gaps: 1 open, 133 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 3367 of 3367 required mutants of those guards are killed by the suite. The
+enforced in code, and 3595 of 3595 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -3906,8 +3907,8 @@ Found by an independent reading of the whole change that asked what becomes of t
 
 ## What was verified and what was not
 
-- **Verified offline**: 3384 invariant test cases against the real production code (210 invariants,
-  17 contexts), 3367 required mutants (all killed), registry checks for catalogue, markers, kill
+- **Verified offline**: 3549 invariant test cases against the real production code (214 invariants,
+  17 contexts), 3595 required mutants (all killed), registry checks for catalogue, markers, kill
   list, closed gaps and rendered contracts. 156 of the cases and 14 of the mutants need a MySQL server
   on the same machine: about 13 minutes and 2 minutes. The other tests take about 2 to 13 minutes on 4 cores
   (688 seconds as an unprivileged user for the 2335 after the writers of one Run on a MySQL server

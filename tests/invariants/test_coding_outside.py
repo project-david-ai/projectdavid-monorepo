@@ -40,7 +40,7 @@ from projectdavid_orm.projectdavid_orm.models import AssistantMcpTool
 from sqlalchemy import select
 
 from src.api.entities_api.harness import vocabulary as v
-from src.api.entities_api.services import coding_approval, coding_outside
+from src.api.entities_api.services import coding_approval, coding_outside, coding_tool
 
 from invariant_support import http_status
 
@@ -349,7 +349,10 @@ def test_what_others_wrote_reaches_the_model_between_tags_that_it_cannot_write_i
 
     sent = [m["content"] for m in seen.calls[-1]["messages"] if m["role"] == "tool"]
     stored = _answers(db, seen)
-    assert len(sent) == len(ALL) and sent == [message.content for message in stored]
+    # the platform's line to a Run that has written no task list stands behind the tags, not in them
+    asked = f"\n{coding_tool.TASKS_MISSING}"
+    assert sum(text.endswith(asked) for text in sent) == 1 and len(sent) == len(ALL)
+    assert [text.removesuffix(asked) for text in sent] == [m.content for m in stored]
     ids = set()
     for message, (_, operation, source) in zip(stored, ALL):
         found = _marked(message.content)
@@ -477,7 +480,10 @@ def test_a_summary_is_told_whose_words_the_marks_hold(db, make, monkeypatch):
     assert system == condensation.summary_request(whole_text, words)[0]
     window = condensing.LIMITS[model]["context_window"]
     left = condensation.input_budget(window, most) - condensation.estimate(system)
-    kept = conversation["content"].split("were left out]\n\n", 1)[1]
+    kept, note = conversation["content"].split("were left out]\n\n", 1)[1].split(
+        f"\n\n{condensation.ASKED_NOTE}", 1
+    )
+    left -= condensation.estimate({"role": "user", "content": condensation.ASKED_NOTE + note})
     assert long.endswith(kept) and len(kept) == left * condensation.CHARS_PER_TOKEN
 
 

@@ -571,7 +571,7 @@ class MessageService:
             Dict[str, Any],
             bool,
             "Optional[Turn]",
-            Optional[Dict[str, Any]],
+            Dict[str, Any],
         ]
     ]:
         """``get_formatted_messages_internal`` with each message's id and role beside it.
@@ -583,10 +583,15 @@ class MessageService:
         The fourth value says whether the message is one of the owner's messages that a Run
         took in while it worked (steering, spec 016 T079), which is never the Run's request. The
         fifth is the turn of the Run ``run_id`` that made the message's calls (INV-COD-38,
-        INV-COD-39), None for every other message. The sixth is what the repository tells agents,
-        which the engine kept with the result that brought it (INV-COD-48).
+        INV-COD-39), None for every other message. The sixth is what the engine kept with a tool
+        result, by its metadata key: what the repository tells agents (INV-COD-48), its skills
+        (INV-COD-52) and the task list that the call wrote (INV-COD-53).
         """
-        from src.api.entities_api.services import coding_guide
+        from src.api.entities_api.services import (
+            coding_guide,
+            coding_skills,
+            coding_tasks,
+        )
         from src.api.entities_api.services.coding_condensation import note_of, turn_of
         from src.api.entities_api.services.coding_steering import is_steering
         from src.api.entities_api.services.generated_artifact_history import (
@@ -600,6 +605,15 @@ class MessageService:
                 if note and payload.get("tool_calls")
                 else payload
             )
+
+        def kept_with(message: Message) -> Dict[str, Any]:
+            found = {
+                module.METADATA_KEY: module.stored(
+                    message.role, message.sender_id, message.meta_data
+                )
+                for module in (coding_guide, coding_skills, coding_tasks)
+            }
+            return {key: value for key, value in found.items() if value is not None}
 
         with SessionLocal() as db:
             db_thread = db.query(Thread).filter(Thread.id == thread_id).first()
@@ -638,9 +652,7 @@ class MessageService:
                         if message.run_id == run_id
                         else None
                     ),
-                    coding_guide.stored(
-                        message.role, message.sender_id, message.meta_data
-                    ),
+                    kept_with(message),
                 )
                 for message, payload in zip(messages, formatted)
             ]
@@ -731,6 +743,11 @@ class MessageService:
             raise HTTPException(
                 status_code=422, detail="Reserved coding_guide metadata"
             )
+        # The repository's skills and a Run's task list (INV-COD-52, INV-COD-53): the engine
+        # alone keeps them, with the results of the calls that brought or wrote them.
+        for key in ("coding_skills", "coding_tasks"):
+            if key in (message.meta_data or {}):
+                raise HTTPException(status_code=422, detail=f"Reserved {key} metadata")
         # Where a text from outside a coding Run's session stands in its message (INV-COD-49): from
         # it Core reads which addresses that Run may open, so a client that could write it could
         # name one.

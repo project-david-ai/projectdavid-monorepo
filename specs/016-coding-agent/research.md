@@ -1038,6 +1038,49 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   environments lack, the check passed work on which Python's own runner had run none of the project's tests. Its
   repair was played again in the real application without pytest, where a new test that had not run was still
   said to fail without the change: only what ran on the work counts for that now.
+- **E123** (2026-12-25, fifteen runs of real tasks with a real model, read stage by stage) The whole suite ran only
+  where the check had nothing to send back, found no test that a change had broken, and took more than half of the
+  time of all checks: up to ten minutes for one run of a project with thousands of tests.
+- **E124** (2026-12-25, how other coding agents give a model the skills of a repository) A skill is a folder with a
+  `SKILL.md` that begins with a `name` and a `description` between `---` lines. Claude Code reads them under
+  `.claude/skills/<name>/`, lists each with its `description` and `when_to_use` (cut to 1,536 characters), keeps a
+  skill that says `disable-model-invocation: true` from the model, and after a compaction attaches the skills that
+  were invoked again, the first 5,000 tokens of each within 25,000 ([its documentation](https://code.claude.com/docs/en/skills),
+  read 2026-12-25). OpenHands reads them under `.agents/skills/` ([its documentation](https://docs.openhands.dev/overview/skills),
+  read 2026-12-25).
+- **E125** (2026-12-25, how other coding agents keep a task list) OpenHands' `task_tracker` has the commands `view`
+  and `plan`, which replaces the whole list; a task has a `title`, `notes` and a `status` `todo`, `in_progress` or
+  `done`, and `pending` and `completed` are read as the first and the last. Its description asks for it in work of
+  several phases, one task in progress at a time, and done only for what is fully successful
+  ([`task_tracker/definition.py`](https://github.com/OpenHands/software-agent-sdk/blob/main/openhands-tools/openhands/tools/task_tracker/definition.py),
+  read 2026-12-25). Claude Code shows its task list while it works.
+- **E126** (2026-12-25, how another coding agent notices a task that goes in circles, and what recorded runs show)
+  OpenHands' `StuckDetector` reads the last 20 events since the owner's last message and stops at four of the same
+  call with the same result in a row, at more than three failures of the same call, at three replies without a call
+  and at two calls in turn six times; what the model wrote with a call counts as part of it
+  ([`stuck_detector.py`](https://github.com/OpenHands/software-agent-sdk/blob/main/openhands-sdk/openhands/sdk/conversation/stuck_detector.py),
+  read 2026-12-25). In 27 recorded runs of real tasks with a real model, about 2,200 calls, no Run repeated calls
+  with the same results for more than five turns in a row, and the one that reached five had copied the platform's
+  check (GAP-142). A real model asked to check until something that never comes (Amazon Ergo 1.0, on the whole
+  stack on a developer's machine, the same day) repeated one command with a new note each time, then napped before it for
+  changing lengths, and, another time, looped inside one command and waited for it ten minutes at a time: each way
+  got past the first version of the check.
+- **E127** (2026-12-25, OpenHands 1.73.1 read in its published packages, Claude Code in its documentation, and the
+  saved runs of this agent) Of the three, only this agent runs the project's tests itself before a Run may end. It is
+  behind where a Run is long or nobody looks at its change again. *Looking again:* Claude Code's documentation advises a
+  reviewer that did not write the code (https://code.claude.com/docs/en/best-practices); new files that were made only
+  to try something out stood in 2 of 23 saved patches of one model and in 4 of 5 of another. *Long Runs:* with a window
+  of a million tokens condensing began at 0.8 of what a call may be sent, near 700,000 tokens, and every call of such a
+  Run sends that much again; Claude Code compacts near 400,000 on such models
+  (https://code.claude.com/docs/en/model-config). OpenHands makes a summary at the latest after 240 events
+  (`LLMSummarizingCondenser`), and its summary keeps files, functions and failing test cases by name, which this agent's
+  instruction did not ask for. *Output:* of 2.6 million characters of tool output in ten runs of real tasks (1,050
+  calls), 6.1% were the blanks before pytest's percentages. *Habits:* OpenHands tells its agent to delete the temporary
+  files that it made for testing; this agent's instructions said nothing of them. *Not taken over:* tools of their own
+  to read, search and list (the shell does these), a finish tool (3 of 170 replies said that they were done and still
+  called a tool), a syntax check after each edit (no syntax error in the 1,050 calls), several edits in one call (3 of
+  57 edits failed, each because the text was not found) and a smaller output cap (12,000 characters would cut about 8%
+  of the tool text, which the model would ask for again).
 
 
 ## 3. Outside facts (read 2026-12-17)
@@ -3384,6 +3427,100 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   is there, and a variable that the command set would be lost unseen); refusing every command that follows one that
   has not ended (a server started by hand would end every command of the Run). Rules: INV-COD-27 and INV-COD-46
   restated (GAP-140).
+- **D142 Once the task's own tests or tests near its change have run, a long suite is not waited for (T213, 2026-12-25, E123).** One run of
+  a whole suite then gets 120 seconds (`AFTER_NEAR_SECONDS`), and the reply says where the rest did not run. A command
+  of another runner than pytest and Node's own runs only as a whole: cut short it would show no test, and its Run
+  could never be verified, so it keeps the whole time. `CODING_CHECK_SECONDS` stays the time of all of them together.
+  The price: where the change broke a test far from it, that test can stand behind the cut.
+- **D143 A coding Run may take 500 steps (T214, 2026-12-25).** The engine's 200 stays for other Runs. A
+  coding Run gets 500 where its Assistant names no number, and never more; an Assistant that names fewer
+  keeps them. Tasks in large repositories use up a hundred steps. The price: a task that goes in circles
+  can make up to 500 model calls before it ends, each held and billed like any other.
+- **D144 The repository's skills are read as its guide is (T215, T216, 2026-12-25, E124).** The guest reads them when a
+  session opens, their list comes to the model behind the first result and stays in every context, and
+  `invoke_skill` reads one through the session as a view does. Both layouts are read, `.claude/skills` first, so a
+  repository that has skills for another agent has them here. The names stand in the context and not in the tool's
+  definition, so the definitions are the same for every Run and a prompt cache serves them. Nothing in a SKILL.md is
+  run or substituted, and fields that would widen rights, such as `allowed-tools`, are not read. Alternatives: the
+  list in the system message (it would need a session before the first call, and a changed file would change the
+  cached start of every later context); one tool for each skill (the definitions would change with the repository,
+  and a skill could shadow a tool); no tool, so that the model reads a file it happens to find (it would not know
+  that there are any).
+- **D145 The task list is Core's own (T217, T218, 2026-12-25, E125).** It needs no session and no approval, `plan`
+  writes the whole list (the shape that models are trained on), and it is kept with the call's result, in the
+  message's metadata: no table, and it is deleted with the thread. The client gets a frame with the list in place of
+  a call and a result, so that it shows a list and not a call. Where open steps go eight turns without an update the
+  newest result says so, and a summary does not lose the list. In a run with a managed model a task of three parts
+  was done with no list at all on the word of the instructions alone, so a Run that has written none after three
+  turns is asked for one at the newest result. Alternatives: one call for each change of a task
+  (more calls, and more for an open-weight model to get wrong); a table of its own (a migration, and one more thing
+  to delete on erasure).
+- **D146 A task that goes in circles is stopped, and no limit of time or money is set (T219 to T221, 2026-12-25,
+  E126).** What makes a stuck task costly is that its calls go on, so the Run is stopped for what its calls bring,
+  not for how long or how dear it is: long work that moves on runs as long as its steps allow (D143). A call is
+  judged with its result, and only while the model can still read the earlier one, so asking again for what was
+  masked or summarised is new. A change of a file that was not made before makes everything new again, so editing
+  and testing goes on for ever while each edit is another one, and an edit made and taken back over and over does
+  not. Reading a command that still runs is not a circle: a test run of an hour is waited for with the same empty
+  call, so waits count apart and only forty that bring no new line end a Run, which at the thirty seconds after
+  which a call returns for silence is twenty minutes without a line of output. The same line printed again is
+  none: a shell loop that prints one line for ever is waited for like any other command. The check is made where the context is built,
+  from the thread's messages alone, so it holds for a Run that another worker takes over. A call is what it does:
+  the note beside it, its timeout and a `sleep` in it are left out, for a real model wrote a new note each time and
+  napped for changing lengths, and a change of its task list counts neither way. It does not stop a model
+  that tries ever new things that fail; the steps (D143) and the owner's cancel do. Alternatives: a limit of time
+  or of money for a Run (it ends long work that goes well); comparing what the model says beside its calls (the
+  words differ while the work does not); counting failures alone (a loop of calls that succeed costs the same).
+- **D147 The change is read once before the tests (T222, T227, 2026-12-25, E127).** A call of the Run's model that
+  has seen nothing of the Run reads what the owner asked for and the change, and names at most three faults; the platform
+  names the new files that look like leftovers; both reach the model in a message of the platform's, and the Run goes on.
+  Before the tests and not after them, so that putting a fault right costs no second run of the tests; once in a Run, so
+  that none goes in circles over opinions; and without a try of the check, for a reading proves nothing: only the tests
+  say whether the work holds. Not where only documents changed, where the Run changed nothing itself or with fewer than
+  eight steps left: with fewer, a finding could use up the Run before its tests had run, and a finished change would
+  end as not verified. The Run's own model and no other, so that no further model has to be configured, priced or sent
+  the owner's code. `CODING_REVIEW` off switches it. Alternatives: a reviewing Run with tools (dearer, and it would need
+  the workspace and its approvals); a question to the Run's own context (it would defend its work); after the tests (a
+  fix would cost another run of them); nothing (leftovers and unhandled cases reach the owner). The price: one call more
+  in a Run that changed code, and a step or two where something is found; a fault that it names may be none, which the
+  model may say. A model that reasons at length may spend the whole output of the call on a change in which it finds
+  nothing: such a reading says nothing, and costs no more than one reply's limit. Runs with a real model and a check of
+  these rules by a fresh agent on another model changed what the first version did: what the repository ignores and
+  what tools write is not read, after a first run took compiled files that a test run had rewritten for leftovers; a
+  verdict of `PASS` anywhere counts, after replies that listed what they had looked at; the leftover rules name a
+  root's code only where a project keeps all its code in folders, after `router.go` beside `server.go`, `cache.js` beside
+  `index.js` and a `tsconfig.json` would have been named; the reply that the owner's newest message answers is sent, so
+  that a "yes" has its question; and what the provider counts for the reading no longer corrects the estimate of the
+  Run's next context (INV-COD-12), which a short reading would have set far too low. Rule: INV-COD-55, INV-COD-41
+  restated.
+- **D148 A long Run's context is condensed well under a large window (T223, 2026-12-25, E127).** To at most
+  `CODING_CONDENSE_WINDOW` tokens, 400,000 by default, as Claude Code does with its models of a million tokens: past 0.8
+  of that size old outputs are masked and, where that is not enough, the middle is summarised, towards 0.5 of it. Never
+  under twice what no step can leave out, so that condensing still makes room. The model's own budget stays the most that
+  a call may be sent. The operator may lower it to 100,000 and no further: in a run with a real model at 40,000, the
+  files that the task needs did not fit together, and the model read them again after every summary, for 135
+  calls without a change. The check for a Run that goes in circles (INV-COD-54) does not end that, by its own rule: a
+  result that a summary took away is not before the model, so asking for it again is new. Alternative: no such size
+  (a long Run on such a model sends up to about 700,000 tokens with every call before anything is condensed). The
+  price: a Run that goes that far pays a summary call, and its provider's cache reads the new beginning once; an
+  operator with a use for longer contexts raises the number, and one who wants calls under 100,000 tokens cannot
+  have them.
+- **D149 A summary keeps what a long task needs, and the files are not left to it (T224, 2026-12-25, E127).** The
+  instruction asks for each requirement with its state, the files with their functions and classes, the latest failing
+  tests by name, what did not work and the next step; and the platform adds the files that the editor was asked to
+  change, read from the calls, which no model's words can lose or make up. Alternative: trust the summary (a file that it
+  leaves out is forgotten). The summary is told what the owner asked for: the task stays in the context, so what it
+  summarises does not hold it, and a first run with a real model and a small working size had summaries say that the
+  task was unknown, the model go looking for it and the Run end out of steps. The list is bounded, the newest files in 2,000 characters of names with the number of the
+  earlier ones, and the room that a summary makes counts it. The price: a few hundred tokens at most behind each
+  summary; files that only commands of the shell changed are not in that list.
+- **D150 What every later call pays for, and two habits (T225, T226, 2026-12-25, E127).** The blanks before a share at
+  the end of a line become one: pytest puts it at the right end of the terminal's width. Only there, so that nothing else
+  changes, also where the terminal is read in pieces. And the model is told to look through its changes before it says
+  that it is done, to delete scratch files, to run the project's linter and its formatter only on files that followed it
+  (a formatter run over an old file rewrites lines that the task did not touch): a sentence and not a check, for the
+  platform cannot tell every project's style, and the reading names leftovers in any case. Alternative: linters that the
+  platform runs (worth doing next, and a change of the sandbox's image).
 
 ## 5. Relation to each bounded context
 

@@ -74,7 +74,13 @@ def test_the_definitions_join_the_tool_list_in_place_of_a_function_of_the_same_n
     other = {"type": "function", "function": {"name": "lookup", "parameters": {}}}
     content = "You help.\n\n### AVAILABLE TOOLS\n\ntools:\n" + json.dumps([own, other])
     extended = coding_tool.extend_system_message(content, {"mode": "plan"})
-    assert _names(extended) == ["lookup", "terminal", "file_editor"]
+    assert _names(extended) == [
+        "lookup",
+        "terminal",
+        "file_editor",
+        "invoke_skill",
+        "task_tracker",
+    ]
     # the instruction block goes before the heading of the tool list
     assert extended.index("### CODING WORKSPACE") < extended.index(
         "### AVAILABLE TOOLS"
@@ -88,7 +94,12 @@ def test_the_definitions_join_the_tool_list_in_place_of_a_function_of_the_same_n
 def test_a_message_without_a_tool_list_gets_one():
     extended = coding_tool.extend_system_message("Be brief.", {"mode": "build"})
     assert extended.startswith("Be brief.\n\n### CODING WORKSPACE")
-    assert _names(extended) == ["terminal", "file_editor"]
+    assert _names(extended) == [
+        "terminal",
+        "file_editor",
+        "invoke_skill",
+        "task_tracker",
+    ]
     assert "build mode" in extended
 
 

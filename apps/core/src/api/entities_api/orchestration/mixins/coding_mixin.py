@@ -35,6 +35,11 @@ A Run that declares explorers (tasks T081) is also offered ``explore``: its task
 explorers, Runs of the same owner that read the Run's workspace in plan mode, in parallel, and
 whose reports are the call's answer (``coding_explore``, INV-COD-28).
 
+A call of ``invoke_skill`` reads a skill of the repository through the session, as a view does
+(INV-COD-52), and a session's first answer brings the list of them as it brings the guide.
+``task_tracker`` is Core's own: it keeps the Run's task list with its result and sends it to the
+client, with no session and no yes (INV-COD-53).
+
 A web search, a web page and a tool of an MCP server (tasks T141), which a coding Run's Assistant
 has when its owner switched them on, go the same way as a call in the session: ``coding_call``, the
 owner's yes where the mode asks, an Action with the operation and the facts, ``coding_result``.
@@ -73,7 +78,9 @@ from src.api.entities_api.services import (
     coding_git,
     coding_guide,
     coding_outside,
+    coding_skills,
     coding_steering,
+    coding_tasks,
     coding_together,
     coding_tool,
 )
@@ -264,6 +271,100 @@ class CodingMixin:
             decision=decision,
         ):
             yield chunk
+
+    async def handle_invoke_skill(
+        self,
+        thread_id: str,
+        run_id: str,
+        assistant_id: str,
+        arguments_dict: Any,
+        tool_call_id: Optional[str] = None,
+        decision: Optional[Dict] = None,
+    ) -> AsyncGenerator[str, None]:
+        """A skill of the repository, read through the session like a view of a file."""
+        async for chunk in self._handle_coding_call(
+            coding_tool.INVOKE_SKILL,
+            thread_id=thread_id,
+            run_id=run_id,
+            assistant_id=assistant_id,
+            arguments_dict=arguments_dict,
+            tool_call_id=tool_call_id,
+            decision=decision,
+        ):
+            yield chunk
+
+    async def handle_task_tracker(
+        self,
+        thread_id: str,
+        run_id: str,
+        assistant_id: str,
+        arguments_dict: Any,
+        tool_call_id: Optional[str] = None,
+        decision: Optional[Dict] = None,
+    ) -> AsyncGenerator[str, None]:
+        """The Run's task list, written or read (INV-COD-53). Core keeps it with the call's
+        result: there is no session, and nothing of it reaches the workspace. A written list
+        goes to the client in a ``coding_tasks`` frame."""
+        arguments = self._coding_arguments(arguments_dict)
+        coding = getattr(self, "_coding", None)
+        harness = getattr(self._native_exec, "harness", None)
+        stored = {"operation": coding_tool.operation(coding_tool.TASK_TRACKER, {})}
+        if coding is None or harness is None:
+            await self._native_exec.submit_failed_tool_execution(
+                tool_name=coding_tool.TASK_TRACKER,
+                run_id=run_id,
+                thread_id=thread_id,
+                assistant_id=assistant_id,
+                tool_call_id=tool_call_id,
+                error_message=coding_tool.TEXT_UNAVAILABLE,
+                function_args=stored,
+                decision=decision,
+            )
+            return
+
+        await self._native_exec.update_run_status(run_id, StatusEnum.in_progress.value)
+        action = await self._native_exec.create_action(
+            tool_name=coding_tool.TASK_TRACKER,
+            run_id=run_id,
+            tool_call_id=tool_call_id,
+            function_args=stored,
+            decision=decision,
+        )
+        action_id = getattr(action, "id", None)
+        tasks, outcome = None, "ok"
+        if coding_tasks.is_plan(arguments):
+            tasks, refusal = coding_tasks.parse(arguments)
+            if tasks is None:
+                text, outcome = refusal, "refused"
+            else:
+                coding["tasks"] = tasks
+                text = coding_tasks.result_text(tasks)
+                yield self._coding_frame("coding_tasks", run_id, action_id, tasks=tasks)
+        elif arguments.get("command") == "view":
+            text = coding_tasks.view_text(coding.get("tasks"))
+        else:
+            text, outcome = coding_tasks.TEXT_COMMAND, "refused"
+        await self._native_exec.submit_tool_output(
+            thread_id=thread_id,
+            assistant_id=assistant_id,
+            tool_call_id=tool_call_id,
+            content=text,
+            action_id=action_id,
+            is_error=outcome != "ok",
+            coding_tasks=tasks,
+        )
+        if action_id:
+            await self._native_exec.update_action_status(
+                action_id,
+                StatusEnum.completed.value,
+                result={
+                    "operation": stored["operation"],
+                    "outcome": outcome,
+                    "output_chars": len(text),
+                    "truncated": False,
+                    "duration_ms": 0,
+                },
+            )
 
     async def handle_web_call(
         self,
@@ -716,6 +817,8 @@ class CodingMixin:
         }
         if tool == coding_tool.TERMINAL:
             fields["command"] = text("command", coding_tool.max_output_chars())
+        elif tool == coding_tool.INVOKE_SKILL:
+            fields["name"] = text("name", 64)
         elif outside is None:
             fields["path"] = text("path", 4096)
         return self._coding_frame("coding_call", run_id, action_id, **fields)
@@ -828,6 +931,19 @@ class CodingMixin:
         if guide is not None:
             coding["guide"] = guide["sha256"]
             frame_fields["guide"] = facts["guide"] = coding_guide.facts(guide)
+        # The repository's skills, unless the thread was told this very list before, or the Run
+        # is offered no invoke_skill of the coding tool's (INV-COD-52).
+        skills = (
+            coding_skills.accept(
+                result.get("skills"), coding.get("skills"), coding_skills.max_chars()
+            )
+            if coding_tool.INVOKE_SKILL in coding_tool.engine_tools(coding)
+            else None
+        )
+        if skills is not None:
+            coding["skills"] = skills["sha256"]
+            frame_fields["skills"] = coding_skills.shown(skills)
+            facts["skills"] = coding_skills.facts(skills)
         new_session = (
             result.get("session_opened") is True
             and facts["outcome"] != "failed"
@@ -876,7 +992,10 @@ class CodingMixin:
         )
 
         text = result.get("text")
-        if not isinstance(text, str) or not text:
+        skill = result.get("skill")
+        if isinstance(skill, Mapping) and facts["outcome"] == "ok":
+            text = coding_skills.answer(skill, text if isinstance(text, str) else "")
+        elif not isinstance(text, str) or not text:
             text = _no_answer(outside)
         if new_session:
             text = f"{coding_tool.TEXT_NEW_SESSION}\n{text}"
@@ -889,6 +1008,7 @@ class CodingMixin:
             action_id=action_id,
             is_error=facts["outcome"] in ("failed", "refused"),
             coding_guide=guide,
+            coding_skills=skills,
             coding_outside=outside
             and {**coding_outside.beside(outside), **result.get("place", {})},
         )

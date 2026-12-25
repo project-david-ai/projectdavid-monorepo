@@ -119,6 +119,8 @@ class Past:
     unmet: Optional[str] = None
     #: A call that can change the workspace was made since the last check of this Run.
     since: bool = False
+    #: The change of this Run was read once (``coding_review``): it is not read again.
+    reviewed: bool = False
 
 
 def past(run_id: str) -> Past:
@@ -190,7 +192,10 @@ def _after_calls(db: Any, run_id: str, found: Past) -> Past:
     for arguments, result in rows:
         operation = arguments.get("operation") if isinstance(arguments, dict) else None
         facts = result if isinstance(result, dict) else {}
-        if operation == RUN:
+        if operation == RUN and arguments.get("review") is True:
+            # The reading of the change is no check of it: nothing that a check counts moves.
+            found = replace(found, reviewed=True)
+        elif operation == RUN:
             found = _after(found, facts, arguments.get("ahead") is True)
         elif operation != "view" and facts.get("outcome") not in NEVER_RAN:
             found = replace(found, worked=True, stands="", since=True)
@@ -223,23 +228,27 @@ def _after(found: Past, result: Mapping[str, Any], ahead: bool = False) -> Past:
     )
 
 
-def unproven(found: Past) -> str:
-    """What the owner reads below a Run whose steps ran out before anything showed that its work
-    is right, for the last words of its model may claim more; "" where nothing is left to say.
+def unproven(found: Past, stopped: bool = False) -> str:
+    """What the owner reads below a Run that ended before anything showed that its work is right,
+    for the last words of its model may claim more; "" where nothing is left to say. The Run's
+    steps ran out, or it was ``stopped`` for going in circles (INV-COD-54).
     """
     if not found.worked:
         return ""
+    steps = "the steps of this task"
     if found.unmet:
         why = found.unmet.removeprefix(safe_errors.UNVERIFIED)
-        said = "are used up, and the last check of its work did not pass"
+        said = "the task was stopped" if stopped else f"{steps} are used up"
+        said += ", and the last check of its work did not pass"
         said += f": {why}" if why else "."
         if found.since:
             said += " What was done after that check has not been checked."
     elif found.since or not found.checked or found.unmet == "":
-        said = "ran out before the finished work was checked."
+        said = "the task was stopped" if stopped else f"{steps} ran out"
+        said += " before the finished work was checked."
     else:
         return ""
-    return f"Not verified by the platform: the steps of this task {said}"
+    return f"Not verified by the platform: {said}"
 
 
 def command_of(facts: Mapping[str, Any]) -> str:

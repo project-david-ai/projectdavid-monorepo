@@ -7516,7 +7516,7 @@ def _explorer_assistants(db, owner_id):
 
 
 @pytest.mark.invariant("INV-COD-28", "INV-COD-38")
-@pytest.mark.parametrize("own, steps", [(7, 7), (200, 200), (1000, 200), (1, 200)])
+@pytest.mark.parametrize("own, steps", [(7, 7), (500, 500), (1000, 500), (1, 500)])
 def test_an_explorer_has_as_many_steps_as_the_owner_gave_its_run(
     own, steps, db, make, sandbox, no_pause, monkeypatch
 ):

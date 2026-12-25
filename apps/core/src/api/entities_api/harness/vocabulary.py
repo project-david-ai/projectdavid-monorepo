@@ -64,6 +64,9 @@ REASON_EXPIRED = "expired"
 # A coding Run whose system message, task, request and newest exchange no longer fit the model's
 # window ends with this code, and no call is sent (spec 016 phase 3, INV-COD-13).
 REASON_CONTEXT_EXHAUSTED = "context_exhausted"
+# A coding Run that went in circles: its last steps made only calls that had been made, with the
+# same results, and it was stopped (spec 016, INV-COD-54).
+REASON_LOOPING = "looping"
 # A coding Run that changed its workspace, and whose change the project's own tests do not bear out
 # (spec 016, INV-COD-42).
 REASON_UNVERIFIED = "unverified"
@@ -89,6 +92,10 @@ MCP_CALL = "mcp_call"
 CODING_OUTSIDE_OPERATIONS = frozenset(
     {"web_search", "web_read", "web_scroll", "web_find", MCP_CALL}
 )
+# The calls of ``invoke_skill`` and ``task_tracker`` (INV-COD-52, INV-COD-53), by the operation
+# that the engine keeps for each: a skill read through the session, and the task list that Core
+# keeps itself. Neither changes the workspace, so neither waits for a yes.
+CODING_ENGINE_OPERATIONS = {"invoke_skill": "skill", "task_tracker": "tasks"}
 CODING_OPERATIONS = (
     frozenset(
         {
@@ -108,6 +115,7 @@ CODING_OPERATIONS = (
         }
     )
     | CODING_OUTSIDE_OPERATIONS
+    | frozenset(CODING_ENGINE_OPERATIONS.values())
 )
 # ``declined`` and ``expired``: an approve-mode call that its owner declined, or that nobody
 # decided in time, and that never ran (INV-COD-27).
@@ -188,3 +196,17 @@ def outside_operation(tools: Any, arguments: Any) -> Optional[str]:
         for tool in (tools if isinstance(tools, list) else ())
     )
     return operation if declared else None
+
+
+def engine_operation(tool: Any, tools: Any, arguments: Any) -> Optional[str]:
+    """The operation of a call of ``invoke_skill`` or ``task_tracker`` that the engine made for
+    a coding Run, or None for any other call: another Run's function of one of these names, and
+    a coding Run's where its Assistant has its own, are its client's as before."""
+    expected = CODING_ENGINE_OPERATIONS.get(tool) if isinstance(tool, str) else None
+    if expected is None or arguments != {"operation": expected}:
+        return None
+    declared = any(
+        isinstance(entry, dict) and entry.get("type") == "coding"
+        for entry in (tools if isinstance(tools, list) else ())
+    )
+    return expected if declared else None

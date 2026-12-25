@@ -2686,8 +2686,8 @@ mutants:
     invariant: INV-COD-27
     file: apps/core/src/api/entities_api/services/coding_approval.py
     edits:
-      - find: "UNASKED = frozenset({\"view\", coding_outside.WEB_SCROLL, coding_outside.WEB_FIND})\n"
-        replace: "UNASKED = frozenset({coding_outside.WEB_SCROLL, coding_outside.WEB_FIND})\n"
+      - find: "    {\"view\", \"skill\", \"tasks\", coding_outside.WEB_SCROLL, coding_outside.WEB_FIND}\n"
+        replace: "    {\"skill\", \"tasks\", coding_outside.WEB_SCROLL, coding_outside.WEB_FIND}\n"
     tests: [test_coding_agent.py::test_an_approve_mode_call_waits_for_its_owners_yes_and_then_runs_as_in_build_mode]
     rationale: "A view waits for its owner's yes like a change, so reading a file needs a decision."
 
@@ -3138,8 +3138,8 @@ mutants:
     invariant: INV-COD-27
     file: apps/core/src/api/entities_api/services/coding_approval.py
     edits:
-      - find: "            .where(Action.run_id == run_id, Action.tool_name.in_(v.CODING_TOOL_NAMES))\n"
-        replace: "            .where(Action.tool_name.in_(v.CODING_TOOL_NAMES))\n"
+      - find: "                Action.run_id == run_id,\n                # A skill's read opens a session too, so it can be the one that says so.\n"
+        replace: "                # A skill's read opens a session too, so it can be the one that says so.\n"
     tests: [test_coding_agent.py::test_which_shell_a_command_was_written_for]
     rationale: "Another Run's command stands for the shell of this one."
 
@@ -3247,8 +3247,8 @@ mutants:
     invariant: INV-COD-12
     file: apps/core/src/api/entities_api/services/coding_condensation.py
     edits:
-      - find: "        head = (self.first, self.request, self.guide)\n"
-        replace: "        head = (self.request, self.guide)\n"
+      - find: "        head = (self.first, self.request, *self.kept)\n"
+        replace: "        head = (self.request, *self.kept)\n"
     tests: [test_coding_condensation.py::test_every_context_of_two_coding_runs_keeps_the_task_the_request_and_whole_exchanges]
     rationale: Once a summary or a truncation covers it, the task is left out of the context, as the legacy truncation leaves it out.
 
@@ -3301,7 +3301,7 @@ mutants:
     invariant: INV-COD-12
     file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
     edits:
-      - find: "        if size > config.condense_at * budget:\n"
+      - find: "        if size > config.condense_at * working:\n"
         replace: "        if False:\n"
     tests: [test_coding_condensation.py::test_every_context_of_two_coding_runs_keeps_the_task_the_request_and_whole_exchanges]
     rationale: The context is never condensed, so a long coding Run sends contexts over its model's window.

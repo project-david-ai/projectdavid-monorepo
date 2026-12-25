@@ -510,6 +510,59 @@ A Run ends one paid call sooner when a summary and the reply behind it are both 
 - [X] T212 MEDIUM [US4] Give the model what a check found in a message of the platform's, never the check's call as
   one of its own (research E122; FR-102; INV-COD-41; GAP-142) [done 2026-12-25]
 
+## Phase 31: what the time of real checks showed (built on 2026-12-25)
+
+- [X] T213 MEDIUM [US4] Once the task's own tests or those near its change have run, give one run of a whole suite 120 seconds; keep all the
+  time for a command whose tests cannot be chosen by file (research E123, D142; FR-103; INV-COD-42) [done 2026-12-25]
+- [X] T214 MEDIUM [US4] Give a coding Run 500 steps where its Assistant names no number, and never more than 500
+  (research D143; FR-067; INV-COD-38) [done 2026-12-25]
+
+## Phase 32: skills of the repository and a task list (built on 2026-12-25)
+
+- [X] T215 MEDIUM [US4] Read the repository's skills in the guest when a session opens and read one with
+  `invoke_skill` (research E124, D144; FR-104; INV-COD-52; contracts/coding-tools.md, section 14) [done 2026-12-25]
+- [X] T216 MEDIUM [US4] [US6] Give the model the list behind a session's first result, keep it in every context and
+  keep what a skill said where old outputs are masked (FR-104; INV-COD-12, INV-COD-52) [done 2026-12-25]
+- [X] T217 MEDIUM [US4] [US6] Keep the model's task list in Core with `task_tracker`, ask for it where a Run writes
+  none, remind it of open steps and say the list again behind a summary (research E125, D145; FR-105; INV-COD-53;
+  contracts/coding-tools.md, section 15) [done 2026-12-25]
+- [X] T218 MEDIUM [US9] [US11] Show the list and name the skills in the SDK's command line and editor mode (012:
+  T023; contracts/clients-and-self-hosting.md, section 3; FR-105) [done 2026-12-25]
+
+## Phase 33: a task that goes in circles is stopped (built on 2026-12-25)
+
+- [X] T219 MEDIUM [US4] Read a coding Run's turns where its context is built, tell a model that only repeats itself,
+  and stop the Run before the next call when it does so fifteen turns in a row, with the reason `looping` (research
+  E126, D146; FR-106; INV-COD-54; contracts/coding-tools.md, section 6) [done 2026-12-25]
+- [X] T220 MEDIUM [US4] Count a wait for a command that runs apart, so that a long build or test run is never taken
+  for a circle and a command that hangs is still left behind (D146; FR-106; INV-COD-54) [done 2026-12-25]
+- [X] T221 MEDIUM [US4] Prove it on the whole stack with the real sandbox and with a real model, and pass the check
+  over the recorded runs of real tasks (E126; FR-106) [done 2026-12-25]
+
+## Phase 34: a coding Run over long work (built on 2026-12-25)
+
+- [X] T222 HIGH [US4] Have the change of a coding Run read once before the tests of its check, by a call of the Run's
+  model that sees only the task and the change, with the new files that look like leftovers named by the platform; what
+  is found sends the Run back once and takes no try (research E127, D147; FR-107; INV-COD-55, INV-COD-41)
+  [done 2026-12-25]
+- [X] T223 MEDIUM [US6] Condense a coding Run's context to a working size under a large window,
+  `CODING_CONDENSE_WINDOW` (research D148; FR-108; INV-COD-12) [done 2026-12-25]
+- [X] T224 MEDIUM [US6] Ask a summary to keep requirements, files, failing tests and what did not work, and put the
+  files that the editor was asked to change behind it (research D149; FR-109; INV-COD-13) [done 2026-12-25]
+- [X] T225 LOW [US4] Send the blanks before pytest's percentages as one (research D150; FR-110) [done 2026-12-25]
+- [X] T226 LOW [US4] Tell a Run that may change files to delete scratch files and to run the project's formatter or
+  linter before it says that it is done (research D150; FR-111; INV-COD-38) [done 2026-12-25]
+- [X] T227 HIGH [US4] [US6] Put right what runs with a real model and a check of these changes by a fresh agent on
+  another model found before they were released: compiled files read as the change; the reading's count correcting the
+  Run's next context; a reading near the step limit; a passing reply read as faults; entry points and settings named as
+  leftovers; a large change read in part and reported as missing; reason lines lost after a reading; ignored code taken
+  for undone; a "yes" read without its question; an unbounded list of edited files; padding sent where the terminal is
+  read in pieces, found in a time that grew with its square; a rule that had a formatter rewrite old files; a
+  working size so small that a Run read the same files again after every summary; and compiled files that the project
+  came with, counted as tests that the Run changed, so that the tests ran once more
+  (research D147 to D150; FR-107 to FR-111; INV-COD-55, INV-COD-12, INV-COD-13, INV-COD-06, INV-COD-38, INV-COD-41)
+  [done 2026-12-25]
+
 ## Dependencies
 
 - Phase 1 depends on nothing and can start at once. Phase 2a needs spec 014 (merged) and uses spec
@@ -526,6 +579,8 @@ A Run ends one paid call sooner when a summary and the reply behind it are both 
   T066; T069; T070 in parallel; T071 closes the pull request. T073 follows the ORM release that the
   pull request starts.
 - Inside phase 3: T039, then T040; T041 closes the pull request (phase 2c's, which it joined).
+- Inside phase 34: T222 to T226 stand alone; T222 needs the check of phase 2a's later tasks T118 to T120, T223 and
+  T224 need phase 3, and T227 needs all five.
 
 ## Follow-ups for the maintainer (research.md, section 7)
 

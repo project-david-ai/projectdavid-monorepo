@@ -120,8 +120,8 @@ mutants:
     invariant: INV-COD-49
     file: apps/core/src/api/entities_api/services/coding_tool.py
     edits:
-      - find: "    block = \"\\n\".join(filter(None, [instructions(coding), outside]))\n"
-        replace: "    block = instructions(coding)\n"
+      - find: "    block = \"\\n\".join(filter(None, [instructions(coding, tracked), outside]))\n"
+        replace: "    block = instructions(coding, tracked)\n"
     tests: [test_coding_outside.py::test_the_model_is_told_once_what_the_marks_mean_and_only_where_it_has_such_tools]
     rationale: "The model is never told what the tags mean, nor what waits for the user."
 
@@ -238,8 +238,8 @@ mutants:
     invariant: INV-COD-50
     file: apps/core/src/api/entities_api/services/coding_approval.py
     edits:
-      - find: "UNASKED = frozenset({\"view\", coding_outside.WEB_SCROLL, coding_outside.WEB_FIND})\n"
-        replace: "UNASKED = frozenset(\n    {\"view\", \"web_search\", coding_outside.WEB_SCROLL, coding_outside.WEB_FIND}\n)\n"
+      - find: "    {\"view\", \"skill\", \"tasks\", coding_outside.WEB_SCROLL, coding_outside.WEB_FIND}\n"
+        replace: "    {\"view\", \"skill\", \"tasks\", \"web_search\", coding_outside.WEB_SCROLL, coding_outside.WEB_FIND}\n"
     tests: [test_coding_outside.py::test_a_call_that_sends_something_out_waits_for_the_owner_where_the_mode_asks]
     rationale: "In approve mode the words of a search leave without a question."
 
@@ -247,8 +247,8 @@ mutants:
     invariant: INV-COD-50
     file: apps/core/src/api/entities_api/services/coding_approval.py
     edits:
-      - find: "UNASKED = frozenset({\"view\", coding_outside.WEB_SCROLL, coding_outside.WEB_FIND})\n"
-        replace: "UNASKED = frozenset(\n    {\"view\", \"web_read\", coding_outside.WEB_SCROLL, coding_outside.WEB_FIND}\n)\n"
+      - find: "    {\"view\", \"skill\", \"tasks\", coding_outside.WEB_SCROLL, coding_outside.WEB_FIND}\n"
+        replace: "    {\"view\", \"skill\", \"tasks\", \"web_read\", coding_outside.WEB_SCROLL, coding_outside.WEB_FIND}\n"
     tests: [test_coding_outside.py::test_a_call_that_sends_something_out_waits_for_the_owner_where_the_mode_asks]
     rationale: "In approve mode a page is opened without a question."
 
@@ -256,8 +256,8 @@ mutants:
     invariant: INV-COD-50
     file: apps/core/src/api/entities_api/services/coding_approval.py
     edits:
-      - find: "UNASKED = frozenset({\"view\", coding_outside.WEB_SCROLL, coding_outside.WEB_FIND})\n"
-        replace: "UNASKED = frozenset({\"view\", \"mcp_call\", \"web_scroll\", \"web_find\"})\n"
+      - find: "    {\"view\", \"skill\", \"tasks\", coding_outside.WEB_SCROLL, coding_outside.WEB_FIND}\n"
+        replace: "    {\"view\", \"skill\", \"tasks\", \"mcp_call\", \"web_scroll\", \"web_find\"}\n"
     tests: [test_coding_outside.py::test_a_call_that_sends_something_out_waits_for_the_owner_where_the_mode_asks]
     rationale: "In approve mode an MCP server's tool is called without a question."
 
@@ -265,8 +265,8 @@ mutants:
     invariant: INV-COD-50
     file: apps/core/src/api/entities_api/services/coding_approval.py
     edits:
-      - find: "UNASKED = frozenset({\"view\", coding_outside.WEB_SCROLL, coding_outside.WEB_FIND})\n"
-        replace: "UNASKED = frozenset({\"view\"})\n"
+      - find: "    {\"view\", \"skill\", \"tasks\", coding_outside.WEB_SCROLL, coding_outside.WEB_FIND}\n"
+        replace: "    {\"view\", \"skill\", \"tasks\"}\n"
     tests: [test_coding_outside.py::test_a_call_that_sends_something_out_waits_for_the_owner_where_the_mode_asks]
     rationale: "The owner is asked about each part of a page that was opened with their yes."
 
