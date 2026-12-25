@@ -557,8 +557,10 @@ A Run ends one paid call sooner when a summary and the reply behind it are both 
   Run's next context; a reading near the step limit; a passing reply read as faults; entry points and settings named as
   leftovers; a large change read in part and reported as missing; reason lines lost after a reading; ignored code taken
   for undone; a "yes" read without its question; an unbounded list of edited files; padding sent where the terminal is
-  read in pieces, found in a time that grew with its square; and a rule that had a formatter rewrite old files
-  (research D147, D149, D150; FR-107 to FR-111; INV-COD-55, INV-COD-12, INV-COD-13, INV-COD-06, INV-COD-38)
+  read in pieces, found in a time that grew with its square; a rule that had a formatter rewrite old files; a
+  working size so small that a Run read the same files again after every summary; and compiled files that the project
+  came with, counted as tests that the Run changed, so that the tests ran once more
+  (research D147 to D150; FR-107 to FR-111; INV-COD-55, INV-COD-12, INV-COD-13, INV-COD-06, INV-COD-38, INV-COD-41)
   [done 2026-12-25]
 
 ## Dependencies

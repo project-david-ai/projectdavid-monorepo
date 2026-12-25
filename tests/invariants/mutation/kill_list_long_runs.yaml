@@ -526,6 +526,15 @@ mutants:
     tests: [test_coding_long_runs.py::test_a_fault_that_the_reading_names_goes_to_the_model_before_the_tests_run]
     rationale: "The change is never read: what the tests do not ask for passes."
 
+
+  - id: M-COD41-159
+    invariant: INV-COD-41
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        self.old = {\n            path\n            for path in walk(self.start)\n            if \"__pycache__\" not in path.split(\"/\")[:-1]\n        }\n"
+        replace: "        self.old = set(walk(self.start))\n"
+    tests: [test_coding_check.py::test_what_is_no_change_of_code_needs_no_test]
+    rationale: "Compiled files that the project came with count as tests that the Run changed."
   - id: M-COD55-42
     invariant: INV-COD-55
     file: apps/core/src/api/sandbox/services/coding/check_guest.py

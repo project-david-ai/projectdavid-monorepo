@@ -32,7 +32,8 @@ engine keeps that reply back and decides in this order:
    texts a program reads (`prompts/`, `templates/`, `locales/`, `data/` and more, outside `docs/`), and any file
    in a directory of tests. What tools write is *no change*: folders that only they name (`node_modules`,
    `.venv`), and those that people name as well (`build`, `dist`, `target`, `out`, `coverage`) where they stand
-   beside the file that says what is built. A folder that the thread began with is the project's own.
+   beside the file that says what is built. A folder that the thread began with is the project's own, but
+   `__pycache__`: Python writes its compiled files anew whenever it runs, so they are no change wherever they came from.
 3. **The change is read, once.** Before the tests, and once in a Run, the change that the Run made is read by a
    call of the Run's model that has seen nothing of the Run (section 8). Where that finds something, the Run goes
    back to its work and the tests run at its next reply without a tool call.

@@ -689,7 +689,13 @@ class Work:
         self.root, self.start = config["workspace"], config["start"]
         self.suites = ()  # the commands that run the project's tests
         self.more = 0  # of those, how many this check does not run
-        self.old = set(walk(self.start))
+        # What Python compiled is nobody's work, also where the project came with it: a run of the
+        # tests writes it anew, and a model that cleans up takes it away.
+        self.old = {
+            path
+            for path in walk(self.start)
+            if "__pycache__" not in path.split("/")[:-1]
+        }
         self.known = known = set()
         for path in self.old:
             while "/" in path:

@@ -2032,6 +2032,17 @@ def test_what_is_no_change_of_code_needs_no_test(project):
     }
     ignoring = {**PROJECT, ".gitignore": "*.log\n"}
     assert project(left, ignoring, "left").check("plan")["touched"] is False
+    # nor is a compiled file that the thread began with, which the tests write anew
+    compiled = {
+        **PROJECT,
+        "__pycache__/calc.cpython-311.pyc": "old",
+        "tests/__pycache__/test_add.cpython-311.pyc": "old",
+    }
+    anew = {
+        "__pycache__/calc.cpython-311.pyc": "new",
+        "tests/__pycache__/test_add.cpython-311.pyc": None,
+    }
+    assert project(anew, compiled, "compiled").check("plan")["touched"] is False
     # a file that git would show is
     seen = project({"build.out": "x"}, ignoring, "seen").check("plan")
     assert seen["touched"] is True and seen["documents"] is False
