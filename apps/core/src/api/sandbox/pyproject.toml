@@ -58,11 +58,6 @@ exclude = ["tests", "docs"]
 python_version = "3.9"
 strict = true
 
-[tool.black]
-line-length = 100
-target-version = ["py38"]
-skip-string-normalization = true
-
 [tool.flake8]
 max-line-length = 200
 extend-ignore = ["E203"]
