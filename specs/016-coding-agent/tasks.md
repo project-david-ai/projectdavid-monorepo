@@ -517,6 +517,28 @@ A Run ends one paid call sooner when a summary and the reply behind it are both 
 - [X] T214 MEDIUM [US4] Give a coding Run 500 steps where its Assistant names no number, and never more than 500
   (research D143; FR-067; INV-COD-38) [done 2026-12-25]
 
+## Phase 32: skills of the repository and a task list (built on 2026-12-25)
+
+- [X] T215 MEDIUM [US4] Read the repository's skills in the guest when a session opens and read one with
+  `invoke_skill` (research E124, D144; FR-104; INV-COD-52; contracts/coding-tools.md, section 14) [done 2026-12-25]
+- [X] T216 MEDIUM [US4] [US6] Give the model the list behind a session's first result, keep it in every context and
+  keep what a skill said where old outputs are masked (FR-104; INV-COD-12, INV-COD-52) [done 2026-12-25]
+- [X] T217 MEDIUM [US4] [US6] Keep the model's task list in Core with `task_tracker`, ask for it where a Run writes
+  none, remind it of open steps and say the list again behind a summary (research E125, D145; FR-105; INV-COD-53;
+  contracts/coding-tools.md, section 15) [done 2026-12-25]
+- [X] T218 MEDIUM [US9] [US11] Show the list and name the skills in the SDK's command line and editor mode (012:
+  T023; contracts/clients-and-self-hosting.md, section 3; FR-105) [done 2026-12-25]
+
+## Phase 33: a task that goes in circles is stopped (built on 2026-12-25)
+
+- [X] T219 MEDIUM [US4] Read a coding Run's turns where its context is built, tell a model that only repeats itself,
+  and stop the Run before the next call when it does so fifteen turns in a row, with the reason `looping` (research
+  E126, D146; FR-106; INV-COD-54; contracts/coding-tools.md, section 6) [done 2026-12-25]
+- [X] T220 MEDIUM [US4] Count a wait for a command that runs apart, so that a long build or test run is never taken
+  for a circle and a command that hangs is still left behind (D146; FR-106; INV-COD-54) [done 2026-12-25]
+- [X] T221 MEDIUM [US4] Prove it on the whole stack with the real sandbox and with a real model, and pass the check
+  over the recorded runs of real tasks (E126; FR-106) [done 2026-12-25]
+
 ## Phase 34: a coding Run over long work (built on 2026-12-25)
 
 - [X] T222 HIGH [US4] Have the change of a coding Run read once before the tests of its check, by a call of the Run's

@@ -490,6 +490,16 @@ CODING_GUIDE_CHARS=16000            # how much of it the model is told, 0 to 640
 
 The proofs of it: `python -m pytest test_coding_guide.py`.
 
+Skills of the repository (folders with a `SKILL.md` under `.claude/skills` or `.agents/skills`) are listed to the
+model, which reads one with `invoke_skill`, and the model keeps its task list with `task_tracker`, which the
+client shows (contracts/coding-tools.md, sections 14 and 15):
+
+```bash
+CODING_SKILLS_CHARS=8000            # how much the list of skills takes, 0 to 32000; 0 offers none
+```
+
+The proofs of them: `python -m pytest test_coding_skills.py test_coding_tasks.py`.
+
 An Ollama server must hold at least the model's window itself (`OLLAMA_CONTEXT_LENGTH`, or the
 model's `num_ctx`), because Core sends it none (research E51).
 

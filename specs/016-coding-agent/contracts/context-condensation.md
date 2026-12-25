@@ -95,6 +95,12 @@ start (else both defaults); `CODING_KEEP_RECENT_EXCHANGES` is a whole number fro
   with the head items, before the summary. An older one is treated like any other message and is no part
   of a summary. It is stored in the result's metadata and is no message of its own, so it is never the
   task or the request, and no boundary names it.
+- The repository's skills (INV-COD-52, tasks T216; coding-tools.md, section 14): the newest list that a session of
+  the thread brought stays whole like the guide, behind the result that brought it and among the head items once a
+  boundary covers it.
+- The task list (INV-COD-53, tasks T217; coding-tools.md, section 15): the calls that write it are messages like any
+  other, but where a boundary hides the newest list, the list is sent again behind the summary, so that the model
+  still has it.
 - The newest tool exchange of the Run and every message after it (never masked, summarised or left out).
   Until the Run has an exchange of its own, its request and every message after that: what an earlier Run
   left is history for this one, however it ended (tasks T154).
@@ -158,7 +164,9 @@ message, and is kept or summarised with it.
   the boundary moves over as many of the oldest exchanges as it takes to come back to where condensation
   starts, those of the last ten among them, but never over the newest (tasks T155). An old output that the
   model can ask for again is a smaller loss than an exchange that is left out, and costs no call.
-- Up to the boundary, each tool result's content is shown as
+- What `invoke_skill` answered is kept where it stands, up to 8,000 characters with its start and end (tasks T216):
+  the model follows a skill long after it asked for it.
+- Up to the boundary, each other tool result's content is shown as
   `[output of <tool name> omitted: <n> characters]`, and each `file_editor` argument value
   (`file_text`, `old_str`, `new_str`) longer than 500 characters is shown as
   `[omitted: <n> characters]` inside valid JSON. A result that named the file of its whole output goes on

@@ -138,6 +138,23 @@ STOP_SECONDS = 1.0
 EDIT_COMMANDS = ("create", "str_replace", "insert", "undo_edit")
 # What a repository tells agents (INV-COD-48): the first of these that has a text.
 GUIDE_FILES = ("AGENTS.md", "CLAUDE.md")
+# The skills that a repository offers (INV-COD-52): each folder with a SKILL.md under one of
+# these, at the top of the workspace or of the one folder that an archive was packed as.
+SKILL_FOLDERS = (".claude/skills", ".agents/skills")
+SKILL_FILE = "SKILL.md"
+MOST_SKILLS = 50
+# How much of a SKILL.md is read for its name and what it is for.
+SKILL_HEAD_BYTES = 16 * 1024
+SKILL_DESCRIPTION_CHARS = 1024
+SKILL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+# How many of a skill's other files are named with it.
+SKILL_OTHER_FILES = 20
+# Room in the answer for what Core says around a skill's text.
+SKILL_FRAME_CHARS = 2000
+TEXT_NO_SKILL = "There is no skill named {}. The skills of the workspace are: {}."
+TEXT_NO_SKILLS = "The workspace has no skills."
+# One ``name: value`` line of the block at the top of a SKILL.md.
+SKILL_FIELD = re.compile(r"([A-Za-z][A-Za-z0-9_-]*):(?:[ \t]+(.*))?")
 DIRECTORY_ENTRIES = 1000
 CONTEXT_LINES = 4
 
@@ -1879,6 +1896,12 @@ class Editor:
         return self.edited(path, before, after, text)
 
 
+def workspace_folders(root):
+    """The top of the workspace, and the one folder that an archive was packed as."""
+    names = [name for name in os.listdir(root) if not name.startswith(".")]
+    return [root] + ([os.path.join(root, names[0])] if len(names) == 1 else [])
+
+
 def read_guide(config):
     """What the repository tells whoever works in it: the first of ``GUIDE_FILES`` with a text,
     at the top of the workspace, or of the one folder that an archive was packed as. No more than
@@ -1887,10 +1910,9 @@ def read_guide(config):
     root = os.path.realpath(config["workspace"])
     limit = config.get("guide_bytes") or 0
     try:
-        names = [name for name in os.listdir(root) if not name.startswith(".")]
+        folders = workspace_folders(root)
     except OSError:
         return None
-    folders = [root] + ([os.path.join(root, names[0])] if len(names) == 1 else [])
     for path in (os.path.join(f, name) for f in folders for name in GUIDE_FILES):
         real = os.path.realpath(path)
         if not real.startswith(root + os.sep) or not os.path.isfile(real):
@@ -1905,6 +1927,201 @@ def read_guide(config):
             name = os.path.basename(path)
             return {"file": name, "text": text, "cut": len(data) > limit}
     return None
+
+
+def inside(path, root):
+    """Whether a real path is the workspace or lies in it."""
+    return path == root or path.startswith(root + os.sep)
+
+
+def read_bytes(path, limit):
+    """At most ``limit`` bytes of a file, or None when it cannot be read."""
+    try:
+        with open(path, "rb") as handle:
+            return handle.read(limit)
+    except OSError:
+        return None
+
+
+def scalar(value):
+    """A field's value as YAML writes one on a line: in quotes, or with a comment after it."""
+    if len(value) > 1 and value[0] == value[-1] == '"':
+        return value[1:-1].replace('\\"', '"').replace("\\\\", "\\")
+    if len(value) > 1 and value[0] == value[-1] == "'":
+        return value[1:-1].replace("''", "'")
+    return "" if value.startswith("#") else value.split(" #")[0].rstrip()
+
+
+def fields_of(lines):
+    """The ``name: value`` fields of a SKILL.md's block: a value on its line, or in the indented
+    lines below it."""
+    fields, at = {}, 0
+    while at < len(lines):
+        found = SKILL_FIELD.fullmatch(lines[at].rstrip())
+        at += 1
+        if found is None:
+            continue
+        name, value = found.group(1), (found.group(2) or "").strip()
+        below = []
+        while at < len(lines) and (not lines[at].strip() or lines[at][0] in " \t"):
+            below.append(lines[at].strip())
+            at += 1
+        if value[:1] in ("|", ">"):
+            value = " ".join(below)
+        else:
+            value = scalar(" ".join([value] + below).strip())
+        fields[name] = value
+    return fields
+
+
+def front_matter(text):
+    """A SKILL.md's leading block of fields between ``---`` lines, and what follows it. A block
+    that never ends holds nothing."""
+    lines = text.lstrip("\ufeff").replace("\r\n", "\n").split("\n")
+    if lines[0].rstrip() != "---":
+        return {}, "\n".join(lines)
+    for end in range(1, len(lines)):
+        if lines[end].rstrip() in ("---", "..."):
+            return fields_of(lines[1:end]), "\n".join(lines[end + 1 :])
+    return {}, ""
+
+
+def first_line(body):
+    """The first line of a text that says something: a heading is a title, not a description."""
+    for line in body.split("\n"):
+        if line.strip() and not line.lstrip().startswith("#"):
+            return line.strip()
+    return ""
+
+
+def find_skills(root):
+    """The skills of the workspace as it is now: each with its name, what it is for, the folder
+    that it is in and its SKILL.md. Only a regular file inside the workspace, in a folder that is
+    inside it too, counts, however each is linked there; a skill that says
+    ``disable-model-invocation: true`` is not the model's.
+    """
+    tops = [
+        os.path.join(base, *folder.split("/"))
+        for base in workspace_folders(root)
+        for folder in SKILL_FOLDERS
+    ]
+    skills, names, files = [], set(), set()
+    for top in tops:
+        if not inside(os.path.realpath(top), root):
+            continue
+        try:
+            entries = sorted(os.listdir(top))
+        except OSError:
+            continue
+        for entry in entries:
+            if len(skills) >= MOST_SKILLS:
+                return skills
+            folder = os.path.join(top, entry)
+            path = os.path.realpath(os.path.join(folder, SKILL_FILE))
+            if (
+                path in files
+                or not inside(os.path.realpath(folder), root)
+                or not inside(path, root)
+                or not os.path.isfile(path)
+            ):
+                continue
+            head = read_bytes(path, SKILL_HEAD_BYTES)
+            if head is None:
+                continue
+            fields, body = front_matter(head.decode("utf-8", "replace"))
+            name = fields.get("name", "")
+            if not SKILL_NAME.fullmatch(name):
+                name = entry
+            if not SKILL_NAME.fullmatch(name) or name in names:
+                continue
+            names.add(name)
+            files.add(path)
+            if fields.get("disable-model-invocation", "").lower() == "true":
+                continue
+            said = [fields.get("description"), fields.get("when_to_use")]
+            description = " ".join(filter(None, said)) or first_line(body)
+            skills.append(
+                {
+                    "name": name,
+                    "description": " ".join(description.split())[
+                        :SKILL_DESCRIPTION_CHARS
+                    ],
+                    "folder": folder,
+                    "file": path,
+                }
+            )
+    return skills
+
+
+def list_skills(config):
+    """What the session tells its host of the workspace's skills: names and descriptions."""
+    try:
+        skills = find_skills(os.path.realpath(config["workspace"]))
+    except OSError:
+        return []
+    return [
+        {"name": skill["name"], "description": skill["description"]} for skill in skills
+    ]
+
+
+def other_files(folder):
+    """The names of the other files of a skill's folder, a few of them."""
+    found = []
+    for base, folders, names in os.walk(folder):
+        folders[:] = sorted(
+            f for f in folders if not f.startswith(".") and f != "__pycache__"
+        )
+        for name in sorted(names):
+            relative = os.path.relpath(os.path.join(base, name), folder)
+            if name.startswith(".") or relative == SKILL_FILE:
+                continue
+            if len(found) >= SKILL_OTHER_FILES:
+                return found
+            found.append(relative)
+    return found
+
+
+def use_skill(config, request):
+    """The instructions of one skill, as the workspace has them now (INV-COD-52)."""
+    began = time.monotonic()
+    wanted = request.get("name")
+    try:
+        skills = find_skills(os.path.realpath(config["workspace"]))
+        skill = next((s for s in skills if s["name"] == wanted), None)
+        if skill is None:
+            names = ", ".join(s["name"] for s in skills)
+            text = TEXT_NO_SKILL.format(wanted, names) if names else TEXT_NO_SKILLS
+            return refusal(text, "skill", began)
+        limit = max(config["max_output_chars"] - SKILL_FRAME_CHARS, 1000)
+        data = read_bytes(skill["file"], 4 * limit + 1)
+        if data is None:
+            return refusal(TEXT_MISSING, "skill", began)
+        if b"\x00" in data[:8192]:
+            return refusal(TEXT_BINARY, "skill", began)
+        _fields, body = front_matter(data.decode("utf-8", "replace"))
+        body = body.strip()
+        cut = len(body) > limit or len(data) > 4 * limit
+        files = other_files(skill["folder"])
+    except OSError:
+        return refusal(TEXT_MISSING, "skill", began)
+    return {
+        "type": "result",
+        "outcome": "ok",
+        "operation": "skill",
+        "text": body[:limit],
+        "rest": "",
+        "exit_code": None,
+        "still_running": False,
+        "output_chars": len(body),
+        "truncated": cut,
+        "duration_ms": int((time.monotonic() - began) * 1000),
+        "skill": {
+            "name": skill["name"],
+            "folder": skill["folder"],
+            "files": files,
+            "cut": cut,
+        },
+    }
 
 
 def encode(text):
@@ -1985,7 +2202,8 @@ def main(config):
         shell.on_start = ensure_relays
         shell.spared = lambda: [relay.pid for relay in relays if relay.pid]
     shell.start()
-    send({"type": "ready", "guide": read_guide(config)})
+    skills = list_skills(config) if config.get("skills") else []
+    send({"type": "ready", "guide": read_guide(config), "skills": skills})
     buffer = b""
     while True:
         shell.listen(0)
@@ -2009,6 +2227,8 @@ def main(config):
                 result = shell.run(request, emit)
             elif op == "file_editor":
                 result = shell.tell(editor.run(request), running=False)
+            elif op == "skill":
+                result = use_skill(config, request)
             elif op == "check":
                 ensure_relays()
                 result = run_check(config, shell, request, emit)

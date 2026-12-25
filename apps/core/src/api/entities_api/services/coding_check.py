@@ -228,23 +228,27 @@ def _after(found: Past, result: Mapping[str, Any], ahead: bool = False) -> Past:
     )
 
 
-def unproven(found: Past) -> str:
-    """What the owner reads below a Run whose steps ran out before anything showed that its work
-    is right, for the last words of its model may claim more; "" where nothing is left to say.
+def unproven(found: Past, stopped: bool = False) -> str:
+    """What the owner reads below a Run that ended before anything showed that its work is right,
+    for the last words of its model may claim more; "" where nothing is left to say. The Run's
+    steps ran out, or it was ``stopped`` for going in circles (INV-COD-54).
     """
     if not found.worked:
         return ""
+    steps = "the steps of this task"
     if found.unmet:
         why = found.unmet.removeprefix(safe_errors.UNVERIFIED)
-        said = "are used up, and the last check of its work did not pass"
+        said = "the task was stopped" if stopped else f"{steps} are used up"
+        said += ", and the last check of its work did not pass"
         said += f": {why}" if why else "."
         if found.since:
             said += " What was done after that check has not been checked."
     elif found.since or not found.checked or found.unmet == "":
-        said = "ran out before the finished work was checked."
+        said = "the task was stopped" if stopped else f"{steps} ran out"
+        said += " before the finished work was checked."
     else:
         return ""
-    return f"Not verified by the platform: the steps of this task {said}"
+    return f"Not verified by the platform: {said}"
 
 
 def command_of(facts: Mapping[str, Any]) -> str:

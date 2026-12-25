@@ -1041,6 +1041,30 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
 - **E123** (2026-12-25, fifteen runs of real tasks with a real model, read stage by stage) The whole suite ran only
   where the check had nothing to send back, found no test that a change had broken, and took more than half of the
   time of all checks: up to ten minutes for one run of a project with thousands of tests.
+- **E124** (2026-12-25, how other coding agents give a model the skills of a repository) A skill is a folder with a
+  `SKILL.md` that begins with a `name` and a `description` between `---` lines. Claude Code reads them under
+  `.claude/skills/<name>/`, lists each with its `description` and `when_to_use` (cut to 1,536 characters), keeps a
+  skill that says `disable-model-invocation: true` from the model, and after a compaction attaches the skills that
+  were invoked again, the first 5,000 tokens of each within 25,000 ([its documentation](https://code.claude.com/docs/en/skills),
+  read 2026-12-25). OpenHands reads them under `.agents/skills/` ([its documentation](https://docs.openhands.dev/overview/skills),
+  read 2026-12-25).
+- **E125** (2026-12-25, how other coding agents keep a task list) OpenHands' `task_tracker` has the commands `view`
+  and `plan`, which replaces the whole list; a task has a `title`, `notes` and a `status` `todo`, `in_progress` or
+  `done`, and `pending` and `completed` are read as the first and the last. Its description asks for it in work of
+  several phases, one task in progress at a time, and done only for what is fully successful
+  ([`task_tracker/definition.py`](https://github.com/OpenHands/software-agent-sdk/blob/main/openhands-tools/openhands/tools/task_tracker/definition.py),
+  read 2026-12-25). Claude Code shows its task list while it works.
+- **E126** (2026-12-25, how another coding agent notices a task that goes in circles, and what recorded runs show)
+  OpenHands' `StuckDetector` reads the last 20 events since the owner's last message and stops at four of the same
+  call with the same result in a row, at more than three failures of the same call, at three replies without a call
+  and at two calls in turn six times; what the model wrote with a call counts as part of it
+  ([`stuck_detector.py`](https://github.com/OpenHands/software-agent-sdk/blob/main/openhands-sdk/openhands/sdk/conversation/stuck_detector.py),
+  read 2026-12-25). In 27 recorded runs of real tasks with a real model, about 2,200 calls, no Run repeated calls
+  with the same results for more than five turns in a row, and the one that reached five had copied the platform's
+  check (GAP-142). A real model asked to check until something that never comes (Amazon Ergo 1.0, on the whole
+  stack on a developer's machine, the same day) repeated one command with a new note each time, then napped before it for
+  changing lengths, and, another time, looped inside one command and waited for it ten minutes at a time: each way
+  got past the first version of the check.
 - **E127** (2026-12-25, OpenHands 1.73.1 read in its published packages, Claude Code in its documentation, and the
   saved runs of this agent) Of the three, only this agent runs the project's tests itself before a Run may end. It is
   behind where a Run is long or nobody looks at its change again. *Looking again:* Claude Code's documentation advises a
@@ -3412,6 +3436,41 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   coding Run gets 500 where its Assistant names no number, and never more; an Assistant that names fewer
   keeps them. Tasks in large repositories use up a hundred steps. The price: a task that goes in circles
   can make up to 500 model calls before it ends, each held and billed like any other.
+- **D144 The repository's skills are read as its guide is (T215, T216, 2026-12-25, E124).** The guest reads them when a
+  session opens, their list comes to the model behind the first result and stays in every context, and
+  `invoke_skill` reads one through the session as a view does. Both layouts are read, `.claude/skills` first, so a
+  repository that has skills for another agent has them here. The names stand in the context and not in the tool's
+  definition, so the definitions are the same for every Run and a prompt cache serves them. Nothing in a SKILL.md is
+  run or substituted, and fields that would widen rights, such as `allowed-tools`, are not read. Alternatives: the
+  list in the system message (it would need a session before the first call, and a changed file would change the
+  cached start of every later context); one tool for each skill (the definitions would change with the repository,
+  and a skill could shadow a tool); no tool, so that the model reads a file it happens to find (it would not know
+  that there are any).
+- **D145 The task list is Core's own (T217, T218, 2026-12-25, E125).** It needs no session and no approval, `plan`
+  writes the whole list (the shape that models are trained on), and it is kept with the call's result, in the
+  message's metadata: no table, and it is deleted with the thread. The client gets a frame with the list in place of
+  a call and a result, so that it shows a list and not a call. Where open steps go eight turns without an update the
+  newest result says so, and a summary does not lose the list. In a run with a managed model a task of three parts
+  was done with no list at all on the word of the instructions alone, so a Run that has written none after three
+  turns is asked for one at the newest result. Alternatives: one call for each change of a task
+  (more calls, and more for an open-weight model to get wrong); a table of its own (a migration, and one more thing
+  to delete on erasure).
+- **D146 A task that goes in circles is stopped, and no limit of time or money is set (T219 to T221, 2026-12-25,
+  E126).** What makes a stuck task costly is that its calls go on, so the Run is stopped for what its calls bring,
+  not for how long or how dear it is: long work that moves on runs as long as its steps allow (D143). A call is
+  judged with its result, and only while the model can still read the earlier one, so asking again for what was
+  masked or summarised is new. A change of a file that was not made before makes everything new again, so editing
+  and testing goes on for ever while each edit is another one, and an edit made and taken back over and over does
+  not. Reading a command that still runs is not a circle: a test run of an hour is waited for with the same empty
+  call, so waits count apart and only forty that bring no new line end a Run, which at the thirty seconds after
+  which a call returns for silence is twenty minutes without a line of output. The same line printed again is
+  none: a shell loop that prints one line for ever is waited for like any other command. The check is made where the context is built,
+  from the thread's messages alone, so it holds for a Run that another worker takes over. A call is what it does:
+  the note beside it, its timeout and a `sleep` in it are left out, for a real model wrote a new note each time and
+  napped for changing lengths, and a change of its task list counts neither way. It does not stop a model
+  that tries ever new things that fail; the steps (D143) and the owner's cancel do. Alternatives: a limit of time
+  or of money for a Run (it ends long work that goes well); comparing what the model says beside its calls (the
+  words differ while the work does not); counting failures alone (a loop of calls that succeed costs the same).
 - **D147 The change is read once before the tests (T222, T227, 2026-12-25, E127).** A call of the Run's model that
   has seen nothing of the Run reads what the owner asked for and the change, and names at most three faults; the platform
   names the new files that look like leftovers; both reach the model in a message of the platform's, and the Run goes on.

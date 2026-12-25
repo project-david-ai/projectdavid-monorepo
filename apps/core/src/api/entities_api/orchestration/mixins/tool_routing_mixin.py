@@ -11,6 +11,7 @@ from src.api.entities_api.services import (
     coding_explore,
     coding_outside,
     coding_together,
+    coding_tool,
 )
 from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.tool_authority import (
@@ -53,6 +54,8 @@ class ToolRoutingMixin:
         self.handle_append_scratchpad()       — ScratchpadMixin
         self.handle_terminal()
         self.handle_file_editor()
+        self.handle_invoke_skill()       — CodingMixin
+        self.handle_task_tracker()       — CodingMixin
         self.handle_coding_calls_together()   — CodingMixin
         self._handover_to_consumer()          — ConsumerToolHandlersMixin
         self.get_assistant_cache()            — AssistantCacheMixin
@@ -287,6 +290,9 @@ class ToolRoutingMixin:
         # tool (spec 016, INV-COD-01), which the engine read from the Run when it began.
         if getattr(self, "_coding", None):
             allowed |= CODING_TOOL_NAMES
+            # And the two beside them that the Assistant has no function of its own for
+            # (INV-COD-52, INV-COD-53).
+            allowed |= coding_tool.engine_tools(self._coding)
 
         # A research worker is never allowed to write the scratchpad, whatever
         # its Assistant lists. The refusal in process_tool_calls says the same.
@@ -680,6 +686,34 @@ class ToolRoutingMixin:
 
             elif name == "file_editor":
                 async for chunk in self.handle_file_editor(
+                    thread_id=thread_id,
+                    run_id=run_id,
+                    assistant_id=assistant_id,
+                    arguments_dict=args,
+                    tool_call_id=current_call_id,
+                    decision=decision,
+                ):
+                    yield chunk
+
+            # A skill of the repository and the task list (INV-COD-52, INV-COD-53): a name
+            # that only a coding Run's allow-set holds; else it is the Assistant's own.
+            elif (
+                name == coding_tool.INVOKE_SKILL and name in allowed_platform_tool_names
+            ):
+                async for chunk in self.handle_invoke_skill(
+                    thread_id=thread_id,
+                    run_id=run_id,
+                    assistant_id=assistant_id,
+                    arguments_dict=args,
+                    tool_call_id=current_call_id,
+                    decision=decision,
+                ):
+                    yield chunk
+
+            elif (
+                name == coding_tool.TASK_TRACKER and name in allowed_platform_tool_names
+            ):
+                async for chunk in self.handle_task_tracker(
                     thread_id=thread_id,
                     run_id=run_id,
                     assistant_id=assistant_id,

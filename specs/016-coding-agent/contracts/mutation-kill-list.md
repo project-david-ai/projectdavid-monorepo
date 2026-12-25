@@ -1044,7 +1044,7 @@ Method and the other contexts' mutants: [mutation-kill-list.md](../../../specs/0
 | M-COD55-36 | INV-COD-55 | `sandbox/services/coding/check_guest.py` | The bytes of a binary file are sent as text. | `test_the_change_is_bounded_and_says_what_it_leaves_out` |
 | M-COD55-37 | INV-COD-55 | `sandbox/services/coding/check_guest.py` | What an earlier Run changed is read as this Run's change. | `test_the_change_of_a_later_run_is_what_that_run_changed` |
 | M-COD55-38 | INV-COD-55 | `sandbox/services/coding/check_guest.py` | A file that was made to try something out, in a folder, is not named. | `test_which_new_files_look_like_leftovers` |
-| M-COD55-39 | INV-COD-55 | `sandbox/services/coding/check_guest.py` | In a project with its code at the root every new file is called a leftover. | `test_a_project_whose_code_is_at_its_root_may_gain_files_there` |
+| M-COD55-39 | INV-COD-55 | `sandbox/services/coding/check_guest.py` | In a project that has no code yet, each new file of code at its root is told as a leftover. | `test_a_project_whose_code_is_at_its_root_may_gain_files_there` |
 | M-COD55-40 | INV-COD-55 | `sandbox/services/coding/check.py` | The guest can send a change of any size out of the sandbox. | `test_the_host_bounds_the_change_and_the_names_that_the_guest_sends` |
 | M-COD55-41 | INV-COD-55 | `sandbox/services/coding/check.py` | The guest can send names of any length and number out of the sandbox. | `test_the_host_bounds_the_change_and_the_names_that_the_guest_sends` |
 | M-COD12-56 | INV-COD-12 | `entities_api/services/coding_condensation.py` | A long Run on a model with a large window sends most of that window with every call. | `test_the_working_size_is_the_budget_or_less_for_a_large_window`, `test_a_large_window_is_condensed_to_the_working_size_and_the_edited_files_stay` |
@@ -1092,6 +1092,9 @@ Method and the other contexts' mutants: [mutation-kill-list.md](../../../specs/0
 | M-COD55-70 | INV-COD-13 | `entities_api/services/coding_condensation.py` | Fifty long names make the line behind the summary thousands of tokens long. | `test_the_files_that_a_summary_names_are_read_from_the_editors_calls` |
 | M-COD55-71 | INV-COD-06 | `sandbox/services/coding/helper.py` | A long run of blanks takes the helper a time that grows with its square. | `test_the_padding_of_pytests_progress_lines_is_not_sent` |
 | M-COD55-72 | INV-COD-06 | `sandbox/services/coding/helper.py` | Where the terminal is read in pieces, the padding is sent. | `test_the_padding_of_pytests_progress_lines_is_not_sent` |
+| M-COD55-73 | INV-COD-13 | `entities_api/orchestration/mixins/condensation_mixin.py` | A summary that never saw the task says that it is unknown, and the model goes looking for one. | `test_a_large_window_is_condensed_to_the_working_size_and_the_edited_files_stay` |
+| M-COD55-74 | INV-COD-13 | `entities_api/services/coding_condensation.py` | A summary is not told what was asked for. | `test_a_large_window_is_condensed_to_the_working_size_and_the_edited_files_stay` |
+| M-COD55-75 | INV-COD-13 | `entities_api/services/coding_condensation.py` | A pasted task of any length is sent with each summary. | `test_what_a_summary_is_told_that_was_asked_is_bounded` |
 | M-COD35-01 | INV-COD-35 | `entities_api/services/coding_condensation.py` | The words are dropped, as they always were: the model meets its own calls without what it had found. | `test_what_the_model_writes_beside_a_call_goes_back_to_it_with_the_call` |
 | M-COD35-02 | INV-COD-35 | `entities_api/services/coding_condensation.py` | Every Run keeps words beside its calls, so an ordinary chat's record changes. | `test_a_reply_is_words_beside_a_call_only_in_a_coding_runs_turn_with_calls` |
 | M-COD35-03 | INV-COD-35 | `entities_api/services/coding_condensation.py` | A turn without a call keeps its reply twice. | `test_a_reply_is_words_beside_a_call_only_in_a_coding_runs_turn_with_calls` |
@@ -1261,6 +1264,32 @@ Method and the other contexts' mutants: [mutation-kill-list.md](../../../specs/0
 | M-COD51-16 | INV-COD-51 | `entities_api/services/message_service.py` | A client writes the engine's own note of a page into the thread. | `test_a_client_can_name_no_address_in_the_words_of_a_page` |
 | M-COD51-17 | INV-COD-51 | `entities_api/services/coding_outside.py` | A further part of a page that was opened is asked for at another spelling, and is not found. | `test_the_owner_names_an_address_while_the_run_works_and_an_open_page_stays_where_it_is` |
 | M-COD51-18 | INV-COD-51 | `entities_api/services/coding_outside.py` | A page that the Assistant's instructions name can't be opened by a Run that was given none of its own. | `test_a_run_without_instructions_of_its_own_takes_the_addresses_of_its_assistants` |
+| M-COD54-01 | INV-COD-54 | `entities_api/services/coding_progress.py` | A Run that only repeats itself goes on to the last of its steps. | `test_a_run_that_only_repeats_itself_is_told_and_then_stopped` |
+| M-COD54-02 | INV-COD-54 | `entities_api/orchestration/mixins/condensation_mixin.py` | The loop is read and nothing comes of it. | `test_a_run_that_only_repeats_itself_is_told_and_then_stopped` |
+| M-COD54-03 | INV-COD-54 | `entities_api/services/coding_progress.py` | A command that hangs is waited for to the last of the Run's steps. | `test_waiting_is_counted_apart_and_stops_far_later` |
+| M-COD54-04 | INV-COD-54 | `entities_api/services/coding_progress.py` | A long test run that prints as it goes is taken for one that hangs. | `test_waiting_is_counted_apart_and_stops_far_later`, `test_the_sandboxes_own_answers_to_a_wait_are_read_as_waiting` |
+| M-COD54-05 | INV-COD-54 | `entities_api/services/coding_progress.py` | Testing again after an edit counts as going in circles. | `test_a_change_of_a_file_begins_anew_once_and_not_when_it_is_made_again` |
+| M-COD54-06 | INV-COD-54 | `entities_api/services/coding_progress.py` | An edit made and taken back over and over goes on for ever. | `test_a_change_of_a_file_begins_anew_once_and_not_when_it_is_made_again` |
+| M-COD54-07 | INV-COD-54 | `entities_api/services/coding_progress.py` | Asking again for what was masked or summarised counts against the Run. | `test_a_result_that_the_model_cannot_read_any_more_may_be_asked_for_again` |
+| M-COD54-08 | INV-COD-54 | `entities_api/services/coding_progress.py` | The owner's new message does not let a call be made again. | `test_the_owners_words_begin_the_count_again` |
+| M-COD54-09 | INV-COD-54 | `entities_api/services/coding_progress.py` | The platform's own check counts against the model. | `test_the_platforms_own_check_and_an_earlier_runs_calls_are_not_counted` |
+| M-COD54-10 | INV-COD-54 | `entities_api/services/coding_progress.py` | A run time makes every repeated call look new, so no loop is seen. | `test_how_long_and_when_are_nothing_new` |
+| M-COD54-11 | INV-COD-54 | `entities_api/services/coding_progress.py` | Explorers sent out again and again look new, because their words differ. | `test_explorers_given_the_same_task_again_are_nothing_new` |
+| M-COD54-12 | INV-COD-54 | `entities_api/orchestration/engine/orchestrator_core.py` | The stopped Run ends as a broken stream and its owner reads no reason. | `test_a_run_that_only_repeats_itself_is_told_and_then_stopped` |
+| M-COD54-13 | INV-COD-54 | `entities_api/harness/recorder.py` | The ledger cannot tell a Run that went in circles from any other failure. | `test_a_run_that_only_repeats_itself_is_told_and_then_stopped` |
+| M-COD54-14 | INV-COD-54 | `entities_api/services/coding_progress.py` | Looking at a build's log between naps is taken for going in circles. | `test_waiting_is_counted_apart_and_stops_far_later` |
+| M-COD54-15 | INV-COD-54 | `entities_api/services/coding_condensation.py` | The model is stopped without ever having been told. | `test_a_run_that_only_repeats_itself_is_told_and_then_stopped` |
+| M-COD54-16 | INV-COD-54 | `entities_api/orchestration/mixins/coding_check_mixin.py` | The owner of a stopped task reads that its steps ran out. | `test_a_run_that_only_repeats_itself_is_told_and_then_stopped` |
+| M-COD54-17 | INV-COD-54 | `entities_api/services/coding_progress.py` | A model that words each call anew is never seen to repeat itself. | `test_the_words_beside_a_call_its_timeout_and_a_pause_make_it_no_other_call` |
+| M-COD54-18 | INV-COD-54 | `entities_api/services/coding_progress.py` | Naps of changing lengths make every look a new call. | `test_the_words_beside_a_call_its_timeout_and_a_pause_make_it_no_other_call` |
+| M-COD54-19 | INV-COD-54 | `entities_api/services/coding_progress.py` | A loop that prints one line for ever is waited for without end. | `test_a_wait_that_only_prints_again_what_was_printed_is_a_wait` |
+| M-COD54-20 | INV-COD-54 | `entities_api/services/coding_progress.py` | A line cut at the start of a chunk is taken for news. | `test_a_wait_that_only_prints_again_what_was_printed_is_a_wait` |
+| M-COD54-21 | INV-COD-54 | `entities_api/services/coding_progress.py` | The count of left-out characters passes for something the command printed. | `test_a_wait_that_only_prints_again_what_was_printed_is_a_wait` |
+| M-COD54-22 | INV-COD-54 | `entities_api/services/coding_progress.py` | A model that ticks its list between two looks is never seen to repeat itself. | `test_a_change_of_the_task_list_counts_neither_way` |
+| M-COD54-23 | INV-COD-54 | `entities_api/services/coding_progress.py` | Keeping the task list is counted as waiting for a command. | `test_a_change_of_the_task_list_counts_neither_way` |
+| M-COD54-24 | INV-COD-54 | `entities_api/services/coding_progress.py` | What a command prints after a change is held to be old. | `test_a_wait_that_only_prints_again_what_was_printed_is_a_wait` |
+| M-COD54-25 | INV-COD-54 | `entities_api/services/coding_progress.py` | A nap longer than the terminal waits for passes for something new. | `test_the_words_beside_a_call_its_timeout_and_a_pause_make_it_no_other_call` |
+| M-COD54-26 | INV-COD-54 | `entities_api/services/coding_progress.py` | A lone cut line is compared with half of the known lines and passes for news. | `test_a_wait_that_only_prints_again_what_was_printed_is_a_wait` |
 | M-COD38-17 | INV-COD-38 | `entities_api/orchestration/engine/orchestrator_core.py` | Nobody knows afterwards which step a turn was, and the lines that were shown go again. | `test_the_model_is_told_its_steps_and_how_a_task_ends[ergo]`, `test_the_step_of_a_turn_is_the_engines_word_and_of_one_run` |
 | M-COD38-18 | INV-COD-38 | `entities_api/services/coding_condensation.py` | The step of a turn is not stored with its calls. | `test_a_reply_is_words_beside_a_call_only_in_a_coding_runs_turn_with_calls`, `test_the_step_of_a_turn_is_the_engines_word_and_of_one_run` |
 | M-COD38-19 | INV-COD-38 | `entities_api/services/message_service.py` | A later Run is told the steps that an earlier one had left, as if they were its own. | `test_a_later_run_is_told_its_own_steps_and_none_of_an_earlier_one`, `test_the_step_of_a_turn_is_the_engines_word_and_of_one_run` |
@@ -1496,6 +1525,113 @@ Method and the other contexts' mutants: [mutation-kill-list.md](../../../specs/0
 | M-COD28-102 | INV-COD-28 | `entities_api/orchestration/mixins/coding_mixin.py` | The explorers' Assistant stays with the owner when the client goes away while they explore. | `test_a_client_that_goes_away_cuts_none_of_a_runs_last_steps_short[two explorers]` |
 | M-COD28-103 | INV-COD-28 | `entities_api/orchestration/mixins/coding_mixin.py` | A call to explore that is ended from outside leaves a task that waits for its explorers' next event. | `test_a_client_that_goes_away_cuts_none_of_a_runs_last_steps_short[two explorers]` |
 | M-COD28-104 | INV-COD-28 | `entities_api/services/coding_explore.py` | The explorers' Assistant that is being created as the client goes away stays with the owner. | `test_what_is_being_created_as_the_stream_closes_is_removed_all_the_same` |
+| M-COD52-01 | INV-COD-52 | `sandbox/services/coding/helper.py` | The skills that other agents read are not found. | `test_the_skills_of_both_folders_are_listed_with_what_each_is_for` |
+| M-COD52-02 | INV-COD-52 | `sandbox/services/coding/helper.py` | A skill that only its own user may start is the model's. | `test_the_skills_of_both_folders_are_listed_with_what_each_is_for` |
+| M-COD52-03 | INV-COD-52 | `sandbox/services/coding/helper.py` | A hidden skill's name is given to another folder's, which the model then gets. | `test_the_skills_of_both_folders_are_listed_with_what_each_is_for` |
+| M-COD52-04 | INV-COD-52 | `sandbox/services/coding/helper.py` | A SKILL.md that leads outside the workspace is read. | `test_only_a_skill_inside_the_workspace_is_read` |
+| M-COD52-05 | INV-COD-52 | `sandbox/services/coding/helper.py` | The files of a folder outside the workspace are named to the model. | `test_only_a_skill_inside_the_workspace_is_read` |
+| M-COD52-06 | INV-COD-52 | `sandbox/services/coding/helper.py` | A skill without a name in its block is lost. | `test_the_skills_of_both_folders_are_listed_with_what_each_is_for` |
+| M-COD52-07 | INV-COD-52 | `sandbox/services/coding/helper.py` | A folder that is no name stands in the list, and would be called by it. | `test_the_skills_of_both_folders_are_listed_with_what_each_is_for` |
+| M-COD52-08 | INV-COD-52 | `sandbox/services/coding/helper.py` | A repository of many skills fills the context. | `test_the_skills_of_both_folders_are_listed_with_what_each_is_for` |
+| M-COD52-09 | INV-COD-52 | `sandbox/services/coding/helper.py` | The skills of an archive of one folder are not found. | `test_the_skills_of_both_folders_are_listed_with_what_each_is_for` |
+| M-COD52-10 | INV-COD-52 | `sandbox/services/coding/helper.py` | A skill without a description is listed with nothing to know it by. | `test_the_skills_of_both_folders_are_listed_with_what_each_is_for` |
+| M-COD52-11 | INV-COD-52 | `sandbox/services/coding/helper.py` | What a skill says of when to use it is lost. | `test_the_skills_of_both_folders_are_listed_with_what_each_is_for` |
+| M-COD52-12 | INV-COD-52 | `sandbox/services/coding/helper.py` | The model is sent the block of fields with the instructions. | `test_a_skill_is_read_as_it_is_now_without_its_block` |
+| M-COD52-13 | INV-COD-52 | `sandbox/services/coding/helper.py` | A skill longer than an answer holds is sent whole. | `test_a_skill_is_read_as_it_is_now_without_its_block` |
+| M-COD52-14 | INV-COD-52 | `sandbox/services/coding/helper.py` | A cut skill is taken for the whole of it. | `test_a_skill_is_read_as_it_is_now_without_its_block` |
+| M-COD52-15 | INV-COD-52 | `sandbox/services/coding/helper.py` | Hidden files of the skill's folder are named. | `test_a_skill_is_read_as_it_is_now_without_its_block` |
+| M-COD52-16 | INV-COD-52 | `sandbox/services/coding/service.py` | An explorer is told of skills that it has no tool for. | `test_a_session_brings_the_skills_with_its_first_call_alone` |
+| M-COD52-17 | INV-COD-52 | `sandbox/services/coding/service.py` | Every call brings the list again. | `test_a_session_brings_the_skills_with_its_first_call_alone` |
+| M-COD52-18 | INV-COD-52 | `sandbox/services/coding/session.py` | A name that the guest made up reaches Core unchecked. | `test_what_the_guest_says_of_the_skills_is_checked_and_bounded` |
+| M-COD52-19 | INV-COD-52 | `sandbox/services/coding/session.py` | A description of any length is passed on. | `test_what_the_guest_says_of_the_skills_is_checked_and_bounded` |
+| M-COD52-20 | INV-COD-52 | `sandbox/services/coding/session.py` | Any number of skills is passed on. | `test_what_the_guest_says_of_the_skills_is_checked_and_bounded` |
+| M-COD52-21 | INV-COD-52 | `sandbox/services/coding/service.py` | A file list of the guest's is taken as it comes. | `test_what_the_guest_says_of_the_skills_is_checked_and_bounded` |
+| M-COD52-22 | INV-COD-52 | `sandbox/services/coding/service.py` | A skill's read is taken for another operation. | `test_a_session_brings_the_skills_with_its_first_call_alone` |
+| M-COD52-23 | INV-COD-52 | `sandbox/routers/coding.py` | The sandbox refuses every call of a skill. | `test_the_route_takes_a_call_of_a_skill` |
+| M-COD52-24 | INV-COD-52 | `entities_api/services/coding_skills.py` | Core trusts the sandbox for the names. | `test_the_list_that_core_takes_is_cleaned_bounded_and_told_once` |
+| M-COD52-25 | INV-COD-52 | `entities_api/services/coding_skills.py` | Text that nobody sees reaches the model with the description. | `test_the_list_that_core_takes_is_cleaned_bounded_and_told_once` |
+| M-COD52-26 | INV-COD-52 | `entities_api/services/coding_skills.py` | Each session tells the thread the same list again. | `test_the_list_that_core_takes_is_cleaned_bounded_and_told_once` |
+| M-COD52-27 | INV-COD-52 | `entities_api/services/coding_skills.py` | An operator who reads no skills is told them. | `test_the_list_that_core_takes_is_cleaned_bounded_and_told_once` |
+| M-COD52-28 | INV-COD-52 | `entities_api/services/coding_skills.py` | A result that a client sent can bring a list. | `test_the_list_that_core_takes_is_cleaned_bounded_and_told_once` |
+| M-COD52-29 | INV-COD-52 | `entities_api/services/coding_skills.py` | A skill's text ends the frame around it and goes on in the platform's voice. | `test_a_skills_text_cannot_end_its_own_frame` |
+| M-COD52-30 | INV-COD-52 | `entities_api/services/coding_skills.py` | The list takes more of the context than the operator gave it. | `test_the_list_that_core_takes_is_cleaned_bounded_and_told_once` |
+| M-COD52-31 | INV-COD-52 | `entities_api/services/coding_skills.py` | A setting out of range is taken. | `test_the_list_that_core_takes_is_cleaned_bounded_and_told_once` |
+| M-COD52-32 | INV-COD-52 | `entities_api/services/coding_skills.py` | The model does not learn of the skill's other files. | `test_a_skills_text_cannot_end_its_own_frame` |
+| M-COD52-33 | INV-COD-52 | `entities_api/services/coding_skills.py` | A skill is sent without saying that it decides nothing. | `test_a_skills_text_cannot_end_its_own_frame` |
+| M-COD52-34 | INV-COD-52 | `entities_api/services/coding_skills.py` | The list is sent without saying that it decides nothing. | `test_the_list_that_core_takes_is_cleaned_bounded_and_told_once` |
+| M-COD52-35 | INV-COD-52 | `entities_api/services/coding_tool.py` | An explorer is offered the two tools. | `test_a_function_of_the_assistants_own_keeps_its_name` |
+| M-COD52-36 | INV-COD-52 | `entities_api/services/coding_tool.py` | An Assistant's own function of the name is taken over. | `test_a_function_of_the_assistants_own_keeps_its_name` |
+| M-COD52-37 | INV-COD-52 | `entities_api/services/coding_tool.py` | A tool is offered that the operator switched off. | `test_an_operator_can_offer_no_skills` |
+| M-COD52-38 | INV-COD-52 | `entities_api/services/coding_tool.py` | The Assistant's own functions are not seen. | `test_a_function_of_the_assistants_own_keeps_its_name` |
+| M-COD52-39 | INV-COD-52 | `entities_api/services/coding_tool.py` | An explorer's Run is not seen to be one. | `test_a_function_of_the_assistants_own_keeps_its_name` |
+| M-COD52-40 | INV-COD-52 | `entities_api/services/coding_tool.py` | Two functions of one name are offered. | `test_a_function_of_the_assistants_own_keeps_its_name` |
+| M-COD52-41 | INV-COD-52 | `entities_api/services/coding_tool.py` | The record names another operation for a skill's read. | `test_the_thread_keeps_the_list_with_the_result_and_nothing_else_holds_it` |
+| M-COD52-42 | INV-COD-52 | `entities_api/services/coding_tool.py` | A new session is not told to a thread that has only read a skill. | `test_a_skills_read_that_opened_a_session_counts_for_the_next_command` |
+| M-COD52-43 | INV-COD-52 | `entities_api/orchestration/mixins/coding_mixin.py` | The list is not kept, and the next call does not have it. | `test_the_thread_keeps_the_list_with_the_result_and_nothing_else_holds_it` |
+| M-COD52-44 | INV-COD-52 | `entities_api/orchestration/mixins/coding_mixin.py` | A repository's text is sent as if the platform said it. | `test_the_model_is_sent_the_list_behind_the_result_that_brought_it` |
+| M-COD52-45 | INV-COD-52 | `entities_api/orchestration/mixins/coding_mixin.py` | Nobody who follows the Run learns which skill it reads. | `test_the_thread_keeps_the_list_with_the_result_and_nothing_else_holds_it` |
+| M-COD52-46 | INV-COD-52 | `entities_api/orchestration/mixins/coding_mixin.py` | The record holds the names of a repository's skills. | `test_the_thread_keeps_the_list_with_the_result_and_nothing_else_holds_it` |
+| M-COD52-47 | INV-COD-52 | `entities_api/orchestration/mixins/coding_mixin.py` | The stream carries the texts of the list. | `test_the_thread_keeps_the_list_with_the_result_and_nothing_else_holds_it` |
+| M-COD52-48 | INV-COD-52 | `entities_api/services/coding_approval.py` | Approve mode asks its owner before a file is read. | `test_a_skill_is_read_without_a_yes` |
+| M-COD52-49 | INV-COD-52 | `entities_api/services/coding_approval.py` | Core's admission refuses a skill's read in approve mode. | `test_a_skill_is_read_without_a_yes` |
+| M-COD52-50 | INV-COD-52 | `entities_api/services/coding_approval.py` | A command is asked about for a shell that a skill's read has replaced. | `test_a_skills_read_that_opened_a_session_counts_for_the_next_command` |
+| M-COD52-51 | INV-COD-52 | `entities_api/services/message_service.py` | A client writes a list of skills that the model is then sent. | `test_a_client_cannot_write_them` |
+| M-COD52-52 | INV-COD-52 | `entities_api/services/message_service.py` | The kept list is never read back. | `test_the_model_is_sent_the_list_behind_the_result_that_brought_it` |
+| M-COD52-53 | INV-COD-52 | `entities_api/orchestration/mixins/condensation_mixin.py` | The model is not told of the skills. | `test_the_model_is_sent_the_list_behind_the_result_that_brought_it` |
+| M-COD52-54 | INV-COD-52 | `entities_api/orchestration/mixins/condensation_mixin.py` | A Run does not remember the list that its thread holds. | `test_a_list_that_the_thread_has_is_not_brought_again_and_a_changed_one_is` |
+| M-COD52-55 | INV-COD-52 | `entities_api/services/coding_condensation.py` | A summary takes the list of skills with it. | `test_the_newest_list_stays_beside_the_guide_and_a_skill_outlives_masking` |
+| M-COD52-56 | INV-COD-52 | `entities_api/services/coding_condensation.py` | The oldest list of skills stays, and the newest goes. | `test_the_newest_list_stays_beside_the_guide_and_a_skill_outlives_masking` |
+| M-COD52-57 | INV-COD-52 | `entities_api/services/coding_condensation.py` | What a skill says is omitted while the model follows it. | `test_the_newest_list_stays_beside_the_guide_and_a_skill_outlives_masking` |
+| M-COD52-58 | INV-COD-52 | `entities_api/services/coding_condensation.py` | A long skill stays whole in every later context. | `test_the_newest_list_stays_beside_the_guide_and_a_skill_outlives_masking` |
+| M-COD52-59 | INV-COD-52 | `entities_api/services/actions_service.py` | A client writes how a call of the engine ended. | `test_a_client_neither_runs_nor_writes_a_call_of_the_engine` |
+| M-COD52-60 | INV-COD-52 | `entities_api/harness/vocabulary.py` | A client's own function of the name is taken for the engine's. | `test_a_client_neither_runs_nor_writes_a_call_of_the_engine` |
+| M-COD52-61 | INV-COD-52 | `entities_api/orchestration/mixins/tool_routing_mixin.py` | Every call of the two tools is refused as unknown. | `test_the_thread_keeps_the_list_with_the_result_and_nothing_else_holds_it` |
+| M-COD52-62 | INV-COD-52 | `packages/sdk/src/projectdavid/cli/code.py` | The terminal does not say which skill is read. | `test_the_client_names_the_skills_and_the_call_that_reads_one` |
+| M-COD52-63 | INV-COD-52 | `packages/sdk/src/projectdavid/clients/synchronous_inference_wrapper.py` | The client drops what a result says of the skills. | `test_the_client_names_the_skills_and_the_call_that_reads_one` |
+| M-COD53-01 | INV-COD-53 | `entities_api/services/coding_tasks.py` | A model's word for a status is refused. | `test_a_list_is_taken_with_the_words_that_models_use` |
+| M-COD53-02 | INV-COD-53 | `entities_api/services/coding_tasks.py` | A status in capitals is refused. | `test_a_list_is_taken_with_the_words_that_models_use` |
+| M-COD53-03 | INV-COD-53 | `entities_api/services/coding_tasks.py` | Characters that nobody sees are kept in a task. | `test_a_list_is_taken_with_the_words_that_models_use` |
+| M-COD53-04 | INV-COD-53 | `entities_api/services/coding_tasks.py` | A title of any length is kept. | `test_a_list_is_taken_with_the_words_that_models_use` |
+| M-COD53-05 | INV-COD-53 | `entities_api/services/coding_tasks.py` | Notes of any length are kept. | `test_a_list_is_taken_with_the_words_that_models_use` |
+| M-COD53-06 | INV-COD-53 | `entities_api/services/coding_tasks.py` | A list of any number of tasks is kept. | `test_a_list_is_taken_with_the_words_that_models_use` |
+| M-COD53-07 | INV-COD-53 | `entities_api/services/coding_tasks.py` | A plan without its command is refused. | `test_a_list_is_taken_with_the_words_that_models_use` |
+| M-COD53-08 | INV-COD-53 | `entities_api/services/coding_tasks.py` | A view that echoes a list writes over the list. | `test_a_list_is_taken_with_the_words_that_models_use` |
+| M-COD53-09 | INV-COD-53 | `entities_api/services/coding_tasks.py` | A list written as JSON text is refused. | `test_a_list_is_taken_with_the_words_that_models_use` |
+| M-COD53-10 | INV-COD-53 | `entities_api/services/coding_tasks.py` | A step that is being worked on is counted as done. | `test_a_written_list_is_kept_with_the_result_and_sent_to_the_client` |
+| M-COD53-11 | INV-COD-53 | `entities_api/services/coding_tasks.py` | A result that a client sent can bring a list. | `test_a_list_is_taken_with_the_words_that_models_use` |
+| M-COD53-12 | INV-COD-53 | `entities_api/orchestration/mixins/coding_mixin.py` | The list is not kept with its result. | `test_a_written_list_is_kept_with_the_result_and_sent_to_the_client` |
+| M-COD53-13 | INV-COD-53 | `entities_api/services/native_execution_service.py` | The list is not written to the message. | `test_a_written_list_is_kept_with_the_result_and_sent_to_the_client` |
+| M-COD53-14 | INV-COD-53 | `entities_api/orchestration/mixins/coding_mixin.py` | Whoever follows the Run sees no list. | `test_a_written_list_is_kept_with_the_result_and_sent_to_the_client` |
+| M-COD53-15 | INV-COD-53 | `entities_api/orchestration/mixins/coding_mixin.py` | A view in the same reply reads the list before the plan. | `test_a_view_in_the_same_reply_reads_the_list_that_was_just_written` |
+| M-COD53-16 | INV-COD-53 | `entities_api/services/message_service.py` | A client writes a task list that the model is then told is its own. | `test_a_client_cannot_write_them` |
+| M-COD53-17 | INV-COD-53 | `entities_api/services/message_service.py` | A later Run finds no list. | `test_the_list_goes_on_into_the_next_run_of_the_thread` |
+| M-COD53-18 | INV-COD-53 | `entities_api/orchestration/mixins/condensation_mixin.py` | The Run does not take the thread's list as its own. | `test_the_list_goes_on_into_the_next_run_of_the_thread` |
+| M-COD53-19 | INV-COD-53 | `entities_api/orchestration/mixins/condensation_mixin.py` | The model is never told that its list is stale. | `test_the_model_is_told_of_open_steps_that_it_did_not_update` |
+| M-COD53-20 | INV-COD-53 | `entities_api/services/coding_tool.py` | An Assistant's own function of the name is taken over. | `test_a_function_of_the_assistants_own_keeps_its_name` |
+| M-COD53-21 | INV-COD-53 | `entities_api/services/coding_tool.py` | The instructions never say to keep the list. | `test_a_function_of_the_assistants_own_keeps_its_name` |
+| M-COD53-22 | INV-COD-53 | `entities_api/services/coding_tool.py` | The instructions name a tool that the Run does not have. | `test_a_function_of_the_assistants_own_keeps_its_name` |
+| M-COD53-23 | INV-COD-53 | `entities_api/harness/vocabulary.py` | The record does not name the operation of a task list's call. | `test_a_written_list_is_kept_with_the_result_and_sent_to_the_client` |
+| M-COD53-24 | INV-COD-53 | `entities_api/harness/hooks.py` | No event says how a call of the two tools ended. | `test_a_written_list_is_kept_with_the_result_and_sent_to_the_client` |
+| M-COD53-25 | INV-COD-53 | `entities_api/services/actions_service.py` | A client is handed a call that the engine runs. | `test_a_client_neither_runs_nor_writes_a_call_of_the_engine` |
+| M-COD53-26 | INV-COD-53 | `entities_api/services/coding_condensation.py` | A summary takes the list with it. | `test_what_is_hidden_of_the_conversation_leaves_the_list_behind` |
+| M-COD53-27 | INV-COD-53 | `entities_api/services/coding_condensation.py` | What is said again is not counted, and a context outgrows its window. | `test_what_is_hidden_of_the_conversation_leaves_the_list_behind` |
+| M-COD53-28 | INV-COD-53 | `entities_api/services/coding_condensation.py` | The smallest context is measured without the list it has. | `test_what_is_hidden_of_the_conversation_leaves_the_list_behind` |
+| M-COD53-29 | INV-COD-53 | `entities_api/services/coding_condensation.py` | A list that the model emptied comes back. | `test_what_is_hidden_of_the_conversation_leaves_the_list_behind` |
+| M-COD53-30 | INV-COD-53 | `entities_api/services/coding_condensation.py` | The first list of the thread is said in place of the last. | `test_what_is_hidden_of_the_conversation_leaves_the_list_behind` |
+| M-COD53-31 | INV-COD-53 | `entities_api/services/coding_condensation.py` | A Run is reminded of the list of an earlier request. | `test_a_run_that_has_written_no_list_is_asked_to_write_it` |
+| M-COD53-32 | INV-COD-53 | `entities_api/services/coding_condensation.py` | The reminder comes although the list was just updated. | `test_a_list_that_is_not_updated_is_named_every_eight_turns` |
+| M-COD53-33 | INV-COD-53 | `entities_api/services/coding_tool.py` | A finished list is called stale. | `test_a_list_that_is_not_updated_is_named_every_eight_turns` |
+| M-COD53-34 | INV-COD-53 | `entities_api/services/coding_tool.py` | Every result says to update the list. | `test_a_list_that_is_not_updated_is_named_every_eight_turns` |
+| M-COD53-35 | INV-COD-53 | `packages/sdk/src/projectdavid/clients/synchronous_inference_wrapper.py` | A status that no client knows reaches the program that shows it. | `test_the_client_shows_what_is_done_and_what_is_not` |
+| M-COD53-36 | INV-COD-53 | `packages/sdk/src/projectdavid/cli/code.py` | The same list is printed again and again. | `test_the_client_shows_what_is_done_and_what_is_not` |
+| M-COD53-37 | INV-COD-53 | `packages/sdk/src/projectdavid/cli/code.py` | Finished steps are shown as not done. | `test_the_client_shows_what_is_done_and_what_is_not` |
+| M-COD53-38 | INV-COD-53 | `packages/sdk/src/projectdavid/cli/code.py` | A task's title acts on the terminal. | `test_the_client_shows_what_is_done_and_what_is_not` |
+| M-COD53-39 | INV-COD-53 | `entities_api/services/coding_tool.py` | A model that writes no list is never asked for one, and the user follows nothing. | `test_a_run_that_has_written_no_list_is_asked_to_write_it` |
+| M-COD53-40 | INV-COD-53 | `entities_api/services/coding_tool.py` | A task of one step is asked for a list at once. | `test_a_run_that_has_written_no_list_is_asked_to_write_it` |
+| M-COD53-41 | INV-COD-53 | `entities_api/services/coding_tool.py` | A model that goes on without a list is asked once only. | `test_a_run_that_has_written_no_list_is_asked_to_write_it` |
+| M-COD53-42 | INV-COD-53 | `entities_api/services/coding_tool.py` | A Run that keeps no list is told to write one. | `test_a_run_that_has_written_no_list_is_asked_to_write_it`, `test_the_model_that_writes_no_list_is_asked_for_one` |
+| M-COD53-43 | INV-COD-53 | `entities_api/services/coding_condensation.py` | A Run that wrote its list is told that it wrote none. | `test_a_run_that_has_written_no_list_is_asked_to_write_it` |
+| M-COD53-44 | INV-COD-53 | `entities_api/orchestration/mixins/condensation_mixin.py` | An Assistant with a function of its own of that name is told to call a tool that the coding tool does not serve. | `test_the_model_that_writes_no_list_is_asked_for_one` |
 | M-COD40-01 | INV-COD-40 | `sandbox/services/coding/helper.py` | Any end that stands on the pipe is taken for the running command's, so one line too many shifts every later exit code by one (GAP-95). | `test_only_the_end_of_the_command_that_is_waited_for_is_taken` |
 | M-COD40-02 | INV-COD-40 | `sandbox/services/coding/helper.py` | Nobody looks whether the running command has ended before the next one takes its place or its input is typed (GAP-94, GAP-95). | `test_a_command_that_ended_unnoticed_is_told_and_the_next_one_runs[False]`, `test_input_that_comes_after_the_end_is_not_sent_and_later_answers_keep_their_ends[False-echo hi]` |
 | M-COD40-03 | INV-COD-40 | `sandbox/services/coding/helper.py` | Between two calls nobody reads the terminal, so a command that has much to say stops for good (GAP-94). | `test_a_command_goes_on_and_ends_while_no_call_reads_its_terminal` |

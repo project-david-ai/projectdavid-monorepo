@@ -126,6 +126,9 @@ ACTION_OUTCOME_UNKNOWN = (
 # Stored in Run.last_error when a coding Run's system message, task, request and newest exchange
 # no longer fit the model's window: no call is sent (spec 016 phase 3, INV-COD-13).
 CONTEXT_EXHAUSTED = "The conversation no longer fits the model's context."
+# Stored in Run.last_error when a coding Run went in circles: its last steps made only calls that
+# had been made, with the same results, and no further call is sent (spec 016, INV-COD-54).
+TASK_LOOPING = "The task kept repeating the same steps without new results."
 # What a tool tells the model and the user when it fails unexpectedly.
 TOOL_FAILED = (
     "The tool failed because of an internal error. The details are in the server log."

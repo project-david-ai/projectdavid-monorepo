@@ -277,7 +277,16 @@ exports the diff, and checks that the diff holds exactly the change.
 11. **Given** a reply with several calls (tasks T122), **When** neighbours among them only read, **Then**
     they run at the same time, and the results, the client's frames and the shell are what the same calls
     would have given one after another (INV-COD-44).
-12. **Given** a Run that changed code (tasks T222), **When** its model first replies without a tool call,
+12. **Given** a repository with skills under `.claude/skills` or `.agents/skills` (tasks T215, T216),
+    **When** a Run's model has made its first call that reaches the workspace, **Then** it is told their
+    names and what each is for, and reads one with `invoke_skill` when its task calls for it; a skill that
+    its author keeps from the model is neither listed nor read, and no skill widens what the Run may do
+    (INV-COD-52).
+13. **Given** a task of several steps (tasks T217, T218), **When** the model keeps its list with
+    `task_tracker`, **Then** whoever follows the Run sees which steps are done and which are not, while it
+    works and at its end, without a session or a yes, and a later Run of the thread finds the list
+    (INV-COD-53).
+14. **Given** a Run that changed code (tasks T222), **When** its model first replies without a tool call,
     **Then** before the tests the platform has the change read once by a call that saw only what was asked
     for and the change: what that finds, and any new file that looks like a leftover, reaches the model
     as a message of the platform's and the Run goes on; where nothing is found the tests run at once
@@ -1643,6 +1652,22 @@ Clients and self-hosted deployments (contract: contracts/clients-and-self-hostin
 - **FR-103** (long suites; task T213): Where the task's own tests or tests near its change have run, one run of a
   whole suite MUST get 120 seconds at most, and what did not run MUST be told. A command whose tests cannot be chosen by file MUST keep all the
   time of the whole suites, for only that run tries them.
+- **FR-104** (the repository's skills; tasks T215, T216): A coding Run's model MUST be told which skills the
+  repository has in its workspace, under `.claude/skills` and `.agents/skills`, and MUST be able to read one with
+  `invoke_skill`. A skill that its author keeps from the model MUST NOT be listed or read. A skill MUST widen
+  nothing that the Run may do, and the record MUST keep no name or text of one. Contract:
+  contracts/coding-tools.md, section 14. Invariant: INV-COD-52.
+- **FR-105** (the task list; tasks T217, T218): A coding Run's model MUST be able to keep the list of its task's
+  steps, and whoever follows the Run MUST see which are done and which are not, while it works and at its end.
+  A Run that has written no list after a few turns MUST be asked for one. Keeping the list MUST NOT need a
+  session or a yes, and a later Run of the thread MUST find it. Contract: contracts/coding-tools.md, section
+  15. Invariant: INV-COD-53.
+- **FR-106** (going in circles; tasks T219 to T221): A coding Run that only repeats calls that it made before,
+  with the same results, MUST be told, and after fifteen such turns in a row MUST end with the reason, its files
+  kept. A call is the same whatever the model writes beside it, gives as its timeout or pauses before it. A Run
+  that brings anything new MUST NOT be ended by this, however long it takes or whatever it costs, and
+  waiting for a command that runs, which a long build or test run needs, MUST be counted apart and end a Run only
+  after forty waits that brought nothing. Contract: contracts/coding-tools.md, section 6. Invariant: INV-COD-54.
 - **FR-107** (one reading of the change; task T222): Once in a Run (a worker that takes the Run over after a reading
   that found nothing may read once more), before the project's tests run for its check, the change MUST be read by one
   call of the Run's model that has no tools and is sent only what the owner asked for in the thread, the reply of the

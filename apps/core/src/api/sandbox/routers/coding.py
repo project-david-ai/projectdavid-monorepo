@@ -72,7 +72,7 @@ def _refusal(text: str) -> dict[str, Any]:
 class CodingCall(BaseModel):
     token: str = Field(min_length=1, max_length=8192)
     #: ``check`` is Core's own: the check of a Run's work, which no model can ask for.
-    tool: Literal["terminal", "file_editor", "check"]
+    tool: Literal["terminal", "file_editor", "check", "invoke_skill"]
     arguments: dict[str, Any]
     #: The Action of an earlier call, in whose session alone this one may run (INV-COD-27).
     follows: str | None = Field(default=None, max_length=64)

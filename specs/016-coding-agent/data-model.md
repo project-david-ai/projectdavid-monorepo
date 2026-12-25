@@ -107,6 +107,7 @@ background, attached to one workspace for one attempt of one Run.
 | commands in the background | (T126) at most four that run, and one more that a check has set aside, each with the Action that started it, its number, its state (`running`, `ended` or `stopped`), its exit code and its time; they are the guest's processes and end with the session |
 | kept outputs | (T125) the whole output of a command that was longer than an answer or that outlived its call, a numbered file in the session's own `/tmp`, within its bounds; never on the host and never in the workspace |
 | repository's file | (T128) `AGENTS.md`, else `CLAUDE.md`, read once when the session opens and returned with its first call; an explorer's session reads none |
+| repository's skills | (T215) the names and what each is for, read once when the session opens from `.claude/skills` and `.agents/skills` and returned with its first call; a skill's text is read at each call of `invoke_skill`; an explorer's session reads none |
 | CPU seconds | the CPU time its processes used, measured on the host, against its budget |
 | egress | requests forwarded and refused, bytes each way (phase 2b) |
 | git | (phase 2c) `none`, `fetch`, `push` or `unavailable` (asked for and not given), with the GitPolicy that it opened with; its git socket's name; requests, refusals, pushes and bytes each way |
@@ -220,6 +221,12 @@ with the words that others wrote it (tasks T142). Beside such a tool message the
 
 The key is the engine's like `coding_guide`: a client's message that carries it is refused with 422, and a
 row with a sender brings none.
+
+Two further keys of a tool message are the engine's in the same way, and go with their message. `coding_skills`
+(T216) is the list of the repository's skills that came with the result, when the thread was not told that list
+before: `{"skills": [{"name": ..., "description": ...}], "sha256": <the list's digest>}`. `coding_tasks` (T217)
+is the task list that the call wrote: `[{"title": ..., "status": "todo"|"in_progress"|"done", "notes": ...}]`,
+the notes only where there are any.
 
 Rules: INV-COD-12 (the system message, the thread's first user message, the Run's own request and
 whole tool exchanges always stay; nothing stored is edited), INV-COD-35 (the words beside a call go
@@ -400,7 +407,7 @@ T116, `reply_cut_off` (each an `agent_run_failed` of spec 014 with that code), a
 read (INV-COD-39), and since tasks T164 `reply_withheld`, `model_away` and `billing_away`, for a Run whose last call
 met a provider that held the reply back, a model's service that gave none, or a fault of the platform's own
 billing service (INV-COD-36), and since tasks T168 `check_unavailable`, for a Run whose tests the platform itself
-could not run (INV-COD-41). `operation` is one
+could not run (INV-COD-41), and since tasks T219 `looping`, for a Run that went in circles (INV-COD-54). `operation` is one
 of `command`, `input`, `reset`,
 `view`, `create`, `str_replace`, `insert`, `undo_edit`, and since T119, for the platform's own two calls
 before a Run may end, `plan` (the Action `coding.check`: what there is to check) and `check` (a `terminal`
@@ -495,6 +502,7 @@ path, a name or a body. In phase 2c `coding_session_opened` also holds `git` and
 | `CODING_MAX_OUTPUT_CHARS`, `CODING_MAX_EDIT_BYTES`, `CODING_UNDO_DEPTH` | 30,000, 1 MiB, 10 per file (1,000 changes and 64 MiB over all files are fixed) | coding-tools |
 | `CODING_APPROVAL_SECONDS` (T045) | 600 (held between 10 and 3,600) | coding-tools |
 | `CODING_GUIDE_CHARS` (T128) | 16,000 (0 to 64,000; 0 reads none): how much of the repository's `AGENTS.md` or `CLAUDE.md` the model is told; read by the API | coding-tools |
+| `CODING_SKILLS_CHARS` (T216) | 8,000 (0 to 32,000; 0 tells of none and offers no `invoke_skill`): how much of a call's context the list of the repository's skills takes; read by the API | coding-tools |
 | `CODING_EXPLORERS`, `CODING_EXPLORER_SECONDS` (T081) | 3 (held between 0, which switches explorers off, and 8), 600 (held between 60 and 3,600) | coding-tools |
 | `CODING_CONDENSE_AT`, `CODING_CONDENSE_TARGET`, `CODING_KEEP_RECENT_EXCHANGES`, `CODING_SUMMARY_MAX_TOKENS` | 0.8, 0.5, 10, 4,096 | context-condensation |
 | `CODING_CONDENSE_WINDOW` (T223) | 400,000 tokens (2,048 to 10,000,000): the most that a context is condensed to, whatever its model's window; read by the API | context-condensation |

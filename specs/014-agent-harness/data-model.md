@@ -10,7 +10,7 @@ its Actions ([005](../005-run-execution/data-model.md)), the thread's messages
 event types, nine reason codes and two allow-listed detail keys (`turn`, `turn_budget`) in the
 ledger (the coding agent of [016](../016-coding-agent/data-model.md) adds its own events and four more
 reason codes for a Run, `context_exhausted`, `reply_cut_off`, `reply_broken`, `reply_withheld`,
-`model_away`, `billing_away` and `unverified`).
+`model_away`, `billing_away`, `unverified` and `looping`).
 
 ## Where the harness sits
 
@@ -142,7 +142,8 @@ coding Run whose context cannot fit its model's window, [016](../016-coding-agen
 since 2026-12-23, `reply_cut_off` and `reply_broken` (a coding Run whose second reply in a row that was of no
 use reached its limit of output tokens, or did not arrive whole), `reply_withheld`, `model_away` and `billing_away`
 (one whose provider held the reply back, whose model's service gave none, or whose call the platform's billing
-service did not admit or settle) and `unverified` (one whose work the project's own tests do not bear out).
+service did not admit or settle), `unverified` (one whose work the project's own tests do not bear out) and, since
+2026-12-25, `looping` (one that kept repeating calls without new results).
 `run_failed` is the code for a failure that none of the others names; the Run's `last_error` is
 always one of the fixed texts of `utilities/safe_errors.py`. The coding agent's events (its calls,
 its sessions, its pushes and its context's condensation) are events of the attempt too, with

@@ -19,7 +19,8 @@ searches and servers, and the sessions with MCP servers,
 `kill_list_review.yaml` the eight minor points of an independent review and what a second reading
 of the merged code found, `kill_list_second_check.yaml` what an independent reading of a whole change
 before its merge found, `kill_list_second_reading.yaml` what one of the
-released code found, `kill_list_terminal.yaml` whose end an answer of the coding agent's terminal
+released code found, `kill_list_skills_tasks.yaml` the skills of a repository and a coding Run's task
+list, `kill_list_terminal.yaml` whose end an answer of the coding agent's terminal
 tells, `kill_list_tools.yaml` what a long coding task needs of the tools), so that no file passes the
 500 KB that the repository's pre-commit check
 allows. For the same reason the rendered list, `mutation-kill-list.md`, leaves the coding agent's
@@ -28,7 +29,7 @@ for the check before a coding Run ends, `mutation-kill-list-check.md` beside it.
 
 ```bash
 python -m pytest -m "not mutation"   # invariants, gaps, registry (about 12 min on 4 cores)
-python -m pytest                     # plus the 3367 required mutants (about 80 min on 4 cores)
+python -m pytest                     # plus the 3471 required mutants (about 80 min on 4 cores)
 ```
 
 The tests with the marker `mysql` let two requests meet, step by step, on a MySQL server
