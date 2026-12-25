@@ -167,7 +167,11 @@ SKIP = "skip"
 RUN = "run"
 NOT_RUN = ("declined", "expired")
 #: A task's status in the protocol's plan.
-PLAN_STATUS = {"todo": "pending", "in_progress": "in_progress", "done": "completed"}
+PLAN_STATUS: Dict[str, Literal["pending", "in_progress", "completed"]] = {
+    "todo": "pending",
+    "in_progress": "in_progress",
+    "done": "completed",
+}
 
 ToolKind = Literal["read", "edit", "execute", "search", "fetch", "other"]
 #: A file_editor operation's words in a tool call's title, and the call's kind.
