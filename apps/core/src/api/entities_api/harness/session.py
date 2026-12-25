@@ -177,6 +177,7 @@ class HarnessSession:
 
     async def release(self, status: str) -> None:
         """Hand the Run back (a client must run a tool): nobody holds the lease from now on."""
+        await self.close()
 
         def work(db: Session) -> None:
             epoch = self._mine(db)
@@ -270,6 +271,9 @@ class HarnessSession:
                 return
             except asyncio.TimeoutError:
                 pass
+            if self._stop.is_set():
+                return
+
             try:
                 alive = await self._transaction(
                     lambda db: lease.renew(db, self.epoch_id)
@@ -283,13 +287,15 @@ class HarnessSession:
                 return
 
     async def close(self) -> None:
-        """Stop renewing the lease. Called when the engine stops executing, whatever the reason."""
+        """Stop renewing and drain any outstanding heartbeat transaction."""
         if self._stop is not None:
             self._stop.set()
-        beat, self._beat = self._beat, None
+
+        beat = self._beat
         if beat is not None:
-            beat.cancel()
-            await asyncio.gather(beat, return_exceptions=True)
+            await asyncio.shield(beat)
+            if self._beat is beat:
+                self._beat = None
 
     # --- recovery -------------------------------------------------------------------------
 
