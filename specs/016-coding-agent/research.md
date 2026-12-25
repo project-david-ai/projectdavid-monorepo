@@ -3498,7 +3498,7 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   of that size old outputs are masked and, where that is not enough, the middle is summarised, towards 0.5 of it. Never
   under twice what no step can leave out, so that condensing still makes room. The model's own budget stays the most that
   a call may be sent. The operator may lower it to 100,000 and no further: in a run with a real model at 40,000, the
-  files that the task needs did not fit together, and the model read them again after every summary, for over 150
+  files that the task needs did not fit together, and the model read them again after every summary, for 135
   calls without a change. The check for a Run that goes in circles (INV-COD-54) does not end that, by its own rule: a
   result that a summary took away is not before the model, so asking for it again is new. Alternative: no such size
   (a long Run on such a model sends up to about 700,000 tokens with every call before anything is condensed). The
