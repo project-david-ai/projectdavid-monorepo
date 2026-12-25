@@ -94,15 +94,16 @@ GAP-135 registered and closed with INV-COD-03 restated, no amendment; what a pas
 platform could not make: INV-COD-41 restated, amendment 7.0.0; what the default list of hosts holds and what may
 stand beside the coding tool: GAP-136 and GAP-137 registered and closed with INV-COD-15 and INV-COD-01 restated;
 what a yes is for within a session: GAP-140 registered and closed with INV-COD-27 restated, INV-COD-46 restated, no
-amendment) |
+amendment), 2026-12-25 (what a run of real tasks found in the check of a coding Run's work: GAP-141
+and GAP-142 registered and closed with INV-COD-42 and INV-COD-41 restated, no amendment) |
 **Constitution**: v7.0.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (210 invariants, 132 gaps: 1 open, 131 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (210 invariants, 134 gaps: 1 open, 133 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 3341 of 3341 required mutants of those guards are killed by the suite. The
+enforced in code, and 3367 of 3367 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -416,8 +417,11 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
 - **1 found by a third independent check of the change, closed** (2026-12-24): a command that was approved behind one
   that had ended the shell ran in the new shell, in another folder than it was written for (GAP-140, medium, coding
   context).
+- **2 found by a run of real tasks with a real model, both closed** (2026-12-25): a check without pytest passed
+  although none of the project's tests had run (GAP-141, medium), and a model wrote the platform's check again as
+  a call of its own and ran all tests instead of ending (GAP-142, medium; coding context).
 
-All 132 gaps are registered: 131 are closed, and GAP-53 is open by decision, encoded as a strict
+All 134 gaps are registered: 133 are closed, and GAP-53 is open by decision, encoded as a strict
 expected failure. GAP-21 to GAP-24, all of the sandbox context,
 were first left open on purpose (the story that asked for the work forbade replacing production
 before acceptance, and each of them changes what operators run today); on 2026-12-14 the
@@ -427,7 +431,7 @@ what a deployer must do about it is in
 [../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md). A gap
 that is registered and not yet fixed is encoded as a strict expected failure
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated. The 131 closed ones keep their entries
+catalogue is updated. The 133 closed ones keep their entries
 (`status: closed`, resolution, regression tests), and required mutants that reopen them are
 killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
 release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
@@ -548,6 +552,8 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-136 | medium | closed 2026-12-24 | VI | INV-COD-15 | The default list of hosts held two that do not only serve what was published to them |
 | GAP-137 | medium | closed 2026-12-24 | XI | INV-COD-01 | An Assistant could have the coding tool and deep research together |
 | GAP-140 | medium | closed 2026-12-24 | X | INV-COD-27 | A command approved behind one that ended the shell ran in the new shell |
+| GAP-141 | medium | closed 2026-12-25 | X | INV-COD-42 | A check without pytest passed although none of the project's tests had run |
+| GAP-142 | medium | closed 2026-12-25 | X | INV-COD-41 | A model wrote the platform's check again and ran all tests instead of ending |
 | GAP-117 | high | closed 2026-12-23 | III | INV-RUN-09 | On Llama models a call that came as data was lost, and the Run was completed after its first reply |
 | GAP-12 | low | closed 2026-12-12 | III | INV-CNV-01 | The detailed thread read never reports the owner |
 | GAP-34 | low | closed 2026-12-16 | I | INV-AUT-06 | Updating an Assistant read back another tenant's vector store |
@@ -3900,8 +3906,8 @@ Found by an independent reading of the whole change that asked what becomes of t
 
 ## What was verified and what was not
 
-- **Verified offline**: 3371 invariant test cases against the real production code (210 invariants,
-  17 contexts), 3341 required mutants (all killed), registry checks for catalogue, markers, kill
+- **Verified offline**: 3380 invariant test cases against the real production code (210 invariants,
+  17 contexts), 3367 required mutants (all killed), registry checks for catalogue, markers, kill
   list, closed gaps and rendered contracts. 156 of the cases and 14 of the mutants need a MySQL server
   on the same machine: about 13 minutes and 2 minutes. The other tests take about 2 to 13 minutes on 4 cores
   (688 seconds as an unprivileged user for the 2335 after the writers of one Run on a MySQL server
