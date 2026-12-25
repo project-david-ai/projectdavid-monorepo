@@ -1054,6 +1054,17 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   several phases, one task in progress at a time, and done only for what is fully successful
   ([`task_tracker/definition.py`](https://github.com/OpenHands/software-agent-sdk/blob/main/openhands-tools/openhands/tools/task_tracker/definition.py),
   read 2026-12-25). Claude Code shows its task list while it works.
+- **E126** (2026-12-25, how another coding agent notices a task that goes in circles, and what recorded runs show)
+  OpenHands' `StuckDetector` reads the last 20 events since the owner's last message and stops at four of the same
+  call with the same result in a row, at more than three failures of the same call, at three replies without a call
+  and at two calls in turn six times; what the model wrote with a call counts as part of it
+  ([`stuck_detector.py`](https://github.com/OpenHands/software-agent-sdk/blob/main/openhands-sdk/openhands/sdk/conversation/stuck_detector.py),
+  read 2026-12-25). In 27 recorded runs of real tasks with a real model, about 2,200 calls, no Run repeated calls
+  with the same results for more than five turns in a row, and the one that reached five had copied the platform's
+  check (GAP-142). A real model asked to check until something that never comes (Amazon Ergo 1.0, on the whole
+  stack on a developer's machine, the same day) repeated one command with a new note each time, then napped before it for
+  changing lengths, and, another time, looped inside one command and waited for it ten minutes at a time: each way
+  got past the first version of the check.
 
 
 ## 3. Outside facts (read 2026-12-17)
@@ -3428,6 +3439,22 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   turns is asked for one at the newest result. Alternatives: one call for each change of a task
   (more calls, and more for an open-weight model to get wrong); a table of its own (a migration, and one more thing
   to delete on erasure).
+- **D146 A task that goes in circles is stopped, and no limit of time or money is set (T219 to T221, 2026-12-25,
+  E126).** What makes a stuck task costly is that its calls go on, so the Run is stopped for what its calls bring,
+  not for how long or how dear it is: long work that moves on runs as long as its steps allow (D143). A call is
+  judged with its result, and only while the model can still read the earlier one, so asking again for what was
+  masked or summarised is new. A change of a file that was not made before makes everything new again, so editing
+  and testing goes on for ever while each edit is another one, and an edit made and taken back over and over does
+  not. Reading a command that still runs is not a circle: a test run of an hour is waited for with the same empty
+  call, so waits count apart and only forty that bring no new line end a Run, which at the thirty seconds after
+  which a call returns for silence is twenty minutes without a line of output. The same line printed again is
+  none: a shell loop that prints one line for ever is waited for like any other command. The check is made where the context is built,
+  from the thread's messages alone, so it holds for a Run that another worker takes over. A call is what it does:
+  the note beside it, its timeout and a `sleep` in it are left out, for a real model wrote a new note each time and
+  napped for changing lengths, and a change of its task list counts neither way. It does not stop a model
+  that tries ever new things that fail; the steps (D143) and the owner's cancel do. Alternatives: a limit of time
+  or of money for a Run (it ends long work that goes well); comparing what the model says beside its calls (the
+  words differ while the work does not); counting failures alone (a loop of calls that succeed costs the same).
 
 ## 5. Relation to each bounded context
 

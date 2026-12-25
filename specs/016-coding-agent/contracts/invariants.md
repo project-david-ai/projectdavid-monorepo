@@ -11,17 +11,17 @@ Aggregates: CodingWorkspace, WorkspaceSession, ContextCondensation, GitAccountLi
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 53 | 0 | 0 | 53 |
+| aggregate | 54 | 0 | 0 | 54 |
 | process | 3 | 0 | 0 | 3 |
-| **all** | 56 | 0 | 0 | 56 |
+| **all** | 57 | 0 | 0 | 57 |
 
-845 test functions prove them, 0 open gaps touch them (51 closed) and 2255 mutants are required to be killed.
+864 test functions prove them, 0 open gaps touch them (51 closed) and 2281 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_coding_agent.py test_coding_capabilities.py test_coding_check.py test_coding_condensation.py test_coding_context_room.py test_coding_credentials.py test_coding_egress.py test_coding_egress_cache.py test_coding_git.py test_coding_guide.py test_coding_model_calls.py test_coding_outside.py test_coding_reply_ends.py test_coding_skills.py test_coding_tasks.py test_coding_terminal.py test_coding_together.py test_run_record_locks.py
+python -m pytest test_coding_agent.py test_coding_capabilities.py test_coding_check.py test_coding_condensation.py test_coding_context_room.py test_coding_credentials.py test_coding_egress.py test_coding_egress_cache.py test_coding_git.py test_coding_guide.py test_coding_model_calls.py test_coding_outside.py test_coding_progress.py test_coding_reply_ends.py test_coding_skills.py test_coding_tasks.py test_coding_terminal.py test_coding_together.py test_run_record_locks.py
 python mutation/run_kill_list.py --context coding
 python -m pytest test_registry.py
 ```
@@ -511,6 +511,14 @@ A coding Run's model keeps the steps of its task with `task_tracker`, and whoeve
 - Tests: `test_coding_skills.py::test_a_client_cannot_write_them`, `test_coding_skills.py::test_a_client_neither_runs_nor_writes_a_call_of_the_engine`, `test_coding_skills.py::test_a_function_of_the_assistants_own_keeps_its_name`, `test_coding_tasks.py::test_a_call_that_is_no_list_is_refused_and_keeps_the_last_one`, `test_coding_tasks.py::test_a_list_is_taken_with_the_words_that_models_use`, `test_coding_tasks.py::test_a_list_that_is_not_updated_is_named_every_eight_turns`, `test_coding_tasks.py::test_a_run_that_has_written_no_list_is_asked_to_write_it`, `test_coding_tasks.py::test_a_view_in_the_same_reply_reads_the_list_that_was_just_written`, `test_coding_tasks.py::test_a_written_list_is_kept_with_the_result_and_sent_to_the_client`, `test_coding_tasks.py::test_it_waits_for_no_yes_and_counts_as_no_work`, `test_coding_tasks.py::test_the_client_shows_what_is_done_and_what_is_not`, `test_coding_tasks.py::test_the_list_goes_on_into_the_next_run_of_the_thread`, `test_coding_tasks.py::test_the_model_is_told_of_open_steps_that_it_did_not_update`, `test_coding_tasks.py::test_the_model_that_writes_no_list_is_asked_for_one`, `test_coding_tasks.py::test_what_is_hidden_of_the_conversation_leaves_the_list_behind`
 - Mutants: M-COD53-01 to M-COD53-44
 
+### INV-COD-54: aggregate WorkspaceSession, enforced
+
+A coding Run that goes in circles is stopped, and no Run is stopped for how long it takes or what it costs. A turn brings nothing new when each of its calls was made before in the Run with the same result (run times, clock times, memory addresses and the names of temporary files left aside) and the model can still read that earlier result: since the last change of a file that had not been made before, since the newest message of the owner, and neither masked nor summarised or left out. After five such turns in a row the newest result says so, again every five, and after fifteen no further call of the model is sent. A wait for a command that still runs counts apart: what that command has printed is something new, and a wait that brings nothing, whether an empty command or a look after a sleep that shows what it showed, neither adds to nor ends the turns with nothing new. After ten such waits since anything new the model is told, again every ten, and after forty the Run is stopped. The platform's own check is no turn of the Run's. A stopped Run fails with the fixed words for a task that kept repeating itself (ledger reason `looping`); below its last reply its owner reads why, with the call that was repeated, and what of its work was not shown to hold, and the files are kept.
+
+- Code: `apps/core/src/api/entities_api/services/coding_progress.py::read`, `apps/core/src/api/entities_api/services/coding_progress.py::Looping`, `apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_condensed_coding_context`, `apps/core/src/api/entities_api/services/coding_condensation.py::with_platform_lines`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation`, `apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py::_stop_looping`, `apps/core/src/api/entities_api/harness/recorder.py::failure_code`
+- Tests: `test_coding_progress.py::test_a_change_of_a_file_begins_anew_once_and_not_when_it_is_made_again`, `test_coding_progress.py::test_a_change_of_the_task_list_counts_neither_way`, `test_coding_progress.py::test_a_result_that_the_model_cannot_read_any_more_may_be_asked_for_again`, `test_coding_progress.py::test_a_run_that_moves_on_is_never_stopped`, `test_coding_progress.py::test_a_run_that_only_repeats_itself_is_told_and_then_stopped`, `test_coding_progress.py::test_a_turn_is_something_new_only_for_a_call_or_a_result_not_seen_before`, `test_coding_progress.py::test_a_wait_that_only_prints_again_what_was_printed_is_a_wait`, `test_coding_progress.py::test_any_other_difference_in_a_result_is_something_new`, `test_coding_progress.py::test_calls_that_a_model_wrote_as_text_count_alike`, `test_coding_progress.py::test_explorers_given_the_same_task_again_are_nothing_new`, `test_coding_progress.py::test_how_long_and_when_are_nothing_new`, `test_coding_progress.py::test_only_a_call_that_sends_nothing_to_a_running_command_is_a_wait`, `test_coding_progress.py::test_the_model_is_told_after_so_many_turns_and_again`, `test_coding_progress.py::test_the_owners_words_begin_the_count_again`, `test_coding_progress.py::test_the_platforms_own_check_and_an_earlier_runs_calls_are_not_counted`, `test_coding_progress.py::test_the_sandboxes_own_answers_to_a_wait_are_read_as_waiting`, `test_coding_progress.py::test_the_words_beside_a_call_its_timeout_and_a_pause_make_it_no_other_call`, `test_coding_progress.py::test_waiting_is_counted_apart_and_stops_far_later`, `test_coding_progress.py::test_what_the_repository_tells_agents_between_two_answers_hides_neither`
+- Mutants: M-COD54-01 to M-COD54-26
+
 ## Process invariants owned by other contexts
 
 This context takes part in these cross-context rules; each is specified, proved and mutated in the spec of the context that owns it.
@@ -584,4 +592,4 @@ No open gap: the code upholds every invariant of this context.
 
 ## Required mutants
 
-The 2255 of this context have lists of their own: [mutation-kill-list.md](mutation-kill-list.md) and, for INV-COD-41 and INV-COD-42, [mutation-kill-list-check.md](mutation-kill-list-check.md).
+The 2281 of this context have lists of their own: [mutation-kill-list.md](mutation-kill-list.md) and, for INV-COD-41 and INV-COD-42, [mutation-kill-list-check.md](mutation-kill-list-check.md).

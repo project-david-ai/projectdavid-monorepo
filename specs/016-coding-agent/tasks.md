@@ -529,6 +529,16 @@ A Run ends one paid call sooner when a summary and the reply behind it are both 
 - [X] T218 MEDIUM [US9] [US11] Show the list and name the skills in the SDK's command line and editor mode (012:
   T023; contracts/clients-and-self-hosting.md, section 3; FR-105) [done 2026-12-25]
 
+## Phase 33: a task that goes in circles is stopped (built on 2026-12-25)
+
+- [X] T219 MEDIUM [US4] Read a coding Run's turns where its context is built, tell a model that only repeats itself,
+  and stop the Run before the next call when it does so fifteen turns in a row, with the reason `looping` (research
+  E126, D146; FR-106; INV-COD-54; contracts/coding-tools.md, section 6) [done 2026-12-25]
+- [X] T220 MEDIUM [US4] Count a wait for a command that runs apart, so that a long build or test run is never taken
+  for a circle and a command that hangs is still left behind (D146; FR-106; INV-COD-54) [done 2026-12-25]
+- [X] T221 MEDIUM [US4] Prove it on the whole stack with the real sandbox and with a real model, and pass the check
+  over the recorded runs of real tasks (E126; FR-106) [done 2026-12-25]
+
 ## Dependencies
 
 - Phase 1 depends on nothing and can start at once. Phase 2a needs spec 014 (merged) and uses spec

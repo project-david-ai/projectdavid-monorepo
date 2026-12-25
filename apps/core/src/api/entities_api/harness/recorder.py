@@ -183,6 +183,8 @@ def failure_code(last_error: Optional[str]) -> str:
         return v.REASON_MAX_TURNS
     if text == safe_errors.CONTEXT_EXHAUSTED:
         return v.REASON_CONTEXT_EXHAUSTED
+    if text == safe_errors.TASK_LOOPING:
+        return v.REASON_LOOPING
     if text == safe_errors.UNVERIFIED_UNAVAILABLE:
         return v.REASON_CHECK_UNAVAILABLE
     if text.startswith(safe_errors.UNVERIFIED):

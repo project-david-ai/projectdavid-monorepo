@@ -1650,6 +1650,12 @@ Clients and self-hosted deployments (contract: contracts/clients-and-self-hostin
   A Run that has written no list after a few turns MUST be asked for one. Keeping the list MUST NOT need a
   session or a yes, and a later Run of the thread MUST find it. Contract: contracts/coding-tools.md, section
   15. Invariant: INV-COD-53.
+- **FR-106** (going in circles; tasks T219 to T221): A coding Run that only repeats calls that it made before,
+  with the same results, MUST be told, and after fifteen such turns in a row MUST end with the reason, its files
+  kept. A call is the same whatever the model writes beside it, gives as its timeout or pauses before it. A Run
+  that brings anything new MUST NOT be ended by this, however long it takes or whatever it costs, and
+  waiting for a command that runs, which a long build or test run needs, MUST be counted apart and end a Run only
+  after forty waits that brought nothing. Contract: contracts/coding-tools.md, section 6. Invariant: INV-COD-54.
 
 ### Key Entities *(include if feature involves data)*
 

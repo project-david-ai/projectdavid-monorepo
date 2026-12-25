@@ -36,6 +36,7 @@ from src.api.entities_api.harness import vocabulary as v
 from src.api.entities_api.services import coding_condensation as condensation
 from src.api.entities_api.services import (
     coding_guide,
+    coding_progress,
     coding_skills,
     coding_tasks,
     coding_tool,
@@ -154,9 +155,27 @@ class CondensationMixin:
         # what they are.
         steps = getattr(self, "_research_turn_ceiling", None)
         mode = (getattr(self, "_coding", None) or {}).get("mode")
+        turns = {message_id: turn for message_id, *_, turn, _stored in rows if turn}
+        state = (
+            await run_tracked_sync(
+                _with_session, condensation.load_state, thread_id, owner, items
+            )
+            if owner
+            else condensation.State()
+        )
+        # A Run that goes in circles is told, and then stopped before another call of its model is
+        # paid for (INV-COD-54).
+        progress = coding_progress.read(
+            condensation.Conversation(items, state, measure),
+            turns,
+            (getattr(self, "_coding", None) or {}).setdefault("results", {}),
+        )
+        stuck = progress.stop()
+        if stuck:
+            raise stuck
         items = condensation.with_platform_lines(
             items,
-            {message_id: turn for message_id, *_, turn, _stored in rows if turn},
+            turns,
             self._coding_turn(),
             lambda step: coding_tool.steps_line(step, steps),
             lambda reason, step: coding_tool.goes_on_text(reason, step, steps),
@@ -166,18 +185,12 @@ class CondensationMixin:
                 if mode in coding_tool.WRITE_MODES
                 else {}
             ),
+            repeats=progress.after.get,
             tasks_line=functools.partial(
                 coding_tool.tasks_line,
                 tracked=coding_tool.TASK_TRACKER
                 in coding_tool.engine_tools(getattr(self, "_coding", None)),
             ),
-        )
-        state = (
-            await run_tracked_sync(
-                _with_session, condensation.load_state, thread_id, owner, items
-            )
-            if owner
-            else condensation.State()
         )
         # What the provider counted corrects an estimate of tokens. Core's own limit counts bytes.
         delta = (

@@ -4297,6 +4297,35 @@ invariants:
       - packages/sdk/src/projectdavid/cli/code.py::tasks_at_end
       - packages/sdk/src/projectdavid/cli/acp_agent.py::CodingAcpAgent
       - packages/sdk/src/projectdavid/clients/synchronous_inference_wrapper.py::_coding_tasks
+  - id: INV-COD-54
+    kind: aggregate
+    context: coding
+    aggregate: WorkspaceSession
+    rule: >-
+      A coding Run that goes in circles is stopped, and no Run is stopped for how long it takes or
+      what it costs. A turn brings nothing new when each of its calls was made before in the Run
+      with the same result (run times, clock times, memory addresses and the names of temporary
+      files left aside) and the model can still read that earlier result: since the last change of
+      a file that had not been made before, since the newest message of the owner, and neither
+      masked nor summarised or left out. After five such turns in a row the newest result says
+      so, again every five, and after fifteen no further call of the model is sent. A wait for a
+      command that still runs counts apart: what that command has printed is something new, and a
+      wait that brings nothing, whether an empty command or a look after a sleep that shows what
+      it showed, neither adds to nor ends the turns with nothing new. After ten such waits since
+      anything new the model is told, again every ten, and after forty the Run is stopped. The
+      platform's own check is no turn of the Run's. A stopped Run fails with the fixed words for a
+      task that kept repeating itself (ledger reason `looping`); below its last reply its owner
+      reads why, with the call that was repeated, and what of its work was not shown to hold, and
+      the files are kept.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/coding_progress.py::read
+      - apps/core/src/api/entities_api/services/coding_progress.py::Looping
+      - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_condensed_coding_context
+      - apps/core/src/api/entities_api/services/coding_condensation.py::with_platform_lines
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
+      - apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py::_stop_looping
+      - apps/core/src/api/entities_api/harness/recorder.py::failure_code
   # ------------------------------------------------------------------ outbound gateway
   - id: INV-GWY-01
     kind: aggregate

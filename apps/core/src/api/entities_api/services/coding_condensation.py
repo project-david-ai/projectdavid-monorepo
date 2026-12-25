@@ -725,15 +725,17 @@ def with_platform_lines(
     tasks_line: Callable[
         [int, int, bool], Optional[str]
     ] = lambda open_steps, since, written: None,
+    repeats: Callable[[str], Optional[str]] = lambda message_id: None,
 ) -> List[Item]:
     """The items with what the platform says among them, for the model alone.
 
     ``turns`` is the turn of each message of calls of this Run, by the message's id, and ``now``
     the one that the next reply takes. Before a step, ``steps_left`` says how many are left at the
     end of the newest result (INV-COD-38), where ``no_change`` says too how many turns in a row
-    changed no file, and ``tasks_line`` how long the open steps of a task list that the Run wrote
-    have not been updated, or that it has written none yet (INV-COD-53); after a reply that called no tool and did not end the Run,
-    ``goes_on`` says why in a message of its own (INV-COD-39).
+    changed no file, ``tasks_line`` how long the open steps of a task list that the Run wrote have
+    not been updated, or that it has written none yet (INV-COD-53), and ``repeats`` what a turn
+    that brought nothing new is told of it (INV-COD-54); after a reply that called no tool and did
+    not end the Run, ``goes_on`` says why in a message of its own (INV-COD-39).
 
     Each of them stays where it was first sent: were one taken away again, the next call would not
     begin with all that this one was sent, and no prompt cache could serve what follows it
@@ -744,6 +746,7 @@ def with_platform_lines(
     before: Dict[int, Tuple[str, ...]] = {}
     newest: Optional[int] = None
     idle = 0
+    previous = ""  # the message of the latest turn before
     # The open steps of the list that the Run wrote last, and the turns since then; since the
     # Run began where it has written none.
     open_steps, since, written = 0, 0, False
@@ -754,6 +757,7 @@ def with_platform_lines(
             lines = filter(
                 None,
                 [
+                    repeats(previous),
                     tasks_line(open_steps, since, written),
                     no_change(idle),
                     steps_left(first),
@@ -771,6 +775,7 @@ def with_platform_lines(
                 written = True
         elif item.id in turns:
             before[at] = said(turns[item.id])
+            previous = item.id
             changed = any(
                 coding_tool.changes_a_file(*c) for c in calls_of(item.payload)
             )

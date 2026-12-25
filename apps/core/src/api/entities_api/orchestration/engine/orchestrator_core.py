@@ -108,7 +108,7 @@ from src.api.entities_api.orchestration.mixins.tool_routing_mixin import (
 from src.api.entities_api.platform_tools.delegated_model_map.delegation_model_map import (
     get_delegated_model,
 )
-from src.api.entities_api.services import coding_together, coding_tool
+from src.api.entities_api.services import coding_progress, coding_together, coding_tool
 from src.api.entities_api.services.request_activity import run_tracked_sync
 from src.api.entities_api.utilities.assistant_manager import AssistantManager
 from src.api.entities_api.utilities.safe_errors import (
@@ -1227,6 +1227,22 @@ class OrchestratorCore(
                                     yield event
                             yield chunk
                             shown = shown or _holds_words(chunk)
+
+                except coding_progress.Looping as looping:
+                    # The Run only repeats itself: no further call is sent (INV-COD-54).
+                    LOG.warning(
+                        "CODING ▸ [Run: %s] Turn %s: stopped after %d turns with nothing new",
+                        run_id,
+                        turn_count,
+                        looping.turns,
+                    )
+                    async with aclosing(
+                        self._stop_looping(looping, thread_id=thread_id, run_id=run_id)
+                    ) as ending:
+                        async for frame in ending:
+                            yield frame
+                    stream_failed = True
+                    break
 
                 except TimeoutError:
                     if self._research_output_role and not self._research_finalizing:

@@ -64,6 +64,9 @@ REASON_EXPIRED = "expired"
 # A coding Run whose system message, task, request and newest exchange no longer fit the model's
 # window ends with this code, and no call is sent (spec 016 phase 3, INV-COD-13).
 REASON_CONTEXT_EXHAUSTED = "context_exhausted"
+# A coding Run that went in circles: its last steps made only calls that had been made, with the
+# same results, and it was stopped (spec 016, INV-COD-54).
+REASON_LOOPING = "looping"
 # A coding Run that changed its workspace, and whose change the project's own tests do not bear out
 # (spec 016, INV-COD-42).
 REASON_UNVERIFIED = "unverified"

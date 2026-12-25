@@ -42,11 +42,16 @@ from src.api.entities_api.harness.vocabulary import CODING_CHECK
 from src.api.entities_api.orchestration.mixins.g97_native_history import (
     to_native_assistant_envelope,
 )
-from src.api.entities_api.services import coding_approval, coding_check, coding_tool
+from src.api.entities_api.services import (
+    coding_approval,
+    coding_check,
+    coding_progress,
+    coding_tool,
+)
 from src.api.entities_api.services.coding_condensation import PLATFORM_CALL, turn_note
 from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.request_activity import run_tracked_sync
-from src.api.entities_api.utilities.safe_errors import SafeError
+from src.api.entities_api.utilities.safe_errors import TASK_LOOPING, SafeError, fail_run
 
 LOG = LoggingUtility()
 
@@ -179,6 +184,35 @@ class CodingCheckMixin:
         if line:
             await self.finalize_conversation(line, thread_id, self.assistant_id, run_id)
         return line
+
+    async def _stop_looping(
+        self, stop: coding_progress.Looping, *, thread_id: str, run_id: str
+    ) -> AsyncGenerator[str, None]:
+        """End a Run that goes in circles (INV-COD-54): below its last reply stand why, and what
+        of its work was not shown to hold, and it fails in fixed words. Yields the client's
+        frames.
+        """
+        line = stop.line()
+        try:
+            if self._coding.get("mode") in coding_tool.WRITE_MODES:
+                past = await run_tracked_sync(coding_check.past, run_id)
+                unproven = coding_check.unproven(past, stopped=True)
+                line = "\n\n".join(filter(None, [line, unproven]))
+            await self.finalize_conversation(line, thread_id, self.assistant_id, run_id)
+        except Exception as exc:  # the Run ends all the same
+            LOG.warning(
+                "CODING ▸ Could not keep why the Run stopped: %s", type(exc).__name__
+            )
+        yield json.dumps(
+            {"type": "content", "content": f"\n\n{line}", "run_id": run_id}
+        )
+        await fail_run(
+            self._native_exec,
+            run_id,
+            TASK_LOOPING,
+            incomplete_details=stop.details(),
+        )
+        yield json.dumps({"type": "error", "content": TASK_LOOPING, "run_id": run_id})
 
     async def _check_ahead(
         self,

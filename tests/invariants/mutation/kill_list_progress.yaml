@@ -1,0 +1,240 @@
+# Required mutation kill list, part 13: a coding Run that goes in circles is stopped (spec 016,
+# contracts/coding-tools.md, section 6, INV-COD-54). Same schema as kill_list.yaml, whose header
+# describes it; read after kill_list_outside.yaml.
+version: 1
+mutants:
+  - id: M-COD54-01
+    invariant: INV-COD-54
+    file: apps/core/src/api/entities_api/services/coding_progress.py
+    edits:
+      - find: "        if self.turns >= STOP:\n"
+        replace: "        if self.turns >= 10**9:\n"
+    tests: [test_coding_progress.py::test_a_run_that_only_repeats_itself_is_told_and_then_stopped]
+    rationale: "A Run that only repeats itself goes on to the last of its steps."
+
+  - id: M-COD54-02
+    invariant: INV-COD-54
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "        stuck = progress.stop()\n"
+        replace: "        stuck = None\n"
+    tests: [test_coding_progress.py::test_a_run_that_only_repeats_itself_is_told_and_then_stopped]
+    rationale: "The loop is read and nothing comes of it."
+
+  - id: M-COD54-03
+    invariant: INV-COD-54
+    file: apps/core/src/api/entities_api/services/coding_progress.py
+    edits:
+      - find: "        if self.waits >= WAIT_STOP:\n"
+        replace: "        if self.waits >= 10**9:\n"
+    tests: [test_coding_progress.py::test_waiting_is_counted_apart_and_stops_far_later]
+    rationale: "A command that hangs is waited for to the last of the Run's steps."
+
+  - id: M-COD54-04
+    invariant: INV-COD-54
+    file: apps/core/src/api/entities_api/services/coding_progress.py
+    edits:
+      - find: "kind = _NEW if _says_new(lines, printed, unseen) else _WAIT"
+        replace: "kind = _WAIT"
+    tests:
+      - test_coding_progress.py::test_waiting_is_counted_apart_and_stops_far_later
+      - test_coding_progress.py::test_the_sandboxes_own_answers_to_a_wait_are_read_as_waiting
+    rationale: "A long test run that prints as it goes is taken for one that hangs."
+
+  - id: M-COD54-05
+    invariant: INV-COD-54
+    file: apps/core/src/api/entities_api/services/coding_progress.py
+    edits:
+      - find: "                    changes.add(key)\n                    seen.clear()\n"
+        replace: "                    changes.add(key)\n"
+    tests: [test_coding_progress.py::test_a_change_of_a_file_begins_anew_once_and_not_when_it_is_made_again]
+    rationale: "Testing again after an edit counts as going in circles."
+
+  - id: M-COD54-06
+    invariant: INV-COD-54
+    file: apps/core/src/api/entities_api/services/coding_progress.py
+    edits:
+      - find: "                if key not in changes:\n"
+        replace: "                if True:\n"
+    tests: [test_coding_progress.py::test_a_change_of_a_file_begins_anew_once_and_not_when_it_is_made_again]
+    rationale: "An edit made and taken back over and over goes on for ever."
+
+  - id: M-COD54-07
+    invariant: INV-COD-54
+    file: apps/core/src/api/entities_api/services/coding_progress.py
+    edits:
+      - find: "        conversation.covered,\n        conversation.position.get(conversation.state.mask_id, -1),\n"
+        replace: "        -1,\n        -1,\n"
+    tests: [test_coding_progress.py::test_a_result_that_the_model_cannot_read_any_more_may_be_asked_for_again]
+    rationale: "Asking again for what was masked or summarised counts against the Run."
+
+  - id: M-COD54-08
+    invariant: INV-COD-54
+    file: apps/core/src/api/entities_api/services/coding_progress.py
+    edits:
+      - find: "            seen.clear()\n            changes.clear()\n"
+        replace: "            pass\n"
+    tests: [test_coding_progress.py::test_the_owners_words_begin_the_count_again]
+    rationale: "The owner's new message does not let a call be made again."
+
+  - id: M-COD54-09
+    invariant: INV-COD-54
+    file: apps/core/src/api/entities_api/services/coding_progress.py
+    edits:
+      - find: "        if not calls or _platforms(item.payload, answers):\n"
+        replace: "        if not calls:\n"
+    tests: [test_coding_progress.py::test_the_platforms_own_check_and_an_earlier_runs_calls_are_not_counted]
+    rationale: "The platform's own check counts against the model."
+
+  - id: M-COD54-10
+    invariant: INV-COD-54
+    file: apps/core/src/api/entities_api/services/coding_progress.py
+    edits:
+      - find: "_digest(_VOLATILE.sub(\"#\", _content(answer)))"
+        replace: "_digest(_content(answer))"
+    tests: [test_coding_progress.py::test_how_long_and_when_are_nothing_new]
+    rationale: "A run time makes every repeated call look new, so no loop is seen."
+
+  - id: M-COD54-11
+    invariant: INV-COD-54
+    file: apps/core/src/api/entities_api/services/coding_progress.py
+    edits:
+      - find: "            result = \"\" if tool == v.CODING_EXPLORE else _result(answer, memo)\n"
+        replace: "            result = _result(answer, memo)\n"
+    tests: [test_coding_progress.py::test_explorers_given_the_same_task_again_are_nothing_new]
+    rationale: "Explorers sent out again and again look new, because their words differ."
+
+  - id: M-COD54-12
+    invariant: INV-COD-54
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                except coding_progress.Looping as looping:\n"
+        replace: "                except ZeroDivisionError as looping:\n"
+    tests: [test_coding_progress.py::test_a_run_that_only_repeats_itself_is_told_and_then_stopped]
+    rationale: "The stopped Run ends as a broken stream and its owner reads no reason."
+
+  - id: M-COD54-13
+    invariant: INV-COD-54
+    file: apps/core/src/api/entities_api/harness/recorder.py
+    edits:
+      - find: "    if text == safe_errors.TASK_LOOPING:\n        return v.REASON_LOOPING\n"
+        replace: ""
+    tests: [test_coding_progress.py::test_a_run_that_only_repeats_itself_is_told_and_then_stopped]
+    rationale: "The ledger cannot tell a Run that went in circles from any other failure."
+
+  - id: M-COD54-14
+    invariant: INV-COD-54
+    file: apps/core/src/api/entities_api/services/coding_progress.py
+    edits:
+      - find: "                kind = _WAIT if _sleeps(tool, arguments) else _SAME\n"
+        replace: "                kind = _SAME\n"
+    tests: [test_coding_progress.py::test_waiting_is_counted_apart_and_stops_far_later]
+    rationale: "Looking at a build's log between naps is taken for going in circles."
+
+  - id: M-COD54-15
+    invariant: INV-COD-54
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "                    repeats(previous),\n"
+        replace: ""
+    tests: [test_coding_progress.py::test_a_run_that_only_repeats_itself_is_told_and_then_stopped]
+    rationale: "The model is stopped without ever having been told."
+
+  - id: M-COD54-16
+    invariant: INV-COD-54
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py
+    edits:
+      - find: "coding_check.unproven(past, stopped=True)"
+        replace: "coding_check.unproven(past)"
+    tests: [test_coding_progress.py::test_a_run_that_only_repeats_itself_is_told_and_then_stopped]
+    rationale: "The owner of a stopped task reads that its steps ran out."
+
+  - id: M-COD54-17
+    invariant: INV-COD-54
+    file: apps/core/src/api/entities_api/services/coding_progress.py
+    edits:
+      - find: '_ASIDE = ("note", "timeout")'
+        replace: '_ASIDE = ("timeout",)'
+    tests: [test_coding_progress.py::test_the_words_beside_a_call_its_timeout_and_a_pause_make_it_no_other_call]
+    rationale: "A model that words each call anew is never seen to repeat itself."
+
+  - id: M-COD54-18
+    invariant: INV-COD-54
+    file: apps/core/src/api/entities_api/services/coding_progress.py
+    edits:
+      - find: 'asked["command"] = _PAUSE.sub("", command).strip(" ;&\n")'
+        replace: 'asked["command"] = command'
+    tests: [test_coding_progress.py::test_the_words_beside_a_call_its_timeout_and_a_pause_make_it_no_other_call]
+    rationale: "Naps of changing lengths make every look a new call."
+
+  - id: M-COD54-19
+    invariant: INV-COD-54
+    file: apps/core/src/api/entities_api/services/coding_progress.py
+    edits:
+      - find: "kind = _NEW if _says_new(lines, printed, unseen) else _WAIT"
+        replace: "kind = _WAIT if said.startswith(_RUNNING) else _NEW"
+    tests: [test_coding_progress.py::test_a_wait_that_only_prints_again_what_was_printed_is_a_wait]
+    rationale: "A loop that prints one line for ever is waited for without end."
+
+  - id: M-COD54-20
+    invariant: INV-COD-54
+    file: apps/core/src/api/entities_api/services/coding_progress.py
+    edits:
+      - find: "        if n == 0 and any(old.endswith(line) for old in known):\n            continue\n"
+        replace: ""
+    tests: [test_coding_progress.py::test_a_wait_that_only_prints_again_what_was_printed_is_a_wait]
+    rationale: "A line cut at the start of a chunk is taken for news."
+
+  - id: M-COD54-21
+    invariant: INV-COD-54
+    file: apps/core/src/api/entities_api/services/coding_progress.py
+    edits:
+      - find: "line for line in lines if line and not _OMITTED.fullmatch(line)"
+        replace: "line for line in lines if line"
+    tests: [test_coding_progress.py::test_a_wait_that_only_prints_again_what_was_printed_is_a_wait]
+    rationale: "The count of left-out characters passes for something the command printed."
+
+  - id: M-COD54-22
+    invariant: INV-COD-54
+    file: apps/core/src/api/entities_api/services/coding_progress.py
+    edits:
+      - find: "kind = _ASIDE_CALL if tool == coding_tool.TASK_TRACKER else _NEW"
+        replace: "kind = _NEW"
+    tests: [test_coding_progress.py::test_a_change_of_the_task_list_counts_neither_way]
+    rationale: "A model that ticks its list between two looks is never seen to repeat itself."
+
+  - id: M-COD54-23
+    invariant: INV-COD-54
+    file: apps/core/src/api/entities_api/services/coding_progress.py
+    edits:
+      - find: "        if all(kind == _ASIDE_CALL for kind in brought):\n            continue\n"
+        replace: ""
+    tests: [test_coding_progress.py::test_a_change_of_the_task_list_counts_neither_way]
+    rationale: "Keeping the task list is counted as waiting for a command."
+
+  - id: M-COD54-24
+    invariant: INV-COD-54
+    file: apps/core/src/api/entities_api/services/coding_progress.py
+    edits:
+      - find: "                    asked.clear()\n                    printed.clear()\n"
+        replace: "                    asked.clear()\n"
+    tests: [test_coding_progress.py::test_a_wait_that_only_prints_again_what_was_printed_is_a_wait]
+    rationale: "What a command prints after a change is held to be old."
+
+  - id: M-COD54-25
+    invariant: INV-COD-54
+    file: apps/core/src/api/entities_api/services/coding_progress.py
+    edits:
+      - find: "                kind = _WAIT if call in asked else _NEW\n"
+        replace: "                kind = _NEW\n"
+    tests: [test_coding_progress.py::test_the_words_beside_a_call_its_timeout_and_a_pause_make_it_no_other_call]
+    rationale: "A nap longer than the terminal waits for passes for something new."
+
+  - id: M-COD54-26
+    invariant: INV-COD-54
+    file: apps/core/src/api/entities_api/services/coding_progress.py
+    edits:
+      - find: "        known = [old for old, at in printed.items() if at > unseen]\n"
+        replace: "        known = (old for old, at in printed.items() if at > unseen)\n"
+    tests: [test_coding_progress.py::test_a_wait_that_only_prints_again_what_was_printed_is_a_wait]
+    rationale: "A lone cut line is compared with half of the known lines and passes for news."

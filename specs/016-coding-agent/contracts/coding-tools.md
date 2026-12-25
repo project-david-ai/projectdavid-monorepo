@@ -551,6 +551,28 @@ outcome only (INV-COD-10). A command that was not run is `refused` since tasks T
   command does not show is not seen, and what goes to `/tmp` is no work on the project. The line stands where it
   was first shown, like the line of the steps. The count begins with the Run. Runs in `plan` mode and explorers
   are never told.
+- **A Run that goes in circles (INV-COD-54, tasks T219 to T221, research D146).** A turn brings nothing new when
+  each of its calls was made before in the Run with the same result and the model can still read that result.
+  Run times, clock times, memory addresses and the names of temporary files count as the same, and so do calls
+  that differ only in the note beside them, their timeout or a `sleep` before them. A change of the task list
+  counts neither way. A change of a file
+  that was not made before, the owner's new message and a result that was masked, summarised or left out make a
+  call new again; an explorer's report never counts, and the platform's own check is no turn of the Run's. After
+  five turns in a row with nothing new, and after every five further ones, the newest result ends with:
+
+  > `[the last {turns} steps made only calls that had been made before, with the same results: do not make them again. Try another way, or reply without a tool call and say what is in the way. After 15 such steps in a row the task is stopped.]`
+
+  A call that only waits (an empty command to a command that still runs) is new when the command has printed a
+  line that no command had printed before, and else counts apart, as does a command with `sleep` in it that was
+  made before and shows what it showed, or had not ended when its call returned. After every
+  ten such waits since anything new:
+
+  > `[you have waited {turns} times and nothing new has come. If the command only needs more time, wait with a longer timeout; if it hangs, stop it with reset and try another way. After 40 such waits the task is stopped.]`
+
+  After fifteen turns with nothing new, or forty waits, no further call is sent. The Run fails with `The task kept
+  repeating the same steps without new results.` and the reason code `looping`. Below its last reply its owner
+  reads why, with the call that was repeated, and for a Run that may change files what of its work was not shown
+  to hold (INV-COD-42). The files stay, and a later message of the thread starts a new Run that counts afresh.
 - **Completion budget.** A coding Run whose Assistant leaves its maximum completion tokens on Auto
   asks for the model's completion cap (16,384 for Qwen3 Coder Next), not the worker's 2,048
   (research E8, D21); for the deployment's own models (`vllm/`, `ollama/`), the cap in the

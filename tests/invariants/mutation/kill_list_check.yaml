@@ -3900,8 +3900,8 @@ mutants:
     invariant: INV-COD-41
     file: apps/core/src/api/entities_api/services/coding_check.py
     edits:
-      - find: "    if not found.worked:\n        return \"\"\n    if found.unmet:\n"
-        replace: "    if found.unmet:\n"
+      - find: "    if not found.worked:\n        return \"\"\n    steps = \"the steps of this task\"\n"
+        replace: "    steps = \"the steps of this task\"\n"
     tests:
       - test_coding_check.py::test_a_run_whose_steps_ran_out_says_that_its_work_is_not_verified[nothing changed]
     rationale: "A Run that only read says that its work is not verified."
