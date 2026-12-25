@@ -3906,7 +3906,7 @@ Found by an independent reading of the whole change that asked what becomes of t
 
 ## What was verified and what was not
 
-- **Verified offline**: 3383 invariant test cases against the real production code (210 invariants,
+- **Verified offline**: 3384 invariant test cases against the real production code (210 invariants,
   17 contexts), 3367 required mutants (all killed), registry checks for catalogue, markers, kill
   list, closed gaps and rendered contracts. 156 of the cases and 14 of the mutants need a MySQL server
   on the same machine: about 13 minutes and 2 minutes. The other tests take about 2 to 13 minutes on 4 cores

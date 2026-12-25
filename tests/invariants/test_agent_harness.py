@@ -1724,6 +1724,42 @@ def test_an_engine_renews_the_lease_while_it_works_and_stops_when_it_stops(
 
 
 @pytest.mark.invariant("INV-HRN-08")
+def test_an_engine_that_cannot_write_how_its_run_ended_stops_renewing_the_lease(
+    db, make, monkeypatch
+):
+    from src.api.entities_api.orchestration.engine import orchestrator_core
+
+    monkeypatch.setenv("AGENT_HARNESS_HEARTBEAT_SECONDS", "1")
+    bundle = _bundle(make)
+
+    async def cannot_write(*args, **kwargs):
+        raise RuntimeError("the Run cannot be written")
+
+    monkeypatch.setattr(orchestrator_core, "fail_run", cannot_write)
+    engine = _engine(True, bundle.thread, bundle.assistant, ["boom"])
+
+    def last_seen():
+        db.expire_all()
+        return db.execute(select(RunExecutionEpoch)).scalar_one().last_seen_at
+
+    async def go():
+        with pytest.raises(RuntimeError, match="the Run cannot be written"):
+            async for _ in engine.process_conversation(
+                bundle.thread.id, None, bundle.run.id, bundle.assistant.id, "model-x"
+            ):
+                pass
+        # the Run was neither ended nor handed to a client: nobody works on it now
+        _age_lease(db, db.execute(select(RunExecutionEpoch)).scalar_one().id, 60)
+        aged = last_seen()
+        await asyncio.get_running_loop().run_in_executor(None, time.sleep, 1.8)
+        return aged, last_seen()
+
+    aged, after_stop = asyncio.run(go())
+
+    assert after_stop == aged
+
+
+@pytest.mark.invariant("INV-HRN-08")
 @pytest.mark.parametrize("operation", ["close", "release"])
 def test_heartbeat_shutdown_drains_inflight_renewal(db, make, monkeypatch, operation):
     import threading

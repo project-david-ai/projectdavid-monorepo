@@ -5419,7 +5419,7 @@ mutants:
     edits:
       - find: "                    await harness.close()\n"
         replace: "                    pass\n"
-    tests: [test_agent_harness.py::test_an_engine_renews_the_lease_while_it_works_and_stops_when_it_stops]
+    tests: [test_agent_harness.py::test_an_engine_that_cannot_write_how_its_run_ended_stops_renewing_the_lease]
     rationale: The engine goes on renewing the lease after it stopped, so a Run that nobody executes is held for ever.
 
   - id: M-HRN08-28
