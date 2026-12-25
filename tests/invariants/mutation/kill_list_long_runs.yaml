@@ -542,7 +542,7 @@ mutants:
       - find: "    mine = [p for p in work.mine if not made_by_tools(work.root, p, work.known)]\n"
         replace: "    mine = list(work.mine)\n"
     tests: [test_coding_long_runs.py::test_what_the_project_ignores_or_tools_write_is_not_read]
-    rationale: "A test run's compiled files are read as the change and named as leftovers."
+    rationale: "What a run of the tests writes anew, where the project came with it, is read as the change."
 
   - id: M-COD55-43
     invariant: INV-COD-55

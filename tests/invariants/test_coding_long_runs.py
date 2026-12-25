@@ -496,6 +496,7 @@ def test_what_the_project_ignores_or_tools_write_is_not_read(project):
         **check.PROJECT,
         ".gitignore": "*.log\n.env\nconftest.py\n*.gen.py\n",
         "__pycache__/calc.cpython-311.pyc": "\0old",
+        ".coverage": "\0old",
         "run.log": "old\n",
         "old.log": "gone\n",
         ".env": "TOKEN=old\n",
@@ -504,6 +505,7 @@ def test_what_the_project_ignores_or_tools_write_is_not_read(project):
     work = {
         "calc.py": check.FIXED,
         "__pycache__/calc.cpython-311.pyc": "\0new",
+        ".coverage": "\0new",
         "run.log": "new\n",
         "old.log": None,
         ".env": "TOKEN=new\n",
@@ -516,6 +518,8 @@ def test_what_the_project_ignores_or_tools_write_is_not_read(project):
     # settings of how tests run are read even where the repository ignores them
     assert "+++ b/conftest.py" in diff and "+++ b/calc.py" in diff
     assert "pyc" not in diff and ".log" not in diff and "TOKEN" not in diff
+    # also where the project came with what a run of the tests writes anew
+    assert ".coverage" not in diff
     # ignored code is named, so that it is not taken for undone, and nothing of it is sent
     assert "made.gen.py: changed, not shown: the repository ignores it" in diff
     assert "GEN = 2" not in diff
