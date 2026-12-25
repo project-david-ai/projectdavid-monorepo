@@ -4,6 +4,17 @@
 
 * **platform:** pin Core images to :1.85 (Core 1.85.0)
 
+## [1.55.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/platform-v1.54.0...platform-v1.55.0) (2026-12-25)
+
+### Core image reconciliation
+
+* **platform:** pin Core images to :1.86 (Core 1.86.0)
+
+
+### Features
+
+* **core:** a better coding agent, and prompts that a provider's cache can serve ([355eb03](https://github.com/project-david-ai/projectdavid-monorepo/commit/355eb03c55be428acb4932a77116cdcc044a21b4))
+
 ## [1.54.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/platform-v1.53.5...platform-v1.54.0) (2026-12-24)
 
 

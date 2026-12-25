@@ -1,2 +1,2 @@
 # projectdavid_platform/__init__.py
-__version__ = "1.54.0"
+__version__ = "1.55.0"
