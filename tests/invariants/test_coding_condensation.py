@@ -706,7 +706,7 @@ def test_exchanges_without_an_answer_or_with_a_late_one_are_condensed_as_whole_o
 
     for turn in range(60):
         # of a size at which an open call comes to stand before a masked one (asserted below)
-        name, arguments, output = _exchange(turn, 1_620)
+        name, arguments, output = _exchange(turn, 1_490)
         call_id = f"call_{turn:03d}"
         names[call_id] = name
         _store(db, bundle, "assistant", _call_envelope(call_id, name, arguments))

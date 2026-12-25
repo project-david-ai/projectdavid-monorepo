@@ -473,7 +473,7 @@ The operator's settings, read by the API for each call; a value that is not vali
 default used and the setting named in the log (contracts/context-condensation.md, section 1):
 
 ```bash
-CODING_CONDENSE_WINDOW=400000       # the most that a context is condensed to, 2048 to 10000000
+CODING_CONDENSE_WINDOW=400000       # the most that a context is condensed to, 100000 to 10000000
 CODING_CONDENSE_AT=0.8              # condense past this share of that size (of the input budget where that is less)
 CODING_CONDENSE_TARGET=0.5          # and aim at this share
 CODING_KEEP_RECENT_EXCHANGES=10     # the newest exchanges that stay unmasked while there is room

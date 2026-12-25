@@ -338,7 +338,9 @@ class CondensationMixin:
             room = working - growth - max(delta, 0) - conversation.always_size(system)
             room -= self._condensation_summary_share(config)
             # the line of edited files that the platform puts behind the summary
-            line = condensation.edited_line(condensation.edited_files(conversation.items))
+            line = condensation.edited_line(
+                condensation.edited_files(conversation.items)
+            )
             if line:
                 room -= conversation.measure.of({"role": "user", "content": line})
             split = conversation.split(min(working // 4, int(room)))

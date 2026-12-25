@@ -1686,8 +1686,8 @@ Clients and self-hosted deployments (contract: contracts/clients-and-self-hostin
   messages name is none. A reading MUST take none of the tries of the check and MUST NOT decide whether the work holds:
   one that finds nothing, cannot be made, is not whole or fails MUST leave the Run to its tests.
 - **FR-108** (a working size; task T223): A coding Run's context MUST be condensed to a working size of at most
-  `CODING_CONDENSE_WINDOW` tokens (400,000 by default), also where its model's window holds more, and never to less than
-  twice what no step can leave out. What a call may be sent at most, and the cut and the end of a Run that follow from
+  `CODING_CONDENSE_WINDOW` tokens (400,000 by default, from 100,000 up), also where its model's window holds more, and
+  never to less than twice what no step can leave out. What a call may be sent at most, and the cut and the end of a Run that follow from
   it, do not change.
 - **FR-109** (what a summary keeps; task T224): The instruction of a summary MUST ask for each requirement marked done or
   open, the files changed with their functions and classes, the failing tests of the latest runs by name, what did not

@@ -55,8 +55,8 @@ a research synthesis keeps its own path.
 The settings are read for each call. A value that is not valid is refused and its default used, and
 the log names the setting: the two shares must be above 0 and at most 1, and the target below the
 start (else both defaults); `CODING_KEEP_RECENT_EXCHANGES` is a whole number from 1 to 1,000,
-`CODING_SUMMARY_MAX_TOKENS` from 256 to 65,536, and `CODING_DEFAULT_CONTEXT_WINDOW` and
-`CODING_CONDENSE_WINDOW` from 2,048 to 10,000,000.
+`CODING_SUMMARY_MAX_TOKENS` from 256 to 65,536, `CODING_DEFAULT_CONTEXT_WINDOW` from 2,048 to
+10,000,000 and `CODING_CONDENSE_WINDOW` from 100,000 to 10,000,000 (research D148).
 
 ## 2. What always stays (INV-COD-12)
 

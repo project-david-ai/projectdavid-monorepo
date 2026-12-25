@@ -298,7 +298,7 @@ mutants:
     invariant: INV-COD-55
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "    order = sorted(\n        paths,\n        key=lambda p: (bool(GENERATED.search(p)), work.holds_tests(p), is_document(p), p),\n    )\n"
+      - find: "    order = sorted(\n        paths,\n        key=lambda p: (\n            bool(GENERATED.search(p)),\n            work.holds_tests(p),\n            is_document(p),\n            p,\n        ),\n    )\n"
         replace: "    order = sorted(paths)\n"
     tests: [test_coding_long_runs.py::test_the_plan_of_a_check_says_the_change_and_the_new_files]
     rationale: "Tests and documents push the product's code out of the room for the change."
@@ -415,6 +415,15 @@ mutants:
     rationale: "Condensing begins at the working size and then does nothing until the window's share."
 
   # ---------------------------------------------------------------- INV-COD-13
+  - id: M-COD12-60
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "LEAST_WORKING_WINDOW = 100_000\n"
+        replace: "LEAST_WORKING_WINDOW = 2_048\n"
+    tests: [test_coding_long_runs.py::test_the_working_size_is_the_budget_or_less_for_a_large_window]
+    rationale: "A working size under which the files of a task do not fit makes a Run read them again after every summary."
+
   - id: M-COD13-51
     invariant: INV-COD-13
     file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
@@ -492,8 +501,8 @@ mutants:
     invariant: INV-COD-06
     file: apps/core/src/api/sandbox/services/coding/helper.py
     edits:
-      - find: "    r\"(?<![ \\t])[ \\t]{3,}(?=\\[ *\\d{1,3}%\\][ \\t]*(?:\\n|\\Z))\"\n"
-        replace: "    r\"(?<![ \\t])[ \\t]{3,}(?=\\[ *\\d{1,3}%\\])\"\n"
+      - find: "_PROGRESS_PADDING = re.compile(r\"(?<![ \\t])[ \\t]{3,}(?=\\[ *\\d{1,3}%\\][ \\t]*(?:\\n|\\Z))\")\n"
+        replace: "_PROGRESS_PADDING = re.compile(r\"(?<![ \\t])[ \\t]{3,}(?=\\[ *\\d{1,3}%\\])\")\n"
     tests: [test_coding_long_runs.py::test_the_padding_of_pytests_progress_lines_is_not_sent]
     rationale: "Blanks are taken out of a line of a file that a command printed."
 
@@ -701,8 +710,8 @@ mutants:
     invariant: INV-COD-55
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "        key=lambda p: (bool(GENERATED.search(p)), work.holds_tests(p), is_document(p), p),\n"
-        replace: "        key=lambda p: (work.holds_tests(p), is_document(p), p),\n"
+      - find: "            bool(GENERATED.search(p)),\n"
+        replace: ""
     tests: [test_coding_long_runs.py::test_the_reading_comes_to_what_tools_write_last]
     rationale: "A lock file takes the room of the code that the reading is to read."
 
@@ -782,8 +791,8 @@ mutants:
     invariant: INV-COD-06
     file: apps/core/src/api/sandbox/services/coding/helper.py
     edits:
-      - find: "    r\"(?<![ \\t])[ \\t]{3,}(?=\\[ *\\d{1,3}%\\][ \\t]*(?:\\n|\\Z))\"\n"
-        replace: "    r\"[ \\t]{3,}(?=\\[ *\\d{1,3}%\\][ \\t]*(?:\\n|\\Z))\"\n"
+      - find: "_PROGRESS_PADDING = re.compile(r\"(?<![ \\t])[ \\t]{3,}(?=\\[ *\\d{1,3}%\\][ \\t]*(?:\\n|\\Z))\")\n"
+        replace: "_PROGRESS_PADDING = re.compile(r\"[ \\t]{3,}(?=\\[ *\\d{1,3}%\\][ \\t]*(?:\\n|\\Z))\")\n"
     tests: [test_coding_long_runs.py::test_the_padding_of_pytests_progress_lines_is_not_sent]
     rationale: "A long run of blanks takes the helper a time that grows with its square."
 
@@ -818,7 +827,7 @@ mutants:
     invariant: INV-COD-13
     file: apps/core/src/api/entities_api/services/coding_condensation.py
     edits:
-      - find: "            text if len(text) <= ASKED_CHARS else f\"{text[:half]}\\n[...]\\n{text[-half:]}\"\n"
-        replace: "            text\n"
+      - find: "                if len(text) <= ASKED_CHARS\n"
+        replace: "                if True\n"
     tests: [test_coding_long_runs.py::test_what_a_summary_is_told_that_was_asked_is_bounded]
     rationale: "A pasted task of any length is sent with each summary."

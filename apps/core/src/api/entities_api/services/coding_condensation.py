@@ -204,6 +204,9 @@ SUMMARY_TRIES = 2
 DEFAULT_CONTEXT_WINDOW = 32_768
 #: What a context is condensed to at most, whatever the window of its model.
 DEFAULT_WORKING_WINDOW = 400_000
+#: The least that the operator may make it. Where the files of a task do not fit in it together, a Run
+#: reads them again after every summary and does not get to its change (seen at 40,000 tokens).
+LEAST_WORKING_WINDOW = 100_000
 
 
 # -- settings ------------------------------------------------------------------------------------
@@ -293,7 +296,7 @@ def settings(environ: Optional[Mapping[str, str]] = None) -> Settings:
             env,
             "CODING_CONDENSE_WINDOW",
             DEFAULT_WORKING_WINDOW,
-            2_048,
+            LEAST_WORKING_WINDOW,
             10_000_000,
         ),
     )
@@ -1327,7 +1330,11 @@ class Conversation:
         texts = (_text(self.items[p].payload.get("content")).strip() for p in heads)
         half = ASKED_CHARS // 2
         return "\n\n".join(
-            text if len(text) <= ASKED_CHARS else f"{text[:half]}\n[...]\n{text[-half:]}"
+            (
+                text
+                if len(text) <= ASKED_CHARS
+                else f"{text[:half]}\n[...]\n{text[-half:]}"
+            )
             for text in texts
             if text
         )
@@ -1565,7 +1572,8 @@ def previous_call_size(
     db: Any, owner_id: str, run_id: str, since_us: int, until_us: Optional[int] = None
 ) -> Optional[int]:
     """The prompt size that the provider reported for the Run's newest call made since
-    ``since_us`` and before ``until_us``, or None (no accounted call, or no reported size)."""
+    ``since_us`` and before ``until_us``, or None (no accounted call, or no reported size).
+    """
     from projectdavid_orm.projectdavid_orm.inference_usage import InferenceUsageAttempt
     from sqlalchemy import select
 

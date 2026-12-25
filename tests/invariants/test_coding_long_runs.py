@@ -642,11 +642,11 @@ def test_the_working_size_is_the_budget_or_less_for_a_large_window(monkeypatch):
     # never less than twice what no step can leave out, and never more than the budget
     assert size(900_000, 300_000, config) == 600_000
     assert size(500_000, 300_000, config) == 500_000
-    for value in ("many", "100"):
+    for value in ("many", "100", "99999"):
         read = coding_condensation.settings({"CODING_CONDENSE_WINDOW": value})
         assert read.working_window == 400_000
-    read = coding_condensation.settings({"CODING_CONDENSE_WINDOW": "40000"})
-    assert read.working_window == 40_000
+    read = coding_condensation.settings({"CODING_CONDENSE_WINDOW": "100000"})
+    assert read.working_window == 100_000
 
 
 @pytest.mark.invariant("INV-COD-12", "INV-COD-13")
@@ -654,7 +654,7 @@ def test_a_large_window_is_condensed_to_the_working_size_and_the_edited_files_st
     db, make, monkeypatch
 ):
     monkeypatch.setenv("MODEL_LIMITS", json.dumps(LONG_LIMITS))
-    monkeypatch.setenv("CODING_CONDENSE_WINDOW", "20000")
+    monkeypatch.setenv("CODING_CONDENSE_WINDOW", "100000")
     bundle = condensing._bundle(db, make, model=LONG)
 
     asked = []
@@ -678,15 +678,15 @@ def test_a_large_window_is_condensed_to_the_working_size_and_the_edited_files_st
         }
         envelope = condensing._call_envelope(call_id, "file_editor", arguments)
         condensing._store(db, bundle, "assistant", envelope)
-        condensing._store_all(db, bundle, condensing._answer(call_id, "x\n" * 2_000))
+        condensing._store_all(db, bundle, condensing._answer(call_id, "x\n" * 10_000))
         db.commit()
         asyncio.run(harness.turn_started(turn + 1, "in_progress"))
         context = condensing._context(engine, bundle)
         sizes.append(condensing._size(context))
-    assert max(sizes) <= 20_000
+    assert max(sizes) <= 100_000
     # each summary leaves room, down to the target's share of the working size
     drops = [after for before, after in zip(sizes, sizes[1:]) if after < before]
-    assert drops and max(drops) <= 10_000
+    assert drops and max(drops) <= 50_000
     (summary,) = [  # merged with the task, as every back-to-back user message is
         m["content"]
         for m in context

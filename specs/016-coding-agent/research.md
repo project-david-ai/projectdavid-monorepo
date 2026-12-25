@@ -3497,9 +3497,14 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   `CODING_CONDENSE_WINDOW` tokens, 400,000 by default, as Claude Code does with its models of a million tokens: past 0.8
   of that size old outputs are masked and, where that is not enough, the middle is summarised, towards 0.5 of it. Never
   under twice what no step can leave out, so that condensing still makes room. The model's own budget stays the most that
-  a call may be sent. Alternative: no such size (a long Run on such a model sends up to about 700,000 tokens with every
-  call before anything is condensed). The price: a Run that goes that far pays a summary call, and its provider's cache
-  reads the new beginning once; an operator with a use for longer contexts raises the number.
+  a call may be sent. The operator may lower it to 100,000 and no further: in a run with a real model at 40,000, the
+  files that the task needs did not fit together, and the model read them again after every summary, for over 150
+  calls without a change. The check for a Run that goes in circles (INV-COD-54) does not end that, by its own rule: a
+  result that a summary took away is not before the model, so asking for it again is new. Alternative: no such size
+  (a long Run on such a model sends up to about 700,000 tokens with every call before anything is condensed). The
+  price: a Run that goes that far pays a summary call, and its provider's cache reads the new beginning once; an
+  operator with a use for longer contexts raises the number, and one who wants calls under 100,000 tokens cannot
+  have them.
 - **D149 A summary keeps what a long task needs, and the files are not left to it (T224, 2026-12-25, E127).** The
   instruction asks for each requirement with its state, the files with their functions and classes, the latest failing
   tests by name, what did not work and the next step; and the platform adds the files that the editor was asked to

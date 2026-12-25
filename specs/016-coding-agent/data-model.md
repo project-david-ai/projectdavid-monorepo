@@ -505,7 +505,7 @@ path, a name or a body. In phase 2c `coding_session_opened` also holds `git` and
 | `CODING_SKILLS_CHARS` (T216) | 8,000 (0 to 32,000; 0 tells of none and offers no `invoke_skill`): how much of a call's context the list of the repository's skills takes; read by the API | coding-tools |
 | `CODING_EXPLORERS`, `CODING_EXPLORER_SECONDS` (T081) | 3 (held between 0, which switches explorers off, and 8), 600 (held between 60 and 3,600) | coding-tools |
 | `CODING_CONDENSE_AT`, `CODING_CONDENSE_TARGET`, `CODING_KEEP_RECENT_EXCHANGES`, `CODING_SUMMARY_MAX_TOKENS` | 0.8, 0.5, 10, 4,096 | context-condensation |
-| `CODING_CONDENSE_WINDOW` (T223) | 400,000 tokens (2,048 to 10,000,000): the most that a context is condensed to, whatever its model's window; read by the API | context-condensation |
+| `CODING_CONDENSE_WINDOW` (T223) | 400,000 tokens (100,000 to 10,000,000): the most that a context is condensed to, whatever its model's window; read by the API | context-condensation |
 | `CODING_REVIEW` (T222) | on; `0`, `false`, `off` or `no` switches off the one reading of a change before its tests; read by the API | work-check |
 | `CODING_DEFAULT_CONTEXT_WINDOW` | 32,768 | context-condensation |
 

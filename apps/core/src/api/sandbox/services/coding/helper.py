@@ -344,9 +344,7 @@ def cap_text(text, limit):
 #: The blanks before the share of the tests that pytest has run, which it puts at the right end of
 #: a line of a wide terminal: most of what its progress lines take, and every later call pays for
 #: them again. A match starts only where a run of blanks does, so that a long one is read once.
-_PROGRESS_PADDING = re.compile(
-    r"(?<![ \t])[ \t]{3,}(?=\[ *\d{1,3}%\][ \t]*(?:\n|\Z))"
-)
+_PROGRESS_PADDING = re.compile(r"(?<![ \t])[ \t]{3,}(?=\[ *\d{1,3}%\][ \t]*(?:\n|\Z))")
 #: What an end of a read may hold of such a share.
 _SHARE_STARTED = re.compile(r"\[ *\d{0,3}(?:%(?:\][ \t]*)?)?\Z")
 

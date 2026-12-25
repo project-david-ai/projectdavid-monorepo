@@ -302,7 +302,9 @@ GENERATED = re.compile(
 BACKUP = re.compile(r"(?:\.(?:orig|rej|bak|swp)|~)$", re.I)
 #: What a run of something wrote, but where tests or programs keep what they read.
 WRITTEN_OUT = re.compile(r"\.(?:log|tmp|out)$", re.I)
-FIXTURES = re.compile(r"(?:^|/)(?:fixtures?|testdata|data|golden|expected|samples?)/", re.I)
+FIXTURES = re.compile(
+    r"(?:^|/)(?:fixtures?|testdata|data|golden|expected|samples?)/", re.I
+)
 #: By a name that says it was to try something out.
 TRIED = re.compile(
     r"(?:^|/)(?:tmp|scratch|repro|reproduce|reproduction|playground)(?:[_.-][^/]*)?$"
@@ -652,7 +654,8 @@ def not_ignored(config):
 
 def left_out(config, paths):
     """Of ``paths``, relative to the workspace, those that its ``.gitignore`` files leave out of a
-    repository, as far as ``not_ignored`` has been asked before. A path need not be there."""
+    repository, as far as ``not_ignored`` has been asked before. A path need not be there.
+    """
     if not paths:
         return set()
     env = {
@@ -903,7 +906,11 @@ def is_leftover(path, had):
     """
     if BACKUP.search(path):
         return True
-    kept = KEPT_FOR_TESTS.search(path) or IN_TESTS.search(path) or READ_BY_TOOLS.search(path)
+    kept = (
+        KEPT_FOR_TESTS.search(path)
+        or IN_TESTS.search(path)
+        or READ_BY_TOOLS.search(path)
+    )
     if WRITTEN_OUT.search(path):
         return not (kept or FIXTURES.search(path))
     if TRIED.search(path):
@@ -966,7 +973,12 @@ def change(work, paths):
     parts, left, room = [], [], DIFF
     order = sorted(
         paths,
-        key=lambda p: (bool(GENERATED.search(p)), work.holds_tests(p), is_document(p), p),
+        key=lambda p: (
+            bool(GENERATED.search(p)),
+            work.holds_tests(p),
+            is_document(p),
+            p,
+        ),
     )
     for path in order:
         if room < 200:

@@ -2659,7 +2659,7 @@ invariants:
       is. The thread keeps them whole, and neither what one reply brought nor what an earlier Run
       left ends a Run. A context is condensed to the input budget, or to less where the window is
       much larger than a long Run has use for (`CODING_CONDENSE_WINDOW`, 400,000 tokens by
-      default), never to less than twice what no step can leave out; the budget still says when a
+      default and from 100,000 up), never to less than twice what no step can leave out; the budget still says when a
       context must be cut. An exchange that the thread does not hold whole is completed in what a call
       sees, never in the thread: each call has one answer, directly behind it and in the order of
       the calls, the first that came, wherever the thread holds it; a call that has none (its Run

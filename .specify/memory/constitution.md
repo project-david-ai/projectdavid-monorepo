@@ -13,7 +13,7 @@ Sync Impact Report (7.1.0)
   long Run sent up to 700,000 of them with every call before it condensed. The invariants line gains
   INV-COD-12, INV-COD-13 and INV-COD-55.
 - Invariants: INV-COD-55 (the change is read once before its tests) is new; INV-COD-12, INV-COD-13 and
-  INV-COD-41 are restated. 34 new test functions and 87 new required mutants.
+  INV-COD-41 are restated. 35 new test functions and 91 new required mutants.
 - Sections unchanged: principles I to IX and XI; Domain model and invariant catalogue; Development workflow
   and repository boundaries; Governance.
 - Templates: plan, spec and tasks templates need no change (the plan template's Constitution Check reads this

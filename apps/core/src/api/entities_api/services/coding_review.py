@@ -13,10 +13,7 @@ import os
 import re
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
-from src.api.entities_api.services.coding_condensation import (
-    SUMMARY_PREFIX,
-    calls_of,
-)
+from src.api.entities_api.services.coding_condensation import SUMMARY_PREFIX, calls_of
 
 #: ``CODING_REVIEW`` values that switch the reading off.
 OFF = frozenset({"0", "false", "off", "no"})
@@ -155,7 +152,8 @@ def request(
     texts: Sequence[str], plan: Mapping[str, Any], room: int, answer: str = ""
 ) -> Optional[List[Dict[str, str]]]:
     """The messages of the reading, in at most ``room`` characters; None where the change does not
-    fit beside what was asked for. ``answer``: the reply that the newest message answers."""
+    fit beside what was asked for. ``answer``: the reply that the newest message answers.
+    """
     asked_for = _within(texts, min(ASKED_CHARS, room // 3))
     if answer:
         asked_for += (
@@ -188,7 +186,9 @@ def findings(reply: str) -> List[str]:
     if not lines or _NOTHING.match(lines[0].strip().strip("*_`")):
         return []
     bulleted = [(_BULLET.match(line), line) for line in lines]
-    said = [(b, (b.group(1) if b else line).strip().strip("*_`")) for b, line in bulleted]
+    said = [
+        (b, (b.group(1) if b else line).strip().strip("*_`")) for b, line in bulleted
+    ]
     if any(_PASSED.match(text) for _bullet, text in said):
         return []
     return [
