@@ -61,7 +61,7 @@ from src.api.entities_api.clients.managed_vision import (
     message_size,
 )
 from src.api.entities_api.harness import vocabulary as v
-from src.api.entities_api.services import coding_outside, coding_tool
+from src.api.entities_api.services import coding_outside, coding_tasks, coding_tool
 from src.api.entities_api.utilities.safe_errors import (
     ACTION_OUTCOME_UNKNOWN,
     CONTEXT_EXHAUSTED,
@@ -166,6 +166,9 @@ SUMMARY_REASONING_TOKENS = 16_384
 LEAST_EXCHANGE = 1_000
 #: Where a result would get less than this, the long texts of the calls make room first.
 LEAST_RESULT = 100
+#: The most that a skill's instructions keep of themselves where older outputs are omitted: the
+#: model follows them long after it asked for them (INV-COD-52).
+SKILL_KEPT = 8_000
 #: How many calls for a summary may fail in a row before the context is cut to its target instead.
 SUMMARY_TRIES = 2
 DEFAULT_CONTEXT_WINDOW = 32_768
@@ -459,7 +462,10 @@ class Item:
     the replies before them did not end the Run, INV-COD-39). They are sent with the message and
     counted with it, but they are no part of it: a masked exchange and a summary go without them.
     ``guide``: what the repository tells agents (INV-COD-48). The thread keeps it with the result
-    before it, so it is no message of its own and no boundary names it.
+    before it, so it is no message of its own and no boundary names it. ``kind``: which of the
+    repository's texts it is, its guide or its list of skills (INV-COD-52); the newest of each
+    stays. ``tasks``: the task list that the result of a ``task_tracker`` call wrote, as the
+    thread keeps it with the result (INV-COD-53).
     """
 
     id: str
@@ -469,6 +475,8 @@ class Item:
     line: Optional[str] = None
     before: Tuple[str, ...] = ()
     guide: bool = False
+    kind: str = ""
+    tasks: Optional[Sequence[Mapping[str, str]]] = None
 
     def sent(self) -> Dict[str, Any]:
         """The message as a call is sent it."""
@@ -714,14 +722,18 @@ def with_platform_lines(
     steps_left: Callable[[int], Optional[str]],
     goes_on: Callable[[str, int], str],
     no_change: Callable[[int], Optional[str]] = lambda idle: None,
+    tasks_line: Callable[
+        [int, int, bool], Optional[str]
+    ] = lambda open_steps, since, written: None,
 ) -> List[Item]:
     """The items with what the platform says among them, for the model alone.
 
     ``turns`` is the turn of each message of calls of this Run, by the message's id, and ``now``
     the one that the next reply takes. Before a step, ``steps_left`` says how many are left at the
     end of the newest result (INV-COD-38), where ``no_change`` says too how many turns in a row
-    changed no file; after a reply that called no tool and did not end the Run, ``goes_on`` says
-    why in a message of its own (INV-COD-39).
+    changed no file, and ``tasks_line`` how long the open steps of a task list that the Run wrote
+    have not been updated, or that it has written none yet (INV-COD-53); after a reply that called no tool and did not end the Run,
+    ``goes_on`` says why in a message of its own (INV-COD-39).
 
     Each of them stays where it was first sent: were one taken away again, the next call would not
     begin with all that this one was sent, and no prompt cache could serve what follows it
@@ -732,11 +744,21 @@ def with_platform_lines(
     before: Dict[int, Tuple[str, ...]] = {}
     newest: Optional[int] = None
     idle = 0
+    # The open steps of the list that the Run wrote last, and the turns since then; since the
+    # Run began where it has written none.
+    open_steps, since, written = 0, 0, False
 
     def said(turn: Turn) -> Tuple[str, ...]:
         (_none, first), *later = turn.asked
         if newest is not None:
-            lines = filter(None, [no_change(idle), steps_left(first)])
+            lines = filter(
+                None,
+                [
+                    tasks_line(open_steps, since, written),
+                    no_change(idle),
+                    steps_left(first),
+                ],
+            )
             told[newest] = "\n".join(lines) or None
         texts = (goes_on(reason, step) for reason, step in later if reason)
         return tuple(text for text in texts if text)
@@ -744,12 +766,16 @@ def with_platform_lines(
     for at, item in enumerate(items):
         if item.role == "tool":
             newest = at
+            if item.tasks is not None and before:  # written by this Run
+                open_steps, since = coding_tasks.open_count(item.tasks), 0
+                written = True
         elif item.id in turns:
             before[at] = said(turns[item.id])
             changed = any(
                 coding_tool.changes_a_file(*c) for c in calls_of(item.payload)
             )
             idle = 0 if changed else idle + 1
+            since += 1
     # The newest reply is not there yet, so what stands before it is the end of the context. It is
     # no message of the thread: no boundary can name it, and it is never the Run's request.
     end = said(now) if now is not None else ()
@@ -857,6 +883,10 @@ def masked_unit(items: Sequence[Item], unit: Unit) -> List[Dict[str, Any]]:
     for payload in payloads[1:]:
         tool = names.get(payload.get("tool_call_id"), "the tool")
         content = payload.get("content")
+        if tool == coding_tool.INVOKE_SKILL and isinstance(content, str):
+            if len(content) > SKILL_KEPT:
+                payload["content"] = _shorter(content, SKILL_KEPT)
+            continue
         kept = _KEPT_IN.findall(content)[-1:] if isinstance(content, str) else []
         payload["content"] = (MASK_KEPT if kept else MASK_OUTPUT).format(
             tool=tool, chars=_content_chars(content), path="".join(kept)
@@ -979,11 +1009,12 @@ class Conversation:
         #: messages that a Run took in while it worked are neither (PI-20), nor is the guide.
         self.first = users[0] if users else None
         self.request = users[-1] if users else None
-        #: The newest text that the repository has for agents; an older one is as good as any
-        #: other message.
-        self.guide = max(
-            (index for index, item in enumerate(self.items) if item.guide), default=None
-        )
+        #: The newest text of each kind that the repository has for agents, its guide and its
+        #: list of skills; an older one is as good as any other message.
+        newest_of = {
+            item.kind: index for index, item in enumerate(self.items) if item.guide
+        }
+        self.kept = tuple(sorted(newest_of.values()))
         self.units = _units(self.items, self.hidden)
         self._sizes: Dict[Tuple[int, bool], int] = {}
 
@@ -1008,8 +1039,21 @@ class Conversation:
     def head(self) -> List[int]:
         """The positions of the head items: the task, the request when it is another, and what
         the repository tells agents."""
-        head = (self.first, self.request, self.guide)
+        head = (self.first, self.request, *self.kept)
         return sorted({p for p in head if p is not None})
+
+    def listed_before(self, covered: int) -> List[Dict[str, Any]]:
+        """The task list as it stood at the end of what a summary or a truncation hides, as a
+        message of the platform's (INV-COD-53): none when the thread had no list there, or an
+        empty one. It depends on what is hidden alone, so every call of a context says it alike.
+        """
+        for item in reversed(self.items[: covered + 1]):
+            if item.tasks is not None:
+                if not item.tasks:
+                    break
+                listed = coding_tasks.listed(item.tasks)
+                return [_platform_message(f"{coding_tasks.AS_IT_STOOD}\n{listed}")]
+        return []
 
     def visible(self, covered: Optional[int] = None) -> List[Unit]:
         covered = self.covered if covered is None else covered
@@ -1084,6 +1128,7 @@ class Conversation:
         context += [dict(self.items[p].payload) for p in self.pinned(covered)]
         if self.state.summary is not None:
             context.append(summary_payload(self.state.summary))
+        context += self.listed_before(covered)
         for unit in self.visible(covered):
             context += self._sent(unit, self._masked(unit, mask_at))
         return context
@@ -1097,6 +1142,7 @@ class Conversation:
         total += sum(size(self.items[p].payload) for p in self.pinned(covered))
         if self.state.summary is not None:
             total += size(summary_payload(self.state.summary))
+        total += sum(size(payload) for payload in self.listed_before(covered))
         for unit in self.visible(covered):
             total += self.unit_size(unit, self._masked(unit, mask_at))
         return total
@@ -1125,6 +1171,7 @@ class Conversation:
         total = self.always_size(system)
         if self.state.summary is not None:
             total += self.measure.of(summary_payload(self.state.summary))
+        total += sum(map(self.measure.of, self.listed_before(self.covered)))
         for unit in self.newest:
             if not self._head_item(unit):
                 total += self.unit_size(unit, False)

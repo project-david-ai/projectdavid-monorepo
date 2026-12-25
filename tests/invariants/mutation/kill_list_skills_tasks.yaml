@@ -1,0 +1,975 @@
+# Required mutation kill list, part 12: the skills of the workspace's repository (spec 016,
+# contracts/coding-tools.md, section 14, INV-COD-52) and the task list of a coding Run (section 15,
+# INV-COD-53). Same schema as kill_list.yaml, whose header describes it; read after
+# kill_list_second_reading.yaml.
+version: 1
+mutants:
+  # ---------------------------------------------------------------- INV-COD-52: what the guest reads of the repository
+  - id: M-COD52-01
+    invariant: INV-COD-52
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "SKILL_FOLDERS = (\".claude/skills\", \".agents/skills\")"
+        replace: "SKILL_FOLDERS = (\".claude/skills\",)"
+    tests: [test_coding_skills.py::test_the_skills_of_both_folders_are_listed_with_what_each_is_for]
+    rationale: "The skills that other agents read are not found."
+
+  - id: M-COD52-02
+    invariant: INV-COD-52
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "            if fields.get(\"disable-model-invocation\", \"\").lower() == \"true\":\n                continue\n"
+        replace: ""
+    tests: [test_coding_skills.py::test_the_skills_of_both_folders_are_listed_with_what_each_is_for]
+    rationale: "A skill that only its own user may start is the model's."
+
+  - id: M-COD52-03
+    invariant: INV-COD-52
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "            names.add(name)\n            files.add(path)\n            if fields.get(\"disable-model-invocation\", \"\").lower() == \"true\":\n                continue\n"
+        replace: "            if fields.get(\"disable-model-invocation\", \"\").lower() == \"true\":\n                continue\n            names.add(name)\n            files.add(path)\n"
+    tests: [test_coding_skills.py::test_the_skills_of_both_folders_are_listed_with_what_each_is_for]
+    rationale: "A hidden skill's name is given to another folder's, which the model then gets."
+
+  - id: M-COD52-04
+    invariant: INV-COD-52
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "                or not inside(path, root)\n"
+        replace: ""
+    tests: [test_coding_skills.py::test_only_a_skill_inside_the_workspace_is_read]
+    rationale: "A SKILL.md that leads outside the workspace is read."
+
+  - id: M-COD52-05
+    invariant: INV-COD-52
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "                or not inside(os.path.realpath(folder), root)\n"
+        replace: ""
+    tests: [test_coding_skills.py::test_only_a_skill_inside_the_workspace_is_read]
+    rationale: "The files of a folder outside the workspace are named to the model."
+
+  - id: M-COD52-06
+    invariant: INV-COD-52
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "            if not SKILL_NAME.fullmatch(name):\n                name = entry\n"
+        replace: ""
+    tests: [test_coding_skills.py::test_the_skills_of_both_folders_are_listed_with_what_each_is_for]
+    rationale: "A skill without a name in its block is lost."
+
+  - id: M-COD52-07
+    invariant: INV-COD-52
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "            if not SKILL_NAME.fullmatch(name) or name in names:\n"
+        replace: "            if name in names:\n"
+    tests: [test_coding_skills.py::test_the_skills_of_both_folders_are_listed_with_what_each_is_for]
+    rationale: "A folder that is no name stands in the list, and would be called by it."
+
+  - id: M-COD52-08
+    invariant: INV-COD-52
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "            if len(skills) >= MOST_SKILLS:\n                return skills\n"
+        replace: ""
+    tests: [test_coding_skills.py::test_the_skills_of_both_folders_are_listed_with_what_each_is_for]
+    rationale: "A repository of many skills fills the context."
+
+  - id: M-COD52-09
+    invariant: INV-COD-52
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "    return [root] + ([os.path.join(root, names[0])] if len(names) == 1 else [])\n"
+        replace: "    return [root]\n"
+    tests: [test_coding_skills.py::test_the_skills_of_both_folders_are_listed_with_what_each_is_for]
+    rationale: "The skills of an archive of one folder are not found."
+
+  - id: M-COD52-10
+    invariant: INV-COD-52
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "\" \".join(filter(None, said)) or first_line(body)"
+        replace: "\" \".join(filter(None, said))"
+    tests: [test_coding_skills.py::test_the_skills_of_both_folders_are_listed_with_what_each_is_for]
+    rationale: "A skill without a description is listed with nothing to know it by."
+
+  - id: M-COD52-11
+    invariant: INV-COD-52
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "said = [fields.get(\"description\"), fields.get(\"when_to_use\")]"
+        replace: "said = [fields.get(\"description\")]"
+    tests: [test_coding_skills.py::test_the_skills_of_both_folders_are_listed_with_what_each_is_for]
+    rationale: "What a skill says of when to use it is lost."
+
+  - id: M-COD52-12
+    invariant: INV-COD-52
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "        _fields, body = front_matter(data.decode(\"utf-8\", \"replace\"))\n"
+        replace: "        body = data.decode(\"utf-8\", \"replace\")\n"
+    tests: [test_coding_skills.py::test_a_skill_is_read_as_it_is_now_without_its_block]
+    rationale: "The model is sent the block of fields with the instructions."
+
+  - id: M-COD52-13
+    invariant: INV-COD-52
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "        \"text\": body[:limit],\n"
+        replace: "        \"text\": body,\n"
+    tests: [test_coding_skills.py::test_a_skill_is_read_as_it_is_now_without_its_block]
+    rationale: "A skill longer than an answer holds is sent whole."
+
+  - id: M-COD52-14
+    invariant: INV-COD-52
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "        cut = len(body) > limit or len(data) > 4 * limit\n"
+        replace: "        cut = False\n"
+    tests: [test_coding_skills.py::test_a_skill_is_read_as_it_is_now_without_its_block]
+    rationale: "A cut skill is taken for the whole of it."
+
+  - id: M-COD52-15
+    invariant: INV-COD-52
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "            if name.startswith(\".\") or relative == SKILL_FILE:\n"
+        replace: "            if relative == SKILL_FILE:\n"
+    tests: [test_coding_skills.py::test_a_skill_is_read_as_it_is_now_without_its_block]
+    rationale: "Hidden files of the skill's folder are named."
+
+  # ---------------------------------------------------------------- INV-COD-52: the sandbox service
+  - id: M-COD52-16
+    invariant: INV-COD-52
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "            config[\"skills\"] = True\n"
+        replace: "        config[\"skills\"] = True\n"
+    tests: [test_coding_skills.py::test_a_session_brings_the_skills_with_its_first_call_alone]
+    rationale: "An explorer is told of skills that it has no tool for."
+
+  - id: M-COD52-17
+    invariant: INV-COD-52
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "    if result[\"session_opened\"] and session.skills:\n"
+        replace: "    if session.skills:\n"
+    tests: [test_coding_skills.py::test_a_session_brings_the_skills_with_its_first_call_alone]
+    rationale: "Every call brings the list again."
+
+  - id: M-COD52-18
+    invariant: INV-COD-52
+    file: apps/core/src/api/sandbox/services/coding/session.py
+    edits:
+      - find: "            and helper.SKILL_NAME.fullmatch(name)\n            and isinstance(description, str)\n"
+        replace: "            and isinstance(description, str)\n"
+    tests: [test_coding_skills.py::test_what_the_guest_says_of_the_skills_is_checked_and_bounded]
+    rationale: "A name that the guest made up reaches Core unchecked."
+
+  - id: M-COD52-19
+    invariant: INV-COD-52
+    file: apps/core/src/api/sandbox/services/coding/session.py
+    edits:
+      - find: "\"description\": description[: helper.SKILL_DESCRIPTION_CHARS],"
+        replace: "\"description\": description,"
+    tests: [test_coding_skills.py::test_what_the_guest_says_of_the_skills_is_checked_and_bounded]
+    rationale: "A description of any length is passed on."
+
+  - id: M-COD52-20
+    invariant: INV-COD-52
+    file: apps/core/src/api/sandbox/services/coding/session.py
+    edits:
+      - find: "    for skill in (found if isinstance(found, list) else [])[: helper.MOST_SKILLS]:\n"
+        replace: "    for skill in found if isinstance(found, list) else []:\n"
+    tests: [test_coding_skills.py::test_what_the_guest_says_of_the_skills_is_checked_and_bounded]
+    rationale: "Any number of skills is passed on."
+
+  - id: M-COD52-21
+    invariant: INV-COD-52
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "            if isinstance(item, str)\n"
+        replace: "            if item is not None\n"
+    tests: [test_coding_skills.py::test_what_the_guest_says_of_the_skills_is_checked_and_bounded]
+    rationale: "A file list of the guest's is taken as it comes."
+
+  - id: M-COD52-22
+    invariant: INV-COD-52
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "    if tool == \"invoke_skill\":\n        return \"skill\"\n"
+        replace: ""
+    tests: [test_coding_skills.py::test_a_session_brings_the_skills_with_its_first_call_alone]
+    rationale: "A skill's read is taken for another operation."
+
+  - id: M-COD52-23
+    invariant: INV-COD-52
+    file: apps/core/src/api/sandbox/routers/coding.py
+    edits:
+      - find: "    tool: Literal[\"terminal\", \"file_editor\", \"check\", \"invoke_skill\"]\n"
+        replace: "    tool: Literal[\"terminal\", \"file_editor\", \"check\"]\n"
+    tests: [test_coding_skills.py::test_the_route_takes_a_call_of_a_skill]
+    rationale: "The sandbox refuses every call of a skill."
+
+  # ---------------------------------------------------------------- INV-COD-52: what Core takes, and what it sends
+  - id: M-COD52-24
+    invariant: INV-COD-52
+    file: apps/core/src/api/entities_api/services/coding_skills.py
+    edits:
+      - find: "        if not isinstance(name, str) or not NAME.fullmatch(name):\n            continue\n"
+        replace: "        if not isinstance(name, str):\n            continue\n"
+    tests: [test_coding_skills.py::test_the_list_that_core_takes_is_cleaned_bounded_and_told_once]
+    rationale: "Core trusts the sandbox for the names."
+
+  - id: M-COD52-25
+    invariant: INV-COD-52
+    file: apps/core/src/api/entities_api/services/coding_skills.py
+    edits:
+      - find: "\"description\": _line(entry.get(\"description\"), DESCRIPTION_CHARS),"
+        replace: "\"description\": entry.get(\"description\") or \"\","
+    tests: [test_coding_skills.py::test_the_list_that_core_takes_is_cleaned_bounded_and_told_once]
+    rationale: "Text that nobody sees reaches the model with the description."
+
+  - id: M-COD52-26
+    invariant: INV-COD-52
+    file: apps/core/src/api/entities_api/services/coding_skills.py
+    edits:
+      - find: "    if digest == known:\n        return None\n"
+        replace: ""
+    tests: [test_coding_skills.py::test_the_list_that_core_takes_is_cleaned_bounded_and_told_once]
+    rationale: "Each session tells the thread the same list again."
+
+  - id: M-COD52-27
+    invariant: INV-COD-52
+    file: apps/core/src/api/entities_api/services/coding_skills.py
+    edits:
+      - find: "    if limit < 1 or not isinstance(found, list):\n"
+        replace: "    if not isinstance(found, list):\n"
+    tests: [test_coding_skills.py::test_the_list_that_core_takes_is_cleaned_bounded_and_told_once]
+    rationale: "An operator who reads no skills is told them."
+
+  - id: M-COD52-28
+    invariant: INV-COD-52
+    file: apps/core/src/api/entities_api/services/coding_skills.py
+    edits:
+      - find: "    if role != \"tool\" or sender_id or not isinstance(meta_data, Mapping):\n        return None\n    found = meta_data.get(METADATA_KEY)\n"
+        replace: "    if role != \"tool\" or not isinstance(meta_data, Mapping):\n        return None\n    found = meta_data.get(METADATA_KEY)\n"
+    tests: [test_coding_skills.py::test_the_list_that_core_takes_is_cleaned_bounded_and_told_once]
+    rationale: "A result that a client sent can bring a list."
+
+  - id: M-COD52-29
+    invariant: INV-COD-52
+    file: apps/core/src/api/entities_api/services/coding_skills.py
+    edits:
+      - find: "    return _TAG.sub(\"&lt;\", coding_guide.clean(text))\n"
+        replace: "    return coding_guide.clean(text)\n"
+    tests: [test_coding_skills.py::test_a_skills_text_cannot_end_its_own_frame]
+    rationale: "A skill's text ends the frame around it and goes on in the platform's voice."
+
+  - id: M-COD52-30
+    invariant: INV-COD-52
+    file: apps/core/src/api/entities_api/services/coding_skills.py
+    edits:
+      - find: "    each = max(room // len(skills), 0)\n"
+        replace: "    each = DESCRIPTION_CHARS\n"
+    tests: [test_coding_skills.py::test_the_list_that_core_takes_is_cleaned_bounded_and_told_once]
+    rationale: "The list takes more of the context than the operator gave it."
+
+  - id: M-COD52-31
+    invariant: INV-COD-52
+    file: apps/core/src/api/entities_api/services/coding_skills.py
+    edits:
+      - find: "    if not value.isdecimal() or int(value) > MAX_CHARS:\n"
+        replace: "    if not value.isdecimal():\n"
+    tests: [test_coding_skills.py::test_the_list_that_core_takes_is_cleaned_bounded_and_told_once]
+    rationale: "A setting out of range is taken."
+
+  - id: M-COD52-32
+    invariant: INV-COD-52
+    file: apps/core/src/api/entities_api/services/coding_skills.py
+    edits:
+      - find: "        about += \" Its other files: \" + \", \".join(files) + \".\"\n"
+        replace: "        pass\n"
+    tests: [test_coding_skills.py::test_a_skills_text_cannot_end_its_own_frame]
+    rationale: "The model does not learn of the skill's other files."
+
+  - id: M-COD52-33
+    invariant: INV-COD-52
+    file: apps/core/src/api/entities_api/services/coding_skills.py
+    edits:
+      - find: "            about,\n            TEXT_FOOT,\n"
+        replace: "            about,\n"
+    tests: [test_coding_skills.py::test_a_skills_text_cannot_end_its_own_frame]
+    rationale: "A skill is sent without saying that it decides nothing."
+
+  - id: M-COD52-34
+    invariant: INV-COD-52
+    file: apps/core/src/api/entities_api/services/coding_skills.py
+    edits:
+      - find: "    return \"\\n\".join([HEAD, f\"<{LIST_TAG}>\", *lines, f\"</{LIST_TAG}>\", FOOT])\n"
+        replace: "    return \"\\n\".join([HEAD, f\"<{LIST_TAG}>\", *lines, f\"</{LIST_TAG}>\"])\n"
+    tests: [test_coding_skills.py::test_the_list_that_core_takes_is_cleaned_bounded_and_told_once]
+    rationale: "The list is sent without saying that it decides nothing."
+
+  - id: M-COD52-35
+    invariant: INV-COD-52
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "    main, own = not coding.get(\"explorer\"), coding.get(\"own\") or ()\n"
+        replace: "    main, own = True, coding.get(\"own\") or ()\n"
+    tests: [test_coding_skills.py::test_a_function_of_the_assistants_own_keeps_its_name]
+    rationale: "An explorer is offered the two tools."
+
+  - id: M-COD52-36
+    invariant: INV-COD-52
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "\"skills\": main and INVOKE_SKILL not in own and coding_skills.max_chars() > 0,"
+        replace: "\"skills\": main and coding_skills.max_chars() > 0,"
+    tests: [test_coding_skills.py::test_a_function_of_the_assistants_own_keeps_its_name]
+    rationale: "An Assistant's own function of the name is taken over."
+
+  - id: M-COD52-37
+    invariant: INV-COD-52
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "\"skills\": main and INVOKE_SKILL not in own and coding_skills.max_chars() > 0,"
+        replace: "\"skills\": main and INVOKE_SKILL not in own,"
+    tests: [test_coding_skills.py::test_an_operator_can_offer_no_skills]
+    rationale: "A tool is offered that the operator switched off."
+
+  - id: M-COD52-38
+    invariant: INV-COD-52
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "            **({\"own\": sorted(own)} if own else {}),\n"
+        replace: ""
+    tests: [test_coding_skills.py::test_a_function_of_the_assistants_own_keeps_its_name]
+    rationale: "The Assistant's own functions are not seen."
+
+  - id: M-COD52-39
+    invariant: INV-COD-52
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "            **({\"explorer\": True} if coding_explore.binding(run) is not None else {}),\n"
+        replace: ""
+    tests: [test_coding_skills.py::test_a_function_of_the_assistants_own_keeps_its_name]
+    rationale: "An explorer's Run is not seen to be one."
+
+  - id: M-COD52-40
+    invariant: INV-COD-52
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "        if definition[\"function\"][\"name\"] not in own\n"
+        replace: ""
+    tests: [test_coding_skills.py::test_a_function_of_the_assistants_own_keeps_its_name]
+    rationale: "Two functions of one name are offered."
+
+  - id: M-COD52-41
+    invariant: INV-COD-52
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "    if tool == INVOKE_SKILL:\n        return \"skill\"\n"
+        replace: ""
+    tests: [test_coding_skills.py::test_the_thread_keeps_the_list_with_the_result_and_nothing_else_holds_it]
+    rationale: "The record names another operation for a skill's read."
+
+  - id: M-COD52-42
+    invariant: INV-COD-52
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "                Action.tool_name.in_((TERMINAL, FILE_EDITOR, INVOKE_SKILL)),\n"
+        replace: "                Action.tool_name.in_((TERMINAL, FILE_EDITOR)),\n"
+    tests: [test_coding_skills.py::test_a_skills_read_that_opened_a_session_counts_for_the_next_command]
+    rationale: "A new session is not told to a thread that has only read a skill."
+
+  - id: M-COD52-43
+    invariant: INV-COD-52
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "            coding_skills=skills,\n"
+        replace: "            coding_skills=None,\n"
+    tests: [test_coding_skills.py::test_the_thread_keeps_the_list_with_the_result_and_nothing_else_holds_it]
+    rationale: "The list is not kept, and the next call does not have it."
+
+  - id: M-COD52-44
+    invariant: INV-COD-52
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "        if isinstance(skill, Mapping) and facts[\"outcome\"] == \"ok\":\n            text = coding_skills.answer(skill, text if isinstance(text, str) else \"\")\n        elif not isinstance(text, str) or not text:\n"
+        replace: "        if not isinstance(text, str) or not text:\n"
+    tests: [test_coding_skills.py::test_the_model_is_sent_the_list_behind_the_result_that_brought_it]
+    rationale: "A repository's text is sent as if the platform said it."
+
+  - id: M-COD52-45
+    invariant: INV-COD-52
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "        elif tool == coding_tool.INVOKE_SKILL:\n            fields[\"name\"] = text(\"name\", 64)\n"
+        replace: ""
+    tests: [test_coding_skills.py::test_the_thread_keeps_the_list_with_the_result_and_nothing_else_holds_it]
+    rationale: "Nobody who follows the Run learns which skill it reads."
+
+  - id: M-COD52-46
+    invariant: INV-COD-52
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "            facts[\"skills\"] = coding_skills.facts(skills)\n"
+        replace: "            facts[\"skills\"] = coding_skills.shown(skills)\n"
+    tests: [test_coding_skills.py::test_the_thread_keeps_the_list_with_the_result_and_nothing_else_holds_it]
+    rationale: "The record holds the names of a repository's skills."
+
+  - id: M-COD52-47
+    invariant: INV-COD-52
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "            frame_fields[\"skills\"] = coding_skills.shown(skills)\n"
+        replace: "            frame_fields[\"skills\"] = skills\n"
+    tests: [test_coding_skills.py::test_the_thread_keeps_the_list_with_the_result_and_nothing_else_holds_it]
+    rationale: "The stream carries the texts of the list."
+
+  - id: M-COD52-48
+    invariant: INV-COD-52
+    file: apps/core/src/api/entities_api/services/coding_approval.py
+    edits:
+      - find: "    {\"view\", \"skill\", \"tasks\", coding_outside.WEB_SCROLL, coding_outside.WEB_FIND}\n"
+        replace: "    {\"view\", \"tasks\", coding_outside.WEB_SCROLL, coding_outside.WEB_FIND}\n"
+    tests: [test_coding_skills.py::test_a_skill_is_read_without_a_yes]
+    rationale: "Approve mode asks its owner before a file is read."
+
+  - id: M-COD52-49
+    invariant: INV-COD-52
+    file: apps/core/src/api/entities_api/services/coding_approval.py
+    edits:
+      - find: "    reads = operation in (\"view\", \"skill\", coding_tool.PLAN_CHECK)\n"
+        replace: "    reads = operation in (\"view\", coding_tool.PLAN_CHECK)\n"
+    tests: [test_coding_skills.py::test_a_skill_is_read_without_a_yes]
+    rationale: "Core's admission refuses a skill's read in approve mode."
+
+  - id: M-COD52-50
+    invariant: INV-COD-52
+    file: apps/core/src/api/entities_api/services/coding_approval.py
+    edits:
+      - find: "                Action.tool_name.in_(v.CODING_TOOL_NAMES | {coding_tool.INVOKE_SKILL}),\n"
+        replace: "                Action.tool_name.in_(v.CODING_TOOL_NAMES),\n"
+    tests: [test_coding_skills.py::test_a_skills_read_that_opened_a_session_counts_for_the_next_command]
+    rationale: "A command is asked about for a shell that a skill's read has replaced."
+
+  - id: M-COD52-51
+    invariant: INV-COD-52
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "        for key in (\"coding_skills\", \"coding_tasks\"):\n"
+        replace: "        for key in (\"coding_tasks\",):\n"
+    tests: [test_coding_skills.py::test_a_client_cannot_write_them]
+    rationale: "A client writes a list of skills that the model is then sent."
+
+  - id: M-COD52-52
+    invariant: INV-COD-52
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "                for module in (coding_guide, coding_skills, coding_tasks)\n"
+        replace: "                for module in (coding_guide, coding_tasks)\n"
+    tests: [test_coding_skills.py::test_the_model_is_sent_the_list_behind_the_result_that_brought_it]
+    rationale: "The kept list is never read back."
+
+  - id: M-COD52-53
+    invariant: INV-COD-52
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "            if skills is not None and skills_chars:\n"
+        replace: "            if False:\n"
+    tests: [test_coding_skills.py::test_the_model_is_sent_the_list_behind_the_result_that_brought_it]
+    rationale: "The model is not told of the skills."
+
+  - id: M-COD52-54
+    invariant: INV-COD-52
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "            self._coding[\"skills\"] = skills[\"sha256\"]\n"
+        replace: "            pass\n"
+    tests: [test_coding_skills.py::test_a_list_that_the_thread_has_is_not_brought_again_and_a_changed_one_is]
+    rationale: "A Run does not remember the list that its thread holds."
+
+  - id: M-COD52-55
+    invariant: INV-COD-52
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "        self.kept = tuple(sorted(newest_of.values()))\n"
+        replace: "        self.kept = tuple(sorted(v for k, v in newest_of.items() if k != \"skills\"))\n"
+    tests: [test_coding_skills.py::test_the_newest_list_stays_beside_the_guide_and_a_skill_outlives_masking]
+    rationale: "A summary takes the list of skills with it."
+
+  - id: M-COD52-56
+    invariant: INV-COD-52
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "        newest_of = {\n            item.kind: index for index, item in enumerate(self.items) if item.guide\n        }\n"
+        replace: "        newest_of = {\n            item.kind: index\n            for index, item in reversed(list(enumerate(self.items)))\n            if item.guide\n        }\n"
+    tests: [test_coding_skills.py::test_the_newest_list_stays_beside_the_guide_and_a_skill_outlives_masking]
+    rationale: "The oldest list of skills stays, and the newest goes."
+
+  - id: M-COD52-57
+    invariant: INV-COD-52
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "        if tool == coding_tool.INVOKE_SKILL and isinstance(content, str):\n            if len(content) > SKILL_KEPT:\n                payload[\"content\"] = _shorter(content, SKILL_KEPT)\n            continue\n"
+        replace: ""
+    tests: [test_coding_skills.py::test_the_newest_list_stays_beside_the_guide_and_a_skill_outlives_masking]
+    rationale: "What a skill says is omitted while the model follows it."
+
+  - id: M-COD52-58
+    invariant: INV-COD-52
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "            if len(content) > SKILL_KEPT:\n"
+        replace: "            if False:\n"
+    tests: [test_coding_skills.py::test_the_newest_list_stays_beside_the_guide_and_a_skill_outlives_masking]
+    rationale: "A long skill stays whole in every later context."
+
+  - id: M-COD52-59
+    invariant: INV-COD-52
+    file: apps/core/src/api/entities_api/services/actions_service.py
+    edits:
+      - find: "            or _is_engine_call(action, action.run)\n"
+        replace: ""
+    tests: [test_coding_skills.py::test_a_client_neither_runs_nor_writes_a_call_of_the_engine]
+    rationale: "A client writes how a call of the engine ended."
+
+  - id: M-COD52-60
+    invariant: INV-COD-52
+    file: apps/core/src/api/entities_api/harness/vocabulary.py
+    edits:
+      - find: "    if expected is None or arguments != {\"operation\": expected}:\n"
+        replace: "    if expected is None:\n"
+    tests: [test_coding_skills.py::test_a_client_neither_runs_nor_writes_a_call_of_the_engine]
+    rationale: "A client's own function of the name is taken for the engine's."
+
+  - id: M-COD52-61
+    invariant: INV-COD-52
+    file: apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py
+    edits:
+      - find: "            allowed |= coding_tool.engine_tools(self._coding)\n"
+        replace: "            pass\n"
+    tests: [test_coding_skills.py::test_the_thread_keeps_the_list_with_the_result_and_nothing_else_holds_it]
+    rationale: "Every call of the two tools is refused as unknown."
+
+  - id: M-COD52-62
+    invariant: INV-COD-52
+    file: packages/sdk/src/projectdavid/cli/code.py
+    edits:
+      - find: "        return f\"[skill] {exact_line(getattr(event, 'name', None))}\".rstrip()\n"
+        replace: "        return \"[skill]\"\n"
+    tests: [test_coding_skills.py::test_the_client_names_the_skills_and_the_call_that_reads_one]
+    rationale: "The terminal does not say which skill is read."
+
+  - id: M-COD52-63
+    invariant: INV-COD-52
+    file: packages/sdk/src/projectdavid/clients/synchronous_inference_wrapper.py
+    edits:
+      - find: "            skills=_coding_skills(chunk.get(\"skills\")),\n"
+        replace: ""
+    tests: [test_coding_skills.py::test_the_client_names_the_skills_and_the_call_that_reads_one]
+    rationale: "The client drops what a result says of the skills."
+
+  # ---------------------------------------------------------------- INV-COD-53: the list that a call writes
+  - id: M-COD53-01
+    invariant: INV-COD-53
+    file: apps/core/src/api/entities_api/services/coding_tasks.py
+    edits:
+      - find: "            status = ALIASES.get(status, status)\n"
+        replace: ""
+    tests: [test_coding_tasks.py::test_a_list_is_taken_with_the_words_that_models_use]
+    rationale: "A model's word for a status is refused."
+
+  - id: M-COD53-02
+    invariant: INV-COD-53
+    file: apps/core/src/api/entities_api/services/coding_tasks.py
+    edits:
+      - find: "status.strip().lower()"
+        replace: "status.strip()"
+    tests: [test_coding_tasks.py::test_a_list_is_taken_with_the_words_that_models_use]
+    rationale: "A status in capitals is refused."
+
+  - id: M-COD53-03
+    invariant: INV-COD-53
+    file: apps/core/src/api/entities_api/services/coding_tasks.py
+    edits:
+      - find: "    words = coding_guide.readable(value).split()\n"
+        replace: "    words = value.split()\n"
+    tests: [test_coding_tasks.py::test_a_list_is_taken_with_the_words_that_models_use]
+    rationale: "Characters that nobody sees are kept in a task."
+
+  - id: M-COD53-04
+    invariant: INV-COD-53
+    file: apps/core/src/api/entities_api/services/coding_tasks.py
+    edits:
+      - find: "TITLE_CHARS = 200\n"
+        replace: "TITLE_CHARS = 2000\n"
+    tests: [test_coding_tasks.py::test_a_list_is_taken_with_the_words_that_models_use]
+    rationale: "A title of any length is kept."
+
+  - id: M-COD53-05
+    invariant: INV-COD-53
+    file: apps/core/src/api/entities_api/services/coding_tasks.py
+    edits:
+      - find: "NOTES_CHARS = 500\n"
+        replace: "NOTES_CHARS = 5000\n"
+    tests: [test_coding_tasks.py::test_a_list_is_taken_with_the_words_that_models_use]
+    rationale: "Notes of any length are kept."
+
+  - id: M-COD53-06
+    invariant: INV-COD-53
+    file: apps/core/src/api/entities_api/services/coding_tasks.py
+    edits:
+      - find: "    if len(given) > MOST:\n"
+        replace: "    if False:\n"
+    tests: [test_coding_tasks.py::test_a_list_is_taken_with_the_words_that_models_use]
+    rationale: "A list of any number of tasks is kept."
+
+  - id: M-COD53-07
+    invariant: INV-COD-53
+    file: apps/core/src/api/entities_api/services/coding_tasks.py
+    edits:
+      - find: "    return command == \"plan\" or (\n        command is None and (\"task_list\" in arguments or \"tasks\" in arguments)\n    )\n"
+        replace: "    return command == \"plan\"\n"
+    tests: [test_coding_tasks.py::test_a_list_is_taken_with_the_words_that_models_use]
+    rationale: "A plan without its command is refused."
+
+  - id: M-COD53-08
+    invariant: INV-COD-53
+    file: apps/core/src/api/entities_api/services/coding_tasks.py
+    edits:
+      - find: "    return command == \"plan\" or (\n        command is None and (\"task_list\" in arguments or \"tasks\" in arguments)\n    )\n"
+        replace: "    return command == \"plan\" or \"task_list\" in arguments or \"tasks\" in arguments\n"
+    tests: [test_coding_tasks.py::test_a_list_is_taken_with_the_words_that_models_use]
+    rationale: "A view that echoes a list writes over the list."
+
+  - id: M-COD53-09
+    invariant: INV-COD-53
+    file: apps/core/src/api/entities_api/services/coding_tasks.py
+    edits:
+      - find: "    if isinstance(given, str):  # some models write a list as its JSON text\n        try:\n            given = json.loads(given)\n        except ValueError:\n            return None, TEXT_SHAPE\n"
+        replace: ""
+    tests: [test_coding_tasks.py::test_a_list_is_taken_with_the_words_that_models_use]
+    rationale: "A list written as JSON text is refused."
+
+  - id: M-COD53-10
+    invariant: INV-COD-53
+    file: apps/core/src/api/entities_api/services/coding_tasks.py
+    edits:
+      - find: "    done = sum(task[\"status\"] == DONE for task in tasks)\n"
+        replace: "    done = sum(task[\"status\"] != TODO for task in tasks)\n"
+    tests: [test_coding_tasks.py::test_a_written_list_is_kept_with_the_result_and_sent_to_the_client]
+    rationale: "A step that is being worked on is counted as done."
+
+  - id: M-COD53-11
+    invariant: INV-COD-53
+    file: apps/core/src/api/entities_api/services/coding_tasks.py
+    edits:
+      - find: "    if role != \"tool\" or sender_id or not isinstance(meta_data, Mapping):\n        return None\n    tasks = meta_data.get(METADATA_KEY)\n"
+        replace: "    if role != \"tool\" or not isinstance(meta_data, Mapping):\n        return None\n    tasks = meta_data.get(METADATA_KEY)\n"
+    tests: [test_coding_tasks.py::test_a_list_is_taken_with_the_words_that_models_use]
+    rationale: "A result that a client sent can bring a list."
+
+  # ---------------------------------------------------------------- INV-COD-53: what the engine keeps of it, and what it sends
+  - id: M-COD53-12
+    invariant: INV-COD-53
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "            coding_tasks=tasks,\n"
+        replace: "            coding_tasks=None,\n"
+    tests: [test_coding_tasks.py::test_a_written_list_is_kept_with_the_result_and_sent_to_the_client]
+    rationale: "The list is not kept with its result."
+
+  - id: M-COD53-13
+    invariant: INV-COD-53
+    file: apps/core/src/api/entities_api/services/native_execution_service.py
+    edits:
+      - find: "            metadata[\"coding_tasks\"] = coding_tasks\n"
+        replace: "            pass\n"
+    tests: [test_coding_tasks.py::test_a_written_list_is_kept_with_the_result_and_sent_to_the_client]
+    rationale: "The list is not written to the message."
+
+  - id: M-COD53-14
+    invariant: INV-COD-53
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "                yield self._coding_frame(\"coding_tasks\", run_id, action_id, tasks=tasks)\n"
+        replace: "                if not tasks:\n                    yield self._coding_frame(\n                        \"coding_tasks\", run_id, action_id, tasks=tasks\n                    )\n"
+    tests: [test_coding_tasks.py::test_a_written_list_is_kept_with_the_result_and_sent_to_the_client]
+    rationale: "Whoever follows the Run sees no list."
+
+  - id: M-COD53-15
+    invariant: INV-COD-53
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "                coding[\"tasks\"] = tasks\n"
+        replace: "                pass\n"
+    tests: [test_coding_tasks.py::test_a_view_in_the_same_reply_reads_the_list_that_was_just_written]
+    rationale: "A view in the same reply reads the list before the plan."
+
+  - id: M-COD53-16
+    invariant: INV-COD-53
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "        for key in (\"coding_skills\", \"coding_tasks\"):\n"
+        replace: "        for key in (\"coding_skills\",):\n"
+    tests: [test_coding_skills.py::test_a_client_cannot_write_them]
+    rationale: "A client writes a task list that the model is then told is its own."
+
+  - id: M-COD53-17
+    invariant: INV-COD-53
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "                for module in (coding_guide, coding_skills, coding_tasks)\n"
+        replace: "                for module in (coding_guide, coding_skills)\n"
+    tests: [test_coding_tasks.py::test_the_list_goes_on_into_the_next_run_of_the_thread]
+    rationale: "A later Run finds no list."
+
+  - id: M-COD53-18
+    invariant: INV-COD-53
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "                self._coding[\"tasks\"] = tasks\n"
+        replace: "                pass\n"
+    tests: [test_coding_tasks.py::test_the_list_goes_on_into_the_next_run_of_the_thread]
+    rationale: "The Run does not take the thread's list as its own."
+
+  - id: M-COD53-19
+    invariant: INV-COD-53
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "            tasks_line=functools.partial(\n                coding_tool.tasks_line,\n                tracked=coding_tool.TASK_TRACKER\n                in coding_tool.engine_tools(getattr(self, \"_coding\", None)),\n            ),\n"
+        replace: ""
+    tests: [test_coding_tasks.py::test_the_model_is_told_of_open_steps_that_it_did_not_update]
+    rationale: "The model is never told that its list is stale."
+
+  - id: M-COD53-20
+    invariant: INV-COD-53
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "\"tasks\": main and TASK_TRACKER not in own,"
+        replace: "\"tasks\": main,"
+    tests: [test_coding_skills.py::test_a_function_of_the_assistants_own_keeps_its_name]
+    rationale: "An Assistant's own function of the name is taken over."
+
+  - id: M-COD53-21
+    invariant: INV-COD-53
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "                    *([HOW_TO_TRACK] if tracked else []),\n"
+        replace: ""
+    tests: [test_coding_skills.py::test_a_function_of_the_assistants_own_keeps_its_name]
+    rationale: "The instructions never say to keep the list."
+
+  - id: M-COD53-22
+    invariant: INV-COD-53
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "    tracked = offer[\"tasks\"] and TASK_TRACKER not in own\n"
+        replace: "    tracked = True\n"
+    tests: [test_coding_skills.py::test_a_function_of_the_assistants_own_keeps_its_name]
+    rationale: "The instructions name a tool that the Run does not have."
+
+  - id: M-COD53-23
+    invariant: INV-COD-53
+    file: apps/core/src/api/entities_api/harness/vocabulary.py
+    edits:
+      - find: "    | frozenset(CODING_ENGINE_OPERATIONS.values())\n"
+        replace: ""
+    tests: [test_coding_tasks.py::test_a_written_list_is_kept_with_the_result_and_sent_to_the_client]
+    rationale: "The record does not name the operation of a task list's call."
+
+  - id: M-COD53-24
+    invariant: INV-COD-53
+    file: apps/core/src/api/entities_api/harness/hooks.py
+    edits:
+      - find: "        or v.engine_operation(action.tool_name, run.tools, action.function_args)\n"
+        replace: ""
+    tests: [test_coding_tasks.py::test_a_written_list_is_kept_with_the_result_and_sent_to_the_client]
+    rationale: "No event says how a call of the two tools ended."
+
+  - id: M-COD53-25
+    invariant: INV-COD-53
+    file: apps/core/src/api/entities_api/services/actions_service.py
+    edits:
+      - find: "                if not _is_engine_call(action, action.run)\n"
+        replace: ""
+    tests: [test_coding_skills.py::test_a_client_neither_runs_nor_writes_a_call_of_the_engine]
+    rationale: "A client is handed a call that the engine runs."
+
+  # ---------------------------------------------------------------- INV-COD-53: what stays of the list, and the reminder
+  - id: M-COD53-26
+    invariant: INV-COD-53
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "        context += self.listed_before(covered)\n"
+        replace: ""
+    tests: [test_coding_tasks.py::test_what_is_hidden_of_the_conversation_leaves_the_list_behind]
+    rationale: "A summary takes the list with it."
+
+  - id: M-COD53-27
+    invariant: INV-COD-53
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "        total += sum(size(payload) for payload in self.listed_before(covered))\n"
+        replace: ""
+    tests: [test_coding_tasks.py::test_what_is_hidden_of_the_conversation_leaves_the_list_behind]
+    rationale: "What is said again is not counted, and a context outgrows its window."
+
+  - id: M-COD53-28
+    invariant: INV-COD-53
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "        total += sum(map(self.measure.of, self.listed_before(self.covered)))\n"
+        replace: ""
+    tests: [test_coding_tasks.py::test_what_is_hidden_of_the_conversation_leaves_the_list_behind]
+    rationale: "The smallest context is measured without the list it has."
+
+  - id: M-COD53-29
+    invariant: INV-COD-53
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "                if not item.tasks:\n                    break\n"
+        replace: "                if not item.tasks:\n                    continue\n"
+    tests: [test_coding_tasks.py::test_what_is_hidden_of_the_conversation_leaves_the_list_behind]
+    rationale: "A list that the model emptied comes back."
+
+  - id: M-COD53-30
+    invariant: INV-COD-53
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "        for item in reversed(self.items[: covered + 1]):\n"
+        replace: "        for item in self.items[: covered + 1]:\n"
+    tests: [test_coding_tasks.py::test_what_is_hidden_of_the_conversation_leaves_the_list_behind]
+    rationale: "The first list of the thread is said in place of the last."
+
+  - id: M-COD53-31
+    invariant: INV-COD-53
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "            if item.tasks is not None and before:  # written by this Run\n"
+        replace: "            if item.tasks is not None:\n"
+    tests: [test_coding_tasks.py::test_a_list_that_is_not_updated_is_named_every_eight_turns]
+    rationale: "A Run is reminded of the list of an earlier request."
+
+  - id: M-COD53-32
+    invariant: INV-COD-53
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "                open_steps, since = coding_tasks.open_count(item.tasks), 0\n"
+        replace: "                open_steps = coding_tasks.open_count(item.tasks)\n"
+    tests: [test_coding_tasks.py::test_a_list_that_is_not_updated_is_named_every_eight_turns]
+    rationale: "The reminder comes although the list was just updated."
+
+  - id: M-COD53-33
+    invariant: INV-COD-53
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "    if not open_steps or not since or since % REMIND_TASKS_AFTER:\n"
+        replace: "    if not since or since % REMIND_TASKS_AFTER:\n"
+    tests: [test_coding_tasks.py::test_a_list_that_is_not_updated_is_named_every_eight_turns]
+    rationale: "A finished list is called stale."
+
+  - id: M-COD53-34
+    invariant: INV-COD-53
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "REMIND_TASKS_AFTER = 8\n"
+        replace: "REMIND_TASKS_AFTER = 1\n"
+    tests: [test_coding_tasks.py::test_a_list_that_is_not_updated_is_named_every_eight_turns]
+    rationale: "Every result says to update the list."
+
+  # ---------------------------------------------------------------- INV-COD-53: what a client shows of it
+  - id: M-COD53-35
+    invariant: INV-COD-53
+    file: packages/sdk/src/projectdavid/clients/synchronous_inference_wrapper.py
+    edits:
+      - find: "        if entry.get(\"status\") not in (\"todo\", \"in_progress\", \"done\"):\n            continue\n"
+        replace: ""
+    tests: [test_coding_tasks.py::test_the_client_shows_what_is_done_and_what_is_not]
+    rationale: "A status that no client knows reaches the program that shows it."
+
+  - id: M-COD53-36
+    invariant: INV-COD-53
+    file: packages/sdk/src/projectdavid/cli/code.py
+    edits:
+      - find: "            if event.tasks != self.tasks:\n"
+        replace: "            if True:\n"
+    tests: [test_coding_tasks.py::test_the_client_shows_what_is_done_and_what_is_not]
+    rationale: "The same list is printed again and again."
+
+  - id: M-COD53-37
+    invariant: INV-COD-53
+    file: packages/sdk/src/projectdavid/cli/code.py
+    edits:
+      - find: "    left = [task for task in tasks if task[\"status\"] != \"done\"]\n"
+        replace: "    left = list(tasks)\n"
+    tests: [test_coding_tasks.py::test_the_client_shows_what_is_done_and_what_is_not]
+    rationale: "Finished steps are shown as not done."
+
+  - id: M-COD53-38
+    invariant: INV-COD-53
+    file: packages/sdk/src/projectdavid/cli/code.py
+    edits:
+      - find: "        f\"  {TASK_MARKS[task['status']]} {exact_line(task['title'])}\" for task in tasks\n"
+        replace: "        f\"  {TASK_MARKS[task['status']]} {task['title']}\" for task in tasks\n"
+    tests: [test_coding_tasks.py::test_the_client_shows_what_is_done_and_what_is_not]
+    rationale: "A task's title acts on the terminal."
+
+  - id: M-COD53-39
+    invariant: INV-COD-53
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "        return TASKS_MISSING\n"
+        replace: "        return None\n"
+    tests: [test_coding_tasks.py::test_a_run_that_has_written_no_list_is_asked_to_write_it]
+    rationale: "A model that writes no list is never asked for one, and the user follows nothing."
+
+  - id: M-COD53-40
+    invariant: INV-COD-53
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "WRITE_TASKS_AFTER = 3\n"
+        replace: "WRITE_TASKS_AFTER = 1\n"
+    tests: [test_coding_tasks.py::test_a_run_that_has_written_no_list_is_asked_to_write_it]
+    rationale: "A task of one step is asked for a list at once."
+
+  - id: M-COD53-41
+    invariant: INV-COD-53
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "        if not tracked or due < 0 or due % REMIND_TASKS_AFTER:\n"
+        replace: "        if not tracked or due < 0 or due:\n"
+    tests: [test_coding_tasks.py::test_a_run_that_has_written_no_list_is_asked_to_write_it]
+    rationale: "A model that goes on without a list is asked once only."
+
+  - id: M-COD53-42
+    invariant: INV-COD-53
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "        if not tracked or due < 0 or due % REMIND_TASKS_AFTER:\n"
+        replace: "        if due < 0 or due % REMIND_TASKS_AFTER:\n"
+    tests: [test_coding_tasks.py::test_a_run_that_has_written_no_list_is_asked_to_write_it, test_coding_tasks.py::test_the_model_that_writes_no_list_is_asked_for_one]
+    rationale: "A Run that keeps no list is told to write one."
+
+  - id: M-COD53-43
+    invariant: INV-COD-53
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "                written = True\n"
+        replace: "                written = False\n"
+    tests: [test_coding_tasks.py::test_a_run_that_has_written_no_list_is_asked_to_write_it]
+    rationale: "A Run that wrote its list is told that it wrote none."
+
+  - id: M-COD53-44
+    invariant: INV-COD-53
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "                tracked=coding_tool.TASK_TRACKER\n                in coding_tool.engine_tools(getattr(self, \"_coding\", None)),\n"
+        replace: "                tracked=True,\n"
+    tests: [test_coding_tasks.py::test_the_model_that_writes_no_list_is_asked_for_one]
+    rationale: "An Assistant with a function of its own of that name is told to call a tool that the coding tool does not serve."

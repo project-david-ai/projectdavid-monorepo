@@ -21,7 +21,7 @@ import os
 import re
 import threading
 import time
-from typing import Any, AsyncGenerator, Iterable, Mapping, Optional, Sequence
+from typing import Any, AsyncGenerator, Dict, Iterable, Mapping, Optional, Sequence
 
 import httpx
 import jwt
@@ -35,6 +35,8 @@ from src.api.entities_api.services import (
     coding_explore,
     coding_git,
     coding_outside,
+    coding_skills,
+    coding_tasks,
 )
 from src.api.entities_api.utilities.trust_store import trust_store
 
@@ -44,6 +46,12 @@ CODING_TYPE = "coding"
 TERMINAL = "terminal"
 FILE_EDITOR = "file_editor"
 CODING_TOOL_NAMES: frozenset[str] = frozenset({TERMINAL, FILE_EDITOR})
+#: The tools beside them (INV-COD-52, INV-COD-53): a skill of the repository, read through the
+#: session, and the task list, which Core keeps itself. Unlike the two above, an Assistant's own
+#: function of one of these names stays its client's: the coding tool then offers none of its own.
+INVOKE_SKILL = coding_skills.TOOL
+TASK_TRACKER = coding_tasks.TOOL
+ENGINE_TOOLS: frozenset[str] = frozenset({INVOKE_SKILL, TASK_TRACKER})
 #: The platform's own two calls before a Run that changed its workspace may end (INV-COD-41,
 #: ``coding_check``): which tests there are, and their run. The model cannot make them.
 PLAN_CHECK = "plan"
@@ -373,17 +381,26 @@ def load_run_declaration(run_id: str) -> Optional[dict[str, Any]]:
     per call): the instruction block and the terminal's description say what it allows.
     """
     from src.api.entities_api.db.database import SessionLocal
-    from src.api.entities_api.models.models import Run
+    from src.api.entities_api.models.models import Assistant, Run
 
     with SessionLocal() as db:
         run = db.get(Run, run_id)
         coding = run_declaration(run)
         if coding is None:
             return None
+        # Its Assistant's own functions of the two names that the coding tool serves beside
+        # the session's: those stay the Assistant's (INV-COD-52, INV-COD-53).
+        assistant = db.get(Assistant, getattr(run, "assistant_id", None) or "")
+        own = ENGINE_TOOLS & set(
+            function_names(getattr(assistant, "tool_configs", None))
+        )
         owner_id = getattr(run, "user_id", None)
         policy = egress(coding, owner_id)
         loaded = {
             **coding,
+            # An explorer answers one question of another Run: no skills, no task list.
+            **({"explorer": True} if coding_explore.binding(run) is not None else {}),
+            **({"own": sorted(own)} if own else {}),
             "egress": policy,
             # What the instruction block says of git (phase 2c): never a token.
             "git_access": coding_git.instruction_access(
@@ -494,10 +511,48 @@ _CHANGES = re.compile(
 
 def changes_a_file(tool: Any, arguments: Any) -> bool:
     """Whether a call shows that it changes a file of the project."""
+    if tool in ENGINE_TOOLS:
+        return False
     command = arguments.get("command") if isinstance(arguments, Mapping) else None
     if tool == FILE_EDITOR:
         return command != "view"
     return isinstance(command, str) and _CHANGES.search(command) is not None
+
+
+#: After how many turns without an update a Run is reminded of the open steps of its task list
+#: (INV-COD-53), so that the list that the user follows says what is done.
+REMIND_TASKS_AFTER = 8
+TASKS_STALE = (
+    "[your task list still has {open} steps that are not done: mark each finished one done "
+    "with task_tracker, or change the list if the plan changed]"
+)
+
+
+#: After how many turns a Run that keeps a task list and has written none is asked to write it,
+#: and again every ``REMIND_TASKS_AFTER`` turns: by then the task takes more than a couple of
+#: steps, and a model does not always write the list on the word of its instructions.
+WRITE_TASKS_AFTER = 3
+TASKS_MISSING = (
+    "[you have written no task list for this task, and the user follows that list: write it "
+    "now with task_tracker (command plan), in the same reply as your next call]"
+)
+
+
+def tasks_line(
+    open_steps: int, since: int, written: bool, *, tracked: bool
+) -> Optional[str]:
+    """What the newest result says of the Run's task list (INV-COD-53). ``since`` counts the
+    turns since the Run wrote its list, or since it began where ``written`` is False, and
+    ``open_steps`` the steps of that list that are not done. ``tracked``: the Run keeps one.
+    """
+    if not written:
+        due = since - WRITE_TASKS_AFTER
+        if not tracked or due < 0 or due % REMIND_TASKS_AFTER:
+            return None
+        return TASKS_MISSING
+    if not open_steps or not since or since % REMIND_TASKS_AFTER:
+        return None
+    return TASKS_STALE.format(open=open_steps)
 
 
 def no_change_line(idle: int) -> Optional[str]:
@@ -536,6 +591,26 @@ def has_network(coding: Optional[Mapping[str, Any]]) -> bool:
     )
 
 
+def offered(coding: Mapping[str, Any]) -> Dict[str, bool]:
+    """Which of the tools beside ``terminal`` and ``file_editor`` the Run is offered: none for
+    an explorer, none that its Assistant has a function of its own for, and no
+    ``invoke_skill`` where the operator reads no skills."""
+    main, own = not coding.get("explorer"), coding.get("own") or ()
+    return {
+        "skills": main and INVOKE_SKILL not in own and coding_skills.max_chars() > 0,
+        "tasks": main and TASK_TRACKER not in own,
+    }
+
+
+def engine_tools(coding: Optional[Mapping[str, Any]]) -> frozenset[str]:
+    """Which of ``invoke_skill`` and ``task_tracker`` the coding tool serves for the Run."""
+    if not coding:
+        return frozenset()
+    offer = offered(coding)
+    served = {INVOKE_SKILL: offer["skills"], TASK_TRACKER: offer["tasks"]}
+    return frozenset(name for name, on in served.items() if on)
+
+
 def session_mode(mode: Any) -> str:
     """The mode that a session enforces: build for the modes that may write, else plan.
 
@@ -568,7 +643,12 @@ def note(arguments: Mapping[str, Any]) -> Optional[str]:
 
 
 def tool_definitions(
-    mode: str, *, network: bool = False, explorers: int = 0
+    mode: str,
+    *,
+    network: bool = False,
+    explorers: int = 0,
+    skills: bool = False,
+    tasks: bool = False,
 ) -> list[dict[str, Any]]:
     commands = EDITOR_COMMANDS[session_mode(mode)]
     terminal = {
@@ -639,16 +719,17 @@ def tool_definitions(
             },
         },
     }
+    defined = [terminal, editor]
     if explorers > 0:
         # Explorer sub-runs (tasks T081): only for a Run that declares them.
-        return [
-            terminal,
-            editor,
-            coding_explore.tool_definition(
-                explorers, coding_explore.explorer_seconds()
-            ),
-        ]
-    return [terminal, editor]
+        defined.append(
+            coding_explore.tool_definition(explorers, coding_explore.explorer_seconds())
+        )
+    if skills:
+        defined.append(coding_skills.definition(NOTE))
+    if tasks:
+        defined.append(coding_tasks.definition(NOTE))
+    return defined
 
 
 def network_line(coding: Mapping[str, Any]) -> str:
@@ -718,8 +799,9 @@ def git_line(coding: Mapping[str, Any]) -> Optional[str]:
     )
 
 
-def instructions(coding: Mapping[str, Any]) -> str:
-    """The instruction block of the coding tool (the include list of the ``coding`` type)."""
+def instructions(coding: Mapping[str, Any], tracked: bool = False) -> str:
+    """The instruction block of the coding tool (the include list of the ``coding`` type);
+    ``tracked`` where the Run is offered ``task_tracker``."""
     environment = coding.get("environment", DEFAULT_ENVIRONMENT)
     mode = coding.get("mode")
     if mode == "build":
@@ -753,7 +835,11 @@ def instructions(coding: Mapping[str, Any]) -> str:
                 "contains with the terminal."
             ),
             *(
-                [HOW_TO_WORK, tests_rule(coding.get("test_command"))]
+                [
+                    HOW_TO_WORK,
+                    *([HOW_TO_TRACK] if tracked else []),
+                    tests_rule(coding.get("test_command")),
+                ]
                 if mode in WRITE_MODES
                 else [HABITS]
             ),
@@ -796,6 +882,12 @@ HOW_TO_WORK = (
     "- A question or a review needs no change: find out what it asks and answer it.\n"
     "- View a file before editing it, keep each edit small, search with rg."
 )
+#: The line that follows where the Run keeps its task list (INV-COD-53).
+HOW_TO_TRACK = (
+    "- For a task of more than a couple of steps, keep that list with task_tracker: write it "
+    "before you start, mark a step in_progress while you work on it and done once it is "
+    "checked, and send each update in the same reply as your next call."
+)
 
 
 def tests_rule(command: Optional[str] = None) -> str:
@@ -834,9 +926,10 @@ def extend_system_message(
     The builders end the message with ``tools:`` and a JSON list on one line (the workers that
     call tools natively take the list from there). The two definitions (and ``explore`` for a
     Run that declares explorers, tasks T081) join that list, in place of any entry with the same
-    names, and the instruction block goes before it. The block says what comes from outside the
-    session where the list has the platform's web tools, or where the Run has tools of MCP
-    ``servers`` (INV-COD-49).
+    names, and the instruction block goes before it. ``invoke_skill`` and ``task_tracker`` join
+    it where the list has no function of that name already (INV-COD-52, INV-COD-53). The block
+    says what comes from outside the session where the list has the platform's web tools, or
+    where the Run has tools of MCP ``servers`` (INV-COD-49).
     """
     marker = "tools:\n"
     at = content.rfind(marker)
@@ -862,17 +955,23 @@ def extend_system_message(
             )
         ]
     tools, web = coding_outside.web_definitions(tools)
+    own = set(iter_names(tools))
+    offer = offered(coding)
     tools.extend(
-        tool_definitions(
+        definition
+        for definition in tool_definitions(
             coding.get("mode", "plan"),
             network=has_network(coding),
             explorers=explorers,
+            **offer,
         )
+        if definition["function"]["name"] not in own
     )
     outside = coding_outside.instruction_line(
         coding.get("mode"), web=web, servers=servers
     )
-    block = "\n".join(filter(None, [instructions(coding), outside]))
+    tracked = offer["tasks"] and TASK_TRACKER not in own
+    block = "\n".join(filter(None, [instructions(coding, tracked), outside]))
     head = head.rstrip()
     heading = "### AVAILABLE TOOLS"
     if head.endswith(heading):
@@ -886,6 +985,10 @@ def extend_system_message(
 
 def operation(tool: str, arguments: Mapping[str, Any]) -> str:
     """The operation of a call, as the record names it (never its content)."""
+    if tool == INVOKE_SKILL:
+        return "skill"
+    if tool == TASK_TRACKER:
+        return "tasks"
     if tool == TERMINAL:
         if arguments.get("reset") is True:
             return "reset"
@@ -943,7 +1046,7 @@ def called_before(thread_id: str, action_ids: Sequence[Optional[str]]) -> bool:
             .join(Run, Action.run_id == Run.id)
             .filter(
                 Run.thread_id == thread_id,
-                Action.tool_name.in_((TERMINAL, FILE_EDITOR)),
+                Action.tool_name.in_((TERMINAL, FILE_EDITOR, INVOKE_SKILL)),
                 Action.id.notin_([known for known in action_ids if known]),
             )
             .first()

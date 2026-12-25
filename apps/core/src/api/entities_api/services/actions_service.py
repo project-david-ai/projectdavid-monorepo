@@ -30,6 +30,17 @@ TEXT_CODING_CALL = (
 )
 
 
+def _is_engine_call(action: Action, run: Any) -> bool:
+    """Whether ``action`` is a call of ``invoke_skill`` or ``task_tracker`` that the engine made
+    for a coding Run (INV-COD-52, INV-COD-53): never a client's to write or to run."""
+    return (
+        harness_vocabulary.engine_operation(
+            action.tool_name, getattr(run, "tools", None), action.function_args
+        )
+        is not None
+    )
+
+
 class ActionService:
     def __init__(self):
         logging_utility.info("ActionService initialized.")
@@ -48,6 +59,7 @@ class ActionService:
         if user_id is not None and (
             action.tool_name in harness_vocabulary.CODING_TOOL_NAMES
             or coding_outside.is_outside_call(action, action.run)
+            or _is_engine_call(action, action.run)
         ):
             raise HTTPException(status_code=409, detail=TEXT_CODING_CALL)
         if user_id is not None and coding_explore.is_explore_call(action, action.run):
@@ -354,6 +366,7 @@ class ActionService:
                 for action in query.all()
                 if action.tool_name not in harness_vocabulary.CODING_TOOL_NAMES
                 if not coding_outside.is_outside_call(action, action.run)
+                if not _is_engine_call(action, action.run)
                 if not coding_explore.is_explore_call(action, action.run)
             ]
 

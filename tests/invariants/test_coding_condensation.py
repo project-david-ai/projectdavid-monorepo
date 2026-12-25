@@ -175,6 +175,14 @@ class _Bundle(SimpleNamespace):
     pass
 
 
+def _two_tools_alone(monkeypatch):
+    """The sizes of these tests were chosen with the terminal and the file tool alone: what
+    invoke_skill and task_tracker add to each system message would move their steps."""
+    monkeypatch.setattr(
+        coding_tool, "offered", lambda coding: {"skills": False, "tasks": False}
+    )
+
+
 def _bundle(db, make, *, model, declared=True, owner=None, thread=None):
     owner = owner or make.user()
     thread = thread or make.thread(owner)
@@ -429,6 +437,7 @@ def test_every_context_of_two_coding_runs_keeps_the_task_the_request_and_whole_e
     db, make, monkeypatch, window
 ):
     model, budget, scale, length = REPLAYS[window]
+    _two_tools_alone(monkeypatch)
     monkeypatch.setenv("MODEL_LIMITS", json.dumps(LIMITS))
     for name in (
         "CODING_CONDENSE_AT",

@@ -510,6 +510,8 @@ apps/core/src/api/entities_api/
 ├── services/request_activity.py             # T080: create_account_task, work that outlives its request, counted as its account's activity
 ├── services/coding_condensation.py          # phase 3: the window, the budget, the settings, the conversation's units, masking, the trusted summary
 ├── services/coding_guide.py                 # T128: what the repository tells agents: the setting, what is left out of the text, what the thread keeps, what the model is sent
+├── services/coding_skills.py                # T215, T216: the repository's skills: the setting, the list that the thread keeps, what the model is sent for it and for a skill
+├── services/coding_tasks.py                 # T217: the task list: what a call writes or reads, what the thread keeps, what a summary says of it again
 ├── services/coding_outside.py               # T141 to T143: a web search, a page or a call to an MCP server of a coding Run: what it needs and shows, the marks around its answer, the addresses that a page may be opened at, the instruction line
 ├── utilities/content_free_log.py            # T145: work of which the log holds no content: the libraries' lines held back, a failure named by its class
 ├── orchestration/mixins/condensation_mixin.py # phase 3: measure, mask, summarise, leave out, the summary call and its records, context_exhausted
@@ -583,6 +585,8 @@ tests/invariants/test_coding_check.py        # T118, T119 (INV-COD-41 to INV-COD
 tests/invariants/test_coding_together.py     # T122 (INV-COD-44)
 tests/invariants/test_coding_terminal.py     # T125 to T127 (INV-COD-45 to INV-COD-47), with a real helper and a real bash
 tests/invariants/test_coding_guide.py        # T128 (INV-COD-48)
+tests/invariants/test_coding_skills.py       # T215, T216 (INV-COD-52)
+tests/invariants/test_coding_tasks.py        # T217, T218 (INV-COD-53)
 tests/invariants/test_coding_outside.py      # T141 to T145 (INV-COD-49 to INV-COD-51; INV-TOL-06 and INV-TOL-07 of 009), over the platform's real web tools, page reader and MCP client
 tests/invariants/test_coding_condensation.py # phase 3 (INV-COD-12, INV-COD-13, PI-19 with GAP-53, INV-INF-02 with GAP-54)
 tests/invariants/test_coding_context_room.py # T154, T155 (INV-COD-12 and INV-COD-13 where room is scarce)

@@ -62,8 +62,8 @@ mutants:
     invariant: INV-COD-12
     file: apps/core/src/api/entities_api/services/coding_condensation.py
     edits:
-      - find: "        if self.state.summary is not None:\n            total += self.measure.of(summary_payload(self.state.summary))\n        for unit in self.newest:\n"
-        replace: "        for unit in self.newest:\n"
+      - find: "        if self.state.summary is not None:\n            total += self.measure.of(summary_payload(self.state.summary))\n        total += sum(map(self.measure.of, self.listed_before(self.covered)))\n        for unit in self.newest:\n"
+        replace: "        total += sum(map(self.measure.of, self.listed_before(self.covered)))\n        for unit in self.newest:\n"
     tests: [test_coding_context_room.py::test_what_an_exchange_may_take_follows_what_always_stays_and_not_what_comes_and_goes]
     rationale: "The summary that every call is sent does not count, so a long reply behind it does not fit."
 

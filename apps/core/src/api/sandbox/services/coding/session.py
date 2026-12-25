@@ -149,6 +149,27 @@ def checked_guide(found: Any, limit: int) -> dict[str, Any] | None:
     return {"file": found["file"], "text": text[:limit], "cut": cut}
 
 
+def checked_skills(found: Any) -> list[dict[str, str]]:
+    """What the guest says of the workspace's skills: bounded names and descriptions."""
+    skills = []
+    for skill in (found if isinstance(found, list) else [])[: helper.MOST_SKILLS]:
+        if not isinstance(skill, dict):
+            continue
+        name, description = skill.get("name"), skill.get("description")
+        if (
+            isinstance(name, str)
+            and helper.SKILL_NAME.fullmatch(name)
+            and isinstance(description, str)
+        ):
+            skills.append(
+                {
+                    "name": name,
+                    "description": description[: helper.SKILL_DESCRIPTION_CHARS],
+                }
+            )
+    return skills
+
+
 def cpu_seconds(pid: int, proc_root: str = "/proc") -> float:
     """CPU time of the sandbox's host processes, measured on the host (research E24)."""
     ticks = os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100
@@ -202,14 +223,20 @@ class HelperChannel:
             raise SessionFailed("message")
         return message
 
-    async def start(self, config: dict[str, Any]) -> dict[str, Any] | None:
-        """Start the helper. What it found that the repository tells agents, if anything."""
+    async def start(
+        self, config: dict[str, Any]
+    ) -> tuple[dict[str, Any] | None, list[dict[str, str]]]:
+        """Start the helper. What it found that the repository tells agents, if anything, and
+        the workspace's skills."""
         await self._write(helper.bootstrap_message(HELPER_SOURCE, config))
         deadline = time.monotonic() + START_SECONDS
         message = await self._read(deadline)
         if message.get("type") != "ready":
             raise SessionFailed("start")
-        return checked_guide(message.get("guide"), config.get("guide_bytes") or 0)
+        return (
+            checked_guide(message.get("guide"), config.get("guide_bytes") or 0),
+            checked_skills(message.get("skills")) if config.get("skills") else [],
+        )
 
     async def call(
         self,
@@ -300,6 +327,8 @@ class CodingSession:
     actions: set[str] = field(default_factory=set)
     #: What the repository tells agents, as the session read it when it opened (INV-COD-48).
     guide: dict[str, Any] | None = None
+    #: The names and descriptions of the workspace's skills, read then too (INV-COD-52).
+    skills: list[dict[str, str]] = field(default_factory=list)
     #: No answer has said yet that the session is new.
     fresh: bool = True
     #: A command that was written for another session has been refused here (INV-COD-27).

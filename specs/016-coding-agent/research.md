@@ -1041,6 +1041,19 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
 - **E123** (2026-12-25, fifteen runs of real tasks with a real model, read stage by stage) The whole suite ran only
   where the check had nothing to send back, found no test that a change had broken, and took more than half of the
   time of all checks: up to ten minutes for one run of a project with thousands of tests.
+- **E124** (2026-12-25, how other coding agents give a model the skills of a repository) A skill is a folder with a
+  `SKILL.md` that begins with a `name` and a `description` between `---` lines. Claude Code reads them under
+  `.claude/skills/<name>/`, lists each with its `description` and `when_to_use` (cut to 1,536 characters), keeps a
+  skill that says `disable-model-invocation: true` from the model, and after a compaction attaches the skills that
+  were invoked again, the first 5,000 tokens of each within 25,000 ([its documentation](https://code.claude.com/docs/en/skills),
+  read 2026-12-25). OpenHands reads them under `.agents/skills/` ([its documentation](https://docs.openhands.dev/overview/skills),
+  read 2026-12-25).
+- **E125** (2026-12-25, how other coding agents keep a task list) OpenHands' `task_tracker` has the commands `view`
+  and `plan`, which replaces the whole list; a task has a `title`, `notes` and a `status` `todo`, `in_progress` or
+  `done`, and `pending` and `completed` are read as the first and the last. Its description asks for it in work of
+  several phases, one task in progress at a time, and done only for what is fully successful
+  ([`task_tracker/definition.py`](https://github.com/OpenHands/software-agent-sdk/blob/main/openhands-tools/openhands/tools/task_tracker/definition.py),
+  read 2026-12-25). Claude Code shows its task list while it works.
 
 
 ## 3. Outside facts (read 2026-12-17)
@@ -3396,6 +3409,25 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   coding Run gets 500 where its Assistant names no number, and never more; an Assistant that names fewer
   keeps them. Tasks in large repositories use up a hundred steps. The price: a task that goes in circles
   can make up to 500 model calls before it ends, each held and billed like any other.
+- **D144 The repository's skills are read as its guide is (T215, T216, 2026-12-25, E124).** The guest reads them when a
+  session opens, their list comes to the model behind the first result and stays in every context, and
+  `invoke_skill` reads one through the session as a view does. Both layouts are read, `.claude/skills` first, so a
+  repository that has skills for another agent has them here. The names stand in the context and not in the tool's
+  definition, so the definitions are the same for every Run and a prompt cache serves them. Nothing in a SKILL.md is
+  run or substituted, and fields that would widen rights, such as `allowed-tools`, are not read. Alternatives: the
+  list in the system message (it would need a session before the first call, and a changed file would change the
+  cached start of every later context); one tool for each skill (the definitions would change with the repository,
+  and a skill could shadow a tool); no tool, so that the model reads a file it happens to find (it would not know
+  that there are any).
+- **D145 The task list is Core's own (T217, T218, 2026-12-25, E125).** It needs no session and no approval, `plan`
+  writes the whole list (the shape that models are trained on), and it is kept with the call's result, in the
+  message's metadata: no table, and it is deleted with the thread. The client gets a frame with the list in place of
+  a call and a result, so that it shows a list and not a call. Where open steps go eight turns without an update the
+  newest result says so, and a summary does not lose the list. In a run with a managed model a task of three parts
+  was done with no list at all on the word of the instructions alone, so a Run that has written none after three
+  turns is asked for one at the newest result. Alternatives: one call for each change of a task
+  (more calls, and more for an open-weight model to get wrong); a table of its own (a migration, and one more thing
+  to delete on erasure).
 
 ## 5. Relation to each bounded context
 

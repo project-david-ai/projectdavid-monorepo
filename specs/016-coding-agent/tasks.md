@@ -517,6 +517,18 @@ A Run ends one paid call sooner when a summary and the reply behind it are both 
 - [X] T214 MEDIUM [US4] Give a coding Run 500 steps where its Assistant names no number, and never more than 500
   (research D143; FR-067; INV-COD-38) [done 2026-12-25]
 
+## Phase 32: skills of the repository and a task list (built on 2026-12-25)
+
+- [X] T215 MEDIUM [US4] Read the repository's skills in the guest when a session opens and read one with
+  `invoke_skill` (research E124, D144; FR-104; INV-COD-52; contracts/coding-tools.md, section 14) [done 2026-12-25]
+- [X] T216 MEDIUM [US4] [US6] Give the model the list behind a session's first result, keep it in every context and
+  keep what a skill said where old outputs are masked (FR-104; INV-COD-12, INV-COD-52) [done 2026-12-25]
+- [X] T217 MEDIUM [US4] [US6] Keep the model's task list in Core with `task_tracker`, ask for it where a Run writes
+  none, remind it of open steps and say the list again behind a summary (research E125, D145; FR-105; INV-COD-53;
+  contracts/coding-tools.md, section 15) [done 2026-12-25]
+- [X] T218 MEDIUM [US9] [US11] Show the list and name the skills in the SDK's command line and editor mode (012:
+  T023; contracts/clients-and-self-hosting.md, section 3; FR-105) [done 2026-12-25]
+
 ## Dependencies
 
 - Phase 1 depends on nothing and can start at once. Phase 2a needs spec 014 (merged) and uses spec

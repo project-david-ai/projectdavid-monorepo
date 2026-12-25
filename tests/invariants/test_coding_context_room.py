@@ -184,6 +184,7 @@ def _engine(
     """A worker of the Run, with a stand-in for the model that writes a summary, and for the
     provider, which counts ``counted`` tokens more than the estimate."""
     monkeypatch.delenv("MODEL_LIMITS", raising=False)
+    condensing._two_tools_alone(monkeypatch)
 
     async def summariser(messages, max_tokens):
         if asked is not None:
