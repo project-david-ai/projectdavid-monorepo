@@ -78,6 +78,7 @@ from projectdavid.events import (
     CodingResultEvent,
     CodingSteeringEvent,
     CodingStreamEvent,
+    CodingTasksEvent,
     ContentEvent,
     StreamEvent,
     WebStatusEvent,
@@ -114,6 +115,10 @@ INSTRUCTIONS = (
 WORKSPACE = "/workspace"
 #: The arguments of a call to an MCP server that its line shows; a question shows all of them.
 SHOWN_ARGUMENTS = 200
+#: The skills that the line about them names.
+SHOWN_SKILLS = 10
+#: How a task of the model's list stands, as the terminal marks it.
+TASK_MARKS = {"done": "[x]", "in_progress": "[~]", "todo": "[ ]"}
 #: The blank lines in a row that a call shows, and the blanks in a row on a line: of more it says how
 #: many there are, because they can push what stands behind them, or above them, out of sight.
 SHOWN_BLANK_LINES = 3
@@ -1139,6 +1144,8 @@ def call_line(
     outside = None if isinstance(event, CodingExploreEvent) else outside_line(event)
     if outside is not None:
         return outside.rstrip()
+    if event.operation == "skill":
+        return f"[skill] {exact_line(getattr(event, 'name', None))}".rstrip()
     if event.tool != "terminal":
         path = exact_line(event.path)
         return f"[{event.operation or event.tool or '?'}] {path}".rstrip()
@@ -1161,14 +1168,26 @@ def call_line(
 def result_facts(event: CodingResultEvent, commands: Commands) -> List[str]:
     """What is worth showing of a coding call's end: an exit code other than 0, a refusal or a
     failure, output that was cut, the hosts that the egress proxy refused, the session's pushes,
-    a session that is new, the repository's file that the model was given, and the commands in
-    the background that ended since the last call.
+    a session that is new, the repository's file and skills that the model was given, and the
+    commands in the background that ended since the last call.
     """
     facts: List[str] = []
     if event.new_session:
         facts.append("new session: nothing of the last one runs any more")
     if event.guide:
         facts.append(f"the model was given {event.guide['file']}")
+    if event.skills:
+        names = event.skills["names"]
+        listed = ", ".join(exact_line(name) for name in names[:SHOWN_SKILLS])
+        more = (
+            f" and {len(names) - SHOWN_SKILLS} more"
+            if len(names) > SHOWN_SKILLS
+            else ""
+        )
+        facts.append(
+            f"the model was given {len(names)} skill{'' if len(names) == 1 else 's'}: "
+            f"{listed}{more}"
+        )
     if event.outcome == "ok":
         if event.exit_code not in (None, 0):
             facts.append(f"exit {event.exit_code}")
@@ -1194,6 +1213,28 @@ def result_facts(event: CodingResultEvent, commands: Commands) -> List[str]:
             f"{_short(push.get('old_commit'))}..{_short(push.get('new_commit'))}"
         )
     return facts
+
+
+def task_lines(tasks: List[Dict[str, str]]) -> List[str]:
+    """The model's task list as it just wrote it: what is done, what it works on, and what is
+    left."""
+    if not tasks:
+        return ["[tasks] the list is empty"]
+    done = sum(task["status"] == "done" for task in tasks)
+    return [f"[tasks] {done} of {len(tasks)} done"] + [
+        f"  {TASK_MARKS[task['status']]} {exact_line(task['title'])}" for task in tasks
+    ]
+
+
+def tasks_at_end(tasks: List[Dict[str, str]]) -> List[str]:
+    """What the task list says once the Run has ended: what is done and what is not."""
+    if not tasks:
+        return []
+    left = [task for task in tasks if task["status"] != "done"]
+    if not left:
+        return [f"Tasks: all {len(tasks)} done."]
+    said = f"Tasks: {len(tasks) - len(left)} of {len(tasks)} done. Not done:"
+    return [said] + [f"  {exact_line(task['title'])}" for task in left]
 
 
 def stream_note(event: CodingStreamEvent) -> Optional[str]:
@@ -1323,6 +1364,8 @@ class Terminal:
         self._tools: Dict[str, str] = {}
         #: By Action, the last answer of a call that is no command, until its result is known.
         self._answers: Dict[str, str] = {}
+        #: The task list of the Run as the model wrote it last.
+        self.tasks: List[Dict[str, str]] = []
         self._commands = Commands()
         #: The lines read by ``listen``'s thread, and whether the input has ended.
         self._lines: Optional["queue.Queue[str]"] = None
@@ -1431,6 +1474,11 @@ class Terminal:
             shown = explore_line(event)
             if shown:
                 self.line(shown)
+        elif isinstance(event, CodingTasksEvent):
+            if event.tasks != self.tasks:
+                self.tasks = list(event.tasks)
+                for line in task_lines(self.tasks):
+                    self.line(line)
         elif isinstance(event, WebStatusEvent) and event.status == "failed":
             # A web tool's own word on a call: the call's result says how it ended.
             if event.tool_call_id is None:
@@ -1860,6 +1908,7 @@ class CodeCommand:
                 ui.note(TEXT_STEERING_APPROVE)
         prompt = options.prompt
         while True:
+            ui.tasks = []
             message_id, run_id = agent.start_run(thread_id, assistant_id, prompt, model)
             try:
                 left = asyncio.run(
@@ -1895,6 +1944,8 @@ class CodeCommand:
                     f"The Run ended as {status_text}" + (f": {error}" if error else ".")
                 )
             code = EXIT_OK if status_text == "completed" else EXIT_FAILED
+            for line in tasks_at_end(ui.tasks):
+                ui.note(line)
             if not left:
                 break
             # Messages that came after the Run's last step (tasks T079): the user may send

@@ -9,6 +9,7 @@ from projectdavid import (
     CodingExploreEvent,
     CodingOutputEvent,
     CodingResultEvent,
+    CodingTasksEvent,
 )
 from projectdavid.clients.synchronous_inference_wrapper import (
     SynchronousInferenceStream,
@@ -429,3 +430,34 @@ def test_an_explore_frame_of_the_wrong_shape_keeps_only_well_typed_values(stream
     assert event.tasks is None and event.explorer is None
     assert event.explorer_run_id is None and event.outcome is None
     assert event.report_chars is None
+
+
+def test_a_task_list_and_the_skills_of_a_repository_are_events(stream):
+    about = {"run_id": "run_1"}
+    tasks = [
+        {"title": "Read", "status": "done"},
+        {"title": "Fix", "status": "todo", "notes": "calc.py"},
+    ]
+    listed, result = [
+        stream._map_chunk_to_event(frame)
+        for frame in (
+            {
+                "type": "coding_tasks",
+                "action_id": "act_1",
+                "tasks": [*tasks, {"title": 1, "status": "done"}, {"title": "x"}, "x"],
+                **about,
+            },
+            {
+                "type": "coding_result",
+                "action_id": "act_2",
+                "outcome": "ok",
+                "skills": {"count": 1, "names": ["deploy"]},
+                **about,
+            },
+        )
+    ]
+
+    assert isinstance(listed, CodingTasksEvent)
+    assert (listed.action_id, listed.tasks) == ("act_1", tasks)
+    assert str(listed) == "1 of 2 tasks done"
+    assert result.skills == {"count": 1, "names": ["deploy"]}

@@ -58,6 +58,7 @@ from acp.interfaces import Client
 from acp.schema import (
     AgentCapabilities,
     AgentMessageChunk,
+    AgentPlanUpdate,
     AllowedOutcome,
     AudioContentBlock,
     ClientCapabilities,
@@ -69,6 +70,7 @@ from acp.schema import (
     InitializeResponse,
     NewSessionResponse,
     PermissionOption,
+    PlanEntry,
     PromptResponse,
     ResourceContentBlock,
     SessionMode,
@@ -117,6 +119,7 @@ from projectdavid.events import (
     CodingOutputEvent,
     CodingResultEvent,
     CodingStreamEvent,
+    CodingTasksEvent,
     ContentEvent,
     StreamEvent,
     WebStatusEvent,
@@ -163,6 +166,8 @@ SKIP = "skip"
 #: The permission to run a call that waits (approve mode), and the ends of one that did not run.
 RUN = "run"
 NOT_RUN = ("declined", "expired")
+#: A task's status in the protocol's plan.
+PLAN_STATUS = {"todo": "pending", "in_progress": "in_progress", "done": "completed"}
 
 ToolKind = Literal["read", "edit", "execute", "search", "fetch", "other"]
 #: A file_editor operation's words in a tool call's title, and the call's kind.
@@ -191,7 +196,7 @@ OUTSIDE_ANSWERS = {
 #: Beside a change whose text holds characters that the editor may not show.
 TEXT_UNSEEN = "The change holds characters that nobody would see in it: {}."
 
-Update = Union[AgentMessageChunk, ToolCallStart, ToolCallProgress]
+Update = Union[AgentMessageChunk, AgentPlanUpdate, ToolCallStart, ToolCallProgress]
 PromptBlock = Union[
     TextContentBlock,
     ImageContentBlock,
@@ -577,6 +582,17 @@ class CodingAcpAgent:
                 await self._say(session, f"[{said}]")
         elif isinstance(event, CodingExploreEvent):
             await self._explore(session, event)
+        elif isinstance(event, CodingTasksEvent):
+            # The model's task list, which the editor shows as the agent's plan.
+            entries = [
+                PlanEntry(
+                    content=exact_line(task["title"]),
+                    priority="medium",
+                    status=PLAN_STATUS[task["status"]],
+                )
+                for task in event.tasks
+            ]
+            await self._update(session, AgentPlanUpdate(entries=entries))
         elif isinstance(event, WebStatusEvent) and event.status == "failed":
             # A web tool's own word on a call: the call's result says how it ended.
             if event.tool_call_id is None:
@@ -602,6 +618,8 @@ class CodingAcpAgent:
             if event.arguments:
                 content = [_shown(_fenced(exact(event.arguments), "json"))]
                 session.calls[call_id].proposed = [*content]
+        elif event.operation == "skill":
+            title, kind = f"Use the skill {_code(event.name)}", "read"
         elif event.tool == "terminal":
             kind = "execute"
             where = "the terminal"

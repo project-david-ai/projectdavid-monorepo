@@ -78,3 +78,11 @@ the `projectdavid` package.
 ## Phase 8: all of a call that waits (2026-12-23)
 
 - [X] T022 Show all of a call before the question about it, and close GAP-127 on the client's side (016 T157): the CLI's `--approve` shows every line of a command, of a change and of a server's arguments, with the size of a long one in its question, what nobody would see written out, and the call beside its question where the transcript goes to a file; the ACP mode writes such characters out and names them beside a diff; no method, field or status added, so PI-11 is unchanged; their tests are the package's own (`tests/unit/test_code_cli.py` and `tests/unit/test_code_acp.py`), and two in `tests/invariants` on the frames of the real engine [done 2026-12-23]
+
+## Phase 9: skills and a task list (2026-12-25)
+
+- [X] T023 Record what the client shows of a coding Run's skills and task list (016 T218): `CodingTasksEvent` for the
+  `coding_tasks` frame, `skills` on `CodingResultEvent`, the CLI's lines for the list and at the end of a Run, and the
+  ACP mode's plan; no method or status added, so PI-11 is unchanged; their tests are the package's own
+  (`tests/unit/test_coding_events.py`, `tests/unit/test_code_cli.py` and `tests/unit/test_code_acp.py`) [done
+  2026-12-25]
