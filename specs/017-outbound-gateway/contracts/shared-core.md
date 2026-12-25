@@ -26,7 +26,7 @@ code to its new place with no rule changed (research D12).
 
 | Plane | Its own |
 |---|---|
-| coding egress proxy | TLS termination with the deployment CA, the session's allow-list, the rules per request (downloads only, no credential header from the guest), the owner's credentials that Core hands it and the one header it adds (spec 016 T047), the cache of anonymous downloads (T083), the control protocol with Core and the sandbox, `CODING_EGRESS_*` settings, the CA key |
+| coding egress proxy | TLS termination with the deployment CA, the session's allow-list, the rules per request (downloads only, no credential from the guest), the owner's credentials that Core hands it and the one header it adds (spec 016 T047), the cache of anonymous downloads (T083), the control protocol with Core and the sandbox, `CODING_EGRESS_*` settings, the CA key |
 | git proxy | git's smart HTTP protocol, grants from Core, the pack reader and push proofs, the installation tokens, the git host, `CODING_GIT_*` settings |
 | agent egress plane | the tunnel head, the checks per purpose, the search host list, the relay, `AGENT_EGRESS_*` settings, no credential |
 

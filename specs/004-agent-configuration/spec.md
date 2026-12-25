@@ -163,8 +163,9 @@ Full model: [data-model.md](data-model.md).
   ([014](../014-agent-harness/spec.md)): a Run copies it when it is created and keeps it, so
   switching the Assistant on later starts nothing for a Run that exists (INV-HRN-01); the engine
   reads the setting once per call, so switching it off in the middle of a Run opens no session for
-  the next call (014 research, M3). `Assistant.max_turns` stays
-  advisory (only the research workers read it); making it a limit changes ordinary chat and is
+  the next call (014 research, M3). `Assistant.max_turns` is the budget of the Assistant's coding
+  Runs when it is more than one ([016](../016-coding-agent/spec.md), INV-COD-38) and of its research
+  workers. For every other Run it stays advisory; making it a limit there changes ordinary chat and is
   the maintainer's decision (014 tasks, T017).
 - The Assistant's declaration is the one input of the decision about which tools a model may call
   ([015](../015-execution-authority/spec.md), INV-AUT-01 and INV-AUT-09): the declared tool types

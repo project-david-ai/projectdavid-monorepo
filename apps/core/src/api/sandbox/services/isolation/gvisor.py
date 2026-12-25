@@ -42,6 +42,7 @@ from typing import Any, Callable, Mapping, Sequence
 from .base import (
     EGRESS_GUEST_PATH,
     GIT_GUEST_PATH,
+    HOSTS_GUEST_PATH,
     SHELL_COMMAND,
     Launched,
     LaunchRequest,
@@ -451,6 +452,26 @@ def build_session_spec(
             ],
         }
     )
+    if request.start_dir is not None:
+        # What the workspace was at the start of its thread: the session can read it and
+        # nothing in it can change it (INV-COD-42).
+        mounts.append(
+            {
+                "destination": request.start_path,
+                "type": "bind",
+                "source": request.start_dir,
+                "options": ["rbind", "ro", "nosuid", "nodev"],
+            }
+        )
+    if request.hosts is not None:
+        mounts.append(
+            {
+                "destination": HOSTS_GUEST_PATH,
+                "type": "bind",
+                "source": request.hosts,
+                "options": ["rbind", "ro", "nosuid", "nodev", "noexec"],
+            }
+        )
     if request.egress_dir is not None:
         # A session with network (phase 2b): its own socket and the CA's certificate, alone
         # and read-only; runsc gets --host-uds=open for this session only (runsc_command).
@@ -833,6 +854,13 @@ class GVisorRuntime(SandboxRuntime):
                         if request.git_dir is not None
                         else None
                     ),
+                    start_dir=(
+                        os.path.realpath(request.start_dir)
+                        if request.start_dir is not None
+                        else None
+                    ),
+                    start_path=request.start_path,
+                    hosts=request.hosts,
                 ),
                 use_cgroups=settings.use_cgroups,
             ),

@@ -7,13 +7,16 @@ import logging
 import os
 import runpy
 import uuid
+from collections import namedtuple
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
 
+from src.api.entities_api.clients.call_faults import UnreadCall
 from src.api.entities_api.clients.delta_normalizer import DeltaNormalizer
+from src.api.entities_api.services.coding_condensation import turn_note
 
 ROOT = Path(__file__).resolve().parents[2] / "src/api/entities_api/orchestration"
 HISTORY = runpy.run_path(str(ROOT / "mixins/g97_native_history.py"))
@@ -123,6 +126,7 @@ def worker_factory(monkeypatch):
             **HISTORY,
             "os": os,
             "LOG": log,
+            "UnreadCall": UnreadCall,
             "DeltaNormalizer": DeltaNormalizer,
             "StreamState": lambda: SimpleNamespace(
                 current_block=None,
@@ -137,6 +141,7 @@ def worker_factory(monkeypatch):
                 pending_action=SimpleNamespace(value="pending_action"),
             ),
             "is_multimodal": lambda ctx: False,
+            "turn_note": turn_note,
         },
     )
     update_stream_state = load_method(
@@ -151,6 +156,12 @@ def worker_factory(monkeypatch):
         "_flag_empty_turn",
         {"LOG": log},
     )
+    judge_turn = load_method(
+        "engine/orchestrator_core.py",
+        "OrchestratorCore",
+        "_judge_turn",
+        {"TurnEnd": namedtuple("TurnEnd", "kept ends")},
+    )
     worker_type = type(
         "TogetherDefaultWorker",
         (),
@@ -158,6 +169,7 @@ def worker_factory(monkeypatch):
             "stream": stream,
             "_update_stream_state": update_stream_state,
             "_flag_empty_turn": flag_empty_turn,
+            "_judge_turn": judge_turn,
             "_completion_budget": load_method(
                 "mixins/coding_mixin.py", "CodingMixin", "_completion_budget", {}
             ),

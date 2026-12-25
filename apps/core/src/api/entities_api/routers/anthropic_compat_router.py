@@ -13,9 +13,10 @@ from __future__ import annotations
 import asyncio
 
 from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import StreamingResponse
 
 from src.api.entities_api.routers.openai_compat_router import (
+    JSONReply,
     _begin,
     _line,
     _read_body,
@@ -38,8 +39,8 @@ from src.api.entities_api.services.openai_compat_service import (
 router = APIRouter()
 
 
-def _error(error: CompatError, headers: dict, request_id: str) -> JSONResponse:
-    return JSONResponse(
+def _error(error: CompatError, headers: dict, request_id: str) -> JSONReply:
+    return JSONReply(
         status_code=error.status,
         content=error_body(error, request_id),
         headers={**headers, **error.headers},
@@ -92,7 +93,7 @@ async def create_message(request: Request):
         producer.abandon()
         line.emit()
     # Sent only now: after the provider's final usage and, for a managed model, settlement.
-    return JSONResponse(reply.body(), headers=headers)
+    return JSONReply(reply.body(), headers=headers)
 
 
 async def _message_stream(producer, first, reply, line):

@@ -15,10 +15,10 @@ import httpx
 import pytest
 
 from src.api.entities_api.clients import ollama_client
+from src.api.entities_api.clients.call_faults import ProviderFault
 from src.api.entities_api.orchestration.workers.base_workers.DEPRECATED_ollama_default_base import (
     OllamaDefaultBaseWorker,
 )
-from src.api.entities_api.utilities.safe_errors import STREAM_FAILED
 
 
 def capture_ollama(monkeypatch) -> list:
@@ -65,6 +65,8 @@ def worker(assistant_config: dict) -> SimpleNamespace:
         _shunt_to_redis_stream=AsyncMock(),
     )
     w.start_cancellation_monitor = Mock(return_value=asyncio.Event())
+    w._judge_turn = OllamaDefaultBaseWorker._judge_turn.__get__(w)
+    w._flag_empty_turn = OllamaDefaultBaseWorker._flag_empty_turn.__get__(w)
     w._stream_ollama_raw = OllamaDefaultBaseWorker._stream_ollama_raw.__get__(w)
     w._handle_chunk_accumulation = (
         OllamaDefaultBaseWorker._handle_chunk_accumulation.__get__(w)
@@ -112,7 +114,7 @@ def test_a_run_whose_assistant_sets_no_top_p_leaves_ollama_its_own(monkeypatch):
     assert "top_p" not in sent[0]["options"]
 
 
-def test_the_stream_error_is_still_the_fixed_text_when_ollama_fails(monkeypatch):
+def test_what_a_failing_ollama_says_stays_in_the_log(monkeypatch):
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(500, content=b"model runner crashed at /srv/models")
 
@@ -122,8 +124,10 @@ def test_the_stream_error_is_still_the_fixed_text_when_ollama_fails(monkeypatch)
     monkeypatch.setattr(ollama_client, "httpx", SimpleNamespace(AsyncClient=client))
     w = worker({"top_p": 1.0, "temperature": 0.2, "max_tokens": None})
 
-    events = run(w)
+    # the worker hands the failure to the engine, which ends the Run in its own fixed words
+    with pytest.raises(ProviderFault) as failed:
+        run(w)
 
-    errors = [e for e in events if e.get("type") == "error"]
-    assert errors == [{"type": "error", "content": STREAM_FAILED, "run_id": "run"}]
+    assert str(failed.value) == "Ollama answered with HTTP 500."
+    w.finalize_conversation.assert_not_awaited()
     w._native_exec.update_run_status.assert_not_awaited()

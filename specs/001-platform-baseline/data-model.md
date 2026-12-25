@@ -4,7 +4,7 @@ Reverse-engineered from `packages/orm` (the shared persistence model), `packages
 published request and response language), `apps/core` (the services that enforce the rules) and
 `packages/sdk` (the main client). Invariant ids refer to
 [contracts/invariants.md](contracts/invariants.md); the catalogue behind it is
-`tests/invariants/invariants.yaml`. Each context's own spec holds its detailed data model
+`tests/invariants/invariants.yaml` (its gaps in `gaps.yaml`). Each context's own spec holds its detailed data model
 (`specs/0NN-<context>/data-model.md`); this file keeps the map and the flows between contexts.
 
 ## Context map
@@ -21,7 +21,7 @@ published request and response language), `apps/core` (the services that enforce
 | Tool integration | McpServerRegistration; OutboundOrigin (value object); McpConnection (pinned session) | `outbound_network_policy.py`, `mcp_registration_service.py`, `orchestration/mcp_outbound_transport.py`, `web_reader.py` | Anti-corruption layer between tenants, models and the network | [009](../009-tool-integration/spec.md) |
 | Training | TrainingJob; FineTunedModel | `apps/core/src/api/training/services/training_service.py`, `services/inference_resolver.py` (the owner check on inference) | Customer of identity; supplier of inference (its fine-tuned models, to their owner only) | [010](../010-training/spec.md) |
 | Distribution | License | `packages/platform/projectdavid_platform/license_validator.py` | Separate deployment concern (operator CLI) | [011](../011-distribution-licensing/spec.md) |
-| Client SDK | RunMonitor | `packages/sdk/src/projectdavid/utils/run_monitor.py` | Conformist consumer of the published run language | [012](../012-client-sdk/spec.md) |
+| Client SDK | RunMonitor, CommandLineClient | `packages/sdk/src/projectdavid/utils/run_monitor.py`, `packages/sdk/src/projectdavid_code/__init__.py` | Conformist consumer of the published run language | [012](../012-client-sdk/spec.md) |
 | Execution sandbox | ExecutionSandbox; SandboxWorkspace; IsolationPolicy (value object) | `apps/core/src/api/sandbox/services/isolation/*`, `code_execution_service.py`, `shell_session.py`, and the compose files that start the sandbox container | Supplier to runs (the code interpreter tool); anti-corruption layer between tenants and the code a model wrote | [013](../013-execution-sandbox/spec.md) |
 | Agent harness | AgentSession; ExecutionLease; AgentCheckpoint (rules over the Run, its Actions and the ledger's epochs, actors and events; no table of their own) | `harness/*`, `daemons/agent_run_recovery.py`, and the hooks in `orchestrator_core.py`, `runs_service.py`, `actions_service.py`, `native_execution_service.py`, `routers/runs_router.py` | Conformist to runs and the ledger: extends both through their own services and adds a read route; supplier of the operator's progress view | [014](../014-agent-harness/spec.md) |
 | Execution authority | ToolAuthority; RunBookkeeping; ExecutionBoundary (rules over the Assistant's `tools`, the Run's metadata and owner, and the routes; no table of their own) | `services/tool_authority.py`, `services/run_metadata_policy.py`, `services/api_key_policy.py`, `services/assistant_access.py`, and the places that read them: `orchestration/mixins/tool_routing_mixin.py`, `consumer_tool_handlers_mixin.py`, `services/runs_service.py`, `message_service.py`, `native_execution_service.py`, `dependencies.py`, `api/training/dependencies.py`, `cache/web_cache.py`, the workers, `assistants_service.py`, `utilities/mint_computer_ticket.py`, `daemons/run_metadata_audit.py` | Cross-cutting and decoupled: a leaf that every execution mode consumes (the harness included) and that imports none of them; conformist to the Assistant's declaration and the Run's owner | [015](../015-execution-authority/spec.md) |
@@ -45,7 +45,11 @@ existing contexts only: identity (INV-IAM-10), accounting (INV-INF-08 to INV-INF
 the row of inference accounting, and a managed call that runs to its end whoever stops reading
 it) and training (INV-TRN-03, the owner check in the row of training); its route's Responses API
 added INV-INF-15 to accounting on 2026-12-19 (016: T048), and its Anthropic Messages API added
-INV-INF-16 on 2026-12-20 (016: T076).
+INV-INF-16 on 2026-12-20 (016: T076). Prompt caching added a rule to each of three contexts on
+2026-12-23 (016: T114): INV-RUN-08 to runs, INV-CNV-10 to conversation and INV-INF-18 to accounting.
+The form in which a model is asked for its calls added INV-RUN-09 to runs the same day (005: T058), and how
+a model's reply ended INV-COD-39 to this context and INV-RUN-10 to runs (016: T116, 005: T059). What Core's
+log may hold of a run added INV-RUN-11 (005: T062).
 
 The outbound gateway's context (`gateway`, [017](../017-outbound-gateway/spec.md)) entered the
 catalogue and this map on 2026-12-20 (017: T016): INV-GWY-01 to INV-GWY-06, with INV-ARC-04 of
@@ -77,9 +81,10 @@ several contexts at once.
 ### Conversation
 
 - **Thread** (root): owner (fixed at creation), participants, metadata, **Message** entities
-  (role, content, attachments, sender, `sequence_no`). Invariants: INV-CNV-01 to 08. Messages are
-  inside the Thread boundary because ownership, ordering and attachment rules are all decided by
-  the thread.
+  (role, content, attachments, sender, `sequence_no`). Invariants: INV-CNV-01 to 08, INV-CNV-10. Messages
+  are inside the Thread boundary because ownership, ordering and attachment rules are all decided by
+  the thread. Redis holds a copy of a thread's newest messages for an hour, from which a Run's first call
+  is made; it is the thread's own, whole or its end (INV-CNV-10).
 - **Scratchpad** (root): one per thread, owner = thread owner (INV-CNV-09).
 
 ### Agent configuration
@@ -94,16 +99,19 @@ several contexts at once.
 - **Run** (root): owner, thread, assistant, effective model, status
   (`queued`, `in_progress`, `action_required` (enum member `pending_action`), `cancelling`,
   `completed`, `failed`, `cancelled`, `expired`), terminal timestamps, usage (read model),
-  **Action** entities (tool calls awaiting results). Invariants: INV-RUN-01 to 07.
+  **Action** entities (tool calls awaiting results). Invariants: INV-RUN-01 to 12.
 - Lifecycle (state machine): `queued -> in_progress -> {action_required <-> in_progress} ->
   {completed | failed | cancelled | expired}`; a terminal run may re-enter an active epoch only
   through the ledger's explicit new attempt, and a cancelled run never transitions again
   (INV-RUN-05). Status writes go through `_apply_status_transition`, which moves timestamps with
-  the status, and its engine writes no field of a cancelled run (INV-RUN-04). A model turn of the
-  DeepSeek, Qwen or default worker that ends with no reply and no tool call completes no run: the
-  engine asks once more and then fails the run (PI-13). A prompt that Core writes as text itself
+  the status, and its engine writes no field of a cancelled run (INV-RUN-04). A model turn that ends with
+  no reply and no tool call completes no run: the
+  engine asks once more and then fails the run (PI-13). Nor does a call to the model that failed: every
+  worker raises what fails, and the engine alone ends the run (INV-RUN-10). A prompt that Core writes as text itself
   carries every tool call and result of the run, and two calls written back to back stay two calls
-  (PI-17).
+  (PI-17). What a run sends its model grows at its end, so a host that keeps prompts can serve each call
+  from the one before it (INV-RUN-08). A model is asked for its calls in the form that its worker reads:
+  the managed ones, whose calls come as data, are told nothing of a call written as text (INV-RUN-09).
 
 ### Execution ledger
 
@@ -121,8 +129,9 @@ several contexts at once.
 
 - **InferenceUsageAttempt** (root): attempt id, owner, provider, models, run lineage (run, root
   run, epoch, actor, provider key), transport status (`pending -> streaming -> terminal`),
-  authority (`provider_reported`, `estimated`, `unavailable`), token counts, finality.
-  INV-INF-01 to 03, PI-03, PI-04.
+  authority (`provider_reported`, `estimated`, `unavailable`), token counts (the input read from a host's
+  prompt cache and the input written to it among them), finality. INV-INF-01 to 03, PI-03, PI-04. A request
+  to a managed model whose host may serve a prompt again begins with its owner's mark (INV-INF-18).
 - **ProviderKey** (root): owner, provider, keyed fingerprint, credential reference, revocation.
   INV-INF-04, INV-INF-05, INV-INF-07, PI-09.
 - **Credential** (root): owner, kind, encryption version, encrypted payload. INV-INF-06.
@@ -322,7 +331,7 @@ several contexts at once.
 | PI-10 | Signed download links: owner-minted, unalterable, bounded, fail closed | identity, knowledge | enforced (GAP-07 and GAP-14 closed) |
 | PI-11 | The SDK monitor recognises every published status | runs, sdk | enforced (GAP-09 closed) |
 | PI-12 | Purge never deletes evidence-bearing runs | runs, ledger | enforced |
-| PI-13 | A model turn with no reply and no tool call completes no run and saves nothing (DeepSeek, Qwen and default workers) | runs, conversation | enforced (GAP-19 closed) |
+| PI-13 | A model turn with no reply and no tool call completes no run and saves nothing (every worker of the engine) | runs, conversation | enforced (GAP-19, GAP-91 and GAP-93 closed) |
 | PI-14 | One code execution is one disposable sandbox: however it ends, its process group is killed and reaped, the runtime's state is cleaned up once, the one-off workspace is removed, only regular files are uploaded and as the owner, and the client is told in fixed words | runs, sandbox | enforced (GAP-20 to GAP-25 closed) |
 | PI-15 | Whichever process ends an Agent Mode Run (the engine, the owner's cancel, the recovery program) its status, its open Actions, its outcome event, its actor and its attempt change in one transaction; a Run is never terminal while its attempt is running or an Action of it is open, and an attempt is never ended while its Run is not | runs, ledger | enforced (GAP-29 closed) |
 | PI-16 | A coding command runs only while its Run's attempt is current, in the sandbox made for that attempt, and has no effect after the attempt ends: whichever way the attempt ends, Core asks the sandbox, once the ending has committed, to close the attempt's session, whose processes are killed; a later call is refused at admission and closes what is left | coding, harness, sandbox | enforced |

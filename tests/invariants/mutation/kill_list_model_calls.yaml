@@ -1,0 +1,851 @@
+# Required mutation kill list, part 6: the calls that a coding Run makes to its model, one after
+# another (spec 016, phases 10 and 11; GAP-80 to GAP-85): what the model writes beside its calls goes
+# back to it with them (INV-COD-35), an answer that breaks off is asked for again (INV-COD-36), the
+# instructions name the folder that the Run's environment has (INV-COD-01), a Run loses no time of its
+# own between two calls and a prompt cache can serve it (INV-COD-37), and the model knows how many
+# steps it has and how a task ends (INV-COD-38). Same schema as kill_list.yaml, whose header describes
+# it; read after kill_list_limits.yaml.
+version: 1
+mutants:
+  # ---------------------------------------------------------------- INV-COD-35: the words beside a call
+  - id: M-COD35-01
+    invariant: INV-COD-35
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "        beside[\"text\"] = text\n"
+        replace: "        pass\n"
+    tests: [test_coding_model_calls.py::test_what_the_model_writes_beside_a_call_goes_back_to_it_with_the_call]
+    rationale: "The words are dropped, as they always were: the model meets its own calls without what it had found."
+
+  - id: M-COD35-02
+    invariant: INV-COD-35
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "    if not coding or not calls:\n        return {}\n"
+        replace: "    if not calls:\n        return {}\n    coding = coding or {}\n"
+    tests: [test_coding_model_calls.py::test_a_reply_is_words_beside_a_call_only_in_a_coding_runs_turn_with_calls]
+    rationale: "Every Run keeps words beside its calls, so an ordinary chat's record changes."
+
+  - id: M-COD35-03
+    invariant: INV-COD-35
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "    if not coding or not calls:\n        return {}\n"
+        replace: "    if not coding:\n        return {}\n"
+    tests: [test_coding_model_calls.py::test_a_reply_is_words_beside_a_call_only_in_a_coding_runs_turn_with_calls]
+    rationale: "A turn without a call keeps its reply twice."
+
+  - id: M-COD35-04
+    invariant: INV-COD-35
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "    if text and not (text.startswith((\"{\", \"```\")) and text.endswith((\"}\", \"```\"))):\n"
+        replace: "    if text:\n"
+    tests: [test_coding_model_calls.py::test_a_reply_is_words_beside_a_call_only_in_a_coding_runs_turn_with_calls]
+    rationale: "A call that a model wrote as text comes back to it a second time, beside itself."
+
+  - id: M-COD35-05
+    invariant: INV-COD-35
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "    if text and not (text.startswith((\"{\", \"```\")) and text.endswith((\"}\", \"```\"))):\n"
+        replace: "    if text and not text.startswith((\"{\", \"```\")):\n"
+    tests: [test_coding_model_calls.py::test_a_reply_is_words_beside_a_call_only_in_a_coding_runs_turn_with_calls]
+    rationale: "Words that begin with a command's block are taken for a call and dropped."
+
+  - id: M-COD35-06
+    invariant: INV-COD-35
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "    if role != \"assistant\" or not run_id or not isinstance(meta_data, Mapping):\n"
+        replace: "    if role != \"assistant\" or not isinstance(meta_data, Mapping):\n"
+    tests: [test_coding_model_calls.py::test_no_other_run_and_no_clients_message_has_such_words]
+    rationale: "A client writes the key into a message's metadata, and the model reads the client's words as its own."
+
+  - id: M-COD35-07
+    invariant: INV-COD-35
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "    if role != \"assistant\" or not run_id or not isinstance(meta_data, Mapping):\n"
+        replace: "    if not run_id or not isinstance(meta_data, Mapping):\n"
+    tests: [test_coding_model_calls.py::test_no_other_run_and_no_clients_message_has_such_words]
+    rationale: "A message of a person's that the engine wrote can hold words of the model."
+
+  - id: M-COD35-08
+    invariant: INV-COD-35
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "    return text if isinstance(text, str) and text else None\n"
+        replace: "    return text if text else None\n"
+    tests: [test_coding_model_calls.py::test_no_other_run_and_no_clients_message_has_such_words]
+    rationale: "A stored value that is no text reaches the provider as a message's content."
+
+  - id: M-COD35-09
+    invariant: INV-COD-35
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "        return \"\\n\".join([f\"Assistant:\\n{note}\", *rendered] if note else rendered)\n"
+        replace: "        return \"\\n\".join(rendered)\n"
+    tests: [test_coding_model_calls.py::test_masking_keeps_the_words_and_a_summary_is_told_them]
+    rationale: "A summary is written without what the model had found, only from its commands and their output."
+
+  - id: M-COD35-10
+    invariant: INV-COD-35
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "                if note and payload.get(\"tool_calls\")\n"
+        replace: "                if note\n"
+    tests: [test_coding_model_calls.py::test_no_other_run_and_no_clients_message_has_such_words]
+    rationale: "A message that holds no call loses its text to words that were stored beside it."
+
+  - id: M-COD35-11
+    invariant: INV-COD-35
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "                    with_note(message, payload),\n"
+        replace: "                    payload,\n"
+    tests: [test_coding_model_calls.py::test_what_the_model_writes_beside_a_call_goes_back_to_it_with_the_call]
+    rationale: "The words are stored and never read again."
+
+  - id: M-COD35-12
+    invariant: INV-COD-35
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "        if note and (not run_id or user_id is not None or role != \"assistant\"):\n"
+        replace: "        if note and role != \"assistant\":\n"
+    tests: [test_coding_model_calls.py::test_no_other_run_and_no_clients_message_has_such_words]
+    rationale: "A route can store words as the model's."
+
+  - id: M-COD35-13
+    invariant: INV-COD-35
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "            if note:\n                from src.api.entities_api.services.coding_condensation import NOTE_KEY\n"
+        replace: "            if False:\n                from src.api.entities_api.services.coding_condensation import NOTE_KEY\n"
+    tests: [test_coding_model_calls.py::test_what_the_model_writes_beside_a_call_goes_back_to_it_with_the_call]
+    rationale: "The message service takes the words and does not store them."
+
+  - id: M-COD35-14
+    invariant: INV-COD-35
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "                metadata = {**metadata, NOTE_KEY: note}\n"
+        replace: "                metadata = {NOTE_KEY: note}\n                complete_message = note.get(\"text\")\n"
+    tests: [test_coding_model_calls.py::test_what_the_model_writes_beside_a_call_goes_back_to_it_with_the_call]
+    rationale: "The words replace the calls in the message's content, so every reader of the thread loses the calls."
+
+  - id: M-COD35-15
+    invariant: INV-COD-35
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "                normalized[\"content\"] = payload[\"content\"]\n"
+        replace: "                pass\n"
+    tests: [test_coding_model_calls.py::test_what_the_model_writes_beside_a_call_goes_back_to_it_with_the_call]
+    rationale: "The rules for the providers' roles blank a message of calls, and the words with it."
+
+  - id: M-COD35-16
+    invariant: INV-COD-35
+    file: apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py
+    edits:
+      - find: "            **({\"web_media_run_id\": run_id} if select_media else {}),\n            **({\"note\": note} if note else {}),\n"
+        replace: "            **({\"web_media_run_id\": run_id} if select_media else {}),\n"
+    tests: [test_coding_model_calls.py::test_what_the_model_writes_beside_a_call_goes_back_to_it_with_the_call]
+    rationale: "The words stop where a turn is saved."
+
+  - id: M-COD35-17
+    invariant: INV-COD-35
+    file: apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py
+    edits:
+      - find: "            **({\"web_media_run_id\": web_media_run_id} if web_media_run_id else {}),\n            **({\"note\": note} if note else {}),\n"
+        replace: "            **({\"web_media_run_id\": web_media_run_id} if web_media_run_id else {}),\n"
+    tests: [test_coding_model_calls.py::test_what_the_model_writes_beside_a_call_goes_back_to_it_with_the_call]
+    rationale: "The words do not reach the message service."
+
+  - id: M-COD35-18
+    invariant: INV-COD-35
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py
+    edits:
+      - find: "                    **turn_note(\n                        getattr(self, \"_coding\", None),\n                        assistant_reply,\n                        tool_calls_batch,\n                    ),\n"
+        replace: ""
+    tests: [test_coding_model_calls.py::test_what_the_model_writes_beside_a_call_goes_back_to_it_with_the_call]
+    rationale: "The worker of the Qwen models drops what the model wrote beside its calls."
+
+  - id: M-COD35-19
+    invariant: INV-COD-35
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/ergo_base.py
+    edits:
+      - find: "                    **turn_note(\n                        getattr(self, \"_coding\", None),\n                        assistant_reply,\n                        tool_calls_batch,\n                    ),\n"
+        replace: ""
+    tests: [test_coding_model_calls.py::test_what_the_model_writes_beside_a_call_goes_back_to_it_with_the_call]
+    rationale: "The worker of the Ergo and Kimi models drops what the model wrote beside its calls."
+
+  - id: M-COD35-20
+    invariant: INV-COD-35
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/gpt_oss_base.py
+    edits:
+      - find: "                    **turn_note(\n                        getattr(self, \"_coding\", None),\n                        assistant_reply,\n                        tool_calls_batch,\n                    ),\n"
+        replace: ""
+    tests: [test_coding_model_calls.py::test_what_the_model_writes_beside_a_call_goes_back_to_it_with_the_call]
+    rationale: "The worker of the GPT-OSS models drops what the model wrote beside its calls."
+
+  - id: M-COD35-21
+    invariant: INV-COD-35
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_llama_base.py
+    edits:
+      - find: "                    **turn_note(\n                        getattr(self, \"_coding\", None),\n                        assistant_reply,\n                        tool_calls_batch,\n                    ),\n"
+        replace: ""
+    tests: ["test_coding_reply_ends.py::test_every_model_is_sent_what_it_did_and_what_came_of_it[llama]"]
+    rationale: "A turn's words are lost on the Llama worker."
+
+  - id: M-COD35-22
+    invariant: INV-COD-35
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/hermes_type_default_base.py
+    edits:
+      - find: "                    **turn_note(\n                        getattr(self, \"_coding\", None),\n                        assistant_reply,\n                        tool_calls_batch,\n                    ),\n"
+        replace: ""
+    tests: ["test_coding_reply_ends.py::test_every_model_is_sent_what_it_did_and_what_came_of_it[hermes]"]
+    rationale: "A turn's words are lost on the Hermes worker."
+
+  - id: M-COD35-23
+    invariant: INV-COD-35
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_ollama_default_base.py
+    edits:
+      - find: "                    **turn_note(\n                        getattr(self, \"_coding\", None),\n                        assistant_reply,\n                        tool_calls_batch,\n                    ),\n"
+        replace: ""
+    tests: ["test_coding_reply_ends.py::test_every_model_is_sent_what_it_did_and_what_came_of_it[ollama]"]
+    rationale: "A turn's words are lost on the worker of a deployment's own Ollama models."
+
+  - id: M-COD35-24
+    invariant: INV-COD-35
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py
+    edits:
+      - find: "                    **turn_note(\n                        getattr(self, \"_coding\", None),\n                        assistant_reply,\n                        tool_calls_batch,\n                    ),\n"
+        replace: ""
+    tests: ["test_coding_reply_ends.py::test_every_model_is_sent_what_it_did_and_what_came_of_it[vllm]"]
+    rationale: "A turn's words are lost on the worker of a deployment's own vLLM models."
+
+  - id: M-COD35-25
+    invariant: INV-COD-35
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py
+    edits:
+      - find: "                        state.assistant_reply if g97_native_mode else \"\",\n"
+        replace: "                        \"\",\n"
+    tests: ["test_coding_reply_ends.py::test_every_model_is_sent_what_it_did_and_what_came_of_it[bonsai]"]
+    rationale: "The default worker's native mode loses a turn's words."
+
+  - id: M-COD35-26
+    invariant: INV-COD-35
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/deepseek_base.py
+    edits:
+      - find: "                        if self.TOOL_MESSAGE_FORMAT == \"legacy\"\n                        else state.assistant_reply\n"
+        replace: "                        if True\n                        else state.assistant_reply\n"
+    tests: ["test_coding_reply_ends.py::test_every_model_is_sent_what_it_did_and_what_came_of_it[deepseek_openai]"]
+    rationale: "The DeepSeek worker's native protocol loses a turn's words."
+
+  # ---------------------------------------------------------------- INV-COD-36: an answer that breaks off
+  - id: M-COD36-01
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "        if not self._coding or self._last_step or not is_passing(fault):\n            return None\n"
+        replace: "        return None\n"
+    tests: [test_coding_model_calls.py::test_a_coding_run_asks_its_model_again_when_an_answer_breaks_off]
+    rationale: "One answer that broke off ends the Run and throws away the work of every call before it."
+
+  - id: M-COD36-02
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "        if not self._coding or self._last_step or not is_passing(fault):\n"
+        replace: "        if self._last_step or not is_passing(fault):\n"
+    tests: [test_coding_model_calls.py::test_only_a_coding_run_asks_again_and_never_after_a_fault_of_our_own]
+    rationale: "An ordinary Agent Mode Run asks again, although nobody decided that for it."
+
+  - id: M-COD36-03
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "        if not self._coding or self._last_step or not is_passing(fault):\n"
+        replace: "        if not self._coding or self._last_step:\n"
+    tests: [test_coding_model_calls.py::test_a_refusal_is_not_asked_again]
+    rationale: "A refusal is asked again, so an owner without credit waits half a minute to hear it."
+
+  - id: M-COD36-04
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "        if self._call_faults >= len(CALL_FAULT_WAITS):\n            return None\n        self._call_faults += 1\n"
+        replace: "        self._call_faults = min(self._call_faults + 1, len(CALL_FAULT_WAITS))\n"
+    tests: [test_coding_model_calls.py::test_a_coding_run_ends_when_asking_again_does_not_help]
+    rationale: "A provider that stays away is asked until the Run has no turn left."
+
+  - id: M-COD36-05
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                    # A reply of use: the next call that fails has all its tries.\n                    self._call_faults = self._lost_replies = 0\n"
+        replace: "                    self._lost_replies = 0\n"
+    tests: [test_coding_model_calls.py::test_a_coding_run_ends_when_asking_again_does_not_help]
+    rationale: "The tries are counted over the whole Run, so a long task ends at the fourth call that a busy provider turns away."
+
+  - id: M-COD36-06
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "CALL_FAULT_WAITS = (1, 5, 20)\n"
+        replace: "CALL_FAULT_WAITS = (0, 0, 0)\n"
+    tests:
+      - test_coding_model_calls.py::test_a_coding_run_ends_when_asking_again_does_not_help
+      - test_coding_model_calls.py::test_a_coding_run_asks_its_model_again_when_an_answer_breaks_off
+    rationale: "The model is asked again at once, while the provider is still away."
+
+  - id: M-COD36-35
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "        if isinstance(fault, BrokenAnswer):\n            if not self._ask_for_another_reply():\n                return None\n            return 0 if isinstance(fault, UnreadCall) else CALL_FAULT_WAITS[0]\n"
+        replace: ""
+    tests:
+      - test_coding_model_calls.py::test_the_owner_pays_for_one_more_answer_that_breaks_off_in_a_row
+      - "test_coding_reply_ends.py::test_a_coding_run_asks_for_one_reply_more_in_a_row[broken off-broken off]"
+    rationale: "An answer that broke off is asked for three more times, and the owner pays for each."
+
+  - id: M-COD36-36
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "            return 0 if isinstance(fault, UnreadCall) else CALL_FAULT_WAITS[0]\n"
+        replace: "            return 0\n"
+    tests: [test_coding_model_calls.py::test_the_owner_pays_for_one_more_answer_that_breaks_off_in_a_row]
+    rationale: "The provider that just broke an answer off is asked again in the same second."
+
+  - id: M-COD36-37
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "        self._call_faults += 1\n        return CALL_FAULT_WAITS"
+        replace: "        self._call_faults += 1\n        self._lost_replies = 0\n        return CALL_FAULT_WAITS"
+    tests:
+      - test_coding_model_calls.py::test_the_owner_pays_for_one_more_answer_that_breaks_off_in_a_row
+      - test_coding_reply_ends.py::test_the_owner_pays_for_one_more_cut_off_reply_in_a_row
+    rationale: "A provider that is away in between gives the try back, and the owner pays for a third reply in a row."
+
+  - id: M-COD36-38
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "        self._lost_replies += 1\n"
+        replace: "        self._lost_replies += 1\n        self._call_faults = 0\n"
+    tests: [test_coding_model_calls.py::test_a_coding_run_ends_when_asking_again_does_not_help]
+    rationale: "An answer that broke off gives back all the tries of a provider that stays away."
+
+  - id: M-COD36-39
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                    if self._coding and is_passing(stream_exc):\n                        words = _what_failed(stream_exc)\n                        raise SafeError(words) from stream_exc\n\n"
+        replace: ""
+    tests: [test_coding_model_calls.py::test_the_owner_pays_for_one_more_answer_that_breaks_off_in_a_row]
+    rationale: "The owner reads that something failed inside, and not that the model's reply did not arrive whole."
+
+  - id: M-COD36-40
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/harness/recorder.py
+    edits:
+      - find: "    if text == safe_errors.REPLY_BROKEN:\n        return v.REASON_REPLY_BROKEN\n"
+        replace: ""
+    tests: [test_coding_model_calls.py::test_the_owner_pays_for_one_more_answer_that_breaks_off_in_a_row]
+    rationale: "The Run's record says that it failed, and not of what."
+
+  - id: M-COD36-41
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/clients/call_faults.py
+    edits:
+      - find: "            if self.began and is_passing(fault):\n"
+        replace: "            if is_passing(fault):\n"
+    tests:
+      - test_coding_model_calls.py::test_a_fault_is_one_of_an_answer_once_a_part_of_it_has_come
+      - test_coding_model_calls.py::test_a_coding_run_ends_when_asking_again_does_not_help
+    rationale: "A provider that is away for five seconds ends the Run, as if it had given two answers."
+
+  - id: M-COD36-42
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/clients/call_faults.py
+    edits:
+      - find: "        self.began = self.began or not (isinstance(frame, dict) and frame.get(\"error\"))\n"
+        replace: "        self.began = True\n"
+    tests:
+      - test_coding_model_calls.py::test_a_fault_is_one_of_an_answer_once_a_part_of_it_has_come
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[default]"
+    rationale: "A server that only reports that it is busy counts as one that has answered."
+
+  - id: M-COD36-43
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "        async for token in answer:\n"
+        replace: "        async for token in raw_stream:\n"
+    tests:
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[default]"
+    rationale: "An answer that broke off behind its first words counts as a call that was never answered, and is paid for four times."
+
+  - id: M-COD36-44
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "                    raise (BrokenAnswer if answer.began else ProviderFault)(\n"
+        replace: "                    raise ProviderFault(\n"
+    tests:
+      - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[default]"
+      - test_coding_reply_ends.py::test_the_vllm_client_hands_over_how_a_reply_ended
+    rationale: "An answer that ends with the report of an error counts as a call that was never answered."
+
+  - id: M-COD36-07
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "            await asyncio.sleep(1)\n            await self._native_exec.assert_execution_active(run_id)\n"
+        replace: "            await asyncio.sleep(1)\n"
+    tests: [test_coding_model_calls.py::test_the_owners_cancel_ends_the_wait_and_nothing_is_asked_after_it]
+    rationale: "A cancelled Run waits to the end and asks its model once more."
+
+  - id: M-COD36-08
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/clients/call_faults.py
+    edits:
+      - find: "    return status_code in (408, 409, 425, 429) or status_code >= 500\n"
+        replace: "    return status_code >= 500\n"
+    tests:
+      - test_coding_model_calls.py::test_a_coding_run_asks_its_model_again_when_an_answer_breaks_off
+      - test_coding_model_calls.py::test_a_failure_passes_only_when_it_says_nothing_about_the_request
+    rationale: "A provider that asks for patience (429) ends the Run."
+
+  - id: M-COD36-09
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/clients/call_faults.py
+    edits:
+      - find: "    return status_code in (408, 409, 425, 429) or status_code >= 500\n"
+        replace: "    return status_code in (408, 409, 425, 429)\n"
+    tests:
+      - test_coding_model_calls.py::test_a_coding_run_asks_its_model_again_when_an_answer_breaks_off
+      - test_coding_model_calls.py::test_a_failure_passes_only_when_it_says_nothing_about_the_request
+    rationale: "A provider that is away for a moment (503) ends the Run."
+
+  - id: M-COD36-10
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/clients/call_faults.py
+    edits:
+      - find: "    return status_code in (408, 409, 425, 429) or status_code >= 500\n"
+        replace: "    return status_code >= 400\n"
+    tests:
+      - test_coding_model_calls.py::test_a_refusal_is_not_asked_again
+      - test_coding_model_calls.py::test_a_failure_passes_only_when_it_says_nothing_about_the_request
+    rationale: "A refusal of the key or of the request is asked again."
+
+  - id: M-COD36-11
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/clients/call_faults.py
+    edits:
+      - find: "    return isinstance(exc, (PassingFault, httpx.TransportError))\n"
+        replace: "    return isinstance(exc, PassingFault)\n"
+    tests:
+      - test_coding_model_calls.py::test_a_coding_run_asks_its_model_again_when_an_answer_breaks_off
+      - test_coding_model_calls.py::test_a_failure_passes_only_when_it_says_nothing_about_the_request
+    rationale: "A connection that breaks off ends the Run."
+
+  - id: M-COD36-12
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/clients/call_faults.py
+    edits:
+      - find: "    return isinstance(exc, (PassingFault, httpx.TransportError))\n"
+        replace: "    return isinstance(exc, (PassingFault, httpx.TransportError, ValueError))\n"
+    tests:
+      - test_coding_model_calls.py::test_only_a_coding_run_asks_again_and_never_after_a_fault_of_our_own
+      - test_coding_model_calls.py::test_a_failure_passes_only_when_it_says_nothing_about_the_request
+    rationale: "A fault of Core's own is taken for the provider's and asked again."
+
+  - id: M-COD36-13
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/clients/call_faults.py
+    edits:
+      - find: "    if isinstance(exc, httpx.HTTPStatusError):\n        return is_passing_status(exc.response.status_code)\n"
+        replace: ""
+    tests: [test_coding_model_calls.py::test_a_failure_passes_only_when_it_says_nothing_about_the_request]
+    rationale: "On the transports that raise the provider's status, a busy provider ends the Run."
+
+  - id: M-COD36-14
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "                        if is_passing_status(response.status_code):\n                            raise ProviderFault(\"Inference provider unavailable.\")\n"
+        replace: ""
+    tests: [test_coding_model_calls.py::test_a_coding_run_asks_its_model_again_when_an_answer_breaks_off]
+    rationale: "The managed transport does not say that the provider was only busy or away."
+
+  - id: M-COD36-15
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "                                    raise ProviderFault(\n"
+        replace: "                                    raise RuntimeError(\n"
+    tests: [test_coding_model_calls.py::test_a_coding_run_asks_its_model_again_when_an_answer_breaks_off]
+    rationale: "An error that the provider reports in its stream ends the Run."
+
+  - id: M-COD36-16
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "                raise ProviderFault(\"Managed billing reconciliation required.\")\n"
+        replace: "                raise RuntimeError(\"Managed billing reconciliation required.\")\n"
+    tests: [test_coding_model_calls.py::test_a_coding_run_asks_its_model_again_when_an_answer_breaks_off]
+    rationale: "A stream that stops without its end ends the Run."
+
+  - id: M-COD36-17
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "                raise RuntimeError(\"Managed billing reconciliation required.\")\n"
+        replace: "                raise ProviderFault(\"Managed billing reconciliation required.\")\n"
+    tests: [test_coding_model_calls.py::test_a_refusal_is_not_asked_again]
+    rationale: "A whole answer that cannot be billed is asked for again and again, each time at a cost."
+
+  - id: M-COD36-18
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/clients/managed_billing_bridge.py
+    edits:
+      - find: "                if is_passing_status(response.status_code) and not refused:\n"
+        replace: "                if False:\n"
+    tests: [test_coding_model_calls.py::test_the_billing_client_says_which_failures_pass]
+    rationale: "A billing service that restarts ends the coding Runs that it meets."
+
+  - id: M-COD36-19
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/clients/managed_billing_bridge.py
+    edits:
+      - find: "                refused = action == \"admit\" and response.status_code == 409\n"
+        replace: "                refused = False\n"
+    tests: [test_coding_model_calls.py::test_the_billing_client_says_which_failures_pass]
+    rationale: "An admission that was refused is asked for again."
+
+  - id: M-COD36-20
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/clients/managed_billing_bridge.py
+    edits:
+      - find: "                refused = action == \"admit\" and response.status_code == 409\n"
+        replace: "                refused = response.status_code == 409\n"
+    tests: [test_coding_model_calls.py::test_the_billing_client_says_which_failures_pass]
+    rationale: "A settlement that met a conflict, which is about one attempt, ends the Run."
+
+  - id: M-COD36-21
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/clients/managed_billing_bridge.py
+    edits:
+      - find: "            raise ProviderFault(_UNAVAILABLE) from None\n"
+        replace: "            raise RuntimeError(_UNAVAILABLE) from None\n"
+    tests: [test_coding_model_calls.py::test_the_billing_client_says_which_failures_pass]
+    rationale: "A billing service that cannot be reached for a moment ends the Run."
+
+  - id: M-COD36-22
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "                    raise BrokenAnswer(\"Native tool calls disagree with finish reason\")\n"
+        replace: "                    raise ValueError(\"Native tool calls disagree with finish reason\")\n"
+    tests:
+      - test_coding_model_calls.py::test_a_coding_run_asks_its_model_again_when_an_answer_breaks_off
+      - test_coding_model_calls.py::test_every_answer_that_the_stream_reader_refuses_may_be_asked_for_again
+    rationale: "A turn whose finish reason denies its calls ends the Run."
+
+  - id: M-COD36-23
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "                raise BrokenAnswer(\"Unexpected native inference frame\")\n"
+        replace: "                raise ValueError(\"Unexpected native inference frame\")\n"
+    tests: [test_coding_model_calls.py::test_every_answer_that_the_stream_reader_refuses_may_be_asked_for_again]
+    rationale: "A frame that the reader does not know ends the Run, although the next answer may be whole."
+
+  # ---------------------------------------------------------------- INV-COD-37: the platform's own time between two calls
+  - id: M-COD37-01
+    invariant: INV-COD-37
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                if not self._coding:\n                    # Nothing that a turn writes"
+        replace: "                if True:\n                    # Nothing that a turn writes"
+    tests: [test_coding_model_calls.py::test_a_coding_run_goes_from_a_result_to_its_next_call_at_once]
+    rationale: "Half a second passes after every turn of a coding Run again."
+
+  - id: M-COD37-02
+    invariant: INV-COD-37
+    file: apps/core/src/api/entities_api/clients/managed_billing_bridge.py
+    edits:
+      - find: "                verify=trust_store(),\n"
+        replace: ""
+    tests: [test_coding_model_calls.py::test_the_clients_that_live_for_one_call_share_the_trust_store_of_their_process]
+    rationale: "Each admission and each settlement reads the certificate authorities again, on the event loop."
+
+  - id: M-COD37-03
+    invariant: INV-COD-37
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "        verify=trust_store(),\n"
+        replace: ""
+    tests: [test_coding_model_calls.py::test_the_clients_that_live_for_one_call_share_the_trust_store_of_their_process]
+    rationale: "Each command that Core sends to the sandbox reads the certificate authorities again."
+
+  - id: M-COD37-04
+    invariant: INV-COD-37
+    file: apps/core/src/api/sandbox/services/core_artifacts.py
+    edits:
+      - find: "        verify=_trust_store(),\n"
+        replace: ""
+    tests: [test_coding_model_calls.py::test_the_clients_that_live_for_one_call_share_the_trust_store_of_their_process]
+    rationale: "The sandbox reads the certificate authorities again before it asks Core about a command."
+
+  - id: M-COD37-05
+    invariant: INV-COD-37
+    file: apps/core/src/api/entities_api/utilities/trust_store.py
+    edits:
+      - find: "@lru_cache(maxsize=1)\n"
+        replace: ""
+    tests: [test_coding_model_calls.py::test_the_clients_that_live_for_one_call_share_the_trust_store_of_their_process]
+    rationale: "Core's trust store is read again for each client that asks for it."
+
+  - id: M-COD37-06
+    invariant: INV-COD-37
+    file: apps/core/src/api/sandbox/services/core_artifacts.py
+    edits:
+      - find: "@lru_cache(maxsize=1)\n"
+        replace: ""
+    tests: [test_coding_model_calls.py::test_the_clients_that_live_for_one_call_share_the_trust_store_of_their_process]
+    rationale: "The sandbox's trust store is read again for each client that asks for it."
+
+  - id: M-COD37-07
+    invariant: INV-COD-37
+    file: apps/core/src/api/entities_api/utilities/trust_store.py
+    edits:
+      - find: "    return httpx.create_ssl_context(trust_env=False)\n"
+        replace: "    return httpx.create_ssl_context(verify=False, trust_env=False)\n"
+    tests: [test_coding_model_calls.py::test_the_clients_that_live_for_one_call_share_the_trust_store_of_their_process]
+    rationale: "The shared context trusts any certificate, so the billing service's secret goes to whoever answers."
+
+  - id: M-COD37-08
+    invariant: INV-COD-37
+    file: apps/core/src/api/sandbox/services/core_artifacts.py
+    edits:
+      - find: "    return httpx.create_ssl_context(trust_env=False)\n"
+        replace: "    return httpx.create_ssl_context(verify=False, trust_env=False)\n"
+    tests: [test_coding_model_calls.py::test_the_clients_that_live_for_one_call_share_the_trust_store_of_their_process]
+    rationale: "The sandbox sends the service's own key to whoever answers for Core."
+
+  - id: M-COD37-09
+    invariant: INV-COD-37
+    file: apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py
+    edits:
+      - find: "        told = getattr(self, \"_run_clock\", None)\n"
+        replace: "        told = None\n"
+    tests: [test_coding_model_calls.py::test_each_call_begins_with_all_that_the_call_before_it_was_sent]
+    rationale: "The time of the call heads each context again, and no prompt cache can serve what follows it (GAP-85)."
+
+  - id: M-COD37-10
+    invariant: INV-COD-37
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "            lines = filter(None, [no_change(idle), steps_left(first)])\n            told[newest] = \"\\n\".join(lines) or None\n"
+        replace: "            pass\n"
+    tests: [test_coding_model_calls.py::test_each_call_begins_with_all_that_the_call_before_it_was_sent]
+    rationale: "From the middle of the budget on each call takes back the line that the one before it was sent, and nothing after it is served again (GAP-87)."
+
+  - id: M-COD37-11
+    invariant: INV-COD-37
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                        self._run_clock = started_at if now - started_at < 3600 else now\n"
+        replace: "                        self._run_clock = None\n"
+    tests: [test_coding_model_calls.py::test_each_call_begins_with_all_that_the_call_before_it_was_sent]
+    rationale: "Nobody tells the builders when the Run began, so the clock moves on."
+
+  - id: M-COD37-12
+    invariant: INV-COD-37
+    file: apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py
+    edits:
+      - find: "        return f\"Today's date and time: {self._today()}\"\n"
+        replace: "        return datetime.now(timezone.utc).strftime(\"Today's date and time: %Y-%m-%d %H:%M:%S UTC\")\n"
+    tests: [test_coding_model_calls.py::test_each_call_begins_with_all_that_the_call_before_it_was_sent]
+    rationale: "Each system message ends with the time of the call."
+
+  # ---------------------------------------------------------------- INV-COD-38: the steps of a task
+  - id: M-COD38-01
+    invariant: INV-COD-38
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                max_turns = await run_tracked_sync(\n                    coding_tool.step_budget, run_id, max_turns\n                )\n"
+        replace: ""
+    tests:
+      - test_coding_model_calls.py::test_the_owners_budget_ends_a_coding_run
+      - test_coding_model_calls.py::test_the_model_is_told_its_steps_and_how_a_task_ends
+    rationale: "The owner's budget is read by nobody: a coding Run goes on for 200 steps."
+
+  - id: M-COD38-02
+    invariant: INV-COD-38
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                self._research_turn_ceiling = max_turns\n            opened = ("
+        replace: "            opened = ("
+    tests: [test_coding_model_calls.py::test_the_model_is_told_its_steps_and_how_a_task_ends]
+    rationale: "The model is told of 200 steps while its Run ends after the owner's number."
+
+  - id: M-COD38-03
+    invariant: INV-COD-38
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                    self._coding[\"steps\"] = max_turns\n"
+        replace: "                    pass\n"
+    tests: [test_coding_model_calls.py::test_the_model_is_told_its_steps_and_how_a_task_ends]
+    rationale: "The model is not told that it has a budget, nor how a task ends (GAP-84)."
+
+  - id: M-COD38-04
+    invariant: INV-COD-38
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                await open_harness_session(run_id, budget=max_turns)\n"
+        replace: "                await open_harness_session(run_id, budget=200)\n"
+    tests: [test_coding_model_calls.py::test_the_owners_budget_ends_a_coding_run]
+    rationale: "The Run's record, which its owner reads the progress from, names a budget that is not the Run's."
+
+  - id: M-COD38-05
+    invariant: INV-COD-38
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "        if run_declaration(run) is None:\n            return most\n        own = run.max_turns\n"
+        replace: "        if run is None:\n            return most\n        own = run.max_turns\n"
+    tests: [test_coding_model_calls.py::test_the_budget_is_the_owners_within_what_the_platform_gives]
+    rationale: "A setting that is advice for every other Run becomes a limit for it (spec 014, T017)."
+
+  - id: M-COD38-06
+    invariant: INV-COD-38
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "        return min(own, most) if own and own > 1 else most\n"
+        replace: "        return min(own, most) if own else most\n"
+    tests: [test_coding_model_calls.py::test_the_budget_is_the_owners_within_what_the_platform_gives]
+    rationale: "A coding Run whose owner set nothing ends after its first step."
+
+  - id: M-COD38-07
+    invariant: INV-COD-38
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "        return min(own, most) if own and own > 1 else most\n"
+        replace: "        return own if own and own > 1 else most\n"
+    tests: [test_coding_model_calls.py::test_the_budget_is_the_owners_within_what_the_platform_gives]
+    rationale: "An owner gives a Run more steps than the platform gives any Run."
+
+  - id: M-COD38-08
+    invariant: INV-COD-38
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "    left = budget - step + 1\n"
+        replace: "    left = budget - step\n"
+    tests:
+      - test_coding_model_calls.py::test_the_model_is_told_its_steps_and_how_a_task_ends
+      - test_coding_model_calls.py::test_the_steps_are_named_from_the_middle_of_the_budget_on
+    rationale: "The model is told one step fewer than it has, and that a step is its last which is not."
+
+  - id: M-COD38-09
+    invariant: INV-COD-38
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "    if left * 2 > budget:\n        return None\n"
+        replace: ""
+    tests:
+      - test_coding_model_calls.py::test_the_model_is_told_its_steps_and_how_a_task_ends
+      - test_coding_model_calls.py::test_the_steps_are_named_from_the_middle_of_the_budget_on
+    rationale: "Every result says how many steps are left, from the first on, and moves the end of what a cache can serve."
+
+  - id: M-COD38-10
+    invariant: INV-COD-38
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "    if left <= 1:\n        return STEPS_LAST\n"
+        replace: ""
+    tests:
+      - test_coding_model_calls.py::test_the_model_is_told_its_steps_and_how_a_task_ends
+      - test_coding_model_calls.py::test_the_steps_are_named_from_the_middle_of_the_budget_on
+    rationale: "The model calls a tool in its last step and never learns that nobody will show it the result."
+
+  - id: M-COD38-11
+    invariant: INV-COD-38
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "    text = STEPS_CLOSE if closing(step, budget) else STEPS_LEFT\n"
+        replace: "    text = STEPS_LEFT\n"
+    tests:
+      - test_coding_model_calls.py::test_the_model_is_told_its_steps_and_how_a_task_ends
+      - test_coding_model_calls.py::test_the_steps_are_named_from_the_middle_of_the_budget_on
+    rationale: "Nothing asks the model to bring its work to an end while it still can."
+
+  - id: M-COD38-12
+    invariant: INV-COD-38
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "When the work is done and checked, reply without a tool call and say what you \"\n        \"did or found: that ends the task.\"\n"
+        replace: "\"\n    )\n    _ = (\n        \"\"\n"
+    tests: [test_coding_model_calls.py::test_the_model_is_told_its_steps_and_how_a_task_ends]
+    rationale: "The model is told how many steps it has and not how a task ends, and goes on checking to the last one."
+
+  - id: M-COD38-13
+    invariant: INV-COD-38
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "        replace(item, line=told.get(at), before=before.get(at, ()))\n"
+        replace: "        replace(item, before=before.get(at, ()))\n"
+    tests:
+      - test_coding_model_calls.py::test_the_model_is_told_its_steps_and_how_a_task_ends
+      - test_coding_model_calls.py::test_the_line_is_counted_and_stands_in_a_result_of_the_tool_alone
+    rationale: "The number of steps that are left never reaches the model."
+
+  - id: M-COD38-14
+    invariant: INV-COD-38
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "            newest = at\n"
+        replace: "            newest = at if newest is None else newest\n"
+    tests: [test_coding_model_calls.py::test_the_model_is_told_its_steps_and_how_a_task_ends]
+    rationale: "The oldest result says how many steps are left, far from where the model reads on."
+
+  - id: M-COD38-15
+    invariant: INV-COD-38
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "        if item.role == \"tool\":\n            newest = at\n"
+        replace: "        if item.role != \"assistant\":\n            newest = at\n"
+    tests: [test_coding_model_calls.py::test_the_line_is_counted_and_stands_in_a_result_of_the_tool_alone]
+    rationale: "The platform's line stands in a message of the owner, as if they had written it."
+
+  - id: M-COD38-16
+    invariant: INV-COD-38
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "            self._sizes[key] = sum(size(p) for p in self._sent(unit, masked))\n"
+        replace: "            plain = [replace(item, line=None) for item in self.items]\n            show = masked_unit if masked else unit_payloads\n            self._sizes[key] = sum(map(size, _as_sent(show(plain, unit))))\n"
+    tests: [test_coding_model_calls.py::test_the_line_is_counted_and_stands_in_a_result_of_the_tool_alone]
+    rationale: "The context is measured without the lines, so what is sent is longer than what was planned."
+
+  # ---------------------------------------------------------------- INV-COD-01: the folder of the Run's environment
+  - id: M-COD01-20
+    invariant: INV-COD-01
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "            f\"The workspace is at {workspace_path(environment)}. {network_line(coding)}\",\n"
+        replace: "            f\"The workspace is at {DEFAULT_WORKSPACE_PATH}. {network_line(coding)}\",\n"
+    tests: [test_coding_agent.py::test_the_model_is_told_the_folder_that_its_runs_environment_has]
+    rationale: "The model is sent to /workspace in an environment whose workspace is elsewhere."
+
+  - id: M-COD01-21
+    invariant: INV-COD-01
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "    path = path.rstrip(\"/\") if isinstance(path, str) else \"\"\n    return path or DEFAULT_WORKSPACE_PATH\n"
+        replace: "    return path or DEFAULT_WORKSPACE_PATH\n"
+    tests: [test_coding_agent.py::test_the_model_is_told_the_folder_that_its_runs_environment_has]
+    rationale: "A setting that is no text becomes the folder that the model is told."

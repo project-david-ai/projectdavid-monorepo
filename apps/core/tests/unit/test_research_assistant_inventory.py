@@ -241,9 +241,10 @@ def test_a_coding_runs_explorers_assistant_is_marked():
     native = SimpleNamespace(create_assistant=AsyncMock())
     asyncio.run(
         coding_explore.create_assistant(
-            native, owner_id=OWNER, model="test", environment="standard"
+            native, owner_id=OWNER, model="test", environment="standard", steps=7
         )
     )
     assert native.create_assistant.call_args.kwargs["meta_data"] == {
         "is_coding_explorer": "true"
     }
+    assert native.create_assistant.call_args.kwargs["max_turns"] == 7

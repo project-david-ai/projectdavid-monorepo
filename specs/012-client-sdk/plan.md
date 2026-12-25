@@ -36,7 +36,8 @@ strict expected failure
 **Constraints**: the baseline made no edit under `apps/` or `packages/`; the convergence task
 changes `packages/sdk` on the maintainer's request to close every gap (2026-12-12); offline
 
-**Scale/Scope**: 1 aggregate (RunMonitor), 1 process invariant, 1 gap (closed)
+**Scale/Scope**: 2 aggregates (RunMonitor, CommandLineClient), 1 process and 1 aggregate invariant,
+2 gaps (closed)
 
 ## Constitution Check
 
@@ -49,7 +50,7 @@ v1.0.0.*
 | II Erasure fenced and durable | Not applicable | |
 | III Aggregates own their invariants | Not applicable | |
 | IV Evidence append-only and verifiable | Not applicable | |
-| V Secrets never leave, errors say nothing | Passes | no finding in this context |
+| V Secrets never leave, errors say nothing | Passes | the command sends its user's key to the platform that its user named (INV-SDK-01, GAP-108 closed on 2026-12-23) |
 | VI Outbound access policy-gated | Not applicable | |
 | VII One published language | Passes | the monitor compares the strings the server publishes, taken from the values of `StatusEnum` (GAP-09 closed) |
 | VIII Invariants are executable | Passes | PI-11 is proved by 3 test functions and guarded by 10 required mutants |
@@ -82,8 +83,11 @@ Research, the gap report and the quickstart are shared:
 ```text
 packages/sdk/src/projectdavid/utils/run_monitor.py   # HttpRunMonitor (the GAP-09 fix)
 packages/sdk/tests/unit/test_run_monitor.py          # 24 unit tests of the monitor
+packages/sdk/src/projectdavid_code/__init__.py       # the start of projectdavid-code (INV-SDK-01)
+packages/sdk/tests/unit/test_code_cli.py             # the command as pip installs it, among its other tests
 packages/common/src/projectdavid_common/schemas/enums.py   # StatusEnum, the published values
 tests/invariants/test_sdk.py             # the proofs
+tests/invariants/test_coding_cli.py      # the proofs of INV-SDK-01
 tests/invariants/mutation/kill_list.yaml # M-PI11-01 to M-PI11-10
 ```
 

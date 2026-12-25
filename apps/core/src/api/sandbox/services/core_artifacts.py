@@ -3,13 +3,22 @@
 import hashlib
 import mimetypes
 import os
+import ssl
 import stat
 import tempfile
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 import httpx
 from sandbox.services.coding.egress import SOCKET_NAME as EGRESS_SOCKET
 from sandbox.services.coding.git import admission_git
+
+
+@lru_cache(maxsize=1)
+def _trust_store() -> ssl.SSLContext:
+    """What httpx would read again for every client, 30 to 50 milliseconds each time: Core is
+    asked once for every coding call, and by a client of its own."""
+    return httpx.create_ssl_context(trust_env=False)
 
 
 def _connection():
@@ -21,6 +30,7 @@ def _connection():
         base_url=base.rstrip("/"),
         headers={"X-API-Key": key},
         timeout=httpx.Timeout(60, connect=5),
+        verify=_trust_store(),
         follow_redirects=False,
         trust_env=False,
     )
@@ -170,8 +180,9 @@ CODING_CLOSE_REASONS = frozenset(
 )
 
 
-async def admit_coding_call(token: str) -> dict | CodingRefusal:
-    """Core's answer for one coding call (spec 016, contracts/workspace-session.md, 4)."""
+async def admit_coding_call(token: str, *, calls: int = 1) -> dict | CodingRefusal:
+    """Core's answer for one coding call, or for ``calls`` of them that run at the same time
+    (spec 016, contracts/workspace-session.md, 4)."""
     async with _connection() as client:
         response = await client.post(
             "/v1/internal/sandbox/admission",
@@ -197,10 +208,24 @@ async def admit_coding_call(token: str) -> dict | CodingRefusal:
     result = response.json()
     if not isinstance(result, dict) or result.get("mode") not in ("plan", "build"):
         raise RuntimeError("Invalid coding admission.")
+    actions: tuple[str, ...] = ()
+    if calls > 1:
+        # One Action for each call: a token for one call admits no more, nor the reverse.
+        named = result.get("action_ids")
+        if (
+            not isinstance(named, list)
+            or len(named) != calls
+            or not all(isinstance(action, str) and action for action in named)
+        ):
+            raise RuntimeError("Invalid coding admission.")
+        actions = tuple(named)
+        result["action_id"] = actions[0]
     for name in CODING_ADMISSION_FIELDS:
         if not isinstance(result.get(name), str) or not result[name]:
             raise RuntimeError("Invalid coding admission.")
     answer = {name: result[name] for name in CODING_ADMISSION_FIELDS}
+    if actions:
+        answer["action_ids"] = actions
     answer.update(_egress_policy(result.get("egress")))
     # The session's GitPolicy (phase 2c): names and a socket, never a token.
     answer.update(admission_git(result.get("git")))

@@ -143,7 +143,8 @@ keeps_an_action"`.
 
 1. **Given** an empty reply, a provider failure or the turn limit, **When** the engine stops,
    **Then** the Run is `failed` with its fixed text and the ledger carries the reason code
-   `empty_reply`, `internal_error` or `max_turns` (INV-HRN-05).
+   `empty_reply`, `internal_error` or `max_turns`, or, for a coding Run that had no try left, `reply_cut_off`,
+   `reply_broken`, `reply_withheld`, `model_away` or `billing_away`, whichever its last call met (INV-HRN-05).
 2. **Given** a tool that died after it started, **When** the Run fails, **Then** its Action is
    closed as failed with the reason `outcome_unknown` in the same transaction, before the outcome
    event (INV-HRN-05, PI-15).
@@ -197,7 +198,8 @@ second_recovery or did_write or between_the_scan"`.
    the attempt's row lock, the engine stops without writing, and a write that names no attempt (an
    owner's, a client's) is never refused (INV-HRN-08; GAP-71 closed).
 5. **Given** a worker that works, **When** a turn takes longer than the stall window, **Then** its
-   heartbeat keeps the lease, and it stops renewing when the engine stops (INV-HRN-08).
+   heartbeat keeps the lease, and it stops renewing when the engine stops, also when it stops because
+   the client of the Run went away (INV-HRN-08; GAP-121 closed).
 6. **Given** an account under erasure, **When** its Agent Mode Run is executed, **Then** the ledger
    admits no attempt, the engine does not execute the Run and fails it in fixed words (INV-HRN-08).
 7. **Given** Actions that a lost worker left open (one begun, one only asked for), **When** the next
@@ -372,7 +374,7 @@ Full model: [data-model.md](data-model.md).
 - **SC-002**: All 110 required harness mutants are killed, as an unprivileged user as in CI; checked
   by `python mutation/run_kill_list.py --context harness`.
 - **SC-003**: GAP-27 (high), GAP-28 (high), GAP-29 (medium) and GAP-30 (medium), and what was found
-  later (GAP-65, GAP-73 and GAP-74, high, and GAP-71, medium), are closed with regression tests and
+  later (GAP-65, GAP-73 and GAP-74, high, and GAP-71 and GAP-121, medium), are closed with regression tests and
   required mutants; no gap of the context is open and none is encoded as a strict expected failure.
 - **SC-004**: Ordinary chat is the same: every other test of the invariant suite (run as a whole,
   including the rest of the context suites) passes unchanged, and so do the Core unit tests. Four

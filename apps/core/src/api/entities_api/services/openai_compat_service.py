@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import os
 import re
 import secrets
@@ -43,6 +44,12 @@ from src.api.entities_api.clients.inference_accounting_context import (
 )
 from src.api.entities_api.clients.inference_usage import InferenceUsage
 from src.api.entities_api.clients.managed_billing_bridge import ManagedBillingBridge
+from src.api.entities_api.clients.managed_vision import (
+    LIMIT,
+    MAX_ESTIMATED_INPUT_TOKENS,
+    ManagedVisionRefused,
+    ManagedVisionTooLong,
+)
 from src.api.entities_api.clients.ollama_client import OllamaHistoryError
 from src.api.entities_api.clients.unified_async_client import (
     ManagedContextLengthExceeded,
@@ -136,7 +143,9 @@ def slot_seconds() -> int:
 class CompatError(Exception):
     """An OpenAI error object with a fixed text; never a provider's or an exception's text."""
 
-    def __init__(self, status, error_type, code, message, param=None, headers=None):
+    def __init__(
+        self, status, error_type, code, message, param=None, headers=None, limit=None
+    ):
         super().__init__(code)
         self.status = status
         self.error_type = error_type
@@ -144,11 +153,13 @@ class CompatError(Exception):
         self.message = message
         self.param = param
         self.headers = dict(headers or {})
+        # A limit of Core's own that was met, in a sentence that each dialect adds to its text.
+        self.limit = limit
 
     def body(self) -> dict:
         return {
             "error": {
-                "message": self.message,
+                "message": " ".join(filter(None, (self.message, self.limit))),
                 "type": self.error_type,
                 "param": self.param,
                 "code": self.code,
@@ -202,14 +213,10 @@ def unknown(param: str) -> CompatError:
     )
 
 
-def invalid(param: Optional[str]) -> CompatError:
-    return CompatError(
-        400,
-        "invalid_request_error",
-        "invalid_value",
-        "Invalid value for this parameter.",
-        param=param,
-    )
+def invalid(
+    param: Optional[str], why: str = "Invalid value for this parameter."
+) -> CompatError:
+    return CompatError(400, "invalid_request_error", "invalid_value", why, param=param)
 
 
 def request_too_large() -> CompatError:
@@ -249,7 +256,9 @@ def provider_rejected() -> CompatError:
     )
 
 
-def context_length_exceeded(param: str = "messages") -> CompatError:
+def context_length_exceeded(
+    param: str = "messages", limit: Optional[str] = None
+) -> CompatError:
     return CompatError(
         400,
         "invalid_request_error",
@@ -257,6 +266,7 @@ def context_length_exceeded(param: str = "messages") -> CompatError:
         "The messages and the requested completion exceed the model's maximum"
         " context length.",
         param=param,
+        limit=limit,
     )
 
 
@@ -365,11 +375,46 @@ def _one_of(value: Any, names) -> bool:
     return isinstance(value, str) and value in names
 
 
-def _json_object(body: bytes) -> dict:
-    """The request body as the JSON object that it must be, nested no deeper than can be read."""
+# How many lists and objects a JSON text may hold inside each other: far more than a tool's schema
+# needs, and well inside of what Python can write back, wherever it is asked to.
+MAX_NESTING = 200
+
+
+def _number(text: str) -> float:
+    """A number of a JSON text. `NaN`, `Infinity` and one beyond a double's range (`1e999`) are
+    none: a provider could not read them, and no reply could repeat them."""
+    value = float(text)
+    if not math.isfinite(value):
+        raise ValueError("Not a number that JSON can hold.")
+    return value
+
+
+def read_json(text) -> Any:
+    """A JSON value that can be written again as it was read, or ValueError."""
     try:
-        data = json.loads(body)
-    except (ValueError, RecursionError):
+        value = json.loads(text, parse_float=_number, parse_constant=_number)
+    except RecursionError:
+        raise ValueError("Nested too deep.") from None
+    level = [value] if isinstance(value, (dict, list)) else []
+    for _ in range(MAX_NESTING):
+        # what the lists and objects of this level hold of further ones
+        level = [
+            inner
+            for outer in level
+            for inner in (outer.values() if isinstance(outer, dict) else outer)
+            if isinstance(inner, (dict, list))
+        ]
+        if not level:
+            return value
+    raise ValueError("Nested too deep.")
+
+
+def _json_object(body: bytes) -> dict:
+    """The request body as the JSON object that it must be. What a reply could not repeat is
+    refused here, before anything is spent (INV-INF-11)."""
+    try:
+        data = read_json(body)
+    except ValueError:
         raise invalid(None) from None
     if not isinstance(data, dict):
         raise invalid(None)
@@ -470,12 +515,12 @@ def _tool_call(call, where: str) -> dict:
     }
 
 
-def _messages(raw, limit: int) -> tuple[list, Optional[int], bool]:
+def _messages(raw, limit: int) -> tuple[list, Optional[int], set]:
     if not isinstance(raw, list) or not 1 <= len(raw) <= limit:
         raise invalid("messages")
     out = []
     first_image = None
-    named = False
+    ignored: set = set()  # accepted and not applied
     answerable: set = set()
     for index, message in enumerate(raw):
         where = f"messages[{index}]"
@@ -493,11 +538,17 @@ def _messages(raw, limit: int) -> tuple[list, Optional[int], bool]:
                 continue
             if key in ("function_call", "audio"):
                 raise unsupported(f"{where}.{key}")
+            if key == "reasoning_content" and role == "assistant":
+                # The route's own reply, sent back as it came: no model is shown it again.
+                if not isinstance(value, str):
+                    raise invalid(f"{where}.{key}")
+                ignored.add("messages.reasoning_content")
+                continue
             raise unknown(f"{where}.{key}")
         if message.get("name") is not None:
             if not isinstance(message["name"], str):
                 raise invalid(f"{where}.name")
-            named = True  # accepted and not applied
+            ignored.add("name")
         content = message.get("content")
         clean = {"role": "system" if role == "developer" else role}
         if isinstance(content, str):
@@ -544,7 +595,7 @@ def _messages(raw, limit: int) -> tuple[list, Optional[int], bool]:
         if clean["content"] is None and role != "assistant":
             raise invalid(f"{where}.content")
         out.append(clean)
-    return out, first_image, named
+    return out, first_image, ignored
 
 
 def _tools(raw, limit: int) -> tuple[list, bool]:
@@ -655,7 +706,7 @@ def parse_request(body: bytes) -> ChatRequest:
     model = data.get("model")
     if not isinstance(model, str) or not 1 <= len(model) <= 256:
         raise invalid("model")
-    messages, first_image, named = _messages(data.get("messages"), max_messages())
+    messages, first_image, left_out = _messages(data.get("messages"), max_messages())
     tools, strict = _tools(data.get("tools"), max_tools())
     tool_choice = _tool_choice(data.get("tool_choice"), tools)
     stream = data.get("stream", False)
@@ -686,8 +737,7 @@ def parse_request(body: bytes) -> ChatRequest:
     if effort is not None and not _one_of(effort, _EFFORTS):
         raise invalid("reasoning_effort")
     stop = _stop(data.get("stop"))
-    if named:
-        ignored.append("name")
+    ignored.extend(left_out)
     if strict:
         ignored.append("strict")
     return ChatRequest(
@@ -713,6 +763,8 @@ class CatalogueEntry:
     source: str  # "managed" or "local"
     cap: int
     context_window: Optional[int] = None
+    # What Core sends the model at most in one request, whatever its window holds.
+    max_input_bytes: Optional[int] = None
     created: int = LISTED_SINCE
     tools: bool = True
     vision: bool = False
@@ -731,6 +783,8 @@ class CatalogueEntry:
         }
         if self.context_window is not None:
             body["context_window"] = self.context_window
+        if self.max_input_bytes is not None:
+            body["max_input_bytes"] = self.max_input_bytes
         body["max_completion_tokens"] = self.cap
         if self.source == "managed":
             body["supports_tools"] = self.tools
@@ -755,6 +809,7 @@ def _managed_entries(owner_user_id: str) -> list:
                 source="managed",
                 cap=spec.completion_cap,
                 context_window=spec.context_window,
+                max_input_bytes=MAX_ESTIMATED_INPUT_TOKENS if spec.vision else None,
                 created=spec.created,
                 tools=spec.tools,
                 vision=spec.vision,
@@ -900,6 +955,7 @@ def usage_body(raw) -> dict:
         raise ProviderProtocolError
     prompt_details = {"cached_tokens": usage.cached_input_tokens or 0}
     if usage.cache_write_input_tokens is not None:
+        # The part that the host wrote to its prompt cache, which costs more than other input.
         prompt_details["cache_write_tokens"] = usage.cache_write_input_tokens
     body = {
         "prompt_tokens": usage.input_tokens,
@@ -1205,6 +1261,15 @@ async def managed_events(entry, request, budget, owner_user_id, observation):
         raise insufficient_quota() from None
     except ManagedContextLengthExceeded:
         raise context_length_exceeded(request.input_param) from None
+    except ManagedVisionTooLong:
+        raise context_length_exceeded(
+            request.input_param, f"This model is sent {LIMIT}."
+        ) from None
+    except ManagedVisionRefused as exc:
+        # An image that Core itself keeps from the model, in Core's own words.
+        raise invalid(
+            request.image_param or request.input_param, f"{exc.public_message}."
+        ) from None
     except ManagedRequestRejected:
         raise provider_rejected() from None
     except CompatError:

@@ -9,6 +9,7 @@ from typing import Any, AsyncGenerator, Dict, List, Optional
 import httpx
 from anyio import CancelScope
 from anyio.lowlevel import checkpoint
+from projectdavid_common.utilities.logging_service import LoggingUtility
 
 # Use one import identity across the legacy and src.api package paths.
 from src.api.entities_api.clients.inference_accounting_context import (
@@ -23,9 +24,11 @@ from .bedrock_models import (
     valid_stop,
 )
 from .bedrock_runtime_config import BedrockRuntimeConfig, is_bedrock_runtime_url
+from .call_faults import ProviderFault, billing_step, is_passing_status, server_words
 from .inference_usage import ChatCompletionFinalUsageMeter, InferenceAttemptMeter
 from .managed_billing_bridge import ManagedBillingBridge
 from .managed_vision import prepare_managed_vision_request
+from .prompt_cache import mark_request
 
 # ------------------------------------------------------------------
 # GLOBAL CLIENT CACHE (Critical for Performance)
@@ -35,6 +38,7 @@ from .managed_vision import prepare_managed_vision_request
 _CLIENT_CACHE_SECRET = os.urandom(32)
 _ACTIVE_CLIENTS: Dict[tuple[str, str], "AsyncUnifiedInferenceClient"] = {}
 _REJECTION_LOG = logging.getLogger("projectdavid.billing_reconciliation")
+_LOG = LoggingUtility()
 
 
 class ManagedRequestRejected(RuntimeError):
@@ -50,13 +54,18 @@ class ManagedContextLengthExceeded(ManagedRequestRejected):
     model's context window (spec 016, research O22): released like any rejection."""
 
 
-# The verified refusals, by the fixed classification that the rejection log carries.
+# The verified refusals, by the fixed classification that the rejection log carries. One that is
+# about the provider's load, not about the request, may pass (``call_faults``).
 _INVALID_VALUE = "bedrock_http_400_invalid_value"
 _CONTEXT_LENGTH = "bedrock_http_400_context_length"
+_TURNED_AWAY = "bedrock_http_429"
 _REJECTIONS = {
     _INVALID_VALUE: ManagedRequestRejected,
     _CONTEXT_LENGTH: ManagedContextLengthExceeded,
+    _TURNED_AWAY: ProviderFault,
 }
+# The failures of a call that had no connection yet, so that nothing of it was sent.
+_NEVER_SENT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
 
 
 _END = object()
@@ -144,14 +153,18 @@ async def unfinished_managed_calls() -> None:
         await asyncio.gather(*tuple(_UNFINISHED), return_exceptions=True)
 
 
-async def _confirmed_validation_rejection(response):
-    """Recognize only the verified Bedrock HTTP validation error contracts.
+async def _confirmed_rejection(response):
+    """Recognize only the verified Bedrock HTTP contracts of a call that was not served.
 
     Return the refusal's fixed classification, or None. Never log the body or
     propagate provider-controlled strings: the message is only searched for the
     context-length phrase. Unrecognized, malformed, oversized and interrupted
     responses remain ambiguous.
     """
+    if response.status_code == 429:
+        # Denied for the account's quota or a model that is not ready, before any inference
+        # (spec 016, research E83).
+        return _TURNED_AWAY
     if response.status_code != 400:
         return None
     raw = bytearray()
@@ -368,6 +381,12 @@ class AsyncUnifiedInferenceClient:
                 != {"include_usage": True}
             ):
                 raise RuntimeError("Inference provider unavailable.")
+            if spec.prompt_reuse:
+                # One account serves every owner here, so one prompt cache does too: each
+                # request begins with its owner's mark (INV-INF-18).
+                messages, tools = mark_request(
+                    messages, tools, accounting_scope.identity.owner_user_id
+                )
             # Validate the final context, including native tools, before any
             # durable claim, wallet admission or provider request.
             if spec.vision:
@@ -420,7 +439,7 @@ class AsyncUnifiedInferenceClient:
             usage_meter.begin(model)
 
         claimed = False
-        rejected = False
+        release_hold = False
         try:
             if accounting_scope is not None and accounting_scope.durability is not None:
                 interrupted = await accounting_scope.claim(usage_meter)
@@ -431,21 +450,22 @@ class AsyncUnifiedInferenceClient:
                 # observed before sending anything to the provider.
                 await checkpoint()
             if bridge is not None:
-                receipt = await bridge.admit(
-                    accounting_scope.identity,
-                    usage_meter.attempt_id,
-                    model,
-                    payload["max_completion_tokens"],
-                )
+                with billing_step():
+                    receipt = await bridge.admit(
+                        accounting_scope.identity,
+                        usage_meter.attempt_id,
+                        model,
+                        payload["max_completion_tokens"],
+                    )
                 # Cancellation after a committed hold must not dispatch.
                 await checkpoint()
             # Context manager ensures request cleanup, but keeps connection open in pool
             async with self.client.stream("POST", url, json=payload) as response:
                 if response.status_code != 200:
                     if managed:
-                        rejection = await _confirmed_validation_rejection(response)
+                        rejection = await _confirmed_rejection(response)
                         if rejection is not None:
-                            rejected = True
+                            release_hold = True
                             _REJECTION_LOG.info(
                                 "MANAGED_PROVIDER_REJECTION attempt_id=%s classification=%s",
                                 usage_meter.attempt_id,
@@ -454,13 +474,31 @@ class AsyncUnifiedInferenceClient:
                             raise _REJECTIONS[rejection](
                                 "Inference provider unavailable."
                             )
+                        if response.status_code >= 500:
+                            # The provider failed before a reply began. Its hold goes back at
+                            # once, and the operator bears such a call if the provider charges
+                            # for it nevertheless (spec 016, research D133).
+                            release_hold = True
+                            _REJECTION_LOG.info(
+                                "MANAGED_PROVIDER_FAILED attempt_id=%s status=%d",
+                                usage_meter.attempt_id,
+                                response.status_code,
+                            )
+                        if is_passing_status(response.status_code):
+                            raise ProviderFault("Inference provider unavailable.")
                         raise RuntimeError("Inference provider unavailable.")
-                    error_content = await response.aread()
-                    err_msg = f"Error {response.status_code}: {error_content.decode()}"
+                    said = (await response.aread()).decode(errors="replace")
+                    _LOG.error(
+                        "The provider answered with HTTP %d: %s",
+                        response.status_code,
+                        server_words(said, self.api_key),
+                    )
                     if self.enable_chunk_logging:
                         self.file_logger.error("HTTP ERROR: %s", response.status_code)
                     raise httpx.HTTPStatusError(
-                        err_msg, request=response.request, response=response
+                        f"The provider answered with HTTP {response.status_code}.",
+                        request=response.request,
+                        response=response,
                     )
 
                 async for line in response.aiter_lines():
@@ -494,7 +532,7 @@ class AsyncUnifiedInferenceClient:
                                 provider_error = True
                                 status = "failed"
                                 if managed:
-                                    raise RuntimeError(
+                                    raise ProviderFault(
                                         "Inference provider unavailable."
                                     )
                             if usage_meter is not None:
@@ -522,6 +560,13 @@ class AsyncUnifiedInferenceClient:
             raise
         except Exception as e:
             status = "failed"
+            if receipt is not None and isinstance(e, _NEVER_SENT):
+                release_hold = True
+                _REJECTION_LOG.info(
+                    "MANAGED_PROVIDER_UNREACHED attempt_id=%s classification=%s",
+                    usage_meter.attempt_id,
+                    type(e).__name__,
+                )
             if self.enable_chunk_logging:
                 self.file_logger.error("STREAM EXCEPTION: %s", type(e).__name__)
             raise
@@ -536,7 +581,7 @@ class AsyncUnifiedInferenceClient:
                     if claimed or accounting_scope.durability is None:
                         accounting_scope.report(usage_meter)
                     if (
-                        rejected
+                        release_hold
                         and status == "failed"
                         and claimed
                         and receipt is not None
@@ -555,9 +600,11 @@ class AsyncUnifiedInferenceClient:
             # Never release a success marker on missing or ambiguous usage.
             # The Portal independently retrieves the durable ledger; no raw
             # measurements from this process are accepted by settlement.
+            if not sse_done:
+                # The answer ended before the provider said that it was whole.
+                raise ProviderFault("Managed billing reconciliation required.")
             if (
                 receipt is None
-                or not sse_done
                 or usage_meter.usage_is_final is not True
                 or usage_meter.usage is None
                 or any(
@@ -571,8 +618,10 @@ class AsyncUnifiedInferenceClient:
                     spec.family == "gpt_oss"
                     and usage_meter.usage.cache_write_input_tokens
                 )
+                # A host that is taken to keep no prompt cache reports none: its requests carry
+                # no owner's mark, and no price of a cached token was agreed for them.
                 or (
-                    spec.family == "qwen"
+                    not spec.prompt_reuse
                     and (
                         usage_meter.usage.cached_input_tokens
                         or usage_meter.usage.cache_write_input_tokens
@@ -580,10 +629,20 @@ class AsyncUnifiedInferenceClient:
                 )
             ):
                 raise RuntimeError("Managed billing reconciliation required.")
-            await bridge.settle(accounting_scope.identity, receipt)
+            try:
+                await bridge.settle(accounting_scope.identity, receipt)
+            except Exception as fault:
+                # The reply is whole and its final usage is on record, so it goes to its
+                # reader. The hold stays, and the billing service settles it later from that
+                # record (spec 016, research D134).
+                _REJECTION_LOG.warning(
+                    "MANAGED_SETTLEMENT_DEFERRED attempt_id=%s classification=%s",
+                    usage_meter.attempt_id,
+                    type(fault).__name__,
+                )
 
         # Do not deliver a terminal transport marker before durable finalization
-        # and, for managed inference, acknowledged wallet settlement.
+        # and, for managed inference, a request to the billing service to settle.
         if claimed and sse_done:
             yield {
                 "_projectdavid_sse_done": True,

@@ -141,8 +141,20 @@ def _line(route: str) -> _Line:
     return _Line(request_id=uuid.uuid4().hex, route=route, started=time.monotonic())
 
 
-def _error(error: CompatError, headers: dict) -> JSONResponse:
-    return JSONResponse(
+class JSONReply(JSONResponse):
+    """A reply as JSON. It is always written, whatever text the request or the model put into it:
+    half of a surrogate pair, which UTF-8 cannot carry, goes out escaped, as in a stream.
+    """
+
+    def render(self, content) -> bytes:
+        text = json.dumps(
+            content, ensure_ascii=False, allow_nan=False, separators=(",", ":")
+        )
+        return text.encode("utf-8", "backslashreplace")
+
+
+def _error(error: CompatError, headers: dict) -> JSONReply:
+    return JSONReply(
         status_code=error.status,
         content=error.body(),
         headers={**headers, **error.headers},
@@ -408,7 +420,7 @@ async def chat_completions(request: Request):
         producer.abandon()
         line.emit()
     # Sent only now: after the provider's final usage and, for a managed model, settlement.
-    return JSONResponse(reply.body(completion_id, created, entry.id), headers=headers)
+    return JSONReply(reply.body(completion_id, created, entry.id), headers=headers)
 
 
 async def _stream(producer, first, chat, line, completion_id, created, model):
@@ -513,7 +525,7 @@ async def create_response(request: Request):
         producer.abandon()
         line.emit()
     # Sent only now: after the provider's final usage and, for a managed model, settlement.
-    return JSONResponse(reply.body(), headers=headers)
+    return JSONReply(reply.body(), headers=headers)
 
 
 async def _response_stream(producer, first, reply, line):

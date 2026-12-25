@@ -44,6 +44,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -1640,8 +1641,8 @@ def pages(mib):
 
 @pytest.mark.invariant("INV-SBX-06")
 def test_memory_shared_between_the_processes_of_one_sandbox_is_charged_once(tmp_path):
-    # A sandbox is several host processes that map the same 600 MiB memory file: each one
-    # reports it as resident, and each one's proportional share is a quarter of it.
+    # A program may be several host processes that map the same 600 MiB: each one reports them
+    # as resident, and each one's proportional share is a quarter of them.
     proc = tmp_path / "proc"
     tree = {100: (101, 102), 101: (103,), 102: (), 103: ()}
     for pid, children in tree.items():
@@ -1681,6 +1682,36 @@ def test_memory_shared_between_the_processes_of_one_sandbox_is_charged_once(tmp_
 
 
 @pytest.mark.invariant("INV-SBX-06")
+def test_what_gvisor_keeps_for_its_guest_is_charged_by_the_size_of_its_file(tmp_path):
+    """Two processes run each address space of the guest and both show all of it, and what a
+    program shares may stand in none of them. The file has each page once."""
+    proc = tmp_path / "proc"
+    write_proc(proc, 100, children=(101, 102), smaps=rollup(20, 9, 4, 5))
+    write_proc(proc, 101, children=(), smaps=rollup(20, 9, 4, 5))
+    write_proc(proc, 102, children=(103,), smaps=rollup(210, 203, 3, 200))
+    write_proc(proc, 103, children=(), smaps=rollup(210, 203, 3, 200))
+    (proc / "100" / "fd").mkdir()
+    (proc / "100" / "fd" / "0").write_text("no link: a file that was closed meanwhile")
+    assert watchdog.tree_charged_bytes(100, proc) == (4 + 5 + 4 + 5 + 2 * 203) * MIB
+    # a real file in memory of this process, as the one of gVisor's; 102 has ended meanwhile
+    (proc / "103" / "fd").symlink_to(f"/proc/{os.getpid()}/fd")
+    ordinary, guest = os.memfd_create("ordinary"), os.memfd_create("runsc-memory")
+    try:
+        os.write(ordinary, b"x" * MIB)
+        os.write(guest, b"x" * (6 * MIB))
+        os.ftruncate(
+            guest, 900 * MIB
+        )  # what the guest may address is not what it holds
+        held = os.fstat(guest).st_blocks * 512
+        assert 6 * MIB <= held < 9 * MIB
+        charged = watchdog.tree_charged_bytes(100, proc)
+        assert charged == held + (4 + 4 + 3 + 3) * MIB
+    finally:
+        os.close(ordinary)
+        os.close(guest)
+
+
+@pytest.mark.invariant("INV-SBX-06")
 def test_the_watchdog_stops_a_sandbox_past_its_memory_or_its_workspace_limit(tmp_path):
     proc = tmp_path / "proc"
     write_proc(proc, 100, smaps=rollup(rss=700, pss=700, anon=640, shmem=0))
@@ -1708,6 +1739,49 @@ def test_the_watchdog_stops_a_sandbox_past_its_memory_or_its_workspace_limit(tmp
     assert over.limit == "workspace_bytes"
     assert over.message == "Execution stopped: its files grew past 2 MiB."
     assert tree_usage(str(workspace)) >= 3 * MIB
+
+
+@pytest.mark.invariant("INV-SBX-06")
+def test_a_long_walk_through_a_workspace_does_not_hold_up_the_look_at_the_memory(
+    tmp_path, monkeypatch
+):
+    proc = tmp_path / "proc"
+    write_proc(proc, 100, smaps=rollup(rss=64, pss=64, anon=64, shmem=0))
+    told = threading.Event()
+    seen: list = []
+
+    def long_walk(path, limit_bytes):
+        # the memory passes its limit after the walk has begun, and is seen before it ends
+        (proc / "100" / "smaps_rollup").write_text(
+            rollup(rss=700, pss=700, anon=700, shmem=0)
+        )
+        told.wait(5)
+        return limit_bytes + 1
+
+    monkeypatch.setattr(watchdog, "tree_usage", long_walk)
+
+    async def play():
+        def on_violation(violation):
+            seen.append(violation.limit)
+            told.set()
+
+        check = ResourceWatchdog(
+            pid=100,
+            on_violation=on_violation,
+            memory_bytes=640 * MIB,
+            workspace=str(tmp_path),
+            workspace_bytes=MIB,
+            interval=0.02,
+            workspace_interval=0.01,
+            proc_root=proc,
+        )
+        check.start()
+        # Both looks end by themselves once a limit is passed, and one limit is told, not two.
+        await asyncio.wait_for(asyncio.gather(*check._tasks), 30)
+        return check
+
+    check = asyncio.run(play())
+    assert (check.violation.limit, seen) == ("memory_bytes", ["memory_bytes"])
 
 
 @pytest.mark.invariant("INV-SBX-06", "INV-SBX-07")

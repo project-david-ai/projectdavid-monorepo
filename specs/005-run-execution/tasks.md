@@ -19,7 +19,7 @@ the id given as "001: Tnnn".
 ## Format: `[ID] [P?] [Story] Description`
 
 - **[P]**: can run in parallel (different files, no dependency)
-- **[Story]**: the user story in spec.md (US1 to US6)
+- **[Story]**: the user story in spec.md (US1 to US8)
 
 ## Phase 1: Baseline (done)
 
@@ -245,3 +245,52 @@ truncation is fixed or replaced. T009 (the MySQL admission race) stays open on p
 **Checkpoint (2026-12-22, a MySQL server in CI)**: T009 is done, which the checkpoints above left open
 on purpose. This context has 12 invariants, 39 test functions and 84 required mutants, and one open gap
 (GAP-53).
+
+## Phase 18: What a run sends its model grows at its end (the coding agent's T114)
+
+- [X] T057 MEDIUM [US8] GAP-87: a prompt cache could serve no run but the first half of a coding run, because each call began with another time, a full history began at another message at every call and a coding run took its line of steps left back. The engine sets one clock for all the calls of a run (its start, or the present when it is taken up again an hour or more later); where the managed model's host may serve a prompt again the clock names the hour alone and a history is cut by quarters of its budget; the history in Redis loses fifty messages at a time (003: T030); the line of steps left stays where it was (016: T114, INV-COD-38). Catalogue INV-RUN-08, prove it in `tests/invariants/test_prompt_cache.py` (8 test functions) and `test_coding_model_calls.py` (2), against the real engine, workers and transport, and require M-RUN08-01 to M-RUN08-20, per FR-013 [done 2026-12-23: `orchestration/engine/orchestrator_core.py`, `orchestration/mixins/context_mixin.py`, `utilities/conversation_truncator.py`, `cache/message_cache.py`; no status, route, field or setting is added or changed, and what a run on another host is sent changes only in that its clock stands still] (016: T114; 001: T152)
+
+**Checkpoint (2026-12-23, prompt caching)**: this context has 13 invariants, 49 test functions and 104
+required mutants, and one open gap (GAP-53).
+
+## Phase 19: A model is asked for its calls in the form that is read
+
+- [X] T058 MEDIUM [US9] [US5] GAP-91: a run on Ergo could be completed with nothing done. Five tasks of a public benchmark were run on it, and one was over after the first call: Ergo's worker takes calls as data alone, but its model was told to write them as text in `<fc>` tags, with a plan and a decision record before them, did so, and the run took that text for the answer. Ergo's worker asks for the message of the other managed models, `ContextMixin._operational_protocols` keeps the text protocol from every worker that takes calls as data alone, in whatever role (it also reached the other managed models where an Assistant records decisions or has an engineer's role), and Ergo's worker flags an empty turn as Qwen's does: a turn that held the model's reasoning alone had completed the run, and the list of PI-13 did not name it among the workers that do not flag one. Catalogue INV-RUN-09, restate PI-13, prove both in `tests/invariants/test_run_completion.py` (6 test functions of 19 cases, of which 14 fail on the code before the change) against the real engine, workers and transport, and require M-RUN09-01 to M-RUN09-19 and M-PI13-22 to M-PI13-25, per FR-010 and FR-014 [done 2026-12-23: `orchestration/mixins/context_mixin.py`, `orchestration/instructions/include_lists.py`, `orchestration/workers/base_workers/ergo_base.py`; no status, route, field or setting is added or changed, and the workers that read calls from the text say what they said] (001: T153)
+
+**Checkpoint (2026-12-23, calls in the form that is read)**: this context has 14 invariants, 55 test
+functions and 127 required mutants, and one open gap (GAP-53).
+
+## Phase 20: A call to the model that failed finishes no run
+
+- [X] T059 MEDIUM [US5] GAP-93: a run whose call to its model failed could be completed. While [016](../016-coding-agent/tasks.md)'s T116 drove each of the engine's eleven workers through every end that a reply can have, six of them (vLLM, Ollama, Hermes, Llama, and the text protocols of DeepSeek and the default worker) told the client of a failure themselves and returned, and the engine took the turn for a finished one: a server that was away (503), one that refused (400), a time-out and a connection that broke off all ended as `completed`, on vLLM with `[vLLM error 503]` as the stored reply; on eight a provider's key that was missing did. Five kinds (vLLM, Ollama, Hermes, Llama and GPT-OSS) completed a run with nothing in its reply, which PI-13 had listed as its limit. Every worker raises what fails now, and asks `_judge_turn` what a turn was before it saves anything; the engine alone ends the run. Catalogue INV-RUN-10, restate PI-13 for every worker, prove both in `tests/invariants/test_coding_reply_ends.py` (7 test functions of this context, against the real engine, workers and clients with a scripted server), and require M-RUN10-01 to M-RUN10-24 and M-PI13-26 to M-PI13-46, per FR-010 and FR-015 [done 2026-12-23: `orchestration/engine/orchestrator_core.py`, the eleven base workers, `clients/` (`call_faults.py`, `vllm_raw_stream.py`, `ollama_client.py`, `delta_normalizer.py`); no route, field or setting is added or changed. What a client sees changes: a run, a chat's too, whose model server failed on these workers is `failed` with an error frame, where it was `completed` with one] (016: T116; 001: T154)
+
+**Checkpoint (2026-12-23, how a turn ended)**: this context has 15 invariants, 62 test functions and 172
+required mutants, and one open gap (GAP-53). DeepSeek Flash, a model for chats alone, reads its stream
+beside the engine and keeps neither rule yet.
+
+## Phase 21: Calls are read in the form in which the tools were offered
+
+- [X] T061 HIGH [US9] GAP-117: on the Llama models that Together and Hyperbolic serve no call that came as data was carried out. The whole stack ran one coding task on every kind of model, with a scripted model behind each protocol, and on this one the run was completed after its first reply: Llama's worker takes the tools out of the system message and offers them to the provider as data, as Qwen's, Kimi's and GPT-OSS's do, but read its calls from the text alone, and a provider answers in kind. The proofs of T059 had played these workers with calls written as text, the form that their instructions ask for. The worker takes the calls that come as data, reads the text where none did, and hands a coding run's cut-off call to the engine, which answers it (INV-COD-11). Restate INV-RUN-09, prove it in `tests/invariants/test_run_completion.py` (1 new test function of 3 cases, one for each worker that offers its tools as data, and 6 more cases of a call written as text, whose last tag may be missing) and play the coding runs of `test_coding_reply_ends.py` on these four kinds with calls as data too (8 more cases); the 3 on Llama fail on the code before the change. Require M-RUN09-20 to M-RUN09-24 and M-COD11-11, per FR-014 [done 2026-12-23: `orchestration/workers/base_workers/llama_base.py`; no route, field or setting is added or changed] (001: T164)
+
+**Checkpoint (2026-12-23, calls as data)**: this context has 15 invariants, 63 test functions and 177
+required mutants, and one open gap (GAP-53).
+
+## Phase 22: What is said in a run is not in the log
+
+- [X] T062 MEDIUM [US10] GAP-122: Core's log held what was said in a run. After the whole stack had run one task on every kind of model its log was read, as for GAP-118 of [009](../009-tool-integration/tasks.md): the workers for Ollama and for ServiceNow's models wrote the whole conversation into it at every call to their model, a chat's as well. A search through every log call of Core then found a call whose JSON was broken (`delta_normalizer.py`), a line of Ollama's stream that was no JSON, the start of a decision record (Ollama and vLLM), the commands of the computer tool, what they print, the names of the files that they made and the address of its room with the ticket, and what the interpreter's code printed as an error or the sandbox quotes of a code that it refuses. The lines name the run, the number of messages and sizes now. Catalogue INV-RUN-11, prove it in `tests/invariants/test_coding_reply_ends.py` and `test_tooling.py` (5 test functions of 27 cases: one run on each of 16 kinds of worker with a thought, a reply, a call, its result, a decision record that is none and two calls that cannot be read; a chat on the two workers; and the two tools with the sandbox's end played, their clients alone and from the engine to the socket), of which 22 fail on the lines as they were; let Core's own test of the workers' log calls read every worker, where it had a list of six; and require M-RUN11-01 to M-RUN11-20, per FR-016 [done 2026-12-23: the two workers and `vllm_raw_worker.py`, `clients/` (`delta_normalizer.py`, `ollama_client.py`), `orchestration/mixins/` (`code_interpreter_mixin.py`, `shell_execution_mixin.py`) and the clients of the computer and the interpreter under `platform_tools/handlers/`; no route, field or setting is added or changed] (001: T169)
+
+**Checkpoint (2026-12-23, what the log holds)**: this context has 16 invariants, 68 test functions and 197
+required mutants, and one open gap (GAP-53).
+
+## Phase 23: An empty turn is one of the replies that are of no use
+
+- [X] T063 LOW [US5] Let an empty turn of a coding run share its second try with a reply that broke off or was cut off, so that whoever pays for the run pays for one further reply in a row and no more (PI-13 restated; FR-065 of [016](../016-coding-agent/tasks.md)). The engine's constant is `LOST_REPLY_RETRIES` now. Every other run keeps what it had [done 2026-12-23: `orchestration/engine/orchestrator_core.py`; the tests are the coding agent's; M-PI13-05, M-PI13-06 and M-PI13-08 follow the new lines] (016: T149; 001: T170)
+
+## Phase 24: What an independent reading of the whole change found
+
+- [X] T064 MEDIUM [US10] Quote every model's server by one function, and let no error carry its answer (GAP-122; INV-RUN-11 restated; FR-016): the client of the cloud's providers put the whole answer to a refused request into the error that it raised, and the engine writes that error into the log. The workers of a deployment's own servers wrote 300 characters of such an answer, but looked for no secrets in it [done 2026-12-23: `clients/call_faults.py` (`server_words`), `clients/unified_async_client.py`, `clients/vllm_raw_stream.py`, `clients/ollama_client.py`, `clients/delta_normalizer.py`; one new test function of 12 cases in `tests/invariants/test_coding_reply_ends.py`; M-RUN11-21 to M-RUN11-27] (001: T178)
+
+- [X] T065 HIGH [US2] GAP-132: end every run that the API serves before it stops. A stop at a release killed the process in the middle of each reply that took more than ten seconds, because the server waited for open requests without a limit and ran Core's shutdown handler only behind them; the runs stayed `in_progress`, and their threads refused every later run with 409. The server has a limit now, and the handler, which cancelled the coding runs that keep running, waits for the last steps of every open request too: without that wait the end of the process would cut them short. Catalogue INV-RUN-12, prove it in `tests/invariants/test_coding_agent.py` (3 test functions of 5 cases), require M-RUN12-01 to M-RUN12-05, per FR-017, and play a stop on the whole stack: before, 10.2 seconds and a chat that stayed `in_progress`; after, 6.5 seconds, 6 of 6 kinds of reply `cancelled`, and each thread took its next run [done 2026-12-23: `docker/api/supervisord.conf`, `services/coding_frames.py`, `services/request_activity.py`; no route, field or setting is added or changed] (001: T181)
+
+**Checkpoint (2026-12-23, what an independent reading found)**: this context has 17 invariants, 72 test functions and
+209 required mutants, and one open gap (GAP-53).

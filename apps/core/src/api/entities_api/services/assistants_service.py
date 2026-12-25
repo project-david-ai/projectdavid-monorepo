@@ -701,6 +701,7 @@ class AssistantService:
                 db_asst.tool_configs,
                 agent_mode=db_asst.agent_mode,
                 owner_id=user_id,
+                deep_research=db_asst.deep_research,
             )
             if refusal is not None:
                 raise HTTPException(status_code=422, detail=refusal)

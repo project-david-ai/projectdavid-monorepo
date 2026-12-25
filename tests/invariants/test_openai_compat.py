@@ -10,11 +10,13 @@ Redis counter of completions in flight, and the deployment's own model servers.
 from __future__ import annotations
 
 import asyncio
+import base64
 import importlib
 import json
 import logging
 import time
 from datetime import datetime, timedelta
+from io import BytesIO
 from types import SimpleNamespace
 
 import httpx
@@ -33,6 +35,7 @@ from projectdavid_orm.projectdavid_orm.models import (
 )
 
 from src.api.entities_api.clients import ollama_client
+from src.api.entities_api.clients.call_faults import ProviderFault
 from src.api.entities_api.clients.managed_billing_bridge import ManagedBillingBridge
 from src.api.entities_api.clients.unified_async_client import (
     AsyncUnifiedInferenceClient,
@@ -119,12 +122,15 @@ class Billing:
         self.calls: list = []
         self.credit = True
         self.settles = True
+        self.away: set = set()
 
     def count(self, action):
         return sum(1 for done, _ in self.calls if done == action)
 
     async def post(self, action, body):
         self.calls.append((action, body))
+        if action in self.away:
+            raise ProviderFault("Managed billing unavailable.")
         if action == "admit":
             if not self.credit:
                 raise InsufficientManagedCredit()
@@ -450,7 +456,7 @@ def test_a_read_only_key_lists_models_and_is_refused_completions(world):
 
 
 # --------------------------------------------------------------------------- INV-INF-08
-@pytest.mark.invariant("INV-INF-08")
+@pytest.mark.invariant("INV-INF-08", "INV-INF-12")
 def test_the_default_source_lists_only_public_and_commissioned_managed_models(
     world, monkeypatch
 ):
@@ -471,6 +477,12 @@ def test_the_default_source_lists_only_public_and_commissioned_managed_models(
         legacy = client.get(f"/v1/models/{MANAGED}", headers=_auth(world.key)).json()
         assert legacy["id"] == public_managed and legacy["max_completion_tokens"] == 16384
         assert entry["created"] == listed["data"][0]["created"]
+        # What Core sends a model at most stands beside a window that holds far more.
+        assert {
+            model["id"]: model["max_input_bytes"]
+            for model in listed["data"]
+            if "max_input_bytes" in model
+        } == {model["id"]: 131_072 for model in listed["data"] if model["supports_vision"]}
         # Qwen3 VL is publicly listed for every authenticated caller once activated.
         stranger = world.make.user()
         stranger_key = ApiKeyService(world.db).create_key(stranger.id)[0]
@@ -626,9 +638,64 @@ def test_an_input_longer_than_the_window_is_named_and_releases_its_hold(world):
     assert _spent(world) == (3, 3, 0, 2, 3)
 
 
+#: What can be told of a call whose answer never began: it was turned away or never sent, so that
+#: nothing was served, or nobody knows.
+NOT_SERVED = {
+    "turned away": lambda request: httpx.Response(
+        429, json={"message": f"Too many tokens, please wait. {CANARY}"}
+    ),
+    "turned away without a word": lambda request: httpx.Response(429),
+    "no connection": httpx.ConnectError(f"no route to {CANARY}"),
+    "no connection in time": httpx.ConnectTimeout("late"),
+    "no connection was free": httpx.PoolTimeout("late"),
+}
+#: What a provider answers when it failed before a reply began. The operator takes such a call as
+#: not served and bears it, should the provider charge for it nevertheless (016, D133).
+FAILED_BEFORE_A_REPLY = {
+    "away": lambda request: httpx.Response(503, json={"message": CANARY}),
+    "failed": lambda request: httpx.Response(500, text=CANARY),
+    "no way through": lambda request: httpx.Response(502),
+    "no answer through its gateway": lambda request: httpx.Response(504),
+    "overloaded": lambda request: httpx.Response(529, text=CANARY),
+}
+NOBODY_KNOWS = {
+    "gave up": lambda request: httpx.Response(408),
+    "refused in other words": lambda request: httpx.Response(400, text=CANARY),
+    "no answer in time": httpx.ReadTimeout("late"),
+    "the connection broke": httpx.RemoteProtocolError("closed"),
+    "the request was cut short": httpx.WriteError("closed"),
+}
+
+
+@pytest.mark.invariant("INV-INF-09")
+@pytest.mark.parametrize(
+    "fault", [*NOT_SERVED, *FAILED_BEFORE_A_REPLY, *NOBODY_KNOWS]
+)
+def test_a_call_that_was_not_served_gives_its_hold_back_at_once(world, fault):
+    """Credit that is held for a call which never took place is the owner's. A hold that nobody
+    settles is looked at by hand, after a day, and an account in a busy hour had several."""
+    answer = {**NOT_SERVED, **FAILED_BEFORE_A_REPLY, **NOBODY_KNOWS}[fault]
+
+    def handler(request):
+        world.provider.calls.append(json.loads(request.content))
+        if isinstance(answer, Exception):
+            raise answer
+        return answer(request)
+
+    world.provider.handler = handler
+    for stream in (False, True):
+        response = _complete(world, stream=stream)
+        assert response.status_code == 502
+        assert response.json()["error"]["code"] == "upstream_error"
+        assert CANARY not in response.text
+    released = 0 if fault in NOBODY_KNOWS else 2
+    assert _spent(world) == (2, 2, 0, released, 2)
+    assert {a.transport_status for a in _attempts(world)} == {"failed"}
+
+
 @pytest.mark.invariant("INV-INF-09", "INV-INF-11")
 def test_a_failed_or_unfinished_reply_is_held_and_never_done(world):
-    world.provider.status = 500
+    world.provider.status = 408
     world.provider.error_body = {"error": {"message": f"boom {CANARY}"}}
     response = _complete(world)
     assert response.status_code == 502
@@ -655,24 +722,105 @@ def test_a_failed_or_unfinished_reply_is_held_and_never_done(world):
 
 
 @pytest.mark.invariant("INV-INF-09")
-def test_nothing_is_done_until_the_settlement_is_acknowledged(world):
-    world.billing.settles = False
-    response = _complete(world)
-    assert response.status_code == 502
-    assert response.json()["error"]["code"] == "upstream_error"
+@pytest.mark.parametrize("reason", ["length", "content_filter"])
+def test_a_reply_that_ended_inside_of_its_reasoning_is_handed_over(world, reason):
+    """GPT-OSS on Bedrock writes its reasoning into its text, in an envelope. A reply that ended
+    before it had closed that was settled and answered with a 502."""
+    world.provider.frames = Provider.reply("<reasoning>Hm", "m.</reaso", finish=reason)
+    choice = _complete(world, model=NO_STOP).json()["choices"][0]
+    assert choice["finish_reason"] == reason
+    message = {"role": "assistant", "content": ""}
+    assert choice["message"] == {**message, "reasoning_content": "Hmm.</reaso"}
+
+    *chunks, done = _events(_complete(world, model=NO_STOP, stream=True))
+    assert done == "data: [DONE]"
+    choices = [json.loads(chunk[6:])["choices"][0] for chunk in chunks]
+    thought = "".join(c["delta"].get("reasoning_content", "") for c in choices)
+    assert (thought, choices[-1]["finish_reason"]) == ("Hmm.</reaso", reason)
+    assert not any(choice["delta"].get("content") for choice in choices)
+
+    response = _respond(world, model=NO_STOP).json()
+    assert response["status"] == "incomplete"
+    assert _spent(world) == (3, 3, 3, 0, 3)
+
+    # one that calls itself whole and never closed its reasoning is no reply
+    world.provider.frames = Provider.reply("<reasoning>Hmm.", finish="stop")
+    assert _complete(world, model=NO_STOP).status_code == 502
+
+
+@pytest.mark.invariant("INV-INF-09")
+def test_no_end_goes_out_before_the_billing_service_was_asked_to_settle(world):
+    """The end of a finished reply waits for the answer to its settlement, whatever that is."""
+
+    async def run():
+        app = importlib.import_module("src.api.entities_api.app").create_app(
+            init_db=False
+        )
+        request = {"model": MANAGED, "messages": OK_PROMPT, "stream": True}
+        body = json.dumps(request).encode()
+        asked, answered, post = asyncio.Event(), asyncio.Event(), world.billing.post
+        sent: list = []
+        received = False
+
+        async def slow(action, body):
+            if action == "settle":
+                asked.set()
+                await answered.wait()
+            return await post(action, body)
+
+        async def receive():
+            nonlocal received
+            if not received:
+                received = True
+                return {"type": "http.request", "body": body, "more_body": False}
+            await asyncio.Event().wait()
+
+        async def send(message):
+            sent.append(message.get("body", b""))
+
+        world.billing.post = slow
+        handling = asyncio.create_task(
+            app(_scope(world, "/v1/chat/completions", body), receive, send)
+        )
+        try:
+            await asyncio.wait_for(asked.wait(), 10)
+            await asyncio.sleep(0.2)
+            before = b"".join(sent)
+            answered.set()
+            await asyncio.wait_for(handling, 10)
+        finally:
+            handling.cancel()
+        return before, b"".join(sent)
+
+    before, whole = asyncio.run(run())
+    assert b"Hello" in before and b"[DONE]" not in before
+    assert whole.rstrip().endswith(b"data: [DONE]")
+
+
+@pytest.mark.invariant("INV-INF-09")
+@pytest.mark.parametrize("billing", ["is away", "acknowledges nothing"])
+def test_a_reply_whose_settlement_fails_goes_out_and_stays_held(world, billing):
+    """The reply is whole and its usage is on record. Thrown away, it was paid for and lost, and
+    whoever asked for it again paid twice. The billing service settles it later, from that record.
+    """
+    if billing == "is away":
+        world.billing.away.add("settle")
+    else:
+        world.billing.settles = False
+    body = _complete(world).json()
+    assert body["choices"][0]["message"] == {"role": "assistant", "content": "Hello!"}
+    assert body["choices"][0]["finish_reason"] == "stop"
     streamed = _complete(world, stream=True, stream_options={"include_usage": True})
-    assert streamed.status_code == 200
-    assert "[DONE]" not in streamed.text
-    frames = [json.loads(frame[6:]) for frame in _events(streamed)]
-    assert frames[-1]["error"]["code"] == "upstream_error"
-    assert not any("usage" in frame for frame in frames)
-    assert not any(
-        choice.get("finish_reason")
-        for frame in frames
-        for choice in frame.get("choices", [])
-    )
-    # The hold stays for reconciliation: settlement was asked for, nothing was released.
+    frames = _events(streamed)
+    assert frames[-1] == "data: [DONE]"
+    assert json.loads(frames[-2][6:])["usage"]["total_tokens"] == 10
+    # settlement was asked for once each, and nothing was released
     assert _spent(world) == (2, 2, 2, 0, 2)
+    records = {
+        (a.transport_status, a.usage_is_final, a.total_tokens)
+        for a in _attempts(world)
+    }
+    assert records == {("completed", True, 10)}
 
 
 def _held_reply(world, *, after):
@@ -1261,6 +1409,47 @@ def test_every_parameter_accepted_and_not_applied_is_named_in_a_header(world):
 
 
 @pytest.mark.invariant("INV-INF-11")
+@pytest.mark.parametrize("calls", [False, True], ids=["text", "a call"])
+def test_a_reply_can_be_sent_back_as_it_was_received(world, calls):
+    """A client goes on by adding the reply's message to its own, as OpenAI's libraries show it. A
+    message with reasoning was refused, so a conversation with a model that reasons ended at its
+    second request."""
+    asked = [{"role": "user", "content": "Look."}]
+    frames = _calls_reply(("look", '{"path": "a"}')) if calls else Provider.reply("Hello.")
+    thought = {"index": 0, "delta": {"reasoning_content": f"thinking {CANARY}"}}
+    world.provider.frames = [*frames[:1], {**frames[0], "choices": [thought]}, *frames[1:]]
+    tools = [{"type": "function", "function": {"name": "look", "parameters": {"type": "object"}}}]
+    message = _complete(world, messages=asked, tools=tools).json()["choices"][0]["message"]
+    assert message["reasoning_content"] == f"thinking {CANARY}"
+
+    world.provider.frames = Provider.reply("Done.")
+    then = (
+        {"role": "tool", "tool_call_id": message["tool_calls"][0]["id"], "content": "ok"}
+        if calls
+        else {"role": "user", "content": "Go on."}
+    )
+    answer = _complete(world, messages=[*asked, message, then], tools=tools)
+    assert answer.status_code == 200, answer.text
+    assert answer.headers["X-ProjectDavid-Ignored-Params"] == "messages.reasoning_content"
+    # The model reads its text and its calls again, not what it thought.
+    kept = {name: value for name, value in message.items() if name != "reasoning_content"}
+    assert world.provider.calls[-1]["messages"][-3:] == [*asked, kept, then]
+
+    # It is a text, and an assistant's.
+    spent = _spent(world)
+    for role, value, code in (
+        ("assistant", ["thinking"], "invalid_value"),
+        ("user", "thinking", "unknown_parameter"),
+    ):
+        odd = {"role": role, "content": "x", "reasoning_content": value}
+        refused = _complete(world, messages=[*asked, odd])
+        assert refused.status_code == 400
+        error = refused.json()["error"]
+        assert (error["code"], error["param"]) == (code, "messages[1].reasoning_content")
+    assert _spent(world) == spent
+
+
+@pytest.mark.invariant("INV-INF-11")
 def test_the_prompt_cache_and_safety_hints_that_clients_send_are_accepted(world):
     # GAP-52 (closed): OpenHands sends its conversation id as `prompt_cache_key` with every
     # request to an `openai/` model, so the route refused every request of the client that
@@ -1580,6 +1769,9 @@ def _run_path_target(model, run_owner):
         async def _set_up_context_window(self, **kwargs):
             return [{"role": "user", "content": "hello"}]
 
+        def parse_and_set_function_calls(self, accumulated, assistant_reply):
+            return []  # there is no reply, and this suite builds no Rust parser
+
         async def _stream_vllm_raw(self, **kwargs):
             seen.append(kwargs.get("base_url"))
             return
@@ -1589,7 +1781,10 @@ def _run_path_target(model, run_owner):
         async for _ in Worker().stream("thread_1", "msg_1", "run_1", "asst_1", model):
             pass
 
-    asyncio.run(go())
+    try:
+        asyncio.run(go())
+    except ValueError as refused:  # no deployment serves this model to this owner
+        assert "MODEL_ROUTE_UNAVAILABLE" in str(refused)
     return seen
 
 
@@ -1833,21 +2028,14 @@ def test_a_response_is_one_accounted_attempt_whose_end_follows_settlement(world)
     assert events[-1]["response"]["output"][0]["content"][0]["text"] == "Hello!"
     assert _spent(world) == (2, 2, 2, 0, 2)
 
-    # Without an acknowledged settlement there is neither a body nor a terminal event.
+    # A settlement that is not acknowledged leaves the response whole, and its hold held.
     world.billing.settles = False
     unsettled = _respond(world)
-    assert unsettled.status_code == 502
-    assert unsettled.json()["error"]["code"] == "upstream_error"
+    assert unsettled.status_code == 200
+    assert unsettled.json()["status"] == "completed"
     held = _response_events(_respond(world, stream=True))
-    assert held[-1]["type"] == "response.failed"
-    assert held[-1]["response"]["status"] == "failed"
-    assert held[-1]["response"]["error"] == {
-        "code": "upstream_error",
-        "message": "The model provider failed to complete the request.",
-    }
-    assert not {"response.completed", "response.incomplete"} & {
-        event["type"] for event in held
-    }
+    assert held[-1]["type"] == "response.completed"
+    assert held[-1]["response"]["usage"]["total_tokens"] == 10
     assert _spent(world) == (4, 4, 4, 0, 4)
 
 
@@ -2600,17 +2788,13 @@ def test_a_message_is_one_accounted_attempt_whose_end_follows_settlement(claude)
     }
     assert _spent(world) == (3, 3, 3, 0, 3)
 
-    # Without an acknowledged settlement there is neither a body nor a stop reason nor an end.
+    # A settlement that is not acknowledged leaves the message whole, and its hold held.
     world.provider.frames = Provider.reply("Hello", "!")
     world.billing.settles = False
-    failure = {
-        "type": "api_error",
-        "message": "The model provider failed to complete the request.",
-    }
-    _refusal(_message(world), 502, failure["type"], failure["message"])
+    assert _message(world).json()["stop_reason"] == "end_turn"
     held = _response_events(_message(world, stream=True))
-    assert held[-1] == {"type": "error", "error": failure}
-    assert not {"message_delta", "message_stop"} & {event["type"] for event in held}
+    assert held[-2]["delta"]["stop_reason"] == "end_turn"
+    assert held[-1] == {"type": "message_stop"}
     assert _spent(world) == (5, 5, 5, 0, 5)
 
 
@@ -2834,9 +3018,14 @@ def test_the_callers_messages_reach_the_model_in_order_and_its_calls_come_back_w
     assert events[-2]["delta"]["stop_reason"] == "tool_use"
     assert events[-1] == {"type": "message_stop"}
 
-    # A call whose input is not a JSON object, or is nested deeper than one can be read, is
-    # never made up: the reply fails instead.
-    for written in ('{"command": ', '{"command": ' + "[" * 5000 + "]" * 5000 + "}"):
+    # A call whose input is not a JSON object, is nested deeper than one can be read, or holds a
+    # number that JSON cannot carry, is never made up: the reply fails instead.
+    for written in (
+        '{"command": ',
+        '{"command": ' + "[" * 5000 + "]" * 5000 + "}",
+        '{"timeout": 1e999}',
+        '{"timeout": NaN}',
+    ):
         world.provider.frames = _calls_reply(("Bash", written))
         assert _message(world, tools=CLAUDE_CODE_TOOLS).status_code == 502
         broken = _response_events(_message(world, tools=CLAUDE_CODE_TOOLS, stream=True))
@@ -3753,3 +3942,221 @@ def test_a_body_with_any_json_anywhere_gets_the_dialects_refusal_and_never_a_pla
             answer = client.post(route, content=body, headers=headers)
             _names_the_place(answer, route, None)
     assert _spent(world) == (0, 0, 0, 0, 0)
+
+
+# A tool of each dialect whose schema is the text put for ``%s``.
+SCHEMA_IN_A_TOOL = {
+    "/v1/chat/completions": '{"type": "function", "function": {"name": "look", "parameters": %s}}',
+    "/v1/responses": '{"type": "function", "name": "look", "parameters": %s}',
+    MESSAGES: '{"name": "look", "input_schema": %s}',
+}
+
+
+def _written(route, fields, name, text):
+    """A request body as text, with a field whose JSON is written by hand."""
+    body = json.dumps({"model": MANAGED, **fields})
+    if name == "tools":
+        text = "[" + SCHEMA_IN_A_TOOL[route].replace("%s", text) + "]"
+    return (body[:-1] + f', "{name}": {text}}}').encode()
+
+
+def _nested(levels):
+    """So many objects inside each other."""
+    return '{"a": ' * levels + "1" + "}" * levels
+
+
+def _room(route):
+    """How many levels a body of 200 leaves to its metadata and to a tool's schema."""
+    return ("metadata", 199), ("tools", 196 if route == "/v1/chat/completions" else 197)
+
+
+@pytest.mark.invariant("INV-INF-11", "INV-INF-15", "INV-INF-16")
+@pytest.mark.parametrize("route, fields", WHOLE_REPLIES)
+def test_what_no_reply_could_repeat_is_refused_before_anything_is_spent(
+    claude, route, fields
+):
+    """A Responses reply repeats the metadata, the tools and the instructions of its request. One
+    whose request held a number that JSON cannot carry, or was nested nearly as deep as Python can
+    read, was paid for and answered with a plain 500."""
+    world = claude
+    headers = {**_auth(world.key), "Content-Type": "application/json"}
+    with _client() as client:
+        for number in ("1e999", "-1e999", "NaN", "Infinity", "-Infinity"):
+            for name in ("metadata", "tools"):
+                body = _written(route, fields, name, f'{{"most": {number}}}')
+                _names_the_place(client.post(route, content=body, headers=headers), route, None)
+        for name, levels in (*_room(route), ("metadata", 940)):
+            body = _written(route, fields, name, _nested(levels + 1))
+            _names_the_place(client.post(route, content=body, headers=headers), route, None)
+    assert _spent(world) == (0, 0, 0, 0, 0)
+
+    # What is nested just less deep is served, whole and streamed, and repeated as it was sent.
+    with _client() as client:
+        for stream in (False, True):
+            sent = {**fields, "stream": stream}
+            for name, levels in _room(route):
+                body = _written(route, sent, name, _nested(levels))
+                answer = client.post(route, content=body, headers=headers)
+                assert answer.status_code == 200, (name, stream, answer.text[:300])
+                if route == "/v1/responses":
+                    reply = _response_events(answer)[-1]["response"] if stream else answer.json()
+                    assert reply[name] == json.loads(body)[name]
+    assert _spent(world) == (4, 4, 4, 0, 4)
+
+
+@pytest.mark.invariant("INV-INF-09", "INV-INF-11")
+@pytest.mark.parametrize("route, fields", WHOLE_REPLIES)
+def test_a_reply_that_was_paid_for_is_written_whatever_text_it_holds(claude, route, fields):
+    """Half of a surrogate pair, which a model writes when its budget cuts an emoji in two and a
+    request may hold as well, has no bytes in UTF-8: a reply that was not streamed ended in a plain
+    500 after it was paid for."""
+    world = claude
+    half = "\ud83d"
+    world.provider.frames = Provider.reply("Caf\u00e9 ", half)
+    asked = dict(fields)
+    if route == "/v1/responses":
+        asked.update(instructions=f"Be {half}", metadata={half: half})
+    with _client() as client:
+        whole = client.post(route, json={"model": MANAGED, **asked}, headers=_auth(world.key))
+        streamed = client.post(
+            route, json={"model": MANAGED, "stream": True, **asked}, headers=_auth(world.key)
+        )
+    assert (whole.status_code, streamed.status_code) == (200, 200), whole.text[:300]
+    assert _spent(world) == (2, 2, 2, 0, 2)
+    reply = whole.json()
+    if route == "/v1/chat/completions":
+        said = reply["choices"][0]["message"]["content"]
+    elif route == "/v1/responses":
+        said = reply["output"][0]["content"][0]["text"]
+        assert (reply["instructions"], reply["metadata"]) == (f"Be {half}", {half: half})
+    else:
+        said = reply["content"][0]["text"]
+    assert said == f"Caf\u00e9 {half}"
+    # Everything that UTF-8 can carry goes out as it is.
+    assert "Caf\u00e9".encode() in whole.content
+
+
+@pytest.mark.invariant("INV-INF-11")
+@pytest.mark.parametrize("route, fields", WHOLE_REPLIES)
+def test_an_error_that_names_a_place_is_written_whatever_the_place_is_called(
+    claude, route, fields
+):
+    world = claude
+    half = "\ud83d"
+    with _client() as client:
+        unknown, nowhere = (
+            client.post(
+                route, json={"model": MANAGED, **fields, **change}, headers=_auth(world.key)
+            )
+            for change in ({half: 1}, {"model": half})
+        )
+    assert (unknown.status_code, nowhere.status_code) == (400, 404), unknown.text[:300]
+    error = unknown.json()["error"]
+    if route == MESSAGES:
+        assert error["message"] == f"{half}: Extra inputs are not permitted"
+    else:
+        assert (error["code"], error["param"]) == ("unknown_parameter", half)
+    assert _spent(world) == (0, 0, 0, 0, 0)
+
+
+VISION = "bedrock/global.moonshotai.kimi-k3.1"  # its window holds a million tokens
+TOO_MUCH = (
+    "This model is sent at most 131,072 bytes of messages and tools, each image counting as "
+    "16,384."
+)
+
+
+def _image_in(route, uri):
+    """A user's message with an image, as each dialect writes it."""
+    if route == "/v1/chat/completions":
+        parts = [{"type": "image_url", "image_url": {"url": uri}}]
+        return {"messages": [*OK_PROMPT, {"role": "user", "content": parts}]}
+    if route == "/v1/responses":
+        parts = [{"type": "input_image", "image_url": uri}]
+        return {"input": [*OK_PROMPT, {"role": "user", "content": parts}]}
+    head, _, data = uri.partition(",")
+    source = {"type": "url", "url": uri}
+    if data:
+        media_type = head.removeprefix("data:").removesuffix(";base64")
+        source = {"type": "base64", "media_type": media_type, "data": data}
+    parts = [{"type": "image", "source": source}]
+    return {"messages": [*OK_PROMPT, {"role": "user", "content": parts}]}
+
+
+@pytest.mark.invariant("INV-INF-11", "INV-INF-12")
+@pytest.mark.parametrize("route, fields", WHOLE_REPLIES)
+def test_what_core_itself_does_not_send_to_a_vision_model_is_refused_with_the_reason(
+    claude, route, fields
+):
+    """Core bounds what it sends to its vision models, whatever their windows hold, and reads their
+    images itself. A request over a bound was answered as a failure of the provider (502), which
+    OpenAI's client sends again twice."""
+    world = claude
+    text = "input" if route == "/v1/responses" else "messages"
+    long = "x" * 131_072
+    whole = long if text == "input" else [{"role": "user", "content": long}]
+    with _client() as client:
+
+        def ask(change):
+            body = {"model": VISION, **fields, **change}
+            return client.post(route, json=body, headers=_auth(world.key))
+
+        for stream in (False, True):
+            answer = ask({text: whole, "stream": stream})
+            assert answer.status_code == 400, answer.text
+            error = answer.json()["error"]
+            if route == MESSAGES:
+                assert error["message"] == (
+                    "prompt is too long: the messages and max_tokens exceed the model's context"
+                    f" window. {TOO_MUCH}"
+                )
+            else:
+                assert (error["code"], error["param"]) == ("context_length_exceeded", text)
+                assert error["message"].endswith(f" maximum context length. {TOO_MUCH}")
+
+        for uri, why in (
+            ("https://example.com/a.png", "Managed vision requires a PNG or JPEG data URI."),
+            ("data:image/webp;base64,AAAA", "Managed vision requires a PNG or JPEG data URI."),
+            ("data:image/png;base64,A", "Invalid image encoding."),
+        ):
+            answer = ask(_image_in(route, uri))
+            assert answer.status_code == 400, (uri, answer.text)
+            error = answer.json()["error"]
+            if route == MESSAGES:
+                assert error["message"] == f"messages.1.content: {why}"
+            else:
+                assert (error["code"], error["message"]) == ("invalid_value", why)
+                assert error["param"] == f"{text}[1].content"
+    assert _spent(world) == (0, 0, 0, 0, 0)
+
+
+@pytest.mark.invariant("INV-INF-12")
+def test_an_image_counts_for_a_fixed_part_of_what_core_sends_a_vision_model(world):
+    """An image's data is no text: each counts 16,384 of the 131,072 bytes, whatever its size."""
+    from PIL import Image
+
+    drawn = BytesIO()
+    Image.new("RGB", (120, 120), "red").save(drawn, format="PNG", compress_level=0)
+    uri = "data:image/png;base64," + base64.b64encode(drawn.getvalue()).decode()
+    assert len(uri) > 3 * 16_384
+
+    def ask(images, letters):
+        parts = [{"type": "image_url", "image_url": {"url": uri}}] * images
+        parts = [{"type": "text", "text": "x" * letters}, *parts]
+        messages = [{"role": "user", "content": parts}]
+        return _complete(world, model="bedrock/qwen.qwen3-vl-235b-a22b", messages=messages)
+
+    room = 131_072 - 4 * 16_384
+    answer = ask(4, room)
+    assert (answer.status_code, answer.json()["error"]["code"]) == (
+        400,
+        "context_length_exceeded",
+    )
+    answer = ask(5, 10)
+    assert answer.status_code == 400
+    assert answer.json()["error"]["message"] == "Too many images in context."
+    assert answer.json()["error"]["param"] == "messages[0].content"
+    assert _spent(world) == (0, 0, 0, 0, 0)
+
+    assert ask(4, room - 1_000).status_code == 200
+    assert _spent(world) == (1, 1, 1, 0, 1)

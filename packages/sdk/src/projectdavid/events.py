@@ -341,7 +341,20 @@ class ComputerGeneratedFileEvent(StreamEvent):
 
 @dataclass
 class CodingCallEvent(StreamEvent):
-    """A coding call starts: the command (terminal) or the path (file_editor)."""
+    """A coding call starts: the command (terminal) or the path (file_editor).
+
+    ``note`` is what the model says that the call is for, on one line; it is the model's own word,
+    so judge a call by what it does. ``background``: the command starts in the background.
+    ``background_id``: the number of the command there that the call waits for, types into or
+    stops.
+
+    An Assistant whose owner gave it the web tools or an MCP server's tools beside the coding tool
+    calls them outside of the session, and those calls come as these events too. ``operation`` says
+    what such a call does: ``web_search`` (``query``), ``web_read`` (it opens ``url``),
+    ``web_scroll`` and ``web_find`` (a further ``page`` of an open page, counted from 0, or
+    ``query`` in it) and ``mcp_call`` (the tool ``name`` of ``server`` with ``arguments``, as JSON
+    text).
+    """
 
     action_id: Optional[str] = None
     tool: str = ""
@@ -349,14 +362,31 @@ class CodingCallEvent(StreamEvent):
     mode: str = ""
     command: Optional[str] = None
     path: Optional[str] = None
+    note: Optional[str] = None
+    background: bool = False
+    background_id: Optional[int] = None
+    query: Optional[str] = None
+    url: Optional[str] = None
+    page: Optional[int] = None
+    server: Optional[str] = None
+    name: Optional[str] = None
+    arguments: Optional[str] = None
 
     def __str__(self):
-        return self.command if self.command is not None else (self.path or "")
+        return _call_text(self)
+
+
+def _call_text(call: Union[CodingCallEvent, "CodingApprovalEvent"]) -> str:
+    """What a call does, in its own words: its command, its path or what it asks outside."""
+    if call.command is not None:
+        return call.command
+    return call.path or call.query or call.url or call.name or ""
 
 
 @dataclass
 class CodingOutputEvent(StreamEvent):
-    """A piece of a terminal command's output, terminal control sequences removed."""
+    """A piece of a terminal command's output, terminal control sequences removed; or the text
+    that a call outside of the session brought, which others wrote."""
 
     action_id: Optional[str] = None
     content: str = ""
@@ -389,6 +419,15 @@ class CodingResultEvent(StreamEvent):
     ``pushes`` (phase 2c) holds one entry for each push that the session made during the call:
     ``branch``, ``outcome`` (``pushed``, ``refused``, ``rejected`` by the host, or ``failed``),
     ``old_commit`` and ``new_commit``; it is empty for a session without git.
+
+    ``background`` holds one entry for each command in the background: ``action_id`` (the call
+    that started it), ``number`` (a call's ``background_id`` names it), ``state`` (``running``,
+    or once ``ended`` or ``stopped``), ``exit_code`` and ``duration_ms``. ``new_session``: the
+    session that ran earlier calls is gone, and its commands in the background with it.
+    ``guide``: the file for agents that the session found in the repository and that the model
+    was given (``file``, ``chars``, ``truncated``), else ``None``.
+    ``told``: of the platform's own check of the work, what the model was told of it, without the
+    command's output, which the call's ``coding_output`` events carry; else ``None``.
     """
 
     action_id: Optional[str] = None
@@ -398,6 +437,10 @@ class CodingResultEvent(StreamEvent):
     truncated: bool = False
     refused_hosts: List[str] = field(default_factory=list)
     pushes: List[Dict[str, Optional[str]]] = field(default_factory=list)
+    background: List[Dict[str, Any]] = field(default_factory=list)
+    new_session: bool = False
+    guide: Optional[Dict[str, Any]] = None
+    told: Optional[str] = None
 
 
 @dataclass
@@ -405,11 +448,16 @@ class CodingApprovalEvent(StreamEvent):
     """A coding call of a Run in approve mode waits for its owner's decision (tasks T045).
 
     It follows the call's ``CodingCallEvent`` and carries what the call would do: the command
-    (terminal) or the path and the text that it would write or replace (file_editor), each capped
-    like a call's output. The Run waits at most ``seconds``; decide with
+    (terminal), the path and the text that it would write or replace (file_editor), or what it
+    would ask outside of the session (the fields of ``CodingCallEvent``). Each is whole, and a yes
+    runs all of it: a client shows every line, or says beside its question that it does not. The
+    Run waits at most ``seconds``; decide with
     ``client.actions.decide_coding_call(action_id, approve=...)``. A declined call, or one that
     nobody decided in time, is not run: its ``CodingResultEvent`` says ``declined`` or
-    ``expired``.
+    ``expired``. ``note``, ``background`` and ``background_id`` are those of the call. A Run in
+    plan mode asks too before a call to an MCP server, whose tools can change things there.
+    ``check`` marks the platform's own run of the tests: ``early``, while the Run has steps left,
+    where a no changes nothing, or ``final``, without whose yes the Run cannot end as checked.
     """
 
     action_id: Optional[str] = None
@@ -422,9 +470,19 @@ class CodingApprovalEvent(StreamEvent):
     old_str: Optional[str] = None
     new_str: Optional[str] = None
     insert_line: Optional[int] = None
+    note: Optional[str] = None
+    background: bool = False
+    background_id: Optional[int] = None
+    query: Optional[str] = None
+    url: Optional[str] = None
+    page: Optional[int] = None
+    server: Optional[str] = None
+    name: Optional[str] = None
+    arguments: Optional[str] = None
+    check: Optional[str] = None
 
     def __str__(self):
-        return self.command if self.command is not None else (self.path or "")
+        return _call_text(self)
 
 
 @dataclass
@@ -470,10 +528,11 @@ class CodingExploreEvent(StreamEvent):
     ``event`` is ``started`` (``tasks``: how many explorers the call starts), ``refused`` (the
     call's tasks were not valid, so none started), ``explorer_started`` (``explorer``: its
     number from 1, ``explorer_run_id``: its Run), ``explorer_call`` (one call that explorer
-    made: ``tool``, ``operation`` and its ``command`` or ``path``), ``explorer_finished`` (its
-    ``outcome``: ``completed``, ``failed``, ``timed_out``, ``cancelled`` or ``unavailable``,
-    and ``report_chars``) or ``finished`` (``outcome``: ``ok`` when an explorer reported,
-    else ``failed``). Explorers only read the workspace: they change nothing.
+    made: ``tool``, ``operation``, its ``command`` or ``path``, and ``note``, ``background`` and
+    ``background_id`` as in ``CodingCallEvent``), ``explorer_finished`` (its ``outcome``:
+    ``completed``, ``failed``, ``timed_out``, ``cancelled`` or ``unavailable``, and
+    ``report_chars``) or ``finished`` (``outcome``: ``ok`` when an explorer reported, else
+    ``failed``). Explorers only read the workspace: they change nothing.
     """
 
     action_id: Optional[str] = None
@@ -487,6 +546,9 @@ class CodingExploreEvent(StreamEvent):
     path: Optional[str] = None
     outcome: Optional[str] = None
     report_chars: Optional[int] = None
+    note: Optional[str] = None
+    background: bool = False
+    background_id: Optional[int] = None
 
     def __str__(self):
         return self.event

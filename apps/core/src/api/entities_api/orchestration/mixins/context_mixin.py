@@ -3,7 +3,10 @@ import json
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
-from src.api.entities_api.clients.bedrock_models import is_managed_vision_model
+from src.api.entities_api.clients.bedrock_models import (
+    is_managed_vision_model,
+    may_reuse_prompts,
+)
 from src.api.entities_api.constants.tools import PLATFORM_TOOL_MAP
 from src.api.entities_api.orchestration.instructions.assembler import (
     assemble_instructions,
@@ -16,6 +19,7 @@ from src.api.entities_api.orchestration.instructions.include_lists import (
     L4_SENIOR_ENGINEER_INSTRUCTIONS,
     LEVEL_4_SUPERVISOR_INSTRUCTIONS,
     NO_CORE_INSTRUCTIONS,
+    TEXT_PROTOCOL_INSTRUCTIONS,
 )
 from src.api.entities_api.platform_tools.definitions.record_tool_decision import (
     record_tool_decision,
@@ -45,15 +49,42 @@ class ContextMixin:
 
     _message_cache = None
 
-    def _runtime_timestamp(self) -> str:
-        return datetime.now(timezone.utc).strftime(
-            "Today's date and time: %Y-%m-%d %H:%M:%S UTC"
-        )
-
     # Research inference turns, followed by one reserved synthesis turn.
     # Ordinary chat and engineer execution retain their existing policy.
     _SUPERVISOR_RESEARCH_TURNS = 8
     _WORKER_RESEARCH_TURNS = 12
+
+    def _host_reuses_prompts(self) -> bool:
+        """Whether this Run's model has a host that may serve the start of a prompt again."""
+        return may_reuse_prompts(getattr(self, "_inference_model", None))
+
+    def _runtime_timestamp(self) -> str:
+        """The line with the clock, the last of every system message: what follows a clock that
+        moves can be served by no prompt cache. A worker that says the time elsewhere gives an
+        empty line."""
+        return f"Today's date and time: {self._today()}"
+
+    def _today(self) -> str:
+        """The clock of every system message.
+
+        It stands still at the time when the Run began, or when it was taken up again after a
+        long wait. A clock that moves changes every context from its line on, and then no
+        prompt cache, a provider's or that of a deployment's own model server, can serve
+        anything that follows it (INV-RUN-08).
+
+        Where the model's host has such a cache it names the hour alone: each message of a chat
+        is a Run of its own, and with the second the next one would begin like none before it.
+        """
+        told = getattr(self, "_run_clock", None)
+        moment = (
+            datetime.fromtimestamp(told, timezone.utc)
+            if told
+            else datetime.now(timezone.utc)
+        )
+        if self._host_reuses_prompts():
+            hour = moment.hour
+            return f"{moment:%Y-%m-%d}, between {hour:02d}:00 and {hour + 1:02d}:00 UTC"
+        return moment.strftime("%Y-%m-%d %H:%M:%S UTC")
 
     def _should_finalize_research_turn(
         self,
@@ -287,6 +318,20 @@ class ContextMixin:
     # SYSTEM MESSAGE BUILDERS
     # -----------------------------------------------------
 
+    def _operational_protocols(self, keys: List[str]) -> str:
+        """The instruction blocks ``keys`` as text, as far as they are true for this worker.
+
+        Some hold the text protocol: the model writes its calls, its plan and its decisions as
+        text, in tags. A worker with ``NATIVE_STREAM_ONLY`` takes a call only as data from its
+        provider and leaves the text as it is: a model that did as it was told would have given
+        its last answer, and its Run would be completed with nothing done. Its model is told none
+        of them (INV-RUN-09).
+        """
+        if getattr(self, "NATIVE_STREAM_ONLY", False) is True:
+            keys = [key for key in keys if key not in TEXT_PROTOCOL_INSTRUCTIONS]
+        # An empty list would mean every block there is.
+        return assemble_instructions(include_keys=keys or NO_CORE_INSTRUCTIONS)
+
     async def _build_system_message(
         self,
         assistant_id: str,
@@ -325,7 +370,7 @@ class ContextMixin:
             )
         )
 
-        platform_instructions = assemble_instructions(include_keys=instruction_keys)
+        platform_instructions = self._operational_protocols(instruction_keys)
 
         final_tools = self._resolve_and_prioritize_platform_tools(
             tools=raw_tools_list,
@@ -397,7 +442,7 @@ class ContextMixin:
                     "FUNCTION_CALL_WRAPPING",
                 }
             ]
-        platform_instructions = assemble_instructions(include_keys=instruction_keys)
+        platform_instructions = self._operational_protocols(instruction_keys)
         if native_tool_protocol:
             platform_instructions += (
                 "\n\n### NATIVE TOOL PROTOCOL\n"
@@ -477,7 +522,7 @@ class ContextMixin:
                     "FUNCTION_CALL_WRAPPING",
                 }
             ]
-        platform_instructions = assemble_instructions(include_keys=instruction_keys)
+        platform_instructions = self._operational_protocols(instruction_keys)
         if native_tool_protocol:
             platform_instructions += (
                 "\n\n### NATIVE TOOL PROTOCOL\n"
@@ -551,7 +596,7 @@ class ContextMixin:
             )
         )
 
-        platform_instructions = assemble_instructions(include_keys=instruction_keys)
+        platform_instructions = self._operational_protocols(instruction_keys)
 
         final_tools = self._resolve_and_prioritize_platform_tools(
             tools=raw_tools_list,
@@ -605,7 +650,7 @@ class ContextMixin:
             )
         )
 
-        platform_instructions = assemble_instructions(include_keys=instruction_keys)
+        platform_instructions = self._operational_protocols(instruction_keys)
 
         final_tools = self._resolve_and_prioritize_platform_tools(
             tools=raw_tools_list,
@@ -669,7 +714,7 @@ class ContextMixin:
             )
         )
 
-        platform_instructions = assemble_instructions(include_keys=instruction_keys)
+        platform_instructions = self._operational_protocols(instruction_keys)
 
         final_tools = self._resolve_and_prioritize_platform_tools(
             tools=raw_tools_list,
@@ -716,6 +761,11 @@ class ContextMixin:
         run_instructions: Optional[str] = None,
         native_research_tool_protocol: bool = False,
     ) -> List[Dict]:
+
+        # A blank instruction is none: a client that has none may send "" (the released SDKs
+        # do), and the Assistant's instructions then stand.
+        if not (run_instructions or "").strip():
+            run_instructions = None
 
         # 1. Build the system message. The resolved role and durable Run
         # turn determine whether this is the reserved synthesis turn.
@@ -863,7 +913,9 @@ class ContextMixin:
                 system_msg = {
                     **system_msg,
                     "content": coding_tool.extend_system_message(
-                        system_msg.get("content") or "", coding
+                        system_msg.get("content") or "",
+                        coding,
+                        servers=bool(self.__dict__.get("_mcp_tool_executors")),
                     ),
                 }
 
@@ -979,7 +1031,10 @@ class ContextMixin:
         # exchange. Managed vision instead keeps the full context and lets
         # the final transport reject an over-budget request before admission.
         if trunk and not managed_vision:
-            return self.conversation_truncator.truncate(normalized)
+            return self.conversation_truncator.truncate(
+                normalized,
+                **({"in_steps": True} if self._host_reuses_prompts() else {}),
+            )
 
         return normalized
 

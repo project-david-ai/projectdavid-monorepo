@@ -42,10 +42,65 @@ STREAM_FAILED = (
     "The details are in the server log."
 )
 # Stored in Run.last_error and sent as the error frame when a model turn ends with neither a
-# reply nor a tool call, and does so again when it is asked once more.
+# reply nor a tool call, and no further one may be asked for: the Run has asked once more, or this
+# was the last of its steps.
 EMPTY_REPLY = (
     "The model finished its turn without an answer or a tool call. "
     "Try again, or choose another model."
+)
+# How a coding Run ends whose model's last call failed, stored in Run.last_error and sent as the error
+# frame (INV-COD-36). No further try is left when the ones that a Run may make in a row did not help
+# either, or when this was the last of its steps. First: the reply reached its limit of output tokens
+# before it called a tool (INV-COD-39).
+REPLY_CUT_OFF = (
+    "The model reached its limit of output tokens before it finished a reply or a tool call, and no "
+    "further try was left. Allow it more output tokens, ask for less at once, or choose another model."
+)
+# The reply broke off, or was no whole turn.
+REPLY_BROKEN = (
+    "The model's reply did not arrive whole or could not be read, and no further try was left. "
+    "Try the task again, or choose another model."
+)
+# The model's provider says that it withheld the reply or a part of it.
+REPLY_WITHHELD = (
+    "The model's provider withheld its reply or a part of it, and no further try was left. "
+    "Word the task in another way, or choose another model."
+)
+# Nothing of a reply came.
+MODEL_AWAY = (
+    "The model's service did not answer or was too busy, and no further try was left. "
+    "Try the task again later, or choose another model."
+)
+# The platform's own billing service did not admit the call.
+BILLING_AWAY = (
+    "The platform's billing service did not answer, and no further try was left. The cause is neither "
+    "the model nor the task. Try the task again later."
+)
+# How a coding Run ends that changed its workspace and could not show with the project's own tests
+# that the change holds (INV-COD-42): as failed, and with one of these texts, never as completed.
+UNVERIFIED = "Not verified: "
+UNVERIFIED_FAILURES = (
+    UNVERIFIED + "tests of the project fail that did not fail before this task."
+)
+UNVERIFIED_NO_NEW_TEST = (
+    UNVERIFIED + "no test shows the change, and the reply does not say why."
+)
+UNVERIFIED_CHANGED_TESTS = (
+    UNVERIFIED
+    + "tests that this task changed fail in their earlier version, and the reply does "
+    "not say why."
+)
+UNVERIFIED_NO_TESTS = UNVERIFIED + "no way to run tests was found in this project."
+UNVERIFIED_NOT_RUN = UNVERIFIED + "the project's tests could not be run."
+UNVERIFIED_MOVED = UNVERIFIED + "files changed while the project's tests ran."
+UNVERIFIED_ENDED = (
+    UNVERIFIED + "the coding session ended while the project's tests ran."
+)
+UNVERIFIED_NOT_APPROVED = (
+    UNVERIFIED + "the run of the project's tests was not approved."
+)
+UNVERIFIED_UNAVAILABLE = (
+    UNVERIFIED + "the platform could not run the project's tests in this session."
 )
 # Stored in Run.last_error when the harness closes an Agent Mode Run whose worker was lost
 # (INV-HRN-05): the Run stopped being executed and nobody released it.

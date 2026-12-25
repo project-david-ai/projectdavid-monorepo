@@ -4264,7 +4264,7 @@ def test_a_session_without_its_git_says_so_after_each_terminal_result(tmp_path):
         session = SimpleNamespace(
             lock=asyncio.Lock(), closed_reason=None, channel=Channel(), calls=0,
             network="none", egress_id=None, git=git, last_call_at=0.0,
-            owner_id=OWNER, thread_id="thread_git",
+            owner_id=OWNER, thread_id="thread_git", actions=set(), mode="build", noted=True,
         )  # fmt: skip
         request = (
             {"op": "terminal", "command": "git fetch"}

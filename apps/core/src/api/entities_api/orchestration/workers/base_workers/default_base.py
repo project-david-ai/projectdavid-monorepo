@@ -16,6 +16,7 @@ from projectdavid_common.utilities.logging_service import LoggingUtility
 from projectdavid_common.validation import StatusEnum
 
 from src.api.entities_api.cache.assistant_cache import AssistantCache
+from src.api.entities_api.clients.call_faults import UnreadCall
 from src.api.entities_api.clients.delta_normalizer import DeltaNormalizer
 
 # --- DEPENDENCIES ---
@@ -38,7 +39,8 @@ from src.api.entities_api.orchestration.mixins.provider_mixins import _ProviderM
 from src.api.entities_api.platform_tools.delegated_model_map.delegation_model_map import (
     get_delegated_model,
 )
-from src.api.entities_api.utilities.safe_errors import STREAM_FAILED
+from src.api.entities_api.services.coding_condensation import turn_note
+from src.api.entities_api.utilities.safe_errors import SafeError
 
 load_dotenv()
 LOG = LoggingUtility()
@@ -341,8 +343,7 @@ class DefaultBaseWorker(
             )
 
             if not api_key:
-                yield json.dumps({"type": "error", "content": "Missing API key."})
-                return
+                raise SafeError("Missing API key.")
 
             yield json.dumps({"type": "status", "status": "started", "run_id": run_id})
 
@@ -461,25 +462,26 @@ class DefaultBaseWorker(
                         or not call["id"].strip()
                         for call in calls
                     ):
-                        raise RuntimeError("G97_NATIVE_PROVIDER_TOOL_ID_MISSING")
+                        raise UnreadCall("G97_NATIVE_PROVIDER_TOOL_ID_MISSING")
                     if not g97_native_tools or any(
                         isinstance(call.get("arguments"), str)
                         and not call["arguments"].strip()
                         for call in calls
                     ):
-                        raise RuntimeError("G97_NATIVE_TOOL_CALL_VALIDATION_FAILED")
+                        raise UnreadCall("G97_NATIVE_TOOL_CALL_VALIDATION_FAILED")
                     tool_calls_batch = self.normalize_structured_function_calls(calls)
                     if len(tool_calls_batch) != len(calls):
-                        raise RuntimeError("G97_NATIVE_TOOL_CALL_VALIDATION_FAILED")
+                        raise UnreadCall("G97_NATIVE_TOOL_CALL_VALIDATION_FAILED")
                     message_to_save = to_native_assistant_envelope(tool_calls_batch)
                 elif "<fc>" in state.accumulated or "<｜DSML｜" in state.accumulated:
-                    raise RuntimeError("G97_TEXT_TOOL_CALL_IN_NATIVE_MODE")
+                    raise UnreadCall("G97_TEXT_TOOL_CALL_IN_NATIVE_MODE")
             else:
                 tool_calls_batch = self.parse_and_set_function_calls(
                     state.accumulated, state.assistant_reply
                 )
                 message_to_save = state.accumulated
             final_status = StatusEnum.completed.value
+            turn = self._judge_turn(run_id, state.assistant_reply, tool_calls_batch)
 
             if tool_calls_batch:
                 if not g97_native_mode:
@@ -489,19 +491,23 @@ class DefaultBaseWorker(
                     f"🚀[L3 NATIVE MODE] Turn 1 Batch size: {len(tool_calls_batch)}"
                 )
 
-            # No reply and no tool call: save nothing and leave the run open; the
-            # engine asks again.
-            empty_turn = self._flag_empty_turn(
-                run_id, state.assistant_reply, tool_calls_batch
-            )
-            if message_to_save and not empty_turn:
+            if message_to_save and turn.kept:
                 await self.finalize_conversation(
-                    message_to_save, thread_id, self.assistant_id, run_id
+                    message_to_save,
+                    thread_id,
+                    self.assistant_id,
+                    run_id,
+                    **turn_note(
+                        getattr(self, "_coding", None),
+                        # The text protocol's message holds the words already.
+                        state.assistant_reply if g97_native_mode else "",
+                        tool_calls_batch,
+                    ),
                 )
 
             if g97_native_mode and stop_event.is_set():
                 return
-            if not empty_turn:
+            if turn.ends:
                 await self._native_exec.update_run_status(run_id, final_status)
 
             if g97_native_mode and tool_calls_batch:
@@ -513,18 +519,15 @@ class DefaultBaseWorker(
                 for event in g97_native_events:
                     yield json.dumps(event)
 
-            if not tool_calls_batch and not empty_turn:
+            if not tool_calls_batch and turn.ends:
                 yield json.dumps(
                     {"type": "status", "status": "complete", "run_id": run_id}
                 )
 
         except Exception as exc:
-            if g97_native_mode:
-                raise
             LOG.error("[%s] Stream exception: %s", run_id, type(exc).__name__)
-            yield json.dumps(
-                {"type": "error", "content": STREAM_FAILED, "run_id": run_id}
-            )
+            # OrchestratorCore owns run failure lifecycle.
+            raise
 
         finally:
             stop_event.set()

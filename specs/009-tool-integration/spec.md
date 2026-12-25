@@ -14,10 +14,10 @@ Tool integration is the anti-corruption layer between tenants, models and the ne
 the outbound network policy (which addresses and origins the platform may reach), tenants' MCP
 server registrations, and the pinned connections the platform opens to them; Run execution
 ([005](../005-run-execution/spec.md)) drives model-directed web reads through it. Its rules are
-the invariants `INV-TOL-01` to `INV-TOL-05` and the process invariant `PI-06` in
+the invariants `INV-TOL-01` to `INV-TOL-07` and the process invariant `PI-06` in
 [contracts/invariants.md](contracts/invariants.md), proved by tests in
-`tests/invariants/test_tooling.py`. Where the code does not keep a rule, the rule still stands
-and the shortfall is a registered gap.
+`tests/invariants/test_tooling.py`, and INV-TOL-06 and INV-TOL-07 in `test_coding_outside.py`. Where the code
+does not keep a rule, the rule still stands and the shortfall is a registered gap.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -76,12 +76,16 @@ ambiguous"`.
 
 A tenant registers MCP servers for their assistants. Registrations are owner-scoped, keyed by
 their canonical URL, must use HTTPS to public addresses unless an operator allow-lists the exact
-origin, and every connection is pinned to the address it resolved once.
+origin, and every connection is pinned to the address it resolved once. A Run that calls such a server keeps
+one session with it, which ends with the Run.
 
 **Why this priority**: a registration is a URL the platform will connect to with the tenant's
-credentials; a rebinding or a laundered DNS answer turns it into an internal request.
+credentials; a rebinding or a laundered DNS answer turns it into an internal request. And a session that
+outlives its Run holds a connection for nobody and its owner's account as active, which kept accounts from
+being erased (GAP-120 was medium; closed 2026-12-23).
 
-**Independent Test**: `cd tests/invariants && python -m pytest test_tooling.py -k mcp`.
+**Independent Test**: `cd tests/invariants && python -m pytest test_tooling.py -k mcp`, and for the sessions
+`python -m pytest test_coding_outside.py -k "session or goodbye or time_is_up"`.
 
 **Acceptance Scenarios**:
 
@@ -97,6 +101,40 @@ credentials; a rebinding or a laundered DNS answer turns it into an internal req
 4. **Given** an open MCP session, **When** a request goes to another origin or would resolve DNS
    again, **Then** it is blocked; the original Host and SNI are kept on the pinned address
    (INV-TOL-05).
+5. **Given** a Run that called a tool of an MCP server, **When** the Run has completed, failed or been
+   cancelled, or its client went away in the middle of it, **Then** its session with the server has ended,
+   within 30 seconds also where the server does not answer the goodbye, no Run waited for that, and the
+   owner's account can be erased (INV-TOL-07; GAP-120, closed).
+6. **Given** a Run that waits for a tool of its caller's, **When** its answer comes within an hour, **Then** the
+   Run goes on in the session that it had; an hour without a call ends the session, and a call that comes
+   later opens a new one (INV-TOL-07).
+
+---
+
+### User Story 4 - What a Run looks up is not in the operator's log, and no key is (Priority: P2)
+
+A Run searches the web and reads pages for its user. What it searched for and which pages it opened stand in
+the user's thread, and the log of the deployment does not repeat them. Nor does it hold the key that an owner
+put into the address of an MCP server.
+
+**Why this priority**: a search says what its user works on, and a key opens the server to whoever has it.
+The log has other readers than the thread, and an account's erasure does not reach it (GAP-118 was medium;
+closed 2026-12-23).
+
+**Independent Test**: `cd tests/invariants && python -m pytest test_coding_outside.py -k "log_line or log_names or log_holds"`.
+
+**Acceptance Scenarios**:
+
+1. **Given** any Run, a coding one or not, **When** it searches the web, opens a page, reads on in it or looks
+   something up on it, and when one of these fails, **Then** no log line of Core holds the words or the
+   address, and the lines still say which Run used which tool (INV-TOL-06; GAP-118, closed).
+2. **Given** an MCP server with a key in the path or the query of its address, **When** its tools are looked up or
+   called, and when that fails, **Then** each line of Core that names the server holds its origin, such as
+   `https://tracker.example`, and nothing behind it, the lines of the libraries and a failure's stack trace
+   included (INV-TOL-06; GAP-118, closed).
+3. **Given** a deep research Run, **When** one of its workers calls a tool, writes a note down or hands its report
+   back, **Then** Core's log says that it did and how long the text is, and holds nothing of the text
+   (INV-TOL-06; GAP-118, closed).
 
 ### Edge Cases
 
@@ -114,6 +152,14 @@ credentials; a rebinding or a laundered DNS answer turns it into an internal req
   refuses `window.open`, and a window that a link or a form opens is given no document.
 - A page's script can write what its requests return into the document the model reads, so
   every request of the page, not only the first navigation, has to pass the policy.
+- Core connects directly where a deployment has switched the outbound gateway off. It then writes one line for
+  each connection that leaves, as the gateway does: the purpose and the host, never a path or a query
+  ([017](../017-outbound-gateway/spec.md)). INV-TOL-06 keeps that record: it says that a page of a site was
+  opened and not which.
+- A session with an MCP server is a task of its own in the worker that runs the Run. A call that arrives just as
+  its hour is over is still served; one that arrives while it says goodbye gets a new session.
+- A Run whose state cannot be read at its end keeps its sessions until their hour is over: ending the session
+  of a Run that only waits for its caller would lose what the server keeps for it.
 - Real network traffic, the headless browser and DNS are replaced by stand-ins in the suite.
 
 ## Requirements *(mandatory)*
@@ -134,13 +180,21 @@ credentials; a rebinding or a laundered DNS answer turns it into an internal req
   page's own requests included, MUST pass the outbound policy, go to the address checked for
   its origin, and MUST NOT reach internal, loopback or metadata addresses. Invariant: PI-06
   (enforced since GAP-04 was closed).
+- **FR-007** (the log): No log line of Core MUST say what a Run searched the web for, which page it opened or
+  what it looked for there, nor what a research worker noted and handed back, and of the address of an MCP
+  server a line MUST hold the origin at most, a library's own lines included. Invariant: INV-TOL-06 (since
+  2026-12-23, when GAP-118 was closed).
+- **FR-008** (sessions with MCP servers): The session that a Run opened with an MCP server MUST end with the Run,
+  however the Run ended, and MUST hold up neither the Run nor the erasure of its account. A Run that waits for
+  its caller MUST keep it, for an hour without a call at most. Invariant: INV-TOL-07 (since 2026-12-23, when
+  GAP-120 was closed).
 
 ### Key Entities *(include if feature involves data)*
 
 - **McpServerRegistration** (aggregate root): owner, name, URL, normalised URL and identity key,
   transport, authentication and credential, timeout, enabled flag.
 - **OutboundOrigin** (value object): scheme, lower-cased host, port.
-- **McpConnection** (session): one authorised origin and one pinned address.
+- **McpConnection** (session): one authorised origin and one pinned address, of one Run, with which it ends.
 
 Full model: [data-model.md](data-model.md).
 
@@ -148,11 +202,11 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 6 invariants of this context (5 aggregate, 1 process) are proved by at least
-  one test (7 test functions at baseline, 10 since GAP-04 was closed); checked by
-  `test_registry.py`.
+- **SC-001**: All 8 invariants of this context (7 aggregate, 1 process) are proved by at least
+  one test (7 test functions at baseline, 10 since GAP-04 was closed, 24 since INV-TOL-06 and INV-TOL-07, with
+  the 6 of the outbound gateway); checked by `test_registry.py`.
 - **SC-002**: All required tooling mutants are killed (10 at baseline, 22 since GAP-04 was
-  closed); checked by `python mutation/run_kill_list.py --context tooling`.
+  closed, 50 since INV-TOL-06 and INV-TOL-07); checked by `python mutation/run_kill_list.py --context tooling`.
 - **SC-003**: After remediation, GAP-04 (critical) is closed and detected by its strict expected
   failure turning into an unexpected pass, and the web reader has its own required mutants.
   Met on 2026-12-11 (M-TOL-11 to M-TOL-22).
@@ -217,3 +271,10 @@ Full model: [data-model.md](data-model.md).
   (INV-AUT-17). A call of `delegate_engineer_task`, whose feature was backed out, is answered in
   fixed words (INV-AUT-22, GAP-42), and a tenant cannot give a function the name of a scratchpad
   or delegation tool (INV-AUT-13, GAP-41).
+- A Run that declares the coding tool uses the same web tools and MCP tools under the same gate and policy
+  since 016 T141 to T145 (2026-12-23), and goes further in three ways, whose rules are in the context
+  `coding`: each call is shown, asked about and recorded like the Run's commands (INV-COD-50), what comes
+  back reaches the model marked as others' words (INV-COD-49), and a page is opened only at an address that
+  the Run's owner, a search or a page that was read named (INV-COD-51). That last rule comes before the
+  outbound policy and takes nothing from it. Other Runs behave as before, apart from the log (INV-TOL-06) and
+  the end of their sessions with MCP servers (INV-TOL-07).

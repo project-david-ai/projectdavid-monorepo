@@ -34,6 +34,7 @@ from src.api.entities_api.services.outbound_network_policy import (
     origin,
     resolve_public_destination,
 )
+from src.api.entities_api.utilities.content_free_log import content_free
 
 REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 MAX_REDIRECTS = 10
@@ -205,7 +206,8 @@ class PinnedWebEgress:
                 "timeout": httpx.Timeout(REQUEST_TIMEOUT_SECONDS).as_dict(),
             },
         )
-        response = await self._client(target).send(request, stream=True)
+        with content_free():
+            response = await self._client(target).send(request, stream=True)
         try:
             self._cookies.extract_cookies(
                 httpx.Response(

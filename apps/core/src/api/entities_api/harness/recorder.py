@@ -165,6 +165,16 @@ def failure_code(last_error: Optional[str]) -> str:
         return v.REASON_RUN_FAILED
     if text == safe_errors.EMPTY_REPLY:
         return v.REASON_EMPTY_REPLY
+    if text == safe_errors.REPLY_CUT_OFF:
+        return v.REASON_REPLY_CUT_OFF
+    if text == safe_errors.REPLY_BROKEN:
+        return v.REASON_REPLY_BROKEN
+    if text == safe_errors.REPLY_WITHHELD:
+        return v.REASON_REPLY_WITHHELD
+    if text == safe_errors.MODEL_AWAY:
+        return v.REASON_MODEL_AWAY
+    if text == safe_errors.BILLING_AWAY:
+        return v.REASON_BILLING_AWAY
     if text == safe_errors.RUN_FAILED:
         return v.REASON_INTERNAL_ERROR
     if text == safe_errors.RUN_STALLED:
@@ -173,6 +183,10 @@ def failure_code(last_error: Optional[str]) -> str:
         return v.REASON_MAX_TURNS
     if text == safe_errors.CONTEXT_EXHAUSTED:
         return v.REASON_CONTEXT_EXHAUSTED
+    if text == safe_errors.UNVERIFIED_UNAVAILABLE:
+        return v.REASON_CHECK_UNAVAILABLE
+    if text.startswith(safe_errors.UNVERIFIED):
+        return v.REASON_UNVERIFIED
     return v.REASON_RUN_FAILED
 
 

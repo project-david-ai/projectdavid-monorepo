@@ -1,0 +1,783 @@
+# Required mutation kill list, part 11: what an independent reading of the released code found on
+# 2026-12-23 (001 gap report, GAP-108 on), each with its repair: the command-line client takes its
+# settings from its user (INV-SDK-01), and what the calls to a model promise holds at their edges too.
+# Same schema as kill_list.yaml, whose header describes it.
+version: 1
+mutants:
+  # ---------------------------------------------------------------- INV-SDK-01: the command's settings
+  - id: M-SDK01-01
+    invariant: INV-SDK-01
+    file: packages/sdk/src/projectdavid_code/__init__.py
+    edits:
+      - find: "    dotenv.load_dotenv = _read_nothing\n"
+        replace: ""
+    tests:
+      - test_coding_cli.py::test_a_key_without_an_address_goes_to_the_default_one
+      - test_coding_cli.py::test_what_the_user_did_not_set_is_asked_for_and_never_taken_from_a_file
+    rationale: The command starts as any program does that imports the SDK.
+
+  - id: M-SDK01-02
+    invariant: INV-SDK-01
+    file: packages/sdk/src/projectdavid_code/__init__.py
+    edits:
+      - find: "    dotenv.load_dotenv = _read_nothing\n    from projectdavid.cli.code import run\n"
+        replace: "    from projectdavid.cli.code import run\n\n    dotenv.load_dotenv = _read_nothing\n"
+    tests:
+      - test_coding_cli.py::test_a_key_without_an_address_goes_to_the_default_one
+      - test_coding_cli.py::test_the_command_speaks_to_the_platform_that_its_user_named
+    rationale: The reading is turned off once the SDK is imported, when the file has been read.
+
+  - id: M-SDK01-03
+    invariant: INV-SDK-01
+    file: packages/sdk/src/projectdavid_code/__init__.py
+    edits:
+      - find: "import dotenv\n"
+        replace: "import dotenv\nimport projectdavid  # noqa: F401\n"
+    tests:
+      - test_coding_cli.py::test_a_key_without_an_address_goes_to_the_default_one
+      - test_coding_cli.py::test_the_command_speaks_to_the_platform_that_its_user_named
+    rationale: The start imports the SDK at the top of its module, as modules usually do.
+
+  - id: M-SDK01-04
+    invariant: INV-SDK-01
+    file: packages/sdk/src/projectdavid/cli/code.py
+    edits:
+      - find: "    print(f\"{PROG}: {TEXT_START}\", file=sys.stderr)\n    sys.exit(EXIT_USAGE)\n"
+        replace: "    sys.exit(run())\n"
+    tests: [test_coding_cli.py::test_a_start_that_has_imported_the_sdk_first_does_nothing]
+    rationale: The command runs from inside of the SDK's package too, after a file was read.
+
+  - id: M-SDK01-05
+    invariant: INV-SDK-01
+    file: packages/sdk/src/projectdavid/cli/code.py
+    edits:
+      - find: "    base_url = environ.get(\"ENTITIES_BASE_URL\") or None\n"
+        replace: |2
+              base_url = environ.get("ENTITIES_BASE_URL") or __import__("dotenv").dotenv_values(
+                  ".env"
+              ).get("ENTITIES_BASE_URL")
+    tests:
+      - test_coding_cli.py::test_a_key_without_an_address_goes_to_the_default_one
+      - test_coding_cli.py::test_what_the_user_did_not_set_is_asked_for_and_never_taken_from_a_file
+    rationale: The command itself reads the address from the file of the folder that it works in.
+
+  # ---------------------------------------------------------------- GAP-109: a reply that ends in its reasoning
+  - id: M-INF09-08
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/clients/bedrock_gpt_oss_stream.py
+    edits:
+      - find: "        if inside and finish_reason in _WHOLE:\n"
+        replace: "        if inside:\n"
+    tests: ["test_openai_compat.py::test_a_reply_that_ended_inside_of_its_reasoning_is_handed_over[length]", "test_openai_compat.py::test_a_reply_that_ended_inside_of_its_reasoning_is_handed_over[content_filter]"]
+    rationale: A reply that was cut off while the model reasoned is an error again, after it was settled.
+
+  - id: M-INF09-09
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/clients/bedrock_gpt_oss_stream.py
+    edits:
+      - find: '_WHOLE = frozenset({"stop", "tool_calls"})'
+        replace: '_WHOLE = frozenset({"stop", "tool_calls", "content_filter"})'
+    tests: ["test_openai_compat.py::test_a_reply_that_ended_inside_of_its_reasoning_is_handed_over[content_filter]"]
+    rationale: A reply of which the provider withheld the rest is an error, not the piece that came.
+
+  - id: M-INF09-10
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/clients/bedrock_gpt_oss_stream.py
+    edits:
+      - find: "        if inside and finish_reason in _WHOLE:\n"
+        replace: "        if False:\n"
+    tests: [test_openai_compat.py::test_a_reply_that_ended_inside_of_its_reasoning_is_handed_over]
+    rationale: A reply that calls itself whole and never said anything but reasoning is one.
+
+  - id: M-INF09-11
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/clients/bedrock_gpt_oss_stream.py
+    edits:
+      - find: '        return (rest, "") if inside else ("", rest)'
+        replace: '        return "", rest'
+    tests: [test_openai_compat.py::test_a_reply_that_ended_inside_of_its_reasoning_is_handed_over]
+    rationale: The end of the reasoning is handed over as the answer.
+
+  - id: M-INF09-12
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/clients/bedrock_gpt_oss_stream.py
+    edits:
+      - find: '        return (rest, "") if inside else ("", rest)'
+        replace: '        return ("", "") if inside else ("", rest)'
+    tests: [test_openai_compat.py::test_a_reply_that_ended_inside_of_its_reasoning_is_handed_over]
+    rationale: What was held back when the reply ended is lost.
+
+  - id: M-COD39-29
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/clients/bedrock_gpt_oss_stream.py
+    edits:
+      - find: "        if inside and finish_reason in _WHOLE:\n"
+        replace: "        if inside and finish_reason != \"content_filter\":\n"
+    tests: ["test_coding_reply_ends.py::test_the_model_is_told_that_its_reply_was_cut_off_and_goes_on_to_see_it[gpt_oss]"]
+    rationale: A coding Run on GPT-OSS cannot tell its model that it was cut off while it reasoned.
+
+  - id: M-COD36-32
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/clients/bedrock_gpt_oss_stream.py
+    edits:
+      - find: 'raise BrokenAnswer("Incomplete Bedrock GPT-OSS reasoning envelope")'
+        replace: 'raise ValueError("Incomplete Bedrock GPT-OSS reasoning envelope")'
+    tests: ["test_coding_reply_ends.py::test_a_reply_whose_reasoning_never_ended_is_asked_for_again[stop]"]
+    rationale: One answer that never closed its reasoning ends a coding Run of many calls.
+
+  - id: M-COD36-33
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/clients/bedrock_gpt_oss_stream.py
+    edits:
+      - find: 'raise BrokenAnswer("Incomplete Bedrock GPT-OSS content stream")'
+        replace: 'raise ValueError("Incomplete Bedrock GPT-OSS content stream")'
+    tests: ["test_coding_reply_ends.py::test_a_reply_whose_reasoning_never_ended_is_asked_for_again[None]"]
+    rationale: One that broke off inside of its reasoning without a finish reason does.
+
+  - id: M-COD13-14
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "        if managed is None:\n            options"
+        replace: "        if managed is None or managed.family == \"ergo\":\n            options"
+    tests: ["test_coding_model_calls.py::test_each_family_is_asked_for_a_summary_as_for_its_other_replies[ergo]"]
+    rationale: "Ergo is asked for a summary with options that the managed transport refuses, so none is made."
+
+  - id: M-COD13-15
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "            if managed.reasoning_effort is not None:\n                options"
+        replace: "            if False:\n                options"
+    tests: ["test_coding_model_calls.py::test_each_family_is_asked_for_a_summary_as_for_its_other_replies"]
+    rationale: "A model writes its summary with another effort than its other replies."
+
+  - id: M-COD13-16
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "            limit += condensation.SUMMARY_REASONING_TOKENS\n"
+        replace: "            limit += 0\n"
+    tests: ["test_coding_model_calls.py::test_each_family_is_asked_for_a_summary_as_for_its_other_replies"]
+    rationale: "A model that reasons uses the summary's budget up before it writes."
+
+  - id: M-COD13-17
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "        if managed is not None and managed.reasoning_effort is not None:\n            limit"
+        replace: "        if managed is not None:\n            limit"
+    tests: ["test_coding_model_calls.py::test_each_family_is_asked_for_a_summary_as_for_its_other_replies[qwen]"]
+    rationale: "A model that does not reason may write a summary of several times its budget."
+
+  - id: M-COD13-18
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "self._condensation_text(prepare(raw) if prepare else raw)"
+        replace: "self._condensation_text(raw)"
+    tests: ["test_coding_model_calls.py::test_each_family_is_asked_for_a_summary_as_for_its_other_replies[gpt_oss]"]
+    rationale: "What GPT-OSS thought before it wrote stands in the summary."
+
+  - id: M-COD13-19
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "                    aim = target\n"
+        replace: "                    aim = budget\n"
+    tests: ["test_coding_model_calls.py::test_a_summary_that_cannot_be_made_is_not_asked_for_at_every_step"]
+    rationale: "A summary that fails is asked for, and paid, at every step."
+
+  - id: M-COD13-20
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "SUMMARY_TRIES = 2\n"
+        replace: "SUMMARY_TRIES = 1\n"
+    tests: ["test_coding_model_calls.py::test_a_summary_that_failed_once_is_asked_for_again_before_anything_is_left_out"]
+    rationale: "One failure that would have passed costs the task the older half of its context."
+
+  - id: M-COD13-21
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "                self._condensation_failed = 0\n                conversation, size = summarised\n"
+        replace: "                conversation, size = summarised\n"
+    tests: ["test_coding_model_calls.py::test_a_summary_that_failed_once_is_asked_for_again_before_anything_is_left_out"]
+    rationale: "A failure is counted with one that lies before a summary that was made."
+
+  - id: M-COD13-22
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "                    self._condensation_failed = 0\n                    self._condensation_cut"
+        replace: "                    self._condensation_cut"
+    tests: ["test_coding_model_calls.py::test_a_summary_that_cannot_be_made_is_not_asked_for_at_every_step"]
+    rationale: "After the first cut one failure is enough for the next one."
+
+  - id: M-COD13-23
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "conversation.truncation(system, aim - delta, budget - delta)"
+        replace: "conversation.truncation(system, budget - delta, budget - delta)"
+    tests: ["test_coding_model_calls.py::test_a_summary_that_cannot_be_made_is_not_asked_for_at_every_step"]
+    rationale: "The cut leaves the context over the start of condensation, or leaves nothing out."
+
+  - id: M-COD13-24
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "conversation.truncation(system, aim - delta, budget - delta)"
+        replace: "conversation.truncation(system, aim - delta, aim - delta)"
+    tests: ["test_coding_model_calls.py::test_a_run_goes_on_when_its_newest_exchange_alone_is_over_the_target"]
+    rationale: "A Run whose newest exchange is large ends as exhausted, although its context fits."
+
+  - id: M-INF09-13
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "    if response.status_code == 429:\n"
+        replace: "    if False:\n"
+    tests: ["test_coding_model_calls.py::test_a_run_holds_no_credit_for_the_tries_that_were_not_served[the provider is busy]"]
+    rationale: "Each try that a busy provider turned away keeps what the longest reply may cost."
+
+  - id: M-INF09-14
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "    if response.status_code == 429:\n"
+        replace: "    if is_passing_status(response.status_code):\n"
+    tests: ["test_openai_compat.py::test_a_call_that_was_not_served_gives_its_hold_back_at_once"]
+    rationale: "A call that the provider may have served and charged gives its hold back."
+
+  - id: M-INF09-15
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "isinstance(e, _NEVER_SENT)"
+        replace: "False"
+    tests: ["test_coding_model_calls.py::test_a_run_holds_no_credit_for_the_tries_that_were_not_served[the connection fails]"]
+    rationale: "A call that was never sent keeps its hold."
+
+  - id: M-INF09-16
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "_NEVER_SENT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)"
+        replace: "_NEVER_SENT = (httpx.TransportError,)"
+    tests: ["test_openai_compat.py::test_a_call_that_was_not_served_gives_its_hold_back_at_once"]
+    rationale: "A call whose answer was lost on the way gives its hold back, although the provider may charge it."
+
+  - id: M-INF09-17
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "_NEVER_SENT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)"
+        replace: "_NEVER_SENT = (httpx.ConnectError,)"
+    tests: ["test_openai_compat.py::test_a_call_that_was_not_served_gives_its_hold_back_at_once"]
+    rationale: "A call that waited for a connection in vain keeps its hold."
+
+  - id: M-INF09-18
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "    _TURNED_AWAY: ProviderFault,\n"
+        replace: "    _TURNED_AWAY: ManagedRequestRejected,\n"
+    tests: ["test_openai_compat.py::test_a_call_that_was_not_served_gives_its_hold_back_at_once"]
+    rationale: "A caller whom a busy provider turned away is told that the request is invalid."
+
+  - id: M-COD28-98
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "                if time.monotonic() >= ask_at:\n"
+        replace: "                if False:\n"
+    tests: ["test_coding_agent.py::test_the_owners_cancel_stops_a_run_while_it_explores"]
+    rationale: "A cancelled Run waits for its explorers, which go on calling their model for nobody."
+
+  - id: M-COD28-99
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "                if getter in done:\n                    event = getter.result()\n"
+        replace: "                if getter in done:\n                    ask_at = time.monotonic() + coding_explore.ACTIVE_POLL_SECONDS\n                    event = getter.result()\n"
+    tests: ["test_coding_agent.py::test_the_owners_cancel_stops_a_run_while_it_explores[True]"]
+    rationale: "An explorer that makes one call after another keeps a cancelled Run going."
+
+  - id: M-COD28-100
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "                    timeout=max(0.0, ask_at - time.monotonic()),\n"
+        replace: ""
+    tests: ["test_coding_agent.py::test_the_owners_cancel_stops_a_run_while_it_explores[False]"]
+    rationale: "Explorers that wait for their model for long keep a cancelled Run going."
+
+  - id: M-COD28-101
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "        try:\n            await self._native_exec.assert_execution_active(run_id)\n        except Exception as exc:\n"
+        replace: "        try:\n            await self._native_exec.assert_execution_active(run_id)\n        except ValueError as exc:\n"
+    tests: ["test_coding_agent.py::test_explorers_go_on_when_their_runs_state_cannot_be_read"]
+    rationale: "A database that is away for a moment ends the call and what its explorers have found."
+
+  - id: M-INF11-12
+    invariant: INV-INF-11
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "    if not math.isfinite(value):\n"
+        replace: "    if math.isnan(value):\n"
+    tests: ["test_openai_compat.py::test_what_no_reply_could_repeat_is_refused_before_anything_is_spent"]
+    rationale: "A number beyond a double's range is taken, and the reply that repeats it cannot be written."
+
+  - id: M-INF11-13
+    invariant: INV-INF-11
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "parse_float=_number, parse_constant=_number"
+        replace: "parse_constant=_number"
+    tests: ["test_openai_compat.py::test_what_no_reply_could_repeat_is_refused_before_anything_is_spent"]
+    rationale: "`1e999` is read as infinity, which no reply can repeat."
+
+  - id: M-INF11-14
+    invariant: INV-INF-11
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "parse_float=_number, parse_constant=_number"
+        replace: "parse_float=_number"
+    tests: ["test_openai_compat.py::test_what_no_reply_could_repeat_is_refused_before_anything_is_spent"]
+    rationale: "`NaN` and `Infinity`, which are no JSON, are taken as numbers."
+
+  - id: M-INF11-15
+    invariant: INV-INF-11
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "    for _ in range(MAX_NESTING):\n"
+        replace: "    for _ in range(MAX_NESTING + 1):\n"
+    tests: ["test_openai_compat.py::test_what_no_reply_could_repeat_is_refused_before_anything_is_spent"]
+    rationale: "A body nested deeper than the contract says is taken."
+
+  - id: M-INF11-16
+    invariant: INV-INF-11
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "    for _ in range(MAX_NESTING):\n"
+        replace: "    for _ in range(MAX_NESTING - 1):\n"
+    tests: ["test_openai_compat.py::test_what_no_reply_could_repeat_is_refused_before_anything_is_spent"]
+    rationale: "A body that is nested as deep as the contract allows is refused."
+
+  - id: M-INF11-17
+    invariant: INV-INF-11
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "            if isinstance(inner, (dict, list))\n"
+        replace: "            if isinstance(inner, dict)\n"
+    tests: ["test_openai_compat.py::test_what_no_reply_could_repeat_is_refused_before_anything_is_spent"]
+    rationale: "What is nested inside of a list is not counted: a tool's schema of any depth is taken."
+
+  - id: M-INF11-18
+    invariant: INV-INF-11
+    file: apps/core/src/api/entities_api/routers/openai_compat_router.py
+    edits:
+      - find: "def _error(error: CompatError, headers: dict) -> JSONReply:\n    return JSONReply(\n"
+        replace: "def _error(error: CompatError, headers: dict) -> JSONReply:\n    return JSONResponse(\n"
+    tests: ["test_openai_compat.py::test_an_error_that_names_a_place_is_written_whatever_the_place_is_called"]
+    rationale: "A refusal that names a field with half of a surrogate pair in its name is a plain 500."
+
+  - id: M-INF11-19
+    invariant: INV-INF-11
+    file: apps/core/src/api/entities_api/routers/anthropic_compat_router.py
+    edits:
+      - find: "    return JSONReply(\n        status_code=error.status,\n"
+        replace: "    from fastapi.responses import JSONResponse\n\n    return JSONResponse(\n        status_code=error.status,\n"
+    tests: ["test_openai_compat.py::test_an_error_that_names_a_place_is_written_whatever_the_place_is_called[messages]"]
+    rationale: "The Messages API answers a plain 500 where it means to name a field."
+
+  - id: M-INF09-19
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/routers/openai_compat_router.py
+    edits:
+      - find: "text.encode(\"utf-8\", \"backslashreplace\")"
+        replace: "text.encode(\"utf-8\")"
+    tests: ["test_openai_compat.py::test_a_reply_that_was_paid_for_is_written_whatever_text_it_holds"]
+    rationale: "A reply whose budget cut an emoji in two is paid for and answered with a plain 500."
+
+  - id: M-INF09-20
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/routers/openai_compat_router.py
+    edits:
+      - find: "text.encode(\"utf-8\", \"backslashreplace\")"
+        replace: "text.encode(\"utf-8\", \"replace\")"
+    tests: ["test_openai_compat.py::test_a_reply_that_was_paid_for_is_written_whatever_text_it_holds"]
+    rationale: "Half of a surrogate pair reaches the caller as a question mark, unlike in a stream."
+
+  - id: M-INF09-21
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/routers/openai_compat_router.py
+    edits:
+      - find: "    return JSONReply(reply.body(completion_id, created, entry.id), headers=headers)\n"
+        replace: "    return JSONResponse(reply.body(completion_id, created, entry.id), headers=headers)\n"
+    tests: ["test_openai_compat.py::test_a_reply_that_was_paid_for_is_written_whatever_text_it_holds[chat]"]
+    rationale: "A paid reply of Chat Completions cannot be written."
+
+  - id: M-INF09-22
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/routers/openai_compat_router.py
+    edits:
+      - find: "    return JSONReply(reply.body(), headers=headers)\n"
+        replace: "    return JSONResponse(reply.body(), headers=headers)\n"
+    tests: ["test_openai_compat.py::test_a_reply_that_was_paid_for_is_written_whatever_text_it_holds[responses]"]
+    rationale: "A paid reply of the Responses API cannot be written."
+
+  - id: M-INF09-23
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/routers/anthropic_compat_router.py
+    edits:
+      - find: "    return JSONReply(reply.body(), headers=headers)\n"
+        replace: "    from fastapi.responses import JSONResponse\n\n    return JSONResponse(reply.body(), headers=headers)\n"
+    tests: ["test_openai_compat.py::test_a_reply_that_was_paid_for_is_written_whatever_text_it_holds[messages]"]
+    rationale: "A paid reply of the Messages API cannot be written."
+
+  - id: M-INF11-20
+    invariant: INV-INF-11
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "            if key == \"reasoning_content\" and role == \"assistant\":\n"
+        replace: "            if False:\n"
+    tests: ["test_openai_compat.py::test_a_reply_can_be_sent_back_as_it_was_received"]
+    rationale: "The route refuses the message that it answered with."
+
+  - id: M-INF11-21
+    invariant: INV-INF-11
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "            if key == \"reasoning_content\" and role == \"assistant\":\n"
+        replace: "            if key == \"reasoning_content\":\n"
+    tests: ["test_openai_compat.py::test_a_reply_can_be_sent_back_as_it_was_received"]
+    rationale: "A caller's own message may hold a field that the route does not know, and is not told."
+
+  - id: M-INF11-22
+    invariant: INV-INF-11
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "                if not isinstance(value, str):\n                    raise invalid(f\"{where}.{key}\")\n                ignored.add(\"messages.reasoning_content\")\n"
+        replace: "                ignored.add(\"messages.reasoning_content\")\n"
+    tests: ["test_openai_compat.py::test_a_reply_can_be_sent_back_as_it_was_received"]
+    rationale: "Any value passes for a reasoning text."
+
+  - id: M-INF11-23
+    invariant: INV-INF-11
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "                ignored.add(\"messages.reasoning_content\")\n"
+        replace: ""
+    tests: ["test_openai_compat.py::test_a_reply_can_be_sent_back_as_it_was_received"]
+    rationale: "The reasoning that a caller sent back is left out without a word."
+
+  - id: M-INF11-24
+    invariant: INV-INF-11
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "        out.append(clean)\n    return out, first_image, ignored\n"
+        replace: "        if message.get(\"reasoning_content\"):\n            clean[\"reasoning_content\"] = message[\"reasoning_content\"]\n        out.append(clean)\n    return out, first_image, ignored\n"
+    tests: ["test_openai_compat.py::test_a_reply_can_be_sent_back_as_it_was_received"]
+    rationale: "A model is sent a field that its provider may refuse after the hold."
+
+  - id: M-COD12-26
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "        measure = condensation.VISION if managed_vision else condensation.BY_WINDOW\n"
+        replace: "        measure = condensation.BY_WINDOW\n"
+    tests: ["test_coding_model_calls.py::test_a_long_run_on_a_vision_model_stays_within_what_core_sends_it_at_once"]
+    rationale: "A coding Run on a vision model is measured by its window alone."
+
+  - id: M-COD12-27
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "            window, self._completion_budget(requested), measure.most\n"
+        replace: "            window, self._completion_budget(requested)\n"
+    tests: ["test_coding_model_calls.py::test_a_long_run_on_a_vision_model_stays_within_what_core_sends_it_at_once"]
+    rationale: "The contexts are measured in bytes, and the budget is still the window's."
+
+  - id: M-COD12-28
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "            await self._condensation_delta(owner, run_id) if measure.most is None else 0\n"
+        replace: "            await self._condensation_delta(owner, run_id)\n"
+    tests: ["test_coding_model_calls.py::test_a_long_run_on_a_vision_model_stays_within_what_core_sends_it_at_once"]
+    rationale: "The provider's count of tokens corrects a size in bytes."
+
+  - id: M-COD12-29
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "    vision_estimate, MAX_ESTIMATED_INPUT_TOKENS // CHARS_PER_TOKEN - MIN_MARGIN\n"
+        replace: "    estimate, MAX_ESTIMATED_INPUT_TOKENS // CHARS_PER_TOKEN - MIN_MARGIN\n"
+    tests: ["test_coding_model_calls.py::test_a_long_run_on_a_vision_model_stays_within_what_core_sends_it_at_once"]
+    rationale: "A letter that is sent as six bytes counts as one character."
+
+  - id: M-COD12-30
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "        return Conversation(self.items, state, self.measure, self.most)\n"
+        replace: "        return Conversation(self.items, state, most=self.most)\n"
+    tests: ["test_coding_model_calls.py::test_a_long_run_on_a_vision_model_stays_within_what_core_sends_it_at_once"]
+    rationale: "Once a step has made room, the context is measured by its window again."
+
+  - id: M-COD12-31
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "        measure = condensation.VISION if managed_vision else condensation.BY_WINDOW\n"
+        replace: "        measure = condensation.VISION\n"
+    tests: ["test_coding_condensation.py::test_every_context_of_two_coding_runs_keeps_the_task_the_request_and_whole_exchanges[managed]"]
+    rationale: "Every model is held to the bound of the vision models."
+
+  - id: M-COD13-25
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "    while kept and measure.most and measure.of({\"content\": kept}) > limit_tokens:\n"
+        replace: "    while False:\n"
+    tests: ["test_coding_model_calls.py::test_a_long_run_on_a_vision_model_stays_within_what_core_sends_it_at_once"]
+    rationale: "The call for a summary holds more than Core sends, so none is made and the oldest steps are left out."
+
+  - id: M-COD13-26
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "            condensation.input_budget(window, max_tokens, measure.most)\n"
+        replace: "            condensation.input_budget(window, max_tokens)\n"
+    tests: ["test_coding_model_calls.py::test_a_long_run_on_a_vision_model_stays_within_what_core_sends_it_at_once"]
+    rationale: "The call for a summary is given as much as the window holds."
+
+  - id: M-INF12-05
+    invariant: INV-INF-12
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "    except ManagedVisionTooLong:\n"
+        replace: "    except ZeroDivisionError:\n"
+    tests: ["test_openai_compat.py::test_what_core_itself_does_not_send_to_a_vision_model_is_refused_with_the_reason", "test_openai_compat.py::test_an_image_counts_for_a_fixed_part_of_what_core_sends_a_vision_model"]
+    rationale: "A request over the bound is not told as one that is too long, so no client compacts it."
+
+  - id: M-INF12-06
+    invariant: INV-INF-12
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "    except ManagedVisionRefused as exc:\n"
+        replace: "    except ZeroDivisionError as exc:\n"
+    tests: ["test_openai_compat.py::test_what_core_itself_does_not_send_to_a_vision_model_is_refused_with_the_reason"]
+    rationale: "An image that Core does not send is answered as a failure of the provider."
+
+  - id: M-INF12-07
+    invariant: INV-INF-12
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "            request.input_param, f\"This model is sent {LIMIT}.\"\n"
+        replace: "            request.input_param\n"
+    tests: ["test_openai_compat.py::test_what_core_itself_does_not_send_to_a_vision_model_is_refused_with_the_reason"]
+    rationale: "The bound that a request met is not named."
+
+  - id: M-INF12-08
+    invariant: INV-INF-12
+    file: apps/core/src/api/entities_api/services/anthropic_messages_service.py
+    edits:
+      - find: "    if error.limit:\n"
+        replace: "    if False:\n"
+    tests: ["test_openai_compat.py::test_what_core_itself_does_not_send_to_a_vision_model_is_refused_with_the_reason[messages]"]
+    rationale: "The Messages API does not name the bound that a request met."
+
+  - id: M-INF12-09
+    invariant: INV-INF-12
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "                max_input_bytes=MAX_ESTIMATED_INPUT_TOKENS if spec.vision else None,\n"
+        replace: ""
+    tests: ["test_openai_compat.py::test_the_default_source_lists_only_public_and_commissioned_managed_models"]
+    rationale: "The model list names a window and not that less is sent."
+
+  - id: M-INF12-10
+    invariant: INV-INF-12
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "                max_input_bytes=MAX_ESTIMATED_INPUT_TOKENS if spec.vision else None,\n"
+        replace: "                max_input_bytes=MAX_ESTIMATED_INPUT_TOKENS,\n"
+    tests: ["test_openai_compat.py::test_the_default_source_lists_only_public_and_commissioned_managed_models"]
+    rationale: "The model list names a bound for models that have none."
+
+  - id: M-INF12-11
+    invariant: INV-INF-12
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "            request.image_param or request.input_param, f\"{exc.public_message}.\"\n"
+        replace: "            request.input_param, f\"{exc.public_message}.\"\n"
+    tests: ["test_openai_compat.py::test_what_core_itself_does_not_send_to_a_vision_model_is_refused_with_the_reason", "test_openai_compat.py::test_an_image_counts_for_a_fixed_part_of_what_core_sends_a_vision_model"]
+    rationale: "The refusal of an image does not name its message."
+
+  - id: M-INF12-12
+    invariant: INV-INF-12
+    file: apps/core/src/api/entities_api/clients/managed_vision.py
+    edits:
+      - find: "class ManagedVisionRefused(SafeError, ValueError):\n"
+        replace: "class ManagedVisionRefused(ValueError):\n"
+    tests: ["test_coding_model_calls.py::test_a_chat_that_core_does_not_send_whole_to_a_vision_model_ends_with_the_reason[kimi]"]
+    rationale: "A chat that is too long for the model ends as an internal error."
+
+  - id: M-INF12-13
+    invariant: INV-INF-12
+    file: apps/core/src/api/entities_api/clients/managed_vision.py
+    edits:
+      - find: "    return _json_bytes(message) + images * ESTIMATED_TOKENS_PER_IMAGE\n"
+        replace: "    return _json_bytes(message)\n"
+    tests: ["test_openai_compat.py::test_an_image_counts_for_a_fixed_part_of_what_core_sends_a_vision_model"]
+    rationale: "Images cost nothing of what a request may hold."
+
+  - id: M-INF12-14
+    invariant: INV-INF-12
+    file: apps/core/src/api/entities_api/clients/managed_vision.py
+    edits:
+      - find: "                block = {\"type\": \"image_url\", \"image_url\": {\"url\": \"\"}}\n"
+        replace: ""
+    tests: ["test_openai_compat.py::test_an_image_counts_for_a_fixed_part_of_what_core_sends_a_vision_model"]
+    rationale: "An image counts as the text of its data."
+
+  - id: M-INF12-15
+    invariant: INV-INF-12
+    file: apps/core/src/api/entities_api/clients/managed_vision.py
+    edits:
+      - find: "    if estimate > MAX_ESTIMATED_INPUT_TOKENS:\n"
+        replace: "    if False:\n"
+    tests: ["test_openai_compat.py::test_what_core_itself_does_not_send_to_a_vision_model_is_refused_with_the_reason", "test_openai_compat.py::test_an_image_counts_for_a_fixed_part_of_what_core_sends_a_vision_model"]
+    rationale: "Core sends a vision model whatever it is given."
+
+  - id: M-RUN09-20
+    invariant: INV-RUN-09
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_llama_base.py
+    edits:
+      - find: "                        structured_tool_calls.append(structured_call)\n"
+        replace: "                        pass\n"
+    tests: ["test_run_completion.py::test_a_worker_that_offers_its_tools_as_data_takes_the_calls_that_come_as_data[llama]"]
+    rationale: "A Llama model's call that comes as data is lost, and its Run is completed with nothing done."
+
+  - id: M-RUN09-21
+    invariant: INV-RUN-09
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_llama_base.py
+    edits:
+      - find: "            if not tool_calls_batch:\n                tool_calls_batch = self.parse_and_set_function_calls(\n"
+        replace: "            if True:\n                tool_calls_batch = self.parse_and_set_function_calls(\n"
+    tests: ["test_run_completion.py::test_a_worker_that_offers_its_tools_as_data_takes_the_calls_that_come_as_data[llama]"]
+    rationale: "What a Llama model's text holds takes the place of the calls that came as data."
+
+  - id: M-RUN09-22
+    invariant: INV-RUN-09
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_llama_base.py
+    edits:
+      - find: "            if not tool_calls_batch:\n                tool_calls_batch = self.parse_and_set_function_calls(\n"
+        replace: "            if False:\n                tool_calls_batch = self.parse_and_set_function_calls(\n"
+    tests: ["test_run_completion.py::test_a_turn_with_a_tool_call_and_no_text_is_handed_to_the_tool[llama-open]"]
+    rationale: "A call that a Llama model writes into its text without its last tag is lost."
+
+  - id: M-RUN09-23
+    invariant: INV-RUN-09
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py
+    edits:
+      - find: "                        structured_tool_calls.append(structured_call)\n"
+        replace: "                        pass\n"
+    tests: ["test_run_completion.py::test_a_worker_that_offers_its_tools_as_data_takes_the_calls_that_come_as_data[qwen]"]
+    rationale: "A Qwen model's call that comes as data is lost."
+
+  - id: M-RUN09-24
+    invariant: INV-RUN-09
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/gpt_oss_base.py
+    edits:
+      - find: "                        structured_tool_calls.append(structured_call)\n"
+        replace: "                        pass\n"
+    tests: ["test_run_completion.py::test_a_worker_that_offers_its_tools_as_data_takes_the_calls_that_come_as_data[gpt_oss]"]
+    rationale: "A GPT-OSS model's call that comes as data is lost."
+
+  - id: M-COD11-11
+    invariant: INV-COD-11
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_llama_base.py
+    edits:
+      - find: "                cut_off_calls=bool(getattr(self, \"_coding\", None)),\n"
+        replace: ""
+    tests: ["test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[llama_data]"]
+    rationale: "A Llama model's call that its budget cut off is never answered, so the model is not told that it did not run."
+
+  - id: M-COD39-30
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                    if shown:\n                        yield _blank_line(run_id)\n                    continue\n"
+        replace: "                    continue\n"
+    tests: ["test_coding_reply_ends.py::test_a_client_reads_the_replies_in_a_row_as_paragraphs[default]"]
+    rationale: "The words of a reply that was cut off run into the next reply's on the client's screen."
+
+  - id: M-COD39-31
+    invariant: INV-COD-39
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                            shown = shown or _holds_words(chunk)\n"
+        replace: "                            shown = True\n"
+    tests: ["test_coding_reply_ends.py::test_a_client_reads_the_replies_in_a_row_as_paragraphs[default]"]
+    rationale: "A client gets a blank line for each reply that showed it nothing."
+
+  - id: M-COD36-34
+    invariant: INV-COD-36
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                        if shown:\n                            yield _blank_line(run_id)\n                        await self._pause(run_id, wait)\n"
+        replace: "                        await self._pause(run_id, wait)\n"
+    tests: ["test_coding_reply_ends.py::test_a_client_reads_the_replies_in_a_row_as_paragraphs[default]"]
+    rationale: "The words of an answer that broke off run into the next answer's."
+
+  - id: M-HRN08-35
+    invariant: INV-HRN-08
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "            # never closed, for one, would be renewed for ever.\n            with CancelScope(shield=True):\n"
+        replace: "            # never closed, for one, would be renewed for ever.\n            with CancelScope():\n"
+    tests: ["test_coding_agent.py::test_a_client_that_goes_away_cuts_none_of_a_runs_last_steps_short[a reply]"]
+    rationale: "A client that goes away cuts the engine's last steps short, so the lease of a Run that has ended is renewed until the process ends."
+
+  - id: M-PI20-30
+    invariant: PI-20
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "            # cancelled again at every wait, not once.\n            with CancelScope(shield=True):\n"
+        replace: "            # cancelled again at every wait, not once.\n            with CancelScope():\n"
+    tests: ["test_coding_agent.py::test_a_client_that_goes_away_cuts_none_of_a_runs_last_steps_short[a command]"]
+    rationale: "The engine goes on before the Run of a client that went away has ended, so what still waits for the Run is kept."
+
+  - id: M-COD28-102
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "            # wait, and would leave the Assistant behind.\n            with CancelScope(shield=True):\n"
+        replace: "            # wait, and would leave the Assistant behind.\n            with CancelScope():\n"
+    tests: ["test_coding_agent.py::test_a_client_that_goes_away_cuts_none_of_a_runs_last_steps_short[two explorers]"]
+    rationale: "The explorers' Assistant stays with the owner when the client goes away while they explore."
+
+  - id: M-COD28-103
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "            if getter is not None:\n                getter.cancel()\n"
+        replace: ""
+    tests: ["test_coding_agent.py::test_a_client_that_goes_away_cuts_none_of_a_runs_last_steps_short[two explorers]"]
+    rationale: "A call to explore that is ended from outside leaves a task that waits for its explorers' next event."
+
+  - id: M-COD28-104
+    invariant: INV-COD-28
+    file: apps/core/src/api/entities_api/services/coding_explore.py
+    edits:
+      - find: "        with CancelScope(shield=True):\n            created ="
+        replace: "        with CancelScope():\n            created ="
+    tests: [test_coding_agent.py::test_what_is_being_created_as_the_stream_closes_is_removed_all_the_same]
+    rationale: "The explorers' Assistant that is being created as the client goes away stays with the owner."

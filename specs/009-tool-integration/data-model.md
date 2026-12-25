@@ -43,6 +43,22 @@ One authorised origin, one DNS resolution, one pinned address for the session's 
 original Host header and TLS SNI are kept; a request to any other origin is blocked
 (INV-TOL-05).
 
+`McpRunSessionManager` keeps one for each owner, Run and server, as a task of the worker's event loop. The Run's
+first call to the server opens it. It counts as active work of the owner's account, for which an erasure waits; in
+a coding Run the task of the Run counts, with all that it holds ([016](../016-coding-agent/spec.md)). It ends with
+the Run (INV-TOL-07):
+
+| What happens | What becomes of the session |
+|---|---|
+| the Run has ended: completed, failed, cancelled, expired | the engine ends it in the last step of its work, also when the client has gone |
+| the engine stops and the Run waits for its caller | it stays |
+| it cannot be opened, or a call is cancelled in the middle | it ends at once; a later call opens a new one |
+| the server answers a call with a failure | it stays |
+| no call came for an hour (`IDLE_SECONDS`) | it ends by itself; a call that is queued at that moment is served first |
+| the server does not answer the goodbye | it is cut off after 30 seconds (`GOODBYE_SECONDS`); the Run does not wait for that |
+
+Once it has ended, nothing of it is kept.
+
 ## Web reads (PI-06, enforced)
 
 `UniversalWebReader` renders pages a model chose in a headless browser. At baseline neither the
@@ -61,6 +77,22 @@ Now one `PinnedWebEgress` (`web_egress.py`) is the only network path of a read:
 The first navigation is fetched before the browser opens it, so the browser opens the final URL
 of its redirects and the page keeps the right base URL. Cookies of a read live in the egress,
 judged against the URL the page asked for, never against the pinned address.
+
+## The log of a search or a web read (INV-TOL-06)
+
+What a Run searched for and read is in its thread. Core's log has none of it:
+
+| Line | What it says |
+|---|---|
+| Core's own (`web_search_mixin.py`, `web_reader.py`, `native_execution_service.py`) | the Run, the tool, counts, whether the page came from the cache, and a failure by its class |
+| Core's own on a research worker (`delegation_mixin.py`) | the worker, the tool that it calls, that it noted something or handed its report back, and how long that was |
+| `httpx`, which writes the whole address of every request | nothing while such a request runs (`content_free`), and what it always wrote for the platform's other requests |
+| `httpx2` and the MCP client, which write the whole address of a server, and Core's own lines on a call to it (`mcp_tool_executor.py`) | the server's origin in the place of each address, in the message and in a stack trace (`name_origins`): an owner can have put a key behind it |
+| the record of the connections that leave, the outbound gateway's or Core's own where it connects directly ([017](../017-outbound-gateway/spec.md)) | as before: a purpose and a host, never a path or a query |
+| the routes with which an administrator tries these tools (`/v1/tools/web/*`), which belong to no Run | as before: the administrator who asked, and the address or the words |
+
+A coding Run's call to an MCP server is kept out of the log in the same way, the lines of the MCP client with
+it, which can quote an answer that it cannot read (INV-COD-10 of [016](../016-coding-agent/spec.md)).
 
 ## Relationships to other contexts
 

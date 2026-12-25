@@ -32,6 +32,8 @@ from src.api.entities_api.orchestration.mixins.provider_mixins import _ProviderM
 from src.api.entities_api.platform_tools.delegated_model_map.delegation_model_map import (
     get_delegated_model,
 )
+from src.api.entities_api.services.coding_condensation import turn_note
+from src.api.entities_api.utilities.safe_errors import SafeError
 
 load_dotenv()
 LOG = LoggingUtility()
@@ -380,7 +382,7 @@ class GptOssBaseWorker(
                 )
 
             if not api_key and not self.MANAGED_BEDROCK:
-                raise RuntimeError("Missing API key.")
+                raise SafeError("Missing API key.")
 
             client = self._get_client_instance(api_key=api_key)
 
@@ -637,6 +639,7 @@ class GptOssBaseWorker(
                         )
             message_to_save = assistant_reply
             final_status = StatusEnum.completed.value
+            turn = self._judge_turn(run_id, assistant_reply, tool_calls_batch)
 
             if tool_calls_batch:
                 self._tool_queue = tool_calls_batch
@@ -672,15 +675,23 @@ class GptOssBaseWorker(
             if defer_web_content and stop_event.is_set():
                 raise asyncio.CancelledError()
 
-            if message_to_save and not defer_research_final:
+            if message_to_save and not defer_research_final and turn.kept:
                 await self.finalize_conversation(
-                    message_to_save, thread_id, self.assistant_id, run_id
+                    message_to_save,
+                    thread_id,
+                    self.assistant_id,
+                    run_id,
+                    **turn_note(
+                        getattr(self, "_coding", None),
+                        assistant_reply,
+                        tool_calls_batch,
+                    ),
                 )
 
-            if not defer_research_final:
+            if not defer_research_final and turn.ends:
                 await self._native_exec.update_run_status(run_id, final_status)
 
-            if not tool_calls_batch and not defer_research_final:
+            if not tool_calls_batch and not defer_research_final and turn.ends:
                 # Emit the same answer that was persisted, once. Tool-bearing
                 # turns persist only their manifest and never publish their
                 # speculative prose. A failed save must not release content.

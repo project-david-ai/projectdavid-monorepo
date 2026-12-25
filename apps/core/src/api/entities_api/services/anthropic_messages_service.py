@@ -35,6 +35,7 @@ from src.api.entities_api.services.openai_compat_service import (
     invalid,
     max_messages,
     max_tools,
+    read_json,
     unknown,
     unsupported,
     upstream_error,
@@ -594,6 +595,8 @@ def error_object(error: CompatError) -> dict:
     text = _WORDS.get(error.code, error.message)
     if error.param and error.code != "context_length_exceeded":
         text = f"{error.param}: {text}"
+    if error.limit:
+        text = f"{text}. {error.limit}"
     return {"type": _TYPES.get(error.status, "api_error"), "message": text}
 
 
@@ -603,7 +606,8 @@ def error_body(error: CompatError, request_id: str) -> dict:
 
 # --------------------------------------------------------------------------- the reply
 def usage_of(body) -> dict:
-    """Anthropic's usage from the route's usage: the cached input apart, as Anthropic counts it.
+    """Anthropic's usage from the route's usage: the input that the host's prompt cache served and
+    the input that it wrote there apart, as Anthropic counts them.
 
     A local model's reply has no counts (INV-INF-13); its usage is zero."""
     if body is None:
@@ -613,10 +617,12 @@ def usage_of(body) -> dict:
             "cache_read_input_tokens": 0,
             "output_tokens": 0,
         }
-    cached = body.get("prompt_tokens_details", {}).get("cached_tokens", 0) or 0
+    details = body.get("prompt_tokens_details", {})
+    cached = details.get("cached_tokens", 0) or 0
+    written = details.get("cache_write_tokens", 0)
     return {
-        "input_tokens": max(body["prompt_tokens"] - cached, 0),
-        "cache_creation_input_tokens": 0,
+        "input_tokens": max(body["prompt_tokens"] - cached - written, 0),
+        "cache_creation_input_tokens": written,
         "cache_read_input_tokens": cached,
         "output_tokens": body["completion_tokens"],
     }
@@ -725,8 +731,8 @@ class MessageReply:
         for _, call in sorted(self.calls.items()):
             arguments = call["arguments"]
             try:
-                value = json.loads(arguments) if arguments.strip() else {}
-            except (ValueError, RecursionError):
+                value = read_json(arguments) if arguments.strip() else {}
+            except ValueError:
                 value = None
             if not isinstance(value, dict):
                 if self.finish == "length":

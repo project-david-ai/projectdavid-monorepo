@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "projectdavid"
-version = "1.127.3"
+version = "1.128.0"
 description = "Python SDK for interacting with the Project David Platform Assistant API."
 readme = "README.md"
 authors = [
@@ -48,7 +48,7 @@ acp = ["agent-client-protocol>=1.1.0,<2"]
 dev = ["agent-client-protocol>=1.1.0,<2"]
 
 [project.scripts]
-projectdavid-code = "projectdavid.cli.code:main"
+projectdavid-code = "projectdavid_code:main"
 
 [tool.setuptools.package-data]
 "projectdavid" = ["py.typed"]

@@ -1,6 +1,7 @@
+import hmac
 import os
 from datetime import datetime
-from typing import Optional
+from typing import Optional, Tuple
 
 import redis.asyncio as aioredis
 from anyio import CapacityLimiter, to_thread
@@ -119,6 +120,33 @@ async def get_api_key(
     )
 
 
+#: The stored hash of this service's own key, and the key that was found to match it.
+_own_key_checked: Optional[Tuple[str, str]] = None
+
+
+def _is_key_of(key: ApiKey, presented: str) -> bool:
+    """Whether ``presented`` is the key of this row.
+
+    The hash of a key takes a fifth of a second of a processor on purpose. It protects the keys
+    in a table that somebody stole, so every key that comes from outside pays for it at every
+    request. The service's own key is in the environment of this process in the clear, and the
+    sandbox presents it for every command of a coding Run: once it was found to match its hash,
+    it is compared with the environment (INV-IAM-12). The row itself is read for every request,
+    so a key that was revoked, replaced or has expired is refused at once.
+    """
+    global _own_key_checked
+    own = os.getenv("ADMIN_API_KEY") or ""
+    is_own = hmac.compare_digest(own.encode(), presented.encode())
+    match = (key.hashed_key, own)
+    if is_own and _own_key_checked == match:
+        return True
+    if not key.verify_key(presented):
+        return False
+    if is_own:
+        _own_key_checked = match
+    return True
+
+
 def _check_api_key(
     api_key_header: str, prefix: str, db: Session, request: Optional[Request]
 ) -> ApiKey:
@@ -132,7 +160,7 @@ def _check_api_key(
         .first()
     )
 
-    if not key or not key.verify_key(api_key_header):
+    if not key or not _is_key_of(key, api_key_header):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or inactive API Key.",

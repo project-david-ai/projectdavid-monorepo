@@ -165,19 +165,26 @@ def _chunks(source: BinaryIO) -> Iterator[bytes]:
         yield data
 
 
-def fetch_archive(db, samba, file_id: str, destination: Path, *, limit: int) -> None:
+def fetch_archive(db, file_id: str, destination: Path, *, limit: int) -> None:
     """Write the stored bytes of the file ``file_id`` to ``destination``, a file on Core's own
     disk, from which an import streams them to the sandbox: Core never holds an archive in
-    memory (spec 016, E43, T056). The caller has checked that the file is the owner's and live
-    and its recorded size against ``limit``; bytes past ``limit`` are refused all the same.
+    memory (spec 016, E43, T056). They are read from the storage that the file's own record
+    names, whatever the deployment writes new files to (spec 018). The caller has checked that
+    the file is the owner's and live and its recorded size against ``limit``; bytes past
+    ``limit`` are refused all the same.
     """
     from projectdavid_orm import FileStorage
+    from projectdavid_services.storage import get_storage_backend
 
     storage = db.query(FileStorage).filter(FileStorage.file_id == file_id).first()
     if storage is None or not storage.storage_path:
         raise WorkspaceFailure(404, "File storage record not found")
     try:
-        samba.download_file(storage.storage_path, str(destination))
+        backend = get_storage_backend(storage.storage_system)
+        try:
+            backend.download_to_path(storage.storage_path, str(destination))
+        finally:
+            backend.close()
     except Exception:
         log.warning("A stored archive could not be read for an import.")
         raise WorkspaceFailure(500, TEXT_FILE_UNREADABLE) from None

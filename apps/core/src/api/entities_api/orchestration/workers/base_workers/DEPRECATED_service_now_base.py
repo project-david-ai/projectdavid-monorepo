@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import json
 import os
 from abc import ABC, abstractmethod
@@ -20,7 +19,8 @@ from src.api.entities_api.orchestration.engine.orchestrator_core import Orchestr
 
 # --- MIXINS ---
 from src.api.entities_api.orchestration.mixins.provider_mixins import _ProviderMixins
-from src.api.entities_api.utilities.safe_errors import STREAM_FAILED
+from src.api.entities_api.services.coding_condensation import turn_note
+from src.api.entities_api.utilities.safe_errors import SafeError
 
 load_dotenv()
 LOG = LoggingUtility()
@@ -145,6 +145,9 @@ class ServiceNowBaseWorker(
             # [NEW] Ensure cache is hot before starting
             self.assistant_id = assistant_id
             await self._ensure_config_loaded()
+            # Whom the Run's tools act for: without an owner no call was ever routed.
+            run = await self._native_exec.retrieve_run(run_id)
+            self._run_user_id = self._batfish_owner_user_id = run.user_id
             agent_mode_setting = self.assistant_config.get("agent_mode", False)
             decision_telemetry = self.assistant_config.get("decision_telemetry", True)
             web_access_setting = self.assistant_config.get("decision_telemetry", False)
@@ -156,6 +159,7 @@ class ServiceNowBaseWorker(
             ctx = await self._set_up_context_window(
                 assistant_id,
                 thread_id,
+                run_instructions=run.instructions,
                 trunk=True,
                 force_refresh=force_refresh,
                 agent_mode=agent_mode_setting,
@@ -164,17 +168,13 @@ class ServiceNowBaseWorker(
             )
 
             if not api_key:
-                yield json.dumps({"type": "error", "content": "Missing API key."})
-                return
+                raise SafeError("Missing API key.")
 
             yield json.dumps({"type": "status", "status": "started", "run_id": run_id})
 
             client = self._get_client_instance(api_key=api_key)
 
-            # --- [DEBUG] RAW CONTEXT DUMP ---
-            LOG.info(
-                f"\nRAW_CTX_DUMP:\n{json.dumps(ctx, indent=2, ensure_ascii=False)}"
-            )
+            LOG.info("Inference context: %d messages", len(ctx))
 
             raw_stream = client.stream_chat_completion(
                 messages=ctx,
@@ -255,9 +255,8 @@ class ServiceNowBaseWorker(
 
         except Exception as exc:
             LOG.error("[%s] Stream exception: %s", run_id, exc, exc_info=True)
-            err = {"type": "error", "content": STREAM_FAILED, "run_id": run_id}
-            yield json.dumps(err)
-            await self._shunt_to_redis_stream(redis, stream_key, err)
+            # OrchestratorCore owns run failure lifecycle.
+            raise
         finally:
             stop_event.set()
 
@@ -280,6 +279,7 @@ class ServiceNowBaseWorker(
         # No formal JSON structure, no ID injection into the dialogue content.
         message_to_save = accumulated
         final_status = StatusEnum.completed.value
+        turn = self._judge_turn(run_id, assistant_reply, tool_calls_batch)
 
         if tool_calls_batch:
             # We still keep the tool_queue so the dispatcher knows what to execute
@@ -290,15 +290,18 @@ class ServiceNowBaseWorker(
             LOG.info(f"🚀 [L3 NATIVE MODE] Turn 1 Batch size: {len(tool_calls_batch)}")
 
         # Persistence: Save the raw <plan> and <fc> text exactly as Llama intended
-        if message_to_save:
+        if message_to_save and turn.kept:
             await self.finalize_conversation(
-                message_to_save, thread_id, assistant_id, run_id
+                message_to_save,
+                thread_id,
+                assistant_id,
+                run_id,
+                # The message holds the words already.
+                **turn_note(getattr(self, "_coding", None), "", tool_calls_batch),
             )
 
-        if self.project_david_client:
-            await asyncio.to_thread(
-                self.project_david_client.runs.update_run_status, run_id, final_status
-            )
+        if turn.ends:
+            await self._native_exec.update_run_status(run_id, final_status)
 
-        if not tool_calls_batch:
+        if not tool_calls_batch and turn.ends:
             yield json.dumps({"type": "status", "status": "complete", "run_id": run_id})

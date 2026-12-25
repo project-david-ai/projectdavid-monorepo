@@ -279,69 +279,132 @@ def test_the_audit_prints_ids_and_names_only(monkeypatch, capsys):
 # --- an imported archive goes through a file on Core's disk, never through memory (T056) ---------
 
 
-class _Storage:
-    """The Files service's storage: the stored file's row and its bytes on the share."""
+class _Records:
+    """The database's one storage record: an archive in the storage that the record names."""
 
-    def __init__(self, payload: bytes, *, row=True, broken=False):
-        self.payload, self.row, self.broken = payload, row, broken
-        self.downloads: list = []
-
-    def query(self, model):
-        found = SimpleNamespace(storage_path="tenant/file_1") if self.row else None
-        return SimpleNamespace(
-            filter=lambda *conditions: SimpleNamespace(first=lambda: found)
+    def __init__(self, system="local", *, row=True):
+        self.found = (
+            SimpleNamespace(storage_path="file_1_project.zip", storage_system=system)
+            if row
+            else None
         )
 
-    def download_file(self, remote_path, local_path):
-        self.downloads.append(remote_path)
-        if self.broken:
-            raise Exception("Failed to download file: share unreachable")
-        with open(local_path, "wb") as sink:
-            sink.write(self.payload)
+    def query(self, model):
+        return SimpleNamespace(
+            filter=lambda *conditions: SimpleNamespace(first=lambda: self.found)
+        )
 
 
-def test_an_archive_is_fetched_to_a_file_on_disk(tmp_path):
-    storage = _Storage(b"x" * 100)
+@pytest.fixture
+def stored(monkeypatch, tmp_path):
+    """Where the archive lies: a directory of this disk, read by the Files service's own code."""
+    monkeypatch.setenv("STORAGE_BACKEND", "local")
+    monkeypatch.setenv("STORAGE_LOCAL_ROOT", str(tmp_path / "store"))
+    (tmp_path / "store").mkdir()
+    return tmp_path / "store" / "file_1_project.zip"
+
+
+def test_an_archive_is_fetched_to_a_file_on_disk(stored, tmp_path):
+    stored.write_bytes(b"x" * 100)
     destination = tmp_path / "archive"
 
-    coding_workspaces.fetch_archive(storage, storage, "file_1", destination, limit=100)
+    coding_workspaces.fetch_archive(_Records(), "file_1", destination, limit=100)
 
     assert destination.read_bytes() == b"x" * 100
-    assert storage.downloads == ["tenant/file_1"]
+
+
+@pytest.mark.parametrize("writes_to", ["local", "s3", "samba"])
+@pytest.mark.parametrize("recorded", ["local", "s3", "samba"])
+def test_an_archive_is_read_from_the_storage_that_its_record_names(
+    monkeypatch, tmp_path, recorded, writes_to
+):
+    """A deployment that moves to another storage keeps the files it has where they are."""
+    factory = importlib.import_module("projectdavid_services.storage.factory")
+    used: list = []
+
+    def storage(name):
+        class _Backend:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def download_to_path(self, key, local_path):
+                used.append((name, key))
+                with open(local_path, "wb") as sink:
+                    sink.write(name.encode())
+
+            def close(self):
+                used.append((name, "closed"))
+
+        return _Backend
+
+    for name, kind in (
+        ("local", "LocalStorageBackend"),
+        ("s3", "S3StorageBackend"),
+        ("samba", "SambaStorageBackend"),
+    ):
+        monkeypatch.setattr(factory, kind, storage(name))
+    for name, value in (
+        ("STORAGE_BACKEND", writes_to),
+        ("STORAGE_LOCAL_ROOT", str(tmp_path / "store")),
+        ("STORAGE_S3_BUCKET", "a-bucket"),
+        ("STORAGE_S3_REGION", "eu-west-1"),
+        ("SMBCLIENT_SERVER", "files.invalid"),
+        ("SMBCLIENT_SHARE", "share"),
+        ("SMBCLIENT_USERNAME", "core"),
+        ("SMBCLIENT_PASSWORD", "unused"),
+    ):
+        monkeypatch.setenv(name, value)
+    destination = tmp_path / "archive"
+
+    coding_workspaces.fetch_archive(
+        _Records(recorded), "file_1", destination, limit=100
+    )
+
+    assert destination.read_bytes() == recorded.encode()
+    assert used == [(recorded, "file_1_project.zip"), (recorded, "closed")]
 
 
 @pytest.mark.parametrize(
-    ("storage", "expected"),
+    ("payload", "records", "expected"),
     [
-        (_Storage(b"x" * 101), (413, coding_workspaces.TEXT_TOO_LARGE)),
-        (_Storage(b"", row=False), (404, "File storage record not found")),
-        (_Storage(b"", broken=True), (500, coding_workspaces.TEXT_FILE_UNREADABLE)),
+        (b"x" * 101, _Records(), (413, coding_workspaces.TEXT_TOO_LARGE)),
+        (b"x", _Records(row=False), (404, "File storage record not found")),
+        (None, _Records(), (500, coding_workspaces.TEXT_FILE_UNREADABLE)),
+        (b"x", _Records("tape"), (500, coding_workspaces.TEXT_FILE_UNREADABLE)),
     ],
-    ids=["larger than its record said", "no storage row", "an unreadable share"],
+    ids=[
+        "larger than its record said",
+        "no storage row",
+        "no bytes where the record says",
+        "a storage that this version does not know",
+    ],
 )
 def test_an_archive_that_cannot_be_fetched_whole_is_refused(
-    tmp_path, storage, expected
+    stored, tmp_path, payload, records, expected
 ):
+    if payload is not None:
+        stored.write_bytes(payload)
     with pytest.raises(coding_workspaces.WorkspaceFailure) as refused:
         coding_workspaces.fetch_archive(
-            storage, storage, "file_1", tmp_path / "archive", limit=100
+            records, "file_1", tmp_path / "archive", limit=100
         )
     assert (refused.value.status_code, refused.value.text) == expected
 
 
-def test_the_import_route_streams_the_archive_from_disk(monkeypatch):
+def test_the_import_route_streams_the_archive_from_disk(monkeypatch, stored):
     # the module itself: the package exports its router under the same name
     routes = importlib.import_module("src.api.entities_api.routers.workspaces_router")
 
-    storage = _Storage(b"PK" + b"z" * 3_000_000)
+    payload = b"PK" + b"z" * 3_000_000
+    stored.write_bytes(payload)
     sent: list = []
 
     class _Files:
         def __init__(self, db):
-            self.samba_client = storage
+            pass
 
         def get_file_by_id(self, file_id, *, user_id):
-            return {"id": file_id, "bytes": len(storage.payload)}
+            return {"id": file_id, "bytes": len(payload)}
 
         def get_file_as_object(self, *args, **kwargs):
             raise AssertionError("the archive was read into memory")
@@ -362,9 +425,9 @@ def test_the_import_route_streams_the_archive_from_disk(monkeypatch):
     answer = routes.put_workspace(
         "thread_1",
         routes.WorkspacePut(source_file_id="file_1"),
-        db=storage,
+        db=_Records(),
         auth_key=SimpleNamespace(user_id="user_1"),
     )
 
     assert answer == {"thread_id": "thread_1", "state": "ready"}
-    assert sent == [(True, storage.payload)]
+    assert sent == [(True, payload)]

@@ -1,4 +1,92 @@
 <!--
+Sync Impact Report (7.0.0)
+- Version change: 6.3.1 -> 7.0.0 (MAJOR: principle X gains one exception to "never run again", accepted on
+  2026-12-24).
+- The platform's own run of a project's tests before a coding Run ends may be repeated, after a lost worker or an
+  answer that the platform did not get (spec 016, research D136; INV-COD-41, INV-COD-42). Every other call whose
+  outcome a lost worker left unknown is still never run again.
+- Sections changed: Core principle X.
+- Templates: plan, spec and tasks templates need no change.
+- Dependent documents: the work-check contract and the data model of 016, the plan and gap report of 001.
+-->
+
+<!--
+Sync Impact Report (6.3.1)
+- Version change: 6.3.0 -> 6.3.1 (PATCH: a clarification of where the catalogue is kept; no principle,
+  invariant or process changes).
+- The catalogue's gaps move from tests/invariants/invariants.yaml to tests/invariants/gaps.yaml beside it,
+  because with them the first file passed the 500 KB that the repository's pre-commit check allows. The two
+  are read as one book, and the rendered contracts are made from both.
+- Sections changed: Domain model and invariant catalogue names both files. All principles are unchanged.
+- Templates: plan, spec and tasks templates need no change.
+- Dependent documents: the suite's README, and the plan, research, quickstart, data model and gap report of
+  001 name the second file. The rendered register of closed gaps moves from contracts/invariants.md of 001
+  to contracts/closed-gaps.md beside it, for the same size.
+-->
+
+<!--
+Sync Impact Report (6.3.0)
+- Version change: 6.2.0 -> 6.3.0 (MINOR: principle X gains a requirement; nothing is weakened or removed).
+  It takes effect when the pull request that carries it merges: the check of a coding Run's work (spec
+  016, tasks T118 to T120), which the maintainer made a requirement of the coding agent that is not up for
+  negotiation, and of no other Agent Mode Run for now.
+- Principle modified: X gains a sentence after the one on coding sessions: a coding Run that may have
+  changed its workspace is never completed on its model's word; the platform itself runs the project's own
+  tests on the work, held against the state that the task began with, and work that they do not bear out
+  ends as failed and says so. Why: the first reply without a tool call ended a Run as completed whatever it
+  said, and whether a test had been run, with which command and with which result was nowhere looked at
+  (GAP-97). The invariants line gains INV-COD-41 to INV-COD-43.
+- Invariants: INV-COD-41, INV-COD-42, INV-COD-43 and INV-COD-44 (calls of one reply that only read run at the
+  same time) are new; INV-COD-38 is restated. 97 new test functions and 235 new required mutants (M-COD41-01
+  to M-COD41-42, M-COD42-01 to M-COD42-41, M-COD43-01 to M-COD43-18, M-COD44-01 to M-COD44-126, M-COD38-31 to
+  M-COD38-38). GAP-97 and GAP-98 are registered and closed.
+- Sections unchanged: principles I to IX and XI; Domain model and invariant catalogue; Development workflow
+  and repository boundaries; Governance.
+- Templates: plan, spec and tasks templates need no change (the plan template's Constitution Check reads
+  this file).
+- Dependent documents: the new contract specs/016-coding-agent/contracts/work-check.md says when a Run is
+  checked, which command counts, what runs, what follows and what the check cannot see. The spec, plan,
+  research, data model, quickstart, tasks, checklist and the other contracts of 016 follow, and the plan and
+  the gap report of 001 name the version.
+-->
+
+<!--
+Sync Impact Report (6.2.0)
+- Version change: 6.1.0 -> 6.2.0 (MINOR: principles I and X gain requirements; nothing is weakened or
+  removed). It takes effect when the pull request that carries it merges: prompt caching (spec 016,
+  tasks T114), which the maintainer asked for.
+- Principle modified: I gains a sentence before its rationale: a provider that all owners reach through
+  one account of the operator's may keep a prompt cache for that account, and no owner may be served
+  from it, or learn from a count, a price or a time, what another owner's request left there. Why: the
+  hosts of some managed models keep prompts per account, serve a request that begins like an earlier
+  one and say so in its usage; the requests of all owners reached them with nothing that told one owner
+  from another (GAP-88). The invariants line gains INV-INF-18.
+- Principle modified: X gains three sentences before its rationale, which hold for every Run and not for
+  an agent's alone: what a Run sends its model is its thread's own conversation and is built to grow at
+  its end; a change that puts something new at the beginning of a context from call to call, or takes
+  back what a call was sent, says why and what it costs; and what a provider's prompt cache served and
+  stored is recorded and shown. Why: a model remembers nothing between two calls, so a Run of a hundred
+  calls sends its first result ninety-nine times. A host that keeps prompts serves only what begins as
+  before, and the time of each call, to the second, stood at the head of every context (GAP-87). No
+  answer is wrong because of such a change, so only a rule and its tests notice it. The invariants line
+  gains INV-RUN-08, INV-CNV-10, INV-INF-18, INV-COD-37 and INV-COD-38.
+- Invariants: INV-RUN-08 (runs), INV-CNV-10 (conversation: the copy of a thread in Redis from which a
+  Run's first call is made is the thread's own, whole or its end) and INV-INF-18 (accounting) are new;
+  INV-COD-35, INV-COD-37 and INV-COD-38 are restated. 18 new test functions and 52 new required mutants
+  (M-RUN08-01 to M-RUN08-20, M-CNV10-01 to M-CNV10-06, M-INF18-01 to M-INF18-20, M-COD38-17 to
+  M-COD38-22). GAP-87 to GAP-90 are registered and closed (90 gaps, GAP-53 still open).
+- Sections unchanged: principles II to IX and XI; Domain model and invariant catalogue; Development
+  workflow and repository boundaries; Governance.
+- Templates: plan, spec and tasks templates need no change (the plan template's Constitution Check
+  reads this file).
+- Dependent documents: the new contract specs/007-inference-accounting/contracts/prompt-caching.md says
+  why it matters, what a host reuses, which managed models save money by it and which do not, what the
+  platform does, what still begins anew and what is not built. The plans of 001, 005, 007 and 016 and
+  the gap report of 001 name the version; the specs, plans, tasks and data models of 003, 005, 007 and
+  016 and the contracts of 016 (coding tools, condensation and the three compatible routes) follow.
+-->
+
+<!--
 Sync Impact Report (6.1.0)
 - Version change: 6.0.0 -> 6.1.0 (MINOR: principle VI gains requirements; nothing is weakened or
   removed). It takes effect when the pull request that carries it merges: the outbound gateway
@@ -583,11 +671,14 @@ Every resource has exactly one owning user, fixed by the server from the authent
 at creation and never taken from a request body. Reading, changing, listing or deleting a
 resource requires ownership (or an explicit, owner-granted share where the aggregate defines
 one). A tenant MUST NOT be able to enumerate, read or infer the existence of another tenant's
-resources: a foreign id answers exactly like a missing one (404). Rationale: the platform stores
-conversations, files and credentials of many customers in one database; one missing check is a
-cross-tenant breach.
+resources: a foreign id answers exactly like a missing one (404). What tenants share beneath the
+platform is held to the same rule: where all of them reach a provider through one account of the
+operator's, no tenant MUST ever be served, or learn from a count, a price or a time, what another
+tenant's request left in the prompt cache that the provider keeps for that account. Rationale: the
+platform stores conversations, files and credentials of many customers in one database; one missing
+check is a cross-tenant breach.
 Invariants: INV-IAM-02, INV-IAM-07, INV-IAM-08, INV-CNV-01 to 05, INV-CNV-07, INV-CNV-09,
-INV-AGT-01, INV-RUN-02, INV-RUN-06, INV-INF-02, INV-INF-05, INV-INF-06, INV-KNW-01 to 05,
+INV-AGT-01, INV-RUN-02, INV-RUN-06, INV-INF-02, INV-INF-05, INV-INF-06, INV-INF-18, INV-KNW-01 to 05,
 INV-TOL-03, INV-TRN-01, INV-AUT-04, INV-AUT-06, INV-AUT-15 to 17, PI-07, INV-COD-22.
 
 ### II. Erasure is fenced and durable
@@ -757,18 +848,37 @@ and a worker that was taken over is fenced out, because every write to the Run o
 carries its attempt and is refused, under the attempt's row lock, once a newer one exists. What a
 lost worker left open is closed as an unknown outcome and told to the model, and is never run
 again: recovery is at most once, because a tool may have taken effect and the platform cannot
-know. Every turn, every Action and every turn boundary is recorded by the transaction that makes
+know. One run may be repeated, after a lost worker or an answer that the platform did not get:
+its own run of a project's tests before a coding Run ends (below), which is no step of the
+model's, starts from the same files each time, in a copy that is gone with it, and without which
+good work would end unproven; a test that acts outside the session, on a host that the owner
+allowed, may then act twice. Every turn, every Action and every turn boundary is recorded by the transaction that makes
 it, under one actor, and a turn boundary is a checkpoint that can be recomputed from the rows; the
 record states what happened and never what was said (no prompt, tool argument, tool output,
 reasoning or error text). An Agent Mode Run never ends silently: it is terminal with a fixed text
 and a machine-readable reason code, or it waits for its client; its Actions and its attempt end
 in the transaction that ends the Run, whichever process ends it; its turn budget is the Run's and
 not the call's; and a cancel is honoured from any process and is final. A coding session
-(principle IX) lives inside one attempt and is closed with it. Rationale: a Run that
+(principle IX) lives inside one attempt and is closed with it. A coding Run that may have changed its
+workspace is never completed on its model's word: the platform itself runs the project's own tests on the
+work, held against the state that the task began with, and work that they do not bear out ends as failed
+and says so. What any Run sends its model, an
+agent's or a chat's, is its thread's own conversation and is built to grow at its end, so that a
+provider's prompt cache can serve one call from the one before it: the model is told one time at all
+the calls of a Run, and where its host keeps such a cache a history that no longer fits is cut or
+condensed in steps and not at every call. A change that puts something new at the beginning of a
+context from call to call, or takes back what a call was sent, MUST say why and what it costs; what
+begins anew today is listed in the contract on prompt caching (spec 007). What such a cache served and
+stored MUST be recorded with the call and shown to its caller. Rationale: a Run that
 loops for hundreds of turns, calls tools with side effects and can outlive the process that began
 it is where a lost process, a second worker or a silent stop does the most damage; these rules
-make it stoppable, attributable and recoverable without repeating anything.
-Invariants: INV-HRN-01 to 10, PI-15, PI-16.
+make it stoppable, attributable and recoverable without repeating anything. A model remembers nothing
+between two calls, so such a Run sends its first result again with every call that follows, and one
+word that changes at the beginning is paid for at each of them without an answer ever being wrong.
+That work holds is said by the one who did it, a word that costs nothing: for code there is evidence, the
+project's own tests, and only the platform can say that they ran.
+Invariants: INV-HRN-01 to 10, INV-RUN-08, INV-CNV-10, INV-INF-18, INV-COD-37, INV-COD-38, INV-COD-41
+to INV-COD-43, PI-15, PI-16.
 
 ### XI. Authority is decided by the platform, never by the model or by a field a client can write
 
@@ -805,8 +915,8 @@ Invariants: INV-AUT-01 to 22.
 - The domain model (bounded contexts, aggregates, value objects, process invariants) is
   `specs/001-platform-baseline/data-model.md` (the context map and the flows between contexts)
   together with the data model in each bounded context's own spec. The catalogue
-  `tests/invariants/invariants.yaml` is the single source of truth for invariant ids, rules,
-  status and gaps; the human-readable contracts (the whole catalogue in
+  `tests/invariants/invariants.yaml`, with its gaps in `gaps.yaml` beside it, is the single source
+  of truth for invariant ids, rules, status and gaps; the human-readable contracts (the whole catalogue in
   `specs/001-platform-baseline/contracts/invariants.md`, each context's slice in its spec) are
   generated from it.
 - Every bounded context has its own spec under `specs/`, named in the catalogue; a new context
@@ -856,4 +966,4 @@ reject a pull request that makes a catalogued invariant unprovable, deletes a ga
 fixing the gap, or leaves a required mutant alive. Exceptions are recorded as gaps, never as
 silent omissions.
 
-**Version**: 6.1.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-20
+**Version**: 7.0.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-24

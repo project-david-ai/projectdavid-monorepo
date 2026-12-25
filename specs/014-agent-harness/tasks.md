@@ -53,7 +53,7 @@ closed, 103 of 103 mutants killed, registry green.
 Each is a decision or an operation for the maintainer; the number is the item in
 [research.md](research.md) section 6.
 
-- [ ] T017 (M1) Decide whether `Assistant.max_turns` becomes a limit for every Run. Today the engine's default of 200 is the only budget outside research workers, and the harness counts against it. Making the field a limit changes ordinary chat, so it is not done here
+- [ ] T017 (M1) Decide whether `Assistant.max_turns` becomes a limit for every Run. Today the engine's default of 200 is the only budget outside research workers, and the harness counts against it. Making the field a limit changes ordinary chat, so it is not done here. For a Run that declares the coding tool it is settled: a value above one is its budget (016: T112, 2026-12-23)
 - [ ] T018 (M4) Publish `current_turn` on the Run read model in `projectdavid-common`, so that ordinary chat counts its turns across calls too. The harness reads the column itself and does not wait for it; the change releases a package
 - [ ] T019 (M2) Decide whether the route `deepseek-ai/deepseek-flash` (`stream_flash`, tools disabled, outside the loop) should enter the loop. Until then Agent Mode does not apply to it
 - [ ] T020 (M8) Schedule `python /app/src/api/entities_api/daemons/agent_run_recovery.py --apply` where the operator schedules the other daemons (cron, a Kubernetes CronJob or a supervisord program); it is not started by anything today, and a Run that its owner continues is taken over without it
@@ -107,6 +107,13 @@ two workers on one Run and of a cancel from another process holds on MySQL too.
 **Checkpoint (2026-12-22, a MySQL server in CI)**: the first half of T024 runs with every change. The 11
 invariants are proved by 73 test functions (3 of them on MySQL, where each of the 36 writers of a Run
 meets the owner's cancel and another worker), the 110 mutants are killed, and no gap is open.
+
+## Phase 10: What the end of a coding Run's reply added (spec 016, T116)
+
+- [X] T032 LOW: record that `reply_cut_off` joins the reason codes: a coding Run whose model reached its limit of output tokens four times in a row, without a whole reply or a tool call, fails with that code and the fixed text `REPLY_CUT_OFF`, which names what its owner can change. INV-HRN-05 names the code [done 2026-12-23: `harness/vocabulary.py`, `harness/recorder.py`; no event type, detail key or status is added, and no other Run gets the code] (016: T116; 001: T154)
+- [X] T033 MEDIUM Stop renewing the lease of a Run whose client went away (GAP-121; INV-HRN-08 restated): the request of such a client is cancelled again at every wait, so the engine's last steps, the closing of the session among them, were cut short, and the heartbeat went on until the process ended. These steps are shielded from the cancel of the request [done 2026-12-23: `orchestration/engine/orchestrator_core.py`; the test and the mutants are the coding agent's, M-HRN08-35 among them] (016: T147; 001: T164)
+- [X] T034 LOW Record that `reply_broken` joins the reason codes, and that a coding Run gets it or `reply_cut_off` at the second reply in a row that is of no use, no longer at the fourth. INV-HRN-05 names the code, and `unverified` with it [done 2026-12-23: `harness/vocabulary.py`, `harness/recorder.py`; no event type, detail key or status is added, and no other Run gets the code] (016: T149; 001: T170)
+- [X] T035 LOW Record that `reply_withheld`, `model_away` and `billing_away` join the reason codes: a coding Run that has no try left says what its last call met, also at the last step of its budget, where it was `max_turns` before. An agent Run whose last turn is empty ends with `empty_reply` there too. INV-HRN-05 names the codes [done 2026-12-23: `harness/vocabulary.py`, `harness/recorder.py`; no event type, detail key or status is added] (016: T164; 001: T185)
 
 ## Dependencies and execution order
 

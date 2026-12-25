@@ -79,6 +79,10 @@ OTHER_SECRET = "tok-" + secrets.token_urlsafe(24)
 USERNAME = "user-" + secrets.token_hex(4)
 TEXT = {code: text for code, (_status, text) in rules.ANSWERS.items()}
 GIT = "/octocat/Hello-World.git"
+#: What git and a git host say to each other about it (contracts/egress-and-abuse.md, section 3).
+FETCH = "/git-upload-pack"
+DISCOVERY = "/info/refs?service=git-upload-pack"
+NEGOTIATION = "application/x-git-upload-pack-request"
 
 
 # --- certificates: a test public root for the upstream, the deployment's egress CA -------------
@@ -208,6 +212,9 @@ class Upstream:
                     return self._send(
                         302, b"", [("Location", "https://elsewhere.example/")]
                     )
+                if self.path.endswith(DISCOVERY):
+                    kind = "application/x-git-upload-pack-advertisement"
+                    return self._send(200, b"0000", [("Content-Type", kind)])
                 self._send(200, b"downloaded", [("X-Kept", "yes")])
 
             do_HEAD = do_GET
@@ -502,16 +509,14 @@ def test_the_proxy_adds_the_owners_credential_to_requests_for_its_own_host_only(
     session = proxy.open(credentials=[entry("pypi.org")])
     assert fetch(proxy, session, "pypi.org", path="/simple/").status == 200
     assert fetch(proxy, session, "pypi.org", method="HEAD", path="/head").status == 200
+    assert fetch(proxy, session, "pypi.org", path=GIT + DISCOVERY).status == 200
     fetched = fetch(
         proxy,
         session,
         "pypi.org",
         method="POST",
-        path=GIT + "/git-upload-pack",
-        headers=[
-            ("Host", "pypi.org"),
-            ("Content-Type", "application/x-git-upload-pack-request"),
-        ],
+        path=GIT + FETCH,
+        headers=[("Host", "pypi.org"), ("Content-Type", NEGOTIATION)],
         body=b"0032want " + b"0" * 40 + b"\n",
     )
     assert fetched.status == 200 and fetched.body == b"negotiated"
@@ -524,7 +529,8 @@ def test_the_proxy_adds_the_owners_credential_to_requests_for_its_own_host_only(
     assert [(s.method, s.path) for s in ours] == [
         ("GET", "/simple/"),
         ("HEAD", "/head"),
-        ("POST", GIT + "/git-upload-pack"),
+        ("GET", GIT + DISCOVERY),
+        ("POST", GIT + FETCH),
     ]
     for seen in ours:
         assert seen.headers["authorization"] == "Bearer " + SECRET
@@ -532,7 +538,7 @@ def test_the_proxy_adds_the_owners_credential_to_requests_for_its_own_host_only(
     for other in ("files.pythonhosted.org", "github.com"):
         (seen,) = upstream.of(other)
         assert "authorization" not in seen.headers
-    assert len(upstream.seen) == 5
+    assert len(upstream.seen) == 6
     # What the session itself received holds none of it.
     answer = fetch(proxy, session, "pypi.org", path="/simple/")
     assert SECRET not in json.dumps(answer.headers) + answer.text
@@ -563,11 +569,17 @@ def test_each_kind_of_credential_reaches_the_host_as_its_one_header(
 
 
 @pytest.mark.invariant("INV-COD-30")
+@pytest.mark.parametrize(
+    "header, own",
+    [("X-Index-Token", "guest-" + OTHER_SECRET), ("User-Agent", "pip/25.0.1")],
+)
 def test_a_header_of_the_guest_with_the_credentials_name_is_replaced_never_added_to(
-    proxy, upstream
+    proxy, upstream, header, own
 ):
+    # One that no download uses, so that the guest's own goes nowhere (INV-COD-16), and one
+    # that goes upstream as it is without a credential: some hosts know their clients by it.
     session = proxy.open(
-        credentials=[entry("pypi.org", "header", SECRET, header="X-Index-Token")]
+        credentials=[entry("pypi.org", "header", SECRET, header=header)]
     )
     answer = fetch(
         proxy,
@@ -575,17 +587,18 @@ def test_a_header_of_the_guest_with_the_credentials_name_is_replaced_never_added
         "pypi.org",
         headers=[
             ("Host", "pypi.org"),
-            ("x-INDEX-token", "guest-" + OTHER_SECRET),
-            ("X-Other", "kept"),
+            (header.swapcase(), own),
+            ("Accept", "text/html"),
         ],
     )
     assert answer.status == 200
     (seen,) = upstream.seen
-    assert seen.headers["x-index-token"] == SECRET
-    assert seen.names.count("x-index-token") == 1
-    assert OTHER_SECRET not in json.dumps(seen.headers)
-    # Another header of the guest passes as it did before there were credentials.
-    assert seen.headers["x-other"] == "kept"
+    assert seen.headers == {
+        "host": "pypi.org",
+        "accept": "text/html",
+        header.lower(): SECRET,
+    }
+    assert len(seen.names) == 3
 
 
 @pytest.mark.invariant("INV-COD-30")
@@ -609,6 +622,14 @@ def test_a_credential_is_added_only_after_every_rule_has_passed(
             rules.NOT_DOWNLOAD,
         ),
         ("POST", GIT + "/git-receive-pack", None, b"0000", rules.NOT_DOWNLOAD),
+        # A fetch from a repository that no host has offered to this session.
+        (
+            "POST",
+            GIT + FETCH,
+            [("Host", "pypi.org"), ("Content-Type", NEGOTIATION)],
+            b"0000",
+            rules.NOT_DOWNLOAD,
+        ),
         (
             "GET",
             "/simple/",
@@ -616,6 +637,7 @@ def test_a_credential_is_added_only_after_every_rule_has_passed(
             b"",
             rules.CREDENTIAL,
         ),
+        ("GET", "/simple/?private_token=x", None, b"", rules.CREDENTIAL),
         (
             "GET",
             "/simple/",
@@ -733,11 +755,21 @@ def test_a_request_that_never_left_does_not_say_that_it_carried_a_credential(
     caplog.set_level(logging.INFO, logger="coding.egress")
     proxy = start_proxy(EgressBounds(bytes_out=3_000))
     session = proxy.open(credentials=[entry("pypi.org")])
-    pack = GIT + "/git-upload-pack"
-    for body in (b"y" * 1_500, b"z" * 1_500):
-        fetch(proxy, session, "pypi.org", method="POST", path=pack, body=body)
-    assert [len(seen.body) for seen in upstream.seen] == [1_500]
-    first, second = request_lines(caplog, at_least=2)
+    fetch(proxy, session, "pypi.org", path=GIT + DISCOVERY)
+    headers = [("Host", "pypi.org"), ("Content-Type", NEGOTIATION)]
+    body = b"05dcwant " + b"y" * 1_491
+    for _ in range(2):
+        fetch(
+            proxy,
+            session,
+            "pypi.org",
+            method="POST",
+            path=GIT + FETCH,
+            headers=headers,
+            body=body,
+        )
+    assert [len(seen.body) for seen in upstream.seen] == [0, 1_500]
+    _offer, first, second = request_lines(caplog, at_least=3)
     assert first.get("credential") is True and "credential" not in second
 
 
@@ -1772,7 +1804,10 @@ def _bodies():
         "a number": b"5",
         "null": b"null",
         "empty": b"",
-        "nested deeper than can be read": b'{"value": ' + b"[" * 8000 + b"]" * 8000 + b"}",
+        "nested deeper than can be read": b'{"value": '
+        + b"[" * 8000
+        + b"]" * 8000
+        + b"}",
         "an extra field": json.dumps({**bearer(), "note": SECRET}).encode(),
         "no kind": json.dumps({"value": SECRET}).encode(),
         "no value": json.dumps({"kind": "bearer", "username": SECRET}).encode(),

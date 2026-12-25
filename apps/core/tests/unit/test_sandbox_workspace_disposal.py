@@ -296,7 +296,7 @@ def test_a_watchdog_without_limits_does_nothing():
     watch = ResourceWatchdog(pid=1, on_violation=lambda v: None)
     assert watch.needed is False and watch.check_once() is None
     watch.start()
-    assert watch._task is None
+    assert watch._tasks == []
 
 
 def test_watchdog_calls_back_once_and_stops_cleanly(tmp_path):

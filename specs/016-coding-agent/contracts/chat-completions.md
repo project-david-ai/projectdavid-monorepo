@@ -58,11 +58,11 @@ field below is checked before the attempt is claimed, so a refused request spend
 
 | Field | Rule |
 |---|---|
-| `model` | required; an id from `GET /v1/models` (for example `bedrock/qwen.qwen3-coder-next`); otherwise 404 `model_not_found` |
+| `model` | required; an id from `GET /v1/models` (for example `projectdavid/qwen3-coder-next`), or a managed model's earlier id (section 8); otherwise 404 `model_not_found` |
 | `messages` | required; 1 to `OPENAI_COMPAT_MAX_MESSAGES` (default 4,096) |
 | message roles | `system`, `developer` (sent as `system`), `user`, `assistant`, `tool`; `function` is refused |
-| message content | a string, or a list of parts. Text parts are concatenated in order (OpenHands sends lists, research O2); `cache_control` on a text part is ignored; an image part is accepted only for a model the registry marks as vision; any other part is refused |
-| `assistant` messages | may carry `tool_calls` (type `function`, `id`, `function.name`, `function.arguments` as a string) with empty or null content |
+| message content | a string, or a list of parts. Text parts are concatenated in order (OpenHands sends lists, research O2); `cache_control` on a text part is ignored; an image part is accepted only for a model the registry marks as vision, and only as Core sends one to it: the data of a PNG or a JPEG in the URL itself, at most four in a request, each of at most 5 MiB and 16 million pixels (section 7); any other part is refused |
+| `assistant` messages | may carry `tool_calls` (type `function`, `id`, `function.name`, `function.arguments` as a string) with empty or null content; a message of the route's own (section 5) is accepted as it came |
 | `tool` messages | need a `tool_call_id` that answers a call of the closest preceding `assistant` message; otherwise 400 (a provider would refuse it after admission) |
 | `tools` | 0 to `OPENAI_COMPAT_MAX_TOOLS` (default 128) tools of type `function`; a name matches `^[A-Za-z0-9_-]{1,64}$`; `parameters` is a JSON Schema object; `strict` is accepted and not applied |
 | `tool_choice` | `auto`, `none`, `required`, or a named function that is declared; passed through |
@@ -76,7 +76,9 @@ field below is checked before the attempt is claimed, so a refused request spend
 
 `temperature`, `top_p`, `presence_penalty`, `frequency_penalty`, `seed`, `parallel_tool_calls`,
 `user`, `metadata`, `store`, `service_tier`, `prompt_cache_key`, `prompt_cache_retention`,
-`safety_identifier` and a message's `name`. The managed transport keeps each model's verified
+`safety_identifier`, a message's `name` and the `reasoning_content` of an assistant's message, which the
+route itself puts there (section 5; named `messages.reasoning_content`, and shown to no model; tasks T138,
+GAP-115). The managed transport keeps each model's verified
 provider defaults (research E5), so these change nothing; the response names every one that was
 sent in the header `X-ProjectDavid-Ignored-Params`, so that nothing is dropped silently. Nothing is
 stored whatever `store` says. The prompt cache and safety hints replace `user` in OpenAI's API and
@@ -101,14 +103,22 @@ provider credential of any name, and any field not listed in this section.
    managed transport then reserves and claims the attempt (the erasure fence runs here again) and
    asks the billing service to admit a hold. Insufficient credit is 402 `insufficient_quota` and the
    provider is not called.
-5. Dispatch to the provider through the managed transport, unchanged.
+5. Dispatch to the provider through the managed transport, unchanged. For a model whose host may serve the
+   start of a prompt again the transport puts the owner's mark, one line, before the caller's messages and
+   tools, so that no owner's request is served from another's (INV-INF-18, 007). It counts among the
+   prompt's tokens: 51 characters, and as many again when the request has tools.
 6. Stream or collect the reply (sections 5 and 6).
 7. Finalise the attempt with the provider's final usage; a request the provider confirms as invalid
-   (a value it refuses, or an input longer than the model's window, section 7) is rejected (the
-   hold is released); otherwise the attempt is settled.
+   (a value it refuses, or an input longer than the model's window, section 7), one that it turned away
+   and one that was never sent are rejected (the hold is released); otherwise the attempt is settled.
 8. Only after settlement: send `[DONE]`, or the non-streamed body.
 9. Release the slot when the call ends (also when anything above fails; the slot expires on its
    own if the process dies).
+
+A hold is given back at once only where it is certain that nothing was served. Bedrock answers 429 to a
+request that it denies for a quota of the account or a model that is not ready (research E83), and a request
+without a connection never left. A 5xx, a 408, a refusal that Core does not know and a connection that broke
+after the request had gone out are no such proof: the provider may have served and charged the call.
 
 A client that leaves does not cut a managed call short (decided on 2026-12-18, research D38): the
 call runs to its end in a task of its own, steps 7 and 8 happen as if the client had stayed (with
@@ -135,7 +145,8 @@ Messages dialects, whose non-streamed ends are the same wait.
 | refused at steps 1 to 3 | 0 | 0 | 0 | 0 | no |
 | insufficient credit | 1 | refused | 0 | 0 | no |
 | provider confirms the request invalid | 1 | 1 | 0 | 1 | yes |
-| provider fails (other than a confirmed invalid request) | 1 | 1 | 0 | 0 (held for reconciliation, as on the Run path) | yes |
+| provider turns the request away (HTTP 429), or no connection to it is made | 1 | 1 | 0 | 1 (tasks T135, GAP-112; as on the Run path) | yes, or tried |
+| provider fails in any other way | 1 | 1 | 0 | 0 (held for reconciliation, as on the Run path) | yes |
 | no final usage at the end of the stream | 1 | 1 | 0 | 0 (held for reconciliation) | yes |
 | client disconnects (managed model) | 1 | 1 | as if the client had stayed: the call runs to its end (INV-INF-14) | as if the client had stayed | yes |
 
@@ -169,10 +180,16 @@ are metered is M17.
 - one choice, `index` 0, with `message` (`role` `assistant`, `content` as a string or null,
   `tool_calls` when the model called tools, `reasoning_content` when the provider returned reasoning
   text and the maintainer keeps it, research M9) and `finish_reason` (`stop`, `length`, `tool_calls`
-  or `content_filter`);
+  or `content_filter`). A reply that ended while the model still reasoned is answered in the same way, with
+  the reasoning that came, no content and its own finish reason, also where the model writes its reasoning
+  into its text (GPT-OSS; GAP-109, tasks T133);
 - `usage`: `prompt_tokens`, `completion_tokens`, `total_tokens`,
-  `prompt_tokens_details.cached_tokens`, and `completion_tokens_details.reasoning_tokens` when the
-  provider reports it. These are the attempt's final usage, the numbers that were settled.
+  `prompt_tokens_details.cached_tokens` (the part of the prompt that the host served from its prompt
+  cache), and, when the provider reports them, `prompt_tokens_details.cache_write_tokens` (the part that it
+  stored there, tasks T114, GAP-90) and `completion_tokens_details.reasoning_tokens`. These are the
+  attempt's final usage, the numbers that were settled. The two parts of the prompt have prices of their
+  own on some models ([prompt-caching.md](../../007-inference-accounting/contracts/prompt-caching.md) of
+  007).
 
 Headers: `X-Request-Id`, and `X-ProjectDavid-Ignored-Params` when any ignored parameter was sent.
 
@@ -200,8 +217,9 @@ it.
 
 | Status | `type` | `code` | When |
 |---|---|---|---|
-| 400 | `invalid_request_error` | `unsupported_parameter`, `invalid_value`, `unknown_parameter` | section 3; `param` names the field, whatever JSON value it holds (a list or an object where a word belongs is `invalid_value`), and is null for a body that is not a JSON object or nests deeper than Core can read (tasks T101, GAP-70) |
-| 400 | `invalid_request_error` | `context_length_exceeded` | the provider confirms that the messages and the requested completion exceed the model's window: its 400 `validation_error` with no parameter and a message that gives the maximum context length (research O22; decided on 2026-12-18, M8). Classified, never forwarded; `param` is `messages`; the hold is released. A refusal of any other shape is 502 `upstream_error` and its hold waits for reconciliation |
+| 400 | `invalid_request_error` | `unsupported_parameter`, `invalid_value`, `unknown_parameter` | section 3; `param` names the field, whatever JSON value it holds (a list or an object where a word belongs is `invalid_value`), and is null for a body that is not a JSON object, nests more than 200 lists and objects inside each other or holds a number that JSON cannot carry, such as `NaN` or `1e999` (tasks T101, GAP-70; T137, GAP-114) |
+| 400 | `invalid_request_error` | `context_length_exceeded` | the provider confirms that the messages and the requested completion exceed the model's window: its 400 `validation_error` with no parameter and a message that gives the maximum context length (research O22; decided on 2026-12-18, M8). Classified, never forwarded; `param` is `messages`; the hold is released. A refusal of any other shape is 502 `upstream_error` and its hold waits for reconciliation. Or, for a managed vision model, the request is longer than Core itself sends one at once, whatever its window holds: 131,072 bytes of messages and tools (their JSON in ASCII), of which each image counts 16,384. The text then names that limit, and nothing was claimed or held (tasks T139, GAP-116) |
+| 400 | `invalid_request_error` | `invalid_value` | an image that Core does not send a managed vision model (section 3): `param` names its message, and the text is the one of Core's own that says why, such as `Managed vision requires a PNG or JPEG data URI.` |
 | 400 | `invalid_request_error` | `provider_rejected` | the provider confirms the request invalid for another reason |
 | 401 | `invalid_request_error` | `invalid_api_key` | section 2 |
 | 402 | `insufficient_quota` | `insufficient_quota` | the billing service refuses the hold (research D8, M2) |
@@ -219,7 +237,7 @@ therefore not retried, and an agent out of credit stops.
 
 ```json
 {"object": "list", "data": [
-  {"id": "bedrock/qwen.qwen3-coder-next", "object": "model", "created": 1770163200,
+  {"id": "projectdavid/qwen3-coder-next", "object": "model", "created": 1770163200,
    "owned_by": "projectdavid", "context_window": 262144, "max_completion_tokens": 16384,
    "supports_tools": true, "supports_vision": false, "supports_reasoning_effort": false}
 ]}
@@ -230,6 +248,9 @@ therefore not retried, and an agent out of credit stops.
   list otherwise. For a local model, `context_window` comes from its deployment's record or
   `MODEL_LIMITS`, `max_completion_tokens` from `MODEL_LIMITS` or else 4,096, and the `supports_*`
   fields are left out.
+- The `id` of a public managed model is its name for customers, `projectdavid/<name>`, and the replies of the
+  three routes, the Runs, the Assistants and the usage records name the model so. Its earlier id,
+  `bedrock/<route>`, is still taken wherever a request names a model.
 - `created` is a fixed value per model kept in the registry, not the time of the request.
 - `context_window` comes from the capability data that the maintainer provides (research M8) and,
   until that data gives it, from the provider's documentation (research O18), a rounded figure
@@ -237,6 +258,8 @@ therefore not retried, and an agent out of credit stops.
   window none of these gives. The example's 262,144 is the limit that the endpoint reported for
   Qwen3 Coder Next, whose card rounds it to 256K; the limit counts the requested output tokens
   with the input.
+- `max_input_bytes`, only on the managed vision models, is what Core sends the model at most in one request
+  (section 7): 131,072, far less than `context_window`, which stays the model's own (tasks T139).
 - `GET /v1/models/{model}` returns one entry, or 404 `model_not_found` like an unknown model.
 
 ## 9. Logs and records
@@ -250,6 +273,6 @@ usage attempt is the only record; no Thread, Message, Run or Action is created.
 
 | Client | Settings |
 |---|---|
-| OpenAI Python client | `OpenAI(base_url="https://<core-host>/v1", api_key="<key>")`, model `bedrock/qwen.qwen3-coder-next` |
-| OpenHands (LiteLLM) | custom model `openai/bedrock/qwen.qwen3-coder-next`, base URL `https://<core-host>/v1`, API key `<key>` |
+| OpenAI Python client | `OpenAI(base_url="https://<core-host>/v1", api_key="<key>")`, model `projectdavid/qwen3-coder-next` |
+| OpenHands (LiteLLM) | custom model `openai/projectdavid/qwen3-coder-next`, base URL `https://<core-host>/v1`, API key `<key>` |
 | `curl` | `-H "Authorization: Bearer <key>"` on `POST https://<core-host>/v1/chat/completions` |

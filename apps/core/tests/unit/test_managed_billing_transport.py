@@ -7,6 +7,7 @@ from contextlib import aclosing
 import httpx
 import pytest
 
+from src.api.entities_api.clients.call_faults import ProviderFault
 from src.api.entities_api.clients.inference_accounting_context import (
     InferenceIdentity,
     inference_accounting_scope,
@@ -124,6 +125,11 @@ def test_dev_http_requires_explicit_opt_in(configured, monkeypatch):
         "oversized_400",
         "malformed_400",
         "error_after_200",
+        "provider_502",
+        "provider_503",
+        "provider_504",
+        "provider_408",
+        "provider_error_unreleased",
         "gpt_oss_cached",
         "gpt_oss20_cached",
         "gpt_oss_cache_write",
@@ -146,7 +152,16 @@ def test_managed_transport_order(configured, monkeypatch, failure):
     }.get(failure, MODEL)
     expected_identity = InferenceIdentity("owner", f"bedrock/{model}")
     version = VERSION if model == MODEL else "aggregate-v1-" + "b" * 64
-    success = failure in (None, "gpt_oss_cached", "gpt_oss20_cached", "qwen_stop")
+    # A settlement that the billing service did not acknowledge leaves the reply its reader's.
+    unsettled = failure in ("settle", "settle_id", "settle_amount")
+    success = unsettled or failure in (
+        None,
+        "gpt_oss_cached",
+        "gpt_oss20_cached",
+        "qwen_stop",
+    )
+    server_errors = {"provider_error": 500, "provider_error_unreleased": 500}
+    server_errors.update(provider_502=502, provider_503=503, provider_504=504)
     events = []
     frames = []
     claims = []
@@ -164,7 +179,7 @@ def test_managed_transport_order(configured, monkeypatch, failure):
             events.append("finalize")
             if failure in ("finalize", "reject_finalize"):
                 raise RuntimeError("finalization failed")
-            if success or failure in ("settle", "settle_id", "settle_amount"):
+            if success:
                 assert meter.usage_is_final is True
             return False
 
@@ -200,7 +215,7 @@ def test_managed_transport_order(configured, monkeypatch, failure):
             events.append("reject")
             assert set(body) == {"core_user_id", "attempt_id"}
             assert events == ["claim", "admit", "aws", "finalize", "reject"]
-            if failure == "reject_unavailable":
+            if failure in ("reject_unavailable", "provider_error_unreleased"):
                 return httpx.Response(503, json={})
             return httpx.Response(
                 200, json={"attempt_id": claims[-1], "state": "released"}
@@ -228,8 +243,10 @@ def test_managed_transport_order(configured, monkeypatch, failure):
         )
         if failure == "cancel":
             raise asyncio.CancelledError
-        if failure == "provider_error":
-            return httpx.Response(500, text="private provider error")
+        if failure in server_errors:
+            return httpx.Response(server_errors[failure], text="private provider error")
+        if failure == "provider_408":
+            return httpx.Response(408, text="private provider error")
         if failure in ("rejected", "reject_unavailable", "reject_finalize"):
             return httpx.Response(
                 400,
@@ -345,6 +362,8 @@ def test_managed_transport_order(configured, monkeypatch, failure):
             "context_length_param": RuntimeError,
             "validation_400": RuntimeError,
             "unclassified_400": RuntimeError,
+            "provider_408": ProviderFault,
+            **{name: ProviderFault for name in server_errors},
         }.get(failure)
         if kind is not None:
             assert type(raised.value) is kind
@@ -373,13 +392,18 @@ def test_managed_transport_order(configured, monkeypatch, failure):
         "receipt_amount",
     }:
         assert events == ["claim", "admit", "finalize"]
-    elif failure in {"rejected", "reject_unavailable", "context_length"}:
+    elif failure in {
+        "rejected",
+        "reject_unavailable",
+        "context_length",
+        *server_errors,
+    }:
         assert events == ["claim", "admit", "aws", "finalize", "reject"]
     elif failure in {
         "finalize",
         "incomplete",
         "missing_counter",
-        "provider_error",
+        "provider_408",
         "cancel",
         "reject_finalize",
         "context_length_param",

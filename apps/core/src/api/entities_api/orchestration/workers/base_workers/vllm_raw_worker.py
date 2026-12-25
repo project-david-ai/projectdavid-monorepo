@@ -35,8 +35,8 @@ from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.dependencies import get_redis, get_redis_sync
 from src.api.entities_api.orchestration.engine.orchestrator_core import OrchestratorCore
 from src.api.entities_api.orchestration.mixins.provider_mixins import _ProviderMixins
+from src.api.entities_api.services.coding_condensation import turn_note
 from src.api.entities_api.services.inference_resolver import InferenceResolver
-from src.api.entities_api.utilities.safe_errors import STREAM_FAILED
 
 load_dotenv()
 LOG = LoggingUtility()
@@ -702,9 +702,7 @@ class VLLMDefaultBaseWorker(
                 try:
                     self._decision_payload = json.loads(decision_buffer.strip())
                 except Exception:
-                    LOG.warning(
-                        "Failed to parse decision buffer: %s...", decision_buffer[:50]
-                    )
+                    LOG.warning("Failed to parse decision buffer")
 
             tool_calls_batch = self.parse_and_set_function_calls(
                 accumulated, assistant_reply
@@ -712,6 +710,7 @@ class VLLMDefaultBaseWorker(
 
             message_to_save = assistant_reply
             final_status = StatusEnum.completed.value
+            turn = self._judge_turn(run_id, assistant_reply, tool_calls_batch)
 
             if tool_calls_batch:
                 self._tool_queue = tool_calls_batch
@@ -737,23 +736,31 @@ class VLLMDefaultBaseWorker(
                 {"type": "status", "status": "processing", "run_id": run_id}
             )
 
-            if message_to_save:
+            if message_to_save and turn.kept:
                 await self.finalize_conversation(
-                    message_to_save, thread_id, self.assistant_id, run_id
+                    message_to_save,
+                    thread_id,
+                    self.assistant_id,
+                    run_id,
+                    **turn_note(
+                        getattr(self, "_coding", None),
+                        assistant_reply,
+                        tool_calls_batch,
+                    ),
                 )
 
-            await self._native_exec.update_run_status(run_id, final_status)
+            if turn.ends:
+                await self._native_exec.update_run_status(run_id, final_status)
 
-            if not tool_calls_batch:
+            if not tool_calls_batch and turn.ends:
                 yield json.dumps(
                     {"type": "status", "status": "complete", "run_id": run_id}
                 )
 
         except Exception as exc:
             LOG.error("[%s] Stream exception: %s", run_id, exc, exc_info=True)
-            yield json.dumps(
-                {"type": "error", "content": STREAM_FAILED, "run_id": run_id}
-            )
+            # OrchestratorCore owns run failure lifecycle.
+            raise
 
         finally:
             stop_event.set()
@@ -770,17 +777,14 @@ class VLLMDefaultBaseWorker(
         if not base_url or not model:
             raise RuntimeError("The summary call has no deployment.")
         return await self._condensation_text(
-            DeltaNormalizer.async_iter_deltas(
-                self._stream_vllm_raw(
-                    messages=messages,
-                    model=model,
-                    temperature=0.1,
-                    max_tokens=max_tokens,
-                    think=False,
-                    base_url=base_url,
-                    tools=[],
-                ),
-                self._active_run_id,
+            self._stream_vllm_raw(
+                messages=messages,
+                model=model,
+                temperature=0.1,
+                max_tokens=max_tokens,
+                think=False,
+                base_url=base_url,
+                tools=[],
             )
         )
 

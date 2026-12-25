@@ -62,8 +62,8 @@
 
 ### D4. Single source of truth for the catalogue
 
-- **Decision**: `tests/invariants/invariants.yaml` holds ids, rules, status, code locations and
-  gaps; `contracts/invariants.md` and `contracts/mutation-kill-list.md` are generated; the
+- **Decision**: `tests/invariants/invariants.yaml` holds ids, rules, status and code locations,
+  and `gaps.yaml` beside it the gaps; `contracts/invariants.md` and `contracts/mutation-kill-list.md` are generated; the
   registry test fails when they are stale, when a status disagrees with the tests, when a code
   location no longer exists, or when an enforced invariant lacks a mutant.
 - **Rationale**: documents and tests drift apart unless one is generated from the other.
@@ -217,6 +217,22 @@ killed through the error type).
   while, or every hit would ask the database again, and a verified secret would stay in memory); a
   cheaper hash (weakens what a stolen table gives away). The first two are open to the maintainer,
   should the cost of a check itself, about 230 milliseconds of a processor, become the bottleneck.
+  For one key it did: D13.
+
+### D13. The hash of the service's own key is computed once (GAP-83)
+
+- **Decision**: a process remembers the stored hash of `ADMIN_API_KEY` and the value that matched it.
+  A request that presents that value, while the row still holds that hash, is let past the hash alone;
+  the row is read and everything else about the key is decided at every request, as for any key.
+- **Rationale**: a coding Run makes the sandbox ask Core once for every command, with this key, so the
+  hash was a fifth of a second of a processor in every step of every task. The hash protects the keys
+  in a table that somebody stole. This key is in the environment of the same process in the clear, so
+  remembering that it matched adds nothing that a thief of the process's memory would not have. What is
+  remembered is the pair, so neither a new row nor a new value in the environment passes unchecked.
+- **Alternatives**: the same for every key (D12: secrets of others would stay in memory, and that is
+  still not done); a token that Core signs for its own services (a second credential with rules of its
+  own, for one caller); a limit on how long the pair counts (nothing changes with time alone: the row
+  is read at every request).
 
 ## Coverage limits
 
@@ -224,6 +240,7 @@ killed through the error type).
 |---|---|---|
 | Row locks and lock order (MySQL `FOR UPDATE`) | Proved for two parties at a time | Every writer of a Run's record, and the requests that admit, issue, register, revoke, record and erase, meet at each step on a MySQL server (D11); on SQLite the suite also reads the order off the statements that Core sends (PI-22). Three parties in a circle and the load of many are not run |
 | Redis (request activity, caches), Samba, Qdrant | Stand-ins | Infrastructure behaviour is out of the suite's scope; the domain rules around them are tested |
+| A provider's prompt cache | Stand-in | The suite proves that each request begins with the whole of the one before it, which is all that the strictest host asks for, and never that a host then serves it. That was measured on one hosted model, with small calls and with five real coding Runs ([016 research](../016-coding-agent/research.md), O43 and O44) |
 | Real HTTP, DNS and browser traffic | Stand-ins | The policy decisions are tested; nothing leaves the machine. The web reader's egress was also checked once against a real Chromium over CDP (not the browserless image) |
 | Column widths under MySQL strict mode (`Run.last_error` is `VARCHAR(256)`) | Emulated | SQLite does not enforce widths; the proofs check the length of what is stored and that a refused write cannot stop the `failed` transition |
 | Core's Rust extensions, the GPU training worker | Not run | Not built in this environment |

@@ -53,6 +53,13 @@
 
 * **mcp:** expose server credential rotation ([62760ca](https://github.com/project-david-ai/projectdavid/commit/62760caebbe0cea5bf9d63dff1f150f74a633a72))
 
+## [1.128.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/sdk-v1.127.3...sdk-v1.128.0) (2026-12-25)
+
+
+### Features
+
+* **core:** a better coding agent, and prompts that a provider's cache can serve ([355eb03](https://github.com/project-david-ai/projectdavid-monorepo/commit/355eb03c55be428acb4932a77116cdcc044a21b4))
+
 ## [1.127.3](https://github.com/project-david-ai/projectdavid-monorepo/compare/sdk-v1.127.2...sdk-v1.127.3) (2026-12-24)
 
 

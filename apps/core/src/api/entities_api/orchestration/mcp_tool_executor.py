@@ -16,11 +16,18 @@ from typing import Any, AsyncContextManager
 
 from mcp.types import CallToolResult, TextContent
 
+from src.api.entities_api.utilities.content_free_log import (
+    is_content_free,
+    loggable,
+    name_origins,
+)
+
 from .mcp_remote_client import RemoteMcpClient
 from .mcp_tool_discovery import McpDiscoveredTool
 from .tool_abi import ToolCallEnvelope, ToolResultEnvelope
 
 LOG = logging.getLogger(__name__)
+LOG.addFilter(name_origins)
 
 
 class McpToolExecutor:
@@ -30,9 +37,12 @@ class McpToolExecutor:
         self,
         tool: McpDiscoveredTool,
         client_factory: Callable[[], AsyncContextManager[RemoteMcpClient]],
+        *,
+        server_name: str | None = None,
     ) -> None:
         self._tool = tool
         self._client_factory = client_factory
+        self._server_name = server_name
 
     @property
     def tool(self) -> McpDiscoveredTool:
@@ -46,6 +56,11 @@ class McpToolExecutor:
     def server_id(self) -> str:
         """Durable MCP registration identity for this tool."""
         return self._tool.server_id
+
+    @property
+    def server_name(self) -> str:
+        """The name that the owner gave the server, or its identity when none is known."""
+        return self._server_name or self.server_id
 
     def client_context(self) -> AsyncContextManager[RemoteMcpClient]:
         """Create the registered remote-client context for runtime ownership."""
@@ -155,10 +170,17 @@ class McpToolExecutor:
 
         The result names the failure by its class only: the text of the exception can carry
         the host and the credentials of the server it talked to (INV-ARC-03). It goes to the
-        log.
+        log, without the address beyond its origin (INV-TOL-06), unless the log is to hold
+        nothing of the call (spec 016, INV-COD-10).
         """
 
-        LOG.error("MCP tool '%s' failed: %s", self.provider_name, exc, exc_info=exc)
+        logged = not is_content_free()
+        LOG.error(
+            "MCP tool '%s' failed: %s",
+            self.provider_name,
+            loggable(exc),
+            exc_info=exc if logged else None,
+        )
 
         if self._is_timeout_error(exc):
             return ToolResultEnvelope(
@@ -172,8 +194,8 @@ class McpToolExecutor:
 
         return ToolResultEnvelope(
             content=(
-                f"ERROR: MCP tool '{self.provider_name}' failed: "
-                f"{type(exc).__name__}. The details are in the server log."
+                f"ERROR: MCP tool '{self.provider_name}' failed: {type(exc).__name__}."
+                + (" The details are in the server log." if logged else "")
             ),
             is_error=True,
         )

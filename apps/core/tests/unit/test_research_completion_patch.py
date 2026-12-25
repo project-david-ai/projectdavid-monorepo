@@ -19,10 +19,14 @@ from types import SimpleNamespace
 from typing import Any, AsyncGenerator, Dict, List, Optional, Tuple, Union  # noqa: F401
 from urllib.parse import urldefrag  # noqa: F401
 
+from anyio import CancelScope  # noqa: F401
+
+from src.api.entities_api.clients.bedrock_models import may_reuse_prompts  # noqa: F401
 from src.api.entities_api.clients.inference_accounting_context import (  # noqa: F401
     inference_accounting_turn,
 )
 from src.api.entities_api.harness.errors import HarnessBusy, HarnessFenced  # noqa: F401
+from src.api.entities_api.services import coding_tool  # noqa: F401
 from src.api.entities_api.utilities.safe_errors import (  # noqa: F401
     RUN_FAILED,
     STREAM_FAILED,
@@ -61,6 +65,11 @@ def _should_handoff_to_sdk_user_tool(**kwargs):
     return False
 
 
+def _holds_words(chunk):
+    """A coding Run's rule: what it parts is never asked for again in a research Run."""
+    return False
+
+
 def extracted_class(file, original_name, new_name, methods, fields=()):
     tree = ast.parse(SOURCE_FILES[file].read_text(encoding="utf-8"))
     original = next(
@@ -91,6 +100,7 @@ Context = extracted_class(
     "ContextMixin",
     "Context",
     {
+        "_host_reuses_prompts",
         "_should_finalize_research_turn",
         "_research_synthesis_notes",
         "_set_up_context_window",
@@ -106,6 +116,7 @@ Core = extracted_class(
     {
         "process_conversation",
         "_note_provider_finish",
+        "_wait_before_asking_again",
         "_bounded_tool_calls",
         "_research_citation_failure",
         "_schedule_research_synthesis_retry",
@@ -184,6 +195,9 @@ class FakeNative:
 
 class FakeWorker(Core, Context):
     _core_owns_research_output = True
+
+    async def _end_mcp_run_sessions(self, run_id):
+        """These Runs open no session with an MCP server."""
 
     def __init__(
         self,

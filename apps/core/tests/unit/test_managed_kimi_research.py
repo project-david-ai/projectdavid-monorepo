@@ -109,6 +109,10 @@ class MemoryRedis:
 
     def rpush(self, key, *values):
         self.data.setdefault(key, []).extend(values)
+        return len(self.data[key])
+
+    def rpushx(self, key, *values):
+        return self.rpush(key, *values) if key in self.data else 0
 
     def ltrim(self, key, start, end):
         self.data[key] = self.data[key][start:]
@@ -725,18 +729,9 @@ def test_ergo_appends_successful_native_tool_results(case, monkeypatch):
     case.model = ERGO
     start = datetime(2026, 12, 31, 23, 59, 58, tzinfo=timezone.utc)
 
-    class Clock(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return start.astimezone(tz)
-
     def reply(run_id, turn):
         return ("read_web_page", {"url": URLS[turn]}) if turn < 2 else "Done"
 
-    monkeypatch.setattr(
-        "src.api.entities_api.orchestration.workers.base_workers.ergo_base.datetime",
-        Clock,
-    )
     monkeypatch.setattr(
         orchestrator_core, "time", SimpleNamespace(time=start.timestamp)
     )
@@ -781,6 +776,53 @@ def test_ergo_appends_successful_native_tool_results(case, monkeypatch):
     assert {aid for action, _, aid in case.billing if action == "settle"} == {
         row.attempt_id for row in attempts
     }
+
+
+def test_ergo_tells_its_model_the_time_at_which_the_run_began(case, monkeypatch):
+    """One clock per Run (INV-RUN-08). A worker with a clock of its own would change the system
+    message between two turns of a Run when the hour turns, and the host's prompt cache would
+    then serve nothing that follows it."""
+    case.model = ERGO
+    begun = datetime(2020, 1, 1, 10, 30, tzinfo=timezone.utc)
+    monkeypatch.setattr(
+        orchestrator_core, "time", SimpleNamespace(time=begun.timestamp)
+    )
+    monkeypatch.setattr(case, "reply", lambda run_id, turn: "Done")
+    response = asyncio.run(case.start(assistant=dict(max_tokens=2048)))
+    assert response.status_code == 200
+    (body,) = case.turns[case.root.id]
+    told = "Today's date and time: 2020-01-01, between 10:00 and 11:00 UTC"
+    assert told in body["messages"][0]["content"]
+
+
+@pytest.mark.parametrize("model", [ERGO, KIMI], ids=["ergo", "kimi"])
+@pytest.mark.parametrize(
+    "sent, told, not_told",
+    [
+        ("", "ASSISTANT-RULE", "RUN-RULE"),
+        (" \n", "ASSISTANT-RULE", "RUN-RULE"),
+        (None, "ASSISTANT-RULE", "RUN-RULE"),
+        ("RUN-RULE", "RUN-RULE", "ASSISTANT-RULE"),
+    ],
+    ids=["empty", "blank", "omitted", "given"],
+)
+def test_a_runs_instructions_replace_its_assistants_only_when_given(
+    case, monkeypatch, model, sent, told, not_told
+):
+    """A client with no instructions for a Run may send "", as the released SDKs do."""
+    original = runs_service.RunService.create_run
+
+    def create(self, run_data, **kwargs):
+        run_data.instructions = sent
+        return original(self, run_data, **kwargs)
+
+    monkeypatch.setattr(runs_service.RunService, "create_run", create)
+    monkeypatch.setattr(case, "reply", lambda run_id, turn: "Done")
+    case.model = model
+    assistant = dict(instructions="ASSISTANT-RULE", max_tokens=2048)
+    assert asyncio.run(case.start(assistant=assistant)).status_code == 200
+    system = str(case.turns[case.root.id][0]["messages"][0]["content"])
+    assert told in system and not_told not in system
 
 
 @pytest.mark.parametrize("model", [MANAGED_QWEN, QWEN])
@@ -977,7 +1019,19 @@ def test_failed_worker_does_not_taint_sibling(case, fault):
     assert all(e.state == statuses[e.run_id] for e in case.rows(RunExecutionEpoch))
 
 
-@pytest.mark.parametrize("fault", ["admission", "settlement", "claim"])
+def test_a_settlement_that_fails_does_not_stop_a_run(case):
+    """The reply is whole and its usage is on record: the Run goes on with it (016, D134)."""
+    case.fault = "settlement"
+    asyncio.run(case.start())
+    runs = case.rows(Run)
+    assert runs and all(r.status == "completed" for r in runs)
+    assert any(m.role == "assistant" for m in case.rows(Message))
+    billed = [event for event, *_ in case.billing]
+    assert billed.count("settle") == billed.count("admit") > 0
+    assert set(billed) == {"admit", "settle"}
+
+
+@pytest.mark.parametrize("fault", ["admission", "claim"])
 def test_accounting_failure_cannot_complete(case, monkeypatch, fault):
     from src.api.entities_api.services.inference_usage_service import (
         InferenceUsageService,
@@ -994,15 +1048,11 @@ def test_accounting_failure_cannot_complete(case, monkeypatch, fault):
     assert not any(m.role == "assistant" for m in case.rows(Message))
     assert not any(f.get("status") == "complete" for f in case.frames)
     assert any(f.get("type") == "error" for f in case.frames)
-    if fault == "settlement":
-        assert [b[0] for b in case.billing] == ["admit", "settle"]
-        assert len(case.turns[run.id]) == 1
+    assert not case.turns
+    if fault == "claim":
+        assert not case.billing and not case.rows(InferenceUsageAttempt)
     else:
-        assert not case.turns
-        if fault == "claim":
-            assert not case.billing and not case.rows(InferenceUsageAttempt)
-        else:
-            assert [b[0] for b in case.billing] == ["admit"]
+        assert [b[0] for b in case.billing] == ["admit"]
 
 
 @pytest.mark.parametrize("model", [KIMI, ERGO])

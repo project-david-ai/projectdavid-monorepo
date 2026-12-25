@@ -552,3 +552,148 @@ def test_a_thread_has_at_most_one_scratchpad_owned_by_the_thread_owner(
     assert (
         http_status(service.retrieve_scratchpad, created.id, user_id=stranger.id) == 404
     )
+
+
+def _a_store_that_falters(monkeypatch, *faults):
+    """The session of the message service fails its commits as ``faults`` say: "before" nothing is
+    written, "after" the write arrives and only its answer is lost, "broken" a fault of its own."""
+    from sqlalchemy.exc import IntegrityError, OperationalError
+    from src.api.entities_api.services import message_service
+
+    real, left, tries = message_service.SessionLocal, list(faults), []
+
+    def session():
+        db = real()
+        commit = db.commit
+
+        def faltering():
+            tries.append(1)
+            fault = left.pop(0) if left else None
+            if fault == "after":
+                commit()
+            if fault == "broken":
+                raise IntegrityError("INSERT", {}, Exception("a key is taken"))
+            if fault:
+                raise OperationalError("COMMIT", {}, Exception("the connection was lost"))
+            commit()
+
+        db.commit = faltering
+        return db
+
+    monkeypatch.setattr(message_service, "SessionLocal", session)
+    monkeypatch.setattr(message_service, "_SAVE_WAITS", (0, 0))
+    return tries
+
+
+def _a_reply_of_a_run(db, make, *pieces):
+    owner = make.user()
+    thread, assistant = make.thread(owner), make.assistant(owner)
+    run = make.run(owner, thread, assistant, status="in_progress")
+
+    def save():
+        service = MessageService()
+        for piece in pieces[:-1]:
+            service.save_assistant_message_chunk(
+                thread.id, piece, "assistant", assistant.id, assistant.id, run_id=run.id
+            )
+        return service.save_assistant_message_chunk(
+            thread.id,
+            pieces[-1],
+            "assistant",
+            assistant.id,
+            assistant.id,
+            True,
+            run_id=run.id,
+        )
+
+    return save
+
+
+def _stored(db):
+    db.expire_all()
+    return [row.content for row in db.query(Message).all()]
+
+
+@pytest.mark.invariant("INV-CNV-11")
+@pytest.mark.parametrize(
+    "faults", [("before",), ("before", "before"), ("after",), ("after", "before")]
+)
+def test_a_reply_is_stored_once_through_a_fault_that_passes(
+    db, make, monkeypatch, faults
+):
+    save = _a_reply_of_a_run(db, make, "All ", "is ", "done.")
+    tries = _a_store_that_falters(monkeypatch, *faults)
+
+    reply = save()
+
+    assert (reply.content, _stored(db)) == ("All is done.", ["All is done."])
+    assert len(tries) <= 3
+
+
+@pytest.mark.invariant("INV-CNV-11")
+def test_a_reply_is_stored_when_the_first_read_meets_a_dead_connection(
+    db, make, monkeypatch
+):
+    """A connection that dropped while the model answered fails the first statement after it."""
+    from sqlalchemy.exc import OperationalError
+    from src.api.entities_api.services import message_service
+
+    save = _a_reply_of_a_run(db, make, "All is done.")
+    real, lost = message_service.SessionLocal, [True]
+
+    def session():
+        opened = real()
+        read = opened.get
+
+        def faltering(*args, **kwargs):
+            if lost and lost.pop():
+                raise OperationalError("SELECT", {}, Exception("gone away"))
+            return read(*args, **kwargs)
+
+        opened.get = faltering
+        return opened
+
+    monkeypatch.setattr(message_service, "SessionLocal", session)
+    monkeypatch.setattr(message_service, "_SAVE_WAITS", (0, 0))
+
+    assert (save().content, _stored(db), lost) == (
+        "All is done.",
+        ["All is done."],
+        [],
+    )
+
+
+@pytest.mark.invariant("INV-CNV-11")
+@pytest.mark.parametrize(
+    "faults,tried", [(("before",) * 9, 3), (("broken",), 1)], ids=["lasts", "its own"]
+)
+def test_a_reply_that_cannot_be_stored_is_given_up(
+    db, make, monkeypatch, faults, tried
+):
+    save = _a_reply_of_a_run(db, make, "All is done.")
+    tries = _a_store_that_falters(monkeypatch, *faults)
+
+    with pytest.raises(HTTPException) as refused:
+        save()
+
+    assert (refused.value.status_code, len(tries), _stored(db)) == (500, tried, [])
+
+
+@pytest.mark.invariant("INV-CNV-11")
+def test_a_caller_over_http_is_told_at_once(db, make, monkeypatch):
+    owner = make.user()
+    thread, assistant = make.thread(owner), make.assistant(owner)
+    tries = _a_store_that_falters(monkeypatch, "before")
+
+    with pytest.raises(HTTPException):
+        MessageService().save_assistant_message_chunk(
+            thread.id,
+            "hello",
+            "assistant",
+            assistant.id,
+            owner.id,
+            True,
+            user_id=owner.id,
+        )
+
+    assert (len(tries), _stored(db)) == (1, [])

@@ -22,7 +22,7 @@ setting) and 5 (the CLI).
 
 | | Phases 2b and 2c | Task T047 |
 |---|---|---|
-| A request's credential | none: the proxy refuses `Authorization` and `Proxy-Authorization` from the guest and adds nothing | the same refusal, and the proxy adds one header with the owner's credential to a request for the host that the owner stored it for |
+| A request's credential | none: the proxy refuses a credential from the guest ([egress-and-abuse.md](egress-and-abuse.md), section 3, step 4) and adds nothing | the same refusal, and the proxy adds one header with the owner's credential to a request for the host that the owner stored it for |
 | Where the secret lives | nowhere | in Core's credentials table, encrypted (kind `network`), and in the proxy's memory for the life of a session that names the host; never in a file, a log, an answer, the sandbox or the model |
 | What a session can reach | the listed hosts, anonymously | also what the owner's credential opens at those hosts, by downloads only |
 | A push | through the git proxy only, to the session's own branch | unchanged: a request with a credential is as read-only as any other, so a push or any body but a git fetch negotiation is still refused |
@@ -159,7 +159,7 @@ in, and only if the session holds a credential for that exact host:
 2. the host is the tunnel's own, never the `Host` header of a request, which must equal it; so a
    credential goes to no other host, and a name that shares an address with the host gets none;
 3. the request is as read-only as before: a push, a body other than a git fetch negotiation, an
-   upgrade and a credential header of the guest's are refused before this step, so nothing that the
+   upgrade and a credential of the guest's are refused before this step, so nothing that the
    credential opens by upload is reachable;
 4. a response is handed back as before, and a redirect is the guest's to follow: its next request is
    checked from the first step and gets the credential of the host that it names, if the session has

@@ -53,15 +53,57 @@ Run on a MySQL server: PI-22, GAP-73 to GAP-75 registered and closed, no amendme
 the engine meets at its own write: GAP-76 registered and closed with INV-RUN-04 restated, no
 amendment; the check of an API key beside the event loop: INV-IAM-11, GAP-77 registered and closed,
 no amendment; a MySQL server in CI: GAP-78 registered and closed, no amendment; pull requests in
-private repositories: GAP-79 registered and closed with INV-COD-25 restated, no amendment) |
-**Constitution**: v6.1.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` (181 invariants, 79 gaps: 1 open, 78 closed)
+private repositories: GAP-79 registered and closed with INV-COD-25 restated, no amendment),
+2026-12-23 (the coding agent's first trials beside another harness: INV-COD-35 and INV-COD-36, GAP-80
+to GAP-82 registered and closed with INV-COD-01 restated, no amendment; the records of those trials,
+read again: INV-COD-37, INV-COD-38 and INV-IAM-12, GAP-83 to GAP-85 registered and closed with
+INV-COD-36 restated, no amendment; the import of an archive after the Files service's new storage:
+GAP-86 registered and closed with INV-COD-04 restated, no amendment; prompt caching: INV-RUN-08,
+INV-CNV-10 and INV-INF-18, GAP-87 to GAP-90 registered and closed with INV-COD-35, INV-COD-37 and
+INV-COD-38 restated, constitution v6.2.0; five tasks of a public benchmark on Ergo: INV-RUN-09, GAP-91
+registered and closed with PI-13 restated, no amendment; what the terminal answered in those tasks:
+INV-COD-40, GAP-94 and GAP-95 registered and closed, no amendment; what the egress proxy asks of a
+request: GAP-107 registered and closed with INV-COD-16, INV-COD-30 and INV-COD-31 restated, no
+amendment; every end that a model's reply can have, on every kind of worker: INV-COD-39 and INV-RUN-10,
+GAP-92, GAP-93 and GAP-96 registered and closed with PI-13, INV-COD-11 to INV-COD-13, INV-COD-28,
+INV-COD-36 to INV-COD-38 and INV-HRN-05 restated, no amendment; an independent reading of the released
+code: INV-SDK-01, GAP-108 to GAP-116 registered and closed with INV-COD-12, INV-COD-13, INV-COD-28,
+INV-INF-09, INV-INF-11 and INV-INF-12 restated, no amendment; one coding task on every kind of model on the
+whole stack: GAP-117 registered and closed with INV-RUN-09 restated, no amendment; the four steps
+of the coding agent's tools: INV-COD-45 to INV-COD-48, INV-COD-03, INV-COD-10, INV-COD-12, INV-COD-27 and
+INV-COD-40 restated, GAP-102 registered and closed, no amendment; the end of a Run whose client went
+away: GAP-121 registered and closed with INV-HRN-08 restated, no amendment; what a coding Run's word was
+worth: INV-COD-41 to INV-COD-43, GAP-97 registered and closed with INV-COD-38 restated, constitution v6.3.0;
+reads of one reply that run together: INV-COD-44, GAP-98 registered and closed, GAP-99 and GAP-100 registered
+and closed with INV-COD-07 and INV-COD-41 restated, no amendment;
+what a coding Run asks outside its session, what the log says of it, and sessions that end: INV-COD-49
+to INV-COD-51, INV-TOL-06 and INV-TOL-07, GAP-118 to GAP-120 registered and closed with INV-COD-10 and
+INV-COD-27 restated, no amendment; what Core's log holds of a Run: INV-RUN-11, GAP-122 registered and
+closed, no amendment; a call that nobody can read: GAP-123 registered and closed with INV-COD-39 restated,
+no amendment; what a sandbox is charged for: GAP-101 registered and closed with INV-SBX-06 restated, no
+amendment; the name of a session's own machine: GAP-125 registered and closed with INV-COD-02 restated, no
+amendment; what one reply may take of a coding Run's context: GAP-124 registered and closed with INV-COD-12,
+INV-COD-13 and INV-COD-49 restated, no amendment; how often a sandbox's memory is looked at: GAP-131
+registered and closed with INV-SBX-06 and INV-COD-03 restated, no amendment; what a stop of Core leaves: INV-RUN-12,
+GAP-132 registered and closed, no amendment; when a coding Run pays for a summary: GAP-126 registered and
+closed with INV-COD-12, INV-COD-13 and INV-COD-36 restated, no amendment; a second independent reading of the coding agent: GAP-127 registered and closed with INV-COD-27
+restated, no amendment), 2026-12-23 (what a failure costs: GAP-133 and GAP-134 registered and closed with
+INV-INF-09, INV-INF-14, INV-INF-15, INV-INF-16 and INV-COD-36 restated, no amendment), 2026-12-24 (the same
+reading: GAP-128 registered and closed with INV-COD-27 restated, no amendment; what a download of the changes holds:
+GAP-135 registered and closed with INV-COD-03 restated, no amendment; what a passed check says, and a check that the
+platform could not make: INV-COD-41 restated, amendment 7.0.0; what the default list of hosts holds and what may
+stand beside the coding tool: GAP-136 and GAP-137 registered and closed with INV-COD-15 and INV-COD-01 restated;
+what a yes is for within a session: GAP-140 registered and closed with INV-COD-27 restated, INV-COD-46 restated, no
+amendment), 2026-12-25 (what a run of real tasks found in the check of a coding Run's work: GAP-141
+and GAP-142 registered and closed with INV-COD-42 and INV-COD-41 restated, no amendment) |
+**Constitution**: v7.0.0 |
+**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (210 invariants, 134 gaps: 1 open, 133 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 1826 of 1826 required mutants of those guards are killed by the suite. The
+enforced in code, and 3367 of 3367 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -73,9 +115,9 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   outbound policy (GAP-33, execution authority context), and the computer shell ran the commands a
   model chose outside the sandbox, with the sandbox service's whole environment (GAP-48, sandbox
   context).
-- **19 high, all closed** (four on 2026-12-12, two on 2026-12-14, two on 2026-12-15, two on
+- **28 high, all closed** (four on 2026-12-12, two on 2026-12-14, two on 2026-12-15, two on
   2026-12-16, one on 2026-12-18, two on 2026-12-19, one on 2026-12-20, three on 2026-12-21, two on
-  2026-12-22): thread
+  2026-12-22, nine on 2026-12-23): thread
   enumeration of any user (GAP-02), forgeable message senders that also corrupt erasure (GAP-03),
   soft-deleted files that stayed readable (GAP-06), an SDK run monitor that never saw tool calls
   or completion (GAP-09), the two runtimes that an operator could select besides gVisor, which did
@@ -96,12 +138,22 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   that sent a call without its answer to the provider, which refused every later Run of the
   thread (GAP-66), a sandbox that took a workspace whose record it could not read back for
   one that does not exist, and emptied it (GAP-67), a worker whose writes took their rows against
-  the order of the owner's cancel, so that on MySQL the cancel failed (GAP-73), and writers that had
+  the order of the owner's cancel, so that on MySQL the cancel failed (GAP-73), writers that had
   waited for a Run and went on with what they had read before, so that two workers could execute one
-  Run (GAP-74).
-- **35 medium** and **17 low**, all closed but one medium, GAP-53, open by decision since
+  Run (GAP-74), a coding session's terminal whose answers could give the exit code of the command
+  before, so that a test run that had failed was told as one that had passed (GAP-95), an egress
+  proxy that asked less of a coding session's request than its rule says (GAP-107), four kinds of worker
+  on which a coding Run's model never saw what its commands had answered (GAP-96), a command-line
+  client whose settings were not held to its user's (GAP-108), a sandbox's memory limit that was held to a
+  wrong count (GAP-101) and in coding sessions looked at too seldom (GAP-131), the results of one reply, which could be more than a coding Run's model can be
+  sent at once and then ended the Run and every later one of its thread (GAP-124), a stop of Core, which left
+  every reply that was being written in progress and its thread without a next Run (GAP-132), and the Llama models'
+  worker, which lost the calls that came as data and completed the Run (GAP-117).
+- **77 medium** and **22 low**, all closed but one medium, GAP-53, open by decision since
   2026-12-19: the legacy truncation of every Run that is not a coding Run leaves out the task
-  first and may cut through a tool exchange (GAP-72, GAP-75 and GAP-76 on 2026-12-22, GAP-68 to GAP-71 on 2026-12-21, GAP-57 to GAP-64 on 2026-12-20, GAP-51 and GAP-55 on 2026-12-19, GAP-46, GAP-47 and GAP-50 on
+  first and may cut through a tool exchange (GAP-126 on 2026-12-24, GAP-80 to GAP-94, GAP-97 to GAP-100, GAP-102, GAP-109 to GAP-116 and GAP-118 to
+  GAP-123, GAP-125 and GAP-127 on 2026-12-23, GAP-128 and GAP-140 on 2026-12-24, GAP-72 and
+  GAP-75 to GAP-79 on 2026-12-22, GAP-68 to GAP-71 on 2026-12-21, GAP-57 to GAP-64 on 2026-12-20, GAP-51 and GAP-55 on 2026-12-19, GAP-46, GAP-47 and GAP-50 on
   2026-12-18, GAP-45 on
   2026-12-17,
   GAP-31, GAP-34 to GAP-36 and
@@ -258,8 +310,118 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   the first pull request that Core was asked for in a private repository on GitHub itself was
   refused, because its token could not read the branches that it named (GAP-79, medium, coding
   context).
+- **3 found in the coding agent's first trials beside another harness, all closed** (2026-12-23): what
+  the model wrote beside a call was streamed to the client and never given back to the model (GAP-80,
+  medium), one model answer that broke off ended a Run of many calls (GAP-81, medium), and the model
+  was sent to `/workspace` in an environment whose workspace is elsewhere (GAP-82, low; coding
+  context).
+- **3 found when the records of those trials were read again, all closed** (2026-12-23): a coding Run
+  lost a second of the platform's own at every call (GAP-83, medium; coding and identity contexts), its
+  model was told neither how many steps it has nor how a task ends, and the number of turns that its
+  owner had set bound nothing (GAP-84, medium), and the time of the call at the head of every context
+  kept every prompt cache from serving it (GAP-85, medium; coding context).
+- **1 found when the Files service's new storage was read against what the coding agent keeps there,
+  closed** (2026-12-23): the import of an archive still asked the service for its connection to the
+  Samba share, which the service no longer holds, so no task could start from an archive (GAP-86,
+  medium, coding context).
+- **4 found when prompt caching was asked for, all closed** (2026-12-23): a chat's calls, and those of a
+  coding Run's second half, began or went on in ways that no prompt cache can serve (GAP-87, medium; run
+  execution and coding contexts); in such a cache, which all owners of a deployment share, one owner's
+  request could be served from another's, and say so in its usage (GAP-88, medium, accounting context); a
+  chat that went on after an hour's pause was answered as if nothing had been said before (GAP-89,
+  medium, conversation context); and the callers of the compatible routes were not told what the host had
+  stored of their input, which costs more than the rest (GAP-90, low, accounting context).
+- **1 found when five tasks of a public benchmark were run on Ergo, closed** (2026-12-23): Ergo's model was
+  told to write its calls as text, where its worker reads none, and a turn of its reasoning alone completed
+  a Run, so a Run could be completed with nothing done (GAP-91, medium, run execution context).
+- **2 found when the calls of the terminal in those Runs were read one by one, both closed** (2026-12-23):
+  a command that had been silent for 30 seconds held up the terminal of its session, also when it had
+  long ended (GAP-94, medium), and after such a command an answer could give the exit code of the command
+  before it, so that a test run that had failed was told as one that had passed (GAP-95, high; coding
+  context).
+- **1 found when the egress proxy's code was read against its rule again, closed** (2026-12-23): the rule
+  that a coding session's requests are downloads was checked in part (GAP-107, high, coding context).
+- **3 found when every kind of worker was driven through every end that a reply can have, all closed**
+  (2026-12-23): a reply that was cut off or broke off could end a coding Run as completed (GAP-92, medium,
+  coding context), on the workers that read their model's calls from its text a call to the model that
+  failed could end any Run as completed (GAP-93, medium, run execution context), and on four kinds of worker
+  a coding Run's model never saw what its commands had answered (GAP-96, high, coding context).
+- **9 found when the released code was read by readers who had not written it, all closed** (2026-12-23): the
+  settings of the command-line client were not held to its user's (GAP-108, high, client SDK context); a
+  GPT-OSS reply that ended inside of its reasoning was charged and answered with an error (GAP-109); on Ergo
+  no summary could be made of a long coding task (GAP-110), and one that could not be made was asked for, and
+  paid, at every later step (GAP-111); credit stayed held for calls that the provider had turned away or never
+  received (GAP-112); a Run that its owner cancelled while it explored went on until its explorers had ended
+  (GAP-113); a completion of the compatible routes was paid for and then answered with a plain 500 (GAP-114);
+  Chat Completions refused its own reply when a client sent it back with its reasoning (GAP-115); and what
+  Core itself does not send a vision model ended as an internal error or a failure of its provider (GAP-116),
+  the last eight all medium (accounting and coding contexts).
+- **1 found when the whole stack ran one coding task on every kind of model, closed** (2026-12-23): on the
+  Llama models that Together and Hyperbolic serve a call that came as data was lost, and the Run was completed
+  after its first reply (GAP-117, high, run execution context).
+- **1 found when the command-line client learned the words for commands in the background, closed**
+  (2026-12-23): it asked for a yes to a call that restarts the shell without showing the command which that
+  yes would run (GAP-102, medium, coding context).
+- **1 found in Core's log after the whole stack had run, closed** (2026-12-23): when the client of a coding
+  Run went away, the engine's last steps were cut short, so that the Run's lease was renewed until the
+  process ended (GAP-121, medium, agent harness and coding contexts).
+- **2 found when the longest of those Runs were read for where their time went and what their end rested on,
+  both closed** (2026-12-23): a coding Run was completed on its model's word, and nobody looked whether its work
+  passed a test (GAP-97, medium), and the calls of one reply ran one after another, also when they only read
+  (GAP-98, low; coding context).
+- **1 found by the first test that joins Core's engine with the sandbox's own route and service, closed**
+  (2026-12-23): the model that looked at an empty file or folder was told that its session is not available
+  (GAP-99, low, coding context).
+- **1 found when the command-line client ran a task that ends as not verified on the complete stack, closed**
+  (2026-12-23): the SDK's event for a failed Run said "None" where Core had said why (GAP-100, low, coding
+  context).
+- **1 found when the check of a coding Run's work ran the whole suite of a large project in a session, closed**
+  (2026-12-23): the memory limit of a gVisor sandbox was held to a wrong count, so it did not hold for every
+  program and stopped some that were within it (GAP-101, high, sandbox context).
+- **3 found when web searches, pages and MCP servers joined what a coding Run shows and asks, all closed**
+  (2026-12-23): such a call was neither shown nor asked about (GAP-119, medium, coding context); Core's
+  log held what Runs searched for and opened, what research workers handed back, and the whole address of
+  MCP servers (GAP-118, medium); and a Run's session with an MCP server outlived the Run, which showed
+  when the connections were counted that a run of the whole stack had left (GAP-120, medium; tooling
+  context).
+- **1 found when Core's log was then read for every kind of model, closed** (2026-12-23): two workers wrote
+  every conversation into it, and a call that could not be read, the computer's commands and what the
+  interpreter's code printed as an error stood there too (GAP-122, medium, run execution context).
+- **1 found when it was asked what becomes of a call that Core cannot read, closed** (2026-12-23): it was lost
+  without a word, and could end a coding Run as completed (GAP-123, medium, coding context).
+- **1 found when the same check ran the whole suite of another large project in a session, closed** (2026-12-23):
+  `localhost` had no address in a coding session, so no program there reached by that name what it served itself
+  (GAP-125, medium, coding context).
+- **1 found by a second independent check of the coding agent's spec, closed** (2026-12-23): the newest results
+  were sent whole however large they were, so one reply could end a Run and its thread (GAP-124, high, coding
+  context).
+- **1 found by the same check in the sandbox, closed** (2026-12-23): a coding session's memory was looked at every
+  five seconds instead of every half second, and that of its imports, clones and exports not at all (GAP-131, high,
+  sandbox context).
+- **1 found when the same check asked what a stop of Core leaves, closed** (2026-12-23): every reply that was being
+  written stayed `in_progress`, and its thread took no further Run (GAP-132, high, run execution context).
+- **1 more found by that check, closed** (2026-12-24): a summary was paid for whenever a context was full, so beside
+  a long task text at nearly every step (GAP-126, medium, coding context).
+- **2 found by a second independent reading of the coding agent, closed** (2026-12-23 and 2026-12-24): an owner was
+  asked for a yes to a long call and was not shown all of it (GAP-127, medium, coding context), and a yes that came
+  late ran a command in another folder than its owner had seen (GAP-128, medium, coding context).
+- **2 found by a second independent check of the whole change, both closed** (2026-12-23): credit stayed held
+  for calls that their provider had failed before it began a reply (GAP-133, medium), and a whole reply was thrown
+  away, and a coding Run paid for it again, when the billing service did not acknowledge its settlement (GAP-134,
+  medium; accounting and coding contexts).
+- **1 found in use, closed** (2026-12-24): a download of the changes carried every file that git ignores, such as
+  installed packages (GAP-135, medium, coding context).
+- **2 found by the second independent check of the whole change, both closed** (2026-12-24): the default list of hosts
+  held two that do not only serve what was published to them (GAP-136, medium), and an Assistant could have the coding
+  tool and deep research together (GAP-137, medium; coding context).
+- **1 found by a third independent check of the change, closed** (2026-12-24): a command that was approved behind one
+  that had ended the shell ran in the new shell, in another folder than it was written for (GAP-140, medium, coding
+  context).
+- **2 found by a run of real tasks with a real model, both closed** (2026-12-25): a check without pytest passed
+  although none of the project's tests had run (GAP-141, medium), and a model wrote the platform's check again as
+  a call of its own and ran all tests instead of ending (GAP-142, medium; coding context).
 
-All 79 gaps are registered: 78 are closed, and GAP-53 is open by decision, encoded as a strict
+All 134 gaps are registered: 133 are closed, and GAP-53 is open by decision, encoded as a strict
 expected failure. GAP-21 to GAP-24, all of the sandbox context,
 were first left open on purpose (the story that asked for the work forbade replacing production
 before acceptance, and each of them changes what operators run today); on 2026-12-14 the
@@ -269,7 +431,7 @@ what a deployer must do about it is in
 [../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md). A gap
 that is registered and not yet fixed is encoded as a strict expected failure
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated. The 78 closed ones keep their entries
+catalogue is updated. The 133 closed ones keep their entries
 (`status: closed`, resolution, regression tests), and required mutants that reopen them are
 killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
 release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
@@ -305,6 +467,11 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-67 | high | closed 2026-12-21 | III, IX | INV-COD-04, INV-COD-05, INV-COD-06, INV-COD-07 | A workspace could be emptied or removed while it was in use |
 | GAP-73 | high | closed 2026-12-22 | X | PI-22, INV-HRN-06 | On MySQL a cancel failed when it met a write of the Run's worker |
 | GAP-74 | high | closed 2026-12-22 | III, X | PI-22, INV-HRN-03, INV-HRN-06, INV-HRN-08, PI-15 | On MySQL a writer that had waited for a Run decided from what it had read before |
+| GAP-95 | high | closed 2026-12-23 | III, IV | INV-COD-40 | The terminal could answer with the exit code of the command before |
+| GAP-96 | high | closed 2026-12-23 | III, X | INV-COD-12 | On four kinds of worker a coding Run's model never saw what its commands had answered |
+| GAP-101 | high | closed 2026-12-23 | IX | INV-SBX-06 | The memory limit of a gVisor sandbox was held to a wrong count |
+| GAP-107 | high | closed 2026-12-23 | V, IX | INV-COD-16 | The egress proxy asked less of a request than its rule says |
+| GAP-108 | high | closed 2026-12-23 | V | INV-SDK-01 | The settings of the command-line client were not held to its user's |
 | GAP-05 | medium | closed 2026-12-12 | III | INV-IAM-09 | `PUT /v1/users/{id}` answers 200 and persists nothing |
 | GAP-07 | medium | closed 2026-12-12 | V | PI-10 | The caller chooses a signed link's lifetime without an upper bound |
 | GAP-08 | medium | closed 2026-12-12 | V | INV-DST-02 | `PDAVID_PUBLIC_KEY_B64` and a future-dated grace marker defeat licensing |
@@ -343,6 +510,51 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-77 | medium | closed 2026-12-22 | I | INV-IAM-11 | While Core checked an API key, it answered nobody else |
 | GAP-78 | medium | closed 2026-12-22 | I, II, X | PI-22, PI-02, INV-IAM-06, INV-INF-05, INV-CNV-01 | Two requests that met on MySQL could end with an error for one of them |
 | GAP-79 | medium | closed 2026-12-22 | III | INV-COD-25 | An owner could open no pull request in a private repository |
+| GAP-80 | medium | closed 2026-12-23 | III | INV-COD-35 | A coding Run's model never saw again what it had written beside its calls |
+| GAP-81 | medium | closed 2026-12-23 | X | INV-COD-36 | One model answer that broke off ended a coding Run |
+| GAP-83 | medium | closed 2026-12-23 | X | INV-COD-37, INV-IAM-12 | A coding Run lost a second of its own at every call |
+| GAP-84 | medium | closed 2026-12-23 | X | INV-COD-38 | Nobody told a coding Run's model how many steps it has or how a task ends |
+| GAP-85 | medium | closed 2026-12-23 | X | INV-COD-37 | No prompt cache could serve a coding Run |
+| GAP-86 | medium | closed 2026-12-23 | III | INV-COD-04 | No archive could be imported into a workspace |
+| GAP-87 | medium | closed 2026-12-23 | X | INV-RUN-08, INV-COD-37, INV-COD-38 | A prompt cache could serve no Run but the first half of a coding Run |
+| GAP-88 | medium | closed 2026-12-23 | I | INV-INF-18 | One owner's request could be served from another owner's in a managed model's prompt cache |
+| GAP-89 | medium | closed 2026-12-23 | III, X | INV-CNV-10 | The first answer after a pause was given without the conversation before it |
+| GAP-91 | medium | closed 2026-12-23 | III | INV-RUN-09, PI-13 | A Run on Ergo could be completed with nothing done |
+| GAP-92 | medium | closed 2026-12-23 | X | INV-COD-39, INV-COD-36, INV-COD-13 | A reply that was cut off or broke off could end a coding Run as completed |
+| GAP-93 | medium | closed 2026-12-23 | III | INV-RUN-10 | A Run whose model call had failed was completed |
+| GAP-94 | medium | closed 2026-12-23 | X | INV-COD-40 | A command that was silent for 30 seconds held up the terminal, also when it had ended |
+| GAP-97 | medium | closed 2026-12-23 | X | INV-COD-41, INV-COD-42, INV-COD-43 | A coding Run ended as completed on its model's word |
+| GAP-102 | medium | closed 2026-12-23 | V | INV-COD-27 | The command-line client asked for a yes without showing the command that it would run |
+| GAP-118 | medium | closed 2026-12-23 | V | INV-TOL-06 | Core's log held what Runs searched for and opened, and the whole address of MCP servers |
+| GAP-119 | medium | closed 2026-12-23 | X, XI | INV-COD-49, INV-COD-50, INV-COD-51 | What a coding Run asked outside its session was neither shown nor asked about |
+| GAP-120 | medium | closed 2026-12-23 | II, III | INV-TOL-07 | The session that a Run opened with an MCP server outlived the Run |
+| GAP-109 | medium | closed 2026-12-23 | III, X | INV-INF-09, INV-COD-39, INV-COD-36 | A GPT-OSS reply that ended inside of its reasoning was charged and answered with an error |
+| GAP-110 | medium | closed 2026-12-23 | X | INV-COD-13 | On Ergo no summary could be made of a long coding task |
+| GAP-111 | medium | closed 2026-12-23 | III, X | INV-COD-13, INV-COD-37 | A summary that could not be made was asked for, and paid, at every later step |
+| GAP-112 | medium | closed 2026-12-23 | III | INV-INF-09 | Credit stayed held for calls that the provider had turned away or never received |
+| GAP-113 | medium | closed 2026-12-23 | X | INV-COD-28 | A Run that its owner cancelled while it explored went on until its explorers had ended |
+| GAP-114 | medium | closed 2026-12-23 | III | INV-INF-09, INV-INF-11, INV-INF-16 | A completion of the compatible routes was paid for and then answered with a plain 500 |
+| GAP-115 | medium | closed 2026-12-23 | VII | INV-INF-11 | Chat Completions refused its own reply when a client sent it back with its reasoning |
+| GAP-116 | medium | closed 2026-12-23 | III, V | INV-COD-12, INV-COD-13, INV-INF-12 | What Core itself does not send a vision model ended as an internal error or a failure of its provider |
+| GAP-121 | medium | closed 2026-12-23 | III, X | INV-HRN-08, INV-COD-28, PI-20 | When the client of a coding Run went away, the last steps of the Run were cut short |
+| GAP-122 | medium | closed 2026-12-23 | V | INV-RUN-11 | Core's log held every conversation with two kinds of model, and what the tools for code ran |
+| GAP-123 | medium | closed 2026-12-23 | X | INV-COD-39 | A tool call that could not be read was lost without a word, and could end a coding Run as completed |
+| GAP-125 | medium | closed 2026-12-23 | IX | INV-COD-02 | `localhost` had no address in a coding session |
+| GAP-124 | high | closed 2026-12-23 | X | INV-COD-12, INV-COD-13 | The results of one reply could end a coding Run and every later Run of its thread |
+| GAP-131 | high | closed 2026-12-23 | IX | INV-SBX-06, INV-COD-03 | The memory limit was looked at too seldom in a coding session, and not at all while a workspace was filled |
+| GAP-132 | high | closed 2026-12-23 | III, X | INV-RUN-12 | A stop of Core left every reply that was being written in progress, and its thread took no further Run |
+| GAP-126 | medium | closed 2026-12-24 | X | INV-COD-13, INV-COD-36 | Beside a long task text a coding Run paid for a summary at nearly every step |
+| GAP-127 | medium | closed 2026-12-23 | X | INV-COD-27 | An owner was asked for a yes to a long call and was not shown all of it |
+| GAP-128 | medium | closed 2026-12-24 | X | INV-COD-27 | A yes that came late ran a command in another folder than its owner had seen |
+| GAP-133 | medium | closed 2026-12-23 | III | INV-INF-09 | Credit stayed held for calls that the provider failed before it began a reply |
+| GAP-134 | medium | closed 2026-12-23 | III | INV-INF-09, INV-COD-36 | A whole reply was thrown away, and bought again, when its settlement was not acknowledged |
+| GAP-135 | medium | closed 2026-12-24 | III | INV-COD-03 | A download of the changes carried every file that git ignores, such as installed packages |
+| GAP-136 | medium | closed 2026-12-24 | VI | INV-COD-15 | The default list of hosts held two that do not only serve what was published to them |
+| GAP-137 | medium | closed 2026-12-24 | XI | INV-COD-01 | An Assistant could have the coding tool and deep research together |
+| GAP-140 | medium | closed 2026-12-24 | X | INV-COD-27 | A command approved behind one that ended the shell ran in the new shell |
+| GAP-141 | medium | closed 2026-12-25 | X | INV-COD-42 | A check without pytest passed although none of the project's tests had run |
+| GAP-142 | medium | closed 2026-12-25 | X | INV-COD-41 | A model wrote the platform's check again and ran all tests instead of ending |
+| GAP-117 | high | closed 2026-12-23 | III | INV-RUN-09 | On Llama models a call that came as data was lost, and the Run was completed after its first reply |
 | GAP-12 | low | closed 2026-12-12 | III | INV-CNV-01 | The detailed thread read never reports the owner |
 | GAP-34 | low | closed 2026-12-16 | I | INV-AUT-06 | Updating an Assistant read back another tenant's vector store |
 | GAP-35 | low | closed 2026-12-16 | V | INV-AUT-07 | The sandbox ticket signer had a default secret |
@@ -360,6 +572,11 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-69 | low | closed 2026-12-21 | I, II | INV-COD-31 | The egress proxy's cache could keep an answer to a credential, and an erased owner's download |
 | GAP-70 | low | closed 2026-12-21 | V, VII | INV-INF-11, INV-INF-15, INV-INF-16, INV-COD-29 | A body with an unexpected JSON value answered a plain 500 instead of the route's refusal |
 | GAP-76 | low | closed 2026-12-22 | III | INV-RUN-04 | A cancelled run could carry the text of a failure |
+| GAP-82 | low | closed 2026-12-23 | III | INV-COD-01 | The model was told `/workspace` in an environment whose workspace is elsewhere |
+| GAP-90 | low | closed 2026-12-23 | X | INV-INF-18 | A caller was not told what the model's host had stored in its prompt cache |
+| GAP-98 | low | closed 2026-12-23 | X | INV-COD-44 | The calls of one reply ran one after another, also when they only read |
+| GAP-99 | low | closed 2026-12-23 | III | INV-COD-07 | A look at an empty file or folder told the model that its session was not available |
+| GAP-100 | low | closed 2026-12-23 | III | INV-COD-41 | The SDK said "None" where Core had said why a Run failed |
 
 ## Critical gaps (both closed on 2026-12-11)
 
@@ -1011,7 +1228,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
   their stream has ended, with the text that a reader can read (the `content` of the turn, not
   its reasoning or its plan) and the tool calls they parsed. A turn with neither saves nothing,
   writes no status and sends no `complete` frame, so nothing reaches the thread or its
-  history. The engine asks the model once more (`EMPTY_TURN_RETRIES = 1`: a turn of the same
+  history. The engine asks the model once more (`LOST_REPLY_RETRIES = 1`: a turn of the same
   run, in the same context, and it counts against the turn limit) and, when that turn is empty
   too, raises `SafeError(EMPTY_REPLY)`: the guard around the conversation (GAP-18) stores the
   words in `last_error`, moves the run to `failed` and streams them in the error frame. A turn
@@ -1033,11 +1250,10 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
   run, a flag that outlives its turn, and in each of the three workers the save, the status
   write and the `complete` frame of an empty turn and the wrapper taken for a reply); all are
   killed.
-- **What it does not do**: the Llama, Hermes, GPT-OSS, Ollama and vLLM workers save only the
-  visible reply, so they never saved the wrapper, but a turn with nothing in it still completes
-  the run there, and the legacy NVIDIA and ServiceNow workers (they run through the SDK and
-  save the wrapper) are unchanged; the three guards that this fix adds to a worker would cover
-  them, and PI-13 says so. A model that stops after reasoning on every turn now costs two
+- **What it did not do**: the Llama, Hermes, GPT-OSS, Ollama and vLLM workers save only the
+  visible reply, so they never saved the wrapper, but a turn with nothing in it still completed
+  the run there, and the NVIDIA and ServiceNow workers were unchanged. All of them flag such a turn
+  since 2026-12-23 (GAP-93). A model that stops after reasoning on every turn costs two
   provider calls before its run fails. Whether the consumer shows the fixed words of the error
   frame or its own text is the consumer's choice.
 
@@ -2496,6 +2712,1045 @@ reached the caller as a plain 500, and the work of that caller was undone.
   from its status, the private repository and what other projects saw of GitHub's words, which Core
   does not log; a pull request opened in a private repository with this change is the last proof.
 
+## What the coding agent's first trials beside another harness showed (closed on 2026-12-23)
+
+The coding agent worked on a task of SWE-bench Verified beside OpenHands, on the same hosted model
+([016 research](../016-coding-agent/research.md), E65). These are faults of Core's own, not of the
+task's setup, and the trials say nothing about which of the two is better.
+
+### GAP-80: a coding Run's model never saw again what it had written beside its calls (closed)
+
+- **Where it was**: the base workers under `orchestration/workers/base_workers`, which saved a turn with
+  native calls as `json.dumps(tool_calls_structure)` and dropped its text, and
+  `services/message_service.py::get_identified_messages_internal`, whose message had no text to give.
+- **Impact**: a model says what it found and what it tries next in the turn that calls the tool, and it
+  met its own steps later without that. In the trial 16 of 46 turns had such words and none came back;
+  the model made the same searches again and changed no file. The words had been streamed to the
+  client, so nobody who watched the Run could see that they were gone.
+- **Resolution**: the words are stored in the metadata of the message that holds the calls, and the
+  context of a coding Run gives them as that message's text. INV-COD-35 is new. The content of the
+  message stays its calls alone.
+- **Regression tests**: `test_coding_model_calls.py::test_what_the_model_writes_beside_a_call_goes_back_to_it_with_the_call`
+  (what every managed family's provider is sent for the next turn) and, since GAP-96,
+  `test_coding_reply_ends.py::test_every_model_is_sent_what_it_did_and_what_came_of_it` (what the model of
+  every worker is sent), in place of a test that read the workers' code.
+- **Guard**: M-COD35-01 to M-COD35-26.
+- **What it does not do**: how much a model gains by it is not measured. An ordinary Run's context
+  leaves such words out as before, with the rest of what GAP-53 leaves open.
+
+### GAP-81: one model answer that broke off ended a coding Run (closed)
+
+- **Where it was**: `orchestration/engine/orchestrator_core.py::process_conversation`, which failed the
+  Run at the first exception of a turn, and the clients below it, which raised every failure as the
+  same kind of exception.
+- **Impact**: a coding task is one model call after another, often fifty or more, so a fault that is
+  rare for one answer is not rare for a task. One of about 120 calls of the trials broke off, and the
+  Run failed with it. The workspace kept its files, but the owner had to notice the failure and ask for
+  a new Run.
+- **Resolution**: the clients mark a fault that says nothing about the request
+  (`clients/call_faults.py`), and the engine asks again: at most three times in a row, after 1, 5 and 20
+  seconds (since T149 of 016 only once in a row after an answer that had begun, because it is paid for).
+  INV-COD-36 is new. A refusal, a whole answer that cannot be billed and a fault of Core's own
+  end the Run at once, as before.
+- **Regression tests**: `test_coding_model_calls.py::test_a_coding_run_asks_its_model_again_when_an_answer_breaks_off`,
+  `test_a_coding_run_ends_when_asking_again_does_not_help` and `test_a_refusal_is_not_asked_again`.
+- **Guard**: M-COD36-01 to M-COD36-23.
+- **What it does not do**: Runs without the coding tool end at the first fault as before. A
+  billing service that keeps the amount it held for a call that broke off keeps it once for each try.
+- **A correction**: this section first said that coding Runs on the workers that report a failure to the
+  client themselves (vLLM and Ollama, the Hermes and Llama workers, the text protocols of the default and
+  DeepSeek workers) end at the first fault too. They were completed. That was read in the code and not run;
+  GAP-93 found it, and since then the rule holds on every worker.
+
+### GAP-82: the model was told `/workspace` in an environment whose workspace is elsewhere (closed)
+
+- **Where it was**: `services/coding_tool.py::instructions`, whose second argument no caller gave.
+- **Impact**: the model's first commands failed in an environment with a `workspace_path` of its own.
+  The shipped environment has its workspace at `/workspace`.
+- **Resolution**: Core reads the folder from the setting that the sandbox reads. INV-COD-01 is restated.
+- **Regression test**: `test_coding_agent.py::test_the_model_is_told_the_folder_that_its_runs_environment_has`.
+- **Guard**: M-COD01-20 and M-COD01-21.
+
+### GAP-83: a coding Run lost a second of its own at every call (closed)
+
+- **Where it was**: `orchestration/engine/orchestrator_core.py::process_conversation` (a pause of half a
+  second at the end of every turn), `dependencies.py::_check_api_key` (the hash of the service's own
+  key, a fifth of a second of a processor, each time the sandbox asked Core to admit a command), and
+  four clients that were made for one call each and read the certificate authorities again
+  (`clients/managed_billing_bridge.py` twice, `services/coding_tool.py`,
+  `sandbox/services/core_artifacts.py`).
+- **Impact**: with a model that answers at once and a command that does nothing, a step took 1.16 to
+  1.19 seconds: two minutes in a task of a hundred steps. The hash and the certificates also took a
+  processor for more than a quarter of that time, the certificates on the event loop that serves every
+  other request.
+- **Resolution**: a coding Run goes on at once; each process reads the certificate authorities once; the
+  hash of the one key that Core's own services present is computed once and again after the key or its
+  hash was replaced. The same step takes about 0.3 seconds, most of it the writes of the Run's record. The
+  pause stays for every other Run, because nobody wrote down what it is for. INV-COD-37 and INV-IAM-12
+  are new.
+- **Regression tests**: `test_coding_model_calls.py::test_a_coding_run_goes_from_a_result_to_its_next_call_at_once`,
+  `::test_the_clients_that_live_for_one_call_share_the_trust_store_of_their_process` and
+  `test_iam.py::test_the_hash_of_the_services_own_key_is_checked_once_and_of_any_other_every_time`.
+- **Guard**: M-COD37-01 to M-COD37-12 and M-IAM12-01 to M-IAM12-08.
+
+### GAP-84: nobody told a coding Run's model how many steps it has or how a task ends (closed)
+
+- **Where it was**: `services/coding_tool.py::instructions`, and `max_turns`, which an owner sets on the
+  Assistant and which was copied into the Run and never read for it.
+- **Impact**: the engine ends a Run after its last turn as failed, and the model did not know that there
+  was a last turn, nor that a reply without a tool call is what ends a task. In the trials beside
+  another harness no model of either harness ended one of eleven runs by itself; in one of ours the
+  change that solved the task was in place at call 50, and the model went on checking it until call 100.
+  An owner who allowed fewer turns got 200 all the same.
+- **Resolution**: the instructions name the budget and say what ends a task, and from the middle of the
+  budget on the newest result ends with the steps that are left (at first for that call alone; the line
+  stays where it was since GAP-87). The budget is the
+  owner's `max_turns` when it is more than one, and never more than 200. That a model solves more tasks
+  or ends sooner with it is not proven here: that takes runs with a real model. INV-COD-38 is new.
+- **Regression tests**: `test_coding_model_calls.py::test_the_model_is_told_its_steps_and_how_a_task_ends`,
+  `::test_the_owners_budget_ends_a_coding_run` and
+  `::test_the_budget_is_the_owners_within_what_the_platform_gives`.
+- **Guard**: M-COD38-01 to M-COD38-16.
+
+### GAP-85: no prompt cache could serve a coding Run (closed)
+
+- **Where it was**: `orchestration/mixins/context_mixin.py`, whose six builders of a system message
+  began it with the time of the call, to the second.
+- **Impact**: a prompt cache serves the part of a context that begins like an earlier one. For a coding
+  Run it served nothing: a provider that charges less for what it has cached charged every step in full,
+  and a deployment's own model server worked through the whole conversation again at every step. The
+  rules of condensation were written to keep that beginning the same. AWS names no such cache for the
+  hosted model of the trials.
+- **Resolution**: the system message of a coding Run names the time at which the Run began, at every
+  call; a model that needs the present time has a terminal. What a cache saves is not measured here.
+  INV-COD-37 is new. Every other Run, and the second half of a coding Run's calls, followed the same day
+  (GAP-87).
+- **Regression test**: `test_coding_model_calls.py::test_each_call_begins_with_all_that_the_call_before_it_was_sent`.
+- **Guard**: M-COD37-09 to M-COD37-12.
+
+## An import after the Files service's new storage (closed on 2026-12-23)
+
+### GAP-86: no archive could be imported into a workspace (closed)
+
+- **Where it was**: `routers/workspaces_router.py::put_workspace`, which handed the Files service's
+  Samba client to `services/coding_workspaces.py::fetch_archive`.
+- **Impact**: since the operator chooses where the Files service keeps its files
+  ([018](../018-durable-object-storage/spec.md)), the service makes a client of the share only for a
+  file that lies there and keeps none for others. The import got nothing and answered every owner
+  `Failed to retrieve file.` (500), with the files on the local disk, in S3 and on the share alike, so
+  no task could start from an archive. An empty workspace, a clone and every export worked, and no file
+  was lost. The proofs of the import gave the route a stand-in of the Files service that still had a
+  client, so they passed, and the inventory of spec 018 took the route for one that reads through the
+  service. Core 1.82.0 and 1.83.0 have the fault.
+- **Resolution**: `fetch_archive` gets the storage from the file's own record, as the ingestion of a
+  knowledge source does, so an archive that was stored before the operator changed the storage is read
+  where it lies. INV-COD-04 is restated.
+- **Regression tests**: `test_coding_agent.py::test_an_import_reads_the_archive_where_the_files_service_stored_it`
+  (the real Files service stores the archive and the route imports it) and, in Core's own tests,
+  `test_coding_tool.py::test_an_archive_is_read_from_the_storage_that_its_record_names`, for each
+  storage that a record can name.
+- **Guard**: M-COD04-25 (the storage of new files instead of the record's) and M-COD04-26 (the share
+  alone).
+- **What it does not do**: S3 and the share are stand-ins in these tests. The code that speaks to them
+  is the services package's and is tested there.
+
+## What prompt caching showed (closed on 2026-12-23)
+
+Some hosts of the managed models keep what they computed for a prompt and charge a small part of its
+price when a later prompt begins with it. The maintainer asked why the platform gained nothing by it.
+What such a host serves was read in its documentation and measured on one model
+([016 research](../016-coding-agent/research.md), E68 and O43); what the platform does for it is in
+[prompt-caching.md](../007-inference-accounting/contracts/prompt-caching.md).
+
+### GAP-87: a prompt cache could serve no Run but the first half of a coding Run (closed)
+
+- **Where it was**: `orchestration/mixins/context_mixin.py::_today` (the time of each call, to the
+  second, in the first line of every context), `orchestration/mixins/condensation_mixin.py` (the line of
+  steps left, taken back at the next call), `utilities/conversation_truncator.py::truncate` (a history
+  cut to fit, so it began at another message at every call) and `cache/message_cache.py` (the oldest of
+  two hundred messages dropped with each new one).
+- **Impact**: no answer was wrong. On a host that charges less for what it serves again every call of a
+  chat was charged in full, and on one that also charges for what it stores, a quarter more than that.
+  The strictest of these hosts serves a request only when it begins with the whole of an earlier one, so
+  the smallest of the four changes cost everything there.
+- **Resolution**: what a Run sends its model grows at its end. One clock serves all the calls of a Run, by
+  the hour where the host may serve a prompt again; the line of steps left stays where it was; on such a
+  host a history is cut by quarters of its budget; and the history in Redis loses fifty messages at a
+  time. INV-RUN-08 is new, INV-COD-37 and INV-COD-38 are restated.
+- **Regression tests**: `test_prompt_cache.py::test_each_run_of_a_chat_goes_on_from_all_that_the_one_before_was_sent`,
+  `::test_a_run_that_waited_for_its_client_goes_on_from_its_last_call`,
+  `::test_a_chat_that_no_longer_fits_is_cut_in_steps_where_a_prompt_is_served_again`,
+  `::test_a_long_history_is_the_threads_end_and_begins_at_the_same_message_for_a_while` and
+  `test_coding_model_calls.py::test_each_call_begins_with_all_that_the_call_before_it_was_sent`.
+- **Guard**: M-RUN08-01 to M-RUN08-20 and M-COD38-17 to M-COD38-22.
+- **What it does not do**: it saves nothing where a host has no such cache (GPT-OSS and the Qwen models on
+  Bedrock). On a host that has one the model is told the hour and not the minute, and a chat that has
+  filled its budget is sent between three quarters of it and all of it. What still begins anew is in the
+  contract, section 7; what a real task saves is not measured yet.
+
+### GAP-88: one owner's request could be served from another owner's in a managed model's prompt cache (closed)
+
+- **Where it was**: `clients/unified_async_client.py::_stream_chat_completion`, which sent each request as
+  the caller or the Run had written it, with the operator's one key.
+- **Impact**: such a cache is kept per account, and all owners of a deployment share the operator's. An
+  owner who sent a text of about a thousand tokens or more through a compatible route could see in
+  `cached_tokens`, or in the time that the answer took, that another owner had sent the same text shortly
+  before. No text of another owner could be read. The Runs' requests were told apart by chance, by the
+  second in their first line, which GAP-87 took away.
+- **Resolution**: every request to a model whose host may serve a prompt again begins with a mark that is
+  its owner's alone, a digest that tells the provider nobody's id, at the head of the system message and
+  of the first tool's description. The one transport of the managed models adds it. INV-INF-18 is new.
+- **Regression tests**: `test_prompt_cache.py::test_no_two_owners_requests_begin_alike_where_a_prompt_is_served_again`,
+  `::test_the_call_that_writes_a_summary_has_its_owners_mark_too` and
+  `::test_a_callers_request_begins_with_the_mark_of_its_keys_owner`.
+- **Guard**: M-INF18-01 to M-INF18-20 (with GAP-90).
+- **What it does not do**: the model servers that an operator runs may reuse the start of a prompt too, and
+  all owners of the deployment share them. That was not examined (contract, section 8).
+
+### GAP-89: the first answer after a pause was given without the conversation before it (closed)
+
+- **Where it was**: `cache/message_cache.py::append_message` and
+  `routers/messages_router.py::_push_to_redis`, which appended a message to the thread's list in Redis
+  whether the list was there or not.
+- **Impact**: the list expires an hour after a Run last wrote to it. The first message after that began a
+  new list, a Run's first call is made from the list, and so the model was sent that one message as the
+  whole conversation. The assistant answered as if nothing had been said before, and went on so until a Run
+  of the thread used a tool. The thread itself lost nothing. Coding Runs and the managed vision models read
+  the database and were not touched.
+- **Resolution**: both writers append only to a list that is there (`RPUSHX`), and the read that finds none
+  loads the thread from the database. INV-CNV-10 is new.
+- **Regression tests**: `test_prompt_cache.py::test_a_conversation_is_whole_again_after_a_pause` and
+  `::test_no_message_begins_a_history_and_every_one_goes_on_with_it`. The pause was also played on a real
+  Redis server with the code before and after the change.
+- **Guard**: M-CNV10-01 to M-CNV10-06.
+- **What it does not do**: a message that is written in the moment between a Run's read of the database
+  and its storing of the list is missing from the list until that is loaded again, as it was before.
+
+### GAP-90: a caller was not told what the model's host had stored in its prompt cache (closed)
+
+- **Where it was**: `services/openai_compat_service.py::usage_body`, which
+  `services/openai_responses_service.py` follows, and `services/anthropic_messages_service.py::usage_of`.
+- **Impact**: the ledger and the settlement had the tokens that a host wrote to its cache, which cost more
+  than plain input. The compatible routes did not show them, and the Messages route said `0` where its
+  dialect has a field for them, so a caller could not see why a request had cost more than its tokens.
+- **Resolution**: each of the three routes shows them where its dialect has a place (INV-INF-18).
+- **Regression test**: `test_prompt_cache.py::test_what_a_host_served_and_stored_is_settled_and_shown_apart`.
+- **Guard**: among M-INF18-01 to M-INF18-20.
+
+## What five benchmark tasks on Ergo showed (closed on 2026-12-23)
+
+Five tasks of a public benchmark were run on Ergo with this code, to see what its prompt cache saves and
+how well it works. One of them was completed after a single call, with no command run and no file changed.
+
+### GAP-91: a Run on Ergo could be completed with nothing done (closed)
+
+- **Where it was**: `orchestration/workers/base_workers/ergo_base.py::ErgoBaseWorker`, which built its
+  context without saying that its calls are data, and let every turn without a call complete the Run; and
+  the message builders of `orchestration/mixins/context_mixin.py`, which left the text protocol out only
+  where a worker said so, and not where an Assistant records decisions or has an engineer's role.
+- **Impact**: Core knows two ways to give a model its tools. Ergo gets them as data, its calls come back as
+  data, and its worker never reads one from the text (`NATIVE_STREAM_ONLY`). Its model was nevertheless
+  told to write a plan and a decision record in tags and to wrap every call in `<fc>` tags as plain text,
+  "or they will fail". Mostly it called its tools as data all the same: of 230 answers one obeyed. That one
+  was a plan, a record and a command as text, which the Run took for the answer, so it ended as `completed`
+  after one step. Chats and research on Ergo were told the same, and there a reader saw the call as text
+  and nothing ran. The other managed models were told so only with decision records or an engineer's role.
+  And a turn that held Ergo's reasoning alone, which PI-13 forbids to complete a Run, completed it: its
+  worker did not flag such a turn, and PI-13, which lists the workers that do not, did not name it.
+- **Resolution**: Ergo's worker asks for the message of the other managed models. One method,
+  `ContextMixin._operational_protocols`, puts the instructions together for every role and leaves the
+  blocks of the text protocol (`TEXT_PROTOCOL_INSTRUCTIONS`) out for a worker that takes calls as data
+  alone. Ergo's worker flags an empty turn as Qwen's does. INV-RUN-09 is new and PI-13 is restated. The
+  workers that read calls from the text say what they said.
+- **Regression tests**: 6 functions of 19 cases in `test_run_completion.py`. The real engine and the real
+  worker of each managed family run in every role with a scripted host, which looks at each request; a
+  host's model that calls its tools in the way that it is told gets its first command carried out, which
+  repeats the benchmark's Run; and every instruction with a tag of the text protocol must be known as one,
+  so that a new one can't slip through. 14 of the cases fail on the code before the change.
+- **Guard**: M-RUN09-01 to M-RUN09-19 and M-PI13-22 to M-PI13-25.
+- **What it does not do**: a model may still write a call as text of its own accord. A managed model's Run
+  then ends with that text as its answer, as before, because text that a model writes is never executed
+  there.
+
+## How a model's reply ended (closed on 2026-12-23)
+
+In one of the five tasks Ergo reached its limit of output tokens eight times, and each time it was asked the
+same question again. The rule for such replies was read once more, and every kind of worker that the engine
+has was then driven through every end that a reply can have, with a scripted server behind the real clients.
+
+### GAP-92: a reply that was cut off or broke off could end a coding Run as completed (closed)
+
+- **Where it was**: `orchestration/engine/orchestrator_core.py::process_conversation`, which asked how a reply
+  ended only where it held a tool call; `clients/vllm_raw_stream.py`, which gave every stream the finish reason
+  `stop` at its end, and `training/inference_worker.py`, which wrote it into every reply; and
+  `orchestration/mixins/condensation_mixin.py`, which took any text for a summary.
+- **Impact**: a coding Run ends with the first reply that calls no tool. On the workers that read calls from
+  the text (a deployment's own models, and those of Together AI and Hyperbolic) a reply that was cut off before
+  its call was one, whether it held words or a call cut in the middle, so the Run was completed in the middle
+  of its task, with the piece as the agent's message. So it was with an answer of which the provider withheld
+  a part, that it gave up or that broke off, and a whole call in such an answer was run. A managed model was
+  asked the same again, up to three times, and then its Run failed as an internal error. A summary that was cut
+  off stood for everything that it covered in every later call.
+- **Resolution**: one method, `_judge_turn`, asks for the finish reason of every reply before anything of it is
+  stored. A reply that was cut off before it called a tool is not kept; the model is asked again and told what
+  happened, in a message behind everything that it was sent before, which stays there in the Run's later
+  calls. When the next reply is cut off too the Run fails in words that name the limit (since T149 of 016;
+  first after three further tries). An answer that is only
+  a part of one is a call that failed (GAP-81). Every client hands over the server's own reason. INV-COD-39 is
+  new; INV-COD-11, INV-COD-13, INV-COD-28 and INV-COD-36 to INV-COD-38 are restated.
+- **Regression tests**: 18 functions of 104 cases in `test_coding_reply_ends.py`, with those of GAP-93 and
+  GAP-96, over the real engine, workers and clients of eleven kinds and a scripted server. 72 of the cases fail
+  on the code before the change. For the summary,
+  `test_coding_condensation.py::test_a_summary_that_is_no_whole_reply_is_none`.
+- **Guard**: M-COD39-01 to M-COD39-28, M-COD36-24 to M-COD36-31, M-COD13-12, M-COD13-13 and M-COD28-97.
+- **What it does not do**: a chat still ends with a reply that was cut off, as before. A Run that another
+  worker takes over right after a cut-off reply is asked again without being told. Whether a model solves more
+  tasks when it is told is not measured.
+
+### GAP-93: a Run whose model call had failed was completed (closed)
+
+- **Where it was**: `clients/vllm_raw_stream.py`, `clients/ollama_client.py` and the base workers for vLLM,
+  Ollama, Hermes and Llama and for the text protocols of DeepSeek and the default worker, which sent the client
+  an error frame of their own and returned; and eight workers that did so when a provider's key was missing.
+- **Impact**: the engine takes a worker that returns for a model that has answered. So a Run, a chat's too,
+  whose model server was away, refused the request, took too long or broke the connection off ended as
+  `completed`. A program that reads the status saw a success with nothing done, and a coding Run was not asked
+  again. On vLLM the thread kept `[vLLM error 503]` as the model's reply.
+- **Resolution**: every worker of the engine raises what fails, and the engine alone decides how the Run ends:
+  `failed`, with fixed words, a reason code and one error frame, after a coding Run has asked again where that
+  may help. INV-RUN-10 is new, and PI-13 holds on every worker of the engine now.
+- **Regression tests**: `test_coding_reply_ends.py::test_a_run_whose_model_call_failed_is_never_completed`,
+  `::test_a_refusal_ends_a_coding_run_at_once`, `::test_a_run_without_the_key_of_its_provider_is_never_completed`
+  and `::test_every_worker_asks_the_engine_what_its_turn_was_and_raises_what_fails`.
+- **Guard**: M-RUN10-01 to M-RUN10-24 and M-PI13-26 to M-PI13-46.
+- **What it does not do**: DeepSeek Flash, a model for chats alone, reads its stream beside the engine and is
+  not covered. The Runs that were recorded as completed before keep that status.
+
+### GAP-96: on four kinds of worker a coding Run's model never saw what its commands had answered (closed)
+
+- **Where it was**: `services/coding_condensation.py::_answers_at_calls`, which leaves out a tool message that
+  answers no call that it knows, and knew calls with ids alone.
+- **Impact**: the default worker, the one for Together AI's DeepSeek models and those for NVIDIA and ServiceNow
+  store a model's calls as it wrote them, as text without ids. Since GAP-66 was closed, in Core 1.81.1, 1.82.0
+  and 1.83.0, a coding Run on them sent its model the calls and none of their results, and no error showed. The
+  model could only call again or answer without knowing what its commands had said. On NVIDIA and ServiceNow no
+  coding call ran at all, because their workers did not name the Run's owner, and so it was before.
+- **Resolution**: the results behind a message with calls in its text are the answers to them. The model gets
+  them as text, as the text protocol gives results, and the exchange is kept whole, completed, masked and
+  summarised like any other. The two workers name the owner. INV-COD-12 is restated.
+- **Regression tests**: `test_coding_reply_ends.py::test_every_model_is_sent_what_it_did_and_what_came_of_it`
+  and `::test_calls_that_are_kept_as_text_and_their_results_are_one_exchange`.
+- **Guard**: M-COD12-19 to M-COD12-25.
+- **What it does not do**: a Run that such a model finished without its results stays as it was recorded.
+
+## What the terminal answered in those tasks (closed on 2026-12-23)
+
+The 430 calls of the terminal in seven of those Runs were read one by one: 110 were lost to a terminal that
+said that it was busy or that answered for another command. No test had shown it, because no test let a
+command go on after its call had given up and then asked for another one. The calls of two Runs were played
+again on the code before the change, and gave the same answers.
+
+### GAP-94: a command that was silent for 30 seconds held up the terminal, also when it had ended (closed)
+
+- **Where it was**: `sandbox/services/coding/helper.py::Shell.run`, which gave up after 30 seconds without
+  output whatever time the call had asked for, and looked for a command's end only while a call waited for it.
+- **Impact**: a test run that is silent for longer than that is common. Its command went on, and from then
+  on every new one was refused with `a command is still running`, also when it had long ended, until the
+  model sent an empty command, input or a reset. The refusal did not say that nothing had been run. Three
+  more ways led there or lost an end: a command that wrote more than the terminal holds once its call had
+  given up never ended, because nobody read the terminal between two calls; `exec 3>&1`, which scripts use,
+  took the descriptor on which the shell reported the ends; and a shell that had exited was replaced without
+  a word. Every coding Run on every model met it, 66 times in those 430 calls. It cost steps and time, and
+  touched no owner's data.
+- **Resolution**: the helper reads the terminal between the calls too, and looks for the end before it
+  refuses anything. A command that ended meanwhile holds up nothing: the next one runs, and its answer begins
+  with how the one before it ended. A call that gives a timeout is given it. The refusal says that the
+  command was not run, how long the other one has run and what can be done. The shell reports on a descriptor
+  that no script takes, and one that ended is told with its command's exit code. INV-COD-40 is new.
+- **Regression tests**: `test_coding_agent.py::test_a_command_that_ended_unnoticed_is_told_and_the_next_one_runs`,
+  `::test_a_command_goes_on_and_ends_while_no_call_reads_its_terminal`,
+  `::test_a_call_that_gives_a_timeout_is_given_it_however_silent_its_command_is`,
+  `::test_a_command_that_takes_the_low_descriptors_still_ends`, `::test_a_command_that_was_not_run_is_told_so`
+  and `::test_a_shell_that_ended_unnoticed_is_told_with_its_command`.
+- **Guard**: among M-COD40-01 to M-COD40-30, with GAP-95's.
+- **What it does not do**: a session has one terminal, so while a command really runs no other does. The
+  model has to wait for it, interrupt it or start it in the background itself.
+
+### GAP-95: the terminal could answer with the exit code of the command before (closed)
+
+- **Where it was**: `helper.py::Shell._read_marker`, which took the first end that the shell had reported,
+  without knowing whose it was, and `Shell.run`, which typed input into a terminal whose command had ended.
+- **Impact**: the shell reports an end for every line that it reads. A line of input that came after the
+  command had ended unnoticed (GAP-94), or that a command had left unread, was such a line, and its end stayed
+  to be read. From then on each answer gave the end of the command before: its exit code, its folder and,
+  with a slow command, its output. A test run that had failed was answered with `[exit code: 0]`, and a model
+  could finish its task on that and tell the owner that the tests pass. In those 430 calls 44 answers gave
+  another command's end, and two of them were test runs that had failed. The typed line was also run as a
+  command that nobody had sent.
+- **Resolution**: every command has a number, the shell reports its end under it, and only the end that is
+  waited for is taken. What a command left unread is dropped at its end. Input for a command that has ended is
+  not sent, and the answer says so.
+- **Regression tests**:
+  `test_coding_agent.py::test_input_that_comes_after_the_end_is_not_sent_and_later_answers_keep_their_ends`,
+  `::test_what_a_command_leaves_unread_is_never_run_as_a_command`,
+  `::test_a_line_that_slips_in_after_the_end_reports_no_end` and
+  `::test_only_the_end_of_the_command_that_is_waited_for_is_taken`; in real gVisor
+  `test_coding_sessions.py::test_every_answer_of_the_terminal_belongs_to_its_own_command_gvisor`.
+- **Guard**: M-COD40-01 to M-COD40-30.
+- **What it does not do**: the answers that earlier Runs stored stay as they are, so an exit code in the
+  record of a Run from before the change may be another command's.
+
+## What the command-line client's question shows (closed on 2026-12-23)
+
+Found while the client was given the words for commands in the background.
+
+### GAP-102: the command-line client asked for a yes without showing the command that it would run (closed)
+
+- **Where it was**: `projectdavid-code` wrote `[terminal reset]` for every call that starts the shell anew. Such
+  a call can bring the new shell's first command, and the line left that out.
+- **Impact**: with `--approve`, a user who said yes to `[terminal reset]` had also said yes to a command that
+  they had not seen, and it ran in the session's sandbox. The transcript of a Run without questions and the
+  line of an explorer's call left it out as well. The editor mode showed it, as does any client that shows the
+  frame's `command`. The user's own files still changed only after the yes to the diff at the end of the Run.
+- **Resolution**: one function writes the line of a call for all three, with the command, and the question says
+  what a yes does ("Run it?", "Reset it?", "Type it?", "Stop it?"). INV-COD-27 is restated.
+- **Regression tests**: `test_coding_terminal.py::test_the_command_line_client_shows_all_that_a_yes_would_do` on
+  the frames of the real engine, and the package's own `test_all_that_a_waiting_call_would_run_stands_above_the_question`.
+- **Guard**: M-COD27-32 and M-COD27-33.
+- **For a user**: until a version with it is installed, answer n to a question beneath `[terminal reset]`; the
+  model is told so and can call again.
+
+## What an owner decides on (closed on 2026-12-23 and 2026-12-24)
+
+Found by a second independent reading of the coding agent's specifications against its code, and played on the
+real client and engine.
+
+### GAP-127: an owner was asked for a yes to a long call and was not shown all of it (closed)
+
+- **Where it was**: `projectdavid-code --approve` (`cli/code.py::approval_lines`), which showed 40 lines of a new
+  file and of each side of an edit, and Core (`coding_mixin.py::_proposed`), which cut each text of a waiting call at
+  30,000 characters, head and tail kept, and sent every client the rest.
+- **Impact**: a yes runs the whole call. A user who allowed a file of 61 lines had not seen the last 21, whatever they
+  were; the client said how many were missing and had no way to show them. A command could begin with so many blank
+  lines that it stood above the screen, or hold characters that are drawn as nothing, and with `> run.log` the question
+  stood on the screen without its call. The model that writes such a call can follow what a file or a page says. All
+  of it ran in the session's sandbox, and the user's own files changed only after the yes to the diff at the end.
+- **Resolution**: what waits for a yes is sent and shown whole, every line of it, and the question says how long it is.
+  What nobody would see is written out, a long blank stretch is named, and the call is written beside its question
+  where the transcript goes to a file. The editor mode names such characters beside a diff. A call with a text of more
+  than 30,000 characters is asked about by nobody and not run, and the model is told to do it in parts; both clients
+  show their user why. INV-COD-27 is restated.
+- **Regression tests**:
+  `test_coding_agent.py::test_an_owner_is_shown_all_of_a_call_or_is_not_asked_and_nothing_runs`,
+  `test_coding_outside.py::test_a_call_to_a_server_is_shown_whole_or_nobody_is_asked_and_it_never_leaves`,
+  `test_coding_terminal.py::test_the_command_line_client_leaves_nothing_of_a_call_out_and_hides_nothing_in_it`,
+  `test_coding_terminal.py::test_the_command_line_client_says_why_nobody_was_asked_about_a_call` and
+  `test_coding_check.py::test_the_owner_who_approves_the_tests_is_shown_every_command_of_them`, and eleven in the
+  package's own `test_code_cli.py` and `test_code_acp.py`.
+- **Guard**: M-COD27-38 to M-COD27-54, M-COD27-74, M-COD50-27.
+- **For a user**: until a version with it is installed, answer n to a question beneath `... more lines`; the model is
+  told so and can write the file in parts.
+
+### GAP-128: a yes that came late ran a command in another folder than its owner had seen (closed)
+
+- **Where it was**: the sandbox's `services/coding/service.py::CodingService`, which opened a session for whatever
+  call it admitted, and Core (`coding_mixin.py::_handle_coding_call`), which did not say for which one it was approved.
+- **Impact**: a call that waits for its owner's yes keeps no session open, and a session closes after 600 s without a
+  call, which is also how long a yes may take by default. A command that was approved after that ran at once in the
+  workspace's top folder, without the variables of the shell for which it had been written, and only its answer said
+  that the shell was new. `rm -rf ./*`, written behind `cd build` and approved for that folder, left nothing in the
+  workspace. So did a session that ended for another reason while its owner decided. The workspace is the thread's
+  own copy of the project: its remote repository and the user's own files were not touched.
+- **Resolution**: Core names to the sandbox the last command that ran before, and a session in which that one did not
+  run refuses the command, says that the shell is new, and is asked again by a model that knows it. The commands behind
+  it in the same reply are refused without a question. The definition of `terminal` says that each task starts in a new
+  shell. INV-COD-27 is restated.
+- **Regression tests**:
+  `test_coding_together.py::test_a_yes_that_comes_after_the_session_has_closed_runs_nothing_in_another_folder`, on
+  Core's engine with the sandbox's own route, service and shell, and
+  `test_coding_agent.py::test_a_yes_is_for_the_shell_in_which_the_last_command_ran`,
+  `test_coding_agent.py::test_which_shell_a_command_was_written_for` and
+  `test_coding_agent.py::test_a_call_that_follows_another_runs_in_no_other_session`.
+- **Guard**: M-COD27-55 to M-COD27-73.
+- **For a user**: until a version with it is installed, answer a question within a few minutes, or answer no; the model
+  is told so and can ask again.
+
+## What the egress proxy asks of a request (closed on 2026-12-23)
+
+The code of the coding session's network was read once more against its contract, sentence by sentence, by a
+reader who had not written either.
+
+### GAP-107: the egress proxy asked less of a request than its rule says (closed)
+
+- **Where it was**: `egress/rules.py::request_refusal` and `egress/proxy.py::_exchange`.
+- **Impact**: INV-COD-16 says that a coding session's requests through the proxy are downloads and that no
+  credential of the guest's leaves with them. The proxy held a request against that in part and passed on
+  what it did not know, so the rule promised more than was checked. It concerns a deployment only where the
+  operator turned network on for coding sessions, the owner is permitted and an Assistant asks for it, which
+  are all off by default. The git proxy asked all that its own rule says.
+- **Resolution**: the proxy asks what a download is, and no longer only what must not pass. A request with a
+  body is git's fetch: to a repository that its host offered to the same session, on a path that every host
+  reads alike, under the type of a fetch and with a body that is one. A credential of the guest's is refused
+  in a header or in the query, under every name that git hosts and registries use. Of the other headers only
+  those that a download uses reach the host, and of `User-Agent` the client's name and version number.
+  INV-COD-16 is restated, with INV-COD-30 and INV-COD-31.
+- **Regression tests**: `test_coding_egress.py::test_only_downloads_reach_the_host_and_never_a_credential`,
+  `::test_a_request_with_a_body_is_a_git_fetch_or_goes_nowhere`,
+  `::test_only_a_host_that_offers_a_repository_is_sent_a_fetch`,
+  `::test_only_gits_own_question_makes_an_offer_and_only_for_the_session_that_asked`,
+  `::test_a_fetch_names_its_repository_as_every_host_reads_it` and
+  `::test_of_a_requests_headers_only_what_a_download_uses_reaches_the_host`; that downloads still work is
+  `::test_a_real_git_clones_and_fetches_through_the_proxy`, the CI job `image` with the real internet, and
+  the package clients that research E81 of 016 names.
+- **Completed the same day (016 T160)**: the rules are held against a request's path and query in the one form in which
+  the host is sent them (`::test_the_host_is_sent_the_target_that_the_rules_read`).
+- **Guard**: M-COD16-11 to M-COD16-56, with the older ones of INV-COD-16.
+- **For an operator**: a deployment whose coding sessions have network runs this version, or keeps network
+  off for them (`CODING_EGRESS_ENABLED=false`) until it does.
+
+## What an independent reading of the released code found (closed on 2026-12-23)
+
+Readers who had not written the coding agent compared its released code with its specification, ran what
+they doubted, and named the sentence of the contract that each finding breaks.
+
+### GAP-108: the settings of the command-line client were not held to its user's (closed)
+
+- **Where it was**: `projectdavid-code` started as any program does that imports the SDK, so what the SDK
+  reads for a library's users held for it as well.
+- **Impact**: the contract names the command's options, its environment and its own record as the sources of
+  its settings, and nothing kept it to them. It concerns an installation inside of the checkout that the
+  command works on. One outside of it was not affected, nor was a user who sets both the address and the key.
+- **Resolution**: the command starts in a package beside the SDK's, which turns the reading off before it
+  imports the SDK. INV-SDK-01 is new. What importing the SDK does for a library's users is unchanged.
+- **Regression tests**: the four of `test_coding_cli.py`, which start the command as pip installs it.
+- **Guard**: M-SDK01-01 to M-SDK01-05.
+- **For a user**: until a version with it is installed, set `ENTITIES_BASE_URL` together with
+  `ENTITIES_API_KEY`, or install the command outside of the checkouts it works on.
+
+### GAP-109: a GPT-OSS reply that ended inside of its reasoning was charged and answered with an error (closed)
+
+- **Where it was**: `clients/bedrock_gpt_oss_stream.py::ReasoningPrefix.finish`, which raised for every reply
+  that had not closed its reasoning.
+- **Impact**: GPT-OSS on Bedrock writes its reasoning into its text, between two tags. When its limit of output
+  tokens cut it off before the second one, the compatible routes answered 502 after the call had been settled,
+  and a Run ended as an internal error. Nobody was told that the reply had been too long.
+- **Resolution**: only a reply that calls itself whole must have closed its reasoning. Any other is handed over
+  with the reasoning that came and its own finish reason; a coding Run goes on after it (INV-COD-39).
+  INV-INF-09 is restated.
+- **Regression tests**: `test_openai_compat.py::test_a_reply_that_ended_inside_of_its_reasoning_is_handed_over`,
+  `test_coding_reply_ends.py::test_the_model_is_told_that_its_reply_was_cut_off_and_goes_on_to_see_it` (its case
+  of GPT-OSS) and `::test_a_reply_whose_reasoning_never_ended_is_asked_for_again`.
+- **Guard**: M-INF09-08 to M-INF09-12, M-COD39-29, M-COD36-32 and M-COD36-33.
+
+### GAP-110: on Ergo no summary could be made of a long coding task (closed)
+
+- **Where it was**: `orchestration/mixins/condensation_mixin.py::_condensation_complete`, which asked with
+  the options of each worker, and Ergo's had none.
+- **Impact**: the managed transport refused the call before it was made, so the oldest part of a task that
+  had outgrown the model's window (from about a million tokens on) was left out and nothing stood for it. On
+  GPT-OSS the summary held the model's reasoning, which could also use up the summary's budget.
+- **Resolution**: what a managed model is asked for comes from the registry, with 16,384 output tokens beside
+  the summary's budget where the model reasons, and its answer is read as its other replies are. INV-COD-13
+  is restated.
+- **Regression test**:
+  `test_coding_model_calls.py::test_each_family_is_asked_for_a_summary_as_for_its_other_replies`.
+- **Guard**: M-COD13-07 (restated) and M-COD13-14 to M-COD13-18.
+
+### GAP-111: a summary that could not be made was asked for, and paid, at every later step (closed)
+
+- **Where it was**: `orchestration/mixins/condensation_mixin.py::_condense`, which cut the context to the
+  model's budget after a failed summary, or not at all.
+- **Impact**: the next call was over the start of condensation again. Where a summary failed for a lasting
+  reason, each step asked for one with most of a window's text, and the owner paid for each. Every later call
+  also began with another message than the one before it, so a prompt cache could serve none of them.
+- **Resolution**: the next step asks again after one failure. After two in a row the oldest exchanges are left
+  out down to the target of condensation, or as far as they can be. INV-COD-13 is restated.
+- **Regression tests**: `test_coding_model_calls.py::test_a_summary_that_cannot_be_made_is_not_asked_for_at_every_step`,
+  `::test_a_summary_that_failed_once_is_asked_for_again_before_anything_is_left_out` and
+  `::test_a_run_goes_on_when_its_newest_exchange_alone_is_over_the_target`.
+- **Guard**: M-COD13-19 to M-COD13-24.
+
+### GAP-112: credit stayed held for calls that the provider had turned away or never received (closed)
+
+- **Where it was**: `clients/unified_async_client.py::_stream_chat_completion`, which released a hold for a
+  request that the provider had called invalid, and for no other.
+- **Impact**: the billing service holds what the longest reply may cost before each call to a managed model. A
+  provider that was busy (HTTP 429) or could not be reached left that hold in place, and only a review by hand
+  gives it back. A coding Run asks again up to three times, so its owner could run out of credit that nobody
+  had used.
+- **Resolution**: both release the hold as soon as the attempt is recorded. Any other failure may have been
+  served, and keeps it. INV-INF-09 is restated, and holds for a Run's calls as for the route's.
+- **Regression tests**: `test_openai_compat.py::test_a_call_that_was_not_served_gives_its_hold_back_at_once` and
+  `test_coding_model_calls.py::test_a_run_holds_no_credit_for_the_tries_that_were_not_served`.
+- **Guard**: M-INF09-13 to M-INF09-18.
+
+### GAP-113: a Run that its owner cancelled while it explored went on until its explorers had ended (closed)
+
+- **Where it was**: `orchestration/mixins/coding_mixin.py::_explore`, which waited for its explorers alone.
+- **Impact**: each explorer went on to call its model until it was done or its time was up (ten minutes by
+  default). The owner, who had stopped the Run, paid for those calls, and the workspace stayed in use.
+- **Resolution**: the call asks every second whether the Run still works. A cancelled one ends there and its
+  explorers with it, as when its stream closes. INV-COD-28 is restated.
+- **Regression tests**: `test_coding_agent.py::test_the_owners_cancel_stops_a_run_while_it_explores` and
+  `::test_explorers_go_on_when_their_runs_state_cannot_be_read`.
+- **Guard**: M-COD28-98 to M-COD28-101.
+
+### GAP-114: a completion of the compatible routes was paid for and then answered with a plain 500 (closed)
+
+- **Where it was**: `routers/openai_compat_router.py` and `routers/anthropic_compat_router.py`, which wrote a
+  reply that is not streamed as strict UTF-8 and strict JSON, after the settlement; and `_json_object`, which
+  took a request that no reply could repeat.
+- **Impact**: half of an emoji in the model's text, as a budget may leave it, ended the reply in all three
+  dialects. In the Responses API, which repeats its request's metadata, tools and instructions, a number that
+  JSON cannot carry (`NaN`, `1e999`) or a value nested nearly as deep as Python can read did the same. The caller
+  had paid, had nothing, and paid again for each new try.
+- **Resolution**: one reader for the three dialects refuses such a request before anything is spent (more than
+  200 levels, or such a number), and one writer escapes what UTF-8 has no bytes for, as the streams did already.
+  INV-INF-09 and INV-INF-11 are restated.
+- **Regression tests**: `test_what_no_reply_could_repeat_is_refused_before_anything_is_spent`,
+  `test_a_reply_that_was_paid_for_is_written_whatever_text_it_holds` and
+  `test_an_error_that_names_a_place_is_written_whatever_the_place_is_called` in `test_openai_compat.py`.
+- **Guard**: M-INF09-19 to M-INF09-23, M-INF11-12 to M-INF11-19; M-INF11-11 and M-INF16-39 restated.
+
+### GAP-115: Chat Completions refused its own reply when a client sent it back with its reasoning (closed)
+
+- **Where it was**: `services/openai_compat_service.py::_messages`, which knew no `reasoning_content`, the field
+  in which the route itself hands the model's reasoning over.
+- **Impact**: a client that adds each reply to its messages, as OpenAI's libraries show it, was refused with 400
+  at the second request of a conversation with any model that shows its reasoning. Nothing was spent.
+- **Resolution**: the field is accepted on an assistant's message, shown to no model and named in
+  `X-ProjectDavid-Ignored-Params`, as the two other dialects do with theirs. INV-INF-11 is restated.
+- **Regression test**: `test_openai_compat.py::test_a_reply_can_be_sent_back_as_it_was_received`.
+- **Guard**: M-INF11-20 to M-INF11-24.
+
+### GAP-116: What Core itself does not send a vision model ended as an internal error or a failure of its provider (closed)
+
+- **Where it was**: `clients/managed_vision.py::prepare_managed_vision_request`, whose refusals were plain errors;
+  `condensation_mixin.py::_condensed_coding_context`, which knew a model's window and not that bound; and
+  `services/openai_compat_service.py::managed_events`, which answered every error that it did not know as the provider's.
+- **Impact**: Core sends its managed vision models at most 131,072 bytes in a request and at most four images, PNG or
+  JPEG data, whatever their windows hold. A long coding Run on one of them went on until a request was over the
+  bound and then failed as an internal error, as did a long chat. The compatible routes answered 502, which OpenAI's
+  client sends again twice, also for an image in another format or at an address. Nothing was sent or held.
+- **Resolution**: a coding Run on such a model is measured in the unit of the bound and condensed in time. The refusals
+  have fixed words of their own: a Run fails with them, and the routes answer 400 with them. The model list names the
+  bound in `max_input_bytes`. It is as high as it was. INV-COD-12 and INV-INF-12 are restated.
+- **Regression tests**: `test_a_long_run_on_a_vision_model_stays_within_what_core_sends_it_at_once` and
+  `test_a_chat_that_core_does_not_send_whole_to_a_vision_model_ends_with_the_reason` in `test_coding_model_calls.py`;
+  `test_what_core_itself_does_not_send_to_a_vision_model_is_refused_with_the_reason` and
+  `test_an_image_counts_for_a_fixed_part_of_what_core_sends_a_vision_model` in `test_openai_compat.py`.
+- **Guard**: M-COD12-26 to M-COD12-31, M-COD13-25, M-COD13-26, M-INF12-05 to M-INF12-15.
+
+### GAP-117: On Llama models a call that came as data was lost, and the Run was completed after its first reply (closed)
+
+- **Where it was**: `workers/base_workers/DEPRECATED_llama_base.py::LlamaBaseWorker`, the worker of the Llama models that Together
+  and Hyperbolic serve.
+- **Impact**: the worker takes the tools out of the system message and offers them to the provider as data, as Qwen's,
+  Kimi's and GPT-OSS's do, and read its calls from the text of the reply alone. A provider that is offered tools as
+  data answers in kind. Each such call was dropped without a word, and a reply with nothing to run is the last one:
+  the Run, a coding task or any other, was completed with nothing done.
+- **Resolution**: the worker takes the calls that come as data, reads the text where none did, and hands a coding Run's
+  cut-off call to the engine, which answers it (INV-COD-11). INV-RUN-09 is restated. It was found when the whole stack
+  ran one coding task on every kind of model, with a scripted model behind each protocol. The proofs that had driven
+  every worker through every end of a reply had written these workers' calls as text; they play both forms now.
+- **Regression tests**: `test_run_completion.py::test_a_worker_that_offers_its_tools_as_data_takes_the_calls_that_come_as_data`,
+  and the cases with calls as data of `test_only_a_whole_reply_ends_a_coding_run` and
+  `test_every_model_is_sent_what_it_did_and_what_came_of_it` in `test_coding_reply_ends.py`.
+- **Guard**: M-RUN09-20 to M-RUN09-24, M-COD11-11.
+
+### GAP-121: When the client of a coding Run went away, the last steps of the Run were cut short (closed)
+
+- **Where it was**: the last `finally` of `orchestration/engine/orchestrator_core.py::OrchestratorCore`, the end of
+  `orchestration/mixins/coding_mixin.py::CodingMixin._explore` and `services/coding_explore.py::create_assistant`.
+- **Impact**: the request of a client that went away is cancelled again at every wait until it is over, not once. When
+  that happened while a coding Run waited for its model, a command or its explorers, each of the engine's last steps
+  stopped at its first wait. The Run itself was cancelled, as its cancel runs on in a thread, and its workspace session
+  was closed. But the session that renews the Run's lease was not closed: it tried again every 15 seconds until the
+  process ended, with a line in the log each time. What still waited for the Run could stay in its queue for up to an
+  hour, and the explorers' Assistant stayed with their owner. An explorer that its Run ends early goes the same way, as
+  the engine is its client.
+- **Resolution**: the cancel of the Run and the steps at its end run to their end whatever happens to the request, and
+  so do the end of a call to explore and the removal of an Assistant that is being created then. INV-HRN-08 is
+  restated. It was found in Core's log after the whole stack had run. The proofs that closed a stream had cancelled its
+  request once, as no server does.
+- **Regression tests**: `test_a_client_that_goes_away_cuts_none_of_a_runs_last_steps_short` and
+  `test_what_is_being_created_as_the_stream_closes_is_removed_all_the_same` in `test_coding_agent.py`, with the route's
+  own response and a client that goes away.
+- **Guard**: M-HRN08-35, M-PI20-30, M-COD28-102 to M-COD28-104.
+
+## What a coding Run's word was worth, and what its calls waited for (closed on 2026-12-23)
+
+Found when the longest of those Runs were read for where their time went and for what their last reply rested
+on.
+
+### GAP-125: `localhost` had no address in a coding session (closed)
+
+- **Where it was**: the environments of coding sessions. A session has no resolver, so a name has the address that
+  `/etc/hosts` gives it. The image builder mounts its own file there while a stage runs, so the environment that
+  the sandbox image copies from a stage had none, and an environment that an operator exports from an image has an
+  empty one.
+- **Impact**: in every coding session a program that serves or asks `localhost` failed (`Temporary failure in name
+  resolution`), and with it each test of a project that starts a server of its own under that name. The model could
+  not run such tests, and the check of its work, which holds them against the starting state, counted them as tests
+  that failed before. 127.0.0.1 worked by its number. No work was judged wrongly and nothing left a session.
+- **Resolution**: the image's environment holds a hosts file that names 127.0.0.1 `localhost` and `sandbox`, the
+  session's own name. A session mounts the same file, alone and read-only, over the one of an environment that names
+  no `localhost`; an environment's own file that does is left as it is. An environment without the file opens
+  sessions as before, and the sandbox service's log names it when the service starts. INV-COD-02 is restated.
+- **Regression tests**:
+  `test_coding_check.py::test_localhost_is_the_session_itself_whoever_made_the_environment`,
+  `::test_our_hosts_file_names_the_sessions_own_machine_and_is_in_the_image` and
+  `::test_every_mount_of_a_session_goes_to_a_folder_that_its_environment_has`, and in the real gVisor
+  `apps/core/tests/sandbox_isolation/test_coding_sessions.py::test_a_program_reaches_its_own_server_by_name_gvisor`.
+- **Guard**: M-COD02-05 to M-COD02-17.
+
+### GAP-124: The results of one reply could end a coding Run and every later Run of its thread (closed)
+
+- **Where it was**: `services/coding_condensation.py::Conversation`, which kept a thread's newest exchange as it is
+  stored, and `orchestration/mixins/condensation_mixin.py::_condensed_coding_context`, which ends the Run when
+  that exchange does not fit beside the system message, the task and the request.
+- **Impact**: a session caps an answer at 30,000 characters, and nothing capped a reply. Four files of that length
+  viewed in one reply are 41,000 tokens by Core's estimate; a file of 30,000 Cyrillic letters is 60,000 where a
+  request is measured in bytes. A deployment's own model whose window nobody named has a budget of 27,648 tokens,
+  and a managed vision model, since its contexts are held to what Core sends it at once, one of 42,666. The Run failed
+  with the words that the conversation no longer fits the model's context, before its next call, and every later
+  Run of the thread failed the same way before its first: the exchange was still the newest. A command of 120,000
+  characters that the model wrote, and a long talk without a tool behind the thread's last exchange, led there
+  too. The messages and the workspace stayed as they were, and no call was paid for.
+- **Resolution**: a call is sent at most half of its budget of any one exchange, a quarter or an eighth where the
+  system message and the task leave little. The longest results show their start and their end around a line that
+  says how much is missing and where all of it is, the same in every call of the Run, so that a prompt cache goes on
+  serving; the thread keeps them whole. The end that always stays begins with the Run's own request until the
+  Run has an exchange, so what an earlier Run left is history. A thread that could not go on goes on with its
+  owner's next message. INV-COD-12, INV-COD-13 and INV-COD-49 are restated.
+- **Regression tests**:
+  `test_coding_context_room.py::test_a_reply_with_more_results_than_the_model_can_be_sent_ends_neither_run_nor_thread`,
+  `::test_what_was_made_shorter_reads_the_same_until_the_context_is_condensed`,
+  `::test_a_call_that_no_context_can_hold_ends_its_own_run_and_not_the_thread` and
+  `::test_a_long_talk_after_the_last_exchange_does_not_end_the_thread`.
+- **Guard**: M-COD12-32 to M-COD12-49, M-COD13-27, M-COD13-28, M-COD49-22 and M-COD49-23.
+
+### GAP-126: Beside a long task text a coding Run paid for a summary at nearly every step (closed)
+
+- **Where it was**: `orchestration/mixins/condensation_mixin.py::_condense`, which condensed a context whenever it
+  was over 80% of its budget, and `services/coding_condensation.py::Conversation.split`, which kept a quarter of the
+  budget beside a summary however much the task took.
+- **Impact**: a summary cannot shorten the task, which every call is sent whole. With a task of 60,000 characters on
+  a Kimi model the context was over 80% again right behind a summary, and 37 of 40 steps paid for another one
+  (4 with a task of 2,000 characters); on a deployment's own model of the default window 35 of 40 did with a task of
+  36,000. Where the task took nine tenths of the budget no summary was made at all, and each step left one
+  exchange out for good. A summary that was cut off or broken did not count as a reply of no use, so whoever paid
+  for the Run could pay for four calls in a row of which nothing was kept, where the limit is two. Ergo and Qwen3
+  Coder Next have room for such a task. The Runs' results were not wrong, and no owner's data was touched.
+- **Resolution**: the next summary is due when as much has come as the last one made room for, 30% of the budget.
+  Until then the context grows, then old outputs are masked, those of the last ten steps too, and only where masking
+  makes no room may a summary be made after a third of that. Less stays beside a summary where the room is
+  needed, what was left out before it stands in it, and its instruction names as many words as the model can
+  write. A summary that was paid for and is of no use counts as a reply of no use: the oldest exchanges are left
+  out without a call, and a lost reply right behind it ends the Run. INV-COD-12, INV-COD-13 and INV-COD-36 are
+  restated.
+- **Regression tests**:
+  `test_coding_context_room.py::test_a_long_task_text_does_not_buy_a_summary_at_every_step`,
+  `::test_room_is_made_without_a_call_until_the_next_summary_is_due`,
+  `::test_where_masking_does_not_help_a_third_of_that_is_enough_and_no_step_is_forgotten` and
+  `::test_a_lost_summary_and_a_lost_reply_behind_it_are_all_that_is_paid_for_in_a_row`.
+- **Guard**: M-COD12-50 to M-COD12-55, M-COD13-29 to M-COD13-50 and M-COD36-45 to M-COD36-51.
+
+### GAP-97: a coding Run ended as completed on its model's word (closed)
+
+- **Where it was**: `engine/orchestrator_core.py::process_conversation`, which ended a Run as completed at the
+  first reply without a tool call, whatever that reply said. That tests are run after a change stood in the
+  instruction block as one of four habits.
+- **Impact**: whether a test had run after the last change, with which command and with which result, was looked
+  at by nobody and kept nowhere. A Run that left a failing test behind, ran one that tests nothing or only said
+  that the tests pass had the same status as one whose work was proven. Of eight stored Runs that had ended by
+  themselves, two had run no test after their last change. Every coding Run on every model ended like this. No
+  owner's data was touched: the work stays in the owner's workspace, and its owner decides what becomes of it.
+- **Resolution**: before such a Run may end, the platform itself runs all of the project's own tests on the work
+  and, for what fails, on the state that the task began with. It wants a test that fails without the change, or a
+  reason that the owner reads. Work that does not pass goes back to the model, a bounded number of times, and a
+  Run that is never put right ends as failed, with `Not verified` and the reason. What it leaves stays open for
+  the next Runs of the thread until a check has passed it. The command is the owner's or
+  the project's, never the model's. INV-COD-41 to INV-COD-43 are new, and principle X of the constitution says
+  it since v6.3.0.
+- **Regression tests**: `test_coding_check.py::test_a_run_that_changed_its_workspace_completes_once_the_projects_tests_have_passed`,
+  `::test_work_that_does_not_pass_goes_back_to_the_model_with_what_was_found`,
+  `::test_a_run_whose_work_never_passes_ends_as_not_verified_whatever_its_model_says`,
+  `::test_a_test_that_passed_before_and_fails_now_is_named_whoever_wrote_it` and
+  `::test_a_new_test_that_passes_without_the_change_shows_nothing`.
+- **Guard**: M-COD41-01 to M-COD41-67, M-COD42-01 to M-COD42-133 and M-COD43-01 to M-COD43-27.
+- **What it does not do**: the project's tests are the measure. They are code of the session, so a program there
+  could forge what they say, and what no test looks at is not seen. What else the check cannot see stands in its
+  contract (specs/016-coding-agent/contracts/work-check.md, section 7). Runs without the coding tool end as
+  before.
+
+### GAP-98: the calls of one reply ran one after another, also when they only read (closed)
+
+- **Where it was**: `mixins/tool_routing_mixin.py::process_tool_calls`, which answered the calls of a reply one by
+  one in every Run, and the instruction block, which did not say that calls may be sent together.
+- **Impact**: time, and nothing else. A coding Run's calls share a shell and a workspace, so their order counts;
+  it does not for calls that only read. In seven stored Runs 280 of 411 commands only read, and 105 of 280 replies
+  held neighbours among them. Most took a fraction of a second, so running them together would have saved about
+  one and a half percent of those Runs' time.
+- **Resolution**: Core proves from the calls themselves which of them only read, and neighbours among these run
+  at the same time, at most as many as the operator allows (`CODING_CALLS_TOGETHER`, 4 as a default). Answers,
+  frames, records and the shell afterwards are those of the same calls one after another. The model is told that
+  it may send such calls together. INV-COD-44 is new.
+- **Regression tests**: `test_coding_together.py::test_reads_of_a_reply_go_to_the_session_together_and_everything_keeps_its_order`,
+  `::test_calls_of_a_group_really_run_at_the_same_time` and
+  `::test_the_model_is_told_how_to_get_reads_run_at_the_same_time`.
+- **Guard**: M-COD44-01 to M-COD44-127.
+- **What it does not do**: a call that Core cannot prove to be a look runs alone and in its place, also when it
+  would have been harmless.
+
+### GAP-99: a look at an empty file or folder told the model that its session was not available (closed)
+
+- **Where it was**: `sandbox/services/coding/helper.py::do_view`, whose answer to a look at an empty file, or at a
+  folder without an entry to show, had no text, and `mixins/coding_mixin.py`, which gives the model `The coding
+  session is not available.` in the place of an answer without a text.
+- **Impact**: a wrong fact for the model, in Runs with the coding tool alone. Empty files are common
+  (`__init__.py`), and a model that believes its session is gone may give up or start again. Nothing was lost and
+  nothing ran twice.
+- **Resolution**: the editor says `[the file is empty]` or `[no entries; hidden ones are not listed]`. Core's text
+  stays for an answer that really has none. INV-COD-07 is restated: only a call that the sandbox cannot answer is
+  told so.
+- **Regression tests**: `test_coding_agent.py::test_a_look_at_nothing_says_that_there_is_nothing` and
+  `test_coding_together.py::test_a_run_of_core_gets_its_group_from_the_sandbox_itself`, which runs Core's engine and
+  client against the sandbox's own route and service and is what found it.
+- **Guard**: M-COD07-05 and M-COD07-06.
+
+### GAP-100: the SDK said "None" where Core had said why a Run failed (closed)
+
+- **Where it was**: `packages/sdk/src/projectdavid/clients/synchronous_inference_wrapper.py::_map_chunk_to_event`,
+  which looked for the reason of a stream's `error` frame under `error` and `message`. Core's engine, which ends
+  the stream of a Run that fails, writes it under `content`.
+- **Impact**: the event of a failed Run, of every kind of Run, held the word "None", and `projectdavid-code` and its
+  editor mode wrote `error: None`. The command line gave the reason in its last line all the same, which it reads
+  from the Run's record; a program that reads only the events did not have it.
+- **Resolution**: the SDK reads all three names, and says that the Run failed where a frame has none of them.
+  INV-COD-41 is restated: who reads the stream of a Run that is not verified through the SDK is told why.
+- **Regression tests**: `test_coding_check.py::test_a_run_whose_work_never_passes_ends_as_not_verified_whatever_its_model_says`,
+  which reads the engine's own last frame through the SDK, and the SDK's
+  `test_web_status_event.py::test_a_failed_run_says_why_whoever_ended_its_stream`.
+- **Guard**: M-COD41-43.
+
+### GAP-101: the memory limit of a gVisor sandbox was held to a wrong count (closed)
+
+- **Where it was**: `sandbox/services/isolation/watchdog.py::tree_charged_bytes`, which added up the proportional
+  share of the anonymous and shared pages of every process of a sandbox. gVisor, the default runtime, keeps the
+  memory of all programs of a sandbox in one file in memory, and what the host shows of that file in the processes
+  is no measure of it: two processes run each address space of the guest and both show all of it, and a page that
+  stands in no process at that moment is not shown.
+- **Impact**: the limit did not hold for every program of the Code Interpreter, the Computer shell and the coding
+  sessions, and what kept such a program from taking the host's memory were the limits of its address space and of
+  its processes alone. In the other direction a program that held half of its limit could be stopped, and a coding
+  session with all that was installed in it. No sandbox saw another one's data.
+- **Resolution**: the watchdog asks the file itself how much it holds, and adds what each process holds for
+  itself. Measured against programs that hold a known amount, the charge is right to within 15 MB
+  ([../013-execution-sandbox/benchmarks.md](../013-execution-sandbox/benchmarks.md), Memory). A runtime without
+  such a file is charged as before. INV-SBX-06 is restated.
+- **Regression tests**:
+  `test_sandbox.py::test_what_gvisor_keeps_for_its_guest_is_charged_by_the_size_of_its_file`, and in the real
+  runtimes `apps/core/tests/sandbox_isolation/test_limits.py::test_memory_that_programs_share_is_held_to_the_limit_too`
+  and `::test_a_program_within_its_memory_is_left_alone`.
+- **Guard**: M-SBX06-12 to M-SBX06-17.
+- **What it does not do**: the limit is polled every half second, as before (a coding session's was not: GAP-131). An operator with a delegated cgroup
+  can add a hard one (`SANDBOX_GVISOR_CGROUPS=true`).
+
+### GAP-131: the memory limit was looked at too seldom in a coding session, and not at all while a workspace was filled (closed)
+
+- **Where it was**: `sandbox/services/coding/service.py`, whose watchdog for a session measured the memory and walked
+  through the workspace in one step every five seconds, and whose `_transfer`, which starts the sandboxes that
+  unpack an archive, clone a repository and pack an export, had none.
+- **Impact**: the documents of the sandbox said that memory is looked at every half second. A coding session has no
+  limit of its address space either, because Node.js reserves more than a session may hold, so between two looks
+  nothing held it: with a limit of 1,024 MiB a command came to 3,247 MiB. A transfer could hold more than its limit
+  for as long as it ran. It concerns deployments that switched coding sessions on; they are off by default. No sandbox
+  saw another one's data.
+- **Resolution**: the watchdog looks at the memory every half second and at a session's workspace every five, and
+  neither waits for the other; each transfer has one for its memory. A transfer that passes the limit is refused as
+  `too_large` and leaves nothing. The same command now comes to 1,348 MiB before it is stopped. INV-SBX-06 and
+  INV-COD-03 are restated.
+- **Regression tests**: `test_sandbox.py::test_a_long_walk_through_a_workspace_does_not_hold_up_the_look_at_the_memory`,
+  `test_coding_agent.py::test_a_transfer_that_passes_the_memory_limit_is_ended_and_leaves_nothing` and
+  `::test_a_sessions_memory_is_looked_at_every_half_second`.
+- **Guard**: M-SBX06-18 to M-SBX06-22, M-COD03-07 and M-COD03-08.
+
+## What a coding Run asked outside its session, what the log said of it, and sessions that stayed open (closed on 2026-12-23)
+
+Found when web search and MCP servers were to become tools of the coding agent: the code was read for what
+happens when an owner switches them on beside the coding tool today. The whole platform then ran with them, its
+log was read and the connections that were left were counted, which showed the second half of GAP-118 and
+GAP-120.
+
+### GAP-119: what a coding Run asked outside its session was neither shown nor asked about (closed)
+
+- **Where it was**: `mixins/tool_routing_mixin.py::process_tool_calls`, which sent a coding Run's web searches,
+  pages and calls to an MCP server the way of every other Run, and `services/coding_approval.py`, which asked
+  about the coding tool's own calls alone.
+- **Impact**: only an Assistant that declares the coding tool and whose owner had also switched on web access or
+  attached an MCP server. No `coding_call` named such a call, so a client that follows the Run did not show it,
+  while it worked or later. Approve mode did not ask, although the tool of a server can merge, comment or send,
+  with the credential that the owner gave it. What came back reached a model that reads private code, and may
+  push it, without a word on who wrote it. And a page was opened at whatever public address the model wrote, so a
+  text that convinced it could have it send a piece of the workspace out inside an address. No such case is
+  known.
+- **Resolution**: these calls go the way of the Run's commands: shown with all that they ask, asked about where
+  the mode asks, recorded by their operation, answered by the engine alone (INV-COD-50). What comes back reaches
+  the model between marks, as the words of others who give it no orders (INV-COD-49), and a page opens only at an
+  address that the owner, a search or a page that was read named (INV-COD-51). INV-COD-10 and INV-COD-27 are
+  restated.
+- **Regression tests**: `test_coding_outside.py::test_every_call_outside_is_shown_and_recorded_like_the_runs_commands`,
+  `::test_a_call_that_sends_something_out_waits_for_the_owner_where_the_mode_asks`,
+  `::test_what_others_wrote_reaches_the_model_between_tags_that_it_cannot_write_itself` and
+  `::test_an_address_that_the_model_made_up_is_never_opened`.
+- **Guard**: M-COD49-01 to M-COD49-21, M-COD50-01 to M-COD50-26, M-COD51-01 to M-COD51-17, M-COD10-05 to
+  M-COD10-10 and M-COD27-34 to M-COD27-37.
+- **What it does not do**: the marks stop no text that convinces the model. What an agent can then do that reads
+  the web and may push, and what an owner decides who gives it these tools, stands in its contract
+  (specs/016-coding-agent/contracts/coding-tools.md, section 13). The web tools and MCP servers stay off until an
+  owner switches them on.
+- **For an owner**: until a version with it is installed, leave web access and MCP servers off for an Assistant
+  that declares the coding tool.
+
+### GAP-118: Core's log held what Runs searched for and opened, and the whole address of MCP servers (closed)
+
+- **Where it was**: `mixins/web_search_mixin.py`, `services/web_reader.py` and `services/native_execution_service.py`,
+  whose lines named the words of a search and the address of a page; `mixins/delegation_mixin.py`, which wrote
+  each note of a research worker and its whole report, with the pages that they are from; `httpx`, which writes
+  a line for each request with its whole address; and `httpx2` and the MCP client, which do the same for each
+  request to an MCP server.
+- **Impact**: every Run that uses the web tools or an MCP server. Whoever reads the log of a deployment could read
+  what its users searched for, which pages they opened and what they looked for there. Some MCP servers take their
+  key in the address: it stood in the log with each request, and whoever read it there could use the server as
+  its owner. The log is the operator's own; nothing of it went to another owner or left the deployment.
+- **Resolution**: the lines name the Run, the tool and numbers, also of what a research worker noted and handed
+  back; a failure is named by its class; what the libraries write is held back while a search or a page is
+  fetched; and an MCP server is named by its origin. INV-TOL-06 is new, for every Run.
+- **Regression tests**: `test_coding_outside.py::test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened`,
+  `::test_the_log_holds_nothing_that_a_research_worker_looked_up_or_handed_back`
+  and `::test_the_log_names_a_server_by_its_origin_and_not_a_key_in_its_address`.
+- **Guard**: M-TOL06-01 to M-TOL06-16.
+- **For an operator**: lines that an older version wrote stay in the log until it is deleted. An owner whose key
+  stood in the address of a server gives the server a new one. A server that takes its key as a bearer token is
+  better registered with it as its credential, which the platform keeps encrypted.
+
+### GAP-120: the session that a Run opened with an MCP server outlived the Run (closed)
+
+- **Where it was**: `mcp_run_session_manager.py::McpRunSessionManager` and
+  `mixins/consumer_tool_handlers_mixin.py::finalize_conversation`, which closed a Run's session when a call failed
+  or was cancelled, and not when the Run completed.
+- **Impact**: every completed Run that had called a tool of an MCP server, in a chat as in a coding task. A task and
+  a connection stayed open until Core was started again. Except for a coding Run, the account of the Run counted
+  as active for as long, and an erasure waits for active work: a request to erase such an account was refused
+  with 409 time after time, after its keys had been revoked, and its data stayed until the next start of Core.
+  After that the same request went through.
+- **Resolution**: the engine ends a Run's sessions once the Run has ended, also when the client has gone; a Run
+  that waits for its caller keeps them for an hour without a call; the goodbye takes 30 seconds at most and holds
+  up nobody. INV-TOL-07 is new.
+- **Regression tests**: `test_coding_outside.py::test_a_session_with_a_server_ends_with_the_run_that_opened_it`,
+  `::test_a_server_that_does_not_answer_the_goodbye_holds_up_no_run`,
+  `::test_a_run_that_waits_for_its_caller_keeps_its_session_for_a_while` and
+  `::test_a_run_ends_well_when_its_state_cannot_be_read_for_its_sessions`.
+- **Guard**: M-TOL07-01 to M-TOL07-10.
+- **For an operator**: an erasure that was refused with 409 goes through after Core has been started again, which an
+  update does. Ask for it once more then.
+
+## Core's log held what was said in a Run (closed on 2026-12-23)
+
+Found when the log of the whole stack was read after one task on every kind of model, as for GAP-118.
+
+### GAP-122: Core's log held every conversation with two kinds of model, and what the tools for code ran (closed)
+
+- **Where it was**: `workers/base_workers/DEPRECATED_ollama_default_base.py` and `service_now_base.py`, which wrote the whole
+  context into the log before each call to their model, a help for debugging that had stayed; the first and
+  `vllm_raw_worker.py`, which wrote the start of a decision record that they could not read;
+  `clients/delta_normalizer.py`, which wrote a call whose JSON was broken, and `clients/ollama_client.py`, which
+  wrote a line that was no JSON; `computer/shell_command_client.py`, which wrote each command and the address of
+  the computer's room with its ticket; `shell_execution_mixin.py`, which wrote the names of the files that the
+  computer had made; and `code_interpreter_mixin.py` with `code_execution_client.py`, which
+  wrote what the code printed as an error and what the sandbox quotes of a code that it refuses.
+- **Impact**: every Run, a chat too, on a model behind Ollama and on ServiceNow's models at Together; every Run with
+  the computer tool or the code interpreter; and a call that a model wrote wrongly, on each worker that reads its
+  calls from the text. Whoever reads the log of a deployment could read what its users say and do. The log is the
+  operator's own; nothing of it went to another owner or left the deployment.
+- **Resolution**: the lines name the Run, the number of messages and the size of a call, a command or an output. Of
+  what the sandbox says of a failure the log keeps its fixed words, up to the colon behind which it quotes the code.
+  A file is named by its id, and a connection or a store that failed by the kind of the failure.
+  INV-RUN-11 is new, for every Run. What stays is what a model's server says of its own failure, shortened and
+  without known secrets, which an operator needs to repair it.
+- **Regression tests**: `test_coding_reply_ends.py::test_the_log_holds_nothing_of_what_a_run_says_or_is_told`, on
+  16 kinds of worker, `::test_the_log_holds_nothing_of_a_chat`,
+  `::test_the_log_holds_nothing_of_what_a_runs_commands_are_and_print`,
+  `::test_the_log_holds_nothing_of_what_the_interpreter_says_of_a_failure`, and for the two tools from the engine
+  to the socket `test_tooling.py::test_the_log_says_nothing_of_what_a_command_or_a_program_was_or_wrote`: 27 cases,
+  of which 22 fail on the lines as they were. Core's own test of the workers' log
+  calls had read six workers and reads all of them (`test_inference_log_hardening.py`).
+- **Completed the same day (005 T064)**: an independent reading of the change found one place more. When a cloud
+  provider refused a request (HTTP 400 and the like), its whole answer stood in the error that Core raised, and the
+  engine logs that error; such an answer can repeat what was sent. Every server is quoted by one function now
+  (`call_faults.py::server_words`), with at most 300 characters of its answer, without known secrets and without the
+  key of the call, and the error holds the status alone.
+  `::test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal`, on 12 kinds of worker.
+- **Guard**: M-RUN11-01 to M-RUN11-27.
+- **For an operator**: lines that an older version wrote stay in the log until it is deleted.
+
+## A call that nobody can read (closed on 2026-12-23)
+
+Found when the rule for replies that are of no use was built, and it was asked which other replies there are.
+
+### GAP-123: A tool call that could not be read was lost without a word, and could end a coding Run as completed (closed)
+
+- **Where it was**: `clients/delta_normalizer.py` and `mixins/tool_routing_mixin.py`, which left out a call whose JSON
+  they could not read, with a line in the log, as the compiled parser does without one; and
+  `engine/orchestrator_core.py`, which could not know of it and took the reply for one that calls no tool.
+- **Impact**: coding Runs on a deployment's own models (vLLM, Ollama) and on those of Together AI and Hyperbolic. A
+  model that wrote a real line break or a quotation mark into a command, or a brace too few, had its Run completed
+  in the middle of the task. Where the reply held another call too, that one was run, and the model was never told
+  that the first was not. The same became of a call in a form of the model's own, which its server was to read and
+  did not. An answer of a managed model is refused as a whole and was asked for again, without a word on what was
+  wrong with it.
+- **Resolution**: the reader of the stream counts the calls that a reply began, each once, and the engine compares
+  their number with the calls that the worker found. When one is missing, nothing of the reply is kept or run, and the
+  model is asked once more and told how to write the call; so is a managed one now. INV-COD-39 is restated.
+- **Regression tests**: `test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run` with three endings more
+  on 16 kinds of worker, `::test_a_call_with_a_brace_too_many_is_run_or_asked_for_again`,
+  `::test_a_call_in_a_form_that_nobody_reads_is_asked_for_again`,
+  `::test_a_model_that_writes_its_call_where_data_is_due_is_asked_once_more` and three more; 50 cases fail without the
+  comparison. For the managed models `test_coding_model_calls.py::test_a_managed_model_is_told_of_a_call_that_could_not_be_read`.
+- **Completed the same day (016 T156)**: an independent reading of the change found that the calls in the words of a
+  managed model were not counted, because its calls come as data alone. Such a Run was still completed with nothing
+  done. `::test_a_managed_model_that_writes_its_call_into_its_words_is_asked_once_more`, four families in five forms.
+- **Guard**: M-COD39-32 to M-COD39-65.
+- **What it does not do**: a chat, and a Run that does not declare the coding tool, still end with such a reply: a
+  person reads it and can ask again. Core mends no JSON.
+
+## What a stop of Core left (closed on 2026-12-23)
+
+Found by an independent reading of the whole change that asked what becomes of the work in hand when Core stops.
+
+### GAP-132: a stop of Core left every reply that was being written in progress, and its thread took no further Run (closed)
+
+- **Where it was**: `docker/api/supervisord.conf`, which started the API's server without a limit for a stop in order,
+  and `services/coding_frames.py::stop_all`, the application's shutdown handler, which the server runs only when the
+  last open request has ended.
+- **Impact**: Docker and supervisord kill a process ten seconds after they asked it to stop. Every reply that took
+  longer than that was cut in the middle, a chat's as well as a coding task's, at each release and each restart. Its
+  Run stayed `in_progress`. A thread has one active Run, so every later message there was refused with 409 until
+  somebody cancelled the Run, and nothing else ends such a Run. The messages, the workspace and the bill were as
+  they should be.
+- **Resolution**: open replies have four seconds to end. Then the server cancels the rest, and Core waits up to four
+  seconds more until each has ended its Run as cancelled, one that keeps running without a client too. INV-RUN-12
+  is new. On the whole stack a stop took 10.2 seconds before and left the Run; it takes 6.5 seconds now, and a chat, a
+  coding Run with and without a client, and one in the middle of a command were all cancelled and their threads
+  went on.
+- **Regression tests**: `test_coding_agent.py::test_a_stop_of_core_lets_every_open_reply_end_its_run`,
+  `::test_a_stop_of_core_does_not_wait_for_ever` and
+  `::test_the_api_stops_within_the_time_that_a_container_is_given`.
+- **Guard**: M-RUN12-01 to M-RUN12-05, and M-PI21-22 as before.
+- **What it does not do**: a process that is killed at once, or lost with its machine, still leaves its Runs. An owner
+  frees the thread by cancelling the Run (`POST /v1/runs/{run_id}/cancel`), also one that an older version left.
+
 ## Other observations (not invariant violations)
 
 - `api_key_router` is included twice in `routers/__init__.py` (lines 45 and 47): duplicate
@@ -2651,8 +3906,8 @@ reached the caller as a plain 500, and the work of that caller was undone.
 
 ## What was verified and what was not
 
-- **Verified offline**: 1736 invariant test cases against the real production code (181 invariants,
-  17 contexts), 1826 required mutants (all killed), registry checks for catalogue, markers, kill
+- **Verified offline**: 3384 invariant test cases against the real production code (210 invariants,
+  17 contexts), 3367 required mutants (all killed), registry checks for catalogue, markers, kill
   list, closed gaps and rendered contracts. 156 of the cases and 14 of the mutants need a MySQL server
   on the same machine: about 13 minutes and 2 minutes. The other tests take about 2 to 13 minutes on 4 cores
   (688 seconds as an unprivileged user for the 2335 after the writers of one Run on a MySQL server

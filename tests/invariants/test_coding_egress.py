@@ -19,6 +19,9 @@ Four kinds of proof, each over production code:
 * Deployment files: the egress service of every compose file that the platform ships, its
   network and its volumes, and the image it runs from (INV-COD-14, INV-COD-15).
 
+A real ``git`` clones and fetches through the proxy from ``git http-backend`` (INV-COD-16), as
+``test_coding_git.py`` does for the git proxy; those tests need git and are skipped without it.
+
 The operator's private origins (tasks T058) are proven the same ways: the setting's table, the
 marks that Core puts on a session's list and hands to the proxy, the proxy's resolution of a host
 that Core marked and its own setting lists (principle VI's function for an operator's networks,
@@ -40,28 +43,33 @@ from __future__ import annotations
 import ast
 import asyncio
 import datetime
+import gzip
 import hashlib
 import http.client
 import http.server
 import ipaddress
 import json
 import logging
+import os
 import re
 import secrets
 import shutil
 import socket
 import ssl
 import struct
+import subprocess
 import sys
 import tempfile
 import threading
 import time
 import types
+import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 import yaml
+from catalogue import REPO_ROOT
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -116,6 +124,25 @@ BODY_CANARY = "canary-egress-body-c47d"
 CANARIES = (PATH_CANARY, QUERY_CANARY, HEADER_CANARY, BODY_CANARY)
 
 TEXT = {code: text for code, (_status, text) in rules.ANSWERS.items()}
+
+#: A repository of a listed host, and what git and a git host say to each other about it.
+GIT = "/octocat/Hello-World.git"
+FETCH = "/git-upload-pack"
+DISCOVERY = "/info/refs?service=git-upload-pack"
+ADVERTISEMENT = "application/x-git-upload-pack-advertisement"
+NEGOTIATION = "application/x-git-upload-pack-request"
+
+GIT_PROGRAM = shutil.which("git")
+HTTP_BACKEND = None
+if GIT_PROGRAM:
+    _exec = subprocess.run(  # nosec B603 - git's own exec path
+        [GIT_PROGRAM, "--exec-path"], capture_output=True, text=True, check=False
+    ).stdout.strip()
+    _backend = Path(_exec) / "git-http-backend"
+    HTTP_BACKEND = str(_backend) if _backend.exists() else None
+needs_git = pytest.mark.skipif(
+    HTTP_BACKEND is None, reason="real git and git http-backend are needed"
+)
 
 
 # --- certificates: a test public root for the upstream, the deployment's egress CA ----------------
@@ -190,6 +217,12 @@ class Seen:
 class Upstream:
     def __init__(self, chain: Path):
         self.seen: list[Seen] = []
+        #: What a host answers when git asks what a repository has, by the repository's path: a
+        #: status and a content type; for every other path, git's own answer. The question may be
+        #: written in other ways than git's: a host reads them all.
+        self.offers: dict[str, tuple[int, str]] = {}
+        #: Where ``git http-backend`` finds the repositories, for the tests with a real git.
+        self.repositories: Path | None = None
         upstream = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -211,8 +244,51 @@ class Upstream:
                 if self.command != "HEAD":
                     self.wfile.write(body)
 
+            def _git(self, body: bytes) -> None:
+                """git's own CGI program, for the repositories of a test with a real git."""
+                path, _, query = self.path.partition("?")
+                environ = {
+                    "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+                    "GIT_PROJECT_ROOT": str(upstream.repositories),
+                    "GIT_HTTP_EXPORT_ALL": "1",
+                    "GIT_CONFIG_NOSYSTEM": "1",
+                    "HOME": str(upstream.repositories),
+                    "REMOTE_ADDR": "127.0.0.1",
+                    "REQUEST_METHOD": self.command,
+                    "PATH_INFO": urllib.parse.unquote(path),
+                    "QUERY_STRING": query,
+                    "CONTENT_TYPE": self.headers.get("Content-Type", ""),
+                    "CONTENT_LENGTH": str(len(body)),
+                    "HTTP_CONTENT_ENCODING": self.headers.get("Content-Encoding", ""),
+                    "GIT_PROTOCOL": self.headers.get("Git-Protocol", ""),
+                }
+                done = subprocess.run(  # nosec B603 - git's own CGI program
+                    [HTTP_BACKEND],
+                    input=body,
+                    env=environ,
+                    capture_output=True,
+                    timeout=60,
+                    check=False,
+                )
+                head, _, payload = done.stdout.partition(b"\r\n\r\n")
+                status, extra = 200, []
+                for line in head.decode("latin-1").splitlines():
+                    name, _, value = line.partition(":")
+                    if name.lower() == "status":
+                        status = int(value.split()[0])
+                    else:
+                        extra.append((name, value.strip()))
+                self._send(status, payload, extra)
+
             def do_GET(self):  # noqa: N802 - the server's own name
                 self._record()
+                if upstream.repositories is not None:
+                    return self._git(b"")
+                if "service=git-upload-pack" in self.path:
+                    status, content_type = upstream.offers.get(
+                        self.path.partition("/info/refs")[0], (200, ADVERTISEMENT)
+                    )
+                    return self._send(status, b"0000", [("Content-Type", content_type)])
                 if self.path.startswith("/big/"):
                     size = int(self.path.split("/")[2])
                     self.send_response(200)
@@ -240,7 +316,10 @@ class Upstream:
 
             def do_POST(self):  # noqa: N802
                 length = int(self.headers.get("Content-Length") or 0)
-                self._record(self.rfile.read(length))
+                body = self.rfile.read(length)
+                self._record(body)
+                if upstream.repositories is not None:
+                    return self._git(body)
                 self._send(200, b"negotiated")
 
             def do_PUT(self):  # noqa: N802
@@ -520,6 +599,41 @@ def fetch(proxy: Proxy, session: str, host: str = "pypi.org", **request) -> Answ
         tunnel.close()
 
 
+def pkt(text: str) -> bytes:
+    """One line of git's framing: four hexadecimal digits that count the whole line."""
+    return b"%04x%s" % (len(text) + 4, text.encode())
+
+
+#: What git sends to fetch, in protocol version 0 and in version 2.
+ASKED = pkt("want " + "1" * 40 + " multi_ack_detailed agent=git/2.43.0\n") + b"0000"
+ASKED += pkt("have " + "2" * 40 + "\n") + pkt("done\n")
+COMMAND = pkt("command=ls-refs\n") + pkt("agent=git/2.43.0") + b"0001"
+COMMAND += pkt("peel\n") + pkt("ref-prefix refs/heads/\n") + b"0000"
+
+
+def discover(
+    proxy: Proxy, session: str, host: str = "pypi.org", repository: str = GIT
+) -> Answer:
+    """git's first request of every fetch: what the repository has."""
+    return fetch(proxy, session, host, path=repository + DISCOVERY)
+
+
+def negotiate(
+    proxy: Proxy,
+    session: str,
+    host: str = "pypi.org",
+    *,
+    path: str = GIT + FETCH,
+    headers: tuple = (("Content-Type", NEGOTIATION),),
+    body: bytes = ASKED,
+) -> Answer:
+    """git's second request of a fetch: what the client wants and has."""
+    given = [("Host", host), *headers]
+    return fetch(
+        proxy, session, host, method="POST", path=path, headers=given, body=body
+    )
+
+
 def request_lines(caplog, *, at_least: int = 0, wait: float = 10.0) -> list[dict]:
     """The proxy's request lines in the captured log. The proxy writes a request's line after
     its answer, so a test that reads the log right after an answer waits for ``at_least``
@@ -746,6 +860,16 @@ def test_a_session_list_is_the_operator_default_less_deny_plus_bounded_owner_nam
     listed = egress_hosts.HostList.of(policy["hosts"])
     assert "a.example.org" in listed and "example.org" not in listed
     assert "github.com" not in listed
+
+
+@pytest.mark.invariant("INV-COD-15")
+def test_the_default_list_is_the_one_of_its_contract():
+    """The list is part of the rules: Core holds the hosts that the contract names, and no other."""
+    contract = REPO_ROOT / "specs/016-coding-agent/contracts/egress-and-abuse.md"
+    text = contract.read_text("utf-8").split("## 5. The default list", 1)[1]
+    table = text.split("Left out on purpose", 1)[0].split("Go's module", 1)[0]
+    named = re.findall(r"`([a-z0-9.-]+\.[a-z]+)`", table)
+    assert sorted(egress_hosts.DEFAULT_HOSTS) == sorted(named)
 
 
 # --- the operator's private origins (tasks T058) ----------------------------------------------------
@@ -1104,8 +1228,6 @@ def test_the_private_origins_setting_takes_exact_https_origins_and_private_netwo
 # INV-COD-16  Downloads only, no credential, the tunnel's name only
 # =================================================================================================
 
-GIT = "/octocat/Hello-World.git"
-
 
 @pytest.mark.invariant("INV-COD-16")
 @pytest.mark.parametrize(
@@ -1117,6 +1239,7 @@ GIT = "/octocat/Hello-World.git"
         ("PATCH", "/simple/x", None, b"x", rules.NOT_DOWNLOAD),
         ("OPTIONS", "/simple/", None, b"", rules.NOT_DOWNLOAD),
         ("GET", "/simple/", None, b"a body", rules.NOT_DOWNLOAD),
+        ("HEAD", "/simple/", None, b"a body", rules.NOT_DOWNLOAD),
         (
             "GET",
             GIT + "/info/refs?service=git-receive-pack",
@@ -1124,28 +1247,50 @@ GIT = "/octocat/Hello-World.git"
             b"",
             rules.NOT_DOWNLOAD,
         ),
+        (
+            "GET",
+            GIT + "/info/refs?service=git%2Dreceive%2dpack",
+            None,
+            b"",
+            rules.NOT_DOWNLOAD,
+        ),
         ("POST", GIT + "/git-receive-pack", None, b"0000", rules.NOT_DOWNLOAD),
+        ("GET", GIT + "/git-receive%2Dpack", None, b"", rules.NOT_DOWNLOAD),
         (
             "POST",
-            GIT + "/git-upload-pack",
-            None,
-            b"x" * (rules.MAX_POST_BYTES + 1),
+            GIT + FETCH,
+            [("Host", "pypi.org"), ("Content-Type", NEGOTIATION)],
+            ASKED,
             rules.NOT_DOWNLOAD,
-        ),  # fmt: skip
-        (
-            "GET",
-            "/simple/",
-            [("Host", "pypi.org"), ("Authorization", "Bearer " + HEADER_CANARY)],
-            b"",
-            rules.CREDENTIAL,
-        ),  # fmt: skip
-        (
-            "GET",
-            "/simple/",
-            [("Host", "pypi.org"), ("Proxy-Authorization", "Basic eA==")],
-            b"",
-            rules.CREDENTIAL,
-        ),  # fmt: skip
+        ),
+        *(
+            (
+                "GET",
+                "/simple/",
+                [("Host", "pypi.org"), (name, "Bearer " + HEADER_CANARY)],
+                b"",
+                rules.CREDENTIAL,
+            )
+            for name in (
+                "Authorization",
+                "Proxy-Authorization",
+                "PRIVATE-TOKEN",
+                "Job-Token",
+                "DEPLOY-TOKEN",
+                "X-Api-Key",
+                "X-Auth-Token",
+                "X-Access-Token",
+            )
+        ),
+        *(
+            (method, f"/simple/?{query}={QUERY_CANARY}", None, b"", rules.CREDENTIAL)
+            for method, query in (
+                ("GET", "private_token"),
+                ("HEAD", "a=1&access_token"),
+                ("GET", "a=1;Job_Token"),
+                ("GET", "private%5Ftoken"),
+            )
+        ),
         (
             "GET",
             "/simple/",
@@ -1162,6 +1307,16 @@ GIT = "/octocat/Hello-World.git"
         ),  # fmt: skip
         ("GET", "/simple/", [], b"", rules.NOT_ALLOWED),
         ("GET", "https://files.pythonhosted.org/simple/", None, b"", rules.NOT_ALLOWED),
+        ("GET", "https://pypi.org.example/simple/", None, b"", rules.NOT_ALLOWED),
+        ("GET", "https://pypi.org:8443/simple/", None, b"", rules.NOT_ALLOWED),
+        ("GET", "http://pypi.org/simple/", None, b"", rules.NOT_ALLOWED),
+        (
+            "GET",
+            f"https://pypi.org?private_token={QUERY_CANARY}",
+            None,
+            b"",
+            rules.CREDENTIAL,
+        ),
         (
             "GET",
             "/simple/",
@@ -1178,15 +1333,32 @@ GIT = "/octocat/Hello-World.git"
         "patch",
         "options",
         "get-with-body",
+        "head-with-body",
         "push-advertisement",
+        "push-advertisement-encoded",
         "push",
-        "fetch-over-1mib",
+        "push-path-encoded",
+        "fetch-that-nobody-offered",
         "authorization",
         "proxy-authorization",
+        "private-token",
+        "job-token",
+        "deploy-token",
+        "x-api-key",
+        "x-auth-token",
+        "x-access-token",
+        "private-token-in-the-query",
+        "access-token-in-the-query",
+        "job-token-in-the-query",
+        "encoded-name-in-the-query",
         "other-host",
         "two-hosts",
         "no-host",
         "absolute-other-host",
+        "absolute-longer-name",
+        "absolute-other-port",
+        "absolute-plain-http",
+        "absolute-private-token-in-the-query",
         "upgrade",
         "connect-inside",
     ],
@@ -1196,9 +1368,54 @@ def test_only_downloads_reach_the_host_and_never_a_credential(
 ):
     session = proxy.open()
     answer = fetch(proxy, session, method=method, path=path, headers=headers, body=body)
-    assert (answer.status, answer.text) == (403, TEXT[code])
+    assert answer.status == 403
+    assert answer.text == ("" if method == "HEAD" else TEXT[code])
     assert upstream.seen == [], "a refused request reached the host"
     assert resolver.asked == [], "a refused request was resolved"
+
+
+@pytest.mark.invariant("INV-COD-16")
+@pytest.mark.parametrize(
+    "target, sent",
+    [
+        ("/simple/six/?a=1", "/simple/six/?a=1"),
+        ("https://pypi.org/simple/six/?a=1", "/simple/six/?a=1"),
+        ("HTTPS://PyPI.org:443/simple/six/", "/simple/six/"),
+        ("https://pypi.org", "/"),
+        ("https://pypi.org:443", "/"),
+        ("https://pypi.org?a=/simple/", "/?a=/simple/"),
+        ("https://pypi.org:443?a=/simple/", "/?a=/simple/"),
+    ],
+)
+def test_the_host_is_sent_the_target_that_the_rules_read(
+    proxy, upstream, target, sent
+):
+    """A client may write the whole address where the path stands (RFC 9112, 3.2.2). The rules read
+    a path and a query out of it, and the host gets those and nothing else."""
+    assert rules.origin_form(target, "pypi.org") == sent
+    assert fetch(proxy, proxy.open(), path=target).status == 200
+    assert upstream.seen[-1].path == sent
+
+
+@pytest.mark.invariant("INV-COD-16")
+@pytest.mark.parametrize(
+    "query",
+    [
+        "X-Amz-Credential=a%2F20261223%2Fs3&X-Amz-Signature=0a&X-Amz-Security-Token=b",
+        "sp=r&sig=a%2Bb%3D&jwt=e30.e30.a",
+        "token=AAAA",
+        "private_tokens=1&my_access_token=2",
+        "q=private_token%3D1",
+    ],
+)
+def test_an_address_that_a_host_signed_is_a_download_like_any_other(
+    proxy, upstream, query
+):
+    """Hosts send a download on to an address that carries its own proof; no credential of the
+    guest's is in it, and it goes to the host as it was written."""
+    session = proxy.open()
+    assert fetch(proxy, session, path="/redirected?" + query).status == 200
+    assert upstream.seen[-1].path == "/redirected?" + query
 
 
 @pytest.mark.invariant("INV-COD-16")
@@ -1217,14 +1434,12 @@ def test_a_download_and_a_git_fetch_are_forwarded_without_cookies_or_credentials
         ]
     )
     head = tunnel.request("HEAD", "/simple/", [("Host", "pypi.org:443")])
+    offered = tunnel.request("GET", GIT + DISCOVERY)
     fetched = tunnel.request(
         "POST",
-        GIT + "/git-upload-pack",
-        [
-            ("Host", "pypi.org"),
-            ("Content-Type", "application/x-git-upload-pack-request"),
-        ],
-        b"0032want " + b"0" * 40 + b"\n",
+        GIT + FETCH,
+        [("Host", "pypi.org"), ("Content-Type", NEGOTIATION)],
+        ASKED,
     )
     absolute = tunnel.request(
         "GET", "https://pypi.org/simple/six/", [("Host", "pypi.org")]
@@ -1238,7 +1453,8 @@ def test_a_download_and_a_git_fetch_are_forwarded_without_cookies_or_credentials
     old = legacy.request()
     legacy.close()
     assert (old.status, old.body) == (200, b"downloaded")
-    assert [got.status, head.status, fetched.status, absolute.status] == [200] * 4
+    answers = (got, head, offered, fetched, absolute)
+    assert [answer.status for answer in answers] == [200] * 5
     assert got.body == b"downloaded" and fetched.body == b"negotiated"
     # A redirect goes back to the guest as it is; the guest's next tunnel is checked again.
     assert redirect.status == 302
@@ -1256,12 +1472,457 @@ def test_a_download_and_a_git_fetch_are_forwarded_without_cookies_or_credentials
     assert [seen.path for seen in upstream.seen] == [
         "/simple/",
         "/simple/",
-        GIT + "/git-upload-pack",
+        GIT + DISCOVERY,
+        GIT + FETCH,
         "/simple/six/",
         "/redirect",
         "/simple/",
     ]
-    assert upstream.seen[2].body.startswith(b"0032want ")
+    assert upstream.seen[3].body == ASKED
+    assert upstream.seen[3].headers["content-type"] == NEGOTIATION
+
+
+def altered(name: str, **request):
+    return pytest.param(request, id=name)
+
+
+@pytest.mark.invariant("INV-COD-16")
+@pytest.mark.parametrize(
+    "request_",
+    [
+        altered("no content type", headers=()),
+        altered(
+            "another content type", headers=(("Content-Type", "application/json"),)
+        ),
+        altered(
+            "two content types",
+            headers=(("Content-Type", NEGOTIATION), ("Content-Type", "text/plain")),
+        ),
+        altered(
+            "a content type with a parameter",
+            headers=(("Content-Type", NEGOTIATION + "; charset=utf-8"),),
+        ),
+        altered(
+            "another compression",
+            headers=(("Content-Type", NEGOTIATION), ("Content-Encoding", "br")),
+        ),
+        altered("a query", path=GIT + FETCH + "?depth=1"),
+        altered("an empty query", path=GIT + FETCH + "?"),
+        altered("no repository", path=FETCH),
+        altered("another repository", path="/octocat/Spoon-Knife.git" + FETCH),
+        altered("the path above", path="/octocat" + FETCH),
+        altered("a path below", path=GIT + "/objects" + FETCH),
+        altered("a longer path", path=GIT + FETCH + "/"),
+        altered("an encoded separator", path=GIT + "%2Fgit-upload-pack"),
+        altered("another host", host="github.com"),
+        altered("no body", body=b""),
+        altered("a body that is not git's", body=b'{"a": "b"}'),
+        altered("lines after another first line", body=pkt("done\n") + ASKED),
+        altered("a first line and then no lines", body=ASKED + b'{"a": "b"}'),
+        altered("a line that is cut", body=ASKED[:-3]),
+        altered("a length that is cut", body=ASKED + b"000"),
+        altered("a length that no line has", body=ASKED + b"0003"),
+        altered("a length with a sign", body=ASKED + b"+005x"),
+        altered("more than a body may be", body=ASKED + pkt("x" * 1_020) * 1_024),
+        altered("more lines than a body may have", body=ASKED + b"0000" * 65_536),
+    ],
+)
+def test_a_request_with_a_body_is_a_git_fetch_or_goes_nowhere(
+    proxy, resolver, upstream, request_
+):
+    """Each differs in one thing from the fetch that the test before this one forwards: the host
+    offered the repository to the session, and saw nothing after that."""
+    session = proxy.open()
+    assert discover(proxy, session).status == 200
+    answer = negotiate(proxy, session, **request_)
+    assert (answer.status, answer.text) == (403, TEXT[rules.NOT_DOWNLOAD])
+    assert [(seen.method, seen.path) for seen in upstream.seen] == [
+        ("GET", GIT + DISCOVERY)
+    ]
+    assert resolver.asked == ["pypi.org"]
+
+
+@pytest.mark.invariant("INV-COD-16")
+def test_a_compressed_negotiation_is_read_and_goes_on_as_it_came(proxy, upstream):
+    """git compresses what is longer than a kilobyte. The proxy reads it unpacked, up to its
+    bound, and the host gets the bytes that git sent."""
+    headers = (("Content-Type", NEGOTIATION), ("Content-Encoding", "gzip"))
+    session = proxy.open()
+    assert discover(proxy, session).status == 200
+    whole = gzip.compress(ASKED * 20)
+    for body in (whole, gzip.compress(COMMAND), gzip.compress(b"0000")):
+        answer = negotiate(proxy, session, headers=headers, body=body)
+        assert (answer.status, answer.body) == (200, b"negotiated")
+        assert upstream.seen[-1].body == body
+        assert upstream.seen[-1].headers["content-encoding"] == "gzip"
+    forwarded = len(upstream.seen)
+    lines = pkt("want " + "1" * 40 + "\n") + pkt("x" * 4_000) * 1_100
+    assert len(lines) > rules.MAX_UNPACKED > rules.MAX_POST_BYTES
+    for name, body in {
+        "not compressed": ASKED,
+        "cut": whole[:-9],
+        "something after it": whole + b"{}",
+        "two in one": whole + whole,
+        "another content": gzip.compress(b'{"a": "b"}'),
+        "more than a body unpacks to": gzip.compress(lines),
+    }.items():
+        answer = negotiate(proxy, session, headers=headers, body=body)
+        assert (answer.status, answer.text) == (403, TEXT[rules.NOT_DOWNLOAD]), name
+    # Compressed, and not said to be.
+    answer = negotiate(proxy, session, body=whole)
+    assert (answer.status, answer.text) == (403, TEXT[rules.NOT_DOWNLOAD])
+    assert len(upstream.seen) == forwarded
+
+
+@pytest.mark.invariant("INV-COD-16")
+@pytest.mark.parametrize(
+    "offer",
+    [
+        (404, ADVERTISEMENT),
+        (204, ADVERTISEMENT),
+        (200, "text/plain"),  # a server that has the repository's files alone
+        (200, "text/html; charset=utf-8"),
+        (200, "application/x-git-receive-pack-advertisement"),
+    ],
+    ids=lambda offer: f"{offer[0]} {offer[1]}",
+)
+def test_only_a_host_that_offers_a_repository_is_sent_a_fetch(proxy, upstream, offer):
+    upstream.offers[GIT] = offer
+    session = proxy.open()
+    assert discover(proxy, session).status == offer[0]
+    answer = negotiate(proxy, session)
+    assert (answer.status, answer.text) == (403, TEXT[rules.NOT_DOWNLOAD])
+    # The same repository, once its host offers it (with a parameter, as some write a type).
+    upstream.offers[GIT] = (200, "Application/X-Git-Upload-Pack-Advertisement; a=b")
+    assert discover(proxy, session).status == 200
+    assert negotiate(proxy, session).status == 200
+    assert [seen.method for seen in upstream.seen] == ["GET", "GET", "POST"]
+
+
+@pytest.mark.invariant("INV-COD-16")
+def test_only_gits_own_question_makes_an_offer_and_only_for_the_session_that_asked(
+    proxy, upstream, monkeypatch
+):
+    session, other = proxy.open(), proxy.open()
+    # What is not git's question is a download like any other, whatever comes back.
+    upstream.offers[GIT] = (200, ADVERTISEMENT)
+    for method, path in (
+        ("HEAD", GIT + DISCOVERY),
+        ("GET", GIT + DISCOVERY + "&a=1"),
+        ("GET", GIT + "/info/refs?a=1&service=git-upload-pack"),
+        ("GET", GIT + "/x?service=git-upload-pack"),
+    ):
+        assert fetch(proxy, session, method=method, path=path).status == 200, path
+        assert negotiate(proxy, session).status == 403, path
+    assert discover(proxy, session).status == 200
+    assert negotiate(proxy, session).status == 200
+    assert negotiate(proxy, session, body=COMMAND).status == 200
+    assert negotiate(proxy, session, body=b"0000").status == 200
+    assert negotiate(proxy, other).status == 403
+    # A session remembers a bounded number of them; the one asked about longest ago goes first.
+    monkeypatch.setattr(proxy_module, "MAX_OFFERED", 2)
+    for repository in ("/a/one", "/a/two"):
+        assert discover(proxy, session, repository=repository).status == 200
+        assert discover(proxy, session, repository="/a/one").status == 200
+    assert discover(proxy, session, repository="/a/three").status == 200
+    kept = {
+        repository: negotiate(proxy, session, path=repository + FETCH).status
+        for repository in (GIT, "/a/one", "/a/two", "/a/three")
+    }
+    assert kept == {GIT: 403, "/a/one": 200, "/a/two": 403, "/a/three": 200}
+
+
+@pytest.mark.invariant("INV-COD-16")
+@pytest.mark.parametrize(
+    "repository,fetched",
+    [
+        ("/octocat/Hello-World", True),
+        ("/group/sub.group/project.git", True),
+        ("/~owner/repo", True),
+        ("/team/My%20Project/_git/repo+x", True),
+        ("/%E4%B8%AD%E6%96%87/repo.git", True),
+        pytest.param("/" + "r" * 1_023, True, id="a path of 1,024 characters"),
+        pytest.param("/" + "r" * 1_024, False, id="a path of 1,025 characters"),
+        ("//repo.git", False),
+        ("/a//repo.git", False),
+        ("/a/./repo.git", False),
+        ("/a/../repo.git", False),
+        ("/a/%2e%2e/repo.git", False),
+        ("/a%2Frepo.git", False),
+        ("/a%5Crepo.git", False),
+        ("/a%00/repo.git", False),
+        ("/a%3Fb/repo.git", False),
+        ("/a%/repo.git", False),
+        ("/a;b=c/repo.git", False),
+        ("/a#/repo.git", False),
+        ("/a\\repo.git", False),
+    ],
+)
+def test_a_fetch_names_its_repository_as_every_host_reads_it(
+    proxy, upstream, repository, fetched
+):
+    """The host offers each of them; a path that hosts read in more than one way gets no fetch."""
+    session = proxy.open()
+    assert discover(proxy, session, repository=repository).status == 200
+    answer = negotiate(proxy, session, path=repository + FETCH)
+    assert answer.status == (200 if fetched else 403)
+    assert [seen.method for seen in upstream.seen] == ["GET", "POST"][: 1 + fetched]
+
+
+@pytest.mark.invariant("INV-COD-16")
+def test_of_a_requests_headers_only_what_a_download_uses_reaches_the_host(
+    proxy, upstream
+):
+    """Whatever the others are named: a list of names to refuse would never be whole."""
+    used = {
+        "accept": "application/vnd.pypi.simple.v1+json, text/html; q=0.1",
+        "accept-encoding": "gzip, deflate",
+        "accept-language": "en, *;q=0.9",
+        "cache-control": "max-age=0",
+        "cargo-protocol": "version=1",
+        "git-protocol": "version=2",
+        "if-match": '"a"',
+        "if-modified-since": "Tue, 22 Dec 2026 00:00:00 GMT",
+        "if-none-match": 'W/"b"',
+        "if-range": '"c"',
+        "if-unmodified-since": "Tue, 22 Dec 2026 00:00:00 GMT",
+        "pragma": "no-cache",
+        "range": "bytes=0-1023",
+        "user-agent": "pip/25.0.1",
+    }
+    others = [
+        (name, HEADER_CANARY)
+        for name in (
+            "Api-Token",
+            "Content-Encoding",
+            "Content-Type",
+            "Cookie",
+            "Forwarded",
+            "From",
+            "Origin",
+            "Referer",
+            "X-Forwarded-Host",
+            "X-HTTP-Method",
+            "X-HTTP-Method-Override",
+            "X-Method-Override",
+            "X-Original-URL",
+            "X-Secret",
+        )
+    ]
+    session = proxy.open()
+    given = [("Host", "pypi.org"), *others, *used.items()]
+    for method in ("GET", "HEAD"):
+        assert fetch(proxy, session, method=method, headers=given).status == 200
+        assert upstream.seen[-1].headers == {"host": "pypi.org", **used}
+    # One that the request's own Connection names is for the proxy alone.
+    fetch(proxy, session, headers=[*given, ("Connection", "keep-alive, Range")])
+    assert set(upstream.seen[-1].headers) == {"host", *used} - {"range"}
+    # A fetch has the two that describe its body as well, and its length.
+    assert discover(proxy, session).status == 200
+    body = gzip.compress(ASKED)
+    given = [
+        (name, value) for name, value in others if not name.startswith("Content-")
+    ] + [
+        ("Accept", "application/x-git-upload-pack-result"),
+        ("Content-Encoding", "gzip"),
+        ("Content-Type", NEGOTIATION),
+        ("Git-Protocol", "version=2"),
+        ("User-Agent", "git/2.43.0"),
+    ]
+    assert negotiate(proxy, session, headers=tuple(given), body=body).status == 200
+    assert upstream.seen[-1].headers == {
+        "host": "pypi.org",
+        "accept": "application/x-git-upload-pack-result",
+        "content-encoding": "gzip",
+        "content-length": str(len(body)),
+        "content-type": NEGOTIATION,
+        "git-protocol": "version=2",
+        "user-agent": "git/2.43.0",
+    }
+
+
+@pytest.mark.invariant("INV-COD-16")
+@pytest.mark.parametrize(
+    "sent,forwarded",
+    [
+        ('pip/25.0.1 {"ci":null,"installer":{"name":"pip"}}', "pip/25.0.1"),
+        ("uv/0.5.11 {}", "uv/0.5.11"),
+        ("npm/10.9.2 node/v22.12.0 linux x64 workspaces/false", "npm/10.9.2"),
+        ("cargo/1.86.0-nightly (9a7b1c0 2025-01-01)", "cargo/1.86.0"),
+        ("bundler/2.5.22 rubygems/3.5.22 (x86_64) command/install", "bundler/2.5.22"),
+        ("Apache-Maven/3.9.9 (Java 21.0.5; Linux 6.1)", "Apache-Maven/3.9.9"),
+        ("Go-http-client/1.1", "Go-http-client/1.1"),
+        ("node", "node"),
+        ("node/v22.12.0", "node/v22.12.0"),
+        ("git/2.39.5 (Apple Git-154)", "git/2.39.5"),
+        ("git/oxide-0.66.0", "git/2"),
+        ("JGit/6.10.0.202406032230-r", "JGit/6.10.0"),
+        ("pip/" + HEADER_CANARY, "pip"),
+        ("(" + HEADER_CANARY + ") pip/25.0", None),
+        ("a" * 33 + "/1.0", None),
+        ("1.0", None),
+    ],
+)
+def test_a_client_is_named_to_the_host_by_its_name_and_version_alone(
+    proxy, upstream, sent, forwarded
+):
+    session = proxy.open()
+    headers = [("Host", "pypi.org"), ("User-Agent", sent)]
+    assert fetch(proxy, session, headers=headers).status == 200
+    assert upstream.seen[-1].headers.get("user-agent") == forwarded
+
+
+# --- a real git --------------------------------------------------------------------------------------
+
+
+class Relay:
+    """The guest's relay: plain TCP on loopback to the session's socket, deciding nothing."""
+
+    def __init__(self, socket_path: Path):
+        self.socket_path = str(socket_path)
+        self.listener = socket.create_server(("127.0.0.1", 0))
+        self.port = self.listener.getsockname()[1]
+        threading.Thread(target=self._serve, daemon=True).start()
+
+    def _serve(self) -> None:
+        while True:
+            try:
+                client, _ = self.listener.accept()
+            except OSError:
+                return
+            guest = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            guest.connect(self.socket_path)
+            for source, sink in ((client, guest), (guest, client)):
+                threading.Thread(
+                    target=self._pump, args=(source, sink), daemon=True
+                ).start()
+
+    @staticmethod
+    def _pump(source: socket.socket, sink: socket.socket) -> None:
+        try:
+            while data := source.recv(65_536):
+                sink.sendall(data)
+            sink.shutdown(socket.SHUT_WR)
+        except OSError:
+            pass
+
+    def close(self) -> None:
+        self.listener.close()
+
+
+def run_git(*arguments: str, cwd: Path | None = None, stdin=None, **environ) -> str:
+    done = subprocess.run(  # nosec B603 - a real git, fixed arguments
+        [GIT_PROGRAM, *arguments],
+        cwd=cwd,
+        stdin=stdin,
+        env={
+            "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+            "HOME": tempfile.gettempdir(),
+            "LC_ALL": "C",
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_TERMINAL_PROMPT": "0",
+            "GIT_AUTHOR_NAME": "Coding agent",
+            "GIT_AUTHOR_EMAIL": "agent@example.invalid",
+            "GIT_COMMITTER_NAME": "Coding agent",
+            "GIT_COMMITTER_EMAIL": "agent@example.invalid",
+            **environ,
+        },
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert done.returncode == 0, f"git {' '.join(arguments)}:\n{done.stderr}"
+    return done.stdout.strip()
+
+
+@pytest.fixture
+def hosted(upstream, tmp_path) -> Path:
+    """A repository of a listed host, and the working copy that adds commits to it."""
+    upstream.repositories = tmp_path / "host"
+    bare = upstream.repositories / GIT[1:]
+    work = tmp_path / "work"
+    run_git("init", "--quiet", "--bare", "--initial-branch=main", str(bare))
+    for setting in ("allowFilter", "allowAnySHA1InWant"):
+        run_git("config", f"uploadpack.{setting}", "true", cwd=bare)
+    run_git("init", "--quiet", "--initial-branch=main", str(work))
+    run_git("remote", "add", "host", str(bare), cwd=work)
+    commit(work, "first", 3)
+    return work
+
+
+def commit(work: Path, name: str, number: int) -> None:
+    for index in range(number):
+        (work / f"{name}-{index}.txt").write_text(f"{name} {index}\n")
+        run_git("add", ".", cwd=work)
+        run_git("commit", "--quiet", "-m", f"{name} {index}", cwd=work)
+    run_git("push", "--quiet", "host", "main", cwd=work)
+
+
+@needs_git
+@pytest.mark.invariant("INV-COD-16")
+@pytest.mark.parametrize("version", ["0", "2"])
+def test_a_real_git_clones_and_fetches_through_the_proxy(
+    proxy, upstream, hosted, tmp_path, version
+):
+    """Whole, shallow and partial clones, a fetch with a long negotiation (which git compresses)
+    and one that git sends in pieces after it has asked whether it may."""
+    session = proxy.open()
+    relay = Relay(proxy.directory(session) / "egress.sock")
+    environ = {
+        "HTTPS_PROXY": f"http://127.0.0.1:{relay.port}",
+        "GIT_SSL_CAINFO": str(proxy.directory(session) / "ca.pem"),
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "protocol.version",
+        "GIT_CONFIG_VALUE_0": version,
+    }
+    source = "https://github.com" + GIT
+    try:
+        listed = run_git("ls-remote", source, "refs/heads/main", **environ)
+        assert listed.split()[0] == run_git("rev-parse", "main", cwd=hosted)
+        for name, options in (
+            ("whole", ()),
+            ("shallow", ("--depth", "1")),
+            ("partial", ("--filter=blob:none",)),
+        ):
+            clone = tmp_path / name
+            run_git("clone", "--quiet", *options, source, str(clone), **environ)
+            assert (clone / "first-2.txt").read_text() == "first 2\n"
+        run_git("fetch", "--quiet", "--unshallow", cwd=tmp_path / "shallow", **environ)
+        assert run_git("rev-list", "--count", "HEAD", cwd=tmp_path / "shallow") == "3"
+        # Thousands of commits of the clone's own, which git tells the host about, more at a
+        # time as it finds none that the host has.
+        clone = tmp_path / "whole"
+        start = run_git("rev-parse", "HEAD", cwd=clone)
+        (tmp_path / "own").write_text(
+            "".join(
+                f"commit refs/heads/main\ncommitter a <a@example.invalid> {when} +0000\n"
+                "data 0\n" + (f"from {start}\n" if when == 2_000_000_000 else "")
+                for when in range(2_000_000_000, 2_000_005_000)
+            )
+        )
+        with open(tmp_path / "own", "rb") as stream:
+            run_git("fast-import", "--quiet", cwd=clone, stdin=stream)
+        for name, options in (
+            ("second", ()),
+            ("third", ("-c", "http.postBuffer=66000")),
+        ):
+            commit(hosted, name, 1)
+            run_git(*options, "fetch", "--quiet", "origin", cwd=clone, **environ)
+            fetched = run_git("rev-parse", "origin/main", cwd=clone)
+            assert fetched == run_git("rev-parse", "main", cwd=hosted)
+    finally:
+        relay.close()
+    posts = [seen for seen in upstream.seen if seen.method == "POST"]
+    assert any(seen.headers.get("content-encoding") == "gzip" for seen in posts)
+    # What git asks before it sends more than its buffer holds, and what it sends then.
+    asked = [index for index, seen in enumerate(posts) if seen.body == b"0000"]
+    assert max(len(posts[index + 1].body) for index in asked) > 66_000
+    protocols = {seen.headers.get("git-protocol") for seen in posts}
+    assert ("version=2" in protocols) == (version == "2")
+    closed = proxy.command({"op": "close", "session": session})
+    assert closed["refused"] == 0 and closed["requests"] == len(upstream.seen)
 
 
 @pytest.mark.invariant("INV-COD-16")
@@ -1269,7 +1930,8 @@ def test_the_work_on_a_requests_headers_grows_with_their_number_and_no_faster(
     proxy, upstream, monkeypatch
 ):
     """The guest writes the head, thousands of headers if it wants to, and one event loop serves
-    every session: what the head's ``Connection`` names is read once, not for each header."""
+    every session: what the head's ``Connection`` names is read once, not for each header.
+    """
     read = proxy_module._connection_tokens
     reads: list = []
 
@@ -1278,8 +1940,8 @@ def test_the_work_on_a_requests_headers_grows_with_their_number_and_no_faster(
         return read(headers)
 
     monkeypatch.setattr(proxy_module, "_connection_tokens", counted)
-    extra = [(f"X-Hop-{number}", "dropped") for number in range(500)]
-    named = ", ".join(name for name, _value in extra)
+    extra = [("Accept", f"dropped/{number}") for number in range(500)]
+    named = ", ".join(f"X-Hop-{number}" for number in range(500)) + ", Accept"
     session = proxy.open()
     got = fetch(
         proxy,
@@ -1288,13 +1950,12 @@ def test_the_work_on_a_requests_headers_grows_with_their_number_and_no_faster(
             ("Host", "pypi.org"),
             ("Connection", named),
             *extra,
-            ("X-Kept", "given"),
+            ("Accept-Encoding", "gzip"),
         ],
     )
     assert got.status == 200
     (seen,) = upstream.seen
-    assert not [name for name in seen.headers if name.startswith("x-hop-")]
-    assert seen.headers["x-kept"] == "given"
+    assert seen.headers == {"host": "pypi.org", "accept-encoding": "gzip"}
     assert reads == [503]
 
 
@@ -1356,16 +2017,12 @@ def test_bytes_in_are_bounded_during_and_after_a_download(start_proxy, upstream)
 def test_bytes_out_are_bounded_before_they_are_sent(start_proxy, upstream):
     proxy = start_proxy(EgressBounds(bytes_out=3_000))
     session = proxy.open()
-    pack = GIT + "/git-upload-pack"
-    first = fetch(
-        proxy, session, method="POST", path=pack, headers=None, body=b"y" * 1_500
-    )
-    assert first.status == 200
-    second = fetch(
-        proxy, session, method="POST", path=pack, headers=None, body=b"z" * 1_500
-    )
-    assert second.status == 0  # the tunnel is cut, nothing more is sent
-    assert [len(seen.body) for seen in upstream.seen] == [1_500]
+    assert discover(proxy, session).status == 200
+    body = pkt("want " + "y" * 1_491)
+    assert negotiate(proxy, session, body=body).status == 200
+    # The tunnel is cut, nothing more is sent.
+    assert negotiate(proxy, session, body=body).status == 0
+    assert [len(seen.body) for seen in upstream.seen] == [0, 1_500]
     closed = proxy.command({"op": "close", "session": session})
     assert 1_500 < closed["bytes_out"] <= 3_000 and closed["refused"] == 1
 
@@ -1395,7 +2052,14 @@ def test_log_lines_name_the_host_and_never_a_path_a_query_a_header_or_a_body(
             ("Cookie", HEADER_CANARY),
         ],
     )
-    tunnel.request("POST", GIT + "/git-upload-pack", None, BODY_CANARY.encode())
+    offered = f"/{PATH_CANARY}.git"
+    tunnel.request("GET", offered + DISCOVERY)
+    tunnel.request(
+        "POST",
+        offered + FETCH,
+        [("Host", "pypi.org"), ("Content-Type", NEGOTIATION)],
+        pkt("want " + BODY_CANARY),
+    )
     tunnel.request("POST", f"/{PATH_CANARY}?{QUERY_CANARY}", None, BODY_CANARY.encode())
     tunnel.close()
     # A tunnel's target is shown only when it is a host name: never what follows it.
@@ -1410,6 +2074,7 @@ def test_log_lines_name_the_host_and_never_a_path_a_query_a_header_or_a_body(
         assert canary not in logged, canary
     lines = request_lines(caplog)
     assert [(line["method"], line["status"]) for line in lines] == [
+        ("GET", 200),
         ("GET", 200),
         ("POST", 200),
         ("POST", 403),
@@ -1426,6 +2091,7 @@ def test_log_lines_name_the_host_and_never_a_path_a_query_a_header_or_a_body(
             "bytes_in", "bytes_out", "duration_ms", "count",
         }  # fmt: skip
     assert [line["outcome"] for line in lines] == [
+        "forwarded",
         "forwarded",
         "forwarded",
         rules.NOT_DOWNLOAD,

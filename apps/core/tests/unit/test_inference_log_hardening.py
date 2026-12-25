@@ -1,14 +1,56 @@
-"""Regression guard against direct customer payload logging in retained workers."""
+"""Regression guard against direct customer payload logging in the workers."""
 
 import ast
 from pathlib import Path
 
 import pytest
 
-WORKERS = (
-    Path(__file__).resolve().parents[2]
-    / "src/api/entities_api/orchestration/workers/base_workers"
+EVERY_WORKER = (
+    Path(__file__).resolve().parents[2] / "src/api/entities_api/orchestration/workers"
 )
+WORKERS = EVERY_WORKER / "base_workers"
+#: What the workers call what a Run is told and what it says.
+SAID = {
+    "ctx",
+    "cleaned_ctx",
+    "raw_ctx",
+    "chunk",
+    "decision_buffer",
+    "assistant_reply",
+    "accumulated",
+    "reasoning_reply",
+    "plan_buffer",
+    "payload",
+    "messages",
+    "wire_calls",
+}
+
+
+@pytest.mark.parametrize(
+    "path",
+    sorted(path for path in EVERY_WORKER.rglob("*.py") if "LOG." in path.read_text()),
+    ids=lambda path: path.stem,
+)
+def test_no_worker_logs_what_a_run_is_told_or_says(path):
+    for call in _log_calls(path):
+        for node in ast.walk(call):
+            if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "len":
+                node.args = []  # a length says nothing
+        assert not {
+            getattr(node, "id", None) or getattr(node, "attr", None)
+            for node in ast.walk(call)
+        } & {*SAID, "_decision_payload"}, (path.name, call.lineno)
+
+
+def _log_calls(path):
+    return [
+        node
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and isinstance(node.func.value, ast.Name)
+        and node.func.value.id == "LOG"
+    ]
 
 
 @pytest.mark.parametrize(
@@ -23,31 +65,8 @@ WORKERS = (
     ],
 )
 def test_worker_logs_do_not_serialize_customer_payloads(filename):
-    tree = ast.parse((WORKERS / filename).read_text(encoding="utf-8"))
-    forbidden = {
-        "ctx",
-        "cleaned_ctx",
-        "raw_ctx",
-        "chunk",
-        "decision_buffer",
-        "assistant_reply",
-        "accumulated",
-        "reasoning_reply",
-        "plan_buffer",
-        "payload",
-        "messages",
-        "wire_calls",
-        "e",
-        "exc",
-    }
-    calls = [
-        node
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Attribute)
-        and isinstance(node.func.value, ast.Name)
-        and node.func.value.id == "LOG"
-    ]
+    forbidden = {*SAID, "e", "exc"}
+    calls = _log_calls(WORKERS / filename)
     assert calls
     for call in calls:
         # Permit only counts and exception class names for these variables.

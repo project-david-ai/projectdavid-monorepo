@@ -25,12 +25,15 @@ before its account's quarantine is recorded while the erasure is pending, which 
 API, as the same completion in a second dialect (INV-INF-15), and since 2026-12-20 Anthropic's
 Messages API, as a third dialect under a prefix and a switch of its own (INV-INF-16), and since
 2026-12-21 the bridge policy that the platform ships is held to Core's completion caps
-(INV-INF-17). Its rules
-are the invariants `INV-INF-01` to `INV-INF-17` and the process invariants `PI-03`, `PI-04` and `PI-09` in
+(INV-INF-17). Since 2026-12-23 it also holds what the platform does with the prompt caches of the
+managed models' hosts: why they matter, which models have one and what a request must look like to be
+served from it are in [contracts/prompt-caching.md](contracts/prompt-caching.md), and INV-INF-18 keeps
+the owners apart who share such a cache and counts what it served and stored. Its rules
+are the invariants `INV-INF-01` to `INV-INF-18` and the process invariants `PI-03`, `PI-04` and `PI-09` in
 [contracts/invariants.md](contracts/invariants.md), proved by tests in
 `tests/invariants/test_inference_accounting.py`, `tests/invariants/test_credentials.py`,
-`tests/invariants/test_openai_compat.py` and `tests/invariants/test_managed_bridge_policy.py`. The
-code keeps every rule today.
+`tests/invariants/test_openai_compat.py`, `tests/invariants/test_managed_bridge_policy.py` and
+`tests/invariants/test_prompt_cache.py`. The code keeps every rule today.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -161,14 +164,17 @@ bearer and not refused_key and not read_only and not fine_tuned"`.
    unlisted model and a provider's model get the same `model_not_found`; a provider credential in
    the request is refused by name (INV-INF-08).
 2. **Given** a completion, **When** it succeeds, **Then** it is one claimed, admitted and settled
-   attempt of the owner, and its body or `[DONE]` is sent only after the settlement; **When** the
-   owner has no credit, **Then** 402 and the provider is never called; **When** the provider
-   confirms the request invalid (a value it refuses, or an input longer than the model's window,
-   answered `context_length_exceeded`), **Then** the hold is released; **When** the final usage is
-   missing, the settlement is not acknowledged or the provider refuses in any other way, **Then**
-   nothing is sent as done and the hold stays for reconciliation; **When** the caller leaves
-   before the end, **Then** the call still runs to its end and settles, and keeps the owner's
-   in-flight slot until then (INV-INF-09).
+   attempt of the owner, and its body or `[DONE]` is sent only after the provider's final usage is
+   on record and the billing service was asked to settle; **When** the owner has no credit,
+   **Then** 402 and the provider is never called; **When** the provider confirms the request invalid
+   (a value it refuses, or an input longer than the model's window, answered
+   `context_length_exceeded`), turns it away, finds no connection or fails with a server error before
+   a reply, **Then** the hold is released; **When** the final usage is missing or the provider fails
+   in any other way, **Then** nothing is sent as done and the hold stays for reconciliation; **When**
+   the billing service does not acknowledge the settlement of a whole reply, **Then** the reply is
+   sent all the same and its hold stays for the billing service to settle from the attempt's record;
+   **When** the caller leaves before the end, **Then** the call still runs to its end and settles,
+   and keeps the owner's in-flight slot until then (INV-INF-09).
 3. **Given** a request whose messages carry tool calls and results, **When** it is served, **Then**
    no Thread, Message, Run or Action exists afterwards, the model's tool call is returned to the
    caller, and no text of the request or the reply is in any table or log line (INV-INF-10).
@@ -183,13 +189,15 @@ bearer and not refused_key and not read_only and not fine_tuned"`.
    models and the models that `MODEL_LIMITS` names are served by the deployment's own inference,
    never by the managed billing service; a provider's model is never served (INV-INF-13).
 7. **Given** a request to `POST /v1/responses`, **Then** it is the same accounted completion as on
-   Chat Completions, its `response.completed` (or its body) comes only after settlement, the
+   Chat Completions, its `response.completed` (or its body) comes only after the settlement was
+   asked for, the
    caller's items reach the model in their order with each call's id, name and namespace kept, a
    field that names stored state is refused by name, nothing is stored whatever `store` says, and
    every field accepted without being applied is named (INV-INF-15).
 8. **Given** a request to `POST /anthropic/v1/messages`, where the operator turned the dialect
    on, **Then** it is the same accounted completion as on Chat Completions, its `message_delta`
-   and `message_stop` (or its body) come only after settlement, the caller's messages reach the
+   and `message_stop` (or its body) come only after the settlement was asked for, the caller's
+   messages reach the
    model in their order with each call's id kept, each call comes back whole with the input the
    model wrote, what only Anthropic's own service does and a tool reference are refused by name,
    a deferred tool is never offered, and every field accepted without being applied is named
@@ -200,8 +208,8 @@ bearer and not refused_key and not read_only and not fine_tuned"`.
 A user stops a Run, or leaves the page that shows it, while a managed model is answering; a
 turn ends without reading its stream on; a client leaves the OpenAI-compatible route halfway
 through a reply. The call runs to its end anyway, in a task of its own: its attempt is finalised
-with what the provider reported, and its hold settles (or is released when the provider confirms
-the request invalid), exactly as if it had been read to the end. The Run is cancelled at once as
+with what the provider reported, and its hold settles (or is released where no reply was
+served), exactly as if it had been read to the end. The Run is cancelled at once as
 before; only the model call in progress finishes (decided on 2026-12-18,
 [016](../016-coding-agent/research.md), D38).
 
@@ -228,6 +236,37 @@ settles it at once at the price of the reply, within its budget.
    `client_closed_request` (499); a managed call in the same case runs to its end as in the
    scenario above (INV-INF-14).
 
+### User Story 6 - A prompt cache that all owners share gives none of them away, and is counted (Priority: P1)
+
+Some hosts of the managed models keep what they computed for a prompt and charge a small part of the
+price when a later prompt begins with it. They keep it for the account, and every owner of a deployment
+reaches them through the operator's one account. An owner is served from their own requests and from
+nobody else's, and sees in the usage what was served and what was stored
+([contracts/prompt-caching.md](contracts/prompt-caching.md)).
+
+**Why this priority**: a reply that says `cached_tokens` for a text that its sender never sent before
+says that another customer sent it; and tokens that cost a thirtieth of the price, or a quarter more
+than it, must be settled as what they are.
+
+**Independent Test**: `cd tests/invariants && python -m pytest test_prompt_cache.py -k "owner or
+mark_stands or served_and_stored or every_managed_model"`.
+
+**Acceptance Scenarios**:
+
+1. **Given** two owners who send the same text to a managed model whose host may serve a prompt again,
+   **When** it goes there from a run, from the call that writes a summary or through one of the three
+   compatible routes, **Then** their requests begin differently and each owner's own begin alike
+   (INV-INF-18; GAP-88 closed 2026-12-23).
+2. **Given** such a request, **Then** its owner's mark stands at the head of the system message, which is
+   made when there is none, and of the first tool's description, all the rest is what the caller or the
+   run sent, and the mark holds nobody's id; **Given** a request without an owner, **Then** nothing is
+   claimed or sent (INV-INF-18).
+3. **Given** a host that reports input read from its cache and input written to it, **When** the call
+   ends, **Then** the attempt and the settlement hold both apart from the rest, and each compatible route
+   shows both where its dialect has a place for them (INV-INF-18; GAP-90 closed 2026-12-23).
+4. **Given** a managed model whose host is known to keep no prompt cache (the Qwen models), **When** its
+   usage reports cached input all the same, **Then** the call is not settled as done and its hold stays
+   for reconciliation, so the change is noticed at the first call (INV-INF-18).
 
 ### Edge Cases
 
@@ -240,6 +279,10 @@ settles it at once at the price of the reply, within its budget.
   end lock their row, and each takes the owner's row first. SQLite ignores row locks, so these meet on
   a MySQL server, at each step of both. The first run found that a revocation failed there when a call
   that uses the key was just beginning, and the key stayed in use (GAP-78).
+- An owner writes another owner's mark into a prompt: it stands behind their own, so the request begins
+  like none of the other's and is served nothing of them.
+- An owner's own requests may serve one another, on purpose, whichever of their keys or threads they come
+  from. What a caller says about caching (`prompt_cache_key`, `cache_control`) changes nothing (GAP-52).
 - The process stops while a managed call whose reader left is still running: the call is
   cancelled with the process, its attempt ends `cancelled` and its hold stays for
   reconciliation, as for any call the process dies in. A process that is killed instead leaves
@@ -287,20 +330,28 @@ settles it at once at the price of the reply, within its budget.
 - **FR-012** (route billing): Each completion of a managed model through the route MUST be exactly
   one accounted attempt of the key's owner through the managed transport; nothing MUST be
   dispatched without admission, and the body or `[DONE]` MUST be sent only after the provider's
-  final usage and an acknowledged settlement; a request that the provider confirms invalid (a value
-  it refuses, or an input longer than the model's window) MUST release its hold, and any other
-  refusal MUST keep it for reconciliation; a caller who leaves MUST NOT cut the call short, and
+  final usage is on record and the billing service was asked to settle; a reply whose settlement it
+  does not acknowledge MUST be sent all the same, and its hold kept for the billing service to
+  settle from that record. A request that the provider confirms invalid (a value it refuses, or an
+  input longer than the model's window), one that it turned away (HTTP 429), one that found no
+  connection and one that it failed with a server error before a reply began MUST release their hold
+  at once (the operator bears such a call if the provider charges for it nevertheless), and any
+  other failure MUST keep it for reconciliation; a reply that was cut off or withheld in part MUST be handed
+  over as far as it came, with its finish reason, wherever it ended, and written whatever text it
+  holds; a caller who leaves MUST NOT cut the call short, and
   the call MUST keep the owner's in-flight slot until it ends. Invariant: INV-INF-09.
 - **FR-013** (route statelessness): The route MUST create no Thread, Message, Run or Action, MUST
   execute no tool, and MUST NOT store or log any text of the request or the reply.
   Invariant: INV-INF-10.
 - **FR-014** (route parameters and errors): The route MUST refuse unknown parameters and
-  parameters it cannot honour for the model (such as `stop`), naming them; MUST name the
+  parameters it cannot honour for the model (such as `stop`), naming them, and a body that no reply
+  could repeat (nested deeper than 200 levels, or with a number that JSON cannot carry); MUST take back
+  every message that it has answered with; MUST name the
   parameters it accepts without applying; and MUST answer every error with an OpenAI error object
   with a fixed text. Invariant: INV-INF-11.
-- **FR-015** (route limits): The body size, the message and tool counts, the completion budget and
-  the owner's completions in flight MUST be checked before the attempt is claimed.
-  Invariant: INV-INF-12.
+- **FR-015** (route limits): The body size, the message and tool counts, the completion budget, what Core
+  itself sends a managed vision model at most and the owner's completions in flight MUST be checked before
+  the attempt is claimed, and a refusal MUST say what was met. Invariant: INV-INF-12.
 - **FR-016** (route sources): The route MUST serve the deployment's own open models only when the
   operator turns `local` on, MUST send such a call only to the deployment's own inference and
   never to the managed billing service, and MUST never serve a provider's model.
@@ -308,7 +359,7 @@ settles it at once at the price of the reply, within its budget.
 - **FR-017** (calls run to their end): A managed call MUST run to its end whoever stops reading
   it (a Run stopped or cancelled, a closed stream, a turn that ends, a client that leaves the
   route): its attempt MUST be finalised with what the provider reported and its hold settled, or
-  released when the provider confirms the request invalid, also after its Run was cancelled;
+  released where no reply was served, also after its Run was cancelled;
   nothing more MUST reach the reader that left, and only a shutdown of the process MUST cancel it.
   A call to a model of the `local` source has no hold to settle, and is the one that MUST NOT run
   for nobody: the route of a reply that is sent whole MUST ask, at least once in every keepalive,
@@ -316,14 +367,16 @@ settles it at once at the price of the reply, within its budget.
   MUST end the call and give its slot back (tasks T016, 016: T091). Invariant: INV-INF-14.
 - **FR-018** (the Responses API): `POST /v1/responses` MUST be the route's own completion in a
   second dialect: the same key, sources, checks before anything is spent, slot, admission and
-  settlement, with its terminal event or body only after settlement; it MUST send the caller's
+  settlement, with its terminal event or body only after the settlement was asked for; it MUST send
+  the caller's
   items to the model in their order, keep each call's id, name and namespace, refuse stored state
   by name, store nothing whatever `store` says, run no tool and name every field it accepts
   without applying. Invariant: INV-INF-15.
 - **FR-019** (the Anthropic Messages API): `POST /anthropic/v1/messages` MUST be the route's own
   completion in a third dialect, mounted only by its own switch and never in place of Core's own
   `POST /v1/messages`: the same key, sources, checks before anything is spent, slot, admission
-  and settlement, with its stop reason, usage and end (or its body) only after settlement; it
+  and settlement, with its stop reason, usage and end (or its body) only after the settlement was
+  asked for; it
   MUST send the caller's messages to the model in their order, keep each call's id, return each
   call whole with the input the model wrote, run no tool and load none on demand, store nothing,
   and name every field it accepts without applying. Invariant: INV-INF-16.
@@ -335,6 +388,14 @@ settles it at once at the price of the reply, within its budget.
   whose Assistant leaves the maximum on Auto is the cap itself) is then never refused by the billing
   service for a ceiling, and a call above it, which Core's client and the route refuse before
   anything is spent, never reaches it. Invariant: INV-INF-17; INV-INF-08 and INV-INF-09 restated.
+- **FR-021** (one prompt cache for all owners; 016: T114, built on 2026-12-23): Core's catalogue MUST
+  say of each managed model whether its host may serve the start of a prompt again. Every request to
+  such a model, whichever way it came, MUST begin with a mark that is its owner's alone and tells the
+  provider nobody's id; nothing else of the request may change, and a request without an owner MUST NOT
+  be claimed or sent. The input that the host read from its cache and the input that it wrote there MUST
+  be recorded, settled and shown to the callers of the compatible routes as such; a report of either for
+  a model of which the catalogue does not say so, and of written tokens for a model that has no price for
+  them, MUST NOT be settled. Contract: contracts/prompt-caching.md. Invariant: INV-INF-18.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -350,20 +411,24 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 20 invariants of this context (17 aggregate, 3 process) are proved by at least
-  one test (77 test functions: 9 in `test_inference_accounting.py`, 6 in `test_credentials.py`, 52
-  in `test_openai_compat.py`, 3 in `test_coding_condensation.py`, 3 in
-  `test_managed_bridge_policy.py` and 4 in `test_mysql_meetings.py`); checked by `test_registry.py`.
-- **SC-002**: All 135 required accounting mutants are killed (M-INF-01 to M-INF-13, M-PI03-01,
-  M-PI03-02, M-PI04-01, M-PI09-01, M-INF02-01 to M-INF02-04, M-INF08-01 to M-INF13-04, M-INF14-01
-  to M-INF14-16, M-INF15-01 to M-INF15-22, M-INF16-01 to M-INF16-39 and M-INF17-01 to M-INF17-06);
+- **SC-001**: All 21 invariants of this context (18 aggregate, 3 process) are proved by at least
+  one test (94 test functions: 9 in `test_inference_accounting.py`, 6 in `test_credentials.py`, 60
+  in `test_openai_compat.py`, 3 in `test_coding_condensation.py`, 3 in `test_coding_model_calls.py`, 3 in
+  `test_managed_bridge_policy.py`, 4 in `test_mysql_meetings.py` and 6 in `test_prompt_cache.py`);
+  checked by `test_registry.py`.
+- **SC-002**: All 195 required accounting mutants are killed (M-INF-01 to M-INF-13, M-PI03-01,
+  M-PI03-02, M-PI04-01, M-PI09-01, M-INF02-01 to M-INF02-04, all of M-INF08 to M-INF13, M-INF14-01
+  to M-INF14-16, M-INF15-01 to M-INF15-22, M-INF16-01 to M-INF16-39, M-INF17-01 to M-INF17-06 and
+  M-INF18-01 to M-INF18-20);
   checked by `python mutation/run_kill_list.py --context accounting`, and with `--mysql` for M-INF-13
   and M-INF02-04.
 - **SC-003**: The context keeps zero open gaps; any new gap fails the registry until it is
   catalogued with a test. GAP-52 (2026-12-19, the route), GAP-54 (2026-12-19, an Agent Mode
   Run's calls refused by the usage ledger), GAP-70 (2026-12-21, a body with an unexpected JSON
-  value) and this context's part of GAP-78 (2026-12-22, a revocation that met a call) were found and
-  closed the same day.
+  value), this context's part of GAP-78 (2026-12-22, a revocation that met a call), GAP-88 and GAP-90
+  (2026-12-23, a prompt cache that did not tell owners apart, and written tokens that no caller saw),
+  and GAP-109, GAP-112 and GAP-114 to GAP-116 (the same day, what the calls to a model and the compatible
+  routes promise and did not hold at their edges) were found and closed the same day.
 
 ## Assumptions
 
@@ -371,7 +436,11 @@ Full model: [data-model.md](data-model.md).
   (AGENTS.md forbade edits under `apps/` until the cutover); since Core releases from this
   monorepo, changes land here (the legacy `projectdavid-core` repository is archived).
 - Inference providers are infrastructure; the suite never calls one, and keys are generated at
-  test time, never committed.
+  test time, never committed. What a host's prompt cache does is taken from its documentation and, for
+  Ergo 1.0, from 38 calls that were made for it and from five real coding Runs (016 research O43 and O44);
+  the suite proves what Core sends and counts, never that a host serves it again.
+- Core holds no price. What a token read from a cache or written to it costs is the billing service's to
+  say, and Core tells it which tokens were which.
 - The encryption key (`PROJECT_DAVID_CREDENTIAL_KEY`, a Fernet key) and the fingerprint key
   (`PROJECT_DAVID_PROVIDER_KEY_HMAC_KEY`) are deployment configuration; their rotation is out of
   scope.

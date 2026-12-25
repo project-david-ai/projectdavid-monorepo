@@ -9,6 +9,17 @@ from typing import Any, AsyncGenerator
 from dotenv import load_dotenv
 from projectdavid_common.utilities.logging_service import LoggingUtility
 
+from src.api.entities_api.clients.call_faults import (
+    AnswerFrames,
+    BrokenAnswer,
+    ProviderFault,
+    UnreadCall,
+    broke_off,
+    finish_word,
+    not_whole,
+    server_words,
+)
+
 load_dotenv()
 LOG = LoggingUtility()
 
@@ -49,6 +60,74 @@ except ImportError:
         "DeltaNormalizer: Rust accelerator not found — running pure Python. "
         "Build with:  cd rust/delta_normalizer && maturin develop --release"
     )
+
+
+#: How a tool call begins that stands in a reply's words, where nobody reads it: a bare JSON one, and
+#: those of open-weight models in forms of their own, which their server should have read.
+_CALL_IN_THE_WORDS = re.compile(
+    r'\{\s*"name"\s*:\s*"[^"]+"\s*,\s*"arguments"\s*:'
+    r"|<\|tool_call_argument_begin\|>|<\|channel\|>commentary[^{]*<\|message\|>\s*\{"
+    r"|<｜tool▁call▁begin｜>|<｜DSML｜|<\|python_tag\|>|\[TOOL_CALLS\]|<function="
+)
+#: A call's parameters written as tags, with what they hold.
+_PARAMETER = re.compile(
+    r"<(?:｜DSML｜)?parameter\b[^<>]*>.*?</(?:｜DSML｜)?parameter>", re.DOTALL
+)
+#: The other marks that a call is written with: tags, special tokens, code fences.
+_CALL_MARKS = re.compile(r"```\w*|<[^<>]*>")
+#: A word. Chinese, Japanese and Korean stand without spaces, so each of their signs is one.
+_SIGNS = r"\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af"
+_WORD = re.compile(rf"[{_SIGNS}]|[^\s{_SIGNS}]+")
+
+
+def _beside_its_values(text: str) -> str:
+    """``text`` without what stands in braces or brackets. A value that never ends takes the rest."""
+    kept, depth, quoted, escaped = [], 0, False, False
+    for char in text:
+        if not depth:
+            if char in "{[":
+                depth = 1
+            else:
+                kept.append(char)
+        elif quoted:
+            quoted = escaped or char != '"'
+            escaped = not escaped and char == "\\"
+        elif char == '"':
+            quoted = True
+        elif char in "{[":
+            depth += 1
+        elif char in "}]":
+            depth -= 1
+    return "".join(kept)
+
+
+class _CallsBegun:
+    """The tool calls that a reply began, those that nobody can read among them.
+
+    The same call can come twice, as data and in the text, and a worker runs it once. So calls with
+    the same name and arguments count once, and the count is never above the number of calls that a
+    worker finds in a reply of which it can read each one.
+    """
+
+    def __init__(self) -> None:
+        self._calls: set = set()
+
+    def __len__(self) -> int:
+        return len(self._calls)
+
+    def add(self, name: Any = None, arguments: Any = None) -> None:
+        """One call as it came. One without a name or whose arguments are no JSON object is like
+        no other."""
+        try:
+            if isinstance(arguments, str):
+                arguments = json.loads(arguments.strip() or "{}")
+        except ValueError:
+            arguments = None
+        self._calls.add(
+            (name, json.dumps(arguments, sort_keys=True))
+            if name and isinstance(arguments, dict)
+            else object()
+        )
 
 
 class DeltaNormalizer:
@@ -118,6 +197,42 @@ class DeltaNormalizer:
 
         return None
 
+    @staticmethod
+    def _is_a_lost_call(block: str, closed: bool = True) -> bool:
+        """Whether a tagged block that cannot be read was meant as a call. A reply may also name
+        the tags in its words, and what stands between or behind them is no call then.
+        """
+        if closed:
+            return any(mark in block for mark in "{[<")
+        return block.lstrip().startswith(("{", "[", "<"))
+
+    @classmethod
+    def _ends_with_a_call(cls, text: str) -> bool:
+        """Whether a reply's words end with a call. One that goes on behind it speaks of it."""
+        text = text.rpartition(cls.TH_END)[2].strip()
+        asks_for_its_result = text.endswith("<|eom_id|>")  # Llama's end of a call
+        text = text.removesuffix(cls.MD_END).rstrip()
+        if not text.endswith(("}", "]", ">")):
+            return False
+        last = None
+        for last in _CALL_IN_THE_WORDS.finditer(text):
+            pass
+        if last is None:
+            return False
+        # GPT-OSS: the mark takes in the brace that opens the arguments
+        mark = last.group()
+        # ends that only a call has, whatever it holds
+        if asks_for_its_result and mark == "<|python_tag|>":
+            return True
+        if mark == "<function=" and text.endswith("</function>"):
+            return True
+        begins = last.start()
+        if mark.endswith("{") and not mark.startswith("{"):
+            begins = last.end() - 1
+        rest = _beside_its_values(_PARAMETER.sub(" ", text[begins:]))
+        # a function's name, and the word "function" before it, at most
+        return len(_WORD.findall(_CALL_MARKS.sub(" ", rest))) <= 2
+
     # ── Rust-accelerated buffer processor ────────────────────────────────────
     @classmethod
     def _process_buffer_rs(
@@ -139,6 +254,8 @@ class DeltaNormalizer:
         The Rust layer emits "tool_call_raw_xml" events when it finishes an
         xml-tool block.  We intercept those here and convert them to proper
         "tool_call" events via _extract_json, keeping JSON parsing in Python.
+        A block that cannot be read becomes an "unread_block" event, which the
+        caller counts and does not hand on.
         """
         state_int = _PY_STATE_TO_INT.get(state_str, _RS.ST_CONTENT)
 
@@ -171,8 +288,11 @@ class DeltaNormalizer:
                     )
                 else:
                     LOG.warning(
-                        "Rust: failed to extract JSON from xml buffer. payload: %s",
-                        ev["content"],
+                        "Rust: failed to extract JSON from xml buffer of %d characters.",
+                        len(ev["content"]),
+                    )
+                    events_out.append(
+                        {"type": "unread_block", "content": ev["content"]}
                     )
             else:
                 events_out.append(ev)
@@ -303,7 +423,7 @@ class DeltaNormalizer:
                 "arguments": json.dumps(value["arguments"], allow_nan=False),
             }
         except (ValueError, TypeError, RecursionError):
-            raise ValueError("Invalid Ergo tool envelope") from None
+            raise UnreadCall("Invalid Ergo tool envelope") from None
 
     @classmethod
     async def async_iter_ergo_raw(
@@ -365,8 +485,14 @@ class DeltaNormalizer:
         ``cut_off_calls`` is a coding Run's (spec 016, INV-COD-11): a reply that its completion
         budget cut off (finish ``length``) with native tool calls under way hands the engine
         those calls, each with its arguments only when they are complete (else ``{}``), and
-        the engine answers them with the cut-off rule's text instead of executing them. A
-        stream with strict native tool calls refuses such a reply for every other Run.
+        the engine answers them with the cut-off rule's text instead of executing them. Without
+        a call it ends like any other, and the engine reads the reason (INV-COD-39). A stream
+        with strict native tool calls refuses such a reply for every other Run.
+
+        ``provider_finish`` also names the number of ``calls`` that the reply began, if any. A
+        call that cannot be read appears nowhere else, so the engine compares (INV-COD-39). Its
+        ``reason`` is Core's word (``finish_word``), and ``refusal`` where a coding Run's model
+        declined in the field that a protocol has for it and said nothing else.
         """
         # Structured transports have already parsed model control tokens.
         strict_native_tool_calls = strict_native_tool_calls or native_only
@@ -378,25 +504,29 @@ class DeltaNormalizer:
         last_finish_reason = None
         sse_done = False
         malformed_frame = False
+        declined = False
+        begun = _CallsBegun()
+        words = []
 
         pending_tool_calls: dict = defaultdict(
             lambda: {"index": 0, "function": {"name": "", "arguments": ""}}
         )
 
-        async for token in raw_stream:
+        answer = AnswerFrames(raw_stream)
+        async for token in answer:
             is_dict = isinstance(token, dict)
             delta = {}
             finish_reason = None
 
             if native_only and not is_dict:
-                raise ValueError("Invalid native inference frame")
+                raise BrokenAnswer("Invalid native inference frame")
             if is_dict:
                 if token.get("_projectdavid_sse_malformed") is True:
                     malformed_frame = True
                     continue
                 if token.get("_projectdavid_sse_done") is True:
                     if native_only and sse_done:
-                        raise ValueError("Duplicate native transport termination")
+                        raise BrokenAnswer("Duplicate native transport termination")
                     sse_done = True
                     malformed_frame = malformed_frame or bool(
                         token.get("malformed_frame")
@@ -407,37 +537,25 @@ class DeltaNormalizer:
                     if not isinstance(error, dict):
                         error = {"message": str(error)}
 
-                    def safe_detail(value):
-                        text = str(value or "")
-                        text = re.sub(
-                            r"(?i)\bBearer\s+[^\s,;]+", "Bearer [REDACTED]", text
-                        )
-                        text = re.sub(
-                            r"(?i)\b(?:api[_ -]?key|authorization|access[_ -]?token|secret)\s*[:=]\s*[^\s,;]+",
-                            "[REDACTED]",
-                            text,
-                        )
-                        return text[:1000]
-
                     LOG.error(
                         "PROVIDER_ERROR run=%s code=%r type=%r message=%r",
                         run_id,
-                        safe_detail(error.get("code")),
-                        safe_detail(error.get("type")),
-                        safe_detail(error.get("message")),
+                        server_words(error.get("code")),
+                        server_words(error.get("type")),
+                        server_words(error.get("message")),
                     )
-                    raise RuntimeError(
+                    raise (BrokenAnswer if answer.began else ProviderFault)(
                         "Provider returned an error in the inference stream"
                     )
                 if native_only:
                     choices = token.get("choices")
                     if sse_done or not isinstance(choices, list):
-                        raise ValueError("Invalid native inference choices")
+                        raise BrokenAnswer("Invalid native inference choices")
                     if not choices:
                         # Usage-only frames are valid before transport DONE.
                         continue
                     if len(choices) != 1 or not isinstance(choices[0], dict):
-                        raise ValueError("Invalid native inference choice")
+                        raise BrokenAnswer("Invalid native inference choice")
                     delta = choices[0].get("delta", {})
                     finish_reason = choices[0].get("finish_reason")
                 elif "done" in token or "message" in token or "response" in token:
@@ -460,6 +578,7 @@ class DeltaNormalizer:
                     delta = {"content": getattr(token, "response", "")}
                 if getattr(token, "done", False):
                     finish_reason = getattr(token, "done_reason", "stop")
+            finish_reason = finish_word(finish_reason)
 
             # 1. Native API fields (reasoning, tool_calls)
             if native_only and (
@@ -468,7 +587,7 @@ class DeltaNormalizer:
                 or last_finish_reason is not None
                 or sse_done
             ):
-                raise ValueError("Unexpected native inference frame")
+                raise BrokenAnswer("Unexpected native inference frame")
             if finish_reason:
                 last_finish_reason = finish_reason
             if isinstance(delta, dict):
@@ -480,6 +599,7 @@ class DeltaNormalizer:
                         r_content = alias
                 t_calls = delta.get("tool_calls")
                 seg = delta.get("content", "")
+                declined = declined or bool(delta.get("refusal"))
             else:
                 r_content = getattr(delta, "reasoning_content", None) or getattr(
                     delta, "thinking", None
@@ -496,7 +616,7 @@ class DeltaNormalizer:
                 or (seg is not None and not isinstance(seg, str))
                 or (t_calls is not None and not isinstance(t_calls, list))
             ):
-                raise ValueError("Invalid native inference delta")
+                raise BrokenAnswer("Invalid native inference delta")
 
             if r_content:
                 yield {"type": "reasoning", "content": r_content, "run_id": run_id}
@@ -510,7 +630,7 @@ class DeltaNormalizer:
                         or not isinstance(tc.get("function", {}), dict)
                         or tc.get("type", "function") != "function"
                     ):
-                        raise ValueError("Invalid native tool delta")
+                        raise BrokenAnswer("Invalid native tool delta")
                     if isinstance(tc, dict):
                         t_index = tc.get("index", 0)
                         call_id = tc.get("id")
@@ -534,7 +654,7 @@ class DeltaNormalizer:
                             fn_args is not None and not isinstance(fn_args, (str, dict))
                         )
                     ):
-                        raise ValueError("Invalid native tool fields")
+                        raise BrokenAnswer("Invalid native tool fields")
                     if isinstance(fn_args, dict):
                         fn_args = json.dumps(fn_args)
                     elif fn_args is None:
@@ -543,7 +663,9 @@ class DeltaNormalizer:
                     tool_data = pending_tool_calls[t_index]
                     if strict_native_tool_calls and call_id:
                         if tool_data.get("id", call_id) != call_id:
-                            raise ValueError("Native tool call changed its provider ID")
+                            raise BrokenAnswer(
+                                "Native tool call changed its provider ID"
+                            )
                         tool_data["id"] = call_id
                     if fn_name:
                         tool_data["function"]["name"] += fn_name
@@ -567,9 +689,11 @@ class DeltaNormalizer:
                     name = data["function"]["name"]
                     args = data["function"]["arguments"]
                     if strict_native_tool_calls and not name:
-                        raise ValueError(
+                        raise BrokenAnswer(
                             "Native tool call is missing its function name"
                         )
+                    if name or args.strip() not in ("", "{}"):
+                        begun.add(name, args)
                     if name:
                         content = {"name": name, "arguments": args}
                         if strict_native_tool_calls:
@@ -587,13 +711,14 @@ class DeltaNormalizer:
                 and finish_reason != "tool_calls"
                 and not (cut_off_calls and finish_reason == "length")
             ):
-                raise ValueError(
+                raise BrokenAnswer(
                     "Native tool call stream ended without tool_calls finish"
                 )
 
             if not seg:
                 continue
 
+            words.append(seg)
             if native_only:
                 yield {"type": "content", "content": seg, "run_id": run_id}
                 continue
@@ -613,6 +738,12 @@ class DeltaNormalizer:
                     )
                 )
                 for ev in events:
+                    if ev["type"] == "unread_block":
+                        if cls._is_a_lost_call(ev["content"]):
+                            begun.add()
+                        continue
+                    if ev["type"] == "tool_call":
+                        begun.add(**ev["content"])
                     yield ev
             else:
                 # ── Pure-Python fallback ───────────────────────────────────
@@ -828,6 +959,7 @@ class DeltaNormalizer:
                                     args = parsed.get("arguments", {})
                                     if isinstance(args, dict):
                                         args = json.dumps(args)
+                                    begun.add(name, args)
                                     yield {
                                         "type": "tool_call",
                                         "content": {"name": name, "arguments": args},
@@ -835,10 +967,11 @@ class DeltaNormalizer:
                                     }
                                 else:
                                     LOG.warning(
-                                        "Failed to extract valid JSON from XML buffer. "
-                                        "Payload: %s",
-                                        xml_tool_buffer,
+                                        "Failed to extract JSON from xml buffer of %d characters.",
+                                        len(xml_tool_buffer),
                                     )
+                                    if cls._is_a_lost_call(xml_tool_buffer):
+                                        begun.add()
                                 xml_tool_buffer = ""
                             continue
 
@@ -1079,7 +1212,16 @@ class DeltaNormalizer:
         # normalizer has no incomplete protocol state. Never override length,
         # content_filter, error, or another explicit finish reason.
         effective_finish_reason = last_finish_reason
-        if malformed_frame and effective_finish_reason in (None, "stop", "tool_calls"):
+        # A reply with a frame that cannot be read is no whole one, whatever word for its end
+        # its server has; one that already says it is none keeps its word, and so does
+        # ``length``, which its model can be told of.
+        if malformed_frame and (
+            effective_finish_reason is None
+            or not (
+                broke_off(effective_finish_reason)
+                or effective_finish_reason == "length"
+            )
+        ):
             effective_finish_reason = "malformed_sse"
         elif (
             sse_done
@@ -1100,26 +1242,32 @@ class DeltaNormalizer:
                     complete = False
                 if complete:
                     effective_finish_reason = "tool_calls"
+        if (
+            declined
+            and cut_off_calls
+            and effective_finish_reason == "stop"
+            and not (words or pending_tool_calls or begun)
+        ):
+            effective_finish_reason = "refusal"
 
-        # A coding Run's reply that its completion budget cut off with native calls under
-        # way: the calls go to the engine, which answers each with the cut-off rule's text
-        # and executes none (INV-COD-11). Any other Run's strict stream refuses the reply.
-        cut_off = bool(
-            cut_off_calls and effective_finish_reason == "length" and pending_tool_calls
-        )
+        # A coding Run's reply that its completion budget cut off is handed over as far as it
+        # came. Its native calls go to the engine, which answers each with the cut-off rule's
+        # text and executes none (INV-COD-11); without a call the engine asks the model again
+        # and tells it why (INV-COD-39). Any other Run's strict stream refuses the reply.
+        cut_off = bool(cut_off_calls and effective_finish_reason == "length")
 
         if native_only:
             # The managed transport emits DONE only after accounting finalization.
             # A complete batch must be validated before publishing any call.
             if not sse_done or malformed_frame:
-                raise ValueError("Incomplete native inference stream")
+                raise BrokenAnswer("Incomplete native inference stream")
             if not cut_off:
                 if effective_finish_reason not in {"stop", "tool_calls"}:
-                    raise ValueError("Native inference ended without a complete turn")
+                    raise not_whole(effective_finish_reason)
                 if bool(pending_tool_calls) != (
                     effective_finish_reason == "tool_calls"
                 ):
-                    raise ValueError("Native tool calls disagree with finish reason")
+                    raise BrokenAnswer("Native tool calls disagree with finish reason")
 
             validated = []
             seen_ids = set()
@@ -1128,7 +1276,7 @@ class DeltaNormalizer:
                 args = data["function"]["arguments"]
                 call_id = data.get("id")
                 if not name.strip() or not call_id or call_id in seen_ids:
-                    raise ValueError("Invalid native tool identity")
+                    raise BrokenAnswer("Invalid native tool identity")
                 if cut_off:
                     validated_call = {
                         "name": name,
@@ -1150,12 +1298,14 @@ class DeltaNormalizer:
         # ── Flush pending tool calls ──────────────────────────────────────────
         if pending_tool_calls:
             if strict_native_tool_calls and not cut_off:
-                raise ValueError(
+                raise BrokenAnswer(
                     "Native tool call stream ended without tool_calls finish"
                 )
             for idx, data in list(pending_tool_calls.items()):
                 name = data["function"]["name"]
                 args = data["function"]["arguments"]
+                if name or args.strip() not in ("", "{}"):
+                    begun.add(name, args)
                 if name:
                     content = {"name": name, "arguments": args}
                     if cut_off:
@@ -1163,6 +1313,17 @@ class DeltaNormalizer:
                         if strict_native_tool_calls:
                             content["id"] = data.get("id")
                     yield {"type": "tool_call", "content": content, "run_id": run_id}
+
+        # ── Calls that are not whole ──────────────────────────────────────────
+        if state in ("fc", "tool_call_xml", "tool_code_xml"):
+            # The reply never closed this block. A worker closes it and tries to read it.
+            block = xml_tool_buffer + buffer
+            if parsed := cls._extract_json(block):
+                begun.add(parsed["name"], parsed["arguments"])
+            elif cls._is_a_lost_call(block, closed=False):
+                begun.add()
+        if not begun and cls._ends_with_a_call("".join(words)):
+            begun.add()
 
         # ── Flush residual buffer ─────────────────────────────────────────────
         if buffer:
@@ -1194,4 +1355,5 @@ class DeltaNormalizer:
             "type": "provider_finish",
             "reason": effective_finish_reason,
             "run_id": run_id,
+            **({"calls": len(begun)} if begun else {}),
         }

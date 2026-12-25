@@ -133,6 +133,105 @@ def test_an_unknown_frame_type_is_still_skipped(stream):
     )
 
 
+def test_a_call_says_what_it_is_for_and_what_it_does_in_the_background(stream):
+    frames = [
+        {"type": "coding_call", "command": "npm start", "note": "Start the server"},
+        {"type": "coding_approval", "command": "npm start", "note": "Start the server"},
+        {"type": "coding_call", "command": "", "background_id": 2},
+        {"type": "coding_call", "note": 7, "background": "yes", "background_id": True},
+        {"type": "coding_explore", "event": "explorer_call", "note": "Read the tests"},
+        {"type": "coding_explore", "event": "explorer_call", "background_id": 2},
+    ]
+    frames[0]["background"] = frames[1]["background"] = True
+    call, approval, later, odd, explorer, waits = map(
+        stream._map_chunk_to_event, frames
+    )
+    for event in (call, approval):
+        assert event.note == "Start the server"
+        assert event.background is True and event.background_id is None
+    assert (later.note, later.background, later.background_id) == (None, False, 2)
+    assert (odd.note, odd.background, odd.background_id) == (None, False, None)
+    assert (explorer.note, explorer.background_id) == ("Read the tests", None)
+    assert (waits.note, waits.background, waits.background_id) == (None, False, 2)
+
+
+def test_a_call_outside_of_the_session_says_what_it_asks_for(stream):
+    asked = {
+        "query": "stable sort",
+        "url": "https://docs.example/sort",
+        "page": 0,
+        "server": "Tracker",
+        "name": "create_issue",
+        "arguments": '{\n  "title": "Sort is slow"\n}',
+    }
+    for kind in ("coding_call", "coding_approval"):
+        event = stream._map_chunk_to_event(
+            {"type": kind, "tool": "read_web_page", "operation": "web_read", **asked}
+        )
+        assert {key: getattr(event, key) for key in asked} == asked
+        assert event.to_dict()["url"] == asked["url"]
+        assert (event.command, event.path, event.background) == (None, None, False)
+
+        odd = stream._map_chunk_to_event(
+            {"type": kind, "query": 7, "url": ["u"], "page": "1", "arguments": {}}
+        )
+        assert [getattr(odd, key) for key in asked] == [None] * len(asked)
+        assert str(odd) == ""
+
+        # a call in its own words, in one of them
+        words = [
+            ({"command": "", "url": "u"}, ""),
+            ({"query": "q", "url": "u"}, "q"),
+            ({"url": "u"}, "u"),
+            ({"name": "create_issue", "server": "Tracker"}, "create_issue"),
+        ]
+        for fields, text in words:
+            assert str(stream._map_chunk_to_event({"type": kind, **fields})) == text
+
+
+def test_a_result_tells_of_the_background_of_the_session_and_of_the_repositorys_file(
+    stream,
+):
+    ended = {"action_id": "act_1", "number": 1, "state": "ended"}
+    event = stream._map_chunk_to_event(
+        {
+            "type": "coding_result",
+            "background": [
+                {**ended, "exit_code": 3, "duration_ms": 900},
+                {**ended, "number": "1", "exit_code": True},
+                {"action_id": 7, "state": "ended"},
+                {"action_id": "act_1"},
+                "ended",
+            ],
+            "new_session": True,
+            "guide": {
+                "file": "AGENTS.md",
+                "chars": 812,
+                "truncated": True,
+                "text": "x",
+            },
+        }
+    )
+    assert event.background == [
+        {**ended, "exit_code": 3, "duration_ms": 900},
+        {**ended, "number": None, "exit_code": None, "duration_ms": None},
+    ]
+    assert event.new_session is True
+    assert event.guide == {"file": "AGENTS.md", "chars": 812, "truncated": True}
+
+    odd = {"background": {}, "new_session": "yes", "guide": "AGENTS.md"}
+    event = stream._map_chunk_to_event({"type": "coding_result", **odd})
+    assert (event.background, event.new_session, event.guide) == ([], False, None)
+    unnamed = {"guide": {"file": 7}}
+    event = stream._map_chunk_to_event({"type": "coding_result", **unnamed})
+    assert event.guide is None
+    # of the platform's own check of the work: what the model was told, as text only
+    told = {"type": "coding_result", "told": "The check of the platform passed."}
+    assert stream._map_chunk_to_event(told).told == told["told"]
+    assert event.told is None
+    assert stream._map_chunk_to_event({**told, "told": ["x"]}).told is None
+
+
 def test_a_result_carries_the_calls_pushes_and_skips_entries_of_another_shape(stream):
     pushed = {
         "branch": "projectdavid/thread-1",
@@ -201,6 +300,9 @@ def test_a_call_that_waits_carries_what_it_would_do(stream):
         command.path,
     ) == ("act_4", "terminal", "command", 600, "make test", None)
     assert str(command) == "make test"
+    assert command.check is None
+    early = {"type": "coding_approval", "operation": "check", "check": "early"}
+    assert stream._map_chunk_to_event(early).check == "early"
 
     change = stream._map_chunk_to_event(
         {
