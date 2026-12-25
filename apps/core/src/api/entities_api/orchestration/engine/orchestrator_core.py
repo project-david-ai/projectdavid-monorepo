@@ -974,6 +974,7 @@ class OrchestratorCore(
         self._condensation_requested_model = model if isinstance(model, str) else None
         self._condensation_api_key = api_key
         self._condensation_sent = None
+        self._condensation_until = None
         # Non-secret child-inference reference; do not forward to provider clients.
         provider_key_id = kwargs.pop("provider_key_id", None)
 

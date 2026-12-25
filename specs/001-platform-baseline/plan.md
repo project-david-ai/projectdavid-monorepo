@@ -339,12 +339,12 @@ edit under `packages/` or `apps/` for the baseline itself (convergence tasks edi
 change to the CI workflows without the maintainer's decision (they would run every package's CI;
 T042 added the job `invariants` to `ci.yml` and the nightly workflow on 2026-12-12)
 
-**Scale/Scope**: 17 contexts, 210 invariants, 3384 invariant test cases (7771 with the registry, harness and kill-list cases), 3367 mutants, 134 gaps (1 open, 133 closed)
+**Scale/Scope**: 17 contexts, 211 invariants, 3442 invariant test cases (7899 with the registry, harness and kill-list cases), 3426 mutants, 134 gaps (1 open, 133 closed)
 
 ## Constitution Check
 
 *GATE: checked against [.specify/memory/constitution.md](../../.specify/memory/constitution.md)
-v7.0.0.*
+v7.1.0.*
 
 | Principle | Today | Evidence |
 |---|---|---|

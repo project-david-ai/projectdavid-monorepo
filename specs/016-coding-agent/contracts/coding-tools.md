@@ -112,6 +112,8 @@ In `build` and `approve` mode, how to work (tasks T121) and the rule of the chec
 >   name each point with its test, or say why it has none.
 > - A question or a review needs no change: find out what it asks and answer it.
 > - View a file before editing it, keep each edit small, search with rg.
+> - Before you are done, look through your changes: delete scratch files, run the project's linter on them,
+>   and its formatter only on files that followed it.
 
 > Tests: a task that changes code is done only when tests show it, and the platform checks that itself. Add or
 > extend a test in the project's own suite that fails without your change and passes with it. When you reply
@@ -300,7 +302,9 @@ model's own word: an owner who decides about a call decides about what the call 
 - Output to the model is at most `CODING_MAX_OUTPUT_CHARS` (30,000) characters: when longer, the
   first and last 15,000 are kept, with a line between them that says how much is left out and where all of
   it is: `[... 48,210 characters omitted; the whole output is in /tmp/pd-output/3.txt ...]`. Terminal
-  control sequences are removed.
+  control sequences are removed, and the blanks that pytest puts before the share of the tests that it has
+  run, at the right end of a line, are sent as one (tasks T225, research D150); the kept file holds the
+  output the same way.
 - **Long output is kept (INV-COD-45, tasks T125, research D112).** The file holds the command's output from
   its first character, as the model would have read it, whichever of its answers names it. The agent
   searches it (`grep -n FAILED /tmp/pd-output/3.txt`) or views a range of it with `file_editor`, and need

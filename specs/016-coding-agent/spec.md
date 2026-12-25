@@ -277,6 +277,11 @@ exports the diff, and checks that the diff holds exactly the change.
 11. **Given** a reply with several calls (tasks T122), **When** neighbours among them only read, **Then**
     they run at the same time, and the results, the client's frames and the shell are what the same calls
     would have given one after another (INV-COD-44).
+12. **Given** a Run that changed code (tasks T222), **When** its model first replies without a tool call,
+    **Then** before the tests the platform has the change read once by a call that saw only what was asked
+    for and the change: what that finds, and any new file that looks like a leftover, reaches the model
+    as a message of the platform's and the Run goes on; where nothing is found the tests run at once
+    (INV-COD-55, INV-COD-41).
 
 ---
 
@@ -343,6 +348,9 @@ records it (`tests/invariants/test_coding_condensation.py`).
 4. **Given** that nothing can make the system message, the task and the newest exchange fit,
    **When** the next call would be made, **Then** the Run ends with a fixed text and the reason code
    `context_exhausted` instead of sending a broken context (INV-COD-13).
+5. **Given** a model whose window holds far more than a long Run has use for (tasks T223, T224),
+   **When** the Run goes past the working size, **Then** its context is condensed to that size, and
+   behind the summary stand the files that the editor was asked to change (INV-COD-12, INV-COD-13).
 
 ---
 
@@ -692,6 +700,10 @@ server.
 - A request carries `n` above 1, `logprobs`, a JSON response format, `stop` for a model that does
   not honour it, legacy `functions` or a tool that is not a function: refused with 400 naming the
   parameter, before anything is spent.
+- The reading of a change names a fault that is none: the model judges it and may say why it disagrees;
+  only the tests decide whether the work holds, and the reading is not made again in the Run.
+- A summary leaves out a file that was edited, or a model writes one that states otherwise: the files that
+  stand behind it are read from the editor's calls, so none of them is lost.
 - A request's messages and completion budget exceed the model's window: the provider refuses it,
   the route answers 400 `context_length_exceeded` and the hold is released (research.md, O22 and
   M8).
@@ -1631,6 +1643,40 @@ Clients and self-hosted deployments (contract: contracts/clients-and-self-hostin
 - **FR-103** (long suites; task T213): Where the task's own tests or tests near its change have run, one run of a
   whole suite MUST get 120 seconds at most, and what did not run MUST be told. A command whose tests cannot be chosen by file MUST keep all the
   time of the whole suites, for only that run tries them.
+- **FR-107** (one reading of the change; task T222): Once in a Run (a worker that takes the Run over after a reading
+  that found nothing may read once more), before the project's tests run for its check, the change MUST be read by one
+  call of the Run's model that has no tools and is sent only what the owner asked for in the thread, the reply of the
+  agent that the owner's newest message answers, where there is one, the change as far as it fits and the names of the
+  files that the work added. What tools write is no part of them, nor what the repository ignores but for the settings
+  of how tests run; code that it ignores and the work changed is named without its lines. The call MUST be an attempt of
+  the Run like any other, and what it was sent MUST NOT correct the estimate of the Run's own next call. It MUST NOT be
+  made where the Run changed no code itself, where it has fewer than eight steps left or where the operator has switched
+  it off (`CODING_REVIEW`). Where it finds a fault, at most three, or where a new file looks like a leftover, the model
+  MUST be told in a message of the platform's for a call of the platform's that runs nothing and asks for no approval,
+  which also asks for the whole final answer again, the reasons that the check reads in it included, and the Run MUST go
+  on. A reply of the reading that gives the verdict that nothing is wrong, wherever it stands, names no fault. A new
+  file looks like a leftover by its ending or name (a copy that a merge or an editor left, anywhere; what a run wrote,
+  or a name that says it was made to try something out, but among tests and their data; `temp` or `debug` only at the
+  root), or as code or notes at the root of a project that keeps all its code in folders; a file that the owner's
+  messages name is none. A reading MUST take none of the tries of the check and MUST NOT decide whether the work holds:
+  one that finds nothing, cannot be made, is not whole or fails MUST leave the Run to its tests.
+- **FR-108** (a working size; task T223): A coding Run's context MUST be condensed to a working size of at most
+  `CODING_CONDENSE_WINDOW` tokens (400,000 by default), also where its model's window holds more, and never to less than
+  twice what no step can leave out. What a call may be sent at most, and the cut and the end of a Run that follow from
+  it, do not change.
+- **FR-109** (what a summary keeps; task T224): The instruction of a summary MUST ask for each requirement marked done or
+  open, the files changed with their functions and classes, the failing tests of the latest runs by name, what did not
+  work and the next step. The call for a summary MUST be told what the owner asked for, which stays in the context and
+  is not in what it summarises. Behind every summary the platform MUST name the files that calls of the editor were to change,
+  read from the calls and never from the summary: the newest of them in a few thousand characters at most, with how many
+  earlier ones there are, and the room that a summary makes counts them.
+- **FR-110** (progress padding; task T225): The blanks that pytest puts before the share of the tests that it has run, at
+  the end of a line, MUST reach the model and the client as one blank, also where the terminal is read in pieces; nothing
+  else of a command's output changes by this, but that blanks at the end of what was read may reach a client with what
+  is read next.
+- **FR-111** (habits; task T226): A Run that may change files MUST be told to look through its changes before it is
+  done, to delete scratch files, to run the project's linter on them and its formatter only on files that followed it.
+  A Run in plan mode MUST NOT be told so.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -1878,6 +1924,12 @@ the sandbox service nor a client can change (research D52). Full model:
   nobody. In plan mode a search asks nobody and the server's tool waits. After the Runs no log line of Core or of
   the sandbox's service holds a word of the calls or the key in the server's address, no Action holds more than
   the operation, the outcome and numbers, and no connection to the server is open.
+- **SC-032** (tasks T222 to T227): Against Core's real engine with a scripted model and a stand-in sandbox, a Run
+  whose change the reading faults goes back to its work once, takes no try of the check by it and is then checked; one
+  that the reading passes, or whose reading fails, is checked at once; one with fewer than eight steps left is not read;
+  what the reading was sent does not correct the estimate of the Run's next call; a Run whose window holds a million
+  tokens is condensed at its working size and keeps the edited files behind its summary; and a printed line of pytest's
+  progress reaches the model with one blank before its share, also when the terminal is read in pieces.
 
 ## Assumptions
 

@@ -477,7 +477,10 @@ def test_a_summary_is_told_whose_words_the_marks_hold(db, make, monkeypatch):
     assert system == condensation.summary_request(whole_text, words)[0]
     window = condensing.LIMITS[model]["context_window"]
     left = condensation.input_budget(window, most) - condensation.estimate(system)
-    kept = conversation["content"].split("were left out]\n\n", 1)[1]
+    kept, note = conversation["content"].split("were left out]\n\n", 1)[1].split(
+        f"\n\n{condensation.ASKED_NOTE}", 1
+    )
+    left -= condensation.estimate({"role": "user", "content": condensation.ASKED_NOTE + note})
     assert long.endswith(kept) and len(kept) == left * condensation.CHARS_PER_TOKEN
 
 

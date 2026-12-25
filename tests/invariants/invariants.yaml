@@ -2654,14 +2654,17 @@ invariants:
       the task leave little: the longest results are shown shorter, the same in every call of the Run,
       with their start, their end and a line between them that says how much is missing and where it
       is. The thread keeps them whole, and neither what one reply brought nor what an earlier Run
-      left ends a Run. An exchange that the thread does not hold whole is completed in what a call
+      left ends a Run. A context is condensed to the input budget, or to less where the window is
+      much larger than a long Run has use for (`CODING_CONDENSE_WINDOW`, 400,000 tokens by
+      default), never to less than twice what no step can leave out; the budget still says when a
+      context must be cut. An exchange that the thread does not hold whole is completed in what a call
       sees, never in the thread: each call has one answer, directly behind it and in the order of
       the calls, the first that came, wherever the thread holds it; a call that has none (its Run
       was cancelled, or its worker was lost) has the fixed words that its outcome is not known; and
       a tool message that answers no call is left out. A worker that reads its model's calls from
       the text may keep them in the thread as text, without ids: the results directly behind such a
       message are its answers, the model is sent them as text too, and the exchange is kept whole,
-      completed, masked and summarised as any other. Past a share of the budget, the condensation
+      completed, masked and summarised as any other. Past a share of that size, the condensation
       first masks old tool outputs and long file contents (never in the newest exchange, and in the
       newest that the operator keeps, ten by default, only where nothing else makes room before the
       next summary is due, INV-COD-13), then summarises the middle, then leaves out the oldest whole
@@ -2673,6 +2676,7 @@ invariants:
       - apps/core/src/api/entities_api/services/coding_condensation.py::settings
       - apps/core/src/api/entities_api/services/coding_condensation.py::context_window
       - apps/core/src/api/entities_api/services/coding_condensation.py::input_budget
+      - apps/core/src/api/entities_api/services/coding_condensation.py::working_budget
       - apps/core/src/api/entities_api/services/coding_condensation.py::Measure
       - apps/core/src/api/entities_api/services/coding_condensation.py::Conversation
       - apps/core/src/api/entities_api/services/coding_condensation.py::exchange_payloads
@@ -2701,7 +2705,10 @@ invariants:
       calls are: an attempt of the Run's owner under the Run's attempt, which the event names. It is
       a whole reply, in the model's answer alone: one that its limit of output tokens cut off, or
       that broke off, is no summary, and neither is one so long that no call could be sent beside it;
-      it is asked for in as many words as it has output for. The next one is asked for when as much
+      it is asked for in as many words as it has output for. The call is told what the user asked
+      for, which stays in the context and is not in what it summarises. Behind its words the platform
+      names the files that editor calls of the thread were to change, from the calls themselves, the
+      newest of them in a bounded line, newest last. The next one is asked for when as much
       has come as a summary makes room for, the share between the start and the target of
       condensation, however much of the context the task takes, and where masking makes no room, not
       before a third of that; it covers what was left out since the last one. When a call for one
@@ -2715,6 +2722,7 @@ invariants:
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/coding_condensation.py::load_state
+      - apps/core/src/api/entities_api/services/coding_condensation.py::edited_files
       - apps/core/src/api/entities_api/services/coding_condensation.py::call_attempt_id
       - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_summarise
       - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_condense
@@ -3713,8 +3721,8 @@ invariants:
       project's tests: an Action `coding.check`, which runs nothing of the project. When nothing
       changed, or only documents, the Run ends as it always did; a document is known by all of its
       name and what tools wrote by its place, so that no code passes for either, and what tests compare
-      with is none wherever it is kept. Otherwise the engine itself makes
-      the call that runs the tests. Its command is the one that the Assistant's owner named
+      with is none wherever it is kept. Otherwise the change is read first, once
+      in a Run (INV-COD-55), and the engine itself makes the call that runs the tests. Its command is the one that the Assistant's owner named
       (`test_command`), else what the project declares, in the state before the work that is to be
       proved, and after that in the present one; no word and no argument of the model is part of it, and a
       model's call of the name `coding.check` is refused. The call stands in the thread, in the
@@ -4131,6 +4139,45 @@ invariants:
       - apps/core/src/api/entities_api/services/coding_outside.py::answered
       - apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::handle_web_call
       - apps/core/src/api/entities_api/services/message_service.py::_reject_reserved_metadata
+  - id: INV-COD-55
+    kind: aggregate
+    context: coding
+    aggregate: WorkspaceSession
+    rule: >-
+      Before the platform runs the tests at the end of a coding Run, the Run's change is read once:
+      one call of the Run's model with no tools, accounted like the Run's other calls, that is sent
+      what the owner wrote in the thread, the agent's reply that the newest of it answers, the names
+      of the new files and the change as a diff, and nothing else of how the Run came to it; what
+      it was sent corrects no estimate of the Run's own calls. The sandbox says the change, within
+      fixed bounds and without what tools write and what the repository ignores (settings of how
+      tests run stay, and code that it ignores is named without its lines), and which new files
+      look like leftovers: by their ending or name, or as code or notes at the root of a project
+      that keeps all its code in folders; none that the owner's words name. Where the reading names
+      a fault (three at most) or a new file looks like a leftover, a call of the platform's, which
+      runs nothing, says so and the Run goes back to its work; that takes none of the check's
+      tries, and the model reads it as the platform's words, never as its user's and never as a
+      call of its own, with the ask to give its whole final answer again, reasons included. A
+      change is read only where the Run itself changed more than documents and has eight steps
+      left, once in a Run (a worker that takes the Run over reads it again only where the reading
+      before found nothing). Where the reading passes the change anywhere in its reply, finds
+      nothing, is not whole or cannot be had, the tests run as without it, and it never decides
+      whether the work holds. The operator's `CODING_REVIEW` switches it off.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/coding_review.py::due
+      - apps/core/src/api/entities_api/services/coding_review.py::request
+      - apps/core/src/api/entities_api/services/coding_review.py::findings
+      - apps/core/src/api/entities_api/services/coding_review.py::leftovers
+      - apps/core/src/api/entities_api/services/coding_review.py::replied
+      - apps/core/src/api/entities_api/orchestration/mixins/coding_review_mixin.py::_read_change
+      - apps/core/src/api/entities_api/orchestration/mixins/coding_review_mixin.py::_findings
+      - apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py::_check_work
+      - apps/core/src/api/entities_api/services/coding_check.py::past
+      - apps/core/src/api/entities_api/services/coding_condensation.py::_as_platforms
+      - apps/core/src/api/sandbox/services/coding/check_guest.py::reading
+      - apps/core/src/api/sandbox/services/coding/check_guest.py::change
+      - apps/core/src/api/sandbox/services/coding/check_guest.py::is_leftover
+      - apps/core/src/api/sandbox/services/coding/check.py::clean
   - id: PI-16
     kind: process
     context: coding

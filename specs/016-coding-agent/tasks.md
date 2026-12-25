@@ -517,6 +517,28 @@ A Run ends one paid call sooner when a summary and the reply behind it are both 
 - [X] T214 MEDIUM [US4] Give a coding Run 500 steps where its Assistant names no number, and never more than 500
   (research D143; FR-067; INV-COD-38) [done 2026-12-25]
 
+## Phase 34: a coding Run over long work (built on 2026-12-25)
+
+- [X] T222 HIGH [US4] Have the change of a coding Run read once before the tests of its check, by a call of the Run's
+  model that sees only the task and the change, with the new files that look like leftovers named by the platform; what
+  is found sends the Run back once and takes no try (research E127, D147; FR-107; INV-COD-55, INV-COD-41)
+  [done 2026-12-25]
+- [X] T223 MEDIUM [US6] Condense a coding Run's context to a working size under a large window,
+  `CODING_CONDENSE_WINDOW` (research D148; FR-108; INV-COD-12) [done 2026-12-25]
+- [X] T224 MEDIUM [US6] Ask a summary to keep requirements, files, failing tests and what did not work, and put the
+  files that the editor was asked to change behind it (research D149; FR-109; INV-COD-13) [done 2026-12-25]
+- [X] T225 LOW [US4] Send the blanks before pytest's percentages as one (research D150; FR-110) [done 2026-12-25]
+- [X] T226 LOW [US4] Tell a Run that may change files to delete scratch files and to run the project's formatter or
+  linter before it says that it is done (research D150; FR-111; INV-COD-38) [done 2026-12-25]
+- [X] T227 HIGH [US4] [US6] Put right what runs with a real model and a check of these changes by a fresh agent on
+  another model found before they were released: compiled files read as the change; the reading's count correcting the
+  Run's next context; a reading near the step limit; a passing reply read as faults; entry points and settings named as
+  leftovers; a large change read in part and reported as missing; reason lines lost after a reading; ignored code taken
+  for undone; a "yes" read without its question; an unbounded list of edited files; padding sent where the terminal is
+  read in pieces, found in a time that grew with its square; and a rule that had a formatter rewrite old files
+  (research D147, D149, D150; FR-107 to FR-111; INV-COD-55, INV-COD-12, INV-COD-13, INV-COD-06, INV-COD-38)
+  [done 2026-12-25]
+
 ## Dependencies
 
 - Phase 1 depends on nothing and can start at once. Phase 2a needs spec 014 (merged) and uses spec
@@ -533,6 +555,8 @@ A Run ends one paid call sooner when a summary and the reply behind it are both 
   T066; T069; T070 in parallel; T071 closes the pull request. T073 follows the ORM release that the
   pull request starts.
 - Inside phase 3: T039, then T040; T041 closes the pull request (phase 2c's, which it joined).
+- Inside phase 34: T222 to T226 stand alone; T222 needs the check of phase 2a's later tasks T118 to T120, T223 and
+  T224 need phase 3, and T227 needs all five.
 
 ## Follow-ups for the maintainer (research.md, section 7)
 

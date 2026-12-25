@@ -794,7 +794,9 @@ HOW_TO_WORK = (
     "each point that a test can show. While you work, run the tests near the change, not the "
     "whole suite. In your last reply name each point with its test, or say why it has none.\n"
     "- A question or a review needs no change: find out what it asks and answer it.\n"
-    "- View a file before editing it, keep each edit small, search with rg."
+    "- View a file before editing it, keep each edit small, search with rg.\n"
+    "- Before you are done, look through your changes: delete scratch files, run the project's "
+    "linter on them, and its formatter only on files that followed it."
 )
 
 

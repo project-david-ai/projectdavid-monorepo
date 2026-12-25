@@ -324,8 +324,28 @@ def cap_text(text, limit):
     return collector.view(), collector.total, bool(collector.omitted)
 
 
+#: The blanks before the share of the tests that pytest has run, which it puts at the right end of
+#: a line of a wide terminal: most of what its progress lines take, and every later call pays for
+#: them again. A match starts only where a run of blanks does, so that a long one is read once.
+_PROGRESS_PADDING = re.compile(
+    r"(?<![ \t])[ \t]{3,}(?=\[ *\d{1,3}%\][ \t]*(?:\n|\Z))"
+)
+#: What an end of a read may hold of such a share.
+_SHARE_STARTED = re.compile(r"\[ *\d{0,3}(?:%(?:\][ \t]*)?)?\Z")
+
+
+def progress_started(text):
+    """Where the end of a read begins that may be the start of such a line: blanks, and so far of
+    a share after them; the length of the text where it has no such end."""
+    share = _SHARE_STARTED.search(text, max(0, len(text) - 16))
+    end = share.start() if share else len(text)
+    start = len(text[:end].rstrip(" \t"))
+    return start if start < end else len(text)
+
+
 class Cleaner:
-    """Decodes terminal bytes to text without control sequences, across chunk boundaries."""
+    """Decodes terminal bytes to text without control sequences, across chunk boundaries, and
+    without the padding of pytest's progress lines."""
 
     def __init__(self):
         self.decoder = codecs.getincrementaldecoder("utf-8")("replace")
@@ -342,8 +362,11 @@ class Cleaner:
                 cut = text.rfind("\x1b")
                 if 0 <= cut and len(text) - cut <= 64 and not _ESCAPE.match(text, cut):
                     self.pending, text = text[cut:], text[:cut]
-        text = text.replace("\r\n", "\n").replace("\r", "\n")
-        return _ANSI.sub("", text)
+        text = _ANSI.sub("", text.replace("\r\n", "\n").replace("\r", "\n"))
+        if not final:  # read an end that may be padding with what comes next
+            start = progress_started(text)
+            self.pending, text = text[start:] + self.pending, text[:start]
+        return _PROGRESS_PADDING.sub(" ", text)
 
 
 def send(message):

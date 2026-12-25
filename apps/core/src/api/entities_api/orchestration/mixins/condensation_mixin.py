@@ -64,6 +64,9 @@ class CondensationMixin:
     _condensation_window: Optional[int] = None
     #: The estimate of the context the previous call was sent, and when (microseconds).
     _condensation_sent: Optional[Tuple[int, int]] = None
+    #: When a call of the Run's model that is none of its turns began after that one, or None:
+    #: what the provider counts for it says nothing of the estimate of the Run's calls.
+    _condensation_until: Optional[int] = None
     #: How many calls for a summary have failed in a row; a cut to the target begins anew.
     _condensation_failed: int = 0
     #: The newest message when the context was last cut because no summary could be had.
@@ -175,7 +178,8 @@ class CondensationMixin:
                 minimal,
             )
             raise SafeError(condensation.TEXT_EXHAUSTED)
-        if size > config.condense_at * budget:
+        working = condensation.working_budget(budget, minimal, config)
+        if size > config.condense_at * working:
             conversation, size = await self._condense(
                 conversation,
                 system,
@@ -186,6 +190,7 @@ class CondensationMixin:
                 config,
                 outcome,
                 owner,
+                working,
             )
 
         context = conversation.build(system)
@@ -195,6 +200,7 @@ class CondensationMixin:
             # templates want the roles to alternate. Tool exchanges are never merged.
             context = ConversationTruncator.merge_consecutive_messages(context)
         self._condensation_sent = (conversation.size(system), _now_us())
+        self._condensation_until = None
         outcome.size_after = size
         self._condensation_outcome = outcome
         if outcome.steps:
@@ -236,9 +242,14 @@ class CondensationMixin:
         config: condensation.Settings,
         outcome: condensation.Outcome,
         owner: Optional[str],
+        working: int,
     ) -> Tuple[condensation.Conversation, int]:
+        """The steps of section 2, from ``working`` (``condensation.working_budget``), which is
+        what the context is kept to; ``budget``, the most that a call may be sent, still says when
+        a context must be cut.
+        """
         harness = getattr(self._native_exec, "harness", None)
-        start, target = config.condense_at * budget, config.target * budget
+        start, target = config.condense_at * working, config.target * working
         # What a summary makes room for, and so what comes before the next one.
         growth = start - target
         may_ask, due = self._summary_is_due(conversation, growth)
@@ -270,9 +281,13 @@ class CondensationMixin:
         # as much to come as the next one waits for, where the newest exchange does.
         split = None
         if may_ask and harness is not None:
-            room = budget - growth - max(delta, 0) - conversation.always_size(system)
+            room = working - growth - max(delta, 0) - conversation.always_size(system)
             room -= self._condensation_summary_share(config)
-            split = conversation.split(min(budget // 4, int(room)))
+            # the line of edited files that the platform puts behind the summary
+            line = condensation.edited_line(condensation.edited_files(conversation.items))
+            if line:
+                room -= conversation.measure.of({"role": "user", "content": line})
+            split = conversation.split(min(working // 4, int(room)))
         aim: float = budget
         if split is not None:
             summarised = await self._summarise(
@@ -383,16 +398,19 @@ class CondensationMixin:
         whole = conversation.transcript(middle)
         instruction = condensation.summary_request(whole, words)[0]
         measure = conversation.measure
+        asked = conversation.asked()
+        noted = {"role": "user", "content": condensation.asked_note(asked)}
         transcript = condensation.clip_transcript(
             whole,
             condensation.input_budget(window, max_tokens, measure.most)
-            - measure.of(instruction),
+            - measure.of(instruction)
+            - (measure.of(noted) if asked else 0),
             measure,
         )
         started = _now_us()
         try:
             text = await self._condensation_complete(
-                condensation.summary_request(transcript, words), max_tokens
+                condensation.summary_request(transcript, words, asked), max_tokens
             )
         except asyncio.CancelledError:
             raise
@@ -412,7 +430,9 @@ class CondensationMixin:
             self._summary_is_lost("it says nothing")
             return None
 
-        content = condensation.summary_content(text)
+        content = condensation.summary_content(
+            text, condensation.edited_files(conversation.items)
+        )
         attempt_id = (
             await run_tracked_sync(
                 _with_session, condensation.call_attempt_id, owner, run_id, started
@@ -512,9 +532,19 @@ class CondensationMixin:
             return 0
         estimate, since = sent
         reported = await run_tracked_sync(
-            _with_session, condensation.previous_call_size, owner, run_id, since
+            _with_session,
+            condensation.previous_call_size,
+            owner,
+            run_id,
+            since,
+            self._condensation_until,
         )
         return int(reported) - estimate if isinstance(reported, int) else 0
+
+    def _condensation_beside_turns(self) -> None:
+        """A call of the Run's model that is none of its turns begins: the correction of the
+        estimate stays that of the Run's own previous call."""
+        self._condensation_until = _now_us()
 
     def _condensation_summary_share(self, config: condensation.Settings) -> int:
         """What a summary may take of its call's output, whatever its model thinks before it."""

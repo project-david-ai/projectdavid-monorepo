@@ -119,6 +119,8 @@ class Past:
     unmet: Optional[str] = None
     #: A call that can change the workspace was made since the last check of this Run.
     since: bool = False
+    #: The change of this Run was read once (``coding_review``): it is not read again.
+    reviewed: bool = False
 
 
 def past(run_id: str) -> Past:
@@ -190,7 +192,10 @@ def _after_calls(db: Any, run_id: str, found: Past) -> Past:
     for arguments, result in rows:
         operation = arguments.get("operation") if isinstance(arguments, dict) else None
         facts = result if isinstance(result, dict) else {}
-        if operation == RUN:
+        if operation == RUN and arguments.get("review") is True:
+            # The reading of the change is no check of it: nothing that a check counts moves.
+            found = replace(found, reviewed=True)
+        elif operation == RUN:
             found = _after(found, facts, arguments.get("ahead") is True)
         elif operation != "view" and facts.get("outcome") not in NEVER_RAN:
             found = replace(found, worked=True, stands="", since=True)

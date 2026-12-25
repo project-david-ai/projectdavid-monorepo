@@ -26,6 +26,7 @@ import base64
 import contextlib
 import csv
 import ctypes
+import difflib
 import errno
 import fnmatch
 import functools
@@ -287,6 +288,40 @@ KEPT = 2 << 20  # of the changed files' content, for the check of a later Run
 RELATED = 40
 LARGE = 32 << 20
 OUTPUT = 8 << 20
+#: How much of a change is sent for its one reading before the tests run, how much of one file,
+#: and how large a file is still compared.
+DIFF, DIFF_FILE, DIFF_SOURCE = 80_000, 20_000, 200_000
+#: Files that a tool writes and a project keeps: the reading comes to them last.
+GENERATED = re.compile(
+    r"(?:^|/)(?:package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|poetry\.lock"
+    r"|Pipfile\.lock|uv\.lock|Cargo\.lock|go\.sum|Gemfile\.lock|composer\.lock)$"
+    r"|\.min\.(?:js|css)$"
+)
+#: New files that look like what was made to try something out. A copy that a merge or an editor
+#: left, wherever it is.
+BACKUP = re.compile(r"(?:\.(?:orig|rej|bak|swp)|~)$", re.I)
+#: What a run of something wrote, but where tests or programs keep what they read.
+WRITTEN_OUT = re.compile(r"\.(?:log|tmp|out)$", re.I)
+FIXTURES = re.compile(r"(?:^|/)(?:fixtures?|testdata|data|golden|expected|samples?)/", re.I)
+#: By a name that says it was to try something out.
+TRIED = re.compile(
+    r"(?:^|/)(?:tmp|scratch|repro|reproduce|reproduction|playground)(?:[_.-][^/]*)?$"
+    r"|[_.-](?:tmp|scratch|repro|reproduction)(?:\.\w+)?$"
+    r"|^(?:temp|debug)(?:[_.-][^/]*)?$",  # at the root: in a package these may be its own
+    re.I,
+)
+#: Files that a project may well gain at its root.
+ROOTED = re.compile(
+    r"(?:Makefile|Dockerfile|Procfile|Jenkinsfile|Gemfile|Rakefile|go\.(?:mod|sum))(?:\.\w+)?"
+    r"|build\.rs|manage\.py|noxfile\.py|__(?:init|main)__\.py|(?:main|index)\.\w+"
+    r"|[\w.-]+\.config\.[cm]?[jt]s|(?:gulp|grunt)file\.[cm]?js"
+)
+#: Notes and drawings that a run of its own often leaves at a root.
+NOTES = re.compile(
+    r"^[^/]*(?:summary|notes?|report|analysis|findings|implementation|todo|output)[^/]*"
+    r"\.(?:md|txt)$|^[^/]*\.dot$",
+    re.I,
+)
 #: Seconds of the stages beside the whole suite, and what is kept of them for its failures.
 NEAR_SECONDS = 150
 #: What one run of a whole suite gets once the task's own tests or those near its change have run
@@ -615,6 +650,35 @@ def not_ignored(config):
     return files
 
 
+def left_out(config, paths):
+    """Of ``paths``, relative to the workspace, those that its ``.gitignore`` files leave out of a
+    repository, as far as ``not_ignored`` has been asked before. A path need not be there."""
+    if not paths:
+        return set()
+    env = {
+        "PATH": os.environ.get("PATH", os.defpath),
+        "HOME": "/",
+        "GIT_CONFIG_NOSYSTEM": "1",
+    }
+    empty = os.path.join(config["scratch"], "empty.git")
+    trees = ["--git-dir=" + empty, "--work-tree=" + config["workspace"]]
+    try:
+        # fixed arguments, the guest's own git; the paths go in as data
+        done = subprocess.run(  # nosec B603
+            ["git"] + trees + ["check-ignore", "-z", "--stdin"],
+            env=env,
+            cwd=config["workspace"],
+            # "./" keeps a name that starts with ":" a name; git would read it as a pattern.
+            input=b"".join(b"./" + os.fsencode(path) + b"\0" for path in paths),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=120,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return set()
+    return {os.fsdecode(name[2:]) for name in done.stdout.split(b"\0") if name}
+
+
 class Work:
     """The state of the workspace beside the one that the thread began with."""
 
@@ -830,6 +894,117 @@ class Work:
             for path in self.mine
             if suite.reads(path) and self.is_test(path) and not is_document(path)
         ]
+
+
+def is_leftover(path, had):
+    """Whether a new file looks like one that was made to try something out: by its ending or
+    name, or because it is code or notes at the root of a project that keeps all its code in
+    folders. ``had``: the files that the project had before the work.
+    """
+    if BACKUP.search(path):
+        return True
+    kept = KEPT_FOR_TESTS.search(path) or IN_TESTS.search(path) or READ_BY_TOOLS.search(path)
+    if WRITTEN_OUT.search(path):
+        return not (kept or FIXTURES.search(path))
+    if TRIED.search(path):
+        return not holds_tests(path)
+    if "/" in path or path.startswith(".") or ROOTED.fullmatch(path):
+        return False
+    if NAMED.search(path) or is_setting(path) or path in BUILDS:
+        return False
+    if not (is_code(path) or NOTES.search(path)) or holds_tests(path):
+        return False
+    code = [p for p in had if is_code(p) and not is_setting(p) and p not in BUILDS]
+    if any("/" not in p for p in code):  # a project that has code at its root
+        return False
+    return any(not holds_tests(p) for p in code)
+
+
+def file_text(root, path, kept=None):
+    """A file of the work as text; a link as where it points; None for one that is too large to
+    compare. ``kept``: what it held, where the work has changed what an earlier one had left.
+    """
+    if kept is not None:
+        if stat.S_ISLNK(kept[0]):
+            return "link to {}\n".format(text_of(kept))
+        data = base64.b64decode(kept[1])
+        return None if len(data) > DIFF_SOURCE else data.decode("utf-8", "replace")
+    real = os.path.join(root, path)
+    if os.path.islink(real):
+        return "link to {}\n".format(os.readlink(real))
+    try:
+        if os.lstat(real).st_size > DIFF_SOURCE:
+            return None
+    except OSError:
+        return ""
+    return read(root, path, DIFF_SOURCE)
+
+
+def file_change(work, path):
+    """How one file of the work differs from what it was before it."""
+    new, gone = path not in work.had, path not in work.files
+    before = "" if new else file_text(work.start, path, work.held.get(path))
+    after = "" if gone else file_text(work.root, path)
+    if before is None or after is None:
+        return "{}: too large to compare\n".format(path)
+    if "\0" in before or "\0" in after:
+        return "{}: a binary file\n".format(path)
+    lines = difflib.unified_diff(
+        before.splitlines(True),
+        after.splitlines(True),
+        "/dev/null" if new else "a/" + path,
+        "/dev/null" if gone else "b/" + path,
+    )
+    whole = "".join(line if line.endswith("\n") else line + "\n" for line in lines)
+    return whole or "{}: changed\n".format(path)
+
+
+def change(work, paths):
+    """The changes of ``paths`` as a diff for the work's one reading: the product's code first,
+    then tests, then documents, within the bounds; what does not fit is said.
+    """
+    parts, left, room = [], [], DIFF
+    order = sorted(
+        paths,
+        key=lambda p: (bool(GENERATED.search(p)), work.holds_tests(p), is_document(p), p),
+    )
+    for path in order:
+        if room < 200:
+            left.append(path)
+            continue
+        part = file_change(work, path)
+        most = min(DIFF_FILE, room)
+        if len(part) > most:
+            said = "\n[... the rest of the change of {} is left out ...]\n".format(path)
+            part = part[:most] + said
+        room -= len(part)
+        parts.append(part)
+    if left:
+        said = "[... the changes of {} more files are left out: {} ...]\n"
+        parts.append(said.format(len(left), ", ".join(left[:20])))
+    return "".join(parts)
+
+
+def reading(config, work):
+    """For the one reading of the change before the tests run: the new files, those among them
+    that look like leftovers, and the change itself. What tools write is not read. Of what the
+    repository ignores, only the settings of how tests run are read; code among the rest is named,
+    so that it is not taken for undone, and nothing of what it holds is sent.
+    """
+    mine = [p for p in work.mine if not made_by_tools(work.root, p, work.known)]
+    ignored = left_out(config, [p for p in mine if not is_setting(p)])
+    mine = [p for p in mine if p not in ignored]
+    added = [p for p in mine if p in work.files and p not in work.had]
+    unshown = "".join(
+        "{}: changed, not shown: the repository ignores it\n".format(p)
+        for p in sorted(ignored)[:NAMES]
+        if is_code(p)
+    )
+    return {
+        "added": added[:NAMES],
+        "loose": [p for p in added if is_leftover(p, work.had)][:NAMES],
+        "diff": change(work, mine) + unshown,
+    }
 
 
 def named_for_tests(path):
@@ -2707,6 +2882,9 @@ def run_check(config):
         return {"state": state, "held": work.contents() if state else {}}
     suites = work.suites = suites_of(config, work)
     told = facts(work, suites)
+    if config["action"] == "plan" and told["touched"] and told["own"]:
+        if not told["documents"]:
+            told.update(reading(config, work))
     if (
         config["action"] == "plan"
         or not told["touched"]

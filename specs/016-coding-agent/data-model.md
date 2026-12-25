@@ -184,7 +184,7 @@ attempt, so it needs no table of its own
 | kind | `mask` (old tool outputs replaced by placeholders up to a boundary), `summary` (the middle of the history replaced by one summary message) or `truncation` (old whole exchanges left out when no summary was made, or the context is still over its budget after it) |
 | run, attempt, turn | where it was made |
 | boundary | the id of the last message that it covers |
-| summary message | for `summary`: the id of the thread message that holds the summary |
+| summary message | for `summary`: the id of the thread message that holds the summary, behind whose words the platform names the files that the editor was asked to change (tasks T224) |
 | digest | for `summary`: SHA-256 of the summary's content, in the event's evidence digest |
 | tokens before, tokens after | the measured or estimated prompt size before and after |
 | usage attempt | for `summary`: the accounted inference attempt that produced it |
@@ -404,7 +404,8 @@ could not run (INV-COD-41). `operation` is one
 of `command`, `input`, `reset`,
 `view`, `create`, `str_replace`, `insert`, `undo_edit`, and since T119, for the platform's own two calls
 before a Run may end, `plan` (the Action `coding.check`: what there is to check) and `check` (a `terminal`
-call that runs the project's tests, whose exit code is 0 when the check passed and 1 when it did not), and
+call that runs the project's tests, whose exit code is 0 when the check passed and 1 when it did not; since T222
+also the call of the one reading of a change, which runs nothing and has no exit code), and
 since T141, for what a Run asks outside its session, `web_search`, `web_read`, `web_scroll`, `web_find` and
 `mcp_call`, which have no exit code. No event holds a command, a path, file
 content, output, a summary's text, an error text, a host name or the name of a repository or a
@@ -496,6 +497,8 @@ path, a name or a body. In phase 2c `coding_session_opened` also holds `git` and
 | `CODING_GUIDE_CHARS` (T128) | 16,000 (0 to 64,000; 0 reads none): how much of the repository's `AGENTS.md` or `CLAUDE.md` the model is told; read by the API | coding-tools |
 | `CODING_EXPLORERS`, `CODING_EXPLORER_SECONDS` (T081) | 3 (held between 0, which switches explorers off, and 8), 600 (held between 60 and 3,600) | coding-tools |
 | `CODING_CONDENSE_AT`, `CODING_CONDENSE_TARGET`, `CODING_KEEP_RECENT_EXCHANGES`, `CODING_SUMMARY_MAX_TOKENS` | 0.8, 0.5, 10, 4,096 | context-condensation |
+| `CODING_CONDENSE_WINDOW` (T223) | 400,000 tokens (2,048 to 10,000,000): the most that a context is condensed to, whatever its model's window; read by the API | context-condensation |
+| `CODING_REVIEW` (T222) | on; `0`, `false`, `off` or `no` switches off the one reading of a change before its tests; read by the API | work-check |
 | `CODING_DEFAULT_CONTEXT_WINDOW` | 32,768 | context-condensation |
 
 ## Tables of phase 2c

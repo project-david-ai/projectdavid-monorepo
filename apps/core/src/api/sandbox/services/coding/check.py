@@ -28,6 +28,8 @@ _NAMES = 50
 _COMMAND = 1000
 _OUTPUT = 20_000
 _STATE = 5000
+#: The change that is read once before the tests run, with what the guest says it left out.
+_DIFF = 100_000
 #: The kept content of the changed files, in base64 and with their paths.
 _HELD = 3 * 1024 * 1024
 
@@ -231,4 +233,7 @@ def clean(facts: Any) -> dict[str, Any]:
         "packages": _names(facts.get("packages")),
         "moved": facts.get("moved") is True,
         "output": _text(facts.get("output"), _OUTPUT),
+        "added": _names(facts.get("added")),
+        "loose": _names(facts.get("loose")),
+        "diff": _text(facts.get("diff"), _DIFF),
     }

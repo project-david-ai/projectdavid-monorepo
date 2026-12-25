@@ -1,0 +1,824 @@
+# Required mutation kill list: a coding Run over long work (spec 016, tasks T222 to T227): the one
+# reading of its change before the tests run (INV-COD-55), the size that its context is condensed to and
+# what a summary keeps (INV-COD-12, INV-COD-13), and what its terminal and instructions send it. Same
+# schema as kill_list.yaml, whose header describes it; read after kill_list.yaml. What needs a Linux
+# namespace is proven in gVisor, not here.
+version: 1
+mutants:
+  # ---------------------------------------------------------------- INV-COD-55
+  - id: M-COD55-01
+    invariant: INV-COD-55
+    file: apps/core/src/api/entities_api/services/coding_review.py
+    edits:
+      - find: "    return str(env.get(\"CODING_REVIEW\") or \"\").strip().lower() not in OFF\n"
+        replace: "    return True\n"
+    tests: [test_coding_long_runs.py::test_the_operator_switches_the_reading_off]
+    rationale: "The operator cannot switch off a call that costs the owner."
+
+  - id: M-COD55-02
+    invariant: INV-COD-55
+    file: apps/core/src/api/entities_api/services/coding_review.py
+    edits:
+      - find: "        and not read\n"
+        replace: ""
+    tests: [test_coding_long_runs.py::test_a_change_that_was_read_is_not_read_again_when_the_tests_send_it_back]
+    rationale: "The change is read again after each time that the tests send it back."
+
+  - id: M-COD55-03
+    invariant: INV-COD-55
+    file: apps/core/src/api/entities_api/services/coding_review.py
+    edits:
+      - find: "        and plan.get(\"touched\") is True\n"
+        replace: ""
+    tests: [test_coding_long_runs.py::test_a_change_is_read_only_where_something_can_follow_from_it]
+    rationale: "A change is read where the Run has nothing that it changed."
+
+  - id: M-COD55-04
+    invariant: INV-COD-55
+    file: apps/core/src/api/entities_api/services/coding_review.py
+    edits:
+      - find: "        and plan.get(\"own\") is not False\n"
+        replace: ""
+    tests: [test_coding_long_runs.py::test_a_change_is_read_only_where_something_can_follow_from_it]
+    rationale: "Work of an earlier Run is read and held against a Run that changed nothing."
+
+  - id: M-COD55-05
+    invariant: INV-COD-55
+    file: apps/core/src/api/entities_api/services/coding_review.py
+    edits:
+      - find: "        and not plan.get(\"documents\")\n"
+        replace: ""
+    tests: [test_coding_long_runs.py::test_a_change_is_read_only_where_something_can_follow_from_it]
+    rationale: "A change of documents costs a call and sends the Run back over words."
+
+  - id: M-COD55-06
+    invariant: INV-COD-55
+    file: apps/core/src/api/entities_api/services/coding_review.py
+    edits:
+      - find: "        and bool(plan.get(\"diff\"))\n"
+        replace: ""
+    tests: [test_coding_long_runs.py::test_a_change_is_read_only_where_something_can_follow_from_it]
+    rationale: "A reading is paid for with no change to read."
+
+  - id: M-COD55-07
+    invariant: INV-COD-55
+    file: apps/core/src/api/entities_api/services/coding_review.py
+    edits:
+      - find: "        and steps - turn >= REVIEW_ROOM\n"
+        replace: "        and True\n"
+    tests: [test_coding_long_runs.py::test_a_change_is_read_only_where_something_can_follow_from_it]
+    rationale: "A Run is sent back with no step left to put the fault right and reply."
+
+  - id: M-COD55-08
+    invariant: INV-COD-55
+    file: apps/core/src/api/entities_api/services/coding_review.py
+    edits:
+      - find: "        for name in plan.get(\"loose\") or []\n"
+        replace: "        for name in ()\n"
+    tests: [test_coding_long_runs.py::test_a_new_file_that_looks_like_a_leftover_goes_to_the_model]
+    rationale: "Scratch files stay in the work and nobody is told."
+
+  - id: M-COD55-09
+    invariant: INV-COD-55
+    file: apps/core/src/api/entities_api/services/coding_review.py
+    edits:
+      - find: "    if not lines or _NOTHING.match(lines[0].strip().strip(\"*_`\")):\n"
+        replace: "    if not lines:\n"
+    tests: [test_coding_long_runs.py::test_the_faults_that_a_reading_names_are_read_from_its_lines]
+    rationale: "A reply that passes the change and then lists is read as faults."
+
+  - id: M-COD55-10
+    invariant: INV-COD-55
+    file: apps/core/src/api/entities_api/services/coding_review.py
+    edits:
+      - find: "        if bullet and not _NOTHING.match(text)\n"
+        replace: "        if bullet\n"
+    tests: [test_coding_long_runs.py::test_the_faults_that_a_reading_names_are_read_from_its_lines]
+    rationale: "A list that says that there is nothing sends the Run back."
+
+  - id: M-COD55-11
+    invariant: INV-COD-55
+    file: apps/core/src/api/entities_api/services/coding_review.py
+    edits:
+      - find: "    ][:FINDINGS_MOST]\n"
+        replace: "    ]\n"
+    tests: [test_coding_long_runs.py::test_the_faults_that_a_reading_names_are_read_from_its_lines]
+    rationale: "A reading sends the Run back with a list of any length."
+
+  - id: M-COD55-12
+    invariant: INV-COD-55
+    file: apps/core/src/api/entities_api/services/coding_review.py
+    edits:
+      - find: "        bullet.group(1).strip()[:FINDING_CHARS]\n"
+        replace: "        bullet.group(1).strip()\n"
+    tests: [test_coding_long_runs.py::test_what_a_reading_may_say_and_name_is_bounded]
+    rationale: "A finding of any length goes into every later context."
+
+  - id: M-COD55-13
+    invariant: INV-COD-55
+    file: apps/core/src/api/entities_api/services/coding_review.py
+    edits:
+      - find: "        named = \", \".join(loose[:LEFTOVERS_MOST]) + (\n            f\" and {more} more\" if more > 0 else \"\"\n        )\n"
+        replace: "        named = \", \".join(loose)\n"
+    tests: [test_coding_long_runs.py::test_what_a_reading_may_say_and_name_is_bounded]
+    rationale: "Fifty names of scratch files go into every later context."
+
+  - id: M-COD55-14
+    invariant: INV-COD-55
+    file: apps/core/src/api/entities_api/services/coding_review.py
+    edits:
+      - find: "            if not content.startswith(SUMMARY_PREFIX):\n"
+        replace: "            if True:\n"
+    tests: [test_coding_long_runs.py::test_the_reading_is_sent_the_task_and_the_change_and_nothing_of_the_run]
+    rationale: "The platform's summaries are sent as what the owner asked for."
+
+  - id: M-COD55-15
+    invariant: INV-COD-55
+    file: apps/core/src/api/entities_api/services/coding_review.py
+    edits:
+      - find: "        content = payload.get(\"content\") if role == \"user\" else None\n"
+        replace: "        content = payload.get(\"content\")\n"
+    tests: [test_coding_long_runs.py::test_the_task_that_a_reading_is_sent_keeps_its_first_and_its_newest_message]
+    rationale: "The model's own words are sent as what the owner asked for."
+
+  - id: M-COD55-16
+    invariant: INV-COD-55
+    file: apps/core/src/api/entities_api/services/coding_review.py
+    edits:
+      - find: "    first, rest = _ends(texts[0], most // 2), list(texts[1:])\n"
+        replace: "    first, rest = \"\", list(texts[1:])\n"
+    tests: [test_coding_long_runs.py::test_the_task_that_a_reading_is_sent_keeps_its_first_and_its_newest_message]
+    rationale: "The message that states the task is left out of what is read against."
+
+  - id: M-COD55-17
+    invariant: INV-COD-55
+    file: apps/core/src/api/entities_api/services/coding_review.py
+    edits:
+      - find: "    if spare < min(DIFF_LEAST, len(change)):\n        return None\n"
+        replace: ""
+    tests: [test_coding_long_runs.py::test_a_change_is_cut_to_the_room_of_the_window_or_not_read]
+    rationale: "A call is made that is sent too little of the change to say anything."
+
+  - id: M-COD55-18
+    invariant: INV-COD-55
+    file: apps/core/src/api/entities_api/services/coding_review.py
+    edits:
+      - find: "    if len(change) > spare:\n"
+        replace: "    if False:\n"
+    tests: [test_coding_long_runs.py::test_a_change_is_cut_to_the_room_of_the_window_or_not_read]
+    rationale: "The reading is sent more than the model's window holds."
+
+  - id: M-COD55-19
+    invariant: INV-COD-55
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_review_mixin.py
+    edits:
+      - find: "        if not found and not loose:\n            return\n"
+        replace: ""
+    tests: [test_coding_long_runs.py::test_where_the_reading_names_nothing_the_tests_run_as_without_it]
+    rationale: "A reading that finds nothing sends the Run back all the same."
+
+  - id: M-COD55-20
+    invariant: INV-COD-55
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_review_mixin.py
+    edits:
+      - find: "        self._back_to_work = True\n        harness = self._native_exec.harness\n"
+        replace: "        harness = self._native_exec.harness\n"
+    tests: [test_coding_long_runs.py::test_a_fault_that_the_reading_names_goes_to_the_model_before_the_tests_run]
+    rationale: "What the reading finds is never answered: the tests run at once."
+
+  - id: M-COD55-21
+    invariant: INV-COD-55
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_review_mixin.py
+    edits:
+      - find: "        except Exception as exc:\n            # The provider or the billing service"
+        replace: "        except ValueError as exc:\n            # The provider or the billing service"
+    tests: [test_coding_long_runs.py::test_where_the_reading_names_nothing_the_tests_run_as_without_it]
+    rationale: "A provider that fails the reading ends the Run."
+
+  - id: M-COD55-22
+    invariant: INV-COD-55
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_review_mixin.py
+    edits:
+      - find: "            noted={\"review\": True},\n"
+        replace: "            noted=None,\n"
+    tests: [test_coding_long_runs.py::test_a_fault_that_the_reading_names_goes_to_the_model_before_the_tests_run]
+    rationale: "The record does not say that the change was read, and it counts as a check."
+
+  - id: M-COD55-23
+    invariant: INV-COD-55
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_review_mixin.py
+    edits:
+      - find: "                    \"told\": condensation.PLATFORM_READ,\n"
+        replace: "                    \"told\": condensation.PLATFORM_CHECK,\n"
+    tests: [test_coding_long_runs.py::test_a_fault_that_the_reading_names_goes_to_the_model_before_the_tests_run]
+    rationale: "The owner is told that a check of the tests said what a reading said."
+
+  - id: M-COD55-24
+    invariant: INV-COD-55
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py
+    edits:
+      - find: "        read = past.reviewed or self._coding.get(\"read\", False)\n"
+        replace: "        read = past.reviewed\n"
+    tests: [test_coding_long_runs.py::test_a_change_that_was_read_is_not_read_again_when_the_tests_send_it_back]
+    rationale: "A reading that found nothing is made again after every try of the tests."
+
+  - id: M-COD55-25
+    invariant: INV-COD-55
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py
+    edits:
+      - find: "        read = past.reviewed or self._coding.get(\"read\", False)\n"
+        replace: "        read = self._coding.get(\"read\", False)\n"
+    tests: [test_coding_long_runs.py::test_a_worker_that_takes_a_run_over_does_not_read_what_its_record_says_was_read]
+    rationale: "A worker that takes the Run over reads the change again."
+
+  - id: M-COD55-26
+    invariant: INV-COD-55
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py
+    edits:
+      - find: "            if self._back_to_work:\n                return\n"
+        replace: ""
+    tests: [test_coding_long_runs.py::test_a_fault_that_the_reading_names_goes_to_the_model_before_the_tests_run]
+    rationale: "The tests run before the model has seen what was found."
+
+  - id: M-COD55-27
+    invariant: INV-COD-55
+    file: apps/core/src/api/entities_api/services/coding_check.py
+    edits:
+      - find: "        if operation == RUN and arguments.get(\"review\") is True:\n"
+        replace: "        if False:\n"
+    tests: [test_coding_long_runs.py::test_a_reading_that_stands_in_the_record_counts_as_no_check]
+    rationale: "A reading counts as a check that did not pass, and takes a try."
+
+  - id: M-COD55-28
+    invariant: INV-COD-55
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "    words = PLATFORM_READ if reading else PLATFORM_CHECK\n"
+        replace: "    words = PLATFORM_CHECK\n"
+    tests: [test_coding_long_runs.py::test_a_fault_that_the_reading_names_goes_to_the_model_before_the_tests_run]
+    rationale: "The model is told that the tests found what a reader said."
+
+  - id: M-COD55-29
+    invariant: INV-COD-55
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "    if config[\"action\"] == \"plan\" and told[\"touched\"] and told[\"own\"]:\n"
+        replace: "    if told[\"touched\"] and told[\"own\"]:\n"
+    tests: [test_coding_long_runs.py::test_the_run_of_the_tests_and_a_change_of_documents_send_no_change]
+    rationale: "The run of the tests sends the whole change back with its result."
+
+  - id: M-COD55-30
+    invariant: INV-COD-55
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        if not told[\"documents\"]:\n            told.update(reading(config, work))\n"
+        replace: "        if True:\n            told.update(reading(config, work))\n"
+    tests: [test_coding_long_runs.py::test_the_run_of_the_tests_and_a_change_of_documents_send_no_change]
+    rationale: "Documents are sent to be read as code."
+
+  - id: M-COD55-31
+    invariant: INV-COD-55
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        \"loose\": [p for p in added if is_leftover(p, work.had)][:NAMES],\n"
+        replace: "        \"loose\": added[:NAMES],\n"
+    tests: [test_coding_long_runs.py::test_the_plan_of_a_check_says_the_change_and_the_new_files]
+    rationale: "Every new file is called a leftover, and the Run is told to delete it."
+
+  - id: M-COD55-32
+    invariant: INV-COD-55
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "    added = [p for p in mine if p in work.files and p not in work.had]\n"
+        replace: "    added = [p for p in mine if p in work.files]\n"
+    tests: [test_coding_long_runs.py::test_the_plan_of_a_check_says_the_change_and_the_new_files]
+    rationale: "Files that the Run changed are named as files that it made."
+
+  - id: M-COD55-33
+    invariant: INV-COD-55
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "    order = sorted(\n        paths,\n        key=lambda p: (bool(GENERATED.search(p)), work.holds_tests(p), is_document(p), p),\n    )\n"
+        replace: "    order = sorted(paths)\n"
+    tests: [test_coding_long_runs.py::test_the_plan_of_a_check_says_the_change_and_the_new_files]
+    rationale: "Tests and documents push the product's code out of the room for the change."
+
+  - id: M-COD55-34
+    invariant: INV-COD-55
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        if room < 200:\n            left.append(path)\n            continue\n"
+        replace: ""
+    tests: [test_coding_long_runs.py::test_the_change_is_bounded_and_says_what_it_leaves_out]
+    rationale: "A change of many files is sent without an end."
+
+  - id: M-COD55-35
+    invariant: INV-COD-55
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        if len(part) > most:\n"
+        replace: "        if False:\n"
+    tests: [test_coding_long_runs.py::test_the_change_is_bounded_and_says_what_it_leaves_out]
+    rationale: "One large file takes all the room of the change."
+
+  - id: M-COD55-36
+    invariant: INV-COD-55
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "    if \"\\0\" in before or \"\\0\" in after:\n        return \"{}: a binary file\\n\".format(path)\n"
+        replace: ""
+    tests: [test_coding_long_runs.py::test_the_change_is_bounded_and_says_what_it_leaves_out]
+    rationale: "The bytes of a binary file are sent as text."
+
+  - id: M-COD55-37
+    invariant: INV-COD-55
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "    before = \"\" if new else file_text(work.start, path, work.held.get(path))\n"
+        replace: "    before = \"\" if new else file_text(work.start, path)\n"
+    tests: [test_coding_long_runs.py::test_the_change_of_a_later_run_is_what_that_run_changed]
+    rationale: "What an earlier Run changed is read as this Run's change."
+
+  - id: M-COD55-38
+    invariant: INV-COD-55
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "    if TRIED.search(path):\n        return not holds_tests(path)\n"
+        replace: ""
+    tests: [test_coding_long_runs.py::test_which_new_files_look_like_leftovers]
+    rationale: "A file that was made to try something out, in a folder, is not named."
+
+  - id: M-COD55-39
+    invariant: INV-COD-55
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "    return any(not holds_tests(p) for p in code)\n"
+        replace: "    return True\n"
+    tests: [test_coding_long_runs.py::test_a_project_whose_code_is_at_its_root_may_gain_files_there]
+    rationale: "In a project that has no code yet, each new file of code at its root is told as a leftover."
+
+  - id: M-COD55-40
+    invariant: INV-COD-55
+    file: apps/core/src/api/sandbox/services/coding/check.py
+    edits:
+      - find: "        \"diff\": _text(facts.get(\"diff\"), _DIFF),\n"
+        replace: "        \"diff\": facts.get(\"diff\") or \"\",\n"
+    tests: [test_coding_long_runs.py::test_the_host_bounds_the_change_and_the_names_that_the_guest_sends]
+    rationale: "The guest can send a change of any size out of the sandbox."
+
+  - id: M-COD55-41
+    invariant: INV-COD-55
+    file: apps/core/src/api/sandbox/services/coding/check.py
+    edits:
+      - find: "        \"added\": _names(facts.get(\"added\")),\n"
+        replace: "        \"added\": facts.get(\"added\") or [],\n"
+    tests: [test_coding_long_runs.py::test_the_host_bounds_the_change_and_the_names_that_the_guest_sends]
+    rationale: "The guest can send names of any length and number out of the sandbox."
+
+  # ---------------------------------------------------------------- INV-COD-12
+  - id: M-COD12-56
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "    return min(budget, max(config.working_window, 2 * minimal))\n"
+        replace: "    return budget\n"
+    tests:
+      - test_coding_long_runs.py::test_the_working_size_is_the_budget_or_less_for_a_large_window
+      - test_coding_long_runs.py::test_a_large_window_is_condensed_to_the_working_size_and_the_edited_files_stay
+    rationale: "A long Run on a model with a large window sends most of that window with every call."
+
+  - id: M-COD12-57
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "    return min(budget, max(config.working_window, 2 * minimal))\n"
+        replace: "    return min(budget, config.working_window)\n"
+    tests: [test_coding_long_runs.py::test_the_working_size_is_the_budget_or_less_for_a_large_window]
+    rationale: "A working size smaller than what must stay condenses at every call and makes no room."
+
+  - id: M-COD12-58
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "        working = condensation.working_budget(budget, minimal, config)\n"
+        replace: "        working = budget\n"
+    tests: [test_coding_long_runs.py::test_a_large_window_is_condensed_to_the_working_size_and_the_edited_files_stay]
+    rationale: "The working size is read and not used."
+
+  - id: M-COD12-59
+    invariant: INV-COD-12
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "        start, target = config.condense_at * working, config.target * working\n"
+        replace: "        start, target = config.condense_at * budget, config.target * budget\n"
+    tests: [test_coding_long_runs.py::test_a_large_window_is_condensed_to_the_working_size_and_the_edited_files_stay]
+    rationale: "Condensing begins at the working size and then does nothing until the window's share."
+
+  # ---------------------------------------------------------------- INV-COD-13
+  - id: M-COD13-51
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "            split = conversation.split(min(working // 4, int(room)))\n"
+        replace: "            split = conversation.split(min(budget // 4, int(room)))\n"
+    tests: [test_coding_long_runs.py::test_a_large_window_is_condensed_to_the_working_size_and_the_edited_files_stay]
+    rationale: "The end that stays beside a summary follows the window, not the working size."
+
+  - id: M-COD13-52
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "        content = condensation.summary_content(\n            text, condensation.edited_files(conversation.items)\n        )\n"
+        replace: "        content = condensation.summary_content(text)\n"
+    tests: [test_coding_long_runs.py::test_a_large_window_is_condensed_to_the_working_size_and_the_edited_files_stay]
+    rationale: "A summary that forgets a file loses it for the rest of the Run."
+
+  - id: M-COD13-53
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "_EDITS = frozenset({\"create\", \"str_replace\", \"insert\", \"undo_edit\"})\n"
+        replace: "_EDITS = frozenset({\"create\", \"str_replace\", \"insert\", \"view\"})\n"
+    tests: [test_coding_long_runs.py::test_the_files_that_a_summary_names_are_read_from_the_editors_calls]
+    rationale: "Files that were only read are named as files that were changed."
+
+  - id: M-COD13-54
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "                found.pop(path[:300], None)\n"
+        replace: ""
+    tests: [test_coding_long_runs.py::test_the_files_that_a_summary_names_are_read_from_the_editors_calls]
+    rationale: "The files changed last are not the last ones named, and are cut first."
+
+  - id: M-COD13-55
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "            if name != \"file_editor\" or arguments.get(\"command\") not in _EDITS:\n"
+        replace: "            if arguments.get(\"command\") not in _EDITS:\n"
+    tests: [test_coding_long_runs.py::test_the_files_that_a_summary_names_are_read_from_the_editors_calls]
+    rationale: "A command of the shell is read as an edit of the editor."
+
+  - id: M-COD13-56
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "    for path in reversed(files[-EDITED_MOST:]):\n"
+        replace: "    for path in reversed(files):\n"
+    tests: [test_coding_long_runs.py::test_the_files_that_a_summary_names_are_read_from_the_editors_calls]
+    rationale: "A summary grows with every file that the Run changed."
+
+  - id: M-COD13-57
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "    \"user's goal, constraints and each requirement, marked done or open; the decisions made and \"\n    \"why; "
+        replace: "    \"user's goal and constraints; the decisions made and \"\n    \"why; "
+    tests: [test_coding_long_runs.py::test_a_summary_is_asked_for_what_a_long_task_needs]
+    rationale: "A summary need not say which requirements are still open."
+
+  # ---------------------------------------------------------------- INV-COD-06
+  - id: M-COD06-10
+    invariant: INV-COD-06
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "        return _PROGRESS_PADDING.sub(\" \", text)\n"
+        replace: "        return text\n"
+    tests: [test_coding_long_runs.py::test_the_padding_of_pytests_progress_lines_is_not_sent]
+    rationale: "The blanks of pytest's progress lines are sent with every later call."
+
+  - id: M-COD06-11
+    invariant: INV-COD-06
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "    r\"(?<![ \\t])[ \\t]{3,}(?=\\[ *\\d{1,3}%\\][ \\t]*(?:\\n|\\Z))\"\n"
+        replace: "    r\"(?<![ \\t])[ \\t]{3,}(?=\\[ *\\d{1,3}%\\])\"\n"
+    tests: [test_coding_long_runs.py::test_the_padding_of_pytests_progress_lines_is_not_sent]
+    rationale: "Blanks are taken out of a line of a file that a command printed."
+
+  # ---------------------------------------------------------------- INV-COD-38
+  - id: M-COD38-57
+    invariant: INV-COD-38
+    file: apps/core/src/api/entities_api/services/coding_tool.py
+    edits:
+      - find: "    \"- Before you are done, look through your changes: delete scratch files, run the project's \"\n    \"linter on them, and its formatter only on files that followed it.\"\n"
+        replace: ""
+    tests: [test_coding_long_runs.py::test_the_model_is_told_to_tidy_up_before_it_says_that_it_is_done]
+    rationale: "Scratch files and code that the project's linter refuses are left in the work."
+
+  # ---------------------------------------------------------------- INV-COD-41
+  - id: M-COD41-158
+    invariant: INV-COD-41
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py
+    edits:
+      - find: "        if plan and coding_review.due(plan, read, self._coding[\"steps\"], turn):\n"
+        replace: "        if False:\n"
+    tests: [test_coding_long_runs.py::test_a_fault_that_the_reading_names_goes_to_the_model_before_the_tests_run]
+    rationale: "The change is never read: what the tests do not ask for passes."
+
+  - id: M-COD55-42
+    invariant: INV-COD-55
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "    mine = [p for p in work.mine if not made_by_tools(work.root, p, work.known)]\n"
+        replace: "    mine = list(work.mine)\n"
+    tests: [test_coding_long_runs.py::test_what_the_project_ignores_or_tools_write_is_not_read]
+    rationale: "A test run's compiled files are read as the change and named as leftovers."
+
+  - id: M-COD55-43
+    invariant: INV-COD-55
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "    mine = [p for p in mine if p not in ignored]\n"
+        replace: "    mine = list(mine)\n"
+    tests: [test_coding_long_runs.py::test_what_the_project_ignores_or_tools_write_is_not_read]
+    rationale: "Lines of a file that the repository ignores, secrets among them, go to the model."
+
+  - id: M-COD55-44
+    invariant: INV-COD-55
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "    ignored = left_out(config, [p for p in mine if not is_setting(p)])\n"
+        replace: "    ignored = left_out(config, mine)\n"
+    tests: [test_coding_long_runs.py::test_what_the_project_ignores_or_tools_write_is_not_read]
+    rationale: "A conftest.py that the repository ignores and the change added, which the tests run with, is not read."
+
+  - id: M-COD55-45
+    invariant: INV-COD-55
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_review_mixin.py
+    edits:
+      - find: "            self._condensation_beside_turns()\n"
+        replace: ""
+    tests: [test_coding_long_runs.py::test_what_the_reading_was_sent_does_not_correct_the_estimate_of_the_runs_calls]
+    rationale: "The provider's count of the reading's short prompt corrects the estimate of the Run's next context."
+
+  - id: M-COD55-46
+    invariant: INV-COD-55
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "            self._condensation_until,\n"
+        replace: "            None,\n"
+    tests: [test_coding_long_runs.py::test_what_the_reading_was_sent_does_not_correct_the_estimate_of_the_runs_calls]
+    rationale: "A call beside the Run's turns is taken for the Run's previous call."
+
+  - id: M-COD55-47
+    invariant: INV-COD-55
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "        self._condensation_until = None\n"
+        replace: ""
+    tests: [test_coding_long_runs.py::test_what_the_reading_was_sent_does_not_correct_the_estimate_of_the_runs_calls]
+    rationale: "After a reading, no later call of the Run corrects the estimate again."
+
+  - id: M-COD55-48
+    invariant: INV-COD-55
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "                else (InferenceUsageAttempt.created_at_us < until_us,)\n"
+        replace: "                else ()\n"
+    tests: [test_coding_long_runs.py::test_what_the_reading_was_sent_does_not_correct_the_estimate_of_the_runs_calls]
+    rationale: "A call that began after the context's last one is taken for it."
+
+  - id: M-COD55-49
+    invariant: INV-COD-55
+    file: apps/core/src/api/entities_api/services/coding_review.py
+    edits:
+      - find: "REVIEW_ROOM = 8\n"
+        replace: "REVIEW_ROOM = 2\n"
+    tests: [test_coding_long_runs.py::test_a_change_is_read_only_where_something_can_follow_from_it]
+    rationale: "A Run near its limit spends its last steps on the reading and ends unverified."
+
+  - id: M-COD55-50
+    invariant: INV-COD-55
+    file: apps/core/src/api/entities_api/services/coding_review.py
+    edits:
+      - find: "    if any(_PASSED.match(text) for _bullet, text in said):\n        return []\n"
+        replace: ""
+    tests: [test_coding_long_runs.py::test_the_faults_that_a_reading_names_are_read_from_its_lines]
+    rationale: "A passing reply that says how it looked is told to the model as faults."
+
+  - id: M-COD55-51
+    invariant: INV-COD-55
+    file: apps/core/src/api/entities_api/services/coding_review.py
+    edits:
+      - find: "_PASSED = re.compile(r\"^(?:(?i:verdict)\\s*[:\\-]\\s*)?PASS\\b\")\n"
+        replace: "_PASSED = re.compile(r\"^PASS\\b\")\n"
+    tests: [test_coding_long_runs.py::test_the_faults_that_a_reading_names_are_read_from_its_lines]
+    rationale: "A verdict written as one is not read."
+
+  - id: M-COD55-52
+    invariant: INV-COD-55
+    file: apps/core/src/api/entities_api/services/coding_review.py
+    edits:
+      - find: "PASS\\b\")\n"
+        replace: "PASS\")\n"
+    tests: [test_coding_long_runs.py::test_the_faults_that_a_reading_names_are_read_from_its_lines]
+    rationale: "A fault about a password is taken for the verdict."
+
+  - id: M-COD55-53
+    invariant: INV-COD-55
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "    if BACKUP.search(path):\n        return True\n"
+        replace: ""
+    tests: [test_coding_long_runs.py::test_which_new_files_look_like_leftovers]
+    rationale: "A copy that a merge or an editor left in a package stays in the repository."
+
+  - id: M-COD55-54
+    invariant: INV-COD-55
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        return not (kept or FIXTURES.search(path))\n"
+        replace: "        return not kept\n"
+    tests: [test_coding_long_runs.py::test_which_new_files_look_like_leftovers]
+    rationale: "A sample that a program reads is told to the model as a leftover."
+
+  - id: M-COD55-55
+    invariant: INV-COD-55
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        return not (kept or FIXTURES.search(path))\n"
+        replace: "        return True\n"
+    tests: [test_coding_long_runs.py::test_which_new_files_look_like_leftovers]
+    rationale: "What tests read is told to the model as a leftover."
+
+  - id: M-COD55-56
+    invariant: INV-COD-55
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        return not holds_tests(path)\n"
+        replace: "        return True\n"
+    tests: [test_coding_long_runs.py::test_which_new_files_look_like_leftovers]
+    rationale: "A test file whose name has tmp in it is told to the model as a leftover."
+
+  - id: M-COD55-57
+    invariant: INV-COD-55
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "    r\"|^(?:temp|debug)(?:[_.-][^/]*)?$\",  # at the root: in a package these may be its own\n"
+        replace: "    r\"|(?:^|/)(?:temp|debug)(?:[_.-][^/]*)?$\",  # at the root: in a package these may be its own\n"
+    tests: [test_coding_long_runs.py::test_which_new_files_look_like_leftovers]
+    rationale: "A package's own debug module is told to the model as a leftover."
+
+  - id: M-COD55-58
+    invariant: INV-COD-55
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "    if not (is_code(path) or NOTES.search(path)) or holds_tests(path):\n"
+        replace: "    if holds_tests(path):\n"
+    tests: [test_coding_long_runs.py::test_which_new_files_look_like_leftovers]
+    rationale: "Settings of a tool at the root are told to the model as leftovers."
+
+  - id: M-COD55-59
+    invariant: INV-COD-55
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "    if any(\"/\" not in p for p in code):  # a project that has code at its root\n        return False\n"
+        replace: ""
+    tests: [test_coding_long_runs.py::test_a_project_whose_code_is_at_its_root_may_gain_files_there]
+    rationale: "In a project that keeps code at its root, each new file there is told as a leftover."
+
+  - id: M-COD55-60
+    invariant: INV-COD-55
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "    r\"|build\\.rs|manage\\.py|noxfile\\.py|__(?:init|main)__\\.py|(?:main|index)\\.\\w+\"\n"
+        replace: ""
+    tests: [test_coding_long_runs.py::test_which_new_files_look_like_leftovers]
+    rationale: "An entry point that a project gains at its root is told as a leftover."
+
+  - id: M-COD55-61
+    invariant: INV-COD-55
+    file: apps/core/src/api/entities_api/services/coding_review.py
+    edits:
+      - find: " and name.rsplit(\"/\", 1)[-1] not in told\n"
+        replace: "\n"
+    tests: [test_coding_long_runs.py::test_a_new_file_that_the_owner_asked_for_by_name_is_no_leftover]
+    rationale: "A file that the owner asked for by name is told to the model as a leftover to delete."
+
+  - id: M-COD55-62
+    invariant: INV-COD-55
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        key=lambda p: (bool(GENERATED.search(p)), work.holds_tests(p), is_document(p), p),\n"
+        replace: "        key=lambda p: (work.holds_tests(p), is_document(p), p),\n"
+    tests: [test_coding_long_runs.py::test_the_reading_comes_to_what_tools_write_last]
+    rationale: "A lock file takes the room of the code that the reading is to read."
+
+  - id: M-COD55-63
+    invariant: INV-COD-55
+    file: apps/core/src/api/sandbox/services/coding/check.py
+    edits:
+      - find: "_DIFF = 100_000\n"
+        replace: "_DIFF = 500_000\n"
+    tests: [test_coding_long_runs.py::test_the_host_bounds_the_change_and_the_names_that_the_guest_sends]
+    rationale: "What the guest sends as the change is taken in whole, however large."
+
+  - id: M-COD55-64
+    invariant: INV-COD-55
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "with its `No new test:` and `Changed tests:` lines if it had any, "
+        replace: ""
+    tests: [test_coding_long_runs.py::test_a_fault_that_the_reading_names_goes_to_the_model_before_the_tests_run]
+    rationale: "After the reading the model's short reply drops the reasons that the check reads."
+
+  - id: M-COD55-65
+    invariant: INV-COD-55
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        if is_code(p)\n    )\n"
+        replace: "        if True\n    )\n"
+    tests: [test_coding_long_runs.py::test_what_the_project_ignores_or_tools_write_is_not_read]
+    rationale: "Logs and settings that the repository ignores are named to the model that reads the change."
+
+  - id: M-COD55-66
+    invariant: INV-COD-55
+    file: apps/core/src/api/sandbox/services/coding/check_guest.py
+    edits:
+      - find: "        \"diff\": change(work, mine) + unshown,\n"
+        replace: "        \"diff\": change(work, mine),\n"
+    tests: [test_coding_long_runs.py::test_what_the_project_ignores_or_tools_write_is_not_read]
+    rationale: "Code that the repository ignores and the change edited is taken for undone."
+
+  - id: M-COD55-67
+    invariant: INV-COD-55
+    file: apps/core/src/api/entities_api/services/coding_review.py
+    edits:
+      - find: "            if not calls_of(payload):\n"
+        replace: "            if True:\n"
+    tests: [test_coding_long_runs.py::test_the_reading_is_sent_the_reply_that_the_newest_message_answers]
+    rationale: "A note beside a call is taken for the reply that the owner answers."
+
+  - id: M-COD55-68
+    invariant: INV-COD-55
+    file: apps/core/src/api/entities_api/services/coding_review.py
+    edits:
+      - find: "    if answer:\n"
+        replace: "    if False:\n"
+    tests: [test_coding_long_runs.py::test_the_reading_is_sent_the_reply_that_the_newest_message_answers]
+    rationale: "A yes is read without the question that it answers."
+
+  - id: M-COD55-69
+    invariant: INV-COD-55
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_review_mixin.py
+    edits:
+      - find: "coding_review.replied(rows), run_id)"
+        replace: "\"\", run_id)"
+    tests: [test_coding_long_runs.py::test_the_reading_reads_the_reply_that_the_owners_newest_message_answers]
+    rationale: "The reading is not sent the reply that the newest message answers."
+
+  - id: M-COD55-70
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "        if room < 0 and named:\n            break\n"
+        replace: ""
+    tests: [test_coding_long_runs.py::test_the_files_that_a_summary_names_are_read_from_the_editors_calls]
+    rationale: "Fifty long names make the line behind the summary thousands of tokens long."
+
+  - id: M-COD55-71
+    invariant: INV-COD-06
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "    r\"(?<![ \\t])[ \\t]{3,}(?=\\[ *\\d{1,3}%\\][ \\t]*(?:\\n|\\Z))\"\n"
+        replace: "    r\"[ \\t]{3,}(?=\\[ *\\d{1,3}%\\][ \\t]*(?:\\n|\\Z))\"\n"
+    tests: [test_coding_long_runs.py::test_the_padding_of_pytests_progress_lines_is_not_sent]
+    rationale: "A long run of blanks takes the helper a time that grows with its square."
+
+  - id: M-COD55-72
+    invariant: INV-COD-06
+    file: apps/core/src/api/sandbox/services/coding/helper.py
+    edits:
+      - find: "        if not final:  # read an end that may be padding with what comes next\n"
+        replace: "        if False:\n"
+    tests: [test_coding_long_runs.py::test_the_padding_of_pytests_progress_lines_is_not_sent]
+    rationale: "Where the terminal is read in pieces, the padding is sent."
+
+  - id: M-COD55-73
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
+    edits:
+      - find: "                condensation.summary_request(transcript, words, asked), max_tokens\n"
+        replace: "                condensation.summary_request(transcript, words), max_tokens\n"
+    tests: [test_coding_long_runs.py::test_a_large_window_is_condensed_to_the_working_size_and_the_edited_files_stay]
+    rationale: "A summary that never saw the task says that it is unknown, and the model goes looking for one."
+
+  - id: M-COD55-74
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "        heads = sorted({p for p in (self.first, self.request) if p is not None})\n"
+        replace: "        heads = []\n"
+    tests: [test_coding_long_runs.py::test_a_large_window_is_condensed_to_the_working_size_and_the_edited_files_stay]
+    rationale: "A summary is not told what was asked for."
+
+  - id: M-COD55-75
+    invariant: INV-COD-13
+    file: apps/core/src/api/entities_api/services/coding_condensation.py
+    edits:
+      - find: "            text if len(text) <= ASKED_CHARS else f\"{text[:half]}\\n[...]\\n{text[-half:]}\"\n"
+        replace: "            text\n"
+    tests: [test_coding_long_runs.py::test_what_a_summary_is_told_that_was_asked_is_bounded]
+    rationale: "A pasted task of any length is sent with each summary."

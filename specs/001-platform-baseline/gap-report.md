@@ -95,9 +95,10 @@ platform could not make: INV-COD-41 restated, amendment 7.0.0; what the default 
 stand beside the coding tool: GAP-136 and GAP-137 registered and closed with INV-COD-15 and INV-COD-01 restated;
 what a yes is for within a session: GAP-140 registered and closed with INV-COD-27 restated, INV-COD-46 restated, no
 amendment), 2026-12-25 (what a run of real tasks found in the check of a coding Run's work: GAP-141
-and GAP-142 registered and closed with INV-COD-42 and INV-COD-41 restated, no amendment) |
-**Constitution**: v7.0.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (210 invariants, 134 gaps: 1 open, 133 closed)
+and GAP-142 registered and closed with INV-COD-42 and INV-COD-41 restated, no amendment; a coding Run over long
+work: INV-COD-55 new, INV-COD-12, INV-COD-13 and INV-COD-41 restated, amendment 7.1.0) |
+**Constitution**: v7.1.0 |
+**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (211 invariants, 134 gaps: 1 open, 133 closed)
 
 ## Summary
 

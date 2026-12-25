@@ -8,7 +8,10 @@ mode the engine keeps that reply back (``_judge_turn``) and asks here first:
 2. what is there to check: the sandbox compares the workspace with the state that was there before
    that work, and reads which command runs the project's tests. This is an Action of the platform's
    own (``coding.check``), which runs nothing of the project. Nothing changed: the Run ends as before;
-3. the project's tests, on the work and, where one fails, on the state that the thread began with.
+3. once in the Run, before the tests, the change is read by a call of the model that has seen
+   nothing of the Run (``coding_review``); what it finds sends the Run back to its work, and takes
+   none of its tries;
+4. the project's tests, on the work and, where one fails, on the state that the thread began with.
    This is a ``terminal`` call of the platform: it stands in the thread and in the client's stream
    like any other, needs its owner's yes in approve mode, and its exit code says what came of it.
    No test runs again where nothing was done since a check that did not pass, whose result stands
@@ -39,10 +42,18 @@ import httpx
 from projectdavid_common.validation import StatusEnum
 
 from src.api.entities_api.harness.vocabulary import CODING_CHECK
+from src.api.entities_api.orchestration.mixins.coding_review_mixin import (
+    CodingReviewMixin,
+)
 from src.api.entities_api.orchestration.mixins.g97_native_history import (
     to_native_assistant_envelope,
 )
-from src.api.entities_api.services import coding_approval, coding_check, coding_tool
+from src.api.entities_api.services import (
+    coding_approval,
+    coding_check,
+    coding_review,
+    coding_tool,
+)
 from src.api.entities_api.services.coding_condensation import PLATFORM_CALL, turn_note
 from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.request_activity import run_tracked_sync
@@ -54,7 +65,7 @@ LOG = LoggingUtility()
 SANDBOX_TOOL = "check"
 
 
-class CodingCheckMixin:
+class CodingCheckMixin(CodingReviewMixin):
     """No coding Run ends as completed before the check of its work has passed."""
 
     #: The reply that would end the Run, until the check has passed; None for any other turn.
@@ -90,6 +101,17 @@ class CodingCheckMixin:
         # What an earlier Run left is this one's to prove too, but its owner may have asked for
         # something else: a Run that changed nothing itself is sent to that work only once.
         own = (plan or {}).get("own") is not False
+        read = past.reviewed or self._coding.get("read", False)
+        if plan and coding_review.due(plan, read, self._coding["steps"], turn):
+            async with contextlib.aclosing(
+                self._read_change(
+                    plan, reply, thread_id=thread_id, run_id=run_id, turn=turn
+                )
+            ) as frames:
+                async for frame in frames:
+                    yield frame
+            if self._back_to_work:
+                return
         verdict: Optional[coding_check.Verdict] = None
         if plan is None:
             verdict = coding_check.CANNOT_RUN
