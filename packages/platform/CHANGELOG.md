@@ -4,6 +4,17 @@
 
 * **platform:** pin Core images to :1.85 (Core 1.85.0)
 
+## [1.56.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/platform-v1.55.0...platform-v1.56.0) (2026-12-25)
+
+### Core image reconciliation
+
+* **platform:** pin Core images to :1.87 (Core 1.87.0)
+
+
+### Features
+
+* **coding:** 500 steps, a stop for circles, skills, a task list and one reading of the change ([e6b7489](https://github.com/project-david-ai/projectdavid-monorepo/commit/e6b7489e84a37eadfe673ac08e6d122daf8d2915))
+
 ## [1.55.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/platform-v1.54.0...platform-v1.55.0) (2026-12-25)
 
 ### Core image reconciliation

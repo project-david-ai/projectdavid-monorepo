@@ -53,6 +53,13 @@
 
 * **mcp:** expose server credential rotation ([62760ca](https://github.com/project-david-ai/projectdavid/commit/62760caebbe0cea5bf9d63dff1f150f74a633a72))
 
+## [1.129.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/sdk-v1.128.0...sdk-v1.129.0) (2026-12-25)
+
+
+### Features
+
+* **coding:** 500 steps, a stop for circles, skills, a task list and one reading of the change ([e6b7489](https://github.com/project-david-ai/projectdavid-monorepo/commit/e6b7489e84a37eadfe673ac08e6d122daf8d2915))
+
 ## [1.128.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/sdk-v1.127.3...sdk-v1.128.0) (2026-12-25)
 
 
