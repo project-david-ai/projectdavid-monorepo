@@ -834,14 +834,12 @@ async def completions(
                 "code": error_code,
             },
         )
-    if error_message:
+    if error_message and error_code:
         return JSONResponse(
-            status_code=500,
-            content={
-                "detail": error_message,
-                **({"code": error_code} if error_code else {}),
-            },
+            status_code=500, content={"detail": error_message, "code": error_code}
         )
+    if error_message:
+        raise HTTPException(status_code=500, detail=error_message)
 
     assembled_content = "".join(content_parts)
     logging_utility.info(
