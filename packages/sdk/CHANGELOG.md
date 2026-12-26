@@ -53,6 +53,18 @@
 
 * **mcp:** expose server credential rotation ([62760ca](https://github.com/project-david-ai/projectdavid/commit/62760caebbe0cea5bf9d63dff1f150f74a633a72))
 
+## [1.131.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/sdk-v1.130.0...sdk-v1.131.0) (2026-12-26)
+
+
+### Features
+
+* **core:** a coding Run ends without a test run of the platform's ([cc31fc7](https://github.com/project-david-ai/projectdavid-monorepo/commit/cc31fc7abb0366e36cbc48c9737c185f8ec3cef4))
+
+
+### Documentation
+
+* **sdk:** say which releases send a check that runs tests ([f3ec288](https://github.com/project-david-ai/projectdavid-monorepo/commit/f3ec288157fa9a9a2049a62c4cd10385a6036e65))
+
 ## [1.130.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/sdk-v1.129.0...sdk-v1.130.0) (2026-12-25)
 
 
