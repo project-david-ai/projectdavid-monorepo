@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 import time
-from typing import Any, Dict, Union
+from typing import Any, Dict, Iterable, Optional, Tuple, Union
 
 from redis import Redis as SyncRedis
 
@@ -26,6 +26,12 @@ REDIS_SCRATCHPAD_TTL = int(
         "86400",
     )
 )
+
+# What one Scratchpad holds at most, so that one user cannot fill the Redis that all share:
+# characters of its body, characters of one ledger entry and entries in the ledger.
+SCRATCHPAD_CONTENT_MAX = 100_000
+SCRATCHPAD_ENTRY_MAX = 20_000
+SCRATCHPAD_ENTRIES_MAX = 500
 
 
 class ScratchpadCache:
@@ -172,9 +178,10 @@ class ScratchpadCache:
         owner_id: str,
         scratchpad_id: str,
         content: str,
-    ) -> Dict[str, Any]:
+    ) -> Optional[Dict[str, Any]]:
         """
-        Atomically append one immutable ledger entry using Redis RPUSH.
+        Atomically append one immutable ledger entry using Redis RPUSH; None when the
+        ledger is full and the entry was not kept.
         """
 
         created_at = time.time()
@@ -189,11 +196,16 @@ class ScratchpadCache:
             scratchpad_id,
         )
 
-        await self._call(
+        length = await self._call(
             "rpush",
             key,
             json.dumps(payload),
         )
+        if isinstance(length, int) and length > SCRATCHPAD_ENTRIES_MAX:
+            # Full: cut back to the first entries, so that this one, and any that arrived
+            # with it, goes again.
+            await self._call("ltrim", key, 0, SCRATCHPAD_ENTRIES_MAX - 1)
+            return None
 
         # Refresh ledger lifetime whenever new work arrives.
         await self._call(
@@ -278,6 +290,20 @@ class ScratchpadCache:
                 scratchpad_id,
             ),
         )
+
+    def forget_thread_sync(
+        self,
+        thread_id: str,
+        scratchpads: Iterable[Tuple[str, str]],
+    ) -> None:
+        """Remove every key of the working memory of a deleted thread: those of its
+        Scratchpads, each as (owner id, scratchpad id), and the thread's notebook.
+        """
+        keys = [self._cache_key(thread_id)]
+        for owner_id, scratchpad_id in scratchpads:
+            keys.append(self._content_key(owner_id, scratchpad_id))
+            keys.append(self._entries_key(owner_id, scratchpad_id))
+        self.redis.delete(*keys)
 
     # ------------------------------------------------------------------
     # Legacy thread-keyed compatibility surface
@@ -367,5 +393,8 @@ class ScratchpadCache:
 
 __all__ = [
     "REDIS_SCRATCHPAD_TTL",
+    "SCRATCHPAD_CONTENT_MAX",
+    "SCRATCHPAD_ENTRIES_MAX",
+    "SCRATCHPAD_ENTRY_MAX",
     "ScratchpadCache",
 ]

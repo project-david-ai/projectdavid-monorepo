@@ -169,7 +169,8 @@ that thread's owner.
    or lists its entries, clears it or deletes it (`/v1/scratchpads/{id}/...`), **Then** only A
    may; the content and the ledger of entries live in Redis for
    `REDIS_SCRATCHPAD_TTL_SECONDS` (a day) after their last write, and deleting the scratchpad
-   purges them. Neither has a size limit (task T039).
+   purges them. The content holds at most 100 000 characters, an entry at most 20 000 and the
+   ledger at most 500 entries; a write past a limit answers 422.
 
 ### Edge Cases
 
@@ -227,8 +228,8 @@ that thread's owner.
   attachments.
 - Every write of a thread, a message or a scratchpad takes the erasure fence (INV-IAM-04 of
   [002](../002-identity-access/spec.md)).
-- (from dev at e0e16e4) Deleting a thread leaves its scratchpad's keys in Redis until they
-  expire (task T039). A thread update logs the thread's id and the names of the changed fields,
+- (from dev at e0e16e4) Deleting a thread removes the keys of its scratchpad and its notebook;
+  if Redis does not answer, they expire with their TTL. A thread update logs the thread's id and the names of the changed fields,
   never their values.
 
 ## Requirements *(mandatory)*
@@ -288,8 +289,9 @@ that thread's owner.
   accepts, or refuse it with 4xx; a body it cannot store MUST NOT answer 500 (INV-CNV-13,
   GAP-156 closed).
 - **FR-016** (scratchpad data, from dev at e0e16e4): The content and entries of a scratchpad MUST
-  be readable and writable by its owner alone, MUST expire a stated time after the last write and
-  MUST be purged with the scratchpad.
+  be readable and writable by its owner alone, MUST expire a stated time after the last write,
+  MUST stay within the stated limits of size and count and MUST be purged with the scratchpad
+  and with its thread.
 - **FR-017** (retention, from dev at e0e16e4): A thread MUST NOT be removed by housekeeping
   except as stated: never used for seven days, or without an owner for thirty days, counted from
   the erasure that left it without one.

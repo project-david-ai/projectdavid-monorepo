@@ -10,10 +10,13 @@ from sqlalchemy import and_, exists, or_
 from sqlalchemy.orm import Session
 
 from src.api.entities_api.db.database import SessionLocal
-from src.api.entities_api.models.models import Message, Thread, User
+from src.api.entities_api.models.models import Message, Scratchpad, Thread, User
 from src.api.entities_api.services import coding_git, coding_workspaces
 from src.api.entities_api.services.erasure_state import fence_write, refuse_erasing
-from src.api.entities_api.utilities.cache_utils import get_sync_message_cache
+from src.api.entities_api.utilities.cache_utils import (
+    get_sync_message_cache,
+    get_sync_scratchpad_cache,
+)
 
 logging_utility = LoggingUtility()
 validator = ValidationInterface()
@@ -148,6 +151,12 @@ class ThreadService:
 
                 # 1. DB Cleanup
                 owner_id = db_thread.owner_id
+                # The thread's Scratchpads go with its row; their keys are removed below.
+                scratchpads = (
+                    db.query(Scratchpad.owner_id, Scratchpad.id)
+                    .filter(Scratchpad.thread_id == thread_id)
+                    .all()
+                )
                 db.query(Message).filter(Message.thread_id == thread_id).delete()
                 # The workspace's repository binding goes with its thread (spec 016 2c).
                 coding_git.delete_binding(db, thread_id)
@@ -168,6 +177,18 @@ class ThreadService:
                     )
                 except Exception as e:
                     logging_utility.error(f"Failed to invalidate message cache: {e}")
+
+                # The working memory goes with the thread (spec 003 FR-016).
+                try:
+                    get_sync_scratchpad_cache().forget_thread_sync(
+                        thread_id, scratchpads
+                    )
+                except Exception as e:
+                    logging_utility.error(
+                        "Failed to remove the scratchpad keys of thread %s: %s",
+                        thread_id,
+                        type(e).__name__,
+                    )
 
                 return validator.ThreadDeleted(id=thread_id)
 
