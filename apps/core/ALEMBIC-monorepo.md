@@ -7,25 +7,33 @@
 
 This runbook replaces repeated, hand-written PowerShell/Python connection scripts with a small, **local-only** migration runner. It does not eliminate migration review or authorize unattended DDL.
 
-## 1. The architecture and release order
+## 1. Monorepo architecture and release order
 
-```text
-projectdavid-orm model change
-  -> ORM tests -> merge -> publish released wheel
-  -> Core Alembic migration, tested against that released wheel
-  -> projectdavid-common release, only if its ORM contract must change
-  -> Core direct dependencies / application changes -> Core CI and release
-```
+Repository root: `projectdavid-monorepo`. ORM source: `packages/orm`; Core: `apps/core`; migration history: `apps/core/migrations/versions`; runner: `apps/core/scripts/db_migrate.py`. Run all runner and Alembic commands from `apps/core` in the intended Python environment. The local `.env.migrations` belongs there, not at monorepo root.
 
-Core owns Alembic revision history (`migrations/versions/`). ORM owns SQLAlchemy definitions. Core's `migrations/env.py` imports installed ORM metadata from `projectdavid_orm.projectdavid_orm.models`. Therefore **the ORM package installed in the Alembic process is authoritative**, not an ORM source checkout beside Core.
+### Development proof versus formal migration
 
-**Do not deploy a Core runtime using a new ORM column against a database where that column is absent.** Coordinate each environment's physical schema upgrade before switching its runtime to models that require the new schema. Publishing packages, pushing images, and upgrading databases are distinct operations.
+1. Develop ORM definitions and a narrowly scoped migration on a feature branch. Test source metadata and explicit DDL against disposable MySQL. A source overlay or locally built wheel is acceptable **only for isolated development proof**, not the formal migration runner. Verify the active runtime source before hot-patching; never activate models requiring absent tables.
+2. Prove native application behavior against isolated schema before release. Keep production and shared dev branch untouched until approved promotion. Do not rebuild merely to test a patch.
+3. Review ORM and migration changes separately. Release the ORM through the monorepo's protected release process before formal migration. Do not promote Core runtime changes requiring the new schema prematurely.
+4. Install and verify the exact published ORM wheel in the migration environment. Review the full revision chain, backup and target; run status, plan, interactive apply and verify as below.
+5. Only after physical schema verification activate the corresponding runtime. Update Common only if its contract requires it; declare Core's direct ORM dependency and verify published dependency constraints. Each environment needs its own migration approval.
 
-If Core directly imports `projectdavid_orm`, Core must declare an explicit dependency on it. Common must be updated and released **only if it actually needs** the new ORM version or contract. Verify any updated Common and Core dependency constraints against published packages; don't rely on editable local worktrees or transitive installations.
+### Monorepo release governance
+
+The root `.github/workflows/release.yml`, `.release-please-manifest.json`, `release-please-config.json`, `RELEASING.md` and `tools/release/approved_release.py` govern releases. Nested legacy package workflows and version scripts are not the monorepo publication path. Inspect the current remote configuration and workflow before promotion; historical documentation may describe pre-cutover defaults.
+
+- Normal release-please mode: reviewed feature PR to dev, verified dev-to-main promotion, component release PR, human merge, component tag (e.g. `orm-v1.24.0`), then publication. File paths determine affected components; a combined ORM/Core change can release both.
+- Autonomous mode (`AUTONOMOUS_RELEASES_ENABLED=true`): the main transition is checked by `approved_release.py`; approved versions are tagged and published by the workflow. Follow its current approval/version requirements, not the legacy release-please version procedure.
+- `RELEASES_ENABLED` and `PUBLISH_ENABLED` gate writes and registry publication; autonomous publication also requires the appropriate approved transition. Do not change these variables as part of migration work. Inspect actual settings, do not assume they are unset.
+- Manual Release workflow dispatch with `target_branch` is a read-only release-please plan, not publication. Review all affected packages and pending dev changes. Do not merge unrelated work just to obtain an ORM wheel.
+- Verify the exact PyPI artifact and installed import path. Do not reuse an existing version or manually publish from a feature branch. Successful publication may synchronise main back to dev; Core releases may build or retag images and feed deployment workflows. Review deployment gates before any promotion.
+
+At the reviewed baseline the manifest lists ORM 1.23.0 and Core 1.74.4. These are historical examples, not permanent pins. ORM 1.24.0 is a candidate for the vector inventory feature, not an approved or published version.
 
 ## 2. What the runner does and does not do
 
-The runner is `scripts/db_migrate.py`, invoked from the **Core repository root**:
+The runner is `scripts/db_migrate.py`, invoked from the **`apps/core` directory of the monorepo**:
 
 ```powershell
 python -m scripts.db_migrate status --env local
@@ -49,7 +57,7 @@ The supported target is currently `--env local` **only**. Production and staging
 
 ## 3. One-time prerequisites on Windows
 
-1. Open PowerShell in the root of your `projectdavid-core` checkout.
+1. Open PowerShell in the `apps/core` directory of your monorepo checkout.
 2. Activate the environment that contains Alembic, SQLAlchemy, PyMySQL and the **released** ORM wheel.
 3. Use an existing MySQL container; **do not rebuild the stack** for migration work.
 4. Ensure `.env.migrations` exists **locally** with `SPECIAL_DB_URL` pointing to a host-mapped loopback endpoint.
@@ -60,7 +68,7 @@ Example setup:
 
 ```powershell
 conda activate entities_api
-git rev-parse --show-toplevel
+git rev-parse --show-toplevel  # prints monorepo root; remain in apps/core
 python -m pip show projectdavid-orm
 docker ps --format "table {{.Names}}\t{{.Status}}"
 docker port my_mysql_cosmic_catalyst
@@ -85,7 +93,7 @@ For future releases, update the version and model assertion. `--orm-version` ver
 
 ## 4. Creating a migration
 
-1. Finish and publish the intended ORM change first.
+1. Finish and test the intended ORM change first. Publish through the approved monorepo workflow before formal migration execution.
 2. Create **one narrowly scoped Alembic revision** under `migrations/versions/`.
 3. Set `down_revision` to the actual existing head; verify `python -m alembic heads` reports exactly one head.
 4. Prefer explicit, reviewed DDL. Do not accept a blanket autogenerate diff as a migration.
@@ -115,7 +123,7 @@ git diff --cached -- migrations/versions/c48bd2a910ef_add_api_key_is_protected.p
 
 ## 5. Standard local migration procedure
 
-Run each command from Core root after the ORM wheel and migration revision are in place.
+Run each command from `apps/core` after the ORM wheel and migration revision are in place.
 
 ### Inspect the target and revision
 
@@ -251,10 +259,10 @@ A migration work package is complete for its **local test database** only when a
 [ ] Live alembic_version equals intended head.
 [ ] Target physical schema matches ORM metadata.
 [ ] alembic check has run; any historical drift is classified.
-[ ] Only intended files are committed to Core dev and pass CI.
+[ ] Only intended files are reviewed through protected monorepo PRs and pass CI.
 ```
 
-Then, and **only** when required by the dependency graph, release Common, update Core's direct dependencies and runtime requirement surfaces, test with released packages, and promote Core via the existing `dev -> CI -> Auto-PR -> manual merge` workflow.
+Then update dependency surfaces as required and activate the verified runtime through the approved monorepo release and deployment gates. Do not assume publication itself authorizes deployment.
 
 **Each deployed database is a separate migration target.** A local migration does not modify staging or Azure production. Before activating new-model application code in any environment, schedule and verify that environment's schema migration. Production changes require their own backup, maintenance and approval procedure; this local-only runner does not perform them.
 
