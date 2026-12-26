@@ -70,5 +70,6 @@ this mismatch automatically before any action is taken.
 ## Data Safety
 
 Neither update path touches your data volumes. The only action that affects
-data is `pdavid --nuke`, which requires explicit interactive confirmation
-and should never be part of a routine update.
+data is `pdavid --nuke`, which requires explicit interactive confirmation,
+removes this stack's containers, volumes and images and nothing else on the
+host, and should never be part of a routine update.

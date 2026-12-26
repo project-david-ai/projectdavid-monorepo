@@ -166,3 +166,27 @@ def test_a_compose_name_without_a_value_gives_no_value():
     assert manager._get_env_from_compose_service("sandbox", "SANDBOX_RUNTIME") is None
     assert manager._get_env_from_compose_service("sandbox", "OTHER") == "value"
     assert manager._get_env_from_compose_service("sandbox", "MISSING") is None
+
+
+def test_nuke_removes_this_stacks_resources_and_prunes_nothing(monkeypatch):
+    from entities_api.cli.docker_manager import DockerManager
+
+    manager = DockerManager.__new__(DockerManager)
+    manager.log = importlib.import_module("logging").getLogger("test-nuke")
+    commands = []
+    monkeypatch.setattr(manager, "_compose_files", lambda: ["-f", "docker-compose.yml"])
+    monkeypatch.setattr(manager, "_run_command", lambda cmd, **k: commands.append(cmd))
+    monkeypatch.setattr(builtins, "input", lambda prompt="": "confirm nuke")
+
+    manager._handle_nuke()
+
+    assert commands
+    for command in commands:
+        assert command[:2] == ["docker", "compose"] and "prune" not in command
+    assert commands[-1][-5:] == [
+        "down",
+        "--volumes",
+        "--remove-orphans",
+        "--rmi",
+        "all",
+    ]

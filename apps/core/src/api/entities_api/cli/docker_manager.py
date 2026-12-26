@@ -1052,23 +1052,24 @@ class DockerManager:
         self._run_command(logs_cmd, check=False)
 
     def _handle_nuke(self):
-        self.log.warning("NUKE MODE — this will destroy all stack data system-wide.")
+        self.log.warning(
+            "NUKE MODE — this removes this stack's containers, volumes and images. "
+            "Other projects on this host are not touched."
+        )
         try:
             confirm = input("Type 'confirm nuke' to proceed: ")
         except EOFError:
             raise SystemExit(1)
         if confirm.strip() != "confirm nuke":
             raise SystemExit(0)
+        # Only the stack's own project: never a prune of the host, which would take other
+        # projects' containers, images and volumes.
         self._run_command(
             ["docker", "compose"]
             + self._compose_files()
             + ["--profile", "training", "--profile", "ai"]
-            + ["down", "--volumes", "--remove-orphans"],
-            check=False,
-        )
-
-        self._run_command(
-            ["docker", "system", "prune", "-a", "--volumes", "--force"], check=True
+            + ["down", "--volumes", "--remove-orphans", "--rmi", "all"],
+            check=True,
         )
         self.log.info("Nuke complete.")
 

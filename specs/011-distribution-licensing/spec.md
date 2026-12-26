@@ -109,7 +109,8 @@ An operator upgrades the package, or asks it to destroy the stack.
 must destroy only what it says.
 
 **Independent Test**: upgrade a generated directory with an edited `.env`; run `--nuke` on a host
-with other containers (no test yet for the second: [tasks.md](tasks.md) T021).
+with other containers (the package's `tests/test_nuke_and_join.py` checks that only Compose runs,
+on the stack's own files; not run on a Docker host).
 
 **Acceptance Scenarios**:
 
@@ -117,7 +118,7 @@ with other containers (no test yet for the second: [tasks.md](tasks.md) T021).
    missing settings are added, obsolete generated defaults are migrated, and no value or secret
    that was set is replaced.
 2. **Given** the operator confirms `--nuke`, **Then** only this stack's containers, volumes and
-   images are removed (not kept: T021).
+   images are removed.
 
 ### Edge Cases
 
@@ -173,7 +174,8 @@ and which image a joining worker runs.
 - **FR-009** (workers): `worker --join` adds a GPU host to the cluster with the inference worker of
   the same release as the stack (not kept: T022).
 - **FR-010** (destructive commands): `--nuke`, after the operator types the confirmation, MUST
-  remove only this stack's containers, volumes and images (not kept: T021).
+  remove only this stack's containers, volumes and images: Compose takes down the stack's own
+  project, and nothing prunes the host (T021).
 - **FR-011** (the license exemption): Only the frozen executable built from
   `packages/platform/standalone/` runs without a license check; the package never does, and it
   refuses to start when its validator is missing.

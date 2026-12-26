@@ -2262,35 +2262,28 @@ class Orchestrator:
             pass
 
     def _handle_nuke(self):
-        self.log.warning("NUKE MODE — this will destroy all stack data system-wide.")
+        self.log.warning(
+            "NUKE MODE — this removes this stack's containers, volumes (database, vectors, "
+            "state) and images. Other projects on this host and the folders of SHARED_PATH "
+            "and HF_CACHE_PATH stay."
+        )
         try:
             confirm = input("Type 'confirm nuke' to proceed: ")
         except EOFError:
             raise SystemExit(1)
         if confirm.strip() != "confirm nuke":
             raise SystemExit(0)
+        # Only the stack's own project, the Ollama file's services among them: never a prune
+        # of the host, which would take other projects' containers, images and volumes.
+        files = self._compose_files()
+        if self.ollama_compose not in files:
+            files += ["-f", self.ollama_compose]
         self._run_command(
-            [
-                "docker",
-                "compose",
-                "--project-directory",
-                str(Path.cwd()),
-                "--env-file",
-                self._env_file_abs,
-                "-f",
-                self.base_compose,
-                "--profile",
-                "vllm",
-                "--profile",
-                "training",
-                "down",
-                "--volumes",
-                "--remove-orphans",
-            ],
-            check=False,
-        )
-        self._run_command(
-            ["docker", "system", "prune", "-a", "--volumes", "--force"], check=True
+            ["docker", "compose"]
+            + files
+            + ["--profile", "vllm", "--profile", "training"]
+            + ["down", "--volumes", "--remove-orphans", "--rmi", "all"],
+            check=True,
         )
         self.log.info("Nuke complete.")
 
