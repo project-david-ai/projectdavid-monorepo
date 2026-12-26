@@ -75,7 +75,7 @@ v8.0.0, from dev at e0e16e4 (2026-12-26).*
 | IV Evidence append-only and verifiable | Not applicable | the receipt is state, not evidence |
 | V Secrets never leave, errors say nothing | Passes | hash-only key storage (INV-IAM-01); protected keys never revealed (INV-IAM-03); a process remembers of one key alone, the service's own, which its environment holds in the clear, that it matched its hash, and of no other key anything (INV-IAM-12) |
 | VI Outbound access policy-gated | Not applicable | no outbound access |
-| VII One published language | Passes, one point | the four self-service key routes are registered twice, so the published schema has duplicate operation ids (task T030) |
+| VII One published language | Passes | every route is mounted once, so the published schema has no duplicate operation id |
 | VIII Invariants are executable | Passes | 14 of 14 catalogued invariants proved, 75 of 75 mutants killed; the proposed ones have no proof yet |
 | IX to XI | Not applicable | no untrusted code, agent loop or tool authority in this context |
 
