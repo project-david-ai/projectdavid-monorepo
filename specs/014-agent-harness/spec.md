@@ -208,7 +208,9 @@ second_recovery or did_write or between_the_scan"`.
    call takes the Run over, **Then** each is closed as failed with the result `{"outcome":
    "unknown"}`, the thread gets one tool message in fixed words for each call that has no answer,
    the ledger records each as unresolved with the reason `outcome_unknown`, and no tool runs again
-   (INV-HRN-09; GAP-28 closed).
+   (INV-HRN-09; GAP-28 closed). The same holds for a call of the lost worker's reply that had no
+   Action yet, one whose Action had ended before its answer was written, and one that an earlier
+   takeover left because it stopped between its writes (GAP-208 closed).
 8. **Given** an Action whose tool the client runs and that still waits for it, or a call whose answer
    the lost worker had already written, **When** the Run is taken over, **Then** the first is left
    alone and the second gets no second message (INV-HRN-09).
@@ -306,13 +308,11 @@ only has to be shown, safely.
   the attempt with counts and the outcome. The harness still adds no table, no status, no queue
   and no process: an explorer is an ordinary Run that the same engine runs (016: INV-COD-28).
 
-- **Calls that a takeover leaves without an answer** (from `dev` at e0e16e4). A takeover answers a
-  call only through an Action that is still open. A call of the same reply for which the lost worker
-  had not yet made an Action, a call whose Action was already terminal when its tool message was not
-  yet written, and a call for which an earlier takeover stopped between its two writes all stay
-  unanswered; so does a call whose provider reused an id that an earlier answer of the thread
-  carries. Providers refuse such a history, and an ordinary Run's context does not complete it
-  (GAP-53). This falls short of FR-009 (T036).
+- **What a takeover answers.** A takeover answers from the replies of the Run, not only from the
+  Actions that are still open: every call that no later tool message answers gets the fixed words,
+  where "later" means after the last reply that asked for the call's id, since some providers use
+  an id again. A call that waits for its client is not answered, and a second takeover writes
+  nothing twice (INV-HRN-09; GAP-208 closed).
 - **A recovery scan over many waiting Runs** (from `dev` at e0e16e4). The recovery program takes the
   oldest running attempts up to its `--limit` (500) and only then keeps the stalled ones, so Runs
   that wait for their clients can fill the window and hide every lost one (T037).
@@ -355,8 +355,9 @@ only has to be shown, safely.
   a newer one exists; an engine that cannot open its session MUST NOT execute the Run; the recovery
   program MUST reread the lease under the Run's lock. Invariant: INV-HRN-08 (GAP-28 closed).
 - **FR-009** (no replay): What a lost worker left open MUST be closed as an unknown outcome and told to
-  the model once, and no tool MUST run again; an Action that waits for the client MUST be left alone.
-  Invariant: INV-HRN-09 (GAP-28 closed). Not met for every call of the lost worker (T036).
+  the model once, for every call of the Run that no tool message answers, and no tool MUST run again;
+  an Action that waits for the client MUST be left alone. Invariant: INV-HRN-09 (GAP-28, GAP-208
+  closed).
 - **FR-010** (progress): The progress of an Agent Mode Run MUST be readable by its owner and MUST carry
   no content. Invariant: INV-HRN-10.
 - **FR-011** (one transaction): Whichever process ends an Agent Mode Run, its status, its open

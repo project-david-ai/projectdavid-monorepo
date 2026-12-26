@@ -18,7 +18,7 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 | architecture | 8 | 0 | 0 | 8 |
 | **all** | 231 | 2 | 0 | 233 |
 
-1368 test functions prove them, 147 gaps are registered (3 open, 144 closed) and 3288 mutants are required to be killed.
+1374 test functions prove them, 148 gaps are registered (3 open, 145 closed) and 3292 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -1196,12 +1196,12 @@ One worker executes a Run, and a worker that lost it is fenced out. The newest a
 
 ### INV-HRN-09: aggregate ExecutionLease, enforced
 
-Recovery never replays. When a worker is taken over, the Actions it left open have an unknown outcome: each is closed as failed with the result outcome unknown, the thread gets one tool message in fixed words that says so (never a second one, and none where the answer was already written), the ledger records an unresolved Action with the reason code outcome_unknown, and no tool runs again. An Action whose tool the client runs, and that is still waiting for the client, is left alone.
+Recovery never replays, and leaves no call of the lost worker without its answer. When a worker is taken over, the Actions it left open have an unknown outcome: each is closed as failed with the result outcome unknown, the ledger records an unresolved Action with the reason code outcome_unknown, and no tool runs again. Every call of the Run's replies that no later tool message answers then gets one in fixed words that says so (never a second one, and none where the answer was already written): a call for which no Action had been made, one whose Action had ended before its answer was written, and one that a takeover which stopped between its writes left. A call whose tool the client runs, and that is still waiting for the client, is left alone.
 
-- Code: `apps/core/src/api/entities_api/harness/session.py::HarnessSession`, `apps/core/src/api/entities_api/harness/session.py::_open_actions`, `apps/core/src/api/entities_api/harness/session.py::_open`, `apps/core/src/api/entities_api/utilities/safe_errors.py`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::OrchestratorCore`
-- Tests: `test_agent_harness.py::test_a_second_recovery_does_not_tell_the_model_twice`, `test_agent_harness.py::test_a_tool_answer_that_the_lost_worker_did_write_is_not_written_again`, `test_agent_harness.py::test_an_action_a_lost_worker_left_open_is_closed_unknown_and_never_run_again`, `test_agent_harness.py::test_an_action_that_still_waits_for_its_client_is_not_failed_by_a_recovery`
-- Closed gaps: GAP-28 (high)
-- Mutants: M-HRN09-01 to M-HRN09-11
+- Code: `apps/core/src/api/entities_api/harness/session.py::HarnessSession`, `apps/core/src/api/entities_api/harness/session.py::_open_actions`, `apps/core/src/api/entities_api/harness/session.py::_open`, `apps/core/src/api/entities_api/utilities/safe_errors.py`, `apps/core/src/api/entities_api/utilities/reply_calls.py::call_ids`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::OrchestratorCore`
+- Tests: `test_agent_harness.py::test_a_call_for_which_no_action_was_made_is_answered`, `test_agent_harness.py::test_a_call_that_waits_for_its_client_is_left_unanswered`, `test_agent_harness.py::test_a_second_recovery_does_not_tell_the_model_twice`, `test_agent_harness.py::test_a_takeover_that_died_between_its_writes_is_finished_by_the_next_once`, `test_agent_harness.py::test_a_tool_answer_that_the_lost_worker_did_write_is_not_written_again`, `test_agent_harness.py::test_a_worker_lost_before_any_action_was_made_leaves_no_call_unanswered`, `test_agent_harness.py::test_an_action_a_lost_worker_left_open_is_closed_unknown_and_never_run_again`, `test_agent_harness.py::test_an_action_that_ended_before_its_answer_was_written_is_answered`, `test_agent_harness.py::test_an_action_that_still_waits_for_its_client_is_not_failed_by_a_recovery`, `test_agent_harness.py::test_an_earlier_answer_of_the_same_call_id_does_not_stand_for_a_later_call`
+- Closed gaps: GAP-28 (high), GAP-208 (medium)
+- Mutants: M-HRN09-01 to M-HRN09-15
 
 ### INV-HRN-10: aggregate AgentSession, enforced
 
@@ -2123,4 +2123,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | high | INV-IAM-17 | Erasure keeps old versions of files on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings` |
 
-The 144 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 145 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

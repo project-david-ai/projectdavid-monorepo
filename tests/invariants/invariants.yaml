@@ -2096,18 +2096,22 @@ invariants:
     context: harness
     aggregate: ExecutionLease
     rule: >-
-      Recovery never replays. When a worker is taken over, the Actions it left open have an unknown
-      outcome: each is closed as failed with the result outcome unknown, the thread gets one tool
-      message in fixed words that says so (never a second one, and none where the answer was
-      already written), the ledger records an unresolved Action with the reason code
-      outcome_unknown, and no tool runs again. An Action whose tool the client runs, and that is
-      still waiting for the client, is left alone.
+      Recovery never replays, and leaves no call of the lost worker without its answer. When a
+      worker is taken over, the Actions it left open have an unknown outcome: each is closed as
+      failed with the result outcome unknown, the ledger records an unresolved Action with the
+      reason code outcome_unknown, and no tool runs again. Every call of the Run's replies that no
+      later tool message answers then gets one in fixed words that says so (never a second one, and
+      none where the answer was already written): a call for which no Action had been made, one
+      whose Action had ended before its answer was written, and one that a takeover which stopped
+      between its writes left. A call whose tool the client runs, and that is still waiting for the
+      client, is left alone.
     status: enforced
     code:
       - apps/core/src/api/entities_api/harness/session.py::HarnessSession
       - apps/core/src/api/entities_api/harness/session.py::_open_actions
       - apps/core/src/api/entities_api/harness/session.py::_open
       - apps/core/src/api/entities_api/utilities/safe_errors.py
+      - apps/core/src/api/entities_api/utilities/reply_calls.py::call_ids
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::OrchestratorCore
   - id: INV-HRN-10
     kind: aggregate

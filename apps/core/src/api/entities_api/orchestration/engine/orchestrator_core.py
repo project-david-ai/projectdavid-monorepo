@@ -73,6 +73,7 @@ from src.api.entities_api.clients.inference_accounting_context import (
 from src.api.entities_api.constants.platform import PLATFORM_TOOLS
 from src.api.entities_api.dependencies import get_redis_sync
 from src.api.entities_api.harness.errors import HarnessBusy, HarnessFenced
+from src.api.entities_api.harness.session import RECOVERED
 from src.api.entities_api.harness.session import open_session as open_harness_session
 from src.api.entities_api.orchestration.mixins.assistant_cache_mixin import (
     AssistantCacheMixin,
@@ -1077,7 +1078,7 @@ class OrchestratorCore(
                 # The turn counter is the durable one: the Run's read model does not carry it,
                 # so the hydration above starts every call at 0.
                 turn_count = max(turn_count, harness.turn)
-                if opened.unresolved:
+                if opened.kind == RECOVERED:
                     # A worker was lost mid-Action: the tools are not run again; the model
                     # and the ledger are told that their outcome is unknown.
                     authorized = await self._resolve_authorized_consumer_tool_names(

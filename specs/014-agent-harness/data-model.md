@@ -187,7 +187,7 @@ false, "status"}` and nothing else (INV-HRN-10).
 | A worker was lost and the recovery program closed the Run (INV-HRN-05) | `The agent run stopped making progress and was closed. Start a new run in the thread to continue.` |
 | A second call finds the lease held (INV-HRN-08) | the stream's error frame `This run is already being executed by another worker. Try again in a moment.` |
 | An engine finds that a newer attempt owns the Run (INV-HRN-08) | the stream's error frame `This run is now executed by another worker, so this stream was closed.` |
-| A takeover closes an Action whose tool may or may not have run (INV-HRN-09; not every unanswered call gets it, T036) | the tool message `Error: this tool call was interrupted before its result was recorded, so its outcome is unknown. It may or may not have taken effect. Check the current state before you repeat it.` |
+| A takeover answers a call whose tool may or may not have run, and closes its Action (INV-HRN-09) | the tool message `Error: this tool call was interrupted before its result was recorded, so its outcome is unknown. It may or may not have taken effect. Check the current state before you repeat it.` |
 
 The text of an error, a provider's reply and a tool's output never reach the client, the Run, the
 Action's `result` or the ledger from the harness (INV-ARC-03 scans every handler that reaches
