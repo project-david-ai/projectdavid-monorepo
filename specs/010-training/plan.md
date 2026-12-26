@@ -22,8 +22,8 @@ shared method is recorded in
 routers and services; `worker.py`, which runs a trainer as a subprocess; `inference_worker.py`,
 which heads a Ray cluster and serves vLLM through Ray Serve); `training_schema.py` from
 `projectdavid_common`; `projectdavid_orm`; the storage backends of `projectdavid_services`. The
-training image installs the shared packages without pins, so it resolves an older ORM than the
-repository ([015](../015-execution-authority/tasks.md) T043 holds that decision)
+training image pins the ORM, the common package and `bcrypt` of the API image, whose database it
+shares ([015](../015-execution-authority/tasks.md) T043)
 
 **Storage**: MySQL tables `training_jobs`, `datasets`, `fine_tuned_models`, `base_models`,
 `inference_deployments` (and the legacy `compute_nodes`, `gpu_allocations`); Redis (the job queue,

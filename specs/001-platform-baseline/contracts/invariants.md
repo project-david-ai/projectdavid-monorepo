@@ -18,7 +18,7 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 | architecture | 8 | 0 | 0 | 8 |
 | **all** | 235 | 2 | 0 | 237 |
 
-1383 test functions prove them, 146 gaps are registered (3 open, 143 closed) and 3322 mutants are required to be killed.
+1384 test functions prove them, 146 gaps are registered (3 open, 143 closed) and 3322 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -1436,7 +1436,7 @@ An operator can learn which old Runs a client wrote the engine's bookkeeping int
 The training API applies the fences of the main API. A key whose owner has an erasure receipt is refused like an invalid key, and a read-only key is refused for every method that changes anything. The application ships alone, so it carries its own copy of the two rules and imports nothing from the main API, and a proof compares the copies, so one cannot drift from the other. Its image carries an older release of the ORM than the main API's (it pins a library that every newer release of the ORM pins differently), so the key check takes nothing but the key model from the ORM: the erasure receipts are read through a description of their table, which the proof of the copies checks against the model.
 
 - Code: `apps/core/src/api/training/dependencies.py::get_current_user_id`, `apps/core/src/api/training/services/key_policy.py::enforce_key_kind`, `apps/core/src/api/training/services/key_policy.py::owner_is_being_erased`
-- Tests: `test_execution_authority_boundaries.py::test_the_training_application_depends_on_nothing_its_image_may_lack`, `test_execution_authority_boundaries.py::test_the_training_application_refuses_what_the_main_api_refuses`, `test_execution_authority_boundaries.py::test_the_training_copy_of_the_rules_agrees_with_the_main_one`
+- Tests: `test_execution_authority_boundaries.py::test_the_training_application_depends_on_nothing_its_image_may_lack`, `test_execution_authority_boundaries.py::test_the_training_application_refuses_what_the_main_api_refuses`, `test_execution_authority_boundaries.py::test_the_training_copy_of_the_rules_agrees_with_the_main_one`, `test_training.py::test_the_training_image_runs_the_schema_and_hashing_of_the_api_image`
 - Closed gaps: GAP-44 (medium)
 - Mutants: M-AUT21-01 to M-AUT21-06
 

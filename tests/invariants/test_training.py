@@ -1278,3 +1278,18 @@ def test_an_instance_that_loses_the_master_lease_stops(monkeypatch):
     with pytest.raises(SystemExit):
         asyncio.run(training_app.cluster_maintenance_loop(redis))
     assert stopped == [1]
+
+
+@pytest.mark.invariant("INV-AUT-21")
+def test_the_training_image_runs_the_schema_and_hashing_of_the_api_image(code_root):
+    """The fences that the training API applies read what the main API writes: with an older
+    ORM or another bcrypt it would not see it (spec 015 T043)."""
+
+    def pins(*names):
+        text = "\n".join((code_root / "apps/core" / n).read_text() for n in names)
+        wanted = r"^(projectdavid-orm|projectdavid-common|bcrypt)==([^\s\\]+)"
+        return dict(re.findall(wanted, text, re.M))
+
+    api = pins("api_unhashed_reqs.txt", "api_reqs_hashed.txt")
+    assert set(api) == {"projectdavid-orm", "projectdavid-common", "bcrypt"}
+    assert pins("training_reqs_unhashed.txt") == api
