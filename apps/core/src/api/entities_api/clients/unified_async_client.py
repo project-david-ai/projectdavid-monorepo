@@ -78,6 +78,10 @@ _REJECTIONS = {
 }
 # The failures of a call that had no connection yet, so that nothing of it was sent.
 _NEVER_SENT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
+# The statuses with which the provider says that it will not serve a call at all: a key that it
+# does not take, a right that it does not give, a model or an address that it does not know, a
+# body that is too large. Nothing ran, so the hold goes back (INV-INF-09).
+_REFUSED_UNSERVED = (401, 403, 404, 413)
 
 
 _END = object()
@@ -517,6 +521,14 @@ class AsyncUnifiedInferenceClient:
                             )
                             raise _REJECTIONS[rejection](
                                 "Inference provider unavailable."
+                            )
+                        if response.status_code in _REFUSED_UNSERVED:
+                            # The provider would not serve the call: its hold goes back.
+                            release_hold = True
+                            _REJECTION_LOG.info(
+                                "MANAGED_PROVIDER_REFUSED attempt_id=%s status=%d",
+                                usage_meter.attempt_id,
+                                response.status_code,
                             )
                         if response.status_code >= 500:
                             # The provider failed before a reply began. Its hold goes back at

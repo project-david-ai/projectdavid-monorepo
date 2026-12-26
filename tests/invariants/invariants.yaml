@@ -1049,10 +1049,12 @@ invariants:
       out all the same, and its hold stays for that service to settle from the attempt's record. A
       request that the provider confirms invalid (a value it refuses, or an input longer than the
       model's context window), one that it turned away for its load or a quota (HTTP 429), one that
-      found no connection to be sent on and one that it failed with a server error before a reply
-      began were not served and release their hold at once, on a Run's call as on the route's (the
-      operator bears a call of the last kind if the provider charges for it nevertheless); every
-      other failure keeps it for reconciliation. A reply that its budget cut off, or of which the
+      it refused to serve (HTTP 401, 403, 404 or 413: a key or a right that it does not take, a
+      model or an address that it does not know, a body too large for it), one that found no
+      connection to be sent on and one that it failed with a server error before a reply began were
+      not served and release their hold at once, on a Run's call as on the route's (the operator
+      bears a call of the last kind if the provider charges for it nevertheless); every other
+      failure keeps it for reconciliation. A reply that its budget cut off, or of which the
       provider withheld the rest, is handed over as far as it came with its finish reason, also when
       it ended inside of the reasoning that a model writes into its text, and a reply is written
       whatever text it holds: what UTF-8 cannot carry goes out escaped. A caller who leaves never

@@ -187,3 +187,13 @@ mutants:
         replace: ""
     tests: [test_credentials.py::test_a_request_that_is_refused_as_invalid_gets_none_of_its_values_back]
     rationale: FastAPI's 422 sends the provider secret that the request carried back to the caller.
+
+  # ---------------------------------------------------------------- INV-INF-09: refused, not served
+  - id: M-INF09-60
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "                        if response.status_code in _REFUSED_UNSERVED:\n"
+        replace: "                        if False:\n"
+    tests: ["test_openai_compat.py::test_a_call_that_was_not_served_gives_its_hold_back_at_once[the key is not taken]"]
+    rationale: An expired provider key holds the credit of the longest reply of every owner who tries.

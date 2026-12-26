@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3283 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3284 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1235,6 +1235,7 @@ The list has 3283 mutants. The 1947 of the context `coding` stand in [lists of i
 | M-INF19-05 | INV-INF-19 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | A client that was dropped while in use is never closed. | `test_a_dropped_client_stays_open_while_an_exchange_uses_it` |
 | M-INF19-06 | INV-INF-19 | `apps/core/src/api/entities_api/routers/inference_router.py` | A request keeps a key of any size in the process. | `test_a_request_takes_no_key_longer_than_a_registered_one_may_be` |
 | M-INF07-60 | INV-INF-07 | `apps/core/src/api/entities_api/app.py` | FastAPI's 422 sends the provider secret that the request carried back to the caller. | `test_a_request_that_is_refused_as_invalid_gets_none_of_its_values_back` |
+| M-INF09-60 | INV-INF-09 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | An expired provider key holds the credit of the longest reply of every owner who tries. | `test_a_call_that_was_not_served_gives_its_hold_back_at_once[the key is not taken]` |
 | M-RUN11-21 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A provider that quotes the request which it refuses writes the owner's task into the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
 | M-RUN11-22 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A provider that names the key which it does not accept writes the owner's key into the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
 | M-RUN11-23 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A secret that a server names as one stands in the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[vllm]` |

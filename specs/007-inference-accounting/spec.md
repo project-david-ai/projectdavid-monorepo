@@ -178,8 +178,8 @@ bearer and not refused_key and not read_only and not fine_tuned"`.
    on record and the billing service was asked to settle; **When** the owner has no credit,
    **Then** 402 and the provider is never called; **When** the provider confirms the request invalid
    (a value it refuses, or an input longer than the model's window, answered
-   `context_length_exceeded`), turns it away, finds no connection or fails with a server error before
-   a reply, **Then** the hold is released; **When** the final usage is missing or the provider fails
+   `context_length_exceeded`), turns it away, refuses to serve it (401, 403, 404, 413), finds no
+   connection or fails with a server error before a reply, **Then** the hold is released; **When** the final usage is missing or the provider fails
    in any other way, **Then** nothing is sent as done and the hold stays for reconciliation; **When**
    the billing service does not acknowledge the settlement of a whole reply, **Then** the reply is
    sent all the same and its hold stays for the billing service to settle from the attempt's record;
@@ -334,9 +334,9 @@ tests/unit/test_managed_billing_transport.py`.
   the attempt `streaming`, and an erasure of the account waits until an operator has closed it
   with proof (PI-18, PI-04).
 - The provider refuses the operator's own credential (HTTP 401 or 403), for example once a Bedrock key
-  has expired: every managed call is refused and, today, keeps its hold (tasks T032).
-- A caller sends a different `api_key` with every request: each one adds a client that the process
-  keeps, with the key (tasks T029).
+  has expired: every managed call is refused and releases its hold (INV-INF-09).
+- A caller sends a different `api_key` with every request: Core keeps a bounded number of clients and
+  closes those that it drops (INV-INF-19).
 - A request to a Kimi model that holds no image but more than 131,072 bytes of messages and tools is
   refused: the bound of the vision models applies to all that they are sent (FR-031).
 
@@ -384,8 +384,9 @@ tests/unit/test_managed_billing_transport.py`.
   final usage is on record and the billing service was asked to settle; a reply whose settlement it
   does not acknowledge MUST be sent all the same, and its hold kept for the billing service to
   settle from that record. A request that the provider confirms invalid (a value it refuses, or an
-  input longer than the model's window), one that it turned away (HTTP 429), one that found no
-  connection and one that it failed with a server error before a reply began MUST release their hold
+  input longer than the model's window), one that it turned away (HTTP 429), one that it refused to
+  serve (401, 403, 404, 413), one that found no connection and one that it failed with a server error
+  before a reply began MUST release their hold
   at once (the operator bears such a call if the provider charges for it nevertheless), and any
   other failure MUST keep it for reconciliation; a reply that was cut off or withheld in part MUST be handed
   over as far as it came, with its finish reason, wherever it ended, and written whatever text it

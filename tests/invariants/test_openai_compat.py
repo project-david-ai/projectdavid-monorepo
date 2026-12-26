@@ -658,8 +658,17 @@ FAILED_BEFORE_A_REPLY = {
     "no answer through its gateway": lambda request: httpx.Response(504),
     "overloaded": lambda request: httpx.Response(529, text=CANARY),
 }
+#: What a provider answers when it will not serve a call: nothing ran.
+REFUSED_UNSERVED = {
+    "the key is not taken": lambda request: httpx.Response(401, text=CANARY),
+    "no right to the model": lambda request: httpx.Response(403, text=CANARY),
+    "no such model": lambda request: httpx.Response(404, json={"message": CANARY}),
+    "too large for it": lambda request: httpx.Response(413),
+}
 NOBODY_KNOWS = {
     "gave up": lambda request: httpx.Response(408),
+    "a conflict": lambda request: httpx.Response(409),
+    "an unnamed fault of the request": lambda request: httpx.Response(422),
     "refused in other words": lambda request: httpx.Response(400, text=CANARY),
     "no answer in time": httpx.ReadTimeout("late"),
     "the connection broke": httpx.RemoteProtocolError("closed"),
@@ -669,12 +678,18 @@ NOBODY_KNOWS = {
 
 @pytest.mark.invariant("INV-INF-09")
 @pytest.mark.parametrize(
-    "fault", [*NOT_SERVED, *FAILED_BEFORE_A_REPLY, *NOBODY_KNOWS]
+    "fault",
+    [*NOT_SERVED, *FAILED_BEFORE_A_REPLY, *REFUSED_UNSERVED, *NOBODY_KNOWS],
 )
 def test_a_call_that_was_not_served_gives_its_hold_back_at_once(world, fault):
     """Credit that is held for a call which never took place is the owner's. A hold that nobody
     settles is looked at by hand, after a day, and an account in a busy hour had several."""
-    answer = {**NOT_SERVED, **FAILED_BEFORE_A_REPLY, **NOBODY_KNOWS}[fault]
+    answer = {
+        **NOT_SERVED,
+        **FAILED_BEFORE_A_REPLY,
+        **REFUSED_UNSERVED,
+        **NOBODY_KNOWS,
+    }[fault]
 
     def handler(request):
         world.provider.calls.append(json.loads(request.content))

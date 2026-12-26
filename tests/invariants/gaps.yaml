@@ -3953,6 +3953,26 @@ gaps:
       - test_provider_clients.py::test_a_client_that_nothing_uses_is_dropped_without_another_request
       - test_provider_clients.py::test_a_request_takes_no_key_longer_than_a_registered_one_may_be
 
+  - id: GAP-173
+    severity: medium
+    status: closed
+    title: A call that the provider would not serve kept its owner's hold
+    invariants: [INV-INF-09]
+    observed:
+      - apps/core/src/api/entities_api/clients/unified_async_client.py::_stream_chat_completion
+    impact: >-
+      A managed call answered 401, 403, 404 or 413 kept the hold of the longest reply until someone
+      released it by hand, so an expired or revoked provider key of the operator's held the credit of
+      every owner who tried.
+    remediation: >-
+      Release the hold of a call that the provider refused to serve.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 007 T032): those four statuses release once, as a 429 or a server error
+      before a reply does; every other failure still keeps the hold.
+    regression_tests:
+      - test_openai_compat.py::test_a_call_that_was_not_served_gives_its_hold_back_at_once
+
   - id: GAP-174
     severity: medium
     status: closed
