@@ -191,7 +191,8 @@ yet; "not kept" names the task.
   dataset row and marks its file for the purge daemons. Both are refused (409) while the dataset is
   `processing` or a `queued`, `in_progress` or `cancelling` job uses it.
 - **FR-006** (job creation): A job needs an `active` dataset of its owner, a base model in the
-  local Hugging Face cache and free disk space (507 otherwise). Its configuration is resolved when it
+  local Hugging Face cache and free disk space (otherwise a fixed 507; which path is short is only
+  logged). Its configuration is resolved when it
   is created, from the deployment's `TRAINING_PROFILE` (`laptop` or `standard`) and the request's
   bounded overrides, and stored on the job. The job is pushed to the Redis list `training_jobs`; a
   push that fails makes the job `failed`.

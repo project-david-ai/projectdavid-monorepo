@@ -1105,3 +1105,32 @@ def test_deleting_a_fine_tuned_model_takes_its_deployments_down(db, make):
     db.expire_all()
     assert served.status == StatusEnum.cancelling
     assert [row.status for row in kept] == [StatusEnum.active] * 2
+
+
+@pytest.mark.invariant("INV-ARC-03")
+def test_the_disk_preflight_tells_a_tenant_nothing_of_the_server(
+    db, make, training, monkeypatch
+):
+    from src.api.training.services import training_service
+    from src.api.training.services.disk_preflight import DiskCheckResult
+
+    full = DiskCheckResult(
+        ok=False,
+        path="/mnt/private_share",
+        free_gb=0.25,
+        required_gb=5.0,
+        reason="Only 0.25 GB free on /mnt/private_share",
+    )
+    monkeypatch.setattr(training_service, "_is_model_in_hf_cache", lambda model: True)
+    monkeypatch.setattr(training_service.DiskPreflight, "run", lambda self: [full])
+    owner = make.user()
+    dataset = _dataset(make, owner, _file(make, owner))
+
+    with pytest.raises(HTTPException) as refused:
+        TrainingService(db).create_training_job(
+            owner.id, dataset.id, "org/base", "unsloth"
+        )
+
+    assert refused.value.status_code == 507
+    assert refused.value.detail == {"error": "Insufficient storage for training job"}
+    assert db.query(TrainingJob).count() == 0

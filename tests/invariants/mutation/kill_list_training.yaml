@@ -376,3 +376,12 @@ mutants:
         replace: ""
     tests: [test_platform_exposure.py::test_the_model_server_takes_a_deleted_models_deployment_down]
     rationale: A model deleted by any other way stays served by the model server.
+
+  - id: M-ARC03-90
+    invariant: INV-ARC-03
+    file: apps/core/src/api/training/services/training_service.py
+    edits:
+      - find: "                detail={\"error\": \"Insufficient storage for training job\"},\n"
+        replace: "                detail={\"error\": \"Insufficient storage for training job\", \"failures\": [r.path for r in failed]},\n"
+    tests: [test_training.py::test_the_disk_preflight_tells_a_tenant_nothing_of_the_server]
+    rationale: Any tenant reads the server's paths and how full they are.

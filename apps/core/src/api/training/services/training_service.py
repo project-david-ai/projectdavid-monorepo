@@ -140,28 +140,18 @@ class TrainingService:
         disk_results = DiskPreflight().run()
         failed = [r for r in disk_results if not r.ok]
         if failed:
-            detail = {
-                "error": "Insufficient storage for training job",
-                "failures": [
-                    {
-                        "path": r.path,
-                        "free_gb": r.free_gb,
-                        "required_gb": r.required_gb,
-                        "reason": r.reason,
-                    }
-                    for r in failed
-                ],
-                "hint": (
-                    "Free up space on the listed paths, or adjust "
-                    "MIN_SAMBA_FREE_GB / MIN_SCRATCH_FREE_GB env vars."
-                ),
-            }
+            # Which paths, how full they are and what to change are the operator's to read:
+            # logged, never answered (INV-ARC-03).
             logging_utility.warning(
-                "Training job rejected on disk preflight for user %s: %s",
+                "Training job rejected on disk preflight for user %s: %s. Free space on "
+                "these paths, or adjust MIN_SAMBA_FREE_GB / MIN_SCRATCH_FREE_GB.",
                 user_id,
-                detail,
+                [(r.path, r.free_gb, r.required_gb, r.reason) for r in failed],
             )
-            raise HTTPException(status_code=507, detail=detail)
+            raise HTTPException(
+                status_code=507,
+                detail={"error": "Insufficient storage for training job"},
+            )
 
         # 3. Resolve user-supplied config into fully-specified execution plan.
         #    Re-validate via TrainingConfig here so the resolver always sees a

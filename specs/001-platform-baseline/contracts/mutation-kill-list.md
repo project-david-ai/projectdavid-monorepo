@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3303 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3304 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1328,6 +1328,7 @@ The list has 3303 mutants. The 1947 of the context `coding` stand in [lists of i
 | M-TRN03-03 | INV-TRN-03 | `apps/core/src/api/entities_api/services/inference_resolver.py` | A deleted model is served for as long as its deployment row stands. | `test_a_deleted_fine_tuned_model_is_answered_like_an_unknown_one` |
 | M-TRN03-04 | INV-TRN-03 | `apps/core/src/api/training/services/model_registry_service.py` | Deleting a model leaves it deployed and holding its GPU. | `test_deleting_a_fine_tuned_model_takes_its_deployments_down` |
 | M-TRN03-05 | INV-TRN-03 | `apps/core/src/api/training/inference_worker.py` | A model deleted by any other way stays served by the model server. | `test_the_model_server_takes_a_deleted_models_deployment_down` |
+| M-ARC03-90 | INV-ARC-03 | `apps/core/src/api/training/services/training_service.py` | Any tenant reads the server's paths and how full they are. | `test_the_disk_preflight_tells_a_tenant_nothing_of_the_server` |
 | M-WLD01-01 | INV-WLD-01 | `apps/core/deploy/workload-identity/workload_broker.py` | Any service of the project, the sandbox too, is handed the API's credentials. | `test_the_broker_serves_only_the_running_container_of_the_workloads_own_service` |
 | M-WLD01-02 | INV-WLD-01 | `apps/core/deploy/workload-identity/workload_broker.py` | A privileged container, which can become any other, is served. | `test_the_broker_serves_only_the_running_container_of_the_workloads_own_service` |
 | M-WLD01-03 | INV-WLD-01 | `apps/core/deploy/workload-identity/workload_broker.py` | A process of a container nested inside another is taken for the outer one. | `test_the_broker_serves_only_the_running_container_of_the_workloads_own_service` |
