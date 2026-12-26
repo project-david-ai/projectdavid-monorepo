@@ -26,8 +26,9 @@ from .bedrock_models import (
 from .bedrock_runtime_config import BedrockRuntimeConfig, is_bedrock_runtime_url
 from .call_faults import ProviderFault, billing_step, is_passing_status, server_words
 from .inference_usage import ChatCompletionFinalUsageMeter, InferenceAttemptMeter
+from .input_token_bound import estimate_input_token_bound
 from .managed_billing_bridge import ManagedBillingBridge
-from .managed_vision import estimate_input_token_bound, prepare_managed_vision_request
+from .managed_vision import prepare_managed_vision_request
 from .prompt_cache import mark_request
 
 # ------------------------------------------------------------------
@@ -396,6 +397,7 @@ class AsyncUnifiedInferenceClient:
                     allow_prompt_cache_breakpoint=(
                         spec.prompt_caching and "prompt_cache_options" in kwargs
                     ),
+                    enforce_byte_limit=False,
                 )
             elif any(isinstance(m.get("content"), list) for m in messages):
                 raise ValueError("This managed model supports text input only")

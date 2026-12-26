@@ -12,6 +12,7 @@ from io import BytesIO
 from src.api.entities_api.utilities.safe_errors import SafeError
 
 from .bedrock_models import valid_prompt_cache_breakpoint
+from .input_token_bound import ESTIMATED_TOKENS_PER_IMAGE
 
 MAX_IMAGES = 4
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
@@ -140,9 +141,6 @@ def normalise_managed_for_chat(
 # Public activation requires independent verification of the financial ceiling.
 # A token is at least a byte, so a request of so many bytes holds no more tokens.
 MAX_ESTIMATED_INPUT_TOKENS = 1_000_000
-ESTIMATED_TOKENS_PER_IMAGE = 16_384
-# Reserve headroom for chat-template special tokens and provider wrapper framing.
-INPUT_TOKEN_TEMPLATE_OVERHEAD = 1_024
 #: The limit in words, for whoever meets it.
 LIMIT = (
     f"at most {MAX_ESTIMATED_INPUT_TOKENS:,} bytes of messages and tools, each image counting "
@@ -174,44 +172,26 @@ def message_size(message) -> int:
     return _json_bytes(message) + images * ESTIMATED_TOKENS_PER_IMAGE
 
 
-def estimate_input_token_bound(payload: dict, *, context_window: int) -> int:
-    """Conservative upper bound on provider-reported input tokens for a request.
-
-    A token is at least one ASCII-escaped JSON byte. Images use the fixed
-    ``ESTIMATED_TOKENS_PER_IMAGE`` allowance rather than base64 length, and
-    ``INPUT_TOKEN_TEMPLATE_OVERHEAD`` covers chat-template/provider framing.
-    The result is clamped to ``context_window``, which the provider enforces.
-    """
-    messages = payload.get("messages") or []
-    envelope = {
-        "messages": [],
-        "tools": payload.get("tools") or [],
-    }
-    for key in ("tool_choice", "response_format"):
-        if key in payload:
-            envelope[key] = payload[key]
-    estimate = (
-        _json_bytes(envelope)
-        + sum(
-            message_size(m) if isinstance(m, dict) else _json_bytes(m) for m in messages
-        )
-        + max(0, len(messages) - 1)
-        + INPUT_TOKEN_TEMPLATE_OVERHEAD
-    )
-    return min(context_window, max(1, estimate))
-
-
 def prepare_managed_vision_request(
-    messages, tools=None, *, allow_prompt_cache_breakpoint: bool = False
+    messages,
+    tools=None,
+    *,
+    allow_prompt_cache_breakpoint: bool = False,
+    enforce_byte_limit: bool = True,
 ):
     """Validate final payload, preserving every message and native tool field.
 
     Count serialized non-image bytes and a fixed per-image allowance. Do not
     tokenize base64, and do not silently drop history to fit this estimate.
+    When ``enforce_byte_limit=False`` (used on the managed Bedrock transport,
+    where the tokenizer-backed wallet hold and provider context window govern
+    size), image and block safety checks still run unconditionally.
     """
     normalized = normalise_managed_for_chat(
         messages, allow_prompt_cache_breakpoint=allow_prompt_cache_breakpoint
     )
+    if not enforce_byte_limit:
+        return normalized
     estimate = (
         _json_bytes({"messages": [], "tools": tools or []})
         + sum(map(message_size, normalized))
