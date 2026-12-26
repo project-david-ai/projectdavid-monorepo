@@ -67,6 +67,8 @@ CODE_TREES = (
     "apps/core/docker/api",
     # what the training image ships: it holds only src/api/training (INV-ARC-03)
     "apps/core/docker/training",
+    # what the inference image installs and starts: no login of its own (INV-ARC-06)
+    "apps/core/docker/inference",
     # what the sandbox image installs and runs: gVisor by default (INV-SBX-09)
     "apps/core/docker/sandbox",
     # SearxNG's settings beside Core's compose files: its only way out (INV-GWY-06)

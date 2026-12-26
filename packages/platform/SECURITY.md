@@ -128,9 +128,7 @@ Because the shell has no network, `pip install`, `curl` and other downloads do n
 
 ### Inference Worker
 
-The inference worker runs vLLM through Ray Serve. Each model deployment is isolated as a separate Ray Serve application. The worker container runs an OpenSSH daemon to support SSH tunnel connectivity from the HEAD node. Key-based authentication is enforced; password authentication is disabled.
-
-`PermitRootLogin yes` is required for RunPod and similar cloud GPU providers. Operators running inference workers on controlled infrastructure should create a dedicated non-root user and set `PermitRootLogin no`.
+The inference worker runs vLLM through Ray Serve. Each model deployment is isolated as a separate Ray Serve application. The image runs no SSH server and holds no login or key: reach a container through the host (`docker exec`). Nodes of a cluster on several hosts join over a private overlay (Tailscale).
 
 When `RAY_ADDRESS` is set, the worker joins the cluster as a worker node via `ray start --address` before the Python inference process starts. When `RAY_ADDRESS` is empty, the worker starts as the Ray HEAD node.
 
@@ -153,13 +151,10 @@ All repos run Bandit, Ruff, and mypy in CI. Known suppressions are documented in
 | Item | Status | Mitigation |
 |---|---|---|
 | HTTP only by default | Addressable | HTTPS server block documented in nginx config — enable with operator certificates |
-| `PermitRootLogin yes` in inference worker | Addressable | Use dedicated non-root user on controlled infrastructure |
-| `api_user@%` MySQL grant for tunnel deployments | Addressable | Restrict to tunnel IP range post-deployment |
 | Docker socket access required by orchestrator and training worker | By design | Restrict Docker socket access to trusted users on the host |
 | HF_TOKEN visible via `docker inspect` | By design | Apply host-level access controls on the Docker socket |
 | One shared network for every service but the sandbox | By design | The sandbox has a network of its own that only the API shares (INV-SBX-11); segment the other services with Docker network policies |
 | `shell=True` on Windows subprocess paths | By design | Windows-only; all arguments are internally constructed |
-| `StrictHostKeyChecking=accept-new` on tunnel first connect | Addressable | Pre-populate `known_hosts` and set `StrictHostKeyChecking=yes` |
 | The computer shell has no network | By design | Downloads in the shell wait for the allow-listed egress of `specs/016-coding-agent/` |
 | The sandbox service holds an admin key (`ADMIN_API_KEY`) | Addressable | It calls the API's internal sandbox routes with it; generated code and the computer shell never see it. A credential that reaches only those routes is follow-up T027 in `specs/013-execution-sandbox/tasks.md` |
 | `SANDBOX_RUNTIME=none` or `firejail` (behind `SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE`) does not separate tenants and leaves host files readable | By design | Development only; the default `gvisor` separates them, see `specs/013-execution-sandbox/` |

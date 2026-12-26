@@ -454,6 +454,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-33 | critical | closed 2026-12-16 | VI, XI | INV-AUT-05 | The metadata of a Run chose where the vLLM and Ollama workers sent the prompt, outside the outbound policy |
 | GAP-48 | critical | closed 2026-12-18 | IX | INV-SBX-10 | The computer shell ran outside the sandbox with the service's environment |
 | GAP-214 | critical | closed 2026-12-26 | I, V | INV-ARC-05 | The shipped stacks let anyone on the network use their data stores and run code on Ray |
+| GAP-215 | high | closed 2026-12-26 | V | INV-ARC-06 | Every inference image let one fixed key of the repository's log in as root |
 | GAP-02 | high | closed 2026-12-12 | I | INV-CNV-03 | `GET /v1/threads/user/{user_id}[/records]` lists any user's threads |
 | GAP-03 | high | closed 2026-12-12 | I, II | INV-CNV-07 | A message's `sender_id` comes from the request body |
 | GAP-06 | high | closed 2026-12-12 | I | INV-KNW-02 | Soft-deleted files stay readable by id, as base64 and through earlier links |

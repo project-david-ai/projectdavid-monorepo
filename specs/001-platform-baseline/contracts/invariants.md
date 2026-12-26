@@ -15,10 +15,10 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 |---|---|---|---|---|
 | aggregate | 195 | 0 | 0 | 195 |
 | process | 21 | 1 | 0 | 22 |
-| architecture | 5 | 0 | 0 | 5 |
-| **all** | 221 | 1 | 0 | 222 |
+| architecture | 6 | 0 | 0 | 6 |
+| **all** | 222 | 1 | 0 | 223 |
 
-1331 test functions prove them, 135 gaps are registered (2 open, 133 closed) and 3231 mutants are required to be killed.
+1333 test functions prove them, 136 gaps are registered (2 open, 134 closed) and 3233 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -2016,6 +2016,15 @@ What the repository ships lets no caller on the network use a data store, or a c
 - Closed gaps: GAP-214 (critical)
 - Mutants: M-ARC05-01 to M-ARC05-13
 
+### INV-ARC-06: architecture, enforced
+
+An image that the repository builds accepts no login or key that its operator did not configure: it installs and starts no server that takes logins, holds no authorized key, private key or password of the repository's and permits no root login. A check finds the image files by itself.
+
+- Code: `apps/core/docker/inference/Dockerfile`, `apps/core/docker/inference/entrypoint.sh`
+- Tests: `test_platform_images.py::test_no_image_that_the_repository_builds_accepts_a_login`, `test_platform_images.py::test_the_check_tells_a_login_from_anything_else`
+- Closed gaps: GAP-215 (high)
+- Mutants: M-ARC06-01, M-ARC06-02
+
 ## Gap register
 
 Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity reflects impact on tenants if the gap is exploited or hit.
@@ -2025,4 +2034,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-53 | medium | PI-19 | An ordinary Run's context loses its task first and may cut a tool exchange | `test_coding_condensation.py::test_an_ordinary_runs_context_keeps_its_task_and_whole_exchanges` |
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 
-The 133 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 134 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

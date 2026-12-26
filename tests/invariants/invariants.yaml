@@ -4649,3 +4649,15 @@ invariants:
       - apps/core/docker/nginx/nginx.conf
       - apps/core/src/api/entities_api/cli/docker_manager.py::_start_ollama
       - packages/platform/projectdavid_platform/start_orchestration.py::WorkerNodeOrchestrator
+  - id: INV-ARC-06
+    kind: architecture
+    context: platform
+    rule: >-
+      An image that the repository builds accepts no login or key that its operator did not
+      configure: it installs and starts no server that takes logins, holds no authorized key,
+      private key or password of the repository's and permits no root login. A check finds the
+      image files by itself.
+    status: enforced
+    code:
+      - apps/core/docker/inference/Dockerfile
+      - apps/core/docker/inference/entrypoint.sh

@@ -139,3 +139,22 @@ mutants:
         replace: "            max_lora_rank=max_lora_rank,\n"
     tests: [test_platform_exposure.py::test_the_model_server_serves_an_adapter_only_under_its_own_id]
     rationale: "A call by the deployment's own id gets the base model instead of its adapter."
+
+  # ---------------------------------------------------------------- INV-ARC-06
+  - id: M-ARC06-01
+    invariant: INV-ARC-06
+    file: apps/core/docker/inference/entrypoint.sh
+    edits:
+      - find: "# Start Tailscale in userspace mode"
+        replace: "service ssh start\n\n# Start Tailscale in userspace mode"
+    tests: [test_platform_images.py::test_no_image_that_the_repository_builds_accepts_a_login]
+    rationale: "The inference container listens for logins again."
+
+  - id: M-ARC06-02
+    invariant: INV-ARC-06
+    file: apps/core/docker/inference/Dockerfile
+    edits:
+      - find: "ENV PYTHONPATH=/app\n"
+        replace: "ENV PYTHONPATH=/app\nRUN echo \"ssh-ed25519 AAAAC3Nza key\" >> /root/.ssh/authorized_keys\n"
+    tests: [test_platform_images.py::test_no_image_that_the_repository_builds_accepts_a_login]
+    rationale: "Whoever holds one key of the repository's can log in to every deployment's container."

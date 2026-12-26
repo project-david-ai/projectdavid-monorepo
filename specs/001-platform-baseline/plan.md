@@ -574,6 +574,20 @@ deployment a control is in place only once the checks below pass where it serves
    host as compromised and rotate everything in `.env`. Where Ray Serve or Ollama was reachable,
    their models, a tenant's fine-tune included, answered anyone.
 
+### Inference image (T207, INV-ARC-06)
+
+1. **The change.** Move the inference worker (and every node that joined with `pdavid worker
+   --join`) to this release's image and replace the containers. The image runs no SSH server; a
+   node joins over a private overlay, and an operator reaches a container with `docker exec`.
+2. **Read-only checks.** `docker exec inference_worker sh -c 'command -v sshd; cat
+   /root/.ssh/authorized_keys'` prints nothing.
+3. **Rollback.** The earlier image restores the earlier login: do not.
+4. **Credentials to rotate.** Every earlier inference image accepted a root login with one fixed
+   key of the repository's. Where port 22 of such a container was reachable by anyone who may hold
+   that key (another container of the stack's network, a tailnet the container joined, or a
+   published port), rotate what it held (`DATABASE_URL`'s password, `HF_TOKEN`, the Tailscale auth
+   key and node key) and look for logins in the container's logs before removing it.
+
 A platform runtime that `pdavid` manages (`--managed-runtime`) copies the shipped files at every
 start and gets all of it. Any other `pdavid` runtime keeps its own files and gets, in its generated
 overlay, the new `.env` values, the Redis password, the loopback ports (where its Docker Compose is

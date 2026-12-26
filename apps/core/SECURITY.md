@@ -106,9 +106,7 @@ Because the shell has no network, `pip install`, `curl` and other downloads do n
 
 ### Inference Worker
 
-The inference worker runs vLLM through Ray Serve. Each model deployment is isolated as a separate Ray Serve application. The worker container runs an OpenSSH daemon to support SSH tunnel connectivity from the HEAD node for multi-node cluster deployments. Key-based authentication is enforced; password authentication is disabled.
-
-`PermitRootLogin yes` is required for RunPod and similar cloud GPU providers. Operators running inference workers on controlled infrastructure should create a dedicated non-root user and set `PermitRootLogin no`.
+The inference worker runs vLLM through Ray Serve. Each model deployment is isolated as a separate Ray Serve application. The image runs no SSH server and holds no login or key: reach a container through the host (`docker exec`). Nodes of a cluster on several hosts join over a private overlay (Tailscale).
 
 ### Training Pipeline
 
@@ -265,7 +263,6 @@ All repos run Bandit, Ruff, and mypy in CI. Known suppressions are documented in
 | Item | Status | Mitigation |
 |---|---|---|
 | HTTP only by default | Addressable | HTTPS server block documented in nginx config — enable with operator certificates |
-| `PermitRootLogin yes` in inference worker | Addressable | Use dedicated non-root user on controlled infrastructure |
 | HF_TOKEN visible via `docker inspect` | By design | Apply host-level access controls on the Docker socket |
 | One shared network for every service but the sandbox | By design | The sandbox has a network of its own that only the API shares (INV-SBX-11); segment the other services with Docker network policies |
 | `shell=True` on Windows subprocess paths | By design | Windows-only; all arguments are internally constructed |

@@ -3892,3 +3892,25 @@ gaps:
       - test_platform_exposure.py::test_every_shipped_data_store_asks_for_a_credential_of_the_deployment
       - test_platform_exposure.py::test_no_shipped_compose_file_publishes_a_compute_interface_beyond_this_host
       - test_platform_exposure.py::test_no_shipped_proxy_passes_a_caller_to_what_asks_for_no_credential
+  - id: GAP-215
+    severity: high
+    status: closed
+    title: Every inference image let one fixed key of the repository's log in as root
+    invariants: [INV-ARC-06]
+    observed:
+      - apps/core/docker/inference/Dockerfile
+      - apps/core/docker/inference/entrypoint.sh
+    impact: >-
+      The inference image held an SSH public key of the repository's for root, permitted root
+      login and started sshd in every container. Whoever held the private key and reached port 22
+      (the stack's network, the operator's tailnet, or a host that published it) was root beside
+      the database address and the Hugging Face token.
+    remediation: >-
+      Install no SSH server and no key; tell operators to replace the containers and rotate what
+      they held.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 001 T207): the image installs and starts no SSH server, holds no key
+      and opens no port 22. It reaches a deployment with the next release of the inference image.
+    regression_tests:
+      - test_platform_images.py::test_no_image_that_the_repository_builds_accepts_a_login
