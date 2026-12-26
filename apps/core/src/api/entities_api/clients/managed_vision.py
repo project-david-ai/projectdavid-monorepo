@@ -29,6 +29,8 @@ class ManagedVisionRefused(SafeError, ValueError):
 class ManagedVisionTooLong(ManagedVisionRefused):
     """More than Core sends to a vision model in one request (``MAX_ESTIMATED_INPUT_TOKENS``)."""
 
+    code = "context_window_exceeded"
+
 
 def _validated_image(uri):
     if not isinstance(uri, str):
@@ -137,7 +139,7 @@ def normalise_managed_for_chat(
 # Conservative local admission policy. These are not AWS tokenizer guarantees.
 # Public activation requires independent verification of the financial ceiling.
 # A token is at least a byte, so a request of so many bytes holds no more tokens.
-MAX_ESTIMATED_INPUT_TOKENS = 131_072
+MAX_ESTIMATED_INPUT_TOKENS = 1_000_000
 ESTIMATED_TOKENS_PER_IMAGE = 16_384
 # Reserve headroom for chat-template special tokens and provider wrapper framing.
 INPUT_TOKEN_TEMPLATE_OVERHEAD = 1_024
