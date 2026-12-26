@@ -22,7 +22,8 @@ def upgrade() -> None:
         raise RuntimeError(
             "Tool invocation attempts migration requires online execution"
         )
-    table = tool_invocation_attempts_table(sa.MetaData())
+    # The table as this revision made it: 7c49b44fd8b6 adds what was recorded later.
+    table = tool_invocation_attempts_table(sa.MetaData(), confirmation=False)
     table.create(op.get_bind(), checkfirst=False)
 
 

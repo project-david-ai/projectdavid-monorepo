@@ -457,6 +457,9 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-215 | high | closed 2026-12-26 | V | INV-ARC-06 | Every inference image let one fixed key of the repository's log in as root |
 | GAP-216 | high | closed 2026-12-26 | III | INV-DST-04 | A new installation was given an address of its API that no client could parse |
 | GAP-218 | high | closed 2026-12-26 | VII, VIII | INV-SDK-02 | The SDK asked for a release of the shared package that lacked a name it imports |
+| GAP-181 | high | closed 2026-12-26 | IV | INV-TOL-08, INV-TOL-09 | An interrupted `file_search` left its billing attempt open |
+| GAP-190 | high | closed 2026-12-26 | IV | INV-TOL-08 | A cancelled or closed metered call asked for no release |
+| GAP-191 | high | closed 2026-12-26 | IV | INV-TOL-09 | Nothing finished a metered call that did not finish itself |
 | GAP-02 | high | closed 2026-12-12 | I | INV-CNV-03 | `GET /v1/threads/user/{user_id}[/records]` lists any user's threads |
 | GAP-03 | high | closed 2026-12-12 | I, II | INV-CNV-07 | A message's `sender_id` comes from the request body |
 | GAP-06 | high | closed 2026-12-12 | I | INV-KNW-02 | Soft-deleted files stay readable by id, as base64 and through earlier links |
@@ -483,6 +486,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-108 | high | closed 2026-12-23 | V | INV-SDK-01 | The settings of the command-line client were not held to its user's |
 | GAP-207 | medium | closed 2026-12-26 | IX | INV-SBX-10 | The sandbox image held a setuid Firejail and network tools that nothing used |
 | GAP-217 | medium | closed 2026-12-26 | V | INV-DST-03 | The generated `.env` was readable by other users of the host and its secrets were printed |
+| GAP-196 | medium | closed 2026-12-26 | II | INV-TOL-08 | A billing hold was asked for an account that was being erased |
 | GAP-05 | medium | closed 2026-12-12 | III | INV-IAM-09 | `PUT /v1/users/{id}` answers 200 and persists nothing |
 | GAP-07 | medium | closed 2026-12-12 | V | PI-10 | The caller chooses a signed link's lifetime without an upper bound |
 | GAP-08 | medium | closed 2026-12-12 | V | INV-DST-02 | `PDAVID_PUBLIC_KEY_B64` and a future-dated grace marker defeat licensing |
@@ -3766,6 +3770,19 @@ Found by an independent reading of the whole change that asked what becomes of t
 - **Guard**: M-RUN12-01 to M-RUN12-05, and M-PI21-22 as before.
 - **What it does not do**: a process that is killed at once, or lost with its machine, still leaves its Runs. An owner
   frees the thread by cancelling the Run (`POST /v1/runs/{run_id}/cancel`), also one that an older version left.
+
+## Metered tools, knowledge and the gateway (closed on 2026-12-26)
+
+### GAP-181, GAP-190, GAP-191, GAP-196: a metered `file_search` could be left open (closed)
+
+A cancel or a deadline during the admission, or a client that went away, passed every handler of
+`file_search_mixin.py`, so the row stayed pending and no release was asked; a cancel during the
+settlement dropped it; a settle or release that failed was only logged, a dead worker's row was
+never looked at again, and a quarantined account was still asked for a hold. Now
+`services/tool_invocation_lifecycle.py` ends every call once, in tasks of its own, the row
+records what the billing service confirmed (migration `7c49b44fd8b6`), and
+`daemons/reconcile_tool_invocations.py`, which the operator schedules, finishes the rest on proof
+that a call cannot continue. INV-TOL-08 and INV-TOL-09.
 
 ## Old versions left by erasure (registered open on 2026-12-26)
 

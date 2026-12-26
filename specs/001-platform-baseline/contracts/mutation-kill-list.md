@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3262 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3270 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -943,6 +943,14 @@ The list has 3262 mutants. The 1947 of the context `coding` stand in [lists of i
 | M-ARC04-03 | INV-ARC-04 | `apps/core/src/api/entities_api/agentegress/relay.py` | A plane takes in an HTTP client library. | `test_the_outbound_planes_share_one_core_and_import_nothing_of_one_another` |
 | M-ARC04-04 | INV-ARC-04 | `apps/core/src/api/entities_api/services/outbound_network_policy.py` | Principle VI's rules module, which every plane imports, takes in a third-party library. | `test_the_outbound_planes_share_one_core_and_import_nothing_of_one_another` |
 | M-IAM-58 | INV-IAM-17 | `apps/core/src/api/entities_api/services/user_service.py` | An erased account's files stay in the bucket as old versions. | `test_erasure_removes_every_version_where_the_deployment_deletes_versions` |
+| M-TOL08-01 | INV-TOL-08 | `apps/core/src/api/entities_api/orchestration/mixins/file_search_mixin.py` | A cancelled or closed search leaves its attempt pending and its money held. | `test_a_search_whose_stream_is_closed_at_the_first_event_is_released`, `test_a_search_cancelled_while_it_is_admitted_is_released` |
+| M-TOL08-02 | INV-TOL-08 | `apps/core/src/api/entities_api/services/tool_invocation_lifecycle.py` | The release overtakes the admission, so the hold that follows it stays. | `test_a_search_cancelled_while_it_is_admitted_is_released` |
+| M-TOL08-03 | INV-TOL-08 | `apps/core/src/api/entities_api/services/tool_invocation_service.py` | Money is held for an account that is being erased. | `test_a_quarantined_account_gets_no_admission` |
+| M-TOL08-04 | INV-TOL-08 | `apps/core/src/api/entities_api/services/tool_invocation_lifecycle.py` | A cancel cuts the settlement of a search that was answered. | `test_a_search_cancelled_while_it_is_settled_is_settled` |
+| M-TOL08-05 | INV-TOL-08 | `apps/core/src/api/entities_api/services/tool_invocation_lifecycle.py` | A release is asked, for ever, for an admission that was refused. | `test_a_search_that_is_refused_for_credit_holds_nothing_and_asks_for_nothing` |
+| M-TOL09-01 | INV-TOL-09 | `apps/core/src/api/entities_api/daemons/reconcile_tool_invocations.py` | A call that may still be running is closed in its place. | `test_a_dead_workers_attempt_is_closed_only_when_its_call_cannot_continue` |
+| M-TOL09-02 | INV-TOL-09 | `apps/core/src/api/entities_api/services/tool_invocation_service.py` | A settlement or release that failed once is never asked again. | `test_a_settlement_or_release_that_failed_is_asked_again_until_confirmed` |
+| M-TOL09-03 | INV-TOL-09 | `apps/core/src/api/entities_api/services/tool_invocation_lifecycle.py` | A failed request is recorded as confirmed. | `test_a_settlement_or_release_that_failed_is_asked_again_until_confirmed` |
 | M-INF17-01 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped ceiling for Ergo is below Core's cap, so the billing service refuses every coding call on Auto. | `test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it` |
 | M-INF17-02 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped ceiling for Kimi K3.1 is above Core's cap, so the billing service would admit a call that Core never sends. | `test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it` |
 | M-INF17-03 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped prompt ceiling for Ergo is below its window, so the hold of a long prompt is smaller than its cost. | `test_each_models_input_ceiling_covers_its_context_window` |

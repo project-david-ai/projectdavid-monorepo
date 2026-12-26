@@ -18,12 +18,15 @@ import subprocess
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
+import anyio
 import httpx
 import httpx2
 import pytest
+import sqlalchemy as sa
 import websockets
 from fastapi import HTTPException
 from projectdavid_common import ValidationInterface
+from sqlalchemy.orm import sessionmaker
 from src.api.entities_api.orchestration.mcp_outbound_transport import (
     McpOutboundTransport,
 )
@@ -850,3 +853,338 @@ def test_the_log_says_nothing_of_what_a_command_or_a_program_was_or_wrote(
     }.get((tool, ending), [])
     for words in said:
         assert words in logged, words
+
+
+# ------------------------------------------------------------- metered platform tools (INV-TOL-08/09)
+
+
+class _Bridge:
+    """The billing service, as far as Core sees it: what was asked, and what it answered."""
+
+    def __init__(self):
+        self.calls: list[tuple[str, str]] = []
+        self.completed: list[str] = []
+        self.gates: dict[str, asyncio.Event] = {}
+        self.entered: dict[str, asyncio.Event] = {}
+        self.fail: set[str] = set()
+        self.refuse_admission = False
+
+    async def _step(self, name: str, attempt_id: str):
+        self.calls.append((name, attempt_id))
+        self.entered.setdefault(name, asyncio.Event()).set()
+        if name in self.gates:
+            await self.gates[name].wait()
+        if name in self.fail:
+            raise RuntimeError("billing service unreachable")
+        self.completed.append(name)
+
+    async def admit(self, *, core_user_id, attempt_id, tool_name, run_id, action_id):
+        from src.api.entities_api.clients.platform_tool_billing_bridge import (
+            InsufficientPlatformToolCredit,
+            ToolAdmissionReceipt,
+        )
+
+        await self._step("admit", attempt_id)
+        if self.refuse_admission:
+            raise InsufficientPlatformToolCredit("no funds")
+        return ToolAdmissionReceipt(attempt_id, tool_name, action_id, "tool-v1-" + "a" * 64, 1)
+
+    async def settle(self, *, core_user_id, attempt_id):
+        await self._step("settle", attempt_id)
+        return 1
+
+    async def reject(self, *, core_user_id, attempt_id):
+        await self._step("reject", attempt_id)
+
+
+@pytest.fixture
+def ledger(engine, monkeypatch):
+    """The invocation ledger in the suite's database, billing on, a fake service."""
+    from src.api.entities_api.clients.platform_tool_billing_bridge import (
+        PlatformToolBillingBridge,
+    )
+    from src.api.entities_api.services.tool_invocation_service import (
+        tool_invocation_attempts_table,
+    )
+
+    table = tool_invocation_attempts_table(sa.MetaData())
+    table.create(engine)
+    bridge = _Bridge()
+    monkeypatch.setenv("PLATFORM_TOOL_BILLING_TRANSPORT_ENABLED", "true")
+    monkeypatch.setattr(PlatformToolBillingBridge, "load", lambda: bridge)
+
+    def rows():
+        with engine.connect() as connection:
+            return [dict(row._mapping) for row in connection.execute(sa.select(table))]
+
+    return SimpleNamespace(bridge=bridge, rows=rows, table=table)
+
+
+def _search_runner(make, monkeypatch, search=None):
+    """The real file_search handler over an owner, a thread, a Run and its Action."""
+    from unittest.mock import AsyncMock, MagicMock
+
+    from src.api.entities_api.orchestration.mixins import file_search_mixin
+
+    owner = make.user()
+    thread = make.thread(owner)
+    assistant = make.assistant(owner)
+    run = make.run(owner, thread, assistant, status="in_progress")
+    action = make.action(run)
+
+    class Runner(file_search_mixin.FileSearchMixin):
+        _run_user_id = owner.id
+
+        def __init__(self):
+            self.assistant_cache = SimpleNamespace(
+                retrieve=AsyncMock(
+                    return_value={
+                        "tool_resources": {"file_search": {"vector_store_ids": ["vs_1"]}}
+                    }
+                )
+            )
+            self._native_exec = MagicMock()
+            self._native_exec.create_action = AsyncMock(return_value=action)
+            for name in (
+                "submit_tool_output",
+                "submit_failed_tool_execution",
+                "update_action_status",
+            ):
+                setattr(self._native_exec, name, AsyncMock())
+
+        def call(self):
+            return self.handle_file_search(
+                thread_id=thread.id,
+                run_id=run.id,
+                assistant_id=assistant.id,
+                arguments_dict={"query_text": "hello"},
+                tool_call_id="call_1",
+            )
+
+    monkeypatch.setattr(file_search_mixin, "VectorStoreManager", MagicMock())
+    monkeypatch.setattr(
+        file_search_mixin,
+        "query_text_store",
+        search or (lambda *args, **kwargs: [{"score": 1.0}]),
+    )
+    return SimpleNamespace(
+        runner=Runner(), owner=owner, run=run, action=action, thread=thread
+    )
+
+
+async def _drain(stream):
+    return [event async for event in stream]
+
+
+def _one_outcome(ledger, outcome, request):
+    """One row with that outcome, one request of that kind that the service answered."""
+    (row,) = ledger.rows()
+    assert row["billing_outcome"] == outcome, row
+    assert row["confirmed_at_us"] is not None, row
+    asked = [name for name, _ in ledger.bridge.calls if name in ("settle", "reject")]
+    assert asked == [request]
+    assert request in ledger.bridge.completed
+
+
+@pytest.mark.invariant("INV-TOL-08")
+@pytest.mark.parametrize("how", ["cancel", "deadline", "cancel_scope"])
+def test_a_search_cancelled_while_it_is_admitted_is_released(
+    make, ledger, monkeypatch, how
+):
+    searching = _search_runner(make, monkeypatch)
+
+    async def run():
+        gate = ledger.bridge.gates["admit"] = asyncio.Event()
+        entered = ledger.bridge.entered["admit"] = asyncio.Event()
+        if how == "cancel_scope":
+            async with anyio.create_task_group() as group:
+                group.start_soon(_drain, searching.runner.call())
+                await entered.wait()
+                group.cancel_scope.cancel()
+                asyncio.get_running_loop().call_later(0.05, gate.set)
+        else:
+            call = asyncio.ensure_future(
+                asyncio.wait_for(_drain(searching.runner.call()), 5 if how == "cancel" else 0.5)
+            )
+            await entered.wait()
+            asyncio.get_running_loop().call_later(1.0 if how == "deadline" else 0.05, gate.set)
+            if how == "cancel":
+                call.cancel()
+            with pytest.raises((asyncio.CancelledError, TimeoutError, asyncio.TimeoutError)):
+                await call
+
+    asyncio.run(run())
+
+    _one_outcome(ledger, "cancelled", "reject")
+    assert ledger.bridge.completed.index("admit") < ledger.bridge.completed.index("reject")
+
+
+@pytest.mark.invariant("INV-TOL-08")
+def test_a_search_whose_stream_is_closed_at_the_first_event_is_released(
+    make, ledger, monkeypatch
+):
+    searching = _search_runner(make, monkeypatch)
+
+    async def run():
+        stream = searching.runner.call()
+        assert "Searching files" in await stream.__anext__()
+        await stream.aclose()
+
+    asyncio.run(run())
+
+    _one_outcome(ledger, "cancelled", "reject")
+
+
+@pytest.mark.invariant("INV-TOL-08")
+def test_a_search_cancelled_while_it_is_settled_is_settled(make, ledger, monkeypatch):
+    searching = _search_runner(make, monkeypatch)
+
+    async def run():
+        gate = ledger.bridge.gates["settle"] = asyncio.Event()
+        entered = ledger.bridge.entered["settle"] = asyncio.Event()
+        call = asyncio.ensure_future(_drain(searching.runner.call()))
+        await entered.wait()
+        call.cancel()
+        await asyncio.sleep(0.05)
+        call.cancel()  # a second cancel must not cut the settlement either
+        asyncio.get_running_loop().call_later(0.05, gate.set)
+        with pytest.raises(asyncio.CancelledError):
+            await call
+        for _ in range(100):
+            if "settle" in ledger.bridge.completed and ledger.rows()[0]["confirmed_at_us"]:
+                break
+            await asyncio.sleep(0.02)
+
+    asyncio.run(run())
+
+    _one_outcome(ledger, "billable", "settle")
+
+
+@pytest.mark.invariant("INV-TOL-08")
+def test_a_search_that_is_refused_for_credit_holds_nothing_and_asks_for_nothing(
+    make, ledger, monkeypatch
+):
+    searching = _search_runner(make, monkeypatch)
+    ledger.bridge.refuse_admission = True
+
+    asyncio.run(_drain(searching.runner.call()))
+
+    (row,) = ledger.rows()
+    assert (row["billing_outcome"], row["terminal_status"]) == (
+        "non_billable_failure",
+        "failed",
+    )
+    assert row["confirmed_at_us"] is not None
+    assert [name for name, _ in ledger.bridge.calls] == ["admit"]
+
+
+@pytest.mark.invariant("INV-TOL-08")
+def test_a_quarantined_account_gets_no_admission(make, ledger, monkeypatch):
+    searching = _search_runner(make, monkeypatch)
+    make.receipt(searching.owner)
+
+    events = asyncio.run(_drain(searching.runner.call()))
+
+    assert ledger.rows() == []
+    assert ledger.bridge.calls == []
+    assert "billing" in events[-1]
+
+
+def _pending_attempt(engine, searching, attempt_id):
+    from src.api.entities_api.services.tool_invocation_service import ToolInvocationService
+
+    with sessionmaker(bind=engine)() as session, session.begin():
+        ToolInvocationService.create_pending(
+            session,
+            attempt_id=attempt_id,
+            owner_user_id=searching.owner.id,
+            tool_name="file_search",
+            run_id=searching.run.id,
+            thread_id=searching.thread.id,
+            assistant_id="asst",
+            action_id=searching.action.id,
+        )
+
+
+def _sweep(engine):
+    from src.api.entities_api.daemons import reconcile_tool_invocations
+
+    return reconcile_tool_invocations.sweep(sessionmaker(bind=engine))
+
+
+@pytest.mark.invariant("INV-TOL-09")
+@pytest.mark.parametrize("what", ["settle", "reject"])
+def test_a_settlement_or_release_that_failed_is_asked_again_until_confirmed(
+    make, ledger, engine, monkeypatch, what
+):
+    def nothing_searched(*args, **kwargs):
+        raise RuntimeError("store down")
+
+    searching = _search_runner(
+        make, monkeypatch, None if what == "settle" else nothing_searched
+    )
+    ledger.bridge.fail.add(what)
+    asyncio.run(_drain(searching.runner.call()))
+    (row,) = ledger.rows()
+    assert row["confirmed_at_us"] is None and row["asked_at_us"] is not None
+
+    # Not at once: the next pass leaves a request that was just made.
+    asked = len(ledger.bridge.calls)
+    assert _sweep(engine) == (0, 0)
+    assert len(ledger.bridge.calls) == asked
+
+    def ago(seconds):
+        with engine.begin() as connection:
+            connection.execute(
+                ledger.table.update().values(
+                    asked_at_us=ledger.table.c.asked_at_us - seconds * 1_000_000
+                )
+            )
+
+    ago(61)
+    assert _sweep(engine) == (0, 0)  # the service still refuses
+    ledger.bridge.fail.clear()
+    ago(61)
+    assert _sweep(engine) == (0, 0)  # the second wait is longer
+    ago(60)
+    assert _sweep(engine) == (0, 1)
+    assert _sweep(engine) == (0, 0)
+
+    assert ledger.bridge.completed.count(what) == 1
+    assert ledger.rows()[0]["confirmed_at_us"] is not None
+
+
+@pytest.mark.invariant("INV-TOL-09")
+@pytest.mark.parametrize("ended", ["run", "action", "run_gone"])
+def test_a_dead_workers_attempt_is_closed_only_when_its_call_cannot_continue(
+    make, ledger, engine, monkeypatch, db, ended
+):
+    from projectdavid_orm.enums import StatusEnum
+
+    searching = _search_runner(make, monkeypatch)
+    _pending_attempt(engine, searching, "f" * 32)
+    with engine.begin() as connection:  # years old: age is no proof
+        connection.execute(ledger.table.update().values(started_at_us=1))
+
+    assert _sweep(engine) == (0, 0)
+    assert ledger.rows()[0]["terminal_status"] == "pending"
+    assert ledger.bridge.calls == []
+
+    if ended == "run":
+        searching.run.status = StatusEnum.cancelled
+        db.commit()
+    elif ended == "action":
+        searching.action.status = "failed"  # a takeover closes a lost worker's Actions
+        db.commit()
+    else:
+        db.delete(searching.run)
+        db.commit()
+
+    assert _sweep(engine) == (1, 1)
+    (row,) = ledger.rows()
+    assert (row["terminal_status"], row["billing_outcome"]) == (
+        "failed",
+        "non_billable_failure",
+    )
+    assert row["confirmed_at_us"] is not None
+    assert ledger.bridge.completed == ["reject"]

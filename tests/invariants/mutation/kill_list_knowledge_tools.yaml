@@ -1,0 +1,85 @@
+# Required mutation kill list: knowledge (spec 008), tool integration (009), execution authority
+# (015) and the outbound gateway (017), from the convergence of 2026-12-26. Same schema as
+# kill_list.yaml, whose header describes it.
+version: 1
+mutants:
+  # ---------------------------------------------------------------- INV-TOL-08
+  - id: M-TOL08-01
+    invariant: INV-TOL-08
+    file: apps/core/src/api/entities_api/orchestration/mixins/file_search_mixin.py
+    edits:
+      - find: "                    await attempt.close(\"cancelled\", \"cancelled\")\n"
+        replace: "                    pass\n"
+    tests:
+      - test_tooling.py::test_a_search_whose_stream_is_closed_at_the_first_event_is_released
+      - test_tooling.py::test_a_search_cancelled_while_it_is_admitted_is_released
+    rationale: "A cancelled or closed search leaves its attempt pending and its money held."
+
+  - id: M-TOL08-02
+    invariant: INV-TOL-08
+    file: apps/core/src/api/entities_api/services/tool_invocation_lifecycle.py
+    edits:
+      - find: "        held = self._admitting is not None\n        if held:\n"
+        replace: "        held = self._admitting is not None\n        if held and self._admitting.done():\n"
+    tests:
+      - test_tooling.py::test_a_search_cancelled_while_it_is_admitted_is_released
+    rationale: "The release overtakes the admission, so the hold that follows it stays."
+
+  - id: M-TOL08-03
+    invariant: INV-TOL-08
+    file: apps/core/src/api/entities_api/services/tool_invocation_service.py
+    edits:
+      - find: "        require_mutable_user(db, owner_user_id)\n\n        existing"
+        replace: "        existing"
+    tests: [test_tooling.py::test_a_quarantined_account_gets_no_admission]
+    rationale: "Money is held for an account that is being erased."
+
+  - id: M-TOL08-04
+    invariant: INV-TOL-08
+    file: apps/core/src/api/entities_api/services/tool_invocation_lifecycle.py
+    edits:
+      - find: "        with CancelScope(shield=True):\n            await asyncio.shield(task)\n"
+        replace: "        await task\n"
+    tests: [test_tooling.py::test_a_search_cancelled_while_it_is_settled_is_settled]
+    rationale: "A cancel cuts the settlement of a search that was answered."
+
+  - id: M-TOL08-05
+    invariant: INV-TOL-08
+    file: apps/core/src/api/entities_api/services/tool_invocation_lifecycle.py
+    edits:
+      - find: "            held = not isinstance(\n                self._admitting.exception(), InsufficientPlatformToolCredit\n            )\n"
+        replace: "            held = True\n"
+    tests:
+      - test_tooling.py::test_a_search_that_is_refused_for_credit_holds_nothing_and_asks_for_nothing
+    rationale: "A release is asked, for ever, for an admission that was refused."
+
+  # ---------------------------------------------------------------- INV-TOL-09
+  - id: M-TOL09-01
+    invariant: INV-TOL-09
+    file: apps/core/src/api/entities_api/daemons/reconcile_tool_invocations.py
+    edits:
+      - find: "    return action is None or _value(action.status) in _ENDED_ACTION\n"
+        replace: "    return True\n"
+    tests:
+      - test_tooling.py::test_a_dead_workers_attempt_is_closed_only_when_its_call_cannot_continue
+    rationale: "A call that may still be running is closed in its place."
+
+  - id: M-TOL09-02
+    invariant: INV-TOL-09
+    file: apps/core/src/api/entities_api/services/tool_invocation_service.py
+    edits:
+      - find: "                TOOL_INVOCATION_ATTEMPTS.c.confirmed_at_us.is_(None),\n                TOOL_INVOCATION_ATTEMPTS.c.terminal_status != \"pending\",\n"
+        replace: "                TOOL_INVOCATION_ATTEMPTS.c.asked_at_us.is_(None),\n                TOOL_INVOCATION_ATTEMPTS.c.terminal_status != \"pending\",\n"
+    tests:
+      - test_tooling.py::test_a_settlement_or_release_that_failed_is_asked_again_until_confirmed
+    rationale: "A settlement or release that failed once is never asked again."
+
+  - id: M-TOL09-03
+    invariant: INV-TOL-09
+    file: apps/core/src/api/entities_api/services/tool_invocation_lifecycle.py
+    edits:
+      - find: "            type(exc).__name__,\n        )\n        return False\n"
+        replace: "            type(exc).__name__,\n        )\n"
+    tests:
+      - test_tooling.py::test_a_settlement_or_release_that_failed_is_asked_again_until_confirmed
+    rationale: "A failed request is recorded as confirmed."

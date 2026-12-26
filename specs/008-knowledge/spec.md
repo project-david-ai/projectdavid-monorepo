@@ -179,8 +179,8 @@ it from them, and a search that was delivered and never settled is not paid for.
 2. **Given** at least one store answered, even with no hit, **Then** the attempt is billable and
    settled; **Given** every store failed, **Then** it is not billable and released (FR-016).
 3. **Given** the call is cancelled, its stream is closed, the process dies or the billing service
-   does not answer, **Then** the attempt still ends settled or released (FR-016). Today it can
-   stay open for ever (GAP-181).
+   does not answer, **Then** the attempt still ends settled or released (FR-016; INV-TOL-08 and
+   INV-TOL-09 of [009](../009-tool-integration/spec.md); GAP-181, closed 2026-12-26).
 
 ---
 
@@ -300,7 +300,10 @@ funded metering, and account erasure settles the storage account first.
   (`PLATFORM_TOOL_BILLING_TRANSPORT_ENABLED=true`, default off), a `file_search` call MUST be
   admitted before anything is searched, MUST record one attempt, MUST be billable when any store
   answered and not billable when every store failed or the call was cancelled, and every admitted
-  attempt MUST end settled or released. GAP-181.
+  attempt MUST end settled or released. Invariants: INV-TOL-08 and INV-TOL-09 (since 2026-12-26,
+  when GAP-181 was closed). A process that dies leaves its attempt to
+  `daemons/reconcile_tool_invocations.py`, which closes it only when its Run or Action has ended or is
+  gone, never by its age.
 - **FR-017** (bounds): What one tenant can make the platform store or do MUST be bounded per
   owner and per request (stores, files and bytes, the size of an upload and of a download held in
   memory, the stores one call searches) by limits that an operator can set and that have safe

@@ -4034,3 +4034,80 @@ gaps:
       purpose.
     encoded_by:
       - test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings
+
+  - id: GAP-181
+    severity: high
+    status: closed
+    title: An interrupted file_search leaves its billing attempt open
+    invariants: [INV-TOL-08, INV-TOL-09]
+    observed:
+      - apps/core/src/api/entities_api/orchestration/mixins/file_search_mixin.py::FileSearchMixin
+    impact: >-
+      A cancel during the admission or the settlement, or a stream closed at the first event, left
+      the row pending or unsettled, and nothing read the table again: money stayed held, or an
+      answered call was never charged. The same defect as GAP-190 and GAP-191, found from the
+      knowledge side.
+    remediation: End every admitted call with one outcome and finish what a call did not.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 008 T024 and T025; spec 009 T022 and T023). The operator schedules
+      daemons/reconcile_tool_invocations.py where platform tool billing is on.
+    regression_tests:
+      - test_tooling.py::test_a_search_cancelled_while_it_is_admitted_is_released
+      - test_tooling.py::test_a_search_whose_stream_is_closed_at_the_first_event_is_released
+      - test_tooling.py::test_a_search_cancelled_while_it_is_settled_is_settled
+
+  - id: GAP-190
+    severity: high
+    status: closed
+    title: A cancelled or closed metered call asked for no release
+    invariants: [INV-TOL-08]
+    observed:
+      - apps/core/src/api/entities_api/orchestration/mixins/file_search_mixin.py::FileSearchMixin
+    impact: >-
+      A cancel or a deadline during the admission, or a client that went away, left the attempt
+      pending and sent no release.
+    remediation: Release under a shield on every exit, after the admission has been answered.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 009 T022): PlatformToolAttempt closes every call once, in tasks of
+      their own.
+    regression_tests:
+      - test_tooling.py::test_a_search_cancelled_while_it_is_admitted_is_released
+      - test_tooling.py::test_a_search_whose_stream_is_closed_at_the_first_event_is_released
+      - test_tooling.py::test_a_search_that_is_refused_for_credit_holds_nothing_and_asks_for_nothing
+
+  - id: GAP-191
+    severity: high
+    status: closed
+    title: Nothing finished a metered call that did not finish itself
+    invariants: [INV-TOL-09]
+    observed:
+      - apps/core/src/api/entities_api/services/tool_invocation_service.py::ToolInvocationService
+    impact: >-
+      A settlement or release that failed was only logged, a dead worker's row stayed pending for
+      ever, and nothing recorded what the billing service had confirmed.
+    remediation: Record the confirmation and reconcile from the row, on proof only.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 009 T023; migration 7c49b44fd8b6 and
+      daemons/reconcile_tool_invocations.py, which the operator schedules).
+    regression_tests:
+      - test_tooling.py::test_a_settlement_or_release_that_failed_is_asked_again_until_confirmed
+      - test_tooling.py::test_a_dead_workers_attempt_is_closed_only_when_its_call_cannot_continue
+
+  - id: GAP-196
+    severity: medium
+    status: closed
+    title: A billing hold was asked for an account that is being erased
+    invariants: [INV-TOL-08]
+    observed:
+      - apps/core/src/api/entities_api/services/tool_invocation_service.py::ToolInvocationService
+    impact: >-
+      The retrieval refused the quarantined account, but the hold was taken first and stayed if
+      its release failed.
+    remediation: Refuse the account in the transaction that writes the pending row.
+    encoded_by: []
+    resolution: Closed 2026-12-26 (spec 009 T029).
+    regression_tests:
+      - test_tooling.py::test_a_quarantined_account_gets_no_admission

@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 198 | 1 | 0 | 199 |
+| aggregate | 200 | 1 | 0 | 201 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 227 | 2 | 0 | 229 |
+| **all** | 229 | 2 | 0 | 231 |
 
-1350 test functions prove them, 141 gaps are registered (3 open, 138 closed) and 3262 mutants are required to be killed.
+1357 test functions prove them, 145 gaps are registered (3 open, 142 closed) and 3270 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -797,7 +797,7 @@ A download link is minted only by the owner of a live file, is signed with a con
 
 Spec: [`009-tool-integration`](../../../specs/009-tool-integration/spec.md).
 
-Aggregates: McpServerRegistration, OutboundOrigin, McpConnection.
+Aggregates: McpServerRegistration, OutboundOrigin, McpConnection, ToolInvocationAttempt.
 
 ### INV-TOL-01: aggregate OutboundOrigin, enforced
 
@@ -856,6 +856,24 @@ The session that a Run opened with an MCP server ends with the Run, whether the 
 - Tests: `test_coding_outside.py::test_a_call_that_comes_as_the_time_is_up_is_still_served`, `test_coding_outside.py::test_a_run_ends_well_when_its_state_cannot_be_read_for_its_sessions`, `test_coding_outside.py::test_a_run_that_waits_for_its_caller_keeps_its_session_for_a_while`, `test_coding_outside.py::test_a_server_that_does_not_answer_the_goodbye_holds_up_no_run`, `test_coding_outside.py::test_a_session_with_a_server_ends_with_the_run_that_opened_it`
 - Closed gaps: GAP-120 (medium)
 - Mutants: M-TOL07-01 to M-TOL07-10
+
+### INV-TOL-08: aggregate ToolInvocationAttempt, enforced
+
+With platform tool billing on, nothing is retrieved without a committed admission, and every call whose row was written ends in one recorded outcome with one settlement or release request, whatever ends it: an answer, an error, a cancel or a closed stream. A release follows the admission that it releases, and an account that is being erased gets none.
+
+- Code: `apps/core/src/api/entities_api/services/tool_invocation_lifecycle.py::PlatformToolAttempt`, `apps/core/src/api/entities_api/orchestration/mixins/file_search_mixin.py::FileSearchMixin`, `apps/core/src/api/entities_api/services/tool_invocation_service.py::ToolInvocationService`
+- Tests: `test_tooling.py::test_a_quarantined_account_gets_no_admission`, `test_tooling.py::test_a_search_cancelled_while_it_is_admitted_is_released`, `test_tooling.py::test_a_search_cancelled_while_it_is_settled_is_settled`, `test_tooling.py::test_a_search_that_is_refused_for_credit_holds_nothing_and_asks_for_nothing`, `test_tooling.py::test_a_search_whose_stream_is_closed_at_the_first_event_is_released`
+- Closed gaps: GAP-181 (high), GAP-190 (high), GAP-196 (medium)
+- Mutants: M-TOL08-01 to M-TOL08-05
+
+### INV-TOL-09: aggregate ToolInvocationAttempt, enforced
+
+A settlement or release that the billing service has not confirmed is asked again until it is, and another process closes a pending attempt only on proof that its call cannot continue (its Run or its Action has ended or is gone), never because of its age.
+
+- Code: `apps/core/src/api/entities_api/daemons/reconcile_tool_invocations.py`, `apps/core/src/api/entities_api/services/tool_invocation_lifecycle.py::confirm`
+- Tests: `test_tooling.py::test_a_dead_workers_attempt_is_closed_only_when_its_call_cannot_continue`, `test_tooling.py::test_a_settlement_or_release_that_failed_is_asked_again_until_confirmed`
+- Closed gaps: GAP-181 (high), GAP-191 (high)
+- Mutants: M-TOL09-01 to M-TOL09-03
 
 ### PI-06: process across runs, tooling, enforced
 
@@ -2087,4 +2105,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | high | INV-IAM-17 | Erasure keeps old versions of files on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings` |
 
-The 138 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 142 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

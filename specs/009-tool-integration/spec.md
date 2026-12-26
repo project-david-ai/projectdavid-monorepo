@@ -17,7 +17,7 @@ Tool integration is the anti-corruption layer between tenants, models and the ne
 the outbound network policy (which addresses and origins the platform may reach), tenants' MCP
 server registrations, and the pinned connections the platform opens to them; Run execution
 ([005](../005-run-execution/spec.md)) drives model-directed web reads through it. Its rules are
-the invariants `INV-TOL-01` to `INV-TOL-07` and the process invariant `PI-06` in
+the invariants `INV-TOL-01` to `INV-TOL-09` and the process invariant `PI-06` in
 [contracts/invariants.md](contracts/invariants.md), proved by tests in
 `tests/invariants/test_tooling.py`, and INV-TOL-06 and INV-TOL-07 in `test_coding_outside.py`. Where the code
 does not keep a rule, the rule still stands and the shortfall is a registered gap.
@@ -27,7 +27,9 @@ Three parts were added after the baseline without a specification and are descri
 each `file_search` call ([User Story 5](#user-story-5---a-platform-tool-call-is-admitted-recorded-and-charged-once-priority-p1));
 a web read answers each failure with a fixed code, and the retrieval of a research tree is budgeted
 ([User Story 6](#user-story-6---the-web-reader-says-what-happened-and-research-stays-within-its-budgets-priority-p2)).
-Their proofs are Core's own unit tests; no invariant of the catalogue covers them yet.
+Since 2026-12-26 the ledger's rules are invariants (INV-TOL-08 and INV-TOL-09, proved in
+`test_tooling.py`); the web read's outcomes and the research budgets are proved by Core's own unit tests,
+and no invariant of the catalogue covers them yet.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -183,8 +185,8 @@ and a retrieval without an admission is work that nobody pays for.
 5. **Given** an administrator, **When** they ask for `GET /v1/tool-invocations/{attempt_id}`, **Then** they
    get the record; any other key gets 403.
 6. **Given** a call whose client goes away, whose deadline passes or whose process stops, **When** the hold
-   was asked for, **Then** the attempt reaches one outcome and the hold is settled or released (not met at
-   e0e16e4: T022, T023).
+   was asked for, **Then** the attempt reaches one outcome and the hold is settled or released (INV-TOL-08,
+   INV-TOL-09; GAP-190 and GAP-191, closed 2026-12-26).
 
 ---
 
@@ -291,13 +293,18 @@ tests/unit/test_retrieval_discipline.py tests/unit/test_research_restoration.py`
 - **FR-011** (one outcome): Every attempt MUST reach exactly one of completed and billable, failed and
   not billable, or cancelled, however its call ends, and MUST be recorded before Core asks the service to
   settle or release; it is billable exactly when at least one store answered. A recorded outcome MUST NOT
-  change. At e0e16e4 not met for a call that is cancelled during admission or whose stream is closed
-  (T022), nor for a process that dies (T023).
+  change. Invariant: INV-TOL-08 (since 2026-12-26, when GAP-190 and GAP-181 were closed): a cancel, a
+  deadline or a closed stream ends the attempt `cancelled` and releases it, after the admission has been
+  answered; a process that dies leaves it to the reconciliation (FR-012).
 - **FR-012** (the hold ends): A settlement or release that the service did not acknowledge MUST be asked
   again until it does. An attempt MUST be closed in a worker's place only on proof that its work cannot
-  continue, never on its age alone (constitution II). Not met at e0e16e4: T023.
+  continue, never on its age alone (constitution II). Invariant: INV-TOL-09 (since 2026-12-26, when
+  GAP-191 was closed). The program `daemons/reconcile_tool_invocations.py` does it: it closes a pending
+  attempt whose Run or Action has ended or is gone, as failed and not billable, and asks again for every
+  unconfirmed outcome, at once the first time and then after 1, 2, 4 ... minutes, at most 6 hours. The
+  operator schedules it where platform tool billing is on (`--serve` repeats it every 30 seconds).
 - **FR-013** (erasure): A quarantined account MUST NOT get a new hold, checked in the transaction that
-  records the attempt (constitution II). Not met at e0e16e4: T029.
+  records the attempt (constitution II). Invariant: INV-TOL-08 (since 2026-12-26, when GAP-196 was closed).
 - **FR-014** (the evidence): `GET /v1/tool-invocations/{attempt_id}` MUST return the record to an
   administrator only (403 for any other key, 422 for a malformed id, 404 for an unknown one). The record
   MUST hold ids, counts, the price version and times, and no query and no content.

@@ -80,6 +80,8 @@ service at admission), the counts of stores asked, answered and failed, `result_
 `cancelled`/`cancelled`; a terminal row is never changed (FR-016). An administrator reads one by
 id (`GET /v1/tool-invocations/{attempt_id}`); the billing service settles or releases on what it
 reads there.
+Core also keeps `asked_at_us`, `confirm_asks` and `confirmed_at_us`, its bookkeeping of the
+settlement or release (INV-TOL-09 of [009](../009-tool-integration/spec.md)).
 
 ### Shadow vector inventory (only with `VECTOR_INVENTORY_SHADOW=1`; FR-018)
 

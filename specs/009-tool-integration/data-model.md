@@ -51,7 +51,7 @@ characters, hashed where two would collide). The registration's life (from dev a
 ## ToolInvocationAttempt (table `tool_invocation_attempts`, from dev at e0e16e4)
 
 One metered call of a platform tool (only `file_search` today). Created by migration `a7c9e2f14b83`, whose
-downgrade refuses while the table holds rows. It is described as a SQLAlchemy `Table` in
+downgrade refuses while the table holds rows; `7c49b44fd8b6` adds what the reconciliation keeps. It is described as a SQLAlchemy `Table` in
 `services/tool_invocation_service.py` and is not part of the ORM package.
 
 | Field | Meaning |
@@ -63,6 +63,7 @@ downgrade refuses while the table holds rows. It is described as a SQLAlchemy `T
 | `stores_requested`, `stores_succeeded`, `stores_failed`, `result_count` | what happened; never a query or a result |
 | `terminal_status`, `billing_outcome` | `pending`/`pending`, then exactly one of `completed`/`billable`, `failed`/`non_billable_failure`, `cancelled`/`cancelled` (check constraint) |
 | `started_at_us`, `finished_at_us` | microseconds |
+| `asked_at_us`, `confirm_asks`, `confirmed_at_us` | Core's own bookkeeping, not part of the record that the route returns: when the service was last asked to settle or release, how often, and when it confirmed (or held nothing) |
 
 ```text
 pending ──(≥1 store answered)──> completed/billable ──> settle
@@ -72,9 +73,12 @@ pending ──(≥1 store answered)──> completed/billable ──> settle
 ```
 
 Writes are short transactions of their own; `finalize` locks the row, is idempotent for the same outcome
-and refuses another. A cancellation during admission and a closed stream leave the row `pending` (T022),
-nothing retries a settle or a release that failed or finishes a dead worker's row (T023), and the row is
-not tied to the erasure fence (T029). Account erasure does not remove these rows: they are the evidence
+and refuses another. The row is written only for an owner who is not being erased (INV-TOL-08). Every step
+of a call (the row, the admission, the outcome with its settle or release) runs in a task of its own
+(`services/tool_invocation_lifecycle.py`), so a cancel or a closed stream ends the attempt `cancelled` and
+releases it after the admission has been answered. `daemons/reconcile_tool_invocations.py` closes a
+pending row only when its Run or Action has ended or is gone, never by age, and asks again for every
+finished row without `confirmed_at_us` (INV-TOL-09). Account erasure does not remove these rows: they are the evidence
 of billed use and hold ids only; how long they are kept is the operator's.
 
 **The bridge to the billing service** (`/internal/platform-tools/v1/`): `admit` (user, attempt, tool,
