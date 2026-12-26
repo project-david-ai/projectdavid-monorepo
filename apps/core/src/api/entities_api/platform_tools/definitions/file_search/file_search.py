@@ -19,7 +19,13 @@ file_search = {
                 },
                 "filters": {
                     "type": "object",
-                    "description": "Optional payload filter (e.g., {'page': {'$lte': 5}}).",
+                    "description": (
+                        "Optional Qdrant Filter JSON object (do NOT use Mongo operators "
+                        "like $lte/$gte). Example exact match: "
+                        "{'must': [{'key': 'file_name', 'match': {'value': 'models.py'}}]}. "
+                        "Example range: "
+                        "{'must': [{'key': 'chunk_index', 'range': {'gte': 0, 'lte': 20}}]}."
+                    ),
                 },
             },
             "required": ["query_text"],
