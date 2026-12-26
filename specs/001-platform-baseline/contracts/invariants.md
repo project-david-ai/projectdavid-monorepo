@@ -18,7 +18,7 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 | architecture | 7 | 0 | 0 | 7 |
 | **all** | 226 | 1 | 0 | 227 |
 
-1345 test functions prove them, 139 gaps are registered (2 open, 137 closed) and 3249 mutants are required to be killed.
+1346 test functions prove them, 140 gaps are registered (2 open, 138 closed) and 3254 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -1049,12 +1049,12 @@ The configuration and the image that the platform ships for a new installation r
 
 ### INV-SBX-10: aggregate ExecutionSandbox, enforced
 
-The computer shell is untrusted code of the same kind as generated code and runs in the same sandbox. Each session starts its shell through the runtime that the configuration chooses for the Code Interpreter (gVisor by default: its own kernel, no network, a read-only root and the session's workspace as the only writable host path), with the allowlisted environment of generated code and the workspace as its home. A session that asks for an elevated shell, whose configuration the sandbox refuses or whose runtime failed the start-up check is refused in fixed words and nothing is started: there is no fallback to a shell outside the sandbox, and the sandbox image gives its user no way to root. Whichever way a session ends, the shell and everything it started are killed, the runtime is cleaned up and the workspace is removed.
+The computer shell is untrusted code of the same kind as generated code and runs in the same sandbox. Each session starts its shell through the runtime that the configuration chooses for the Code Interpreter (gVisor by default: its own kernel, no network, a read-only root and the session's workspace as the only writable host path), with the allowlisted environment of generated code and the workspace as its home. A session that asks for an elevated shell, whose configuration the sandbox refuses or whose runtime failed the start-up check is refused in fixed words and nothing is started: there is no fallback to a shell outside the sandbox, and the sandbox image gives its user no way to root (no sudo or sudoers rule, and no setuid, setgid or capability-carrying file, save the Firejail that a build for that unsafe runtime asks for) and holds no network tool that nothing uses. Whichever way a session ends, the shell and everything it started are killed, the runtime is cleaned up and the workspace is removed.
 
 - Code: `apps/core/src/api/sandbox/services/shell_session.py::PersistentShellSession`, `apps/core/src/api/sandbox/services/shell_session.py::shell_environment`, `apps/core/src/api/sandbox/services/isolation/base.py::LaunchRequest`, `apps/core/src/api/sandbox/services/isolation/gvisor.py::GVisorRuntime`, `apps/core/src/api/sandbox/services/isolation/gvisor.py::build_oci_spec`, `apps/core/src/api/sandbox/services/isolation/legacy.py::program_command`, `apps/core/docker/sandbox/Dockerfile`
-- Tests: `test_sandbox.py::test_a_computer_shell_is_refused_rather_than_started_outside_the_sandbox`, `test_sandbox.py::test_a_computer_shell_session_leaves_no_shell_and_no_workspace_behind`, `test_sandbox.py::test_the_computer_shell_runs_in_the_configured_runtime_with_the_allowlisted_environment`, `test_sandbox.py::test_the_gvisor_shell_is_bash_in_the_closed_sandbox_of_generated_code`, `test_sandbox.py::test_the_sandbox_image_gives_its_user_no_way_to_root`
-- Closed gaps: GAP-48 (critical)
-- Mutants: M-SBX10-01 to M-SBX10-14
+- Tests: `test_sandbox.py::test_a_computer_shell_is_refused_rather_than_started_outside_the_sandbox`, `test_sandbox.py::test_a_computer_shell_session_leaves_no_shell_and_no_workspace_behind`, `test_sandbox.py::test_the_computer_shell_runs_in_the_configured_runtime_with_the_allowlisted_environment`, `test_sandbox.py::test_the_gvisor_shell_is_bash_in_the_closed_sandbox_of_generated_code`, `test_sandbox.py::test_the_sandbox_image_gives_its_user_no_way_to_root`, `test_sandbox.py::test_the_sandbox_image_holds_no_program_with_more_rights_than_its_user`
+- Closed gaps: GAP-48 (critical), GAP-207 (medium)
+- Mutants: M-SBX10-01 to M-SBX10-14, M-SBX10-30 to M-SBX10-34
 
 ### INV-SBX-11: aggregate IsolationPolicy, enforced
 
@@ -2069,4 +2069,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-53 | medium | PI-19 | An ordinary Run's context loses its task first and may cut a tool exchange | `test_coding_condensation.py::test_an_ordinary_runs_context_keeps_its_task_and_whole_exchanges` |
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 
-The 137 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 138 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

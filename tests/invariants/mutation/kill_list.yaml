@@ -4484,8 +4484,8 @@ mutants:
     invariant: INV-SBX-10
     file: apps/core/docker/sandbox/Dockerfile
     edits:
-      - find: "    firejail \\\n"
-        replace: "    firejail \\\n    sudo \\\n"
+      - find: "    supervisor \\\n"
+        replace: "    supervisor \\\n    sudo \\\n"
     tests: [test_sandbox.py::test_the_sandbox_image_gives_its_user_no_way_to_root]
     rationale: The image installs sudo again.
 

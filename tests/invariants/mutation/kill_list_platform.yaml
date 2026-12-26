@@ -1,5 +1,6 @@
-# Required mutation kill list: controls that live in the deployment configuration of the
-# platform (spec 001, context `platform`). Same schema as kill_list.yaml, whose header describes it.
+# Required mutation kill list: controls that live in what the repository ships (compose files,
+# images, generators, packaging and workflows), mostly of spec 001 (context `platform`). Same
+# schema as kill_list.yaml, whose header describes it.
 version: 1
 mutants:
   # ---------------------------------------------------------------- INV-ARC-05
@@ -306,3 +307,49 @@ mutants:
         replace: "    typer.echo(f\"Updated"
     tests: [test_distribution.py::test_configure_leaves_env_for_its_owner]
     rationale: "Configuring a runtime leaves its secrets readable by others."
+
+  # ---------------------------------------------------------------- INV-SBX-10
+  - id: M-SBX10-30
+    invariant: INV-SBX-10
+    file: apps/core/docker/sandbox/Dockerfile
+    edits:
+      - find: "    supervisor \\\n"
+        replace: "    supervisor \\\n    firejail \\\n"
+    tests: [test_sandbox.py::test_the_sandbox_image_holds_no_program_with_more_rights_than_its_user]
+    rationale: "The default image installs Firejail, which is setuid root, again."
+
+  - id: M-SBX10-31
+    invariant: INV-SBX-10
+    file: apps/core/docker/sandbox/Dockerfile
+    edits:
+      - find: "ARG INSTALL_FIREJAIL=false\n"
+        replace: "ARG INSTALL_FIREJAIL=true\n"
+    tests: [test_sandbox.py::test_the_sandbox_image_holds_no_program_with_more_rights_than_its_user]
+    rationale: "Every build of the image holds the setuid program that only a development runtime uses."
+
+  - id: M-SBX10-32
+    invariant: INV-SBX-10
+    file: apps/core/docker/sandbox/Dockerfile
+    edits:
+      - find: "    htop \\\n"
+        replace: "    htop \\\n    nmap \\\n"
+    tests: [test_sandbox.py::test_the_sandbox_image_holds_no_program_with_more_rights_than_its_user]
+    rationale: "A scanner that nothing runs is back in the image."
+
+  - id: M-SBX10-33
+    invariant: INV-SBX-10
+    file: apps/core/docker/sandbox/Dockerfile
+    edits:
+      - find: "rootless runsc needs none.\nRUN find / -xdev -type f -perm /6000 -exec chmod a-s {} +\n"
+        replace: "rootless runsc needs none.\n"
+    tests: [test_sandbox.py::test_the_sandbox_image_holds_no_program_with_more_rights_than_its_user]
+    rationale: "The service's image keeps the base image's setuid programs."
+
+  - id: M-SBX10-34
+    invariant: INV-SBX-10
+    file: apps/core/docker/sandbox/Dockerfile
+    edits:
+      - find: "lose their setuid and setgid bits.\nRUN find / -xdev -type f -perm /6000 -exec chmod a-s {} +\n"
+        replace: "lose their setuid and setgid bits.\n"
+    tests: [test_sandbox.py::test_the_sandbox_image_holds_no_program_with_more_rights_than_its_user]
+    rationale: "The root that coding sessions see keeps the base image's setuid programs."

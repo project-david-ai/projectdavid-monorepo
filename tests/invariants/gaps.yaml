@@ -3855,6 +3855,31 @@ gaps:
       tests of its own accord has not been measured with a real model since.
     regression_tests:
       - test_coding_check.py::test_the_model_is_sent_what_an_earlier_releases_test_run_found_and_never_its_call
+  - id: GAP-207
+    severity: medium
+    status: closed
+    title: The sandbox image held a setuid Firejail and network tools that nothing used
+    invariants: [INV-SBX-10]
+    observed:
+      - apps/core/docker/sandbox/Dockerfile
+    impact: >-
+      The default image, whose runtime is gVisor, installed Firejail, which its package installs
+      setuid root, and nmap, netcat, tcpdump, whois, traceroute, dnsutils and more that the
+      service never runs, and it kept the base image's setuid programs. Whoever came to run code
+      in the container outside a sandbox had those to become root with and to look at its network.
+    remediation: >-
+      Install no network tool, take every setuid and setgid bit away and install Firejail only in
+      a build that asks for it, and read the built image in CI.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 013 T053): the image installs none of them, no file in it or in the
+      root of coding sessions keeps a setuid or setgid bit, and Firejail is installed only with
+      INSTALL_FIREJAIL=true; the image job of sandbox-isolation reads the built image for setuid,
+      setgid and capability-carrying files and for the tools. It reaches a deployment with the
+      next release of the sandbox image.
+    regression_tests:
+      - test_sandbox.py::test_the_sandbox_image_holds_no_program_with_more_rights_than_its_user
+
   - id: GAP-214
     severity: critical
     status: closed

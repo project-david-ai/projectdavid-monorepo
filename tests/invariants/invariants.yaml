@@ -1775,7 +1775,10 @@ invariants:
       of generated code and the workspace as its home. A session that asks for an elevated shell,
       whose configuration the sandbox refuses or whose runtime failed the start-up check is
       refused in fixed words and nothing is started: there is no fallback to a shell outside the
-      sandbox, and the sandbox image gives its user no way to root. Whichever way a session ends,
+      sandbox, and the sandbox image gives its user no way to root (no sudo or sudoers rule, and
+      no setuid, setgid or capability-carrying file, save the Firejail that a build for that
+      unsafe runtime asks for) and holds no network tool that nothing uses. Whichever way a
+      session ends,
       the shell and everything it started are killed, the runtime is cleaned up and the workspace
       is removed.
     status: enforced

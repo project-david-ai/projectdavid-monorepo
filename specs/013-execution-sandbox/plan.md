@@ -204,7 +204,7 @@ apps/core/src/api/sandbox/services/shell_session.py   # the computer shell: one 
 apps/core/src/api/sandbox/services/{core_artifacts,run_workspaces,account_drain}.py   # workspaces, sweepers, erasure drain
 apps/core/src/api/sandbox/routers/v1.py         # the execute, computer and account-drain routes; services/room_manager.py, one shell per room
 apps/core/src/api/entities_api/routers/{sandbox_auth_router,files_router}.py   # admission, the tokens and the artifact routes (data-model.md)
-apps/core/docker/sandbox/Dockerfile             # gVisor install (INSTALL_GVISOR=true by default), pinned digest
+apps/core/docker/sandbox/Dockerfile             # gVisor install (INSTALL_GVISOR=true by default), pinned digest; no network tool, no setuid or setgid file; Firejail only with INSTALL_FIREJAIL=true (FR-012)
 apps/core/docker/sandbox/apparmor/sandbox-runsc # host AppArmor profile: user namespaces for the image's runsc and nothing else
 apps/core/docker-compose.dev.example.yml, packages/platform/docker-compose.yml (and its packaged copy), apps/core/src/api/entities_api/cli/generate_docker_compose.py   # the sandbox container's measured settings, its own network and its listed settings (INV-SBX-11)
 apps/core/.env.example, apps/core/env.example, packages/platform/projectdavid_platform/.env.example   # SANDBOX_RUNTIME=gvisor

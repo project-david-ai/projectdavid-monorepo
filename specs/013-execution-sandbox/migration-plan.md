@@ -525,3 +525,21 @@ them as well) and puts the CA file's mount on the API and the git proxy, and any
 (`extra_hosts`), in its own override. Its read-only check is the git proxy's start-up line that
 counts the server's networks it reaches; its rollback is to empty the settings and restart the API
 and the git proxy, after which the links and bindings made on that host count for nothing.
+
+## 12. The image holds no setuid program and no network tool (2026-12-26)
+
+The sandbox image no longer installs Firejail (its package installs it setuid root), `nmap`,
+`netcat`, `tcpdump`, `whois`, `traceroute`, `dnsutils`, `iputils-ping`, `net-tools`, `iproute2` or
+`wget`, and no file in it keeps a setuid or setgid bit, the base image's `su` and `mount` among
+them. Nothing that the service does uses them; `curl` stays. No compose file, setting or
+credential changes, so a deployment has nothing to do but take the new image.
+
+- **Who notices.** A development set-up that runs `SANDBOX_RUNTIME=firejail` behind the unsafe
+  acknowledgement: the published image has no Firejail, so every execution is refused ("The
+  firejail binary is not installed."). Build the image with
+  `docker compose build --build-arg INSTALL_FIREJAIL=true sandbox`, or leave the runtime at
+  gVisor. A script that someone runs inside the container by hand with one of the removed tools.
+- **Read-only checks.** `docker compose exec sandbox printenv SANDBOX_RUNTIME` (empty or `gvisor`:
+  nothing to do) and `docker compose exec sandbox python -m sandbox.cli.doctor`, which must report
+  the runtime ready, as before.
+- **Rollback.** Pin the sandbox image of the previous release.
