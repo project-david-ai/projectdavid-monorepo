@@ -43,7 +43,8 @@ keys, output budgets, the billing bridge and its local provisioning (FR-022 to F
 [contracts/managed-billing.md](contracts/managed-billing.md) and
 [contracts/models-keys-and-usage.md](contracts/models-keys-and-usage.md)). That reading found the code
 short of the rules at some edges, INV-INF-11 and INV-INF-16 among them; each shortfall is a task of
-[tasks.md](tasks.md), Phase 4, and is not yet registered in the catalogue.
+[tasks.md](tasks.md), Phase 4, and is registered in the catalogue
+when it is closed (GAP-170, GAP-171, GAP-173 and GAP-174 so far).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -576,15 +577,15 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 21 invariants of this context (18 aggregate, 3 process) are proved by at least
-  one test (97 test functions: 9 in `test_inference_accounting.py`, 6 in `test_credentials.py`, 61
+- **SC-001**: All 22 invariants of this context (19 aggregate, 3 process) are proved by at least
+  one test (103 test functions: 4 in `test_provider_clients.py`, 9 in `test_inference_accounting.py`, 7 in `test_credentials.py`, 62
   in `test_openai_compat.py`, 3 in `test_coding_condensation.py`, 4 in `test_coding_model_calls.py`, 3 in
   `test_managed_bridge_policy.py`, 4 in `test_mysql_meetings.py` and 7 in `test_prompt_cache.py`);
   checked by `test_registry.py`.
-- **SC-002**: All 201 required accounting mutants are killed (M-INF-01 to M-INF-13, M-PI03-01,
+- **SC-002**: All 210 required accounting mutants are killed (M-INF-01 to M-INF-13, M-PI03-01,
   M-PI03-02, M-PI04-01, M-PI09-01, M-INF02-01 to M-INF02-04, all of M-INF08 to M-INF13, M-INF14-01
-  to M-INF14-16, M-INF15-01 to M-INF15-22, M-INF16-01 to M-INF16-39, M-INF17-01 to M-INF17-06 and
-  M-INF18-01 to M-INF18-20);
+  to M-INF14-16, M-INF15-01 to M-INF15-22, M-INF16-01 to M-INF16-39, M-INF17-01 to M-INF17-06 M-INF18-01 to
+  M-INF18-20, and M-INF07-60, M-INF09-60, M-INF11-60 and M-INF19-01 to M-INF19-06);
   checked by `python mutation/run_kill_list.py --context accounting`, and with `--mysql` for M-INF-13
   and M-INF02-04.
 - **SC-003**: The context keeps zero open gaps; any new gap fails the registry until it is
@@ -595,7 +596,8 @@ Full model: [data-model.md](data-model.md).
   and GAP-109, GAP-112 and GAP-114 to GAP-116 (the same day, what the calls to a model and the compatible
   routes promise and did not hold at their edges) were found and closed the same day. The reading of
   2026-12-26 found further shortfalls, which tasks.md, Phase 4, records and proposes as GAP-170 to
-  GAP-179; they enter this count when they are catalogued.
+  GAP-179; they enter this count when they are catalogued. GAP-170, GAP-171,
+  GAP-173 and GAP-174 were catalogued and closed the same day.
 - **SC-004**: Every requirement added on 2026-12-26 (FR-022 to FR-035) is met and proved by a test;
   those about tenant isolation, money and secrets are catalogued invariants with a required mutant
   (tasks.md, Phase 4).

@@ -675,11 +675,11 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 17 invariants of this context (12 aggregate, 5 process) are proved by at least
+- **SC-001**: All 19 invariants of this context (14 aggregate, 5 process) are proved by at least
   one test (77 test functions at e0e16e4, some of them on a MySQL server); checked by
   `test_registry.py`. PI-19 is partial: its proofs for coding runs pass and its proof for ordinary
   runs is the strict expected failure of GAP-53.
-- **SC-002**: All 210 required run mutants are killed; checked by
+- **SC-002**: All 227 required run mutants are killed; checked by
   `python mutation/run_kill_list.py --context runs`, and with `--mysql` for M-RUN-45.
 - **SC-003**: After remediation, GAP-13 (medium) is closed and detected by its strict expected
   failure turning into an unexpected pass. It was closed on 2026-12-12. GAP-19 (medium, a model
