@@ -564,7 +564,7 @@ def test_admit_rejects_invalid_authorized_max_completion_tokens(
 
 
 def test_estimate_input_token_bound_is_conservative_and_clamped():
-    from src.api.entities_api.clients.input_token_bound import (
+    from src.api.entities_api.clients.managed_vision import (
         ESTIMATED_TOKENS_PER_IMAGE,
         INPUT_TOKEN_TEMPLATE_OVERHEAD,
         estimate_input_token_bound,
@@ -608,8 +608,7 @@ def test_estimate_input_token_bound_is_conservative_and_clamped():
     assert ESTIMATED_TOKENS_PER_IMAGE < with_image < ESTIMATED_TOKENS_PER_IMAGE + 2_000
 
     clamped = estimate_input_token_bound(
-        {"messages": [{"role": "user", "content": "word " * 20_000}]},
-        context_window=5_000,
+        {"messages": [{"role": "user", "content": "x" * 20_000}]}, context_window=5_000
     )
     assert clamped == 5_000
 

@@ -117,12 +117,6 @@ RUN cp /tmp/alembic.ini /app/alembic.ini \
 
 RUN dos2unix /app/init_and_run_api.sh && chmod +x /app/init_and_run_api.sh
 
-# Pre-bake the fast Rust gpt2 tokenizer for offline input_token_bound estimation.
-ENV HF_HOME=/opt/hf-cache
-RUN mkdir -p /opt/hf-cache && \
-    python -c "from transformers import AutoTokenizer; tok = AutoTokenizer.from_pretrained('gpt2', use_fast=True, cache_dir='/opt/hf-cache/hub'); assert tok.backend_tokenizer is not None" && \
-    python -c "from transformers import AutoTokenizer; tok = AutoTokenizer.from_pretrained('gpt2', use_fast=True, local_files_only=True, cache_dir='/opt/hf-cache/hub'); assert len(tok.backend_tokenizer.encode('hello world', add_special_tokens=False).ids) > 0"
-
 ENV PYTHONUNBUFFERED=1
 ENV PYTHONPATH=/app:/app/src/api
 

@@ -1225,6 +1225,25 @@ invariants:
       - apps/core/src/api/entities_api/services/openai_compat_service.py::usage_body
       - apps/core/src/api/entities_api/services/openai_responses_service.py::usage_of
       - apps/core/src/api/entities_api/services/anthropic_messages_service.py::usage_of
+  - id: INV-INF-26
+    kind: aggregate
+    context: accounting
+    aggregate: InferenceUsageAttempt
+    rule: >-
+      A managed call buys nothing that its hold does not cover. The input that the admission is
+      asked to hold for is no smaller than the request that is then sent can count: a token is at
+      least a byte, so the bytes of its messages and tools, a fixed allowance for each image and
+      for what the provider adds around them, up to the model's context window. No estimate by a
+      tokenizer other than the model's own may lower it, since none says what the provider counts.
+      The completion budget that is sent is the one the billing service authorized, never more than
+      was asked, and nothing is sent that raises the price or the number of replies (more than one
+      choice, a service tier, a longer cache).
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/clients/managed_vision.py::estimate_input_token_bound
+      - apps/core/src/api/entities_api/clients/unified_async_client.py::_stream_chat_completion
+      - apps/core/src/api/entities_api/clients/managed_billing_bridge.py::ManagedBillingBridge
+      - apps/core/src/api/entities_api/clients/bedrock_models.py::valid_prompt_cache_options
   - id: PI-03
     kind: process
     context: accounting
