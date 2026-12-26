@@ -121,7 +121,7 @@ def test_the_budget_is_the_bytes_of_the_request_and_an_allowance_for_each_image(
 
     drawn = vision.prepare_managed_vision_request(whole, tools)
     drawn[1]["content"][1] = {"type": "image_url", "image_url": {"url": ""}}
-    room = 131_072 - 16_384 - size(drawn)
+    room = vision.MAX_ESTIMATED_INPUT_TOKENS - 16_384 - size(drawn)
     for text, fits in (
         ("x" * room, True),
         ("x" * (room + 1), False),
@@ -148,6 +148,20 @@ def test_budget_does_not_count_base64_as_text(monkeypatch):
     assert vision.prepare_managed_vision_request(
         [{"role": "user", "content": [{"type": "image", "image": uri}]}]
     )
+
+
+def test_managed_vision_too_long_reports_context_window_exceeded():
+    from src.api.entities_api.utilities.safe_errors import terminal_error_code
+
+    err = vision.ManagedVisionTooLong(vision.TOO_LONG)
+    assert vision.MAX_ESTIMATED_INPUT_TOKENS == 1_000_000
+    assert err.code == "context_window_exceeded"
+    assert terminal_error_code(err) == "context_window_exceeded"
+
+
+def test_large_text_only_kimi_context_above_131k_is_accepted():
+    big = [{"role": "user", "content": "x" * 200_000}]
+    assert vision.prepare_managed_vision_request(big) == big
 
 
 def test_storage_preflight_counts_duplicate_occurrences_and_limits_each_read():
