@@ -14,7 +14,6 @@ from src.api.entities_api.clients.unified_async_client import get_cached_client
 from src.api.entities_api.orchestration.workers.base_workers.kimi_base import (
     KimiBaseWorker,
 )
-from src.api.entities_api.utilities.assistant_manager import RESEARCH_MAX_TOKENS
 
 
 class BedrockKimiWorker(KimiBaseWorker):
@@ -50,14 +49,6 @@ class BedrockKimiWorker(KimiBaseWorker):
         if spec is None or spec.family != "kimi":
             raise ValueError("Unsupported Kimi model")
         limit = spec.completion_cap if max_tokens is None else max_tokens
-        # Both research actors inherit the shared generation allowance. Bound
-        # that default before admission without clipping explicit chat limits.
-        if (
-            type(limit) is int  # noqa: E721
-            and limit == RESEARCH_MAX_TOKENS
-            and getattr(self, "_research_output_role", None) in ("supervisor", "worker")
-        ):
-            limit = min(limit, spec.completion_cap)
         if type(limit) is not int:  # noqa: E721
             raise ValueError("Invalid Kimi completion token limit")
         if not 1 <= limit <= spec.completion_cap:

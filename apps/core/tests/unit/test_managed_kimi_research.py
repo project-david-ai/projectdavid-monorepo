@@ -47,6 +47,7 @@ from sqlalchemy.orm import sessionmaker
 from src.api.entities_api.cache import message_cache
 from src.api.entities_api.cache.assistant_cache import AssistantCache
 from src.api.entities_api.clients import unified_async_client
+from src.api.entities_api.clients.bedrock_models import MODELS
 from src.api.entities_api.clients.bedrock_runtime_config import BedrockRuntimeConfig
 from src.api.entities_api.clients.inference_accounting_context import (
     current_accounting_scope,
@@ -80,7 +81,6 @@ from src.api.entities_api.services import (
 from src.api.entities_api.services.scratchpad_resource_service import (
     ScratchpadResourceService,
 )
-from src.api.entities_api.utilities.assistant_manager import RESEARCH_MAX_TOKENS
 
 router = importlib.import_module("src.api.entities_api.routers.inference_router")
 ERGO = "bedrock/global.amazon.ergo-1.0"
@@ -305,9 +305,12 @@ class Scenario:
             (row,) = [r for r in rows if r.attempt_id == attempt_id]
         else:
             row = [r for r in rows if r.run_id == run_id][-1]
-        if self.model == KIMI and row.effective_assistant_id != self.original.id:
-            return RESEARCH_MAX_TOKENS
-        return 2048
+        (assistant,) = [
+            a for a in self.rows(Assistant) if a.id == row.effective_assistant_id
+        ]
+        if assistant.max_tokens is not None:
+            return assistant.max_tokens
+        return MODELS[self.model.split("/", 1)[1]].completion_cap
 
     def provider(self, request):
         scope = current_accounting_scope()
@@ -327,7 +330,7 @@ class Scenario:
             assert self.billing[-1][:2] == ("admit", rid)
         else:
             assert request.headers["authorization"] == "Bearer synthetic-byok"
-            assert payload["max_tokens"] == RESEARCH_MAX_TOKENS
+            assert "max_tokens" not in payload
         turn = len(self.turns[rid])
         reply = self.reply(rid, turn)
         if isinstance(reply, tuple):
@@ -848,7 +851,7 @@ def test_other_routes_keep_wall_clock(case, monkeypatch, model):
         case.start(
             assistant={
                 "web_access": True,
-                "max_tokens": 2048 if model == MANAGED_QWEN else RESEARCH_MAX_TOKENS,
+                "max_tokens": None,
             }
         )
     )

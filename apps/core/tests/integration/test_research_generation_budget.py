@@ -10,10 +10,7 @@ from unittest.mock import Mock
 import pytest
 from projectdavid_common import ValidationInterface
 from src.api.entities_api.services import native_execution_service as native_module
-from src.api.entities_api.utilities.assistant_manager import (
-    AssistantManager,
-    RESEARCH_MAX_TOKENS,
-)
+from src.api.entities_api.utilities.assistant_manager import AssistantManager
 
 
 def service_and_manager(monkeypatch):
@@ -41,8 +38,7 @@ def service_and_manager(monkeypatch):
 def test_research_generation_allowance(monkeypatch, factory):
     service, manager = service_and_manager(monkeypatch)
     result = asyncio.run(getattr(manager, factory)(user_id="test-owner"))
-    assert RESEARCH_MAX_TOKENS == 8192
-    assert result.max_tokens == RESEARCH_MAX_TOKENS
+    assert result.max_tokens is None
     service.assistant_svc.create_assistant.assert_called_once()
 
 
