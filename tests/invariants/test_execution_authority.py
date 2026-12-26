@@ -551,6 +551,7 @@ def test_a_client_cannot_write_the_engines_bookkeeping_into_a_run(db, make):
         "batfish_owner_user_id",
         "coding_explorer",
         "delegated_model",
+        "execution_claim",
         "parent_action_id",
         "parent_run_id",
         "root_run_id",
