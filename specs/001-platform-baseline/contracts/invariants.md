@@ -18,7 +18,7 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 | architecture | 8 | 0 | 0 | 8 |
 | **all** | 231 | 2 | 0 | 233 |
 
-1364 test functions prove them, 147 gaps are registered (3 open, 144 closed) and 3278 mutants are required to be killed.
+1365 test functions prove them, 148 gaps are registered (3 open, 145 closed) and 3280 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -754,11 +754,12 @@ Only the owner soft-deletes a file; a soft-deleted file is unreadable on every p
 
 ### INV-KNW-03: aggregate VectorStore, enforced
 
-A vector store is usable only by its owner while it is active.
+A vector store is usable only by its owner while it is active: no route lets an administrator who is not its owner read, change, search or delete it or its content.
 
 - Code: `apps/core/src/api/entities_api/services/ingestion/association_reconciliation.py::lock_active_store`
-- Tests: `test_knowledge.py::test_a_vector_store_is_usable_only_by_its_owner_while_active`
-- Mutants: M-KNW-04
+- Tests: `test_knowledge.py::test_a_vector_store_is_usable_only_by_its_owner_while_active`, `test_knowledge.py::test_an_administrator_who_is_not_the_owner_has_no_reach_into_a_store`
+- Closed gaps: GAP-185 (high)
+- Mutants: M-KNW-04, M-KNW-16, M-KNW-17
 
 ### INV-KNW-04: aggregate VectorStore, enforced
 
@@ -2123,4 +2124,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | high | INV-IAM-17 | Erasure keeps old versions of files on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings` |
 
-The 144 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 145 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

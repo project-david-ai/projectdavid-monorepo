@@ -15,7 +15,7 @@ Aggregates: File, VectorStore.
 | process | 2 | 0 | 0 | 2 |
 | **all** | 9 | 0 | 0 | 9 |
 
-21 test functions prove them, 0 open gaps touch them (5 closed) and 37 mutants are required to be killed.
+22 test functions prove them, 0 open gaps touch them (6 closed) and 39 mutants are required to be killed.
 
 ## Verify
 
@@ -49,11 +49,12 @@ Only the owner soft-deletes a file; a soft-deleted file is unreadable on every p
 
 ### INV-KNW-03: aggregate VectorStore, enforced
 
-A vector store is usable only by its owner while it is active.
+A vector store is usable only by its owner while it is active: no route lets an administrator who is not its owner read, change, search or delete it or its content.
 
 - Code: `apps/core/src/api/entities_api/services/ingestion/association_reconciliation.py::lock_active_store`
-- Tests: `test_knowledge.py::test_a_vector_store_is_usable_only_by_its_owner_while_active`
-- Mutants: M-KNW-04
+- Tests: `test_knowledge.py::test_a_vector_store_is_usable_only_by_its_owner_while_active`, `test_knowledge.py::test_an_administrator_who_is_not_the_owner_has_no_reach_into_a_store`
+- Closed gaps: GAP-185 (high)
+- Mutants: M-KNW-04, M-KNW-16, M-KNW-17
 
 ### INV-KNW-04: aggregate VectorStore, enforced
 
@@ -121,6 +122,7 @@ No open gap: the code upholds every invariant of this context.
 | GAP-14 | medium | PI-10 | The services package signs links with a fallback secret and a payload Core rejects | Closed 2026-12-12: FileService.get_file_as_signed_url reads SIGNED_URL_SECRET and DOWNLOAD_BASE_URL as Core does (500 when either is missing, no fallback key), signs Core's payload including the filename flag, and its links verify in Core and download through Core's route. The two SambaClient.get_file_as_signed_url methods could never run (a storage client has no database) and are deleted. Core and services still hold one copy of the signer each, because Core must not import a new symbol from a package that releases separately; the regression test keeps them in step. | `test_knowledge.py::test_every_link_signer_fails_closed_and_speaks_cores_format` |
 | GAP-180 | high | INV-KNW-06 | A failed source read or a dead process kept an account's erasure waiting for good | Closed 2026-12-26 (spec 008 T022 and T023): a source read keeps no record, each ingestion process holds a database lock of its own, and the document worker removes the records whose lock is free. Stop every old ingestion process before new ones start. | `test_knowledge.py::test_a_source_read_that_fails_or_is_refused_keeps_no_erasure_waiting`, `test_knowledge.py::test_the_records_of_a_process_are_removed_only_on_proof_that_it_is_gone`, `test_mysql_knowledge.py::test_a_killed_workers_record_stays_until_its_process_is_gone` |
 | GAP-182 | high | INV-KNW-07 | The purge dropped a file's row and kept its bytes | Closed 2026-12-26 (spec 008 T026). Bytes that an earlier purge left are not found by this: they have no row. | `test_knowledge.py::test_a_purge_removes_the_bytes_where_they_were_written` |
+| GAP-185 | high | INV-KNW-03 | Administrators read and changed any owner's vector store | Closed 2026-12-26 (spec 008 T027). Creating a store for a user and listing a user's stores stay with the administrator (FR-015). A tool that used an administrator's key to change another account's store now gets 404 and needs that account's key. | `test_knowledge.py::test_an_administrator_who_is_not_the_owner_has_no_reach_into_a_store` |
 
 ## Required mutants
 
@@ -163,5 +165,7 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-KNW06-04 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/worker.py` | Work is recorded that another process would take for abandoned. | `test_a_process_that_does_not_hold_its_lock_records_no_work` |
 | M-KNW07-01 | INV-KNW-07 | `apps/core/src/api/entities_api/daemons/purge_soft_deleted_files.py` | The purge looks for a local copy in the wrong place and deletes its row. | `test_a_purge_removes_the_bytes_where_they_were_written` |
 | M-KNW07-02 | INV-KNW-07 | `apps/core/src/api/entities_api/daemons/purge_expired_files.py` | The expiry purge looks for a local copy in the wrong place and deletes its row. | `test_a_purge_removes_the_bytes_where_they_were_written` |
+| M-KNW-16 | INV-KNW-03 | `apps/core/src/api/entities_api/routers/vectors_router.py` | An administrator reads and changes the content of another tenant's store. | `test_an_administrator_who_is_not_the_owner_has_no_reach_into_a_store` |
+| M-KNW-17 | INV-KNW-03 | `apps/core/src/api/entities_api/routers/vectors_router.py` | An administrator reads another tenant's store. | `test_an_administrator_who_is_not_the_owner_has_no_reach_into_a_store` |
 | M-KNW06-05 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/activity.py` | A held lock counts as free, so the records of a process that runs are removed. | `test_a_killed_workers_record_stays_until_its_process_is_gone` |
 | M-KNW06-06 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/activity.py` | A lock that a lost connection dropped is not taken back while its process lives. | `test_a_process_holds_its_lock_until_it_ends` |

@@ -4155,3 +4155,24 @@ gaps:
       they have no row.
     regression_tests:
       - test_knowledge.py::test_a_purge_removes_the_bytes_where_they_were_written
+
+  - id: GAP-185
+    severity: high
+    status: closed
+    title: Administrators read and changed any owner's vector store
+    invariants: [INV-KNW-03]
+    observed:
+      - apps/core/src/api/entities_api/routers/vectors_router.py::_require_store_access
+    impact: >-
+      Every content route of a vector store let an administrator's key through, so an operator or
+      whoever held such a key read, added to, searched and deleted what another tenant stored,
+      against principle I and unlike every file route.
+    remediation: >-
+      A store and its content answer their owner only.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 008 T027). Creating a store for a user and listing a user's stores
+      stay with the administrator (FR-015). A tool that used an administrator's key to change
+      another account's store now gets 404 and needs that account's key.
+    regression_tests:
+      - test_knowledge.py::test_an_administrator_who_is_not_the_owner_has_no_reach_into_a_store

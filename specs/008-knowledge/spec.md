@@ -121,8 +121,8 @@ or search or managed_store"`.
    added to a managed store, **Then** it is refused; adding the same live file twice admits it
    once and counts it once (INV-KNW-05).
 4. **Given** an administrator who is not the owner, **When** they read, search, change or delete
-   A's store, **Then** they get the answer for a missing store (FR-015). Today they are let in
-   (GAP-185).
+   A's store, **Then** they get the answer for a missing store (FR-015, INV-KNW-03; GAP-185, closed
+   2026-12-26).
 5. **Given** a store id or a raw-file record id that another tenant already uses, **When** A
    chooses it, **Then** the answer does not tell A that it is in use (FR-014). Today it answers
    409 or 500 (GAP-188).
@@ -294,7 +294,8 @@ funded metering, and account erasure settles the storage account first.
   record's id) MUST NOT tell the caller whether another tenant uses it (constitution I). GAP-188.
 - **FR-015** (administrators): FR-003 MUST hold for administrators too. An administrator MAY
   create a store for a user and list a user's stores; reading, searching, changing and deleting
-  another user's store MUST answer as for a missing one. GAP-185.
+  another user's store MUST answer as for a missing one. Invariant: INV-KNW-03 (since 2026-12-26,
+  when GAP-185 was closed).
 - **FR-016** (billing of file search): With platform-tool billing on
   (`PLATFORM_TOOL_BILLING_TRANSPORT_ENABLED=true`, default off), a `file_search` call MUST be
   admitted before anything is searched, MUST record one attempt, MUST be billable when any store

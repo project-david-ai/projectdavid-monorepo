@@ -72,11 +72,8 @@ def search(boundary, user="owner", vector=None):
     )
 
 
-@pytest.mark.parametrize("user", ["owner", "admin"])
-def test_search_uses_authorized_store_owner(boundary, user):
-    boundary.admin.return_value = user == "admin"
-
-    result = search(boundary, user)
+def test_search_uses_authorized_store_owner(boundary):
+    result = search(boundary, "owner")
 
     boundary.visible.assert_called_once_with(
         boundary.runtime,
@@ -97,9 +94,14 @@ def test_search_uses_authorized_store_owner(boundary, user):
     assert result[0]["meta_data"] == {}
 
 
-def test_search_rejects_other_tenant(boundary):
+@pytest.mark.parametrize("user", ["other", "admin"])
+def test_search_rejects_other_tenant(boundary, user):
+    boundary.admin.return_value = (
+        user == "admin"
+    )  # an administrator owns no store of others
+
     with pytest.raises(HTTPException) as exc:
-        search(boundary, "other")
+        search(boundary, user)
 
     assert exc.value.status_code == 404
     boundary.visible.assert_not_called()

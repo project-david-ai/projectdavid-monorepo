@@ -224,12 +224,22 @@ def test_http_admission_uses_store_owner_and_commits(monkeypatch):
     native = Mock(return_value="result")
     monkeypatch.setattr(routes, "admit_attachment", native)
     db = Mock()
-    assert (
+    with pytest.raises(HTTPException) as refused:
         routes.add_file(
             NativeAttachmentCreate(source_file_id="source"),
             "store",
             db,
             SimpleNamespace(user_id="admin"),
+        )
+    assert refused.value.status_code == 404  # an administrator is not the owner
+    native.assert_not_called()
+
+    assert (
+        routes.add_file(
+            NativeAttachmentCreate(source_file_id="source"),
+            "store",
+            db,
+            SimpleNamespace(user_id="owner"),
         )
         == "result"
     )

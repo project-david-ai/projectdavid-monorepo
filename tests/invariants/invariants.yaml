@@ -1296,7 +1296,9 @@ invariants:
     kind: aggregate
     context: knowledge
     aggregate: VectorStore
-    rule: A vector store is usable only by its owner while it is active.
+    rule: >-
+      A vector store is usable only by its owner while it is active: no route lets an
+      administrator who is not its owner read, change, search or delete it or its content.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/ingestion/association_reconciliation.py::lock_active_store

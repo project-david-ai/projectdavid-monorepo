@@ -123,12 +123,12 @@ def _storage_call(operation, *args, **kwargs):
 
 
 def _require_store_access(
-    store_id: str, db: Session, auth_key: ApiKeyModel, service: VectorStoreDBService
+    store_id: str, auth_key: ApiKeyModel, service: VectorStoreDBService
 ):
+    # Its owner only: an administrator manages accounts and settings, and reads or changes
+    # what an owner stored with that owner's key (constitution I).
     store = service.get_vector_store_by_id(store_id)
-    if not store or (
-        store.user_id != auth_key.user_id and not _is_admin(auth_key.user_id, db)
-    ):
+    if not store or store.user_id != auth_key.user_id:
         raise HTTPException(status_code=404, detail="Vector store not found.")
     if store.status == ValidationInterface.StatusEnum.deleted:
         raise HTTPException(status_code=404, detail="Vector store not found.")
@@ -274,9 +274,7 @@ def get_vector_store_by_collection(
 ):
     service = VectorStoreDBService(db)
     store = service.get_vector_store_by_collection_name(name)
-    if not store or (
-        store.user_id != auth_key.user_id and not _is_admin(auth_key.user_id, db)
-    ):
+    if not store or store.user_id != auth_key.user_id:
         raise HTTPException(status_code=404, detail="Collection not found.")
     if store.status == ValidationInterface.StatusEnum.deleted:
         raise HTTPException(status_code=404, detail="Vector store not found.")
@@ -294,9 +292,7 @@ def get_vector_store(
 ):
     service = VectorStoreDBService(db)
     store = service.get_vector_store_by_id(vector_store_id)
-    if not store or (
-        store.user_id != auth_key.user_id and not _is_admin(auth_key.user_id, db)
-    ):
+    if not store or store.user_id != auth_key.user_id:
         raise HTTPException(status_code=404, detail="Vector store not found.")
     if store.status == ValidationInterface.StatusEnum.deleted:
         raise HTTPException(status_code=404, detail="Vector store not found.")
@@ -334,9 +330,7 @@ def delete_vector_store(
     )
     service = VectorStoreDBService(db)
     store = service.get_vector_store_by_id(vector_store_id)
-    if not store or (
-        store.user_id != auth_key.user_id and not _is_admin(auth_key.user_id, db)
-    ):
+    if not store or store.user_id != auth_key.user_id:
         raise HTTPException(status_code=404, detail="Vector store not found.")
 
     def remove_collection(name):
@@ -392,7 +386,7 @@ def add_file(
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     service = VectorStoreDBService(db)
-    store = _require_store_access(vector_store_id, db, auth_key, service)
+    store = _require_store_access(vector_store_id, auth_key, service)
     if isinstance(file_data, NativeAttachmentCreate):
         try:
             result = _storage_call(
@@ -433,7 +427,7 @@ def list_files(
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     service = VectorStoreDBService(db)
-    store = _require_store_access(vector_store_id, db, auth_key, service)
+    store = _require_store_access(vector_store_id, auth_key, service)
     return _storage_call(
         read_attachments,
         db,
@@ -452,9 +446,7 @@ def get_file(
     db: Session = Depends(get_db),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
-    store = _require_store_access(
-        vector_store_id, db, auth_key, VectorStoreDBService(db)
-    )
+    store = _require_store_access(vector_store_id, auth_key, VectorStoreDBService(db))
     return _storage_call(
         read_attachments,
         db,
@@ -476,7 +468,7 @@ def delete_file(
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     service = VectorStoreDBService(db)
-    store = _require_store_access(vector_store_id, db, auth_key, service)
+    store = _require_store_access(vector_store_id, auth_key, service)
     # Managed attachments must be detached by association ID. Metered raw
     # points become invisible when their SQL rows and events commit.
     locked_store = _lock_store_for_write(db, store, vector_store_id)
@@ -540,9 +532,7 @@ def detach_native_file(
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     """Hide a managed attachment; retain its source and cleanup locator."""
-    store = _require_store_access(
-        vector_store_id, db, auth_key, VectorStoreDBService(db)
-    )
+    store = _require_store_access(vector_store_id, auth_key, VectorStoreDBService(db))
     detached = _storage_call(
         detach_association, db, store.user_id, vector_store_id, file_id
     )
@@ -563,7 +553,7 @@ def update_file_status(
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     service = VectorStoreDBService(db)
-    store = _require_store_access(vector_store_id, db, auth_key, service)
+    store = _require_store_access(vector_store_id, auth_key, service)
     # Serialize the legacy status mutation with native ingestion admission and
     # claims. Native association status belongs exclusively to the lifecycle.
     require_mutable_user(db, store.user_id)
@@ -638,7 +628,7 @@ def upsert_vectors(
     ] = None,
 ):
     service = VectorStoreDBService(db)
-    store = _require_store_access(vector_store_id, db, auth_key, service)
+    store = _require_store_access(vector_store_id, auth_key, service)
     store = _lock_store_for_write(db, store, vector_store_id)
     if getattr(store, "embedding_model", None) is not None:
         raise HTTPException(
@@ -820,7 +810,7 @@ def search_vectors(
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     service = VectorStoreDBService(db)
-    store = _require_store_access(vector_store_id, db, auth_key, service)
+    store = _require_store_access(vector_store_id, auth_key, service)
     if isinstance(data, TextSearch):
         owner_id, collection_name = store.user_id, store.collection_name
         # Read-only HTTP authorization transaction: release the snapshot before

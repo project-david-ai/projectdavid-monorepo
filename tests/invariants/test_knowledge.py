@@ -986,3 +986,56 @@ def test_a_purge_removes_the_bytes_where_they_were_written(
     assert not stored.exists()
     with module.SessionLocal() as session:
         assert session.query(FileStorage).filter_by(file_id=file_id).count() == 0
+
+
+@pytest.mark.invariant("INV-KNW-03")
+def test_an_administrator_who_is_not_the_owner_has_no_reach_into_a_store(db, make):
+    """Every route that names a store or its content answers an administrator as a stranger."""
+    import re as regex
+
+    from fastapi.testclient import TestClient
+    from src.api.entities_api.dependencies import get_api_key
+
+    app = importlib.import_module("src.api.entities_api.app").create_app(init_db=False)
+    owner, administrator = make.user(), make.user(is_admin=True)
+    store = _store(db, owner)
+    shapes = {
+        ("POST", "/files"): {"json": {"file_id": "f", "file_name": "n", "file_path": "p"}},
+        ("PATCH", "/files/{file_id}"): {"json": {"status": "completed"}},
+        ("POST", "/vectors"): {
+            "json": {"texts": ["x"], "vectors": [[0.5]], "meta_data": [{}]}
+        },
+        ("POST", "/search"): {"json": {"query_vector": [0.5]}},
+        ("DELETE", "/files"): {"params": {"file_path": "x"}},
+    }
+
+    def ask(user):
+        app.dependency_overrides[get_api_key] = lambda: principal(user.id)
+        client = TestClient(app, raise_server_exceptions=False)
+        answers = {}
+        for route in app.routes:
+            path = getattr(route, "path", "")
+            if not (
+                path.startswith("/v1/vector-stores/{vector_store_id}")
+                or path == "/v1/vector-stores/lookup/collection"
+            ):
+                continue
+            url = path.replace("{vector_store_id}", store.id).replace("{file_id}", "f")
+            suffix = regex.sub(r"^/v1/vector-stores/\{vector_store_id\}", "", path)
+            for method in sorted(set(route.methods) - {"HEAD", "OPTIONS"}):
+                shape = dict(shapes.get((method, suffix), {}))
+                if path.endswith("/lookup/collection"):
+                    shape["params"] = {"name": store.collection_name}
+                reply = client.request(method, url, **shape)
+                answers[(method, path)] = reply.status_code
+        return answers
+
+    refused = ask(administrator)
+
+    assert len(refused) >= 11, sorted(refused)
+    assert {key: status for key, status in refused.items() if status != 404} == {}
+    db.expire_all()
+    assert db.get(VectorStore, store.id).deleted_at is None
+    app.dependency_overrides[get_api_key] = lambda: principal(owner.id)
+    reply = TestClient(app).get(f"/v1/vector-stores/{store.id}")
+    assert reply.status_code == 200
