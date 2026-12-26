@@ -1222,8 +1222,8 @@ mutants:
     invariant: INV-RUN-06
     file: apps/core/src/api/entities_api/routers/runs_router.py
     edits:
-      - find: "        run_svc.retrieve_run(run_id, user_id=owner_id)\n"
-        replace: "        run_svc.retrieve_run(run_id)\n"
+      - find: "    await run_tracked_sync(run_svc.retrieve_run, run_id, user_id=owner_id)\n"
+        replace: "    await run_tracked_sync(run_svc.retrieve_run, run_id)\n"
     tests: [test_runs.py::test_every_run_route_acts_for_the_caller_it_authenticated]
     rationale: The event stream route skips the owner check at connection time, so any user can watch another user's run.
 

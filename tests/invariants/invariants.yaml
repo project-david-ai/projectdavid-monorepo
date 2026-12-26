@@ -740,9 +740,12 @@ invariants:
       one that answers with an error or sends one in its stream, a provider's key that is missing, and
       a fault of the worker's own. The engine alone decides then how the Run ends and what its client
       is told: the Run fails in fixed words and with a reason code, after a coding Run has asked again
-      where that may help (INV-COD-36). Nothing that a server or a connection said of the failure is
-      stored as the model's reply or sent to a client. And before a worker saves anything of a turn
-      whose stream has ended, it asks the engine what that turn was (PI-13, INV-COD-39).
+      where that may help (INV-COD-36). A client that asked for a buffered reply is told the same words
+      and code as a stream's error frame, with 402 for a lack of credit. Nothing that a server or a
+      connection said of the failure is stored as the model's reply or sent to a client. And before a worker saves anything of a turn
+      whose stream has ended, it asks the engine what that turn was (PI-13, INV-COD-39). A model that
+      Core does not serve is refused at Run admission and at the completions route, before anything is
+      written, so that no Run of it waits for a call that cannot be made.
     status: enforced
     code:
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_judge_turn
@@ -758,6 +761,8 @@ invariants:
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_ollama_default_base.py::OllamaDefaultBaseWorker
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_service_now_base.py::ServiceNowBaseWorker
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py::VLLMDefaultBaseWorker
+      - apps/core/src/api/entities_api/services/unserved_models.py::unserved_reason
+      - apps/core/src/api/entities_api/routers/inference_router.py::completions
   - id: INV-RUN-11
     kind: aggregate
     context: runs
@@ -804,6 +809,35 @@ invariants:
       - apps/core/src/api/entities_api/services/request_activity.py::RequestActivityMiddleware
       - apps/core/src/api/entities_api/app.py::create_app
       - apps/core/docker/api/supervisord.conf
+  - id: INV-RUN-13
+    kind: aggregate
+    context: runs
+    aggregate: Run
+    rule: >-
+      A Run is executed by one inference request at a time, and never after it has ended. The
+      completions route takes a claim of the Run under its row lock before anything runs, renews it
+      while the request executes and drops it at the request's end; a second request is refused with
+      409 before it calls a model, and so is a request for a completed, failed, cancelled or expired
+      Run. The claim of a worker that was killed expires as a lease does, and no client writes or
+      reads it. A Run that waits for its client may be asked again while the request that asked is
+      still ending: that one waits for it.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/run_claim.py::take
+      - apps/core/src/api/entities_api/services/run_claim.py::RunClaim
+      - apps/core/src/api/entities_api/routers/inference_router.py::completions
+      - apps/core/src/api/entities_api/services/run_metadata_policy.py::reject_engine_owned_metadata
+  - id: INV-RUN-16
+    kind: aggregate
+    context: runs
+    aggregate: Run
+    rule: >-
+      The events stream of a Run ends: with one last event that names its status once the Run has
+      ended, or with its pending calls once it waits for its client. It reads the database off the
+      event loop, so the streams that clients hold open do not hold up other requests.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/routers/runs_router.py::stream_run_events
   - id: PI-01
     kind: process
     context: runs
@@ -836,8 +870,8 @@ invariants:
       and a turn that gave something earns the next empty one its own second try. In a coding Run an
       empty turn shares that second try with a reply that broke off or was cut off (INV-COD-36). A reply is text that
       a reader can read: reasoning, a plan and white space are not one. The output of a research role
-      is judged by the research branch of the engine. DeepSeek Flash, a model for chats alone, has a
-      path of its own beside the engine and does not ask yet.
+      is judged by the research branch of the engine. DeepSeek's own API, whose chat-only path beside
+      the engine could not be built, is not served (GAP-160).
     status: enforced
     code:
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_flag_empty_turn
@@ -887,12 +921,16 @@ invariants:
     rule: >-
       Every context that a Run sends its model keeps the thread's first user message (the task)
       and the Run's own request in full and holds only whole tool exchanges, the newest one among
-      them, within the model's window. A coding Run's context is condensed (INV-COD-12); an
+      them, within the model's window. Each call in a context has its result, directly after the
+      message that made it: where a Run was cancelled or a tool was stopped before it wrote one,
+      fixed words say that none came. A coding Run's context is condensed (INV-COD-12); an
       ordinary Run's is still cut by the legacy truncation, which leaves out the oldest messages
       first and may cut through an exchange (GAP-53).
     status: partial
     gaps: [GAP-53]
     code:
+      - apps/core/src/api/entities_api/services/tool_exchanges.py::complete_tool_exchanges
+      - apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py::handle_delegate_research_task
       - apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_set_up_context_window
       - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::CondensationMixin
       - apps/core/src/api/entities_api/utilities/conversation_truncator.py::ConversationTruncator
@@ -1015,7 +1053,8 @@ invariants:
       engine begins no Action in a Run that has ended, the same answer from two callers is
       recorded once and one that comes after the Run's end is not, a cancel ends the attempt and
       the Actions that began before it, and the budget of a research tree, counted under its
-      root's row, holds whatever its workers do at one moment.
+      root's row, holds whatever its workers do at one moment. The owner's write of a Run's
+      metadata takes the Run's row the same way, so that it keeps what the engine wrote there.
     status: enforced
     code:
       - apps/core/src/api/entities_api/db/isolation.py::read_committed
@@ -1107,10 +1146,14 @@ invariants:
     kind: aggregate
     context: accounting
     aggregate: ProviderKey
-    rule: A provider secret is write-only; no read model, log representation or listing carries it.
+    rule: >-
+      A provider secret is write-only; no read model, log representation, listing or refusal
+      carries it. A request that Core refuses as invalid (422) is told where it was wrong and why,
+      and none of its values comes back.
     status: enforced
     code:
       - packages/common/src/projectdavid_common/schemas/provider_keys_schemas.py::ProviderKeyCreate
+      - apps/core/src/api/entities_api/app.py::_invalid_request
   - id: INV-INF-08
     kind: aggregate
     context: accounting
@@ -1139,10 +1182,12 @@ invariants:
       out all the same, and its hold stays for that service to settle from the attempt's record. A
       request that the provider confirms invalid (a value it refuses, or an input longer than the
       model's context window), one that it turned away for its load or a quota (HTTP 429), one that
-      found no connection to be sent on and one that it failed with a server error before a reply
-      began were not served and release their hold at once, on a Run's call as on the route's (the
-      operator bears a call of the last kind if the provider charges for it nevertheless); every
-      other failure keeps it for reconciliation. A reply that its budget cut off, or of which the
+      it refused to serve (HTTP 401, 403, 404 or 413: a key or a right that it does not take, a
+      model or an address that it does not know, a body too large for it), one that found no
+      connection to be sent on and one that it failed with a server error before a reply began were
+      not served and release their hold at once, on a Run's call as on the route's (the operator
+      bears a call of the last kind if the provider charges for it nevertheless); every other
+      failure keeps it for reconciliation. A reply that its budget cut off, or of which the
       provider withheld the rest, is handed over as far as it came with its finish reason, also when
       it ended inside of the reasoning that a model writes into its text, and a reply is written
       whatever text it holds: what UTF-8 cannot carry goes out escaped. A caller who leaves never
@@ -1176,7 +1221,9 @@ invariants:
     aggregate: InferenceUsageAttempt
     rule: >-
       The route refuses an unknown parameter and a parameter it cannot honour for the model (such
-      as `stop` for a model that does not honour it), naming it, before anything is spent; it takes
+      as `stop` for a model that does not honour it, or a reasoning effort that the model does not
+      take: one that lists none takes `low`, `medium` and `high`), naming it, before anything is
+      spent; it takes
       back every message that it has answered with, as it answered; it
       names in a header every parameter it accepts without applying; every error is an OpenAI
       error object with a fixed text, whatever JSON the body holds (a list or an object where one
@@ -1389,6 +1436,23 @@ invariants:
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/provider_key_service.py::ProviderKeyService
+  - id: INV-INF-19
+    kind: aggregate
+    context: accounting
+    aggregate: ProviderKey
+    rule: >-
+      What a provider key of a caller's costs Core is bounded by Core. A provider client holds the
+      key that it was made with, and Core keeps at most 64 clients, dropping the one used longest
+      ago, and none for long after its last use (five minutes, and at most one sweep more), whether
+      or not another request arrives. A dropped client is closed once no exchange uses it. A request
+      takes no key longer than a registered one may be (16,384 bytes).
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/clients/unified_async_client.py::get_cached_client
+      - apps/core/src/api/entities_api/clients/unified_async_client.py::_retire
+      - apps/core/src/api/entities_api/clients/unified_async_client.py::_expire_idle_clients
+      - apps/core/src/api/entities_api/routers/inference_router.py::StatelessCompletionRequest
+      - apps/core/src/api/entities_api/routers/inference_router.py::StatefulCompletionRequest
   # ------------------------------------------------------------------ knowledge
   - id: INV-KNW-01
     kind: aggregate

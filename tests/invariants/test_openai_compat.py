@@ -658,8 +658,17 @@ FAILED_BEFORE_A_REPLY = {
     "no answer through its gateway": lambda request: httpx.Response(504),
     "overloaded": lambda request: httpx.Response(529, text=CANARY),
 }
+#: What a provider answers when it will not serve a call: nothing ran.
+REFUSED_UNSERVED = {
+    "the key is not taken": lambda request: httpx.Response(401, text=CANARY),
+    "no right to the model": lambda request: httpx.Response(403, text=CANARY),
+    "no such model": lambda request: httpx.Response(404, json={"message": CANARY}),
+    "too large for it": lambda request: httpx.Response(413),
+}
 NOBODY_KNOWS = {
     "gave up": lambda request: httpx.Response(408),
+    "a conflict": lambda request: httpx.Response(409),
+    "an unnamed fault of the request": lambda request: httpx.Response(422),
     "refused in other words": lambda request: httpx.Response(400, text=CANARY),
     "no answer in time": httpx.ReadTimeout("late"),
     "the connection broke": httpx.RemoteProtocolError("closed"),
@@ -669,12 +678,18 @@ NOBODY_KNOWS = {
 
 @pytest.mark.invariant("INV-INF-09")
 @pytest.mark.parametrize(
-    "fault", [*NOT_SERVED, *FAILED_BEFORE_A_REPLY, *NOBODY_KNOWS]
+    "fault",
+    [*NOT_SERVED, *FAILED_BEFORE_A_REPLY, *REFUSED_UNSERVED, *NOBODY_KNOWS],
 )
 def test_a_call_that_was_not_served_gives_its_hold_back_at_once(world, fault):
     """Credit that is held for a call which never took place is the owner's. A hold that nobody
     settles is looked at by hand, after a day, and an account in a busy hour had several."""
-    answer = {**NOT_SERVED, **FAILED_BEFORE_A_REPLY, **NOBODY_KNOWS}[fault]
+    answer = {
+        **NOT_SERVED,
+        **FAILED_BEFORE_A_REPLY,
+        **REFUSED_UNSERVED,
+        **NOBODY_KNOWS,
+    }[fault]
 
     def handler(request):
         world.provider.calls.append(json.loads(request.content))
@@ -4181,3 +4196,35 @@ def test_an_image_counts_for_a_fixed_part_of_what_core_sends_a_vision_model(worl
 
     assert ask(4, room - 1_000).status_code == 200
     assert _spent(world) == (1, 1, 1, 0, 1)
+
+
+@pytest.mark.invariant("INV-INF-11")
+def test_a_model_that_lists_no_efforts_takes_the_plain_three(world):
+    """Ergo and GPT-OSS were sent ``none``, ``xhigh`` and ``max``, which only Kimi takes."""
+    plain = ["low", "medium", "high"]
+    kimi = "projectdavid/kimi-k3.1"
+    for model in ("projectdavid/ergo-1.0", "projectdavid/gpt-oss-120b"):
+        for effort in ("none", "xhigh", "max"):
+            for reply, param in (
+                (_complete(world, model=model, reasoning_effort=effort), "reasoning_effort"),
+                (_respond(world, model=model, reasoning={"effort": effort}), "reasoning.effort"),
+            ):
+                told = reply.json()["error"]
+                assert (reply.status_code, told["code"], told["param"]) == (
+                    400,
+                    "invalid_value",
+                    param,
+                ), (model, effort)
+    assert _spent(world) == (0, 0, 0, 0, 0)  # nothing was claimed
+
+    for effort in plain:
+        answered = _complete(world, model="projectdavid/gpt-oss-120b", reasoning_effort=effort)
+        assert answered.status_code == 200, answered.text
+        assert world.provider.calls[-1]["reasoning_effort"] == effort
+    with _client() as client:
+        listed = client.get("/v1/models", headers=_auth(world.key)).json()["data"]
+    efforts = {entry["id"]: entry.get("supported_reasoning_efforts") for entry in listed}
+    assert efforts["projectdavid/ergo-1.0"] == efforts["projectdavid/gpt-oss-120b"] == plain
+    assert set(efforts[kimi]) == {"none", "low", "medium", "high", "xhigh", "max"}
+    # Kimi is not refused it (its provider is not stood up in this world)
+    assert _complete(world, model=kimi, reasoning_effort="max").status_code != 400

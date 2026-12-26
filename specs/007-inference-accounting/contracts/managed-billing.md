@@ -61,13 +61,14 @@ another shape, fails the step.
 - HTTP 400 that says, in the provider's own error form, that a value is invalid or that the input and
   the output asked for exceed the context window;
 - HTTP 429;
+- HTTP 401, 403, 404 or 413: the provider would not serve the call (a key or a right that it does not
+  take, a model or an address that it does not know, a body too large for it);
 - HTTP 500 or above before a reply began (the operator bears the call if the provider charges for it);
 - no connection, so that nothing was sent.
 
 Every other failure keeps the hold for reconciliation: another status, a broken stream, an error frame,
 a missing or incomplete usage report, a report of cached or written tokens for a model that has no
-price for them. HTTP 401, 403, 404 and 413 keep it today, though nothing was served (tasks T032). A
-release that the billing service does not acknowledge is logged by attempt id.
+price for them. A release that the billing service does not acknowledge is logged by attempt id.
 
 ## 5. Local development
 

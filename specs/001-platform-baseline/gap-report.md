@@ -472,6 +472,16 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-156 | medium | closed 2026-12-26 | VII | INV-CNV-13, INV-AGT-07 | Assistant and message routes accepted fields that they dropped |
 | GAP-157 | medium | closed 2026-12-26 | II | INV-IAM-04 | Assistant, thread, message and scratchpad writes took no erasure fence |
 | GAP-158 | medium | closed 2026-12-26 | V | INV-IAM-15 | Provisioning with an administrator's email address returned an administrator's key |
+| GAP-161 | high | closed 2026-12-26 | III, X | INV-RUN-13 | Two inference requests for one Run both executed it |
+| GAP-160 | high | closed 2026-12-26 | III | INV-RUN-10 | A Run of DeepSeek Flash could never be served and blocked its thread |
+| GAP-162 | high | closed 2026-12-26 | III | PI-19 | A call without a result stayed alone in every later context of its thread |
+| GAP-170 | high | closed 2026-12-26 | V, XII | INV-INF-19 | Every provider key that callers sent stayed in a client for the life of the process |
+| GAP-174 | medium | closed 2026-12-26 | V | INV-INF-07 | A 422 reply repeated the request, the provider secret in it |
+| GAP-173 | medium | closed 2026-12-26 | X | INV-INF-09 | A call that the provider would not serve kept its owner's hold |
+| GAP-164 | medium | closed 2026-12-26 | VII, X | INV-RUN-10 | A buffered reply lost why its Run failed |
+| GAP-166 | medium | closed 2026-12-26 | III | PI-22 | The owner's metadata write of a Run could lose what the engine wrote |
+| GAP-171 | medium | closed 2026-12-26 | VII, X | INV-INF-11 | Ergo and GPT-OSS were sent reasoning efforts that they do not take |
+| GAP-167 | medium | closed 2026-12-26 | X, XII | INV-RUN-16 | The events stream of an ended Run never ended and read on the event loop |
 | GAP-02 | high | closed 2026-12-12 | I | INV-CNV-03 | `GET /v1/threads/user/{user_id}[/records]` lists any user's threads |
 | GAP-03 | high | closed 2026-12-12 | I, II | INV-CNV-07 | A message's `sender_id` comes from the request body |
 | GAP-06 | high | closed 2026-12-12 | I | INV-KNW-02 | Soft-deleted files stay readable by id, as base64 and through earlier links |

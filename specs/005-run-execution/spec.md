@@ -18,7 +18,7 @@ and access ([002](../002-identity-access/spec.md)), threads from Conversation
 ([004](../004-agent-configuration/spec.md)); it publishes the run status language that the
 execution ledger ([006](../006-execution-ledger/spec.md)), accounting
 ([007](../007-inference-accounting/spec.md)) and the SDK ([012](../012-client-sdk/spec.md))
-follow. Its rules are the invariants `INV-RUN-01` to `INV-RUN-12` and the process invariants
+follow. Its rules are the invariants `INV-RUN-01` to `INV-RUN-13` and `INV-RUN-16`, and the process invariants
 `PI-01`, `PI-12`, `PI-13`, `PI-17` and `PI-19` in [contracts/invariants.md](contracts/invariants.md),
 proved by tests in `tests/invariants/test_runs.py`, for INV-RUN-08
 `tests/invariants/test_prompt_cache.py`, for INV-RUN-09 and PI-13
@@ -79,7 +79,7 @@ does_not_block or resume or admission or server_assigned or effective_model"`.
    names another model, **Then** 409 (FR-018).
 7. (from dev at e0e16e4) **Given** a run that one inference request is executing, or a run that has
    ended, **When** another inference request asks for it, **Then** it is refused before a model is
-   called (FR-019). Not met at e0e16e4 outside Agent Mode: T067, T074.
+   called (FR-019). Outside Agent Mode this holds since 2026-12-26 (T067, T074; GAP-161 closed).
 8. (from dev at e0e16e4) **Given** an explicit reasoning effort that the run's model does not
    support, **When** the run is requested, **Then** admission answers 422; **Given** an Assistant's
    default that it does not support, **Then** the run records none (FR-020).
@@ -134,7 +134,7 @@ failure_that_waited"`.
    provider stream, the guard around the conversation and the turn limit).
 6. (from dev at e0e16e4) **Given** a run that fails while its client asked for a buffered reply
    (`stream: false`), **Then** the answer carries the fixed words and the reason code that the
-   stream's error frame would carry (FR-025). Not met at e0e16e4: T070.
+   stream's error frame would carry (FR-025). Met since 2026-12-26 (GAP-164).
 7. (from dev at e0e16e4) **Given** a refused credit admission, **Then** the error frame carries
    `insufficient_credit`; **Given** a reply cut off at a limit of output tokens, or a request over the
    context window, **Then** `output_limit_exceeded` or `context_window_exceeded` (FR-025).
@@ -171,7 +171,7 @@ or lifecycle_fields or administrator or run_list or run_route"`.
 5. (from dev at e0e16e4) **Given** A's run that waits for a client's tool, **When** A reads
    `GET /v1/runs/{run_id}/events`, **Then** each pending call is sent as an `action_required` event
    and the stream ends; **Given** a run that has ended, **Then** the stream says so and ends
-   (FR-026). Not met at e0e16e4: T072.
+   (FR-026). Met since 2026-12-26 (INV-RUN-16).
 6. (from dev at e0e16e4) **Given** A's runs, **When** A lists them (`GET /v1/runs`,
    `/v1/threads/{thread_id}/runs`, `/v1/assistants/{assistant_id}/runs`), **Then** at most 100 come
    (20 by default) with `has_more`, oldest first (the assistant's list: newest first). Only the
@@ -496,8 +496,8 @@ invariant of this context covers the story.
   against the turn limit, and a model that ends every turn empty costs two provider calls before
   its run fails. Every worker of the engine flags an empty turn since GAP-93 was closed (2026-12-23);
   before, only those that save what a model said (DeepSeek, Qwen, Ergo and the default worker) did.
-  DeepSeek Flash, a model for chats alone, has a path of its own beside the engine and does not flag one
-  yet. At e0e16e4 that path cannot even be built (T066).
+  DeepSeek's own API (`deepseek-ai/`), whose chat-only path beside the engine could not be built, is not
+  served since 2026-12-26: run admission and the completions route refuse it with 422 (T066, GAP-160).
 - A chat, like every run without the coding tool, still ends with a reply that its limit of output tokens
   cut off: its reader sees the piece and can ask for the rest. What a coding run does then is INV-COD-39 of
   [016](../016-coding-agent/spec.md).
@@ -609,8 +609,12 @@ invariant of this context covers the story.
   admission" and needs restating (proposed). Proof: `apps/core/tests/unit/test_run_model_authority.py`.
 - **FR-019** (one execution, from dev at e0e16e4): A run MUST be executed by one inference request at a
   time and never after it has ended: a second request, and a request for a completed, failed, cancelled
-  or expired run, MUST be refused (409) before a model is called. Agent Mode has the first half by the
-  harness's lease (INV-HRN-08 of [014](../014-agent-harness/spec.md)). Not met at e0e16e4: T067, T074.
+  or expired run, MUST be refused (409) before a model is called. The completions route takes a claim of
+  the run under its row lock, renews it while the request executes and drops it at the end; the claim of
+  a killed worker expires as the harness's lease does (INV-HRN-08 of
+  [014](../014-agent-harness/spec.md)). A run that waits for its client may be asked again while the
+  request that asked is still ending: that one waits for it. Invariant: INV-RUN-13 (since 2026-12-26,
+  GAP-161 closed).
 - **FR-020** (a run's own settings, from dev at e0e16e4): `instructions` that are not blank replace the
   Assistant's for the run (the research supervisor takes its own). An explicit reasoning effort MUST be
   one that the run's model supports (422), an inherited one that is not is dropped, and the effort of a
@@ -628,7 +632,8 @@ invariant of this context covers the story.
 - **FR-022** (every call is answered, from dev at e0e16e4): Every tool call that Core keeps in a thread
   MUST reach each later model call with a result: what the tool returned, or fixed words that say that
   none came (the run was cancelled or removed, or its time ran out). Invariant: PI-19 (only whole
-  exchanges). Not met at e0e16e4 for runs without the coding tool: T068.
+  exchanges). Met since 2026-12-26 (GAP-162): the context builder answers each call directly after it,
+  and a delegation that is stopped writes its result.
 - **FR-023** (research delegation, from dev at e0e16e4): A deep research run MUST be executed by a
   temporary supervisor Assistant of the run's owner, recorded in the ledger before it acts, whose tools
   are the scratchpad and `delegate_research_task` alone. Each delegation MUST create a temporary worker
@@ -649,10 +654,11 @@ invariant of this context covers the story.
   run MUST carry a code when the failure is one of `insufficient_credit`, `output_limit_exceeded`,
   `context_window_exceeded` or `provider_config_error`, and the code MUST follow from what failed, not
   from words of a server's message. A client that asked for a buffered reply MUST get the same words and
-  code. The run stores the words alone. Not met at e0e16e4: T070, T075.
+  code. The run stores the words alone. The buffered reply meets it since 2026-12-26 (GAP-164); codes
+  from typed causes only do not yet (T075).
 - **FR-026** (events and lists, from dev at e0e16e4): `GET /v1/runs/{run_id}/events` MUST send the pending
-  calls of a run that waits for its client once and end, and MUST end for a run that has ended (not met:
-  T072). The run lists MUST be owner-scoped (FR-006) and limited (1 to 100, 20 by default) with
+  calls of a run that waits for its client once and end, and MUST end for a run that has ended
+  (INV-RUN-16, met since 2026-12-26). The run lists MUST be owner-scoped (FR-006) and limited (1 to 100, 20 by default) with
   `has_more`, and a list that has more MUST take a cursor (not met by two of the three: T078).
 
 ### Key Entities *(include if feature involves data)*
@@ -669,11 +675,11 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 17 invariants of this context (12 aggregate, 5 process) are proved by at least
+- **SC-001**: All 19 invariants of this context (14 aggregate, 5 process) are proved by at least
   one test (77 test functions at e0e16e4, some of them on a MySQL server); checked by
   `test_registry.py`. PI-19 is partial: its proofs for coding runs pass and its proof for ordinary
   runs is the strict expected failure of GAP-53.
-- **SC-002**: All 210 required run mutants are killed; checked by
+- **SC-002**: All 227 required run mutants are killed; checked by
   `python mutation/run_kill_list.py --context runs`, and with `--mysql` for M-RUN-45.
 - **SC-003**: After remediation, GAP-13 (medium) is closed and detected by its strict expected
   failure turning into an unexpected pass. It was closed on 2026-12-12. GAP-19 (medium, a model

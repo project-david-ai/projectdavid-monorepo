@@ -5,14 +5,17 @@ Every key and secret here is generated at run time; none is written in the sourc
 
 from __future__ import annotations
 
+import importlib
 import secrets
 
 import pytest
 from cryptography.fernet import Fernet
+from fastapi.testclient import TestClient
 from projectdavid_common import ValidationInterface
 from projectdavid_orm.projectdavid_orm.models import Credential
 from projectdavid_orm.projectdavid_orm.provider_keys import ProviderKey
 from sqlalchemy import select
+from src.api.entities_api.services.api_key_service import ApiKeyService
 from src.api.entities_api.services.credential_service import (
     CredentialConfigurationError,
     CredentialResolutionError,
@@ -265,3 +268,34 @@ def test_a_provider_secret_is_released_only_for_an_active_matching_key(
     db.rollback()
     with pytest.raises(UsageConflict):  # nor a claim of an earlier reservation
         usage.claim_attempt(db, owner_user_id=owner.id, attempt_id="attempt_ok")
+
+
+@pytest.mark.invariant("INV-INF-07")
+def test_a_request_that_is_refused_as_invalid_gets_none_of_its_values_back(db, make):
+    """FastAPI's own 422 repeats the input that it refused; Core's names the place and why."""
+    key = ApiKeyService(db).create_key(make.user().id)[0]
+    app = importlib.import_module("src.api.entities_api.app").create_app(init_db=False)
+    client = TestClient(app, raise_server_exceptions=False)
+    secret = _secret()
+
+    def post(path, **body):
+        return client.post(path, headers={"X-API-Key": key}, **body)
+
+    refused = [
+        # the secret under a wrong name
+        post("/v1/provider-keys", json={"provider": "openai", "apikey": secret}),
+        # a body without its model, the provider key with it
+        post("/v1/completions", json={"api_key": secret, "thread_id": "t"}),
+        # a value of the wrong type
+        post("/v1/provider-keys", json={"provider": "openai", "api_key": [secret]}),
+        # a body that is no JSON
+        post("/v1/provider-keys", content='{"api_key": "' + secret + '"'),
+    ]
+    for response in refused:
+        assert response.status_code == 422, response.text
+        assert secret not in response.text
+        errors = response.json()["detail"]
+        assert errors and all(set(error) == {"type", "loc", "msg"} for error in errors)
+    # where and why are still told
+    assert refused[0].json()["detail"][0]["loc"] == ["body", "api_key"]
+    assert refused[0].json()["detail"][0]["type"] == "missing"

@@ -27,6 +27,9 @@ from src.api.entities_api.clients.inference_accounting_context import (  # noqa:
 )
 from src.api.entities_api.harness.errors import HarnessBusy, HarnessFenced  # noqa: F401
 from src.api.entities_api.services import coding_progress, coding_tool  # noqa: F401
+from src.api.entities_api.services.tool_exchanges import (  # noqa: F401
+    complete_tool_exchanges,
+)
 from src.api.entities_api.utilities.safe_errors import (  # noqa: F401
     RUN_FAILED,
     STREAM_FAILED,

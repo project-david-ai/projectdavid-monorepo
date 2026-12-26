@@ -24,10 +24,12 @@ from src.api.entities_api.services import coding_tool
 from src.api.entities_api.services.assistant_access import assert_assistant_access
 from src.api.entities_api.services.erasure_state import require_mutable_user
 from src.api.entities_api.services.run_metadata_policy import (
+    EXECUTION_CLAIM_KEY,
     reject_engine_owned_fields,
     reject_engine_owned_metadata,
 )
 from src.api.entities_api.services.threads_service import ThreadService
+from src.api.entities_api.services.unserved_models import unserved_reason
 
 validator = ValidationInterface()
 
@@ -134,7 +136,12 @@ class RunService:
             max_completion_tokens=r.max_completion_tokens,
             max_prompt_tokens=r.max_prompt_tokens,
             reasoning_effort=getattr(r, "reasoning_effort", None),
-            meta_data=self._ensure_dict(r.meta_data),
+            # Without the claim of the request that executes the Run, which no reader needs.
+            meta_data={
+                key: value
+                for key, value in self._ensure_dict(r.meta_data).items()
+                if key != EXECUTION_CLAIM_KEY
+            },
             model=to_public_model_id(r.model or "") if public else (r.model or ""),
             object=r.object or "thread.run",
             parallel_tool_calls=bool(r.parallel_tool_calls),
@@ -336,6 +343,8 @@ class RunService:
             effective_model = (
                 resolve_managed_model_id(effective_model) or effective_model
             )
+            if refused := unserved_reason(effective_model):
+                raise HTTPException(status_code=422, detail=refused)
 
             # Resolve reasoning_effort: explicit Run override must be valid for
             # the effective model; inherited Assistant defaults clear gracefully
@@ -845,7 +854,13 @@ class RunService:
             reject_engine_owned_metadata(new_metadata)
 
         with SessionLocal() as db:
-            run = self._get_run_or_404(run_id, db)
+            # The Run's row, as every writer of a Run takes it (PI-22): the engine writes keys
+            # of its own into the same object, and a merge into a copy read before loses them.
+            read_committed(db)
+            row = db.query(Run).filter(Run.id == run_id).populate_existing()
+            run = row.with_for_update().one_or_none()
+            if run is None:
+                raise HTTPException(status_code=404, detail="Run not found")
 
             # ── Ownership check ──────────────────────────────────────────────
             # A run that is not the caller's answers like a missing one (404).

@@ -31,7 +31,7 @@ Messages API, as a third dialect under a prefix and a switch of its own (INV-INF
 managed models' hosts: why they matter, which models have one and what a request must look like to be
 served from it are in [contracts/prompt-caching.md](contracts/prompt-caching.md), and INV-INF-18 keeps
 the owners apart who share such a cache and counts what it served and stored. Its rules
-are the invariants `INV-INF-01` to `INV-INF-18` and the process invariants `PI-03`, `PI-04` and `PI-09` in
+are the invariants `INV-INF-01` to `INV-INF-19` and the process invariants `PI-03`, `PI-04` and `PI-09` in
 [contracts/invariants.md](contracts/invariants.md), proved by tests in
 `tests/invariants/test_inference_accounting.py`, `tests/invariants/test_credentials.py`,
 `tests/invariants/test_openai_compat.py`, `tests/invariants/test_managed_bridge_policy.py` and
@@ -43,7 +43,8 @@ keys, output budgets, the billing bridge and its local provisioning (FR-022 to F
 [contracts/managed-billing.md](contracts/managed-billing.md) and
 [contracts/models-keys-and-usage.md](contracts/models-keys-and-usage.md)). That reading found the code
 short of the rules at some edges, INV-INF-11 and INV-INF-16 among them; each shortfall is a task of
-[tasks.md](tasks.md), Phase 4, and is not yet registered in the catalogue.
+[tasks.md](tasks.md), Phase 4, and is registered in the catalogue
+when it is closed (GAP-170, GAP-171, GAP-173 and GAP-174 so far).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -178,8 +179,8 @@ bearer and not refused_key and not read_only and not fine_tuned"`.
    on record and the billing service was asked to settle; **When** the owner has no credit,
    **Then** 402 and the provider is never called; **When** the provider confirms the request invalid
    (a value it refuses, or an input longer than the model's window, answered
-   `context_length_exceeded`), turns it away, finds no connection or fails with a server error before
-   a reply, **Then** the hold is released; **When** the final usage is missing or the provider fails
+   `context_length_exceeded`), turns it away, refuses to serve it (401, 403, 404, 413), finds no
+   connection or fails with a server error before a reply, **Then** the hold is released; **When** the final usage is missing or the provider fails
    in any other way, **Then** nothing is sent as done and the hold stays for reconciliation; **When**
    the billing service does not acknowledge the settlement of a whole reply, **Then** the reply is
    sent all the same and its hold stays for the billing service to settle from the attempt's record;
@@ -334,9 +335,9 @@ tests/unit/test_managed_billing_transport.py`.
   the attempt `streaming`, and an erasure of the account waits until an operator has closed it
   with proof (PI-18, PI-04).
 - The provider refuses the operator's own credential (HTTP 401 or 403), for example once a Bedrock key
-  has expired: every managed call is refused and, today, keeps its hold (tasks T032).
-- A caller sends a different `api_key` with every request: each one adds a client that the process
-  keeps, with the key (tasks T029).
+  has expired: every managed call is refused and releases its hold (INV-INF-09).
+- A caller sends a different `api_key` with every request: Core keeps a bounded number of clients and
+  closes those that it drops (INV-INF-19).
 - A request to a Kimi model that holds no image but more than 131,072 bytes of messages and tools is
   refused: the bound of the vision models applies to all that they are sent (FR-031).
 
@@ -384,8 +385,9 @@ tests/unit/test_managed_billing_transport.py`.
   final usage is on record and the billing service was asked to settle; a reply whose settlement it
   does not acknowledge MUST be sent all the same, and its hold kept for the billing service to
   settle from that record. A request that the provider confirms invalid (a value it refuses, or an
-  input longer than the model's window), one that it turned away (HTTP 429), one that found no
-  connection and one that it failed with a server error before a reply began MUST release their hold
+  input longer than the model's window), one that it turned away (HTTP 429), one that it refused to
+  serve (401, 403, 404, 413), one that found no connection and one that it failed with a server error
+  before a reply began MUST release their hold
   at once (the operator bears such a call if the provider charges for it nevertheless), and any
   other failure MUST keep it for reconciliation; a reply that was cut off or withheld in part MUST be handed
   over as far as it came, with its finish reason, wherever it ended, and written whatever text it
@@ -488,8 +490,8 @@ that it is not met, the task it names closes the difference.
   before anything is spent (Anthropic's dialect instead names and drops an effort for a model that takes
   none, INV-INF-16), and the model list MUST name the efforts. Proofs:
   `apps/core/tests/unit/test_bedrock_reasoning_effort.py`, `test_reasoning_effort_orchestration.py`,
-  `test_reasoning_effort_services.py`. Not met for Ergo and GPT-OSS on the compatible routes (T030), nor
-  for Kimi in Anthropic's dialect (T035).
+  `test_reasoning_effort_services.py`; `tests/invariants/test_openai_compat.py` for the compatible
+  routes (GAP-171 closed 2026-12-26). Not met for Kimi in Anthropic's dialect (T035).
 - **FR-026** (output budgets): A managed call that names no maximum MUST ask admission for the model's
   completion cap (Ergo 131,072, GPT-OSS 16,000, Qwen3 Coder Next 16,384, Qwen3 Next 8,192, Kimi and
   Qwen3 VL 2,048), on the Run path (since 2026-12-26) as on the compatible routes: the billing service
@@ -504,7 +506,9 @@ that it is not met, the task it names closes the difference.
   (`insufficient_credit`, `output_limit_exceeded`, `context_window_exceeded`, `provider_config_error`),
   its error event MUST carry that code, never the text of the exception. A reply that is not streamed
   MUST say what the stream would have said. Proofs: `apps/core/tests/unit/test_wallet_output_budgets.py`,
-  `test_managed_billing_transport.py`. The last sentence is not met (T031).
+  `test_managed_billing_transport.py`. The last sentence is met since
+  2026-12-26 (GAP-164): a buffered reply of a failed Run carries the words and the code, with 402 for a
+  lack of credit.
 - **FR-028** (the billing bridge): Core MUST hold, settle and release a managed call's credit only
   through the operator's billing service, as [contracts/managed-billing.md](contracts/managed-billing.md)
   states: one admission before the provider is asked, then at most one settlement or release, no retry
@@ -543,9 +547,12 @@ that it is not met, the task it names closes the difference.
   `packages/platform/tests/test_billing_provisioning.py`.
 - **FR-033** (bounded clients): Core MUST keep a bounded number of provider clients whatever keys
   callers send, MUST take an `api_key` of at most 16,384 bytes, and MUST NOT go on holding the key of a
-  revoked provider key or an erased account in a client. Not met (T029).
+  revoked provider key or an erased account in a client. Met since 2026-12-26 (GAP-170): a client is
+  dropped after five minutes without use, so no revoked or erased key is held for longer. Invariant:
+  INV-INF-19.
 - **FR-034** (no secret in a reply): No reply MUST repeat a provider secret that its request carried,
-  also not one that refuses the request as invalid (constitution V, INV-INF-07). Not met (T033).
+  also not one that refuses the request as invalid (constitution V, INV-INF-07). Met since 2026-12-26
+  (GAP-174): every 422 of Core names the place and the reason and holds none of the request's values.
 - **FR-035** (the cache serves a Run): What Core asks of a host's prompt cache MUST let a call of a Run
   be served from what the call before it sent, its history included (principle X, INV-RUN-08,
   [contracts/prompt-caching.md](contracts/prompt-caching.md)). A Run's request to a Kimi model asks for
@@ -570,15 +577,15 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 21 invariants of this context (18 aggregate, 3 process) are proved by at least
-  one test (97 test functions: 9 in `test_inference_accounting.py`, 6 in `test_credentials.py`, 61
+- **SC-001**: All 22 invariants of this context (19 aggregate, 3 process) are proved by at least
+  one test (103 test functions: 4 in `test_provider_clients.py`, 9 in `test_inference_accounting.py`, 7 in `test_credentials.py`, 62
   in `test_openai_compat.py`, 3 in `test_coding_condensation.py`, 4 in `test_coding_model_calls.py`, 3 in
   `test_managed_bridge_policy.py`, 4 in `test_mysql_meetings.py` and 7 in `test_prompt_cache.py`);
   checked by `test_registry.py`.
-- **SC-002**: All 201 required accounting mutants are killed (M-INF-01 to M-INF-13, M-PI03-01,
+- **SC-002**: All 210 required accounting mutants are killed (M-INF-01 to M-INF-13, M-PI03-01,
   M-PI03-02, M-PI04-01, M-PI09-01, M-INF02-01 to M-INF02-04, all of M-INF08 to M-INF13, M-INF14-01
-  to M-INF14-16, M-INF15-01 to M-INF15-22, M-INF16-01 to M-INF16-39, M-INF17-01 to M-INF17-06 and
-  M-INF18-01 to M-INF18-20);
+  to M-INF14-16, M-INF15-01 to M-INF15-22, M-INF16-01 to M-INF16-39, M-INF17-01 to M-INF17-06 M-INF18-01 to
+  M-INF18-20, and M-INF07-60, M-INF09-60, M-INF11-60 and M-INF19-01 to M-INF19-06);
   checked by `python mutation/run_kill_list.py --context accounting`, and with `--mysql` for M-INF-13
   and M-INF02-04.
 - **SC-003**: The context keeps zero open gaps; any new gap fails the registry until it is
@@ -589,7 +596,8 @@ Full model: [data-model.md](data-model.md).
   and GAP-109, GAP-112 and GAP-114 to GAP-116 (the same day, what the calls to a model and the compatible
   routes promise and did not hold at their edges) were found and closed the same day. The reading of
   2026-12-26 found further shortfalls, which tasks.md, Phase 4, records and proposes as GAP-170 to
-  GAP-179; they enter this count when they are catalogued.
+  GAP-179; they enter this count when they are catalogued. GAP-170, GAP-171,
+  GAP-173 and GAP-174 were catalogued and closed the same day.
 - **SC-004**: Every requirement added on 2026-12-26 (FR-022 to FR-035) is met and proved by a test;
   those about tenant isolation, money and secrets are catalogued invariants with a required mutant
   (tasks.md, Phase 4).

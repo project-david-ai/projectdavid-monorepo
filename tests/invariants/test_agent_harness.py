@@ -452,10 +452,7 @@ def test_the_worker_core_builds_for_each_provider_runs_an_agent_mode_run_in_the_
         InferenceArbiter,
     )
 
-    assert set(inference_provider_selector.TOP_LEVEL_ROUTING_MAP) == {
-        *WORKER_MODELS,
-        "deepseek-ai/",
-    }
+    assert set(inference_provider_selector.TOP_LEVEL_ROUTING_MAP) == set(WORKER_MODELS)
     model = WORKER_MODELS[provider]
     bundle = _bundle(make, agent_mode=agent_mode)
     bundle.assistant.agent_mode = agent_mode

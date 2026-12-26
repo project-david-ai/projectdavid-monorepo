@@ -8,6 +8,7 @@ from contextlib import aclosing, asynccontextmanager
 from typing import Any, AsyncGenerator, Callable, Dict, Optional
 
 import httpx
+from anyio import CancelScope
 from projectdavid import ContentEvent, ReasoningEvent
 from projectdavid.events import ScratchpadEvent, WebStatusEvent
 from projectdavid_common.utilities.logging_service import LoggingUtility
@@ -126,6 +127,12 @@ ENGINEER_DELEGATION_UNAVAILABLE = (
 )
 _WORKER_RUN_TIMEOUT = 1200
 _WORKER_POLL_INTERVAL = 2.0
+
+
+#: The result of a delegation that was stopped before its worker finished.
+TEXT_DELEGATION_STOPPED = (
+    "The delegated research was stopped before it finished, so it has no result."
+)
 
 
 class DelegationMixin:
@@ -1014,11 +1021,28 @@ class DelegationMixin:
         except (asyncio.CancelledError, GeneratorExit):
             # Cancellation/closure must reach the durable child even when its
             # synchronous SDK iterator is blocked waiting for another frame.
-            if ephemeral_run is not None:
-                try:
-                    await self._native_exec.cancel_execution_tree(ephemeral_run.id)
-                except Exception:
-                    LOG.exception("[DELEGATE] Child cancellation persistence failed")
+            with CancelScope(shield=True):
+                if ephemeral_run is not None:
+                    try:
+                        await self._native_exec.cancel_execution_tree(ephemeral_run.id)
+                    except Exception:
+                        LOG.exception(
+                            "[DELEGATE] Child cancellation persistence failed"
+                        )
+                # The research tool deadline stops a delegation and the supervisor goes on to
+                # its report: the call that it made has its result (PI-19).
+                if action is not None:
+                    try:
+                        await self.submit_tool_output(
+                            thread_id=thread_id,
+                            assistant_id=assistant_id,
+                            tool_call_id=tool_call_id,
+                            content=TEXT_DELEGATION_STOPPED,
+                            action=action,
+                            is_error=True,
+                        )
+                    except Exception:
+                        LOG.warning("[DELEGATE] The stopped delegation has no result")
             raise
 
         except Exception as exc:

@@ -166,3 +166,23 @@ mutants:
         replace: "        if False:\n"
     tests: ["test_mysql_training.py::test_two_activations_at_once_leave_one_deployment[legacy]"]
     rationale: A legacy activation adds its deployment beside one that arrived meanwhile.
+
+  # ---------------------------------------------------------------- INV-RUN-13: one request at a time
+  - id: M-RUN13-10
+    invariant: INV-RUN-13
+    file: apps/core/src/api/entities_api/routers/inference_router.py
+    edits:
+      - find: "                    Run.assistant_id == stream_request.assistant_id,\n                )\n                .with_for_update()\n                .first()\n"
+        replace: "                    Run.assistant_id == stream_request.assistant_id,\n                )\n                .first()\n"
+    tests: ["test_mysql_run_claim.py::test_two_requests_that_claim_one_run_at_once_get_it_once"]
+    rationale: Two requests read the Run before either wrote its claim, and both execute it.
+
+  # ---------------------------------------------------------------- PI-22: the owner's metadata write
+  - id: M-PI22-60
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            run = row.with_for_update().one_or_none()\n"
+        replace: "            run = row.one_or_none()\n"
+    tests: ["test_mysql_run_claim.py::test_the_owners_metadata_write_keeps_what_the_engine_writes_meanwhile"]
+    rationale: The owner's write merges a copy read without the Run's row and loses the engine's keys.
