@@ -172,7 +172,8 @@ and which image a joining worker runs.
   secrets readable by their owner only and a compose overlay that turns the bridges on. The public
   package MUST depend on nothing outside this repository (not kept: T019).
 - **FR-009** (workers): `worker --join` adds a GPU host to the cluster with the inference worker of
-  the same release as the stack (not kept: T022).
+  the same release as the stack: the image that the packaged compose file of the installed
+  package names, so the joining host installs the head node's version of the package (T022).
 - **FR-010** (destructive commands): `--nuke`, after the operator types the confirmation, MUST
   remove only this stack's containers, volumes and images: Compose takes down the stack's own
   project, and nothing prunes the host (T021).

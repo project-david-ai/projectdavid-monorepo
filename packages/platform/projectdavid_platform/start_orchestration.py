@@ -362,6 +362,14 @@ def restrict_env_file(path: Path) -> None:
         log.info("%s is now readable by its owner only.", path)
 
 
+def stack_image(service: str) -> str:
+    """The image that this release's stack runs for ``service``: the packaged compose file's."""
+    compose = importlib.resources.files(PACKAGE_NAME).joinpath(BASE_COMPOSE_FILE)
+    return load_compose(compose.read_text(encoding="utf-8"))["services"][service][
+        "image"
+    ]
+
+
 def env_line(key: str, value: str) -> str:
     """The ``.env`` line that Docker Compose and python-dotenv both read back as ``value``.
 
@@ -2578,10 +2586,13 @@ class WorkerNodeOrchestrator:
             raise SystemExit(1)
         typer.echo("  Head node is reachable.\n")
 
-        image = "thanosprime/projectdavid-core-inference-worker:latest"
+        # The image of this pdavid's release, so the worker runs the Ray and the code that the
+        # stack of the same release runs.
+        image = stack_image("inference-worker")
+        typer.echo(f"  Image         : {image}")
 
         if self.pull:
-            typer.echo(f"  Pulling latest image: {image}")
+            typer.echo(f"  Pulling image: {image}")
             self._run_command(["docker", "pull", image])
             typer.echo("")
 
@@ -2624,8 +2635,6 @@ class WorkerNodeOrchestrator:
             f"{self.shared_path}:/mnt/training_data",
             "--env",
             "PYTHONUNBUFFERED=1",
-            "--env",
-            "RAY_IGNORE_VERSION_MISMATCH=1",
             "--restart",
             "unless-stopped",
             image,
@@ -2878,7 +2887,9 @@ def worker_node(
         None, "--shared-path", help="Path to shared model/data storage."
     ),
     pull: bool = typer.Option(
-        False, "--pull", help="Pull the latest inference-worker image before starting."
+        False,
+        "--pull",
+        help="Pull this release's inference-worker image again before starting.",
     ),
     verbose: bool = typer.Option(False, "--verbose", help="Enable debug logging."),
 ) -> None:

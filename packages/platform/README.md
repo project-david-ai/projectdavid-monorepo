@@ -377,6 +377,9 @@ pip install projectdavid-platform
 pdavid worker --join <head-node-ip>
 ```
 
+The worker runs the inference image of the installed package's release, so install the same
+`projectdavid-platform` version as on the head node.
+
 Ray discovers the new node automatically and the InferenceReconciler distributes load across all available GPUs.
 
 Full documentation at [docs.projectdavid.co.uk/docs/1_sovereign-forge-cluster](https://docs.projectdavid.co.uk/docs/1_sovereign-forge-cluster).
