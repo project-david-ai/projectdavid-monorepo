@@ -206,3 +206,13 @@ mutants:
         replace: "                        parsed.get(\"message\")\n"
     tests: [test_run_execution.py::test_a_buffered_reply_says_why_the_run_failed]
     rationale: A buffered reply loses the words of the failure and answers Unknown error.
+
+  # ---------------------------------------------------------------- PI-22: the owner's metadata write
+  - id: M-PI22-61
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            run = row.with_for_update().one_or_none()\n"
+        replace: "            run = row.one_or_none()\n"
+    tests: [test_run_record_locks.py::test_the_owners_metadata_write_takes_the_runs_row_first]
+    rationale: The owner's metadata write takes no turn with the engine's writes of the Run.

@@ -155,3 +155,13 @@ mutants:
         replace: "                    Run.assistant_id == stream_request.assistant_id,\n                )\n                .first()\n"
     tests: ["test_mysql_run_claim.py::test_two_requests_that_claim_one_run_at_once_get_it_once"]
     rationale: Two requests read the Run before either wrote its claim, and both execute it.
+
+  # ---------------------------------------------------------------- PI-22: the owner's metadata write
+  - id: M-PI22-60
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            run = row.with_for_update().one_or_none()\n"
+        replace: "            run = row.one_or_none()\n"
+    tests: ["test_mysql_run_claim.py::test_the_owners_metadata_write_keeps_what_the_engine_writes_meanwhile"]
+    rationale: The owner's write merges a copy read without the Run's row and loses the engine's keys.

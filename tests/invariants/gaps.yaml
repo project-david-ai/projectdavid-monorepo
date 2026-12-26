@@ -3947,6 +3947,27 @@ gaps:
     regression_tests:
       - test_run_execution.py::test_a_buffered_reply_says_why_the_run_failed
 
+  - id: GAP-166
+    severity: medium
+    status: closed
+    title: The owner's metadata write of a Run could lose what the engine wrote
+    invariants: [PI-22]
+    observed:
+      - apps/core/src/api/entities_api/services/runs_service.py::update_run
+    impact: >-
+      PUT /v1/runs/{run_id}/metadata merged into a copy read without the Run's row and wrote the whole
+      object back: a key that the engine wrote in between was lost, delegated_model among it, without
+      which a research delegation stops.
+    remediation: >-
+      Take the Run's row for the metadata write, as every writer of a Run does.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 006 T020): the write asks for READ COMMITTED and reads the Run's row FOR
+      UPDATE before it merges.
+    regression_tests:
+      - test_run_record_locks.py::test_the_owners_metadata_write_takes_the_runs_row_first
+      - test_mysql_run_claim.py::test_the_owners_metadata_write_keeps_what_the_engine_writes_meanwhile
+
   - id: GAP-170
     severity: high
     status: closed

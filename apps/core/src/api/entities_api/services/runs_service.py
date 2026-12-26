@@ -854,7 +854,13 @@ class RunService:
             reject_engine_owned_metadata(new_metadata)
 
         with SessionLocal() as db:
-            run = self._get_run_or_404(run_id, db)
+            # The Run's row, as every writer of a Run takes it (PI-22): the engine writes keys
+            # of its own into the same object, and a merge into a copy read before loses them.
+            read_committed(db)
+            row = db.query(Run).filter(Run.id == run_id).populate_existing()
+            run = row.with_for_update().one_or_none()
+            if run is None:
+                raise HTTPException(status_code=404, detail="Run not found")
 
             # ── Ownership check ──────────────────────────────────────────────
             # A run that is not the caller's answers like a missing one (404).

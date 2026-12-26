@@ -923,7 +923,8 @@ invariants:
       engine begins no Action in a Run that has ended, the same answer from two callers is
       recorded once and one that comes after the Run's end is not, a cancel ends the attempt and
       the Actions that began before it, and the budget of a research tree, counted under its
-      root's row, holds whatever its workers do at one moment.
+      root's row, holds whatever its workers do at one moment. The owner's write of a Run's
+      metadata takes the Run's row the same way, so that it keeps what the engine wrote there.
     status: enforced
     code:
       - apps/core/src/api/entities_api/db/isolation.py::read_committed
