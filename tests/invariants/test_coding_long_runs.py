@@ -253,7 +253,7 @@ def test_a_new_file_that_looks_like_a_leftover_goes_to_the_model(
 
 
 @pytest.mark.invariant("INV-COD-55")
-def test_a_reading_takes_none_of_the_tries_of_the_check(
+def test_a_reading_takes_nothing_from_the_one_return_of_the_check(
     db, make, sandbox, no_pause, steering_queue, reader
 ):
     double = sandbox(check=check._checks(check.BROKEN_WORK, check.GOOD_WORK, plan=_plan()))
@@ -264,7 +264,9 @@ def test_a_reading_takes_none_of_the_tries_of_the_check(
     )
     assert agent._status(run) == "completed"
     assert check._asked(double) == ["plan", "plan", "run", "plan", "run"]
-    assert "try 1 of 6" in check._told(db, bundle)[2]  # behind the second change's answer
+    # behind the second change's answer: the test that fails now still sends the model back
+    assert check._told(db, bundle)[2].startswith(check.ASKED)
+    assert coding_check.past(run.id).returned == 1
 
 
 @pytest.mark.invariant("INV-COD-55")

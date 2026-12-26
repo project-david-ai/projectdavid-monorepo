@@ -893,19 +893,18 @@ HOW_TO_TRACK = (
 
 
 def tests_rule(command: Optional[str] = None) -> str:
-    """How the work of a task is checked before the task may end (INV-COD-41 to 43), and the two
+    """How the work of a task is tested before the task ends (INV-COD-41 to 43), and the two
     lines that ``coding_check`` reads in the last reply."""
     named = f" with `{command}`" if command else ""
     return (
-        "Tests: a task that changes code is done only when tests show it, and the platform checks "
-        "that itself. Add or extend a test in the project's own suite that fails without your "
-        "change and passes with it. When you reply without a tool call, the platform runs all "
-        f"tests of the project{named} and compares them with the state before the task: what "
-        "passed there must still pass, what failed there does not count. So do not run all of "
-        "them yourself. You read what it finds and go on until it passes. Where no test can show "
-        "a change, say why in your last reply, in a line `No new test: <why>`; where the task "
-        "itself asks for something that an existing test forbids, change that test, or what it "
-        "runs with, and say why, in a line `Changed tests: <why>`."
+        "Tests: where a test can show your change, add or extend one in the project's own suite "
+        "that fails without the change and passes with it, and run the tests near the change "
+        "yourself, not the whole suite. When you reply without a tool call, the platform runs the "
+        f"tests near your change{named} and compares them with the state before the task. Where one "
+        "that passed there fails now, you read so once and may repair it. What the tests show does "
+        "not hold the task back: it is told below your reply. Where you add no test for a change, "
+        "say why in your last reply, in a line `No new test: <why>`; where you change an existing "
+        "test or what it runs with, say why, in a line `Changed tests: <why>`."
     )
 
 

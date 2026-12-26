@@ -3,8 +3,8 @@
 Before a coding Run may end, and before the platform runs the project's tests for it, a call of the
 Run's model that has seen nothing of the Run reads what the owner asked for and the change, once.
 What it finds, and any new file that looks like a leftover, is told to the Run's model in a message
-of the platform's, and the Run goes on. A reading decides nothing about whether the work holds: only
-the tests do, and a Run whose change could not be read is checked as it would have been.
+of the platform's, and the Run goes on. A reading decides nothing, and neither do the tests that run
+after it: both inform. A Run whose change could not be read is tested as it would have been.
 """
 
 from __future__ import annotations

@@ -121,16 +121,16 @@ NOTE_KEY = "coding_note"
 #: How the text protocol sends a tool's result: as a user's message, for no call has an id there.
 TEXT_RESULT = "Tool output:\n{content}"
 
-#: How the id of a call that the platform makes itself begins: its check before "done". The model is
-#: sent what such a call found as a word of the platform's and never the call: one that stood as
-#: its own, it would write again, and run all tests once more instead of ending (INV-COD-41).
+#: How the id of a call that the platform makes itself begins: its run of the tests before "done".
+#: The model is sent what such a call found as a word of the platform's and never the call: one that
+#: stood as its own, it would write again, and run all tests once more instead of ending
+#: (INV-COD-41).
 PLATFORM_CALL = "call_platform_"
 #: What stands before that word.
 PLATFORM_CHECK = (
-    "Note from the platform, not from your user: it checks your work by running the project's "
-    "tests itself, and what it found follows. Do not run the whole test suite yourself: the "
-    "platform runs it again when you reply without a tool call. Run single test files where you "
-    "need to see more."
+    "Note from the platform, not from your user: it ran the tests near your change itself, and "
+    "what it found follows. Do not run the whole test suite yourself. Run single test files where "
+    "you need to see more."
 )
 #: How the id of the platform's call of the one reading of a change begins (``coding_review``), and
 #: what stands before what that found.
@@ -142,7 +142,7 @@ PLATFORM_READ = (
     "of your user: fix what is a real fault, delete the files that you made only to try things out, "
     "and where you disagree, say why in one line. Then reply without a tool call, your whole final "
     "answer again, with its `No new test:` and `Changed tests:` lines if it had any, and the "
-    "platform runs the tests."
+    "platform runs the tests near the change."
 )
 
 MASK_OUTPUT = "[output of {tool} omitted: {chars} characters]"

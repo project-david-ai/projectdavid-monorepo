@@ -166,8 +166,8 @@ for event in stream.stream_events(model=model):
 print(client.workspaces.download_diff(thread.id))  # apply it on your side
 ```
 
-A Run that changed code ends as completed only after the platform itself has run the project's tests on
-the work (tasks T118 to T120, [contracts/work-check.md](contracts/work-check.md)). It reads the command from the
+Before a Run that changed code ends, the platform itself runs the project's tests near what it changed (tasks
+T118 to T120 and T228 to T232, [contracts/work-check.md](contracts/work-check.md)). It reads the command from the
 project; an owner who wants another one names it in the declaration:
 
 ```python
@@ -176,9 +176,9 @@ tools=[{"type": "coding", "mode": "build", "test_command": "python -m pytest -q 
 
 The stream shows that run as a `CodingCallEvent` whose `operation` is `check`, and the reply ends with a line
 such as ``Checked by the platform: `python -m pytest`: 212 passed. The tests of this task fail without the
-change: `tests/test_parser.py`.`` A Run whose work the tests do not bear out ends as `failed`, with a `last_error`
-that begins with `Not verified:`; its changes stay in the workspace, so you can read the diff, answer in the
-thread and let the next Run go on.
+change: `tests/test_parser.py`.`` Where the tests do not bear the work out, or could not run, the line begins with
+`Not verified by the platform:` and the Run completes all the same: what the tests show informs you and decides
+nothing. Only a test that passed before and fails now sends the model back once before the Run ends.
 
 Once, before those tests, while at least eight steps are left, the platform has the change read by a call of the model
 that sees only what you asked for and the change (tasks T222 and T227, [contracts/work-check.md](contracts/work-check.md),

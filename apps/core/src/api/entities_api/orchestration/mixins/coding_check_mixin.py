@@ -1,7 +1,7 @@
 """The end of a coding Run that may have changed its workspace (spec 016, INV-COD-41 to 43).
 
-The first reply of the model without a tool call ends a Run. For a coding Run in build or approve
-mode the engine keeps that reply back (``_judge_turn``) and asks here first:
+The first reply of the model without a tool call would end a Run. For a coding Run in build or
+approve mode the engine keeps that reply back (``_judge_turn``) and asks here first:
 
 1. has the Run made a call that can change the workspace, or did an earlier Run of the thread, whose
    work no check has passed? Without one it ends as before;
@@ -11,22 +11,18 @@ mode the engine keeps that reply back (``_judge_turn``) and asks here first:
 3. once in the Run, before the tests, the change is read by a call of the model that has seen
    nothing of the Run (``coding_review``); what it finds sends the Run back to its work, and takes
    none of its tries;
-4. the project's tests, on the work and, where one fails, on the state that the thread began with.
-   This is a ``terminal`` call of the platform: it stands in the thread and in the client's stream
-   like any other, needs its owner's yes in approve mode, and its exit code says what came of it.
-   No test runs again where nothing was done since a check that did not pass, whose result stands
-   then, or where the work is still what the last check has passed.
+4. the project's tests near the change, on the work and, where one fails, on the state that the
+   thread began with. This is a ``terminal`` call of the platform: it stands in the thread and in the
+   client's stream like any other, needs its owner's yes in approve mode, and its exit code says what
+   came of it. No test runs again where nothing was done since a check that did not pass, whose
+   result stands then, or where the work is still what the last check has passed.
 
-What follows is decided by ``coding_check``. When the work passed, the reply is stored with a line
-of the platform below it and the Run completes. When not, the model reads why, in a message of the
-platform's (it is never sent the call as one of its own, which it would write again:
-``coding_condensation.PLATFORM_CALL``), and goes on; a Run that is not put right within the tries,
-or that cannot be checked, ends as failed with a text that says "Not verified". No path here ends a
-Run as completed without the check.
-
-A model that never says that it is done is not waited for until its steps are used up: when their last
-quarter begins, the work of a Run that was not checked yet is checked as it is (``_check_ahead``), and
-the model reads what is missing while it can still do it.
+What follows is decided by ``coding_check``. The reply is stored with a line of the platform below it
+that says what the tests showed, and the Run completes, whatever that is. Only where a test that
+passed before fails now, the model reads so first, once in a Run, in a message of the platform's (it
+is never sent the call as one of its own, which it would write again:
+``coding_condensation.PLATFORM_CALL``), and goes on: it repairs or says why, and its next reply
+without a tool call ends the Run.
 """
 
 from __future__ import annotations
@@ -36,7 +32,7 @@ import dataclasses
 import functools
 import json
 import uuid
-from typing import Any, AsyncGenerator, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, AsyncGenerator, Dict, List, Mapping, Optional, Tuple
 
 import httpx
 from projectdavid_common.validation import StatusEnum
@@ -58,7 +54,7 @@ from src.api.entities_api.services import (
 from src.api.entities_api.services.coding_condensation import PLATFORM_CALL, turn_note
 from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.request_activity import run_tracked_sync
-from src.api.entities_api.utilities.safe_errors import TASK_LOOPING, SafeError, fail_run
+from src.api.entities_api.utilities.safe_errors import TASK_LOOPING, fail_run
 
 LOG = LoggingUtility()
 
@@ -67,11 +63,11 @@ SANDBOX_TOOL = "check"
 
 
 class CodingCheckMixin(CodingReviewMixin):
-    """No coding Run ends as completed before the check of its work has passed."""
+    """A coding Run ends with what the tests near its change showed below its reply."""
 
-    #: The reply that would end the Run, until the check has passed; None for any other turn.
+    #: The reply that would end the Run, until the tests have run; None for any other turn.
     _reply_to_check: Optional[str] = None
-    #: The check sent the model back to its work: the Run goes on with the next turn.
+    #: The check or the reading sent the model back to its work: the Run goes on.
     _back_to_work: bool = False
 
     def _keep_for_check(self, reply: str) -> bool:
@@ -86,12 +82,12 @@ class CodingCheckMixin(CodingReviewMixin):
     async def _check_work(
         self, *, thread_id: str, run_id: str, turn: int, shown: bool
     ) -> AsyncGenerator[str, None]:
-        """End the Run with the reply that was kept back, or send the model back to its work.
+        """End the Run with the reply that was kept back and what the tests showed below it; or,
+        once, send the model back to a test that fails now.
 
         Yields the client's frames. ``shown``: the client has the reply's words already; a worker
         that holds them back until its turn ends leaves them to the end of the Run, which is here.
-        ``_back_to_work`` says afterwards that the Run goes on; a Run whose work is not verified
-        ends here with a ``SafeError``.
+        ``_back_to_work`` says afterwards that the Run goes on.
         """
         reply, harness = self._reply_to_check or "", self._native_exec.harness
         given = coding_check.reasons(reply)
@@ -99,9 +95,15 @@ class CodingCheckMixin(CodingReviewMixin):
         plan: Optional[Dict[str, Any]] = {}
         if past.worked or past.from_run:
             plan = await self._plan_check(run_id, harness, past)
-        # What an earlier Run left is this one's to prove too, but its owner may have asked for
-        # something else: a Run that changed nothing itself is sent to that work only once.
+        # What an earlier Run left is told with this one's work, but its owner may have asked for
+        # something else: a Run that changed nothing itself is not sent back to that work.
         own = (plan or {}).get("own") is not False
+        # a test that fails now sends the model back once, and only while it has a step left
+        asks = (
+            own
+            and past.returned < coding_check.RETURNS
+            and turn < self._coding["steps"]
+        )
         read = past.reviewed or self._coding.get("read", False)
         if plan and coding_review.due(plan, read, self._coding["steps"], turn):
             async with contextlib.aclosing(
@@ -119,9 +121,8 @@ class CodingCheckMixin(CodingReviewMixin):
         elif plan.get("documents"):
             verdict = coding_check.DOCUMENTS
         elif plan.get("touched") and coding_check.proven(past, plan):
-            told = self._coding.get("told") or coding_check.earlier(past.level)
-            level = self._coding.get("checked") or past.level
-            verdict = coding_check.Verdict(told=told, checked=level)
+            told = coding_check.earlier(past.level)
+            verdict = coding_check.Verdict(told=told, checked=past.level)
         elif plan.get("touched"):
             verdicts: List[coding_check.Verdict] = []
             for attempt in range(coding_check.TRIES):
@@ -139,6 +140,7 @@ class CodingCheckMixin(CodingReviewMixin):
                         verdicts,
                         thread_id=thread_id,
                         run_id=run_id,
+                        asks=asks,
                         repeats=attempt + 1 < coding_check.TRIES,
                     )
                 ) as frames:
@@ -147,21 +149,16 @@ class CodingCheckMixin(CodingReviewMixin):
                 if not (verdicts and verdicts[0].platform):
                     break
             verdict = verdicts[0] if verdicts else coding_check.NOT_APPROVED
-            if verdict.platform:
-                # nothing that the model does would change that: the Run ends
-                verdict = dataclasses.replace(verdict, final=True)
 
         if verdict is not None and not verdict.passed:
-            LOG.warning(
-                "CODING ▸ [Run: %s] Turn %s: the check of the work did not pass (%d before): %s",
+            LOG.info(
+                "CODING ▸ [Run: %s] Turn %s: the tests do not bear the work out (%d before): %s",
                 run_id,
                 turn,
                 past.returned,
                 verdict.error,
             )
-            returns = coding_check.RETURNS if own else coding_check.RETURNS_IDLE
-            left = returns - past.returned
-            if left > 0 and not verdict.final and turn < self._coding["steps"]:
+            if verdict.broke and asks:
                 self._back_to_work = True
                 # The turn ends like any other that had a call: with its checkpoint, and with the
                 # owner's messages that came meanwhile (INV-HRN-04, PI-20).
@@ -181,13 +178,12 @@ class CodingCheckMixin(CodingReviewMixin):
         if unread:
             yield json.dumps({"type": "content", "content": unread, "run_id": run_id})
         await self.finalize_conversation(reply, thread_id, self.assistant_id, run_id)
-        if verdict is not None and not verdict.passed:
-            raise SafeError(verdict.error)
         await self._native_exec.update_run_status(run_id, StatusEnum.completed.value)
         for event in self._take_web_media_events():
             yield event
-        # how much of the tests the platform saw, for a client that shows it (INV-COD-41)
-        checked = {} if verdict is None else {"checked": verdict.checked}
+        # how much of the tests the platform saw pass, for a client that shows it (INV-COD-41)
+        passed = verdict is not None and verdict.passed
+        checked = {"checked": verdict.checked} if passed else {}
         yield json.dumps(
             {"type": "status", "status": "complete", "run_id": run_id, **checked}
         )
@@ -231,54 +227,6 @@ class CodingCheckMixin(CodingReviewMixin):
             incomplete_details=stop.details(),
         )
         yield json.dumps({"type": "error", "content": TASK_LOOPING, "run_id": run_id})
-
-    async def _check_ahead(
-        self,
-        *,
-        thread_id: str,
-        run_id: str,
-        turn: int,
-        calls: Sequence[Mapping[str, Any]],
-    ) -> AsyncGenerator[str, None]:
-        """Check the work of a Run that has not said that it is done, once, when the last quarter
-        of its steps begins; where there is nothing to check then, behind the next ``calls`` that
-        show a change. Yields the client's frames; the Run goes on in any case.
-
-        It takes none of the tries that a reply has. A Run that was checked already knows what is
-        missing, and one that changed nothing itself is not told of earlier work here.
-        """
-        coding = self._coding
-        if (
-            coding.get("mode") not in coding_tool.WRITE_MODES
-            or turn + 1 >= coding["steps"]
-            or not coding_tool.closing(turn + 1, coding["steps"])
-        ):
-            return
-        changes = (
-            coding_tool.changes_a_file(call.get("name"), call.get("arguments"))
-            for call in calls
-        )
-        if coding.get("looked") and not any(changes):
-            return
-        coding["looked"] = True
-        past = await run_tracked_sync(coding_check.past, run_id)
-        if past.checked or not past.worked:
-            return
-        plan = await self._plan_check(run_id, self._native_exec.harness, past)
-        if (
-            not plan
-            or plan.get("documents")
-            or not plan.get("touched")
-            or plan.get("own") is False
-        ):
-            return
-        async with contextlib.aclosing(
-            self._run_tests(
-                plan, None, {}, past, [], thread_id=thread_id, run_id=run_id
-            )
-        ) as frames:
-            async for frame in frames:
-                yield frame
 
     async def _plan_check(
         self, run_id: str, harness: Any, past: coding_check.Past
@@ -331,19 +279,20 @@ class CodingCheckMixin(CodingReviewMixin):
     async def _run_tests(
         self,
         plan: Mapping[str, Any],
-        reply: Optional[str],
+        reply: str,
         given: Mapping[str, bool],
         past: coding_check.Past,
         verdicts: List[coding_check.Verdict],
         *,
         thread_id: str,
         run_id: str,
+        asks: bool,
         repeats: bool = False,
     ) -> AsyncGenerator[str, None]:
-        """Run the project's tests as a call of the platform; its verdict goes into ``verdicts``,
-        which stays empty when the owner did not say yes to it. Without a ``reply`` nobody has asked
-        for this check (``_check_ahead``). With ``repeats`` the platform runs them again when a fault
-        of its own cut this run short."""
+        """Run the tests near the change as a call of the platform; its verdict goes into
+        ``verdicts``, which stays empty when the owner did not say yes to it. With ``asks`` a test
+        that fails now is told as something to put right. With ``repeats`` the platform runs them
+        again when a fault of its own cut this run short."""
         stands = coding_check.standing(past, given)
         # Without a command, or with a result that stands, there is nothing to run and nothing to
         # approve: the plan is the result.
@@ -361,21 +310,15 @@ class CodingCheckMixin(CodingReviewMixin):
         def conclude(
             result: Dict[str, Any],
         ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
-            verdict = stands or coding_check.verdict_of(result, given, past.ended)
+            verdict = stands or coding_check.verdict_of(result, given)
             verdicts.append(verdict)
-            if verdict.passed:
-                self._coding["told"] = verdict.told
-                self._coding["checked"] = verdict.checked
-            ahead = reply is None
             again = repeats and verdict.platform
 
             def words(of: coding_check.Verdict) -> str:
                 if again:
                     return coding_check.again(of)
-                if ahead:
-                    return of.ahead()
                 own = plan.get("own") is not False
-                return of.answer(past.returned + 1, own)
+                return of.answer(asks and of.broke, own)
 
             return (
                 {
@@ -386,13 +329,7 @@ class CodingCheckMixin(CodingReviewMixin):
                     "told": words(dataclasses.replace(verdict, output="")),
                     "exit_code": 0 if verdict.passed else 1,
                 },
-                {
-                    "check": {
-                        **(verdict.kept or {}),
-                        **({"ahead": True} if ahead else {}),
-                        **({"again": True} if again else {}),
-                    }
-                },
+                {"check": dict(verdict.kept or {})},
             )
 
         async for frame in self._run_coding_call(
@@ -414,7 +351,8 @@ class CodingCheckMixin(CodingReviewMixin):
                         "action": "run",
                         "command": self._coding.get("test_command"),
                         "explained": dict(given),
-                        "whole": not past.ended,
+                        # the tests near the change, never the whole suites
+                        "whole": False,
                         "from_run": past.from_run,
                     },
                 )
@@ -422,26 +360,23 @@ class CodingCheckMixin(CodingReviewMixin):
                 else functools.partial(_nothing_to_run, plan)
             ),
             conclude=conclude,
-            # what a "no" does: none to the early run changes anything, one to the last fails the Run
-            asked={"check": "early" if reply is None else "final"},
-            # also where it ends with no result, a no or a lost worker, it takes no try
-            noted={"ahead": True} if reply is None else None,
+            # the request says which run of the tests it is: the one at the end of the Run
+            asked={"check": "final"},
         ):
             yield frame
 
     async def _store_check_call(
-        self, call: Dict[str, Any], reply: Optional[str], thread_id: str, run_id: str
+        self, call: Dict[str, Any], reply: str, thread_id: str, run_id: str
     ) -> None:
         """The call stands in the thread as the call of this turn, with the reply's words beside it
         (INV-COD-35), before it runs: a worker that is lost meanwhile leaves a call that the next
-        one can answer (INV-HRN-09). One that no reply has asked for is no step of the model's, so
-        nothing is kept beside it."""
+        one can answer (INV-HRN-09)."""
         if getattr(self, "TOOL_MESSAGE_FORMAT", None) == "legacy":
-            message = f"{reply or ''}\n{self._legacy_tool_message([call])}"
+            message = f"{reply}\n{self._legacy_tool_message([call])}"
             words = ""  # the text protocol's messages hold them already
         else:
-            message, words = to_native_assistant_envelope([call]), reply or ""
-        note = {} if reply is None else turn_note(self._coding, words, [call])
+            message, words = to_native_assistant_envelope([call]), reply
+        note = turn_note(self._coding, words, [call])
         self.set_function_call_state([call])
         try:
             await self.finalize_conversation(

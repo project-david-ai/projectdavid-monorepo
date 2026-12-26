@@ -76,8 +76,8 @@ BILLING_AWAY = (
     "The platform's billing service did not answer, and no further try was left. The cause is neither "
     "the model nor the task. Try the task again later."
 )
-# How a coding Run ends that changed its workspace and could not show with the project's own tests
-# that the change holds (INV-COD-42): as failed, and with one of these texts, never as completed.
+# What the record of a coding Run's test run keeps when the project's tests do not bear the change out
+# (INV-COD-42). No Run fails for it; Runs of earlier releases that did hold these texts as their error.
 UNVERIFIED = "Not verified: "
 UNVERIFIED_FAILURES = (
     UNVERIFIED + "tests of the project fail that did not fail before this task."

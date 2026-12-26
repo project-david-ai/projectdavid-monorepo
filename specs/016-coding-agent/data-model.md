@@ -61,7 +61,7 @@ The files of one thread's coding work.
 | thread | the thread it belongs to (one workspace per thread) |
 | tree | the working files; mounted at the environment's workspace path, read-write in build mode and read-only in plan mode |
 | baseline | the tree as imported; never changed after the import; mounted read-only, for an export and, since tasks T118, beside the tree in a session that can change it |
-| state that a Run found (tasks T118) | for each Run that can change the tree: which files differed from the baseline when it began, as digests of their paths and contents, the oldest dropped at 1 MiB; and for the eight newest of these Runs what those files held, up to 2 MiB each. It tells the check what that Run changed itself, what is open since the first Run whose work no check has passed, and what the tests are compared with |
+| state that a Run found (tasks T118) | for each Run that can change the tree: which files differed from the baseline when it began, as digests of their paths and contents, the oldest dropped at 1 MiB; and for the eight newest of these Runs what those files held, up to 2 MiB each. It tells the check what that Run changed itself, what is open since the last Run that completed, and what the tests are compared with |
 | undo | the previous content of each file the editor changed, for `undo_edit`, bounded per file and over all files; never mounted |
 | source digest | SHA-256 of the archive it was imported from, or none for an empty workspace |
 | bytes, files | sizes, bounded by the workspace limit |
@@ -301,8 +301,7 @@ the rows. Rules: INV-COD-29; the proxy's side is INV-COD-30.
   counts of a run with that as it was before (`config`, `before`); installed packages that it changed; and a name for the state of the work, a digest of 16 characters that holds nothing of
   it (`mark`). Core judges it (`services/coding_check.py`) and answers the model and the owner in
   words of its own. The Action of the check keeps whether it passed (`passed`), the fixed text that stands
-  (`error`) or the name of the state that has passed (`mark`), whether the tests brought the session to a limit
-  (`ended`) and whether no
+  (`error`) or the name of the state that has passed (`mark`); a record of an earlier release also says whether no
   reply had asked for the check (`ahead`); no other record keeps more than whether it passed
   ([contracts/work-check.md](contracts/work-check.md)).
 - **OutsideCall** (tasks T141 to T143): what a coding Run asks of the platform's web tools or of an MCP
@@ -402,12 +401,13 @@ phase 2c, `git`, `git_requests`, `git_refused`, `git_pushes`, `git_bytes_in`, `g
 New reason codes: for `coding_session_closed`, `run_ended`, `attempt_superseded`, `cancelled`,
 `idle`, `lifetime`, `limit`, `sandbox_error`, `erasure`, since phase 2b `network_changed`, and in phase 2c `git_changed`; for the Run, `context_exhausted` and, since tasks
 T116, `reply_cut_off` (each an `agent_run_failed` of spec 014 with that code), and since tasks T119
-`unverified`, for a Run whose work the project's own tests do not bear out (INV-COD-42), and since tasks T149
+`unverified`, for a Run whose work the project's own tests do not bear out (INV-COD-42; no Run ends so since
+T228, when the check began to inform only), and since tasks T149
 `reply_broken`, for a Run whose last reply did not arrive whole (INV-COD-36) or held a call that could not be
 read (INV-COD-39), and since tasks T164 `reply_withheld`, `model_away` and `billing_away`, for a Run whose last call
 met a provider that held the reply back, a model's service that gave none, or a fault of the platform's own
 billing service (INV-COD-36), and since tasks T168 `check_unavailable`, for a Run whose tests the platform itself
-could not run (INV-COD-41), and since tasks T219 `looping`, for a Run that went in circles (INV-COD-54). `operation` is one
+could not run (INV-COD-41; none since T228), and since tasks T219 `looping`, for a Run that went in circles (INV-COD-54). `operation` is one
 of `command`, `input`, `reset`,
 `view`, `create`, `str_replace`, `insert`, `undo_edit`, and since T119, for the platform's own two calls
 before a Run may end, `plan` (the Action `coding.check`: what there is to check) and `check` (a `terminal`

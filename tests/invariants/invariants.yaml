@@ -3718,60 +3718,55 @@ invariants:
     context: coding
     aggregate: WorkspaceSession
     rule: >-
-      A coding Run that may have changed its workspace ends as completed only after the platform
-      itself has run the project's tests on the work, and never on its model's word. The first reply
-      without a tool call would end the Run. In build and approve mode the engine keeps it back when
-      a call of the Run did more than view a file, or when an earlier Run of the thread did and none
-      has ended as completed since, and asks the sandbox what was changed and which commands run the
-      project's tests: an Action `coding.check`, which runs nothing of the project. When nothing
-      changed, or only documents, the Run ends as it always did; a document is known by all of its
-      name and what tools wrote by its place, so that no code passes for either, and what tests compare
-      with is none wherever it is kept. Otherwise the change is read first, once
-      in a Run (INV-COD-55), and the engine itself makes the call that runs the tests. Its command is the one that the Assistant's owner named
-      (`test_command`), else what the project declares, in the state before the work that is to be
-      proved, and after that in the present one; no word and no argument of the model is part of it, and a
-      model's call of the name `coding.check` is refused. The call stands in the thread, in the
-      client's stream and among the Run's Actions like any other, in approve mode it needs its
-      owner's yes, and its exit code says what came of the check. Work that does not pass goes back
-      to the model with what was found, at most five times and within the Run's steps; once, and
-      without being told to go on, when the Run changed nothing itself and the work is an earlier
-      one's. A result that the tests did show stands for the next check, also that of the next Run,
-      until a call that can do something, a reason in the reply or another command of the owner's
-      could change it: they do not run again before. One that passed stands while the work is what
-      it saw, which the sandbox says by a digest. When the last quarter of the Run's steps begins and
-      its work was not checked yet, the engine makes the same check once of its own accord, behind
-      the results of that turn and as none of the five times; behind the next calls that show a
-      change where the Run had changed nothing itself by then, or only documents; and not in a Run
-      of fewer than eight steps. A command that the model left running keeps no work from its check:
-      it goes on beside the tests. When the work does not pass
-      in those times, or when the tests cannot be started, show no test that ran, stop at a failure
-      with tests behind it, are not approved or do not exist, the Run ends as failed with a fixed
-      text that begins with "Not
-      verified" and the reason code `unverified`, and the SDK hands that text to who reads the
-      stream; the Run's last reply is kept with what was found below it. A check that a fault of the
+      A coding Run that may have changed its workspace has the project's tests near its change run by
+      the platform itself before it ends, and what they show decides nothing. The first reply without
+      a tool call would end the Run. In build and approve mode the engine keeps it back when a call of
+      the Run did more than view a file, or when an earlier Run of the thread did and none has ended
+      as completed since, and asks the sandbox what was changed and which commands run the project's
+      tests: an Action `coding.check`, which runs nothing of the project. When nothing changed, or
+      only documents, the Run ends as it always did; a document is known by all of its name and what
+      tools wrote by its place, so that no code passes for either, and what tests compare with is none
+      wherever it is kept. Otherwise the change is read first, once in a Run (INV-COD-55), and the
+      engine itself makes the call that runs the tests, which asks for those near the change and never
+      for the whole suites. Its command is the one that the Assistant's owner named (`test_command`),
+      else what the project declares, in the state before the work that is to be proved, and after
+      that in the present one; no word and no argument of the model is part of it, and a model's call
+      of the name `coding.check` is refused. The call stands in the thread, in the client's stream and
+      among the Run's Actions like any other, in approve mode it needs its owner's yes, and its exit
+      code says what came of the check. Only a test that passed before this task and fails now, in a
+      result that counts, sends the model back: once in a Run, only while the Run has a step left for
+      it, and told that this does not hold the task back. A Run that changed nothing itself and finds
+      such a failure in an earlier one's work is not sent back to it, and nothing else that a check
+      finds asks anything of the model. The Run then ends as completed whatever the check showed, also
+      when the tests cannot be started, show no test that ran, stop at a failure with tests behind it,
+      are not approved or do not exist: no check ends a Run as failed. A check that a fault of the
       platform's own cut short, its tests not started or their result not heard, is run once more and
-      the model is not asked; where that fails too the Run ends at once, with the reason code
-      `check_unavailable`. Below the reply of a Run that completes stands what the check saw and how
-      much: `Checked by the platform` where all tests that ran were counted and none was left out,
-      `Checked in part by the platform` where only a part ran, the work took away a command's tests,
-      a test module could not be loaded or a failure could not be judged, and `Run by the platform`
-      where the command ended well and counted none. Where the check ran commands and none showed a
-      test that ran, it does not pass, whatever the reply says. The frame that ends the
-      Run says the same in `checked`. The client of the stream
-      reads that reply once, also where a worker holds a reply's words back until its turn ends. The
-      check takes no step of the budget, a check that was cut short is no result, and a worker that
-      takes the Run over goes on counting. A Run whose steps run out before anything showed that its
-      work is right ends as out of steps, and the platform says below it that the work is not
-      verified, whether the last check did not pass or the finished work was never checked. A Run in
-      plan mode and an explorer change nothing and have no check, and neither has a Run that does not
-      declare the coding tool.
+      the model is not asked; where that fails too, that is told below the reply. Below the reply of a
+      Run that completes stands what the check saw and how much: `Checked by the platform` where all
+      tests that ran were counted and none was left out, `Checked in part by the platform` where only
+      a part ran, the work took away a command's tests, a test module could not be loaded or a failure
+      could not be judged, `Run by the platform` where the command ended well and counted none, and
+      `Not verified by the platform`, with what was found, where the tests do not bear the work out or
+      did not run. Where the check ran commands and none showed a test that ran, it does not pass,
+      whatever the reply says. The frame that ends the Run says in `checked` how much a passed check
+      saw. The client of the stream reads that reply once, also where a worker holds a reply's words
+      back until its turn ends. A result that the tests did show stands for the next check, also that
+      of the next Run, until a call that can do something, a reason in the reply or another command of
+      the owner's could change it: they do not run again before. One that passed stands while the work
+      is what it saw, which the sandbox says by a digest. A command that the model left running keeps
+      no work from its check: it goes on beside the tests. No work is checked before a reply says that
+      the Run is done. The check takes no step of the budget, a check that was cut short is no result,
+      and a worker that takes the Run over sends it back no second time. A Run whose steps run out
+      before anything showed that its work is right ends as out of steps, and the platform says below
+      it that the work is not verified, whether the last check did not pass or the finished work was
+      never checked. A Run in plan mode and an explorer change nothing and have no check, and neither
+      has a Run that does not declare the coding tool.
     status: enforced
     code:
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_judge_turn
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
       - apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py::_keep_for_check
       - apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py::_check_work
-      - apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py::_check_ahead
       - apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py::_plan_check
       - apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py::_run_tests
       - apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py::_handover_to_consumer
@@ -3782,7 +3777,6 @@ invariants:
       - apps/core/src/api/entities_api/services/coding_approval.py::refused_at_admission
       - apps/core/src/api/entities_api/services/coding_tool.py::declaration_refusal
       - apps/core/src/api/entities_api/services/coding_tool.py::tests_rule
-      - apps/core/src/api/entities_api/harness/recorder.py::failure_code
       - apps/core/src/api/sandbox/services/coding/service.py::CodingService
       - apps/core/src/api/sandbox/services/coding/helper.py::run_check
       - apps/core/src/api/sandbox/services/coding/check_guest.py::suites_of
@@ -3795,56 +3789,53 @@ invariants:
     rule: >-
       The check holds the project's tests on the work against the same tests on the state before it:
       the one that the thread began with and, for a later Run, what earlier ones had changed and a
-      check has passed, as far as what those files held was kept. All tests that the project's commands
-      run are run; of a project with more than twelve commands, all that hold a changed file run, up to
-      fifty, and the reply says how many commands did not. A test that fails now
-      and does not fail there keeps the Run from completing, whoever wrote it and whatever the reply
-      says; one that fails there too does not, nor does one that is seen to pass when it is
-      repeated, and both are told. Since a test can fail by chance or need another before it, both
-      states are asked for one and the same choice of tests, and more than once. What was not seen
-      is no evidence: a failure of which nobody saw how that test does there is told and held
-      against nobody, and where a test runner breaks off as a whole because of one file, the others
-      run apart from it and that file counts as a test that fails. Neither is an exit code: a runner
-      that always says how many tests ran has shown none when it ends well without that number, or
-      was told to stop on its way. Where pytest is not installed, Python's own runner takes its
-      place: each test file of which it did not run every test is named, and the check is one in
-      part; where it ran none of the test files that were there before the work, the command has
-      shown none of the project's tests, and where that is all that keeps the Run from completing,
-      it ends at once. Only a test that ran on the work as it is can show the change: a file of
-      which nothing ran there is not said to fail without it. Tests that together need more
-      memory than the session has are stopped before the service ends the session, and run in parts.
-      Tests that the Run changed or removed also run in their earlier version, and one of these that
-      fails now keeps the Run from completing until the reply gives the reason, which the owner is
-      shown. That holds also for one that failed before the task, unless it fails as the work leaves
-      it: a change that lets such a test pass, or keeps it from running, needs the reason too. A
-      command whose tests the work took away, with or without their folder, is not run as the work
-      leaves it, and its removal needs the reason; tests that the work names otherwise, by the naming
-      rule that it gives the command, are not taken away; those of jest, vitest, mocha and ava are
-      taken away only with their folder, for their naming rules are not read. Every test is run:
-      what a command
-      says to stop at
-      a first failure is not taken. What they run with is held to its earlier version in the same way: the settings of the
-      runner, those that are new too, what stands beside the tests, and the command's own script,
-      with what that and its rules start.
-      Where the Run changed any of it, all tests run with that as it was, and as the work leaves
-      them. A list of files is no reason. A
-      Run answers for what it changed itself and for what earlier Runs of the thread left without a
-      check that passed: for all that differs from the state in which the first of these found the
-      workspace, and from the starting state where that is not recorded. The tests run inside the
-      session, with the rights of the model's own commands and with what its shell has set up, in a
-      view of the workspace that is gone with them: nothing that they write stays, and they cannot
-      change the starting state. That state is mounted in an empty folder that the environment's
-      root has already, for nothing is made in a root for a session; a root without one is refused
-      when the service starts. When the workspace changed under the tests the result does not count.
-      The whole suites have a time of their own (`CODING_CHECK_SECONDS`, 600 seconds as a default),
-      of which one run gets 120 seconds at most once the task's own tests or those near its change
-      have run; a command whose
-      tests cannot be chosen by file keeps all of it. What did not run is said openly, and so are new files of code or of test settings that a
-      `.gitignore` leaves out, which run with the tests and are in no download, a command that the Run itself declared, what
-      it changed of what the tests run with, and installed packages that it patched, which both states share. The
-      guest gives each state of the work a name, a digest of what is changed, of what it is compared
-      with, of the ignored files that a test could read, of which files may be run and of the
-      installed packages, so it stays the same only until something changes. The guest's answer is data: only typed facts with bounds leave the sandbox, and the
+      check has passed, as far as what those files held was kept. The platform asks for the tests near
+      the change (INV-COD-41). Asked for all of them, the sandbox runs every test of the project's
+      commands; of a project with more than twelve commands, all that hold a changed file run, up to
+      fifty, and the reply says how many commands did not. A test that fails now and does not fail
+      there is told, whoever wrote it and whatever the reply says; one that fails there too is not
+      held against the work, nor is one that is seen to pass when it is repeated, and both are told.
+      Since a test can fail by chance or need another before it, both states are asked for one and the
+      same choice of tests, and more than once. What was not seen is no evidence: a failure of which
+      nobody saw how that test does there is told and held against nobody, and where a test runner
+      breaks off as a whole because of one file, the others run apart from it and that file counts as
+      a test that fails. Neither is an exit code: a runner that always says how many tests ran has
+      shown none when it ends well without that number, or was told to stop on its way. Where pytest
+      is not installed, Python's own runner takes its place: each test file of which it did not run
+      every test is named, and the check is one in part; where it ran none of the test files that were
+      there before the work, the command has shown none of the project's tests, and the check does not
+      pass. Only a test that ran on the work as it is can show the change: a file of which nothing ran
+      there is not said to fail without it. Tests that together need more memory than the session has
+      are stopped before the service ends the session, and run in parts. Tests that the Run changed or
+      removed also run in their earlier version, and one of these that fails now needs the reason,
+      which the owner is shown. That holds also for one that failed before the task, unless it fails
+      as the work leaves it: a change that lets such a test pass, or keeps it from running, needs the
+      reason too. A command whose tests the work took away, with or without their folder, is not run
+      as the work leaves it, and its removal needs the reason; tests that the work names otherwise, by
+      the naming rule that it gives the command, are not taken away; those of jest, vitest, mocha and
+      ava are taken away only with their folder, for their naming rules are not read. Every test is
+      run: what a command says to stop at a first failure is not taken. What they run with is held to
+      its earlier version in the same way: the settings of the runner, those that are new too, what
+      stands beside the tests, and the command's own script, with what that and its rules start. Where
+      the Run changed any of it and all tests are asked for, they run with that as it was, and as the
+      work leaves them. A list of files is no reason. A Run answers for what it changed itself and for
+      what earlier Runs of the thread left without a check that passed: for all that differs from the
+      state in which the first of these found the workspace, and from the starting state where that is
+      not recorded. The tests run inside the session, with the rights of the model's own commands and
+      with what its shell has set up, in a view of the workspace that is gone with them: nothing that
+      they write stays, and they cannot change the starting state. That state is mounted in an empty
+      folder that the environment's root has already, for nothing is made in a root for a session; a
+      root without one is refused when the service starts. When the workspace changed under the tests
+      the result does not count. The whole suites have a time of their own (`CODING_CHECK_SECONDS`,
+      600 seconds as a default), of which one run gets 120 seconds at most once the task's own tests
+      or those near its change have run; a command whose tests cannot be chosen by file keeps all of
+      it. What did not run is said openly, and so are new files of code or of test settings that a
+      `.gitignore` leaves out, which run with the tests and are in no download, a command that the Run
+      itself declared, what it changed of what the tests run with, and installed packages that it
+      patched, which both states share. The guest gives each state of the work a name, a digest of
+      what is changed, of what it is compared with, of the ignored files that a test could read, of
+      which files may be run and of the installed packages, so it stays the same only until something
+      changes. The guest's answer is data: only typed facts with bounds leave the sandbox, and the
       Run's records keep whether the check passed and that name, never a test's name, a command or
       output (INV-COD-10).
     status: enforced
@@ -3870,20 +3861,22 @@ invariants:
     context: coding
     aggregate: WorkspaceSession
     rule: >-
-      Work that changed more than documents has a test of its own. A pattern as wide as `*.py`
-      takes a file of code as a test only when the file declares one. A test that the Run added or
-      changed runs with a command of the project, is seen to pass, and fails on the code of the
-      starting state; one that passes there too, that fails with the change as well, that could not
-      be run or that no command of the project runs counts as none. A test that the project had
-      serves as well when it fails there, each time that it is asked, and passes with the change; it
-      does not where the state before the work cannot be made again, for on the one that the thread
-      began with every test of an earlier Run fails.
-      Where no test can show the change the reply says why, in a line `No new test: <why>`, and
-      where the task asks for what an earlier test forbids, in a line `Changed tests: <why>`. Such a
-      line has to say something, excuses only what it names and no test that fails, and is told to
-      the owner below the reply. When the time does not show whether a new test fails without the
-      change, that is told and is no fault of the work. The model is told the rule, the two lines
-      and an owner's command before it starts, in every Run that may change its workspace.
+      The check says of work that changed more than documents whether a test of its own shows the
+      change. A pattern as wide as `*.py` takes a file of code as a test only when the file declares
+      one. A test that the Run added or changed runs with a command of the project; it shows the
+      change when it is seen to pass and to fail on the code of the starting state, and one that
+      passes there too, that fails with the change as well, that could not be run or that no command
+      of the project runs counts as none. A test that the project had serves as well when it fails
+      there, each time that it is asked, and passes with the change; it does not where the state
+      before the work cannot be made again, for on the one that the thread began with every test of an
+      earlier Run fails. Where no test can show the change the reply says why, in a line `No new test:
+      <why>`, and where the task asks for what an earlier test forbids, in a line `Changed tests:
+      <why>`. Such a line has to say something, excuses only what it names and no test that fails, and
+      is told to the owner below the reply. Where none shows the change and the reply gives no reason,
+      that is told below the reply and keeps the Run from nothing. When the time does not show whether
+      a new test fails without the change, that is told and is no fault of the work. The model is told
+      the rule, the two lines and an owner's command before it starts, in every Run that may change
+      its workspace.
     status: enforced
     code:
       - apps/core/src/api/sandbox/services/coding/check_guest.py::on_the_start
@@ -4159,8 +4152,8 @@ invariants:
       look like leftovers: by their ending or name, or as code or notes at the root of a project
       that keeps all its code in folders; none that the owner's words name. Where the reading names
       a fault (three at most) or a new file looks like a leftover, a call of the platform's, which
-      runs nothing, says so and the Run goes back to its work; that takes none of the check's
-      tries, and the model reads it as the platform's words, never as its user's and never as a
+      runs nothing, says so and the Run goes back to its work; that takes nothing from the check's
+      one return, and the model reads it as the platform's words, never as its user's and never as a
       call of its own, with the ask to give its whole final answer again, reasons included. A
       change is read only where the Run itself changed more than documents and has eight steps
       left, once in a Run (a worker that takes the Run over reads it again only where the reading

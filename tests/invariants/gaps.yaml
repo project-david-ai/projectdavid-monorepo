@@ -2868,10 +2868,12 @@ gaps:
     resolution: >-
       Closed 2026-12-23 (spec 016 T118 to T120). The project's tests are the measure: they are code of
       the session, so a program there could forge what they say, and what no test looks at is not seen.
+      Changed 2026-12-25 (T228): what the tests show is told below the reply and ends no Run as failed;
+      a test that fails now sends the model back to it once.
     regression_tests:
       - test_coding_check.py::test_a_run_that_changed_its_workspace_completes_once_the_projects_tests_have_passed
-      - test_coding_check.py::test_work_that_does_not_pass_goes_back_to_the_model_with_what_was_found
-      - test_coding_check.py::test_a_run_whose_work_never_passes_ends_as_not_verified_whatever_its_model_says
+      - test_coding_check.py::test_a_test_that_fails_now_sends_the_model_back_once_with_what_was_found
+      - test_coding_check.py::test_work_that_still_fails_after_its_one_return_completes_and_says_so_below
       - test_coding_check.py::test_a_test_that_passed_before_and_fails_now_is_named_whoever_wrote_it
       - test_coding_check.py::test_a_new_test_that_passes_without_the_change_shows_nothing
   - id: GAP-98
@@ -2939,7 +2941,7 @@ gaps:
     resolution: >-
       Closed 2026-12-23 (spec 016 T124). Found with the command line client on the complete stack.
     regression_tests:
-      - test_coding_check.py::test_a_run_whose_work_never_passes_ends_as_not_verified_whatever_its_model_says
+      - test_coding_progress.py::test_the_sdks_reader_tells_why_a_run_was_stopped
   - id: GAP-101
     severity: high
     status: closed

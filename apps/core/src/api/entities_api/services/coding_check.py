@@ -1,17 +1,17 @@
-"""What the check of a coding Run's work means for the Run (spec 016, contracts/work-check.md).
+"""What the platform's run of the tests tells of a coding Run's work (spec 016, contracts/work-check.md).
 
-A Run that may change its workspace ends as completed only after the project's own tests ran on
-what it made of it, and on what the Runs before it left without a check that passed (INV-COD-41).
-The program that runs them is the sandbox's: it finds the test command in the project's files, runs
-the tests on the work and, where one fails, on the state that the thread began with, and says what
-happened (``check_guest.py``). Here is decided what follows: the Run ends, the model is sent back to
-its work and told why, or, after ``RETURNS`` times, the Run ends as failed with a fixed text that
-begins with "Not verified" (INV-COD-42).
+Before a Run that may change its workspace ends, the platform runs the tests near what it changed,
+and near what the Runs before it left without a check that passed (INV-COD-41). The program that
+runs them is the sandbox's: it finds the test command in the project's files, runs the tests near the
+change on the work and, where one fails, on the state that the thread began with, and says what
+happened (``check_guest.py``). What it says informs the owner and the model and decides nothing: no
+Run is failed for it. Only where a test that passed before fails now is the model sent back to its
+work, once, to repair it or to say why the new behaviour is right (INV-COD-42).
 
 Nothing here takes the model's word for a result. Its reply is read for two lines only, in which it
-gives a reason where a test cannot decide; they excuse what they name and nothing else, and the
-owner is shown them (INV-COD-43). Nothing that the tests said is stored with the Run's Actions or
-its ledger (INV-COD-10): the thread has it, as it has every tool's answer.
+gives a reason where no test shows a change or where it changed a test; they stand beside what the
+tests showed, for the owner to judge (INV-COD-43). Nothing that the tests said is stored with the
+Run's Actions or its ledger (INV-COD-10): the thread has it, as it has every tool's answer.
 """
 
 from __future__ import annotations
@@ -29,10 +29,10 @@ from src.api.entities_api.utilities import safe_errors
 #: The operations of the check's two calls, as their Actions keep them.
 PLAN = coding_tool.PLAN_CHECK
 RUN = coding_tool.CHECK
-#: How often a Run is sent back to its work by the check before it ends as not verified; and one
-#: that changed nothing itself, which its owner may only have asked something.
-RETURNS = 5
-RETURNS_IDLE = 1
+#: How often a Run is sent back to its work for a test that passed before and fails now. Nothing else
+#: that a check finds sends it back, and a Run that changed nothing itself, which its owner may only
+#: have asked something, is not sent back at all.
+RETURNS = 1
 #: How often the platform runs the tests for one end of a Run when it got no answer or could not
 #: start them, which no reply of the model's changes, and how long it waits before the next try.
 TRIES = 2
@@ -46,7 +46,7 @@ NOT_AGAIN = "# nothing was done since the last check of the platform"
 COMMENT = "  # the platform checks the work"
 #: What the platform's call is for, for whoever follows the work. The model is not sent the call,
 #: only what it found (``coding_condensation.PLATFORM_CALL``).
-NOTE = "Check that the work passes the project's tests"
+NOTE = "Run the tests near the change"
 SHOWN = 5
 
 #: How much of the project's tests a passed check saw, as the client reads it in the frame that ends
@@ -99,14 +99,13 @@ class Past:
 
     #: A call that can change the workspace was made: without one there is nothing to check.
     worked: bool = False
-    #: How often the check has sent the Run back to its work.
+    #: How many checks of this Run found a test failing that passed before: after the first, the
+    #: model is not sent back again.
     returned: int = 0
-    #: The tests of the last check brought the session to a limit: the next one leaves the whole
-    #: suites out.
-    ended: bool = False
     #: Why the last check did not pass, when nothing was done since then that can change it.
     stands: str = ""
-    #: The first Run before this one whose work no check has passed: it is this one's to prove too.
+    #: The first Run since the last one that completed whose work is open: it is checked with this
+    #: one's.
     from_run: Optional[str] = None
     #: A check was made in this Run already.
     checked: bool = False
@@ -125,7 +124,7 @@ class Past:
 
 def past(run_id: str) -> Past:
     """What was done and checked so far: from the stored Actions, so that a new worker goes on
-    counting, and the next Run of the thread goes on where one ended without a check that passed.
+    counting, and the next Run of the thread goes on where one ended without completing.
     """
     from src.api.entities_api.db.database import SessionLocal
     from src.api.entities_api.models.models import Run
@@ -147,8 +146,8 @@ def past(run_id: str) -> Past:
 
 def _open_before(db: Any, run: Any) -> List[Any]:
     """The Runs of the thread, the oldest first, that could change its workspace and that came after
-    the last one that ended as completed: what that one left has passed its check. The others have
-    all ended, for a thread has one Run at a time."""
+    the last one that ended as completed: what the tests showed of that one's work stands below its
+    reply. The others have all ended, for a thread has one Run at a time."""
     from src.api.entities_api.models.models import Run
 
     before = (
@@ -203,22 +202,20 @@ def _after_calls(db: Any, run_id: str, found: Past) -> Past:
 
 
 def _after(found: Past, result: Mapping[str, Any], ahead: bool = False) -> Past:
-    """One check's result added to what was before it; ``ahead``: no reply had asked for it."""
+    """One check's result added to what was before it; ``ahead``: no reply had asked for it, as
+    Runs of an earlier release checked their work before their steps ran out."""
     kept = result.get("check")
     kept = kept if isinstance(kept, dict) else {}
     error, passed = kept.get("error"), kept.get("passed") is True
     return replace(
         found,
-        # one that the platform made ahead of the end takes no try from the Run, nor does one that
-        # it repeats for a fault of its own
+        # one that the platform made ahead of the end does not count
         returned=found.returned
         + (
-            not passed
+            error == safe_errors.UNVERIFIED_FAILURES
             and not ahead
             and kept.get("ahead") is not True
-            and kept.get("again") is not True
         ),
-        ended=kept.get("ended") is True,
         stands=error if error in STANDING else "",
         checked=True,
         passed=str(kept.get("mark") or "") if passed else "",
@@ -269,14 +266,14 @@ EARLIER_WORK = (
 
 @dataclass(frozen=True)
 class Problem:
-    """One thing that keeps the work from being done."""
+    """One thing that the tests do not bear out."""
 
-    #: The fixed text with which the Run ends when it is never put right.
+    #: The fixed text that the check's record keeps of it.
     error: str
     #: What is so, for the owner and the model.
     fact: str
-    #: What the model can do about it.
-    advice: str
+    #: What the model can do about it, where it is asked to: a test that fails now.
+    advice: str = ""
 
 
 @dataclass(frozen=True)
@@ -290,8 +287,6 @@ class Verdict:
     output: str = ""
     #: What the check's Action keeps for the next one.
     kept: Optional[Dict[str, Any]] = None
-    #: A new attempt of the model changes nothing: the owner said no, or the check cannot run.
-    final: bool = False
     #: How much of the tests a passed check saw.
     checked: str = ALL
     #: A fault of the platform's own cut the check short: another try of it may show the result,
@@ -306,49 +301,43 @@ class Verdict:
     def error(self) -> str:
         return self.problems[0].error if self.problems else ""
 
-    def ahead(self) -> str:
-        """What the model reads of a check that no reply of its own has asked for."""
-        begin = "The steps of this task run out soon, so the platform checked the work as it is"
-        if self.passed:
-            return (
-                f"{begin}. The check passed. {self.told} If the task needs nothing more, reply now, "
-                "without a tool call."
-            )
-        return self._found(
-            f"{begin} and found:",
-            "Put this right with the steps that are left, finish the task, and reply without a tool "
-            "call: the check runs again then, and without a passing one the task ends as not "
-            "verified.",
-        )
+    @property
+    def broke(self) -> bool:
+        """Whether a test that passed before this task fails now. A result that does not count,
+        because files changed while the tests ran, says nothing of that."""
+        return self.error == safe_errors.UNVERIFIED_FAILURES
 
-    def _found(self, begin: str, go_on: str) -> str:
-        lines = [begin]
-        lines += [f"- {problem.fact} {problem.advice}" for problem in self.problems]
+    def _found(self, begin: str, facts: Iterable[str], go_on: str) -> str:
+        lines = [begin, *(f"- {fact}" for fact in facts)]
         if self.told:
             lines += ["", self.told]
         if self.output:
             lines += ["", self.output]
         return "\n".join([*lines, "", go_on])
 
-    def answer(self, tries: int, own: bool = True) -> str:
-        """What the model reads as the answer of the check, which it has had ``tries`` times.
-        Without a change of its ``own`` in this Run it is not told to make one: its owner may have
-        asked for something else than the work that is still open."""
-        if self.passed:
-            return f"The check of the platform passed. {self.told}"
+    def answer(self, asks: bool, own: bool = True) -> str:
+        """What the model reads as the answer of the check. ``asks``: a test that passed before
+        fails now, and the model is sent back to it, once in a Run; nothing else that a check finds
+        asks anything of it. Without a change of its ``own`` in this Run the check is told as one of
+        the work that the thread holds."""
+        begin = "The platform ran the tests near your change"
         if not own:
+            begin = f"{EARLIER_WORK} The platform ran the tests near it"
+        if asks:
+            broke = safe_errors.UNVERIFIED_FAILURES
             return self._found(
-                f"{EARLIER_WORK} The platform checked it and found:",
-                "If the user wants that work finished, go on with it, and reply without a tool call "
-                "when it is done: the check runs again then. If the user asked for something that "
-                "needs no change, change nothing and give your reply again: the task ends then, and "
-                "the user is told that the earlier work is not verified.",
+                f"{begin} and found:",
+                (f"{p.fact} {p.advice}" for p in self.problems if p.error == broke),
+                "This does not hold the task back. When you are done, reply without a tool call, "
+                "your whole final answer again: the task ends with it.",
             )
+        if self.passed:
+            return f"{begin}. {self.told}"
         return self._found(
-            "The task is not done yet. The platform checked the work and found:",
-            "Go on with the task, and reply without a tool call when it is done: the check runs "
-            f"again then. This was try {tries} of {RETURNS + 1}; without a passing one the task ends "
-            "as not verified.",
+            f"{begin} and found:",
+            (p.fact for p in self.problems),
+            "This is for your information: nothing is asked of you, and the task does not depend "
+            "on it.",
         )
 
     def line(self, own: bool = True) -> str:
@@ -373,7 +362,7 @@ def standing(found: Past, given: Mapping[str, bool]) -> Optional[Verdict]:
     what = found.stands.removeprefix(safe_errors.UNVERIFIED)
     fact = f"Nothing was done since the last check, so its result stands: {what}"
     return Verdict(
-        problems=(Problem(found.stands, fact, "Its answer says what to do."),),
+        problems=(Problem(found.stands, fact, "That answer names them."),),
         kept={"passed": False, "error": found.stands},
     )
 
@@ -384,26 +373,23 @@ def proven(found: Past, plan: Mapping[str, Any]) -> bool:
     return bool(found.passed) and found.passed == plan.get("mark")
 
 
-def verdict_of(
-    result: Mapping[str, Any], given: Mapping[str, bool], ended: bool = False
-) -> Verdict:
-    """What follows from the session's answer to the run of the tests; ``ended`` when the one
-    before it ended the session, so that this one left the whole suites out."""
+def verdict_of(result: Mapping[str, Any], given: Mapping[str, bool]) -> Verdict:
+    """What follows from the session's answer to the run of the tests."""
     if result.get("outcome") == "refused":
         return _refused(result)
     if "check" not in result:
         return SESSION_ENDED if result.get("at_limit") is True else NO_RESULT
-    return judge(result["check"], given, ended)
+    return judge(result["check"], given)
 
 
 def _refused(result: Mapping[str, Any]) -> Verdict:
     """The sandbox did not take the call, for a reason in fixed words of its own."""
     why = f"The project's tests were not run. {result.get('text') or ''}".strip()
-    problem = Problem(safe_errors.UNVERIFIED_NOT_RUN, why, "")
+    problem = Problem(safe_errors.UNVERIFIED_NOT_RUN, why)
     return Verdict(problems=(problem,), kept={"passed": False})
 
 
-def judge(facts: Any, given: Mapping[str, bool], ended: bool = False) -> Verdict:
+def judge(facts: Any, given: Mapping[str, bool]) -> Verdict:
     """What follows from the facts of a check, with the reasons that the reply gives."""
     if not isinstance(facts, Mapping) or facts.get("unavailable") is not False:
         return CANNOT_RUN
@@ -412,7 +398,7 @@ def judge(facts: Any, given: Mapping[str, bool], ended: bool = False) -> Verdict
     ]
     stopped = _stopped(suites)
     # where all that is missing is a pytest that the project's Python does not have, installing it
-    # is the owner's part, and further tries of the model would be paid for nothing
+    # is the owner's part, and no test of the task's own would change the result
     missing = [_without_pytest(suite) for suite in suites if suite.get("unrun_all")]
     problems = [
         *_moved(facts),
@@ -428,9 +414,13 @@ def judge(facts: Any, given: Mapping[str, bool], ended: bool = False) -> Verdict
             else _no_test_of_its_own(facts, suites)
         ),
     ]
-    if not problems and not any(_showed(suite) for suite in suites):
+    if not any(_showed(suite) for suite in suites):
         # also where the reply says why a command's tests are gone: nothing has looked at the work
-        problems = [NOTHING_RAN]
+        if not problems:
+            problems = [NOTHING_RAN]
+        elif suites and not any(_last(suite) for suite in suites):
+            # only tests near a change run, and there may be none: the owner reads that too
+            problems.append(NOTHING_RAN)
     # for the next check: why this one did not pass, or which state of the work has passed
     kept = {"error": problems[0].error} if problems else {}
     checked = ALL
@@ -441,14 +431,13 @@ def judge(facts: Any, given: Mapping[str, bool], ended: bool = False) -> Verdict
         if facts.get("mark"):
             kept["mark"] = facts["mark"]
     said = {problem.fact for problem in problems}
-    told = [text for text in _told(facts, suites, given, ended) if text not in said]
+    told = [text for text in _told(facts, suites, given) if text not in said]
     return Verdict(
         problems=tuple(problems),
         told=" ".join(told),
         output=str(facts.get("output") or "").strip(),
         kept={"passed": not problems, **kept},
         checked=checked,
-        final=bool(problems) and all(problem in missing for problem in problems),
     )
 
 
@@ -540,7 +529,6 @@ def _moved(facts: Mapping[str, Any]) -> List[Problem]:
         Problem(
             safe_errors.UNVERIFIED_MOVED,
             "Files of the workspace changed while the tests ran, so the result does not count.",
-            "Stop what still writes to the workspace, or wait for it, also in the background.",
         )
     ]
 
@@ -572,8 +560,8 @@ def _new_failures(suite: Mapping[str, Any]) -> List[Problem]:
     if suite.get("before") and not suite.get("whole"):
         fact += " The tests ran as they were before it."
         advice = (
-            "The work has to pass the earlier tests as well. Only where the task itself asks for "
-            "that change, say why in your reply, in a line `Changed tests: <why>`."
+            "Repair the work. Only where the task itself asks for that change, say why in your "
+            "reply, in a line `Changed tests: <why>`."
         )
     return [Problem(safe_errors.UNVERIFIED_FAILURES, fact, advice)]
 
@@ -584,9 +572,6 @@ def _stopped(suites: List[Mapping[str, Any]]) -> List[Problem]:
         Problem(
             safe_errors.UNVERIFIED_NOT_RUN,
             f"{_shown(suite)} stopped at a failure, so the tests behind it did not run.",
-            "Repair what fails. Where it failed before this task too, take out of the recipe or "
-            "script behind the command what stops it there, and say why in your reply, in a line "
-            "`Changed tests: <why>`.",
         )
         for suite in suites
         if suite.get("stopped")
@@ -600,8 +585,6 @@ def _silent(facts: Mapping[str, Any], suites: List[Mapping[str, Any]]) -> List[P
             Problem(
                 safe_errors.UNVERIFIED_NO_TESTS,
                 "No way to run tests was found in this project.",
-                "Add tests for the work, and declare how they run where the project's tools look "
-                "for it: a test file that pytest finds, or the test script in package.json.",
             )
         ]
     asked = [suite for suite in suites if _last(suite)]
@@ -618,12 +601,6 @@ def _silent(facts: Mapping[str, Any], suites: List[Mapping[str, Any]]) -> List[P
             else Problem(
                 safe_errors.UNVERIFIED_NOT_RUN,
                 f"{_shown(suite)} showed no test that ran{_how_it_ended(suite)}.",
-                _last(suite).get("full")
-                and "Stop what else runs in the session, or let the tests need less memory."
-                or suite.get("unrun")  # Python's own runner stands in for pytest
-                and "pytest is not installed here: write the tests of this task "
-                "as `unittest.TestCase` classes, which run without it."
-                or "Install or repair what it needs, so that the project's tests run.",
             )
         )
         for suite in (needed or silent)[:1]
@@ -636,14 +613,11 @@ def _without_pytest(suite: Mapping[str, Any]) -> Problem:
         safe_errors.UNVERIFIED_NOT_RUN,
         f"{_shown(suite)} ran none of the project's test files: pytest is not installed in this "
         "project's Python.",
-        "Only the project's owner can put this right, by installing pytest where the tests run.",
     )
 
 
 NOTHING_RAN = Problem(
-    safe_errors.UNVERIFIED_NOT_RUN,
-    "None of the project's tests ran.",
-    "Add tests near the change that run by themselves.",
+    safe_errors.UNVERIFIED_NOT_RUN, "None of the project's tests ran."
 )
 
 
@@ -671,19 +645,11 @@ def _earlier_tests(suites: List[Mapping[str, Any]]) -> List[Problem]:
             "The earlier version of tests that this task changed or removed fails now: "
             f"{_names(failed)}."
         )
-        advice = (
-            "If the task asks for the new behaviour, say why in your reply, in a line "
-            "`Changed tests: <why>`. If it does not, make the earlier tests pass."
-        )
         if suite.get("removed"):
             fact = f"This task removed every test of {_shown(suite)}."
             if failed:
                 fact += f" Run as they were, these fail now: {_names(failed)}."
-            advice = (
-                "If the task asks for that, say why in your reply, in a line "
-                "`Changed tests: <why>`. If it does not, restore them."
-            )
-        problems.append(Problem(safe_errors.UNVERIFIED_CHANGED_TESTS, fact, advice))
+        problems.append(Problem(safe_errors.UNVERIFIED_CHANGED_TESTS, fact))
     return problems
 
 
@@ -691,10 +657,6 @@ def _no_test_of_its_own(
     facts: Mapping[str, Any], suites: List[Mapping[str, Any]]
 ) -> List[Problem]:
     added = [suite["added"] for suite in suites if suite.get("added")]
-    advice = (
-        "Add a test that fails without the change and passes with it, for each requirement that a "
-        "test can show. If none can, say why in your reply, in a line `No new test: <why>`."
-    )
     if any(tests.get("fail_before") for tests in added):
         return []
     if not facts.get("tests"):
@@ -715,7 +677,7 @@ def _no_test_of_its_own(
         )
     else:
         return []
-    return [Problem(safe_errors.UNVERIFIED_NO_NEW_TEST, fact, advice)]
+    return [Problem(safe_errors.UNVERIFIED_NO_NEW_TEST, fact)]
 
 
 # -- what is told of the runs --------------------------------------------------------------------
@@ -760,7 +722,7 @@ def _before_told(suite: Mapping[str, Any], given: Mapping[str, bool]) -> str:
     return f"{changed}. With that as it was before: {did}."
 
 
-def _suite_told(suite: Mapping[str, Any], ended: bool = False) -> str:
+def _suite_told(suite: Mapping[str, Any]) -> str:
     name, whole, near = _shown(suite), suite.get("whole"), suite.get("near")
     if suite.get("before") and not whole:
         if suite.get("new_count"):  # there was no need for more
@@ -788,11 +750,7 @@ def _suite_told(suite: Mapping[str, Any], ended: bool = False) -> str:
             said += f" (in {parts:,} parts: the session has too little memory for all at once)"
         return said + "."
     if _counted(near):
-        why = ", because the session ended when they did" if ended else ""
-        return (
-            f"{name}, only the tests near the change: {_numbers(near)}. The others did not run"
-            f"{why}."
-        )
+        return f"{name}, only the tests near the change: {_numbers(near)}. The others did not run."
     return f"{name} did not run: the time was up." if suite.get("left_out") else ""
 
 
@@ -827,7 +785,6 @@ def _told(
     facts: Mapping[str, Any],
     suites: List[Mapping[str, Any]],
     given: Mapping[str, bool],
-    ended: bool = False,
 ) -> Iterable[str]:
     """What ran and what the owner should know of it, in short sentences."""
     reasoned = given.get("changed_tests")
@@ -840,7 +797,7 @@ def _told(
             f"{_names(facts['ignored'])}."
         )
     for suite in suites:
-        yield from filter(None, [_suite_told(suite, ended)])
+        yield from filter(None, [_suite_told(suite)])
         if suite.get("unrun"):
             yield (
                 "Python's own runner stood in for pytest, which is not installed in this "
@@ -926,11 +883,9 @@ CANNOT_RUN = Verdict(
         Problem(
             safe_errors.UNVERIFIED_UNAVAILABLE,
             "The project's tests could not be started in this session.",
-            "",
         ),
     ),
     kept={"passed": False},
-    final=True,
     platform=True,
 )
 #: The tests ran, and nobody heard how they did: that is a fault of the platform's or the end of a
@@ -941,7 +896,6 @@ NO_RESULT = Verdict(
             safe_errors.UNVERIFIED_UNAVAILABLE,
             "The platform got no answer from the session that ran the project's tests, which says "
             "nothing of the work.",
-            "If the session is new, install again what the tests need.",
         ),
     ),
     kept={"passed": False},
@@ -952,21 +906,17 @@ SESSION_ENDED = Verdict(
         Problem(
             safe_errors.UNVERIFIED_ENDED,
             "The session ended while the project's tests ran, at one of its limits, most likely "
-            "that of its memory.",
-            "What was installed in it is gone: install again what the tests need. Next time only "
-            "the tests near the change run.",
+            "that of its memory. What was installed in it is gone.",
         ),
     ),
-    kept={"passed": False, "ended": True},
+    kept={"passed": False},
 )
 NOT_APPROVED = Verdict(
     problems=(
         Problem(
             safe_errors.UNVERIFIED_NOT_APPROVED,
             "The test run was not approved.",
-            "",
         ),
     ),
     kept={"passed": False},
-    final=True,
 )

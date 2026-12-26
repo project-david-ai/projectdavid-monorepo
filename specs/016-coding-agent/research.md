@@ -1081,6 +1081,10 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   called a tool), a syntax check after each edit (no syntax error in the 1,050 calls), several edits in one call (3 of
   57 edits failed, each because the text was not found) and a smaller output cap (12,000 characters would cut about 8%
   of the tool text, which the model would ask for again).
+- **E128** (2026-12-25, what the platform's check did in recorded runs of real tasks with a real model) In 25 runs no
+  check turned a wrong change into a right one; in one, a model that was sent back for a missing test replaced a change
+  that had been right with one that was not. In the last ten of these runs about a quarter of the time went into the
+  platform's runs of the tests, most of it into whole suites. A test sees only what it asks for.
 
 
 ## 3. Outside facts (read 2026-12-17)
@@ -3521,6 +3525,15 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   (a formatter run over an old file rewrites lines that the task did not touch): a sentence and not a check, for the
   platform cannot tell every project's style, and the reading names leftovers in any case. Alternative: linters that the
   platform runs (worth doing next, and a change of the sandbox's image).
+- **D151 The check of a coding Run's work informs and decides nothing (T228 to T232, 2026-12-25, E128).** Before a
+  reply ends a Run, the platform runs the tests near the change and says below the reply what they showed; no Run fails
+  for it, and no work is checked before a reply says that it is done. The one thing that sends a model back is a test
+  that passed before and fails now, once: that is news that the model lacks and can act on. A test sees only what it
+  asks for, so a condition built on tests proves less than it says, while a demand for more proof costs time and can
+  move a model away from a right change. Alternatives: the whole suites as information only (they took most of the
+  check's time); a setting that makes the tests a condition again (not asked for). The price: a change that breaks a
+  test far from it is not seen by the platform, and the line below the reply says that only a part of the tests ran.
+  The sandbox can still run every test; the platform's request decides.
 
 ## 5. Relation to each bounded context
 

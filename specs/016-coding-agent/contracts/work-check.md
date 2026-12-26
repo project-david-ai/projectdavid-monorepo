@@ -1,12 +1,12 @@
-# Contract: the check before a coding Run may end (tasks T118 to T120)
+# Contract: the check before a coding Run ends (tasks T118 to T120, T228 to T232)
 
-Built on 2026-12-23 (GAP-97; research E71 to E73, D106 to D108). A coding Run that may have changed its
-workspace ends as completed only after the platform itself has run the project's own tests on the work
-(INV-COD-41), has held them against the state that the thread began with (INV-COD-42), and has seen a test
-of the work itself or a reason for having none (INV-COD-43). Work that an earlier Run of the thread left
-without such a check is the next one's to prove. The model's words decide nothing: it does not
-name the command, does not run the check and does not report its result. A model that does not come to an end
-is told what is missing while it has steps left for it.
+Built on 2026-12-23 (GAP-97; research E71 to E73, D106 to D108) and changed on 2026-12-25 (tasks T228 to T232;
+research E128, D151): what the check shows informs and decides nothing. Before a coding Run that may have changed
+its workspace ends, the platform itself runs the project's tests near the change (INV-COD-41), holds them against
+the state that the thread began with (INV-COD-42), looks for a test of the work itself or a reason for having none
+(INV-COD-43), and says below the reply what it saw. Work that an earlier Run of the thread left without ending as
+completed is checked with the next one's. The model's words decide nothing about what that line says: it does not
+name the command, does not run the check and does not report its result.
 
 The rule holds for coding Runs only. A Run without the coding tool, a Run in plan mode and an explorer
 have no check.
@@ -24,7 +24,8 @@ engine keeps that reply back and decides in this order:
 2. **What is there to check?** An Action of the platform's own, `coding.check`, asks the session what was
    changed and which commands run the project's tests. It runs nothing of the project. When nothing
    changed, the Run ends as before. When only documents changed, it ends as before too, with a line that says
-   so. When the session does not answer, it is asked once more, and the Run then ends as not verified.
+   so. When the session does not answer, it is asked once more, and the Run then completes with that told below
+   its reply.
 
    A *document* is known by all of its name, for what counts as one is tested by nobody: Markdown and other
    text, pictures, and a licence, a change log and the like without an ending of their own. `changes.py` is
@@ -37,21 +38,20 @@ engine keeps that reply back and decides in this order:
 3. **The change is read, once.** Before the tests, and once in a Run, the change that the Run made is read by a
    call of the Run's model that has seen nothing of the Run (section 8). Where that finds something, the Run goes
    back to its work and the tests run at its next reply without a tool call.
-4. **The tests.** A `terminal` call of the platform runs them (section 3). It stands in the thread and in the
+4. **The tests.** A `terminal` call of the platform runs those near the change (section 3). It stands in the thread and in the
    client's stream like any other call, with a note that says what it is for, and its Action has the operation
    `check`.
 
-**Work stays open until a check has passed it**, whichever Run made it. A Run that ended as completed has
-passed the check of all that was there. One that was cut off, was stopped or ended as not verified has not,
-and the next Run that can change the workspace answers for that work and for its own. The service keeps, in
+**Work stays open until a Run has completed with it.** A Run that ended as completed has told below its reply
+what the check showed of all that was there. One that was cut off or was stopped, or that ran out of steps, has
+not, and the next Run that can change the workspace has that work checked with its own. The service keeps, in
 digests, the state in which each Run found the workspace, and Core names the first Run whose work is open: what
-differs from the state that this one found is to be proved. So what a check has passed is not proved again.
-Where the service has no record of that state, the whole difference to the state that the thread began with is to
-be proved.
+differs from the state that this one found is checked. So what was told once is not checked again. Where the
+service has no record of that state, the whole difference to the state that the thread began with is checked.
 
 **The starting state** that the tests are held against is the one before the open work. For the first Run of a
-thread it is the state that the thread began with; for a later one it has in it what earlier Runs had changed and a
-check has passed. It is made by giving the files of the open work what they held before it. For that the service
+thread it is the state that the thread began with; for a later one it has in it what earlier Runs that completed had
+changed. It is made by giving the files of the open work what they held before it. For that the service
 keeps, beside the state that the thread began with, what the changed files held when a Run began: up to 2 MiB for
 each Run, small files first, and for the eight newest Runs of a thread ([workspace-session.md](workspace-session.md),
 section 1).
@@ -65,16 +65,15 @@ in for the whole, and the result says so. On that one every test fails that an e
 So a test that the project had shows nothing there, and the Run goes back to its model for a test of the change or
 a reason; a new test counts when it fails there, and a failure does not when it fails there too.
 
-**A Run that changed nothing itself**, and finds such work, is checked like any other: its `completed` would be
-read as a word about that work. But its owner may only have asked a question. So it is sent back once and not
-five times, its model is told to go on with the work only if the user wants it finished, and the line below the
-reply says that the work is an earlier one's. From the first change of its own on, it has all the tries.
+**A Run that changed nothing itself**, and finds such work, has it checked like any other: its `completed` would be
+read as a word about that work. But its owner may only have asked a question, so it is not sent back to that work,
+and the line below its reply says that the work is an earlier one's.
 
 **A result stands until something is done.** After a check whose tests did not bear the work out, nothing but a
 call that can do something, a reason in the reply (section 5) or another command of the owner's can change what
 they show. Without one they do not run again: the call says that the last result stands, asks nobody for
-approval and counts as a try. That holds from one Run to the next too. A check that did not get to a result, or
-under which files changed, is made again.
+approval. That holds from one Run to the next too. A check that did not get to a result, or under which files
+changed, is made again.
 
 **What has passed is not tested again while it is the same.** The session gives a state of the work a name: a
 digest of what is changed, of what it is compared with, of the files that the repository ignores (their sizes and
@@ -82,30 +81,23 @@ times), of which files may be run, and of the packages that are installed in the
 them down (caches and what else tools write are left out). The Action of a check that has
 passed keeps that name. When a reply comes and the work still has it, no test runs again, whatever was called in
 between, and the Run completes with what that check had shown. The next Run of the thread does the same: a Run
-whose steps were used up after a check that passed has failed, and its work has not. Another command of the
+that was cut off after a check that passed has not completed, and its work has not to be tested again. Another command of the
 owner's begins anew. A sandbox service of an older release gives no name, and then the tests run again. A pass of
 which the result says that only a part of the tests ran stands as well: in the same time the same tests would get no
 further, and what did not run is told with each reply that stands on it.
 
-**The check comes in time.** A model that never says that it is done would have its work looked at by nobody, and
-one that says so with its last step could put nothing right. So the platform checks the work of its own accord,
-once, when the last quarter of a Run's steps begins: behind the results of that turn, as a call like that of any
-other check. The model reads what is missing and that it should reply once that is put right, or that the check
-has passed and that it may reply now. No reply has asked for this check, so it takes none of the five tries, also
-where its owner says no to it or it ends with no result.
-Where the Run has changed nothing itself by then, or only documents, it is made behind the next calls that show a
-change of a file. It is left out where its answer would be of no use: in a Run of fewer than eight steps and in
-one whose work was checked before.
+**No check before the end.** The platform checks nothing before a reply says that the Run is done (before T229 it
+also checked once, of its own accord, when the last quarter of a Run's steps began).
 
 A Run whose steps run out before anything showed that its work is right ends as out of steps, and below it the
 platform says so: that the last check of its work did not pass, or that the finished work was never checked. The
 last words of its model may claim more. Nothing is said where the Run changed nothing, or where the last check
 passed and nothing was done since.
 
-The check takes no step of the Run's budget, and it is also made after the last step. A turn whose check did
-not pass ends like every turn with a call: with its checkpoint, and with the owner's messages that came
-meanwhile (section 8 of [coding-tools.md](coding-tools.md)). Those that arrive during a check that passes are
-told as `left`.
+The check takes no step of the Run's budget, and it is also made after the last step. A turn whose check sent the
+model back ends like every turn with a call: with its checkpoint, and with the owner's messages that came
+meanwhile (section 8 of [coding-tools.md](coding-tools.md)). Those that arrive during another check are told as
+`left`.
 
 ## 2. Which command runs the tests
 
@@ -139,20 +131,18 @@ tests (section 3), which needs the reason. Their earlier version still runs on t
 one in part. Where no command that runs shows a test that ran, the check does not pass, whatever the reply says:
 nothing has looked at the work.
 
-A project may have several commands. All that hold a file that the Run changed run, up to fifty; of the others as
-many as make twelve in all, and the reply says how many did not run. First run those of the languages that the
-Run changed. Where pytest is not installed, Python's own runner takes its place. It runs only tests of
+A project may have several commands. All that hold a file that the Run changed run, up to fifty; of the others
+as many as make twelve in all, and the reply says how many did not run. First run those of the languages that
+the Run changed. Where pytest is not installed, Python's own runner takes its place. It runs only tests of
 `unittest.TestCase`, in files that its search finds, so what it left out is told: every test file from before
 the work, and every one of the Run's own, of which it did not run every test is named, and the check is one in
-part. A file is one of these when no test of it was seen to run on the work, also not by name, although all tests
-ran, or when it holds a test that only pytest takes, a function of the module or a class that stands on no other.
-Nor can a file show the change of which nothing ran on the work: one that Python's own runner cannot load with the
-starting code is for that no test that fails without the change. For this the runner is asked to name each test
-that it runs (`-v`). Where nothing ran of a project that had no test before the work, the model is told that its
-tests run here as `unittest.TestCase` classes. Where it ran none of the
-test files that were there before the work, the command has shown none of the project's tests, and where that is
-all that keeps the Run from completing, the Run ends at once: installing pytest is for the project's owner,
-and further tries of the model would be paid for nothing (GAP-141).
+part. A file is one of these when no test of it was seen to run on the work, also not by name, although all
+tests ran, or when it holds a test that only pytest takes, a function of the module or a class that stands on no
+other. Nor can a file show the change of which nothing ran on the work: one that Python's own runner cannot load
+with the starting code is for that no test that fails without the change. For this the runner is asked to name
+each test that it runs (`-v`). Where it ran none of the test files that were there before the work, the command
+has shown none of the project's tests: the check does not pass, and the line below the reply says why.
+Installing pytest is for the project's owner, and nothing of it is asked of the model (GAP-141).
 
 **Which files hold tests** is a matter of the runner. The usual names count for all of them (`test_*.py`,
 `*.test.js`, `*_test.go` and so on), and beside them those that a project's runner takes: every script below
@@ -173,20 +163,25 @@ that its shell has set up, and in a view of the workspace of its own: an overlay
 What the tests write is gone with the stage. The starting state is mounted read-only in an empty folder that
 the environment has: `/mnt`, else `/srv` or `/media` (workspace-session.md, section 5).
 
+The platform asks for the tests near the change and no more (T229): the stages below, but for the two marked
+*(all)*, which the sandbox runs only when it is asked for every test of the project, as the platform does not. So
+a command that runs no single files (a `Makefile`, a script) runs nothing for the platform's check, and the line
+below the reply says what the check saw without it.
+
 | Stage | What it settles |
 |---|---|
 | the tests that the Run wrote or changed, first and by themselves | they pass on the work |
 | the tests near the change: those whose name or imports point at a changed file | new failures are found early, and the whole suite then waits |
 | the Run's own tests on the code of the starting state | one that shows the change was seen to pass on the work and fails there |
 | the earlier version of tests that the Run changed or removed, on the new code, with what they ran with | what they guarded still holds |
-| all tests as they were before the work, on the new code, where the Run changed more of them than the stage before this one can ask for | what they guarded still holds |
-| **all tests of every command** | nothing that did not fail before fails now |
+| *(all)* all tests as they were before the work, on the new code, where the Run changed more of them than the stage before this one can ask for | what they guarded still holds |
+| *(all)* **all tests of every command** | nothing that did not fail before fails now |
 | tests that failed, on the starting state: these and no others, where the runner is pytest | what failed there too does not count |
 | new failures by themselves, up to two times | what then passes comes and goes: it is told and does not count |
 | what still fails, by itself on the starting state, up to two times | one that fails there as well, now and then or always, is not the change's |
 | when the Run wrote no test: the project's tests near the change, on the starting state | one that fails there each time and passes now shows the change |
 
-The whole suites come last and only when nothing is left that the model has to do first.
+The whole suites, where they are asked for, come last and only when nothing is left that the model has to do first.
 
 **What the tests run with is a part of them.** A test can be kept from failing without a word in its file: by
 settings that leave it out, by the value in the file that it compares with, by the line of a `Makefile` that starts
@@ -209,7 +204,7 @@ running needs the reason too: it would else be the one change of a test that cos
 is asked once more before it counts, for a test can fail by chance, also where the change is one of its setup.
 Only a test that is then seen to pass is let go, and this second look has the time of the whole suites.
 
-Where the Run changed or removed any of these, all tests of the command run twice on the new code: as they were before
+Where the Run changed or removed any of these and all tests are asked for, all tests of the command run twice on the new code: as they were before
 the work, without the Run's own, and then as the work leaves them. The first says that nothing is broken which the
 project's tests guarded. The second says that they all still run in what the Run made of them: a new `conftest.py`
 can break tests that nobody touched. With the reason in the reply the first is left out. A test of the Run's own is
@@ -296,7 +291,10 @@ into the workspace meanwhile makes the result worthless: the model is told to st
 
 ## 4. What follows
 
-| Found | What the Run ends with when it is never put right (`last_error`) |
+Nothing that the check finds, or cannot find, keeps a Run from completing (T228). The reply is stored with one
+line of the platform below it, and the check's record keeps the fixed text of what was found first:
+
+| Found | The record keeps |
 |---|---|
 | a test fails now that does not on the starting state, whoever wrote it | `Not verified: tests of the project fail that did not fail before this task.` |
 | no test was added or changed, or none of them was seen to fail without the change and to pass with it, no test that the project had did so either, and the reply gives no reason | `Not verified: no test shows the change, and the reply does not say why.` |
@@ -308,10 +306,9 @@ into the workspace meanwhile makes the result worthless: the model is told to st
 | the owner did not approve the run of the tests (approve mode) | `Not verified: the run of the project's tests was not approved.` |
 | the sandbox cannot run the check, or nobody heard what it found | `Not verified: the platform could not run the project's tests in this session.` |
 
-- **It passes.** The reply is stored with one line of the platform below it, and the Run completes:
-  what ran, how many tests passed, and everything that the owner should know (the list in section 6). Its first
-  words say how much the check saw, and so does `checked` in the frame that ends the Run; the check's record keeps
-  it too where it is not `all`:
+- **It passes.** The line says what ran, how many tests passed, and everything that the owner should know (the
+  list in section 6). Its first words say how much the check saw, and so does `checked` in the frame that ends the
+  Run; the check's record keeps it too where it is not `all`:
 
   | First words | `checked` | When |
   |---|---|---|
@@ -319,15 +316,18 @@ into the workspace meanwhile makes the result worthless: the model is told to st
   | `Checked in part by the platform:` | `part` | the time or the memory ran out, only the tests near the change ran, a command was left out, the work took away the tests of a command, a test module could not be loaded, the tests as they were before the work did not run to their end, a failure could not be judged, Python's own runner in pytest's place did not run every test of a file, or one command counted no test beside others that did |
   | `Run by the platform:` | `uncounted` | the command ended well and said of no test that it ran (section 3) |
   | `Checked by the platform:` | `documentation` | only documentation changed, so no tests were run |
-- **It does not pass.** The model reads what was found as the answer of the check: each fact with what it can
-  do about it, the output of the new failures (at most 20,000 characters), and which try this was. It goes
-  on, at most five times and within the Run's steps, or once when the Run changed nothing itself (section 1).
-  Then the Run ends as `failed` with the text of the first
-  fact; its last reply is stored with a line that begins with `Not verified by the platform:`.
-- **A refusal** goes back to the model like work that does not pass. **A sandbox that cannot run the check, and an
-  answer that was only lost**, are faults of the platform's: the tests are run once more, after five seconds and in
-  approve mode with another yes of the owner's, and the model is not asked and no try is taken. Where that fails too
-  the Run ends at once: nothing that the model could do would change it.
+
+  As the platform asks for the near tests only, a check of a project that has tests beyond them is one in part.
+- **It does not pass.** The line begins with `Not verified by the platform:` and says each fact, and the frame that
+  ends the Run has no `checked`.
+- **A test fails now that passed before**, in a result that counts (files that changed under the tests make it
+  count for nothing). Once in a Run, when the Run changed something itself and has a step left, the model reads it
+  first, as the answer of the check: each failing test with what it can do about it, the output of the new failures
+  (at most 20,000 characters), and that this does not hold the task back. It goes on, and its next reply without a
+  tool call ends the Run with the line of the check that is made then.
+- **A sandbox that cannot run the check, and an answer that was only lost**, are faults of the platform's: the
+  tests are run once more, after five seconds and in approve mode with another yes of the owner's, and the model
+  is not asked. Where that fails too, that is told below the reply.
 
 **The model reads it as the platform's word.** The call stands in the thread, in the client's stream and among
 the Run's Actions like any other, and its id begins with `call_platform_`. No model is sent it: every later
@@ -336,13 +336,11 @@ found, in a message of the platform's that says that it is one and that the mode
 that stood as the model's own would be written again, and all tests would run once more instead of the Run
 ending (GAP-142).
 
-The status is `failed` because the Run model has no other for work that ended without its proof. The reason
-code of the ledger's `agent_run_failed` is `unverified`, so that these Runs can be told from others, and
-`check_unavailable` where the platform itself could not run the tests, which says nothing of the work.
+No Run fails for its check, so no reason code of it is written: `unverified` and `check_unavailable` stay in the
+ledger's vocabulary for the Runs of earlier releases.
 
-A check that was cut short (a lost worker, a session that ended) is no result, and it counts as one try, unless
-no reply had asked for it. A
-worker that takes the Run over reads the tries from the Run's Actions and goes on counting.
+A check that was cut short (a lost worker, a session that ended) is no result. A worker that takes the Run over
+reads from the Run's Actions whether the Run was sent back, and does not send it back twice.
 
 ## 5. The two reasons
 
@@ -376,7 +374,7 @@ that fails in its present version, and it stands below the reply for the owner t
   which the owner can read there.
 - **The records**: the Action and the ledger keep the operation, the outcome, the sizes and whether the check
   passed; the Action also which of the fixed texts of section 4 stands, or the name of the state that has
-  passed, and whether the check came before the end. They hold no test's name, no command and no output
+  passed. They hold no test's name, no command and no output
   (INV-COD-10).
 
 In approve mode the run of the tests waits for the owner's yes like every command, with the commands in the
@@ -401,7 +399,7 @@ and does not wait.
 - **A test that has another name in every run**, as with a parameter made of a random number, is not found on
   the earlier state: a failure of it counts as new, also where the test failed before the task.
 - **Where not one file of tests loads, before as after**, the files count as tests that failed before: a reply
-  that says why no new test can show the change then completes the Run, and the line below it says that none passed.
+  that says why no new test can show the change then passes the check, and the line below it says that none passed.
 - **An example in a documentation file that the tests run** can be rewritten to fit the work without notice: the
   file counts as a document. The same holds for an example in the text of a file of code.
 - **A behaviour without a test is not seen.** The model is told to list what must be true and to have a test for
@@ -415,7 +413,7 @@ and does not wait.
   installed again.
 - **The tests run as a user without a name.** They see themselves as `nobody`, with the rights of the model's
   commands on every file.
-- **Languages without a runtime in the environment** (the standard one has Python and Node.js) end as not
+- **Languages without a runtime in the environment** (the standard one has Python and Node.js) are told as not
   verified unless the network allows to install one.
 - **A workspace from before this feature** has no record of what earlier Runs changed: their changes count as
   those of its next Run.
@@ -435,8 +433,7 @@ change is read by a call of the Run's model that has seen nothing of the Run (IN
   to run a test and to reply again with as many to spare, so that a finding does not use up the Run before its tests
   have run; and once in a Run. Where it found something, the Run's Actions say that it was read, so a worker that takes
   the Run over does not read again; one that takes it over after a reading that found nothing may. Not where a Run
-  changed nothing itself and only finds what an earlier one left, and not in the check that the platform makes of its
-  own accord when the last quarter of the steps begins (section 1). `CODING_REVIEW` set to `0`, `false`, `off` or `no`
+  changed nothing itself and only finds what an earlier one left. `CODING_REVIEW` set to `0`, `false`, `off` or `no`
   switches it off, the naming of leftovers included.
 - **What it is sent.** A system message that says what to look for, and one user message with what the owner asked for
   in the thread (the first message, which states the task, and the newest ones, at most 12,000 characters together);
@@ -474,6 +471,6 @@ change is read by a call of the Run's model that has seen nothing of the Run (IN
   the Run. The Run goes on, its turn ending with its checkpoint and the owner's messages that came meanwhile. A reply
   that gives the verdict `PASS` anywhere, one that cannot be read as faults, one that is cut off or broken, a call that
   fails and no reply at all leave the Run to its tests, and nothing is said.
-- **What it does not do.** It takes none of the check's tries and it proves nothing: only the tests end a Run that
-  changed code as completed. It reads only what the diff shows, and a fault that it names may be none. The record
+- **What it does not do.** It takes nothing from the check's one return and it proves nothing: only the tests say
+  what the change does. It reads only what the diff shows, and a fault that it names may be none. The record
   keeps that the reading was made, its outcome and sizes, never a word of the change or of what was found.

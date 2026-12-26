@@ -519,14 +519,6 @@ mutants:
         replace: "TRIES = 1\n"
     tests: ["test_coding_check.py::test_a_check_that_the_platform_could_not_make_is_made_once_more[no answer]"]
     rationale: "A passing fault of the platform's ends a Run whose work nobody saw."
-  - id: M-COD41-114
-    invariant: INV-COD-41
-    file: apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py
-    edits:
-      - find: "                verdict = dataclasses.replace(verdict, final=True)\n"
-        replace: "                pass\n"
-    tests: ["test_coding_check.py::test_a_check_that_fails_twice_for_the_platform_ends_the_run_without_asking_the_model[no answer]"]
-    rationale: "The model is asked, and paid for, after a fault that no reply of its can change."
   - id: M-COD41-115
     invariant: INV-COD-41
     file: apps/core/src/api/entities_api/services/coding_check.py
@@ -547,17 +539,19 @@ mutants:
     invariant: INV-COD-41
     file: apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py
     edits:
-      - find: "            asked={\"check\": \"early\" if reply is None else \"final\"},\n"
-        replace: "            asked={\"check\": \"final\"},\n"
-    tests: [test_coding_check.py::test_the_owner_who_approves_commands_is_asked_for_the_check_ahead_too]
-    rationale: "An owner is told that a no ends the Run where it changes nothing."
+      - find: "            asked={\"check\": \"final\"},\n"
+        replace: "            asked={\"check\": \"early\"},\n"
+    tests:
+      - test_coding_check.py::test_a_check_that_cannot_run_or_that_its_owner_declines_is_said_below_the_reply
+    rationale: "An owner is told that after a no the platform asks again, and it does not."
   - id: M-COD41-118
     invariant: INV-COD-41
     file: apps/core/src/api/entities_api/harness/recorder.py
     edits:
       - find: "        return v.REASON_CHECK_UNAVAILABLE\n"
         replace: "        return v.REASON_UNVERIFIED\n"
-    tests: ["test_coding_check.py::test_a_check_that_fails_twice_for_the_platform_ends_the_run_without_asking_the_model[no answer]"]
+    tests:
+      - test_coding_check.py::test_a_run_that_an_earlier_release_failed_for_its_tests_is_still_read_as_such
     rationale: "A fault of the platform's is recorded as work that was not verified."
   - id: M-COD41-119
     invariant: INV-COD-41
@@ -567,14 +561,6 @@ mutants:
         replace: "        level=ALL,\n"
     tests: [test_coding_check.py::test_the_next_run_need_not_test_again_what_a_check_has_passed]
     rationale: "The next Run says that all was checked where a part was."
-  - id: M-COD41-120
-    invariant: INV-COD-41
-    file: apps/core/src/api/entities_api/services/coding_check.py
-    edits:
-      - find: "            and kept.get(\"again\") is not True\n"
-        replace: ""
-    tests: ["test_coding_check.py::test_a_check_that_the_platform_could_not_make_is_made_once_more[no answer]"]
-    rationale: "A repeat for the platform's own fault takes a try from the Run."
   - id: M-COD41-121
     invariant: INV-COD-41
     file: apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py

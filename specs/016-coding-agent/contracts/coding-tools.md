@@ -128,13 +128,13 @@ A Run that is offered `task_tracker` gets one more line between these habits and
 >   step in_progress while you work on it and done once it is checked, and send each update in the same reply as
 >   your next call.
 
-> Tests: a task that changes code is done only when tests show it, and the platform checks that itself. Add or
-> extend a test in the project's own suite that fails without your change and passes with it. When you reply
-> without a tool call, the platform runs all tests of the project {with `test_command`} and compares them with
-> the state before the task: what passed there must still pass, what failed there does not count. So do not run
-> all of them yourself. You read what it finds and go on until it passes. Where no test can show a change, say why in your last reply, in a line
-> `No new test: <why>`; where the task itself asks for something that an existing test forbids, change that test,
-> or what it runs with, and say why, in a line `Changed tests: <why>`.
+> Tests: where a test can show your change, add or extend one in the project's own suite that fails without the
+> change and passes with it, and run the tests near the change yourself, not the whole suite. When you reply
+> without a tool call, the platform runs the tests near your change {with `test_command`} and compares them with
+> the state before the task. Where one that passed there fails now, you read so once and may repair it. What the
+> tests show does not hold the task back: it is told below your reply. Where you add no test for a change, say
+> why in your last reply, in a line `No new test: <why>`; where you change an existing test or what it runs
+> with, say why, in a line `Changed tests: <why>`.
 
 In `plan` mode the four habits of before stay: view before editing, keep each edit small, run the tests, search
 with `rg`. When more than one call may run at the same time (section 11; in `approve` mode the views only):
@@ -585,10 +585,10 @@ outcome only (INV-COD-10). A command that was not run is `refused` since tasks T
 - **Unknown outcomes (INV-COD-07).** A call whose worker was lost is closed by the harness as an
   unknown outcome and told to the model once (INV-HRN-09); it is never executed again, and the
   session it ran in is closed with its attempt.
-- **The check before the end (INV-COD-41 to INV-COD-43, tasks T118 to T120).** In `build` and `approve` mode a
-  reply without a tool call ends the Run only after the platform has run the project's tests on what the Run
-  changed. It runs them once of its own accord, too, when the last quarter of the steps begins:
-  [work-check.md](work-check.md).
+- **The check before the end (INV-COD-41 to INV-COD-43, tasks T118 to T120 and T228 to T232).** In `build` and
+  `approve` mode, before a reply without a tool call ends the Run, the platform runs the project's tests near what
+  the Run changed and says below the reply what they showed. Only a test that passed before and fails now sends
+  the model back, once: [work-check.md](work-check.md).
 - **Names (research D12, M3).** `terminal` and `file_editor` join the routed names of spec 015
   (`services/tool_authority.py`), and `coding` joins Core's platform tool types (research E41). A
   Run that does not declare the coding tool and calls either name is refused by the gate that

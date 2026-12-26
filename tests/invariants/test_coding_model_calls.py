@@ -40,7 +40,7 @@ from src.api.entities_api.clients import call_faults
 from src.api.entities_api.harness import vocabulary
 from src.api.entities_api.orchestration.engine import orchestrator_core
 from src.api.entities_api.services import coding_condensation as condensation
-from src.api.entities_api.services import coding_check, coding_tool
+from src.api.entities_api.services import coding_tool
 from src.api.entities_api.utilities import safe_errors
 
 from invariant_support import SharedRedis
@@ -1549,47 +1549,6 @@ def test_a_last_step_without_a_reply_says_what_went_wrong(
     assert f'"type": "error", "content": "{getattr(safe_errors, reason)}"' in said
     assert (len(seen.calls), seen.waited) == (3, [])
     assert _ran(seen) == ["ls", "cat cart.py"]
-
-
-@pytest.mark.invariant("INV-COD-41", "INV-COD-37")
-@pytest.mark.parametrize("family", sorted(condensing.FAMILIES))
-def test_a_check_ahead_stands_behind_the_results_of_its_turn(
-    db, make, managed, monkeypatch, family
-):
-    """The model reads it at once, and the context grows only at its end, as after any call."""
-    checks = importlib.import_module("test_coding_check")
-    edit = ("terminal", checks.EDIT[2])
-    script = [whole(LOOK, LS), *[whole(None, edit)] * 6]
-    seen = _play(db, make, monkeypatch, managed, script, family=family, steps=8)
-    seen.sandbox.check = checks._checks(checks.BROKEN_WORK, checks.GOOD_WORK)
-
-    said = seen.go()
-
-    assert _run(db, seen).status == "completed", said
-    sent = [call["messages"] for call in seen.calls]
-    for earlier, later in zip(sent, sent[1:]):
-        assert later[: len(earlier)] == earlier
-    assert [len(later) - len(earlier) for earlier, later in zip(sent, sent[1:])] == [
-        2,
-        2,
-        2,
-        2,
-        2,
-        3,
-        2,
-    ]
-    result, found = sent[6][-2:]
-    assert result["role"] == "tool" and found["role"] == "user"
-    said_first = condensation.PLATFORM_CHECK + "\n\nThe steps of this task run out soon"
-    assert found["content"].startswith(said_first)
-    # it is the newest, so it says how many steps are left; it was none of them itself
-    assert _of_steps(result["content"]) == []
-    assert _of_steps(found["content"]) == [_close(2, 8)]
-    assert _of_steps(sent[7][-1]["content"]) == [LAST]
-    # the call that the platform made is not sent: a model writes its next calls the way the ones
-    # before them stand, and would run all tests again
-    calls = [json.dumps(m["tool_calls"]) for m in sent[7] if m.get("tool_calls")]
-    assert calls and not [c for c in calls if coding_check.COMMENT.strip() in c]
 
 
 @pytest.mark.invariant("INV-COD-41")

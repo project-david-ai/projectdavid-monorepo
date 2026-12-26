@@ -756,7 +756,8 @@ class OrchestratorCore(
           seems to call no tool would end the Run. Nothing of it is kept or run (INV-COD-39).
 
         A whole reply without a call would end the Run. When the Run may have changed its workspace,
-        the engine keeps the reply and checks the work first (``_check_work``, INV-COD-41).
+        the engine keeps the reply and runs the tests near the change first (``_check_work``,
+        INV-COD-41).
         """
         if getattr(self, "_coding", None):
             reason = getattr(self, "_provider_finish_reason", None)
@@ -1496,8 +1497,8 @@ class OrchestratorCore(
                     continue
 
                 if self._reply_to_check is not None and not batch:
-                    # A coding Run that may have changed its workspace ends here once the
-                    # project's own tests bear its work out, and not before (INV-COD-41).
+                    # A coding Run that may have changed its workspace ends here, with what the
+                    # tests near its change showed below its reply (INV-COD-41).
                     async with aclosing(
                         self._check_work(
                             thread_id=thread_id,
@@ -1672,20 +1673,6 @@ class OrchestratorCore(
                     "Looping internally...",
                     turn_count,
                 )
-
-                if self._coding and harness is not None:
-                    # Not every model says that it is done before its steps are used up: the work
-                    # is checked while some are left to put it right (INV-COD-41).
-                    async with aclosing(
-                        self._check_ahead(
-                            thread_id=thread_id,
-                            run_id=run_id,
-                            turn=turn_count,
-                            calls=batch,
-                        )
-                    ) as check:
-                        async for frame in check:
-                            yield frame
 
                 if harness is not None:
                     await harness.checkpoint(turn_count, "continue")

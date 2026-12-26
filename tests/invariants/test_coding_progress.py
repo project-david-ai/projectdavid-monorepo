@@ -102,6 +102,18 @@ def test_a_run_that_moves_on_is_never_stopped(db, make, managed, monkeypatch):
     assert not any("made only calls" in _sent(body) for body in seen.calls)
 
 
+@pytest.mark.invariant("INV-COD-54", "INV-COD-41")
+def test_the_sdks_reader_tells_why_a_run_was_stopped():
+    """A frame of an error says why in ``content``, and a client of the SDK reads it there."""
+    from projectdavid.clients.synchronous_inference_wrapper import (
+        SynchronousInferenceStream,
+    )
+
+    frame = {"type": "error", "content": safe_errors.TASK_LOOPING, "run_id": "run_a"}
+    event = SynchronousInferenceStream(None)._map_chunk_to_event(frame)
+    assert (event.status, event.message) == ("failed", safe_errors.TASK_LOOPING)
+
+
 # --- what counts as something new ---------------------------------------------------------------
 
 LS = ("terminal", {"command": "ls"}, "cart.py\n[exit code: 0] [duration: 0.1 s]")
