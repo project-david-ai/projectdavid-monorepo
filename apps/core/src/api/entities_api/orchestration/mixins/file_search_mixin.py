@@ -27,7 +27,11 @@ from src.api.entities_api.services.tool_invocation_service import ToolInvocation
 from src.api.entities_api.services.vector_runtime.vector_store_manager import (
     VectorStoreManager,
 )
-from src.api.entities_api.utilities.safe_errors import TOOL_FAILED, public_text
+from src.api.entities_api.utilities.safe_errors import (
+    TOOL_FAILED,
+    SafeError,
+    public_text,
+)
 
 LOG = LoggingUtility()
 
@@ -341,12 +345,26 @@ class FileSearchMixin:
                     except (ValueError, TypeError):
                         top_k_val = 5
 
+                    filters = arguments_dict.get("filters")
+                    if filters is not None:
+                        from pydantic import ValidationError
+                        from qdrant_client import models as qdrant_models
+
+                        try:
+                            qdrant_models.Filter.model_validate(filters)
+                        except (ValidationError, TypeError, ValueError):
+                            raise SafeError(
+                                "Invalid file_search filters: use Qdrant Filter JSON "
+                                "(must/should/must_not with key/match/range), not Mongo "
+                                "operators like $lte."
+                            ) from None
+
                     # The shared boundary authorizes the run owner, captures
                     # the physical store identity, encodes and rechecks publication.
                     data = TextSearch(
                         query_text=query_text,
                         top_k=top_k_val,
-                        filters=arguments_dict.get("filters"),
+                        filters=filters,
                     )
                     raw_hits = await run_tracked_sync(
                         query_text_store,

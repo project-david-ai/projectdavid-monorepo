@@ -482,7 +482,7 @@ def test_the_default_source_lists_only_public_and_commissioned_managed_models(
             model["id"]: model["max_input_bytes"]
             for model in listed["data"]
             if "max_input_bytes" in model
-        } == {model["id"]: 131_072 for model in listed["data"] if model["supports_vision"]}
+        } == {model["id"]: 1_000_000 for model in listed["data"] if model["supports_vision"]}
         # Qwen3 VL is publicly listed for every authenticated caller once activated.
         stranger = world.make.user()
         stranger_key = ApiKeyService(world.db).create_key(stranger.id)[0]
@@ -4061,7 +4061,7 @@ def test_an_error_that_names_a_place_is_written_whatever_the_place_is_called(
 
 VISION = "bedrock/global.moonshotai.kimi-k3.1"  # its window holds a million tokens
 TOO_MUCH = (
-    "This model is sent at most 131,072 bytes of messages and tools, each image counting as "
+    "This model is sent at most 1,000,000 bytes of messages and tools, each image counting as "
     "16,384."
 )
 
@@ -4093,7 +4093,7 @@ def test_what_core_itself_does_not_send_to_a_vision_model_is_refused_with_the_re
     OpenAI's client sends again twice."""
     world = claude
     text = "input" if route == "/v1/responses" else "messages"
-    long = "x" * 131_072
+    long = "x" * 1_000_000
     whole = long if text == "input" else [{"role": "user", "content": long}]
     with _client() as client:
 
@@ -4132,7 +4132,7 @@ def test_what_core_itself_does_not_send_to_a_vision_model_is_refused_with_the_re
 
 @pytest.mark.invariant("INV-INF-12")
 def test_an_image_counts_for_a_fixed_part_of_what_core_sends_a_vision_model(world):
-    """An image's data is no text: each counts 16,384 of the 131,072 bytes, whatever its size."""
+    """An image's data is no text: each counts 16,384 of the 1,000,000 bytes, whatever its size."""
     from PIL import Image
 
     drawn = BytesIO()
@@ -4146,7 +4146,7 @@ def test_an_image_counts_for_a_fixed_part_of_what_core_sends_a_vision_model(worl
         messages = [{"role": "user", "content": parts}]
         return _complete(world, model="bedrock/qwen.qwen3-vl-235b-a22b", messages=messages)
 
-    room = 131_072 - 4 * 16_384
+    room = 1_000_000 - 4 * 16_384
     answer = ask(4, room)
     assert (answer.status_code, answer.json()["error"]["code"]) == (
         400,

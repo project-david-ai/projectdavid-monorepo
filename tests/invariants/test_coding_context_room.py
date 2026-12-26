@@ -109,11 +109,21 @@ def _kept(shown):
 def test_a_reply_with_more_results_than_the_model_can_be_sent_ends_neither_run_nor_thread(
     db, make, managed, monkeypatch, count, line
 ):
-    """GAP-124, the whole way of a managed vision model, which Core sends 131,072 bytes at once:
-    four files of 30,000 characters, or one whose letters count as six bytes each, passed that,
-    the newest exchange was never cut, and the Run failed before any further call, as did every
-    later Run of the thread. Core's own transport, which refuses a longer request, is the judge.
+    """GAP-124, the whole way of a managed vision model: pin the bound to 131,072 bytes here so
+    four files of 30,000 characters, or one whose letters count as six bytes each, pass that.
+    Core's own transport, which refuses a longer request, is the judge.
     """
+    from src.api.entities_api.clients import managed_vision as mv
+
+    monkeypatch.setattr(mv, "MAX_ESTIMATED_INPUT_TOKENS", 131_072)
+    monkeypatch.setattr(
+        condensation,
+        "VISION",
+        condensation.Measure(
+            condensation.vision_estimate,
+            131_072 // condensation.CHARS_PER_TOKEN - condensation.MIN_MARGIN,
+        ),
+    )
     text = (line * 750).strip()
     script = [
         _several(*_views(count)),
@@ -507,9 +517,19 @@ def _marks(calls):
 def test_a_long_task_text_does_not_buy_a_summary_at_every_step(
     db, make, managed, monkeypatch
 ):
-    """GAP-126, the whole way of a managed vision model: a task of 60,000 characters takes half of
-    its budget, so the context was over the start of condensation again right behind a summary, and
-    18 of the 24 steps bought another one."""
+    """GAP-126, the whole way of a managed vision model: pin the bound to 131,072 bytes here so
+    a task of 60,000 characters takes half of its budget and exercises the condensation cadence."""
+    from src.api.entities_api.clients import managed_vision as mv
+
+    monkeypatch.setattr(mv, "MAX_ESTIMATED_INPUT_TOKENS", 131_072)
+    monkeypatch.setattr(
+        condensation,
+        "VISION",
+        condensation.Measure(
+            condensation.vision_estimate,
+            131_072 // condensation.CHARS_PER_TOKEN - condensation.MIN_MARGIN,
+        ),
+    )
     task = "A line of the failing build, which the agent is to repair.\n" * 1_000
     monkeypatch.setattr(model_calls, "TASK", task)
 
