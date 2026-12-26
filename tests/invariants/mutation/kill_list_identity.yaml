@@ -345,3 +345,21 @@ mutants:
         replace: "            sent = []\n"
     tests: [test_assistants.py::test_no_webhook_is_accepted_and_dropped]
     rationale: "The create schema takes a webhook and drops it."
+
+  - id: M-AGT03-01
+    invariant: INV-AGT-03
+    file: apps/core/src/api/entities_api/services/assistants_service.py
+    edits:
+      - find: "                raise _taken(assistant_id) from None\n"
+        replace: "                raise\n"
+    tests: ["test_mysql_meetings.py::test_two_create_an_assistant_under_one_id[two accounts]"]
+    rationale: "Two accounts create under one id at once, and the second is answered by the database's error."
+
+  - id: M-AGT03-02
+    invariant: INV-AGT-03
+    file: apps/core/src/api/entities_api/services/assistants_service.py
+    edits:
+      - find: "        actor_user_id: str,\n    ) -> None:\n        with SessionLocal() as db:\n            fence_write(db, actor_user_id, [user_id])\n            db_asst = (\n                db.query(Assistant)\n                .filter(\n                    Assistant.id == assistant_id,\n                    Assistant.deleted_at.is_(None),\n                )\n                .first()\n            )\n            if not db_asst:\n                raise HTTPException(\n                    status_code=404,\n                    detail=\"Assistant not found\",\n                )\n\n            # The caller's right to the assistant is decided before the target user\n            # is looked up, so only an owner can learn whether a user id exists\n"
+        replace: "        actor_user_id: str,\n    ) -> None:\n        with SessionLocal() as db:\n            db_asst = (\n                db.query(Assistant)\n                .filter(\n                    Assistant.id == assistant_id,\n                    Assistant.deleted_at.is_(None),\n                )\n                .first()\n            )\n            if not db_asst:\n                raise HTTPException(\n                    status_code=404,\n                    detail=\"Assistant not found\",\n                )\n\n            # The caller's right to the assistant is decided before the target user\n            # is looked up, so only an owner can learn whether a user id exists\n"
+    tests: ["test_mysql_meetings.py::test_a_share_asked_for_twice_is_held_once"]
+    rationale: "Two identical shares take no turns, and the second ends in the unique key's error."

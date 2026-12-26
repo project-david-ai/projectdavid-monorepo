@@ -170,8 +170,8 @@ covers 4 and 5, and no invariant test covers this story).
 - (from dev at e0e16e4) The configuration that workers read is cached in Redis as
   `assistant:<id>:config` for `REDIS_ASSISTANT_TTL_SECONDS` (300) and dropped after an update
   commits and before a deletion.
-- (from dev at e0e16e4) Two creations with one client-chosen id, or two shares with one user, at
-  the same moment answer 500 for the second (task T013).
+- Two creations with one client-chosen id at the same moment answer the second like any taken id
+  (400), and two shares with one user leave one share (INV-AGT-03, proved on MySQL).
 - (from dev at e0e16e4) A client-chosen id that another tenant's assistant has is answered "already
   exists", which tells that the id is taken; ids that Core assigns are random.
 - Every write of an assistant takes the erasure fence, also for a user it is shared with
@@ -187,7 +187,8 @@ covers 4 and 5, and no invariant test covers this story).
   reachable only through its owner's protected key and MUST NOT be manageable through ordinary
   user APIs. Invariant: INV-AGT-02.
 - **FR-003** (ids): Assistant ids MUST be unique and the playground id namespace
-  (`asst_playground_`) MUST be reserved. Invariant: INV-AGT-03.
+  (`asst_playground_`) MUST be reserved, also for requests that arrive together. Invariant:
+  INV-AGT-03.
 - **FR-004** (managed tools): MCP-managed tools MUST change only through their MCP registration;
   a generic update MUST neither alter nor drop them. Invariant: INV-AGT-04.
 - **FR-005** (auto max tokens): Auto max tokens MUST be stored as SQL NULL and never replaced by

@@ -14,13 +14,13 @@ Aggregates: Assistant.
 | aggregate | 7 | 0 | 0 | 7 |
 | **all** | 7 | 0 | 0 | 7 |
 
-17 test functions prove them, 0 open gaps touch them (4 closed) and 15 mutants are required to be killed.
+19 test functions prove them, 0 open gaps touch them (4 closed) and 17 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_assistants.py test_erasure_content.py
+python -m pytest test_assistants.py test_erasure_content.py test_mysql_meetings.py
 python mutation/run_kill_list.py --context agent
 python -m pytest test_registry.py
 ```
@@ -48,11 +48,11 @@ A protected (playground) assistant carries its owner's derived id, is reachable 
 
 ### INV-AGT-03: aggregate Assistant, enforced
 
-Assistant ids are unique and the playground id namespace is reserved.
+Assistant ids are unique and the playground id namespace is reserved. Two requests that arrive together are answered as if one had come after the other: an id that the first took is refused to the second, and a share that both ask for is held once.
 
 - Code: `apps/core/src/api/entities_api/services/assistants_service.py::AssistantService`
-- Tests: `test_assistants.py::test_assistant_ids_are_unique_and_the_playground_namespace_is_reserved`
-- Mutants: M-AGT-03, M-AGT-04
+- Tests: `test_assistants.py::test_assistant_ids_are_unique_and_the_playground_namespace_is_reserved`, `test_mysql_meetings.py::test_a_share_asked_for_twice_is_held_once`, `test_mysql_meetings.py::test_two_create_an_assistant_under_one_id`
+- Mutants: M-AGT-03, M-AGT-04, M-AGT03-01, M-AGT03-02
 
 ### INV-AGT-04: aggregate Assistant, enforced
 
@@ -125,3 +125,5 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-AGT07-02 | INV-AGT-07 | `apps/core/src/api/entities_api/services/assistants_service.py` | A mistyped id removes the shares the list meant to keep. | `test_a_share_list_is_taken_whole_or_not_at_all` |
 | M-AGT07-03 | INV-AGT-07 | `apps/core/src/api/entities_api/services/assistants_service.py` | A list of stores is accepted and nothing keeps it. | `test_a_store_list_is_refused_and_never_dropped` |
 | M-AGT07-04 | INV-AGT-07 | `packages/common/src/projectdavid_common/schemas/assistants_schema.py` | The create schema takes a webhook and drops it. | `test_no_webhook_is_accepted_and_dropped` |
+| M-AGT03-01 | INV-AGT-03 | `apps/core/src/api/entities_api/services/assistants_service.py` | Two accounts create under one id at once, and the second is answered by the database's error. | `test_two_create_an_assistant_under_one_id[two accounts]` |
+| M-AGT03-02 | INV-AGT-03 | `apps/core/src/api/entities_api/services/assistants_service.py` | Two identical shares take no turns, and the second ends in the unique key's error. | `test_a_share_asked_for_twice_is_held_once` |

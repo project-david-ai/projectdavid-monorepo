@@ -58,9 +58,9 @@ v8.0.0, from dev at e0e16e4 (2026-12-26).*
 |---|---|---|
 | I Tenant isolation | Passes | INV-AGT-02 and INV-AGT-03 hold; a stranger's id answers like a missing one and a user the assistant is shared with is told 403 on a change (GAP-10, owned by [002](../002-identity-access/spec.md), closed 2026-12-12); an assistant without an owner is managed by nobody (GAP-151, closed) |
 | II Erasure fenced and durable | Passes | every assistant write takes the fence (GAP-157, in 002, closed 2026-12-26) |
-| III Aggregates own their invariants | **Fails** | id uniqueness, the reserved namespace, managed tools, the token cap and a readable state after a change hold (INV-AGT-03 to INV-AGT-06; GAP-26 and GAP-152 closed). Open: accepted fields are dropped (GAP-156) |
+| III Aggregates own their invariants | Passes | id uniqueness (also between requests that arrive together), the reserved namespace, managed tools, the token cap, a readable state after a change and fields that are stored or refused hold (INV-AGT-03 to INV-AGT-07; GAP-26, GAP-152 and GAP-156 closed) |
 | IV Evidence append-only and verifiable | Not applicable | no evidence records |
-| V Secrets never leave, errors say nothing | Passes | `webhook_secret` is dropped, never stored or returned; no finding |
+| V Secrets never leave, errors say nothing | Passes | no webhook secret is accepted any more (GAP-156); no finding |
 | VI Outbound access policy-gated | Not applicable | MCP connections belong to [009](../009-tool-integration/spec.md) |
 | VII One published language | Passes | managed models are published by their public ids; fields that nothing keeps are refused (INV-AGT-07, GAP-156 closed) |
 | VIII Invariants are executable | Passes | 5 of 5 catalogued invariants proved, 7 of 7 mutants killed; the proposed ones have no proof yet |

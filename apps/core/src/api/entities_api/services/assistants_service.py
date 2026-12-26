@@ -86,6 +86,12 @@ def _refuse_unkept(values: dict) -> None:
         )
 
 
+def _taken(assistant_id: str) -> HTTPException:
+    return HTTPException(
+        status_code=400, detail=f"Assistant with ID '{assistant_id}' already exists"
+    )
+
+
 PLAYGROUND_ASSISTANT_PREFIX = "asst_playground_"
 
 
@@ -410,10 +416,7 @@ class AssistantService:
 
             existing = db.query(Assistant).filter(Assistant.id == assistant_id).first()
             if existing:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Assistant with ID '{assistant_id}' already exists",
-                )
+                raise _taken(assistant_id)
 
             effective_model = (
                 resolve_managed_model_id(assistant.model) or assistant.model
@@ -458,7 +461,15 @@ class AssistantService:
             )
 
             db.add(db_assistant)
-            db.commit()
+            try:
+                db.commit()
+            except IntegrityError:
+                # Another request took the id since it was looked for: it is answered as one
+                # that came after the other (INV-AGT-03).
+                db.rollback()
+                if db.get(Assistant, assistant_id) is None:
+                    raise
+                raise _taken(assistant_id) from None
             db.refresh(db_assistant)
             return self.map_to_read_model(db_assistant)
 

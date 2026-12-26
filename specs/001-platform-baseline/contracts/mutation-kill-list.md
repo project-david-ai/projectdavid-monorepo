@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3477 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3479 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -979,6 +979,8 @@ The list has 3477 mutants. The 1954 of the context `coding` stand in [lists of i
 | M-AGT07-02 | INV-AGT-07 | `apps/core/src/api/entities_api/services/assistants_service.py` | A mistyped id removes the shares the list meant to keep. | `test_a_share_list_is_taken_whole_or_not_at_all` |
 | M-AGT07-03 | INV-AGT-07 | `apps/core/src/api/entities_api/services/assistants_service.py` | A list of stores is accepted and nothing keeps it. | `test_a_store_list_is_refused_and_never_dropped` |
 | M-AGT07-04 | INV-AGT-07 | `packages/common/src/projectdavid_common/schemas/assistants_schema.py` | The create schema takes a webhook and drops it. | `test_no_webhook_is_accepted_and_dropped` |
+| M-AGT03-01 | INV-AGT-03 | `apps/core/src/api/entities_api/services/assistants_service.py` | Two accounts create under one id at once, and the second is answered by the database's error. | `test_two_create_an_assistant_under_one_id[two accounts]` |
+| M-AGT03-02 | INV-AGT-03 | `apps/core/src/api/entities_api/services/assistants_service.py` | Two identical shares take no turns, and the second ends in the unique key's error. | `test_a_share_asked_for_twice_is_held_once` |
 | M-IAM-58 | INV-IAM-17 | `apps/core/src/api/entities_api/services/user_service.py` | An erased account's files stay in the bucket as old versions. | `test_erasure_removes_every_version_where_the_deployment_deletes_versions` |
 | M-TOL08-01 | INV-TOL-08 | `apps/core/src/api/entities_api/orchestration/mixins/file_search_mixin.py` | A cancelled or closed search leaves its attempt pending and its money held. | `test_a_search_whose_stream_is_closed_at_the_first_event_is_released`, `test_a_search_cancelled_while_it_is_admitted_is_released` |
 | M-TOL08-02 | INV-TOL-08 | `apps/core/src/api/entities_api/services/tool_invocation_lifecycle.py` | The release overtakes the admission, so the hold that follows it stays. | `test_a_search_cancelled_while_it_is_admitted_is_released` |

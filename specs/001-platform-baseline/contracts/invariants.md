@@ -18,7 +18,7 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 | architecture | 8 | 0 | 0 | 8 |
 | **all** | 260 | 2 | 0 | 262 |
 
-1499 test functions prove them, 192 gaps are registered (3 open, 189 closed) and 3477 mutants are required to be killed.
+1501 test functions prove them, 192 gaps are registered (3 open, 189 closed) and 3479 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -333,11 +333,11 @@ A protected (playground) assistant carries its owner's derived id, is reachable 
 
 ### INV-AGT-03: aggregate Assistant, enforced
 
-Assistant ids are unique and the playground id namespace is reserved.
+Assistant ids are unique and the playground id namespace is reserved. Two requests that arrive together are answered as if one had come after the other: an id that the first took is refused to the second, and a share that both ask for is held once.
 
 - Code: `apps/core/src/api/entities_api/services/assistants_service.py::AssistantService`
-- Tests: `test_assistants.py::test_assistant_ids_are_unique_and_the_playground_namespace_is_reserved`
-- Mutants: M-AGT-03, M-AGT-04
+- Tests: `test_assistants.py::test_assistant_ids_are_unique_and_the_playground_namespace_is_reserved`, `test_mysql_meetings.py::test_a_share_asked_for_twice_is_held_once`, `test_mysql_meetings.py::test_two_create_an_assistant_under_one_id`
+- Mutants: M-AGT-03, M-AGT-04, M-AGT03-01, M-AGT03-02
 
 ### INV-AGT-04: aggregate Assistant, enforced
 
