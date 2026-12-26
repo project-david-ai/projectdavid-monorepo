@@ -140,7 +140,7 @@ def normalise_managed_for_chat(
 # Conservative local admission policy. These are not AWS tokenizer guarantees.
 # Public activation requires independent verification of the financial ceiling.
 # A token is at least a byte, so a request of so many bytes holds no more tokens.
-MAX_ESTIMATED_INPUT_TOKENS = 1_000_000
+MAX_ESTIMATED_INPUT_TOKENS = 4_000_000
 #: The limit in words, for whoever meets it.
 LIMIT = (
     f"at most {MAX_ESTIMATED_INPUT_TOKENS:,} bytes of messages and tools, each image counting "
@@ -177,21 +177,15 @@ def prepare_managed_vision_request(
     tools=None,
     *,
     allow_prompt_cache_breakpoint: bool = False,
-    enforce_byte_limit: bool = True,
 ):
     """Validate final payload, preserving every message and native tool field.
 
     Count serialized non-image bytes and a fixed per-image allowance. Do not
     tokenize base64, and do not silently drop history to fit this estimate.
-    When ``enforce_byte_limit=False`` (used on the managed Bedrock transport,
-    where the tokenizer-backed wallet hold and provider context window govern
-    size), image and block safety checks still run unconditionally.
     """
     normalized = normalise_managed_for_chat(
         messages, allow_prompt_cache_breakpoint=allow_prompt_cache_breakpoint
     )
-    if not enforce_byte_limit:
-        return normalized
     estimate = (
         _json_bytes({"messages": [], "tools": tools or []})
         + sum(map(message_size, normalized))

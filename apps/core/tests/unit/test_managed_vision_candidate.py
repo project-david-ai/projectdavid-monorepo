@@ -154,7 +154,7 @@ def test_managed_vision_too_long_reports_context_window_exceeded():
     from src.api.entities_api.utilities.safe_errors import terminal_error_code
 
     err = vision.ManagedVisionTooLong(vision.TOO_LONG)
-    assert vision.MAX_ESTIMATED_INPUT_TOKENS == 1_000_000
+    assert vision.MAX_ESTIMATED_INPUT_TOKENS == 4_000_000
     assert err.code == "context_window_exceeded"
     assert terminal_error_code(err) == "context_window_exceeded"
 

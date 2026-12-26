@@ -90,11 +90,13 @@ def test_image_uses_fixed_allowance_and_clamps_to_context_window():
     assert itb.estimate_input_token_bound(payload, context_window=5_000) == 5_000
 
 
-def test_managed_vision_without_byte_limit_allows_over_1m_text_but_validates_images():
-    huge = [{"role": "user", "content": "x" * 1_200_000}]
-    assert vision.prepare_managed_vision_request(huge, enforce_byte_limit=False) == huge
+def test_managed_vision_allows_1m_token_kimi_text_and_rejects_bad_images():
+    big = [{"role": "user", "content": "x" * 1_200_000}]
+    assert vision.prepare_managed_vision_request(big) == big
     with pytest.raises(vision.ManagedVisionTooLong):
-        vision.prepare_managed_vision_request(huge, enforce_byte_limit=True)
+        vision.prepare_managed_vision_request(
+            [{"role": "user", "content": "x" * 4_000_000}]
+        )
     with pytest.raises(vision.ManagedVisionRefused):
         vision.prepare_managed_vision_request(
             [
@@ -107,6 +109,5 @@ def test_managed_vision_without_byte_limit_allows_over_1m_text_but_validates_ima
                         }
                     ],
                 }
-            ],
-            enforce_byte_limit=False,
+            ]
         )

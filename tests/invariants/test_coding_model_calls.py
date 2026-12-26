@@ -1901,7 +1901,7 @@ def test_a_chat_that_core_does_not_send_whole_to_a_vision_model_ends_with_the_re
     Core sends them was "an internal error", which tells nobody what to do."""
     seen = _play(db, make, monkeypatch, managed, [], family=family, declared=False)
     condensing._store(db, seen.bundle, "assistant", "Which one?")
-    condensing._store(db, seen.bundle, "user", "x" * 1_000_000)
+    condensing._store(db, seen.bundle, "user", "x" * 4_000_000)
     db.commit()
 
     client = seen.go()
@@ -1912,7 +1912,7 @@ def test_a_chat_that_core_does_not_send_whole_to_a_vision_model_ends_with_the_re
     ended = _run(db, seen)
     assert ended.status == "failed"
     assert ended.error == (
-        "The conversation is longer than this model is sent here: at most 1,000,000 bytes of "
+        "The conversation is longer than this model is sent here: at most 4,000,000 bytes of "
         "messages and tools, each image counting as 16,384. Start a new conversation or choose "
         "another model."
     )
