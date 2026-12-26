@@ -1669,9 +1669,8 @@ SUMMED = "Every total was one too high. cart.py was read, and nothing is changed
 SUMMARIES = {
     "ergo": (240, 4_096 + 16_384, "medium", "1,500"),
     "gpt_oss": (30, 16_000, "medium", "1,500"),
-    # its window holds a million tokens, but Core sends it no more than 131,072 bytes; 1,500 words
-    # do not fit in what it may write
-    "kimi": (12, 2_048, "low", "750"),
+    # its window holds a million tokens, but Core sends it no more than 131,072 bytes
+    "kimi": (12, 4_096 + 16_384, "low", "1,500"),
     "qwen": (60, 4_096, None, "1,500"),
 }
 
@@ -1772,7 +1771,7 @@ def test_a_summary_that_cannot_be_made_is_not_asked_for_at_every_step(
     cuts = condensing._events(db, seen.bundle.thread.id)
     assert {event.event_type for event in cuts} == {vocabulary.CONTEXT_TRUNCATED}
     assert [event.details["turn"] for event in cuts] == [2, again]
-    budget = condensation.input_budget(128_000, 2_048)
+    budget = condensation.input_budget(128_000, 16_000)
     for event in cuts:
         assert event.details["tokens_before"] > 0.8 * budget
         assert event.details["tokens_after"] <= 0.5 * budget
@@ -1817,7 +1816,7 @@ def test_a_run_goes_on_when_its_newest_exchange_alone_is_over_the_target(
     assert _run(db, seen).status == "completed", seen.client
     assert seen.kinds == "S.S."
     (cut,) = condensing._events(db, seen.bundle.thread.id)
-    budget = condensation.input_budget(128_000, 2_048)
+    budget = condensation.input_budget(128_000, 16_000)
     assert 0.5 * budget < cut.details["tokens_after"] <= budget
 
 

@@ -422,14 +422,11 @@ class AssistantService:
                 top_p=assistant.top_p,
                 temperature=assistant.temperature,
                 response_format=assistant.response_format,
-                # SQLAlchemy normally substitutes the column default for None
-                # on INSERT. Explicit Auto must persist SQL NULL; omission
-                # retains the existing storage default.
+                # Persist SQL NULL (Auto) whenever max_tokens is unset or None,
+                # so older ORM pins carrying server_default="2048" cannot cap
+                # generation behind the wallet authorization layer.
                 max_tokens=(
-                    null()
-                    if assistant.max_tokens is None
-                    and "max_tokens" in assistant.model_fields_set
-                    else assistant.max_tokens
+                    null() if assistant.max_tokens is None else assistant.max_tokens
                 ),
                 reasoning_effort=effective_reasoning_effort,
                 max_turns=assistant.max_turns,
