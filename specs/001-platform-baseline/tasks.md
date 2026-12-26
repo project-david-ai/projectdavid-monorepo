@@ -936,3 +936,7 @@ PI-13 and PI-21 are restated; GAP-124, GAP-126, GAP-131, GAP-132, GAP-127, GAP-1
 GAP-136, GAP-137 and GAP-140 to GAP-142 are registered and closed; none but GAP-53 is encoded as an expected failure; 3367 of 3367
 mutants are killed (425 of them new). The counts are 210 invariants in 17 contexts, 3384 invariant test cases, 4404
 without the mutants (156 of them on MySQL), 7771 collected, 3367 mutants and 134 gaps (1 open, 133 closed).
+
+## Phase 65: workload identity and metadata isolation (the operator's P0 story, no amendment)
+
+- [X] T204 HIGH [US4] Give each workload of a cloud deployment its own short-lived credentials from a host broker, close the metadata service to every container, keep erasure complete through a purge service, and refuse a release that breaks these rules (019: T001 to T012; context `workload`, INV-WLD-01 to INV-WLD-07, spec [019](../019-workload-identity/spec.md)); the cutover is the operator's (019: T013 to T016)

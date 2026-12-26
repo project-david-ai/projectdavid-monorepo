@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 188 | 0 | 0 | 188 |
+| aggregate | 195 | 0 | 0 | 195 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 4 | 0 | 0 | 4 |
-| **all** | 213 | 1 | 0 | 214 |
+| **all** | 220 | 1 | 0 | 221 |
 
-1296 test functions prove them, 134 gaps are registered (2 open, 132 closed) and 3169 mutants are required to be killed.
+1320 test functions prove them, 134 gaps are registered (2 open, 132 closed) and 3216 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -1905,6 +1905,68 @@ In every compose file and generator that the repository ships, found by the suit
 - Tests: `test_outbound_gateway.py::test_searxngs_only_way_out_is_its_relay_and_it_keeps_nothing_in_the_platforms_stores`, `test_outbound_gateway.py::test_searxngs_secret_key_comes_from_the_deployments_settings_never_a_shipped_file`, `test_outbound_gateway.py::test_the_browser_and_searxng_each_share_an_internal_network_with_cores_api_only`
 - Closed gaps: GAP-60 (medium), GAP-61 (medium)
 - Mutants: M-GWY06-01 to M-GWY06-09
+
+## Workload identity (which process may act as whom in the cloud) (`workload`)
+
+Spec: [`019-workload-identity`](../../../specs/019-workload-identity/spec.md).
+
+Aggregates: WorkloadIdentity, MetadataGuard, StorageErasure, DeploymentCheck.
+
+### INV-WLD-01: aggregate WorkloadIdentity, enforced
+
+Where a deployment uses workload identities, a container gets cloud credentials from the host's broker alone, on a Unix socket of its workload's own: in a directory that only that workload's container mounts, read-only, owned by the workload's user and open to nobody else, and kept across restarts. The broker knows a caller by the kernel's peer process and the Docker engine's record of the container it runs in, never by an address or anything the caller says; it serves only the running container of that workload's Compose service in this project, refuses privileged containers, shared host or container namespaces and containers nested in others, answers a refusal with a code alone, hands out short sessions of that workload's role and writes no secret to a log or an error. The shipped Compose files with the overlay give the two workloads exactly this and no other service anything.
+
+- Code: `apps/core/deploy/workload-identity/workload_broker.py::peer_container`, `apps/core/deploy/workload-identity/workload_broker.py::check_container`, `apps/core/deploy/workload-identity/workload_broker.py::CredentialCache`, `apps/core/deploy/workload-identity/workload_broker.py::Broker`, `apps/core/deploy/workload-identity/workload_broker.py::make_servers`, `apps/core/deploy/workload-identity/docker-compose.workload-identity.yml`, `apps/core/src/api/entities_api/workload_identity/credential_process.py::fetch`, `apps/core/src/api/entities_api/workload_identity/aws.config`
+- Tests: `test_workload_identity.py::test_a_session_is_short_renewed_in_time_and_never_logged`, `test_workload_identity.py::test_an_engine_that_does_not_answer_gives_nobody_credentials`, `test_workload_identity.py::test_each_workload_has_a_socket_of_its_own_that_only_it_may_open`, `test_workload_identity.py::test_the_broker_serves_only_the_running_container_of_the_workloads_own_service`, `test_workload_identity.py::test_the_credential_client_prints_only_credentials_from_its_own_socket`, `test_workload_identity.py::test_the_shipped_overlays_give_the_two_workloads_their_identity_and_nothing_more`
+- Mutants: M-WLD01-01 to M-WLD01-09
+
+### INV-WLD-02: aggregate WorkloadIdentity, enforced
+
+Each identity may do its own work and nothing else: the API reads, writes and deletes (leaving a delete marker) the objects under the deployment's prefix and lists that prefix, and may neither read nor remove a version; the ingestion worker reads current objects only; the purge service lists and removes versions under the prefix and reads and writes nothing; the Core host's own role may only assume these three (and, in the interim mode alone, holds their rights as well); the other hosts' roles manage them and reach no data; and no role reaches a backup bucket, whatever else is attached to it.
+
+- Code: `apps/core/deploy/workload-identity/terraform/main.tf`, `apps/core/deploy/workload-identity/terraform/policies`, `apps/core/deploy/workload-identity/permission_matrix.py::intended`
+- Tests: `test_workload_identity.py::test_each_role_may_do_its_own_work_and_nothing_else`, `test_workload_identity.py::test_terraform_gives_each_role_the_policies_that_the_matrix_asks_about`, `test_workload_identity.py::test_the_live_permission_check_passes_each_role_and_fails_a_role_with_more`
+- Mutants: M-WLD02-01 to M-WLD02-07
+
+### INV-WLD-03: aggregate MetadataGuard, enforced
+
+No container reaches a metadata service: before Docker starts, and for as long as it runs, the host drops every forwarded packet to the metadata addresses of IPv4 and IPv6, ahead of anything Docker installs; the interim mode lets through only the IPv4 address and only from its one bridge. A stopped or restarted guard cannot take the rules away (the unit refuses both, and a change is a reload), and a timer puts them back when something else does. The host's own processes reach the metadata service as before.
+
+- Code: `apps/core/deploy/workload-identity/metadata-guard.nft`, `apps/core/deploy/workload-identity/metadata-guard-interim.nft`, `apps/core/deploy/workload-identity/systemd/projectdavid-metadata-guard.service`, `apps/core/deploy/workload-identity/systemd/projectdavid-metadata-guard-verify.service`, `apps/core/deploy/workload-identity/systemd/projectdavid-metadata-guard-verify.timer`, `apps/core/deploy/workload-identity/install.sh`, `apps/core/deploy/workload-identity/workload_preflight.py::guard_problem`
+- Tests: `test_workload_identity.py::test_a_guard_that_lets_something_through_or_runs_late_is_refused`, `test_workload_identity.py::test_the_guard_drops_every_forwarded_packet_to_a_metadata_service`, `test_workload_identity.py::test_the_guard_is_in_place_before_docker_starts_and_is_put_back`
+- Mutants: M-WLD03-01 to M-WLD03-06
+
+### INV-WLD-04: aggregate StorageErasure, enforced
+
+Object versions are removed by the purge service alone. It takes requests from the API's container only, on a socket of its own, for a key under the deployment's bucket and prefix; it refuses a key whose newest entry is not a delete marker, so nothing that still reads as a file loses anything; it removes every other entry before that marker, so a partial purge leaves the object deleted; and it reports success only when no version remains.
+
+- Code: `apps/core/deploy/workload-identity/workload_broker.py::check_purge_request`, `apps/core/deploy/workload-identity/workload_broker.py::purge_versions`, `apps/core/deploy/workload-identity/workload_broker.py::Broker`
+- Tests: `test_workload_identity.py::test_a_live_object_loses_nothing_and_a_partial_purge_leaves_the_key_deleted`, `test_workload_identity.py::test_every_version_of_a_deleted_key_is_removed_and_of_no_other_key`, `test_workload_identity.py::test_the_purge_socket_takes_only_the_apis_keys_in_the_deployments_bucket_and_prefix`
+- Mutants: M-WLD04-01 to M-WLD04-05
+
+### INV-WLD-05: aggregate StorageErasure, enforced
+
+Core reports an object erased only when nothing of it remains. Where a purge service serves it, every deletion that claims erasure (a file's deletion, account erasure, the daemons that purge expired files, and the cleanup of an upload that then failed) deletes the object, asks the service and fails unless the service confirms. Without one, Core deletes by the backend's own settings and confirms absence by listing, which a role scoped to a prefix is allowed to do.
+
+- Code: `apps/core/src/api/entities_api/services/storage_erasure.py::purge_through_service`, `apps/core/src/api/entities_api/services/storage_erasure.py::object_present`, `apps/core/src/api/entities_api/services/storage_erasure.py::erasing`, `apps/core/src/api/entities_api/services/file_service.py::FileService`, `apps/core/src/api/entities_api/services/ingestion/source_deletion.py::remove_storage_replicas`, `apps/core/src/api/entities_api/services/user_service.py::_erase_physical_files`
+- Tests: `test_workload_identity.py::test_account_erasure_stops_while_a_version_may_remain`, `test_workload_identity.py::test_an_object_is_erased_only_when_the_purge_service_confirms_it`, `test_workload_identity.py::test_deleting_a_file_fails_while_a_version_may_remain`, `test_workload_identity.py::test_the_bytes_of_a_failed_upload_are_removed_with_their_versions`
+- Mutants: M-WLD05-01 to M-WLD05-06
+
+### INV-WLD-06: aggregate DeploymentCheck, enforced
+
+A release of a deployment that uses workload identities stands only when its preflight passes, before the services are recreated and after: the firewall's rules in the kernel are the expected ones, the units run, each socket is its workload's alone, the Compose model and every running container keep the rules above (nothing privileged, no host namespace, no Docker socket, no other workload's socket, no AWS credentials of its own), no container reaches a metadata service, the workloads run code that uses the broker, the host's own role cannot read the bucket (but in the interim mode) and the host itself still reaches metadata. What it cannot verify fails it, and it prints no secret value.
+
+- Code: `apps/core/deploy/workload-identity/workload_preflight.py::check_model`, `apps/core/deploy/workload-identity/workload_preflight.py::check_running`, `apps/core/deploy/workload-identity/workload_preflight.py::check_sockets`, `apps/core/deploy/workload-identity/workload_preflight.py::check_units`, `apps/core/deploy/workload-identity/workload_preflight.py::check_host`, `tools/deploy/core-production.py::validate_workload_identity`
+- Tests: `test_workload_identity.py::test_a_compose_model_that_breaks_the_rules_is_refused_without_printing_a_value`, `test_workload_identity.py::test_a_host_that_runs_no_workload_keeps_every_container_from_the_metadata_service`, `test_workload_identity.py::test_a_running_container_that_breaks_the_rules_is_refused`, `test_workload_identity.py::test_the_host_the_units_and_the_sockets_are_checked`
+- Mutants: M-WLD06-01 to M-WLD06-12
+
+### INV-WLD-07: aggregate DeploymentCheck, enforced
+
+Without the overlays nothing changes and nothing needs AWS: no other Compose file or generator that the repository ships names the broker or the purge service, and Core erases through its storage backend as before, for local and Samba storage and for S3 alike.
+
+- Code: `apps/core/src/api/entities_api/services/storage_erasure.py::erasing`, `apps/core/src/api/entities_api/services/storage_erasure.py::purge_through_service`, `apps/core/deploy/workload-identity/docker-compose.workload-identity.yml`, `apps/core/deploy/workload-identity/docker-compose.workload-identity-interim.yml`
+- Tests: `test_workload_identity.py::test_without_the_overlays_no_deployment_uses_the_broker_or_needs_aws`
+- Mutants: M-WLD07-01, M-WLD07-02
 
 ## Platform architecture (cross-cutting) (`platform`)
 

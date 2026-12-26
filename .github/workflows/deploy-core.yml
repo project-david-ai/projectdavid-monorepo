@@ -64,6 +64,8 @@ jobs:
           ROUTER: ${{ needs.resolve.outputs.router }}
           SANDBOX: ${{ needs.resolve.outputs.sandbox }}
           INGESTION_WORKER: ${{ needs.resolve.outputs.ingestion_worker }}
+          # Spec 019: empty until the host has workload identities; then enforced or interim.
+          WORKLOAD_IDENTITY: ${{ vars.CORE_WORKLOAD_IDENTITY }}
         run: |
           set -euo pipefail
           : "${AWS_REGION:?}" "${AWS_ROLE_ARN:?}" "${INSTANCE_ID:?}"
@@ -74,6 +76,20 @@ jobs:
             "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sts.amazonaws.com" | jq -er .value > "$token_file"
           export AWS_WEB_IDENTITY_TOKEN_FILE="$token_file"
           export AWS_ROLE_SESSION_NAME="core-deploy-$GITHUB_RUN_ID"
+          if [[ -n "$WORKLOAD_IDENTITY" ]]; then
+            # With a longer hop limit any container could take the instance's own role, so
+            # nothing is deployed to an instance whose metadata options say otherwise.
+            case "$WORKLOAD_IDENTITY" in
+              enforced) hops=1 ;;
+              interim) hops=2 ;;
+              *) echo 'CORE_WORKLOAD_IDENTITY must be enforced or interim.' >&2; exit 1 ;;
+            esac
+            aws ec2 describe-instances --instance-ids "$INSTANCE_ID" \
+              --query 'Reservations[0].Instances[0].MetadataOptions' --output json |
+              jq -e --argjson hops "$hops" '.HttpTokens == "required" and .State == "applied"
+                and .HttpPutResponseHopLimit <= $hops and .HttpProtocolIpv6 != "enabled"' >/dev/null ||
+              { echo 'The instance metadata options do not match spec 019; nothing was deployed.' >&2; exit 1; }
+          fi
           params="$(jq -cn --arg v "$VERSION" --arg a "$API" --arg r "$ROUTER" --arg s "$SANDBOX" --arg w "$INGESTION_WORKER" \
             '{Version:[$v],ApiDigest:[$a],RouterDigest:[$r],SandboxDigest:[$s],IngestionWorkerDigest:[$w]}')"
           command_id="$(aws ssm send-command --instance-ids "$INSTANCE_ID" \
