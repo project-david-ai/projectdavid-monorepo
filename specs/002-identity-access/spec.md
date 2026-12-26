@@ -312,8 +312,8 @@ covers provisioning.
   attributed and stays (INV-IAM-16).
 - (from dev at e0e16e4) Provisioning matches an account by the external reference or by the
   email, and takes the caller's word that the email was verified.
-- (from dev at e0e16e4) A key lifetime of millions of days passes the schema and answers 500
-  (task T028), and `last_used_at` is published but never written (task T029).
+- (from dev at e0e16e4) A key is made for 1 to 36500 days or for good: a longer lifetime
+  answers 422 (task T028). `last_used_at` is published but never written (task T029).
 
 ## Requirements *(mandatory)*
 

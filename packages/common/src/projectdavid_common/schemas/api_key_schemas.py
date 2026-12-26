@@ -6,6 +6,9 @@ from typing import List, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
+#: The longest lifetime a key may be given, so that its expiry stays within the calendar.
+MAX_KEY_LIFETIME_DAYS = 36500
+
 
 class ApiKeyCreateRequest(BaseModel):
     """
@@ -20,7 +23,8 @@ class ApiKeyCreateRequest(BaseModel):
     expires_in_days: Optional[int] = Field(
         default=None,
         ge=1,  # Greater than or equal to 1 day
-        description="Optional number of days from now until the key automatically expires. Minimum value is 1.",
+        le=MAX_KEY_LIFETIME_DAYS,
+        description="Optional number of days from now until the key automatically expires, from 1 to 36500.",
     )
 
     model_config = ConfigDict(
