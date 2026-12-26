@@ -501,6 +501,139 @@ Nor does what a second independent reading of the coding agent found (the same d
 they were shown, in the shell for which it was written, and nothing else, so principle X passes as it stands, with
 INV-COD-27 restated and GAP-127 and GAP-128 registered and closed (T176, T177).
 
+## Migration plan (a deployment that runs a compose file of its own)
+
+A release does not change a compose file that a deployment keeps. Its operator makes these changes;
+the shipped `packages/platform/docker-compose.yml` of that release shows each one. For that
+deployment a control is in place only once the checks below pass where it serves.
+
+### Data stores (T205, INV-ARC-05)
+
+1. **The change.**
+   - Publish every data store on the loopback interface or not at all: `127.0.0.1:3307:3306` for
+     MySQL, `127.0.0.1:6379:6379` for Redis, `127.0.0.1:6333:6333` and `127.0.0.1:6334:6334` for a
+     published Qdrant, `127.0.0.1:...` for Samba's ports. Another host reaches them through an SSH
+     tunnel or a private network, never through the host's public address.
+   - Put two new values in `.env`, each from `openssl rand -hex 32`: `REDIS_PASSWORD` (it goes into
+     an address: letters, digits and `. _ ~ -` only) and `QDRANT_API_KEY`.
+   - Redis: `command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?set it in .env}"]`.
+     Every client (API, training API, training worker) gets
+     `REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0`.
+   - Qdrant: `QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:?set it in .env}`, and
+     `QDRANT_API_KEY` for the API and the ingestion worker. Move both to the images of this release
+     first or in the same change: an earlier image sends no key and is refused.
+   - Remove every `:-default` after a password, and every password written into the file.
+2. **Read-only checks, where the stack serves.**
+   - `docker compose config | grep -B3 'published:'`: each data store's port has
+     `host_ip: 127.0.0.1`.
+   - `ss -ltn | grep -E ':(3307|3308|6379|6333|6334|139|445|1139|1445) '` on the host: only
+     `127.0.0.1` addresses.
+   - `docker exec redis redis-cli ping` answers `NOAUTH`.
+   - `docker exec <api container> python -c "import os,httpx;print(httpx.get(os.environ['QDRANT_URL']+'/collections').status_code)"`
+     prints `401`, and a file search through the API answers.
+3. **Rollback.** Restore the saved compose file and `.env` and recreate the changed services. No data
+   changes, so nothing else to undo.
+4. **Credentials to rotate.** Where Redis was reachable from beyond the host, treat what it held as
+   read: it holds recent thread messages, run streams and the training queue, and no credential.
+   Where MySQL was reachable from beyond the host and ran with the password `default` (or any guessed
+   one), change `MYSQL_ROOT_PASSWORD` and `MYSQL_PASSWORD` in MySQL (`ALTER USER`) and in `.env`,
+   `DATABASE_URL` and `SPECIAL_DB_URL`, and treat the database as read: it holds every tenant's
+   data. A development stack whose Samba share ran with the password `default` and was reachable
+   from others: change `SMBCLIENT_PASSWORD` and treat the shared files as read and possibly altered.
+
+### Compute interfaces (T206, INV-ARC-05)
+
+1. **The change.**
+   - Publish Ray, Ray Serve, vLLM, Ollama, the Jaeger UI and the OTLP collector on the loopback
+     interface or not at all: `127.0.0.1:8002:8000`, `127.0.0.1:8265:8265`,
+     `127.0.0.1:10001:10001`, `127.0.0.1:11434:11434`, `127.0.0.1:8001:8000`. A driver on another
+     host of a private network reaches the Ray client port through the address that the operator
+     names: `${RAY_BIND_ADDRESS:-127.0.0.1}:10001:10001`. Ray asks for no credential, so name no
+     address that others can reach.
+   - Remove the `/serve/`, `/ray/` and `/jaeger/` locations from `nginx.conf` (the commented ones
+     too), then recreate the proxy: `docker compose up -d --force-recreate nginx`. From another
+     host, reach the dashboard with `ssh -L 8265:127.0.0.1:8265 <host>` (Jaeger: 16686).
+   - A node joins the cluster over a private overlay (`TAILSCALE_AUTH_KEY`), as before; one that
+     `pdavid worker --join` started publishes Ray Serve on its own loopback unless `--bind-address`
+     names a private address. Join nodes again with the new release.
+   - An Ollama container that `platform-api docker-manager` started before keeps its old
+     publication: remove it (`docker rm -f ollama`) and start it again.
+   - Ask for a fine-tuned model by its own id (`ftm_...`) or its deployment's: the base model's
+     name now gets the base model. A direct caller that sends no model name gets the base model.
+2. **Read-only checks, where the stack serves.**
+   - `ss -ltn | grep -E ':(8001|8002|8265|10001|11434|16686|4317|4318) '`: only `127.0.0.1`
+     addresses (and the named private one for 10001).
+   - `curl -s -o /dev/null -w '%{http_code}' http://<host>/ray/` from another host prints `404`, and
+     so do `/serve/` and `/jaeger/`.
+3. **Rollback.** Restore the saved compose file and `nginx.conf` and recreate the changed services.
+4. **Credentials to rotate.** Where Ray's dashboard or client port, or `/ray/` on port 80, was
+   reachable from others, assume code ran in the inference worker: rotate what that container held
+   (`DATABASE_URL`'s password, `HF_TOKEN`, the Tailscale auth key and node key), check the database
+   for changes you did not make, and replace the containers. Where the Ray head ran in the training
+   worker (`docker-compose.training.yml`), it held the whole `.env` and the Docker socket: treat the
+   host as compromised and rotate everything in `.env`. Where Ray Serve or Ollama was reachable,
+   their models, a tenant's fine-tune included, answered anyone.
+
+### Inference image (T207, INV-ARC-06)
+
+1. **The change.** Move the inference worker (and every node that joined with `pdavid worker
+   --join`) to this release's image and replace the containers. The image runs no SSH server; a
+   node joins over a private overlay, and an operator reaches a container with `docker exec`.
+2. **Read-only checks.** `docker exec inference_worker sh -c 'command -v sshd; cat
+   /root/.ssh/authorized_keys'` prints nothing.
+3. **Rollback.** The earlier image restores the earlier login: do not.
+4. **Credentials to rotate.** Every earlier inference image accepted a root login with one fixed
+   key of the repository's. Where port 22 of such a container was reachable by anyone who may hold
+   that key (another container of the stack's network, a tailnet the container joined, or a
+   published port), rotate what it held (`DATABASE_URL`'s password, `HF_TOKEN`, the Tailscale auth
+   key and node key) and look for logins in the container's logs before removing it.
+
+### Container privileges and settings (T208, INV-ARC-07)
+
+1. **The change.** In each compose file: delete the `/var/run/docker.sock` volume of
+   `training-worker`; delete `cap_add` (`NET_ADMIN`, `SYS_MODULE`) and `devices`
+   (`/dev/net/tun`) of `inference-worker`, whose Tailscale runs in userspace, and its
+   `REDIS_URL`; replace `env_file: .env` of `training-api` and `training-worker` with the settings
+   the shipped file names (database, Redis, storage, Hugging Face and job settings). Run the
+   training services of `docker-compose.training.yml` on the same images as the base file, which
+   run no Ray and no Docker client.
+2. **Read-only checks.** `docker inspect training_worker --format '{{json .Mounts}}'` names no
+   socket; `docker inspect inference_worker --format '{{.HostConfig.CapAdd}} {{.HostConfig.Devices}}'`
+   is empty; `docker exec training_api env` shows no `SECRET_KEY`, `SANDBOX_AUTH_SECRET` or
+   `ADMIN_API_KEY`.
+3. **Rollback.** Restore the entries; nothing on disk changes.
+4. **Credentials to rotate.** None for the privileges themselves. Every training container held the
+   whole `.env` and a root-equivalent socket: where one of them ran code that the operator does not
+   trust (a training job of another party), rotate the `.env`'s secrets.
+
+A variable of the operator's own that a training or inference service needs (a proxy, static
+object storage keys) goes into an override file of the runtime; the shipped files no longer pass
+the whole `.env`.
+
+A platform runtime that `pdavid` manages (`--managed-runtime`) copies the shipped files at every
+start and gets all of it. Any other `pdavid` runtime keeps its own files and gets, in its generated
+overlay, the new `.env` values, the Redis password, the loopback ports (where its Docker Compose is
+2.24.4 or newer; where it is older, `pdavid` names the ports to change) and, once its images are
+this release's own, the Qdrant key. It changes only values that are still exactly what an earlier
+release shipped; a value of the operator's own stays and is named in a warning. For compute, such a
+runtime gets the loopback ports and, where its `nginx.conf` is a shipped one, a generated
+`.projectdavid-reconciled.nginx.conf` mounted in its place; an `nginx.conf` of the operator's own
+that serves those routes is named in a warning. It removes nothing from the operator's files: the
+socket, the capabilities, the device and the whole `.env` of T208 stay until the operator deletes
+them.
+
+The development stack (the `docker-compose.yml` that `platform-api docker-manager` generated) is
+never rewritten: move it away to have it generated anew, or make the change above in it.
+
+### Inference image inputs (T209, INV-ARC-08)
+
+The inference image is built from stated inputs: the base `vllm/vllm-openai:kimi-k3` and the
+official `tailscale/tailscale` image (whose static binaries replace the install script, at
+v1.106.6) by digest, and the Python packages at exact versions, the shared ones at the API image's
+(`projectdavid-orm` 1.27.0, not the newest on the index). Nothing changes in a configuration;
+`docker exec inference_worker tailscale version` shows 1.106.6 once the new image runs, and the
+previous image is the rollback.
+
 ## Project Structure
 
 ### Documentation (this feature)

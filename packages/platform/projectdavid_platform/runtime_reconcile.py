@@ -2,6 +2,8 @@
 
 Local configuration is authoritative. Installed package templates may introduce
 new keys, but never silently replace an existing value or an existing secret.
+The one exception is a value that is still exactly what an earlier release shipped
+and that exposed a service (``runtime_exposure``): the overlay replaces it.
 Reconciliation happens on the next ``pdavid`` invocation, not at pip install.
 """
 
@@ -12,12 +14,19 @@ import binascii
 import logging
 import re
 import secrets
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 import yaml
 from dotenv import dotenv_values, set_key
+
+from .runtime_exposure import (
+    Override,
+    apply_replacements,
+    close_exposure,
+    replace_shipped_proxy,
+)
 
 log = logging.getLogger(__name__)
 
@@ -27,6 +36,36 @@ _MISSING = object()
 
 class RuntimeReconciliationError(RuntimeError):
     """An upgrade cannot be applied without risking existing runtime state."""
+
+
+class _ComposeLoader(yaml.SafeLoader):
+    """Reads Compose's own tags (``!override``, ``!reset``) as the values they carry."""
+
+
+def _tagged(loader: yaml.SafeLoader, suffix: str, node: yaml.Node) -> Any:
+    if isinstance(node, yaml.MappingNode):
+        return loader.construct_mapping(node, deep=True)
+    if isinstance(node, yaml.SequenceNode):
+        return loader.construct_sequence(node, deep=True)
+    return loader.construct_scalar(node)
+
+
+_ComposeLoader.add_multi_constructor("!", _tagged)
+
+
+class _OverlayDumper(yaml.SafeDumper):
+    """Writes a replacing list with Compose's ``!override``."""
+
+
+_OverlayDumper.add_representer(
+    Override,
+    lambda dumper, data: dumper.represent_sequence("!override", list(data)),
+)
+
+
+def load_compose(text: str) -> Any:
+    """A compose document, Compose's tags included."""
+    return yaml.load(text, Loader=_ComposeLoader) or {}  # nosec B506 - a SafeLoader
 
 
 def generate_secret(name: str) -> str:
@@ -151,16 +190,20 @@ def reconcile_compose(
     packaged_compose: str,
     local_compose: Path,
     overlay_path: Path,
+    supports_override: Callable[[], bool] = lambda: True,
+    packaged_nginx: Optional[str] = None,
 ) -> bool:
     """Create a generated additive Compose overlay without editing user YAML.
 
     Returns whether an overlay is required. An existing non-generated file at the
     overlay location is never overwritten. No container restarts occur here.
+    ``supports_override`` says whether this host's Docker Compose reads ``!override``.
+    ``packaged_nginx`` is the release's nginx.conf, for a runtime that mounts a shipped one.
     """
     if not local_compose.is_file():
         return False
-    desired = yaml.safe_load(packaged_compose) or {}
-    current = yaml.safe_load(local_compose.read_text(encoding="utf-8")) or {}
+    desired = load_compose(packaged_compose)
+    current = load_compose(local_compose.read_text(encoding="utf-8"))
     if not isinstance(desired, Mapping) or not isinstance(current, Mapping):
         raise RuntimeReconciliationError("Compose root must be a mapping")
 
@@ -203,10 +246,26 @@ def reconcile_compose(
                     for key, value in env.items()
                     if not key.startswith("INGESTION_")
                 }
+    replacements, warnings = close_exposure(
+        desired_services, current_services, supports_override=supports_override
+    )
+    if packaged_nginx is not None:
+        replace_shipped_proxy(
+            local_compose.parent,
+            current_services,
+            packaged_nginx,
+            replacements,
+            warnings,
+        )
     additions = _new_elements(desired, current)
+    additions = {} if additions is _MISSING else additions
+    apply_replacements(additions, replacements)
+    for warning in warnings:
+        log.warning("%s: %s", local_compose.name, warning)
     new_text = (
-        _COMPOSE_OVERLAY_HEADER + yaml.safe_dump(additions, sort_keys=False)
-        if additions is not _MISSING
+        _COMPOSE_OVERLAY_HEADER
+        + yaml.dump(additions, Dumper=_OverlayDumper, sort_keys=False)
+        if additions
         else None
     )
     if overlay_path.exists():
@@ -231,6 +290,7 @@ def reconcile_compose(
 __all__ = [
     "RuntimeReconciliationError",
     "generate_secret",
+    "load_compose",
     "reconcile_env",
     "reconcile_compose",
 ]

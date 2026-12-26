@@ -323,8 +323,8 @@ Recorded on 2026-12-26 from `dev` at e0e16e4; the changes were made without a sp
   release (06da249). (FR-014)
 - **History**: c4ca317 (2026-12-16) made release builds pass `INSTALL_GVISOR=false` for a
   direct-Python baseline; 1f9fd12 (2026-12-17) removed the argument. The suite did not notice either
-  change, because INV-SBX-09 reads the Dockerfile and the compose files, not the release workflows
-  (T054). The build-time smoke test of that baseline (`docker/sandbox/smoke_legacy.py`, which runs
+  change, because INV-SBX-09 then read the Dockerfile and the compose files, not the release
+  workflows; a test reads every workflow and action since T054. The build-time smoke test of that baseline (`docker/sandbox/smoke_legacy.py`, which runs
   one script under `none` with the acknowledgement, in the build only) remains.
 - **Not inspected**: the published images themselves.
 

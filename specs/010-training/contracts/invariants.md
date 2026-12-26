@@ -14,13 +14,13 @@ Aggregates: TrainingJob, FineTunedModel.
 | aggregate | 3 | 0 | 0 | 3 |
 | **all** | 3 | 0 | 0 | 3 |
 
-3 test functions prove them, 0 open gaps touch them (1 closed) and 4 mutants are required to be killed.
+4 test functions prove them, 0 open gaps touch them (1 closed) and 6 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_openai_compat.py test_training.py
+python -m pytest test_openai_compat.py test_platform_exposure.py test_training.py
 python mutation/run_kill_list.py --context training
 python -m pytest test_registry.py
 ```
@@ -47,12 +47,12 @@ Cancellation never rewrites a finished job and is idempotent.
 
 ### INV-TRN-03: aggregate FineTunedModel, enforced
 
-A fine-tuned model is resolved for inference only for its owner, on the Run path, in the stateless mode and on the OpenAI-compatible route; for anyone else it is answered like an unknown model, and the deployment that serves it is not reached by its base model's name either.
+A fine-tuned model is resolved for inference only for its owner, on the Run path, in the stateless mode and on the OpenAI-compatible route; for anyone else it is answered like an unknown model, and the deployment that serves it is not reached by its base model's name either. The platform's model server serves a deployment's adapter only under the fine-tuned model's id or the deployment's own.
 
-- Code: `apps/core/src/api/entities_api/services/inference_resolver.py::usable_by`, `apps/core/src/api/entities_api/services/inference_resolver.py::InferenceResolver`, `apps/core/src/api/entities_api/services/stateless_inference_service.py::_resolve_vllm_target`
-- Tests: `test_openai_compat.py::test_a_fine_tuned_model_is_resolved_only_for_its_owner_on_every_path`
+- Code: `apps/core/src/api/entities_api/services/inference_resolver.py::usable_by`, `apps/core/src/api/entities_api/services/inference_resolver.py::InferenceResolver`, `apps/core/src/api/entities_api/services/stateless_inference_service.py::_resolve_vllm_target`, `apps/core/src/api/training/inference_worker.py::VLLMDeployment`
+- Tests: `test_openai_compat.py::test_a_fine_tuned_model_is_resolved_only_for_its_owner_on_every_path`, `test_platform_exposure.py::test_the_model_server_serves_an_adapter_only_under_its_own_id`
 - Closed gaps: GAP-45 (medium)
-- Mutants: M-TRN03-01, M-TRN03-02
+- Mutants: M-TRN03-01, M-TRN03-02, M-TRN03-10, M-TRN03-11
 
 ## Gaps
 
@@ -76,3 +76,5 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-TRN-02 | INV-TRN-02 | `apps/core/src/api/training/services/training_service.py` | Cancelling a completed job rewrites it as cancelled. | `test_cancellation_never_rewrites_a_finished_job` |
 | M-TRN03-01 | INV-TRN-03 | `apps/core/src/api/entities_api/services/inference_resolver.py` | The resolver matches a fine-tuned deployment for any owner (GAP-45 reopened), so a Run uses another owner's model whose id it has. | `test_a_fine_tuned_model_is_resolved_only_for_its_owner_on_every_path` |
 | M-TRN03-02 | INV-TRN-03 | `apps/core/src/api/entities_api/services/stateless_inference_service.py` | The stateless mode sends a fine-tuned model's id that did not resolve for the caller to the configured server, which may serve it anyway. | `test_a_fine_tuned_model_is_resolved_only_for_its_owner_on_every_path` |
+| M-TRN03-10 | INV-TRN-03 | `apps/core/src/api/training/inference_worker.py` | Any model name, the base model's included, gets the owner's fine-tuned adapter. | `test_the_model_server_serves_an_adapter_only_under_its_own_id` |
+| M-TRN03-11 | INV-TRN-03 | `apps/core/src/api/training/inference_worker.py` | A call by the deployment's own id gets the base model instead of its adapter. | `test_the_model_server_serves_an_adapter_only_under_its_own_id` |

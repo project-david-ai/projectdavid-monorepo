@@ -13,12 +13,12 @@
 **Updated**: 2026-12-26, reverse engineered again from `dev` at e0e16e4: what the platform CLI does
 on the operator's machine is now described (FR-003 to FR-012, User Stories 3 and 4). Where the code
 does not keep a requirement, it stands and a task of that day's convergence names it
-([tasks.md](tasks.md), Phase 5); none of those findings is a registered gap yet.
+([tasks.md](tasks.md), Phase 5); those registered as gaps name them.
 
 Distribution and licensing covers the operator's side of the platform: the `projectdavid_platform`
 CLI that installs and runs a deployment validates an offline license signed by Project David,
 and allows a finite grace period without one. It is a separate deployment concern with no tenant
-data. Its rules are the invariants `INV-DST-01` and `INV-DST-02` in
+data. Its rules are the invariants `INV-DST-01`, `INV-DST-02`, `INV-DST-03` and `INV-DST-04` in
 [contracts/invariants.md](contracts/invariants.md), proved by tests in
 `tests/invariants/test_distribution.py`. Where the code does not keep a rule, the rule still
 stands and the shortfall is a registered gap.
@@ -86,15 +86,15 @@ this installation, readable by the operator alone.
 address its services use.
 
 **Independent Test**: generate a runtime in an empty directory under umask 022 and read the file's
-mode, its values and the command's output (no test yet: [tasks.md](tasks.md) T016, T017).
+mode, its values and the command's output (`tests/invariants/test_distribution.py`).
 
 **Acceptance Scenarios**:
 
 1. **Given** an empty directory, **When** the stack is first started, **Then** `.env` holds random
-   secrets of this installation and every address in it is well formed (the second is not kept:
-   T016).
+   secrets of this installation and every address in it is well formed (INV-DST-04; GAP-216,
+   closed).
 2. **Given** the same, **Then** `.env` is readable by its owner only and no secret is printed unless
-   the operator asks for it (not kept: T017).
+   the operator asks for it (INV-DST-03; GAP-217, closed).
 3. **Given** a caller that asks `bootstrap-admin` to write the admin key to a file, **When** it
    succeeds, **Then** the key is in a file that only its owner reads, written atomically, and the
    answer does not contain it.
@@ -109,7 +109,8 @@ An operator upgrades the package, or asks it to destroy the stack.
 must destroy only what it says.
 
 **Independent Test**: upgrade a generated directory with an edited `.env`; run `--nuke` on a host
-with other containers (no test yet for the second: [tasks.md](tasks.md) T021).
+with other containers (the package's `tests/test_nuke_and_join.py` checks that only Compose runs,
+on the stack's own files; not run on a Docker host).
 
 **Acceptance Scenarios**:
 
@@ -117,7 +118,7 @@ with other containers (no test yet for the second: [tasks.md](tasks.md) T021).
    missing settings are added, obsolete generated defaults are migrated, and no value or secret
    that was set is replaced.
 2. **Given** the operator confirms `--nuke`, **Then** only this stack's containers, volumes and
-   images are removed (not kept: T021).
+   images are removed.
 
 ### Edge Cases
 
@@ -139,16 +140,21 @@ with other containers (no test yet for the second: [tasks.md](tasks.md) T021).
   dated more than a day ahead of the clock, is no grace at all. Invariant: INV-DST-02 (GAP-08,
   closed).
 
-FR-003 to FR-012 were reverse engineered from `dev` at e0e16e4. They have no catalogued invariant
-yet; "not kept" names the task. The package's own tests (`packages/platform/tests`) exercise the
-credential handoff, the reconciliation, the storage checks, the env defaults and the billing
-provisioning, none of them the file mode, the URL's form or a value with a backslash.
+FR-003 to FR-012 were reverse engineered from `dev` at e0e16e4. Unless one is named, they have no
+catalogued invariant yet; "not kept" names the task. The package's own tests
+(`packages/platform/tests`) exercise the credential handoff, the reconciliation, the storage
+checks, the env defaults, the billing provisioning, what `configure` stores, what `--nuke` removes
+and which image a joining worker runs.
 
 - **FR-003** (first run): The first `up` writes `.env` with secrets made for the installation, and
-  every value that a service reads from it MUST be usable as written (not kept: T016).
+  every value that a service reads from it MUST be usable as written, addresses included.
+  Invariant: INV-DST-04 (GAP-216, closed).
 - **FR-004** (the operator's secrets): `.env` MUST be readable by its owner only, and the CLI MUST
-  NOT print a secret that the operator did not ask to see (not kept: T017). `configure` MUST store
-  a value exactly as given (not kept: T020).
+  NOT print a secret that the operator did not ask to see. Invariant: INV-DST-03 (GAP-217, closed);
+  an `.env` that pdavid generated is tightened, an operator's own is named in a warning, and on
+  Windows the folder's permissions decide. `configure` MUST store a value exactly as given: it
+  writes the form that Docker Compose and python-dotenv read back, and refuses a value that no
+  form can carry (T020).
 - **FR-005** (admin credential): `bootstrap-admin` can hand the admin key to a file that only its
   owner reads, written atomically, with the answer carrying no key; it also gives the runtime a
   stable, non-secret instance id.
@@ -159,18 +165,24 @@ provisioning, none of them the file mode, the URL's form or a value with a backs
 - **FR-007** (upgrades): A newer release adds missing settings and services through a generated
   overlay, migrates obsolete generated defaults, never replaces a value or a secret that is set,
   never edits the operator's own files and never adds a host bind without the operator's review.
+  Where a local value or file is still exactly what a release shipped and it exposed a service (a
+  publication beyond the loopback interface, a proxy route without authentication), the overlay
+  replaces it; exposure of the operator's own stays and is named in a warning.
 - **FR-008** (optional billing bridges): `provision-billing` is off until run; it writes the bridge
   secrets readable by their owner only and a compose overlay that turns the bridges on. The public
   package MUST depend on nothing outside this repository (not kept: T019).
 - **FR-009** (workers): `worker --join` adds a GPU host to the cluster with the inference worker of
-  the same release as the stack (not kept: T022).
+  the same release as the stack: the image that the packaged compose file of the installed
+  package names, so the joining host installs the head node's version of the package (T022).
 - **FR-010** (destructive commands): `--nuke`, after the operator types the confirmation, MUST
-  remove only this stack's containers, volumes and images (not kept: T021).
+  remove only this stack's containers, volumes and images: Compose takes down the stack's own
+  project, and nothing prunes the host (T021).
 - **FR-011** (the license exemption): Only the frozen executable built from
   `packages/platform/standalone/` runs without a license check; the package never does, and it
   refuses to start when its validator is missing.
 - **FR-012** (license metadata): Every published package MUST declare the license of its `LICENSE`
-  file (not kept: T018).
+  file. The repository's registry check (`tools/ci/check_registry.py`, run on every pull request)
+  holds each package's metadata against it (kept since 2026-12-26, T018).
 
 ### Key Entities *(include if feature involves data)*
 

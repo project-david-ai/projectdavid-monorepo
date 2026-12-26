@@ -107,6 +107,9 @@ class DockerManager:
         "PROJECT_DAVID_PROVIDER_KEY_HMAC_KEY": (lambda: secrets.token_hex(32)),
         "INGESTION_QUERY_TOKEN": (lambda: secrets.token_hex(32)),
         "SEARXNG_SECRET_KEY": (lambda: secrets.token_hex(32)),
+        # The stack's own Redis and Qdrant answer only with these (INV-ARC-05).
+        "REDIS_PASSWORD": (lambda: secrets.token_hex(32)),
+        "QDRANT_API_KEY": (lambda: secrets.token_hex(32)),
     }
 
     _ENV_FILE = ".env"
@@ -142,6 +145,8 @@ class DockerManager:
         "SMBCLIENT_PASSWORD",
         "SEARXNG_SECRET_KEY",
         "INGESTION_QUERY_TOKEN",
+        "REDIS_PASSWORD",
+        "QDRANT_API_KEY",
     ]
 
     _GENERATED_TOOL_IDS = [
@@ -249,6 +254,8 @@ class DockerManager:
             "MYSQL_HOST",
             "MYSQL_PORT",
             "REDIS_URL",
+            "REDIS_PASSWORD",
+            "QDRANT_API_KEY",
         ],
         "API Keys & External Services": [
             "API_KEY",
@@ -901,7 +908,8 @@ class DockerManager:
             "-v",
             "ollama:/root/.ollama",
             "-p",
-            f"{self._OLLAMA_PORT}:{self._OLLAMA_PORT}",
+            # Ollama asks its callers for no key, so only this host reaches it.
+            f"127.0.0.1:{self._OLLAMA_PORT}:{self._OLLAMA_PORT}",
             "--name",
             container_name,
         ]
@@ -1044,23 +1052,24 @@ class DockerManager:
         self._run_command(logs_cmd, check=False)
 
     def _handle_nuke(self):
-        self.log.warning("NUKE MODE — this will destroy all stack data system-wide.")
+        self.log.warning(
+            "NUKE MODE — this removes this stack's containers, volumes and images. "
+            "Other projects on this host are not touched."
+        )
         try:
             confirm = input("Type 'confirm nuke' to proceed: ")
         except EOFError:
             raise SystemExit(1)
         if confirm.strip() != "confirm nuke":
             raise SystemExit(0)
+        # Only the stack's own project: never a prune of the host, which would take other
+        # projects' containers, images and volumes.
         self._run_command(
             ["docker", "compose"]
             + self._compose_files()
             + ["--profile", "training", "--profile", "ai"]
-            + ["down", "--volumes", "--remove-orphans"],
-            check=False,
-        )
-
-        self._run_command(
-            ["docker", "system", "prune", "-a", "--volumes", "--force"], check=True
+            + ["down", "--volumes", "--remove-orphans", "--rmi", "all"],
+            check=True,
         )
         self.log.info("Nuke complete.")
 

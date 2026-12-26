@@ -3855,3 +3855,163 @@ gaps:
       tests of its own accord has not been measured with a real model since.
     regression_tests:
       - test_coding_check.py::test_the_model_is_sent_what_an_earlier_releases_test_run_found_and_never_its_call
+  - id: GAP-207
+    severity: medium
+    status: closed
+    title: The sandbox image held a setuid Firejail and network tools that nothing used
+    invariants: [INV-SBX-10]
+    observed:
+      - apps/core/docker/sandbox/Dockerfile
+    impact: >-
+      The default image, whose runtime is gVisor, installed Firejail, which its package installs
+      setuid root, and nmap, netcat, tcpdump, whois, traceroute, dnsutils and more that the
+      service never runs, and it kept the base image's setuid programs. Whoever came to run code
+      in the container outside a sandbox had those to become root with and to look at its network.
+    remediation: >-
+      Install no network tool, take every setuid and setgid bit away and install Firejail only in
+      a build that asks for it, and read the built image in CI.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 013 T053): the image installs none of them, no file in it or in the
+      root of coding sessions keeps a setuid or setgid bit, and Firejail is installed only with
+      INSTALL_FIREJAIL=true; the image job of sandbox-isolation reads the built image for setuid,
+      setgid and capability-carrying files and for the tools. It reaches a deployment with the
+      next release of the sandbox image.
+    regression_tests:
+      - test_sandbox.py::test_the_sandbox_image_holds_no_program_with_more_rights_than_its_user
+
+  - id: GAP-214
+    severity: critical
+    status: closed
+    title: The shipped stacks let anyone on the network use their data stores and run code on Ray
+    invariants: [INV-ARC-05]
+    observed:
+      - packages/platform/docker-compose.yml
+      - packages/platform/projectdavid_platform/docker-compose.yml
+      - apps/core/docker-compose.dev.example.yml
+      - apps/core/src/api/entities_api/cli/generate_docker_compose.py
+      - apps/core/docker/nginx/nginx.conf
+    impact: >-
+      Redis, which holds cached thread messages and the training queue of every tenant, was
+      published on every interface with no password, as were Qdrant (every tenant's vectors, no
+      key) in the development and generated stacks and MySQL, which fell back to the password
+      "default". With the vllm or training profile the Ray dashboard and client server, which run
+      the code they are sent inside a container that holds the database URL, were published the
+      same way, and the shipped proxy served the dashboard, Ray Serve and Jaeger on port 80 without
+      authentication. Ray Serve gave a deployment's only adapter, a tenant's fine-tune, to any
+      model name.
+    remediation: >-
+      Publish data stores and unauthenticated services on the loopback interface only, require
+      credentials that the setup tools generate, remove the proxy routes, serve an adapter only
+      under its own id, and give existing deployments a migration plan.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 001 T205, T206): every shipped compose file and generator publishes
+      data stores and compute interfaces on 127.0.0.1 (the Ray client port on an address the
+      operator names in RAY_BIND_ADDRESS), gives each store a generated credential, and the proxy
+      passes requests only to the API and the training API. An existing pdavid runtime is upgraded
+      through its overlay; a deployment with its own compose file follows the migration plan of
+      spec 001. It reaches a deployment with the next release of Core and the platform package.
+    regression_tests:
+      - test_platform_exposure.py::test_no_shipped_compose_file_publishes_a_data_store_beyond_this_host
+      - test_platform_exposure.py::test_every_shipped_data_store_asks_for_a_credential_of_the_deployment
+      - test_platform_exposure.py::test_no_shipped_compose_file_publishes_a_compute_interface_beyond_this_host
+      - test_platform_exposure.py::test_no_shipped_proxy_passes_a_caller_to_what_asks_for_no_credential
+  - id: GAP-215
+    severity: high
+    status: closed
+    title: Every inference image let one fixed key of the repository's log in as root
+    invariants: [INV-ARC-06]
+    observed:
+      - apps/core/docker/inference/Dockerfile
+      - apps/core/docker/inference/entrypoint.sh
+    impact: >-
+      The inference image held an SSH public key of the repository's for root, permitted root
+      login and started sshd in every container. Whoever held the private key and reached port 22
+      (the stack's network, the operator's tailnet, or a host that published it) was root beside
+      the database address and the Hugging Face token.
+    remediation: >-
+      Install no SSH server and no key; tell operators to replace the containers and rotate what
+      they held.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 001 T207): the image installs and starts no SSH server, holds no key
+      and opens no port 22. It reaches a deployment with the next release of the inference image.
+    regression_tests:
+      - test_platform_images.py::test_no_image_that_the_repository_builds_accepts_a_login
+  - id: GAP-216
+    severity: high
+    status: closed
+    title: A new installation was given an address of its API that no client could parse
+    invariants: [INV-DST-04]
+    observed:
+      - packages/platform/projectdavid_platform/start_orchestration.py::Orchestrator
+      - packages/platform/projectdavid_platform/docker-compose.yml
+    impact: >-
+      The generated .env held the API's address with spaces in it, which the packaged compose file
+      handed to Core, so Core could not call its own API back: tool loops and delegation failed.
+      The training services were given port 80, where the API does not listen.
+    remediation: >-
+      Generate the API's address inside the stack, migrate the obsolete value of an existing
+      runtime, and check every generated address.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 011 T016): the default and the compose files name http://api:9000,
+      and pdavid replaces the spaced value in a .env it generated. It reaches a deployment with
+      the next release of the platform package.
+    regression_tests:
+      - test_distribution.py::test_every_address_in_a_generated_runtime_works
+      - test_distribution.py::test_an_upgrade_repairs_an_address_that_an_earlier_release_wrote
+
+  - id: GAP-217
+    severity: medium
+    status: closed
+    title: The generated .env was readable by other users and its secrets were printed
+    invariants: [INV-DST-03]
+    observed:
+      - packages/platform/projectdavid_platform/start_orchestration.py::Orchestrator
+    impact: >-
+      Under the common umask the file, which holds every credential of the deployment, was
+      readable by every user of the host, and the first run printed the database URLs with their
+      passwords and the API keys, into the logs of a managed runtime too.
+    remediation: >-
+      Write the file for its owner alone, tighten one that was generated before, and print no
+      secret.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 011 T017): pdavid writes .env with mode 0600, makes a generated one
+      that others could read so at the next start or configure, names an operator's own, and its
+      summary says only whether a value is set. It reaches a deployment with the next release of
+      the platform package.
+    regression_tests:
+      - test_distribution.py::test_the_first_run_writes_env_for_its_owner_and_prints_no_secret
+      - test_distribution.py::test_an_env_that_an_earlier_release_wrote_is_made_its_owners
+      - test_distribution.py::test_configure_leaves_env_for_its_owner
+
+  - id: GAP-218
+    severity: high
+    status: closed
+    title: The SDK asked for a release of the shared package that lacked a name it imports
+    invariants: [INV-SDK-02]
+    observed:
+      - packages/sdk/pyproject.toml
+      - packages/sdk/requirements.txt
+      - packages/services/pyproject.toml
+    impact: >-
+      The SDK asked for projectdavid-common 0.84.1 and imported ReasoningEffort, which 0.85.0
+      added, so an upgrade of the SDK alone satisfied pip and failed at import. The services
+      package declared no floor for common, and it and orm held modules that could not be
+      imported at all.
+    remediation: >-
+      Declare floors that hold every imported name, remove the modules that cannot be imported,
+      and check each library at its floors in CI.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 012 T024): the SDK and services ask for projectdavid-common 0.85.0
+      or later and services for orm 1.27.0 or later; the broken constants packages of orm and
+      services and services' unused interface module are gone; CI imports each library at its
+      floors. It reaches users with the next release of those packages.
+    regression_tests:
+      - test_package_floors.py::test_the_sdk_asks_for_the_release_of_common_that_has_what_it_imports
+      - test_package_floors.py::test_every_shared_package_that_a_library_needs_has_a_floor
+      - test_package_floors.py::test_ci_installs_every_library_at_its_floors_and_the_gate_requires_it

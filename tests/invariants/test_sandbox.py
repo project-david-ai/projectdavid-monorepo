@@ -2182,6 +2182,28 @@ def test_the_sandbox_image_installs_the_runtime_that_the_default_selects(code_ro
         assert pins["GVISOR_SHA512_X86_64"] == args["GVISOR_SHA512_X86_64"]
 
 
+@pytest.mark.invariant("INV-SBX-09")
+def test_no_release_build_leaves_gvisor_out_of_the_image(code_root):
+    # FR-014: the release and CI workflows once passed INSTALL_GVISOR=false, and the released
+    # image had no runtime (1f9fd12). The image's own defaults decide what it holds: no workflow
+    # or action names either argument.
+    files = sorted(
+        path
+        for path in (code_root / ".github").rglob("*")
+        if path.suffix in (".yml", ".yaml")
+    )
+    found = {path.relative_to(code_root).as_posix() for path in files}
+    assert {".github/workflows/release.yml", ".github/workflows/_core.yml"} <= found
+    passing = [
+        f"{path.relative_to(code_root)}:{number}: {line.strip()}"
+        for path in files
+        for number, line in enumerate(path.read_text("utf-8").splitlines(), 1)
+        if not line.lstrip().startswith("#")
+        and re.search(r"\bINSTALL_(?:GVISOR|FIREJAIL)\b", line.split(" #")[0])
+    ]
+    assert not passing, "\n".join(passing)
+
+
 def compose_document(path: Path, kind: str) -> dict:
     text = path.read_text(encoding="utf-8")
     if kind == "python":
@@ -2551,6 +2573,74 @@ def test_the_sandbox_image_gives_its_user_no_way_to_root(code_root):
     assert "sudoers" not in text and "NOPASSWD" not in text
     # The service, and so every shell it starts, runs as the unprivileged user.
     assert "user=sandboxuser" in (docker / "supervisord.conf").read_text("utf-8")
+
+
+#: Programs that nothing in the service runs (network tools, which have no network in a sandbox
+#: and serve whoever escapes one) and programs that run with more rights than their user.
+UNUSED_PACKAGES = frozenset(
+    (
+        "firejail sudo wget nmap netcat netcat-openbsd netcat-traditional ncat dnsutils"
+        " bind9-dnsutils tcpdump whois traceroute iputils-ping net-tools iproute2"
+    ).split()
+)
+STRIP_PRIVILEGE_BITS = "find / -xdev -type f -perm /6000 -exec chmod a-s {} +"
+
+
+def dockerfile_instructions(text: str) -> list[str]:
+    """The instructions of a Dockerfile, continuation lines joined and comments left out."""
+    joined, part = [], ""
+    for line in text.splitlines():
+        if line.lstrip().startswith("#"):
+            continue
+        part += line.strip()
+        if part.endswith("\\"):
+            part = part[:-1] + " "
+            continue
+        if part:
+            joined.append(part)
+        part = ""
+    return joined
+
+
+def installed_packages(command: str) -> list[str]:
+    names = []
+    for step in re.split(r"&&|\|\||[;|]", command):
+        words = step.split()
+        if "apt-get" in words and "install" in words:
+            after = words[words.index("install") + 1 :]
+            names += [word for word in after if not word.startswith("-")]
+    return names
+
+
+@pytest.mark.invariant("INV-SBX-10")
+def test_the_sandbox_image_holds_no_program_with_more_rights_than_its_user(code_root):
+    # FR-012: no network tool and no setuid Firejail by default, and no program of any stage
+    # that keeps a setuid or setgid bit. The image job of the workflow sandbox-isolation reads
+    # the built image for the same (bits, file capabilities and the tools themselves).
+    text = (code_root / "apps/core/docker/sandbox/Dockerfile").read_text("utf-8")
+    assert dockerfile_args(text).get("INSTALL_FIREJAIL") == "false"
+    stage, installs, strips, opted_in = None, {}, {}, []
+    for position, instruction in enumerate(dockerfile_instructions(text)):
+        keyword, _, body = instruction.partition(" ")
+        if keyword == "FROM":
+            stage = body.split()[-1]
+        elif keyword != "RUN":
+            continue
+        elif "INSTALL_FIREJAIL" in body:  # opt-in, for the unsafe development runtime
+            assert 'if [ "${INSTALL_FIREJAIL}" = "true" ]' in body
+            assert installed_packages(body) == ["firejail"]
+            opted_in.append(position)
+        else:
+            assert not UNUSED_PACKAGES & set(installed_packages(body)), stage
+            if installed_packages(body):
+                installs[stage] = position
+            if STRIP_PRIVILEGE_BITS in body:
+                strips[stage] = position
+    assert set(installs) == {"coding-standard", "sandbox-runtime"}, installs
+    for name, last_install in installs.items():
+        assert strips.get(name, -1) > last_install, f"{name} keeps setuid programs"
+    # Firejail needs its bit, so it is installed after the step that takes them away.
+    assert len(opted_in) == 1 and opted_in[0] > strips["sandbox-runtime"]
 
 
 # =================================================================================================

@@ -153,7 +153,11 @@ def main():
     signal.signal(signal.SIGTERM, request_stop)
     signal.signal(signal.SIGINT, request_stop)
     wait_for_databases()
-    client = QdrantClient(url=os.environ["QDRANT_URL"], timeout=30)
+    client = QdrantClient(
+        url=os.environ["QDRANT_URL"],
+        api_key=os.getenv("QDRANT_API_KEY") or None,
+        timeout=30,
+    )
     try:
         IngestionWorker(
             IngestionLifecycle(SessionLocal),

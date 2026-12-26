@@ -62,7 +62,6 @@ api_router.include_router(files_router, tags=["Files"])
 api_router.include_router(vectors_router, tags=["Vector Stores"])
 api_router.include_router(api_key_router, tags=["API Keys"])
 api_router.include_router(auth_router)  # no prefix - mounts at /v1/auth/validate-key
-api_router.include_router(api_key_router, tags=["API Keys"])
 
 api_router.include_router(admin_router, tags=["Admin"])
 api_router.include_router(tools_router, tags=["Tools: Web Browsing"])

@@ -45,7 +45,7 @@ All inbound traffic passes through nginx before reaching any application service
 - **SSE / streaming** — `X-Accel-Buffering: no` is set on all proxied responses, disabling buffering at upstream CDN and load balancer layers for correct streaming behaviour.
 - **HTTPS** — a TLS server block is included in the nginx configuration as a documented placeholder. Operators should enable it with their own certificates before exposing the platform to untrusted networks. The provided cipher configuration enforces TLSv1.2 and TLSv1.3 with strong ciphers.
 
-The Ray dashboard (port 8265) and Ray client server (port 10001) are not exposed through nginx and are not accessible from outside the Docker network by default.
+The Ray dashboard (port 8265), the Ray client server (port 10001), Ray Serve, vLLM, Ollama and the Jaeger UI ask their callers for no credential. The shipped compose files publish them on the host's loopback interface only (`RAY_BIND_ADDRESS` names a private network's address for the Ray client port), and nginx does not serve them. Reach them from another host through an SSH tunnel; a cluster of several hosts joins over a private overlay such as Tailscale. Inside the stack's Docker network they are reachable by every service on it.
 
 ### API Key Authentication
 
@@ -73,7 +73,7 @@ WebSocket endpoints require a short-lived signed JWT issued by the main API. The
 
 ### Sandbox — Code Interpreter
 
-gVisor is the default runtime: with `SANDBOX_RUNTIME` unset, generated code runs in a gVisor sandbox of its own, and the sandbox image installs the pinned `runsc` release. `SANDBOX_RUNTIME` can also name `none` or `firejail`, but neither separates tenants from each other or hides the host, so the sandbox refuses them (every execution is refused with a fixed message) unless `SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE` holds the sentence `generated-code-can-reach-the-host-and-other-tenants`. That is for local development only: no generated file contains it, and the log says `UNSAFE SANDBOX` when the service starts and for every execution. `DISABLE_FIREJAIL` no longer selects anything, for generated code or for the computer shell (below). Design, threat model, measurements and the upgrade guide: [`specs/013-execution-sandbox/`](../../specs/013-execution-sandbox/).
+gVisor is the default runtime: with `SANDBOX_RUNTIME` unset, generated code runs in a gVisor sandbox of its own, and the sandbox image installs the pinned `runsc` release. It has no Firejail, no network tool and no setuid or setgid file (the unsafe `firejail` runtime needs an image built with `INSTALL_FIREJAIL=true`). `SANDBOX_RUNTIME` can also name `none` or `firejail`, but neither separates tenants from each other or hides the host, so the sandbox refuses them (every execution is refused with a fixed message) unless `SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE` holds the sentence `generated-code-can-reach-the-host-and-other-tenants`. That is for local development only: no generated file contains it, and the log says `UNSAFE SANDBOX` when the service starts and for every execution. `DISABLE_FIREJAIL` no longer selects anything, for generated code or for the computer shell (below). Design, threat model, measurements and the upgrade guide: [`specs/013-execution-sandbox/`](../../specs/013-execution-sandbox/).
 
 | Runtime | What it gives | What it does not give |
 |---|---|---|
@@ -106,9 +106,7 @@ Because the shell has no network, `pip install`, `curl` and other downloads do n
 
 ### Inference Worker
 
-The inference worker runs vLLM through Ray Serve. Each model deployment is isolated as a separate Ray Serve application. The worker container runs an OpenSSH daemon to support SSH tunnel connectivity from the HEAD node for multi-node cluster deployments. Key-based authentication is enforced; password authentication is disabled.
-
-`PermitRootLogin yes` is required for RunPod and similar cloud GPU providers. Operators running inference workers on controlled infrastructure should create a dedicated non-root user and set `PermitRootLogin no`.
+The inference worker runs vLLM through Ray Serve. Each model deployment is isolated as a separate Ray Serve application. The image runs no SSH server and holds no login or key: reach a container through the host (`docker exec`). Nodes of a cluster on several hosts join over a private overlay (Tailscale).
 
 ### Training Pipeline
 
@@ -265,7 +263,6 @@ All repos run Bandit, Ruff, and mypy in CI. Known suppressions are documented in
 | Item | Status | Mitigation |
 |---|---|---|
 | HTTP only by default | Addressable | HTTPS server block documented in nginx config — enable with operator certificates |
-| `PermitRootLogin yes` in inference worker | Addressable | Use dedicated non-root user on controlled infrastructure |
 | HF_TOKEN visible via `docker inspect` | By design | Apply host-level access controls on the Docker socket |
 | One shared network for every service but the sandbox | By design | The sandbox has a network of its own that only the API shares (INV-SBX-11); segment the other services with Docker network policies |
 | `shell=True` on Windows subprocess paths | By design | Windows-only; all arguments are internally constructed |

@@ -453,6 +453,10 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-21 | critical | closed 2026-12-14 | IX | INV-SBX-09 | The configuration the platform generated ran generated code with no isolation |
 | GAP-33 | critical | closed 2026-12-16 | VI, XI | INV-AUT-05 | The metadata of a Run chose where the vLLM and Ollama workers sent the prompt, outside the outbound policy |
 | GAP-48 | critical | closed 2026-12-18 | IX | INV-SBX-10 | The computer shell ran outside the sandbox with the service's environment |
+| GAP-214 | critical | closed 2026-12-26 | I, V | INV-ARC-05 | The shipped stacks let anyone on the network use their data stores and run code on Ray |
+| GAP-215 | high | closed 2026-12-26 | V | INV-ARC-06 | Every inference image let one fixed key of the repository's log in as root |
+| GAP-216 | high | closed 2026-12-26 | III | INV-DST-04 | A new installation was given an address of its API that no client could parse |
+| GAP-218 | high | closed 2026-12-26 | VII, VIII | INV-SDK-02 | The SDK asked for a release of the shared package that lacked a name it imports |
 | GAP-02 | high | closed 2026-12-12 | I | INV-CNV-03 | `GET /v1/threads/user/{user_id}[/records]` lists any user's threads |
 | GAP-03 | high | closed 2026-12-12 | I, II | INV-CNV-07 | A message's `sender_id` comes from the request body |
 | GAP-06 | high | closed 2026-12-12 | I | INV-KNW-02 | Soft-deleted files stay readable by id, as base64 and through earlier links |
@@ -477,6 +481,8 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-101 | high | closed 2026-12-23 | IX | INV-SBX-06 | The memory limit of a gVisor sandbox was held to a wrong count |
 | GAP-107 | high | closed 2026-12-23 | V, IX | INV-COD-16 | The egress proxy asked less of a request than its rule says |
 | GAP-108 | high | closed 2026-12-23 | V | INV-SDK-01 | The settings of the command-line client were not held to its user's |
+| GAP-207 | medium | closed 2026-12-26 | IX | INV-SBX-10 | The sandbox image held a setuid Firejail and network tools that nothing used |
+| GAP-217 | medium | closed 2026-12-26 | V | INV-DST-03 | The generated `.env` was readable by other users of the host and its secrets were printed |
 | GAP-05 | medium | closed 2026-12-12 | III | INV-IAM-09 | `PUT /v1/users/{id}` answers 200 and persists nothing |
 | GAP-07 | medium | closed 2026-12-12 | V | PI-10 | The caller chooses a signed link's lifetime without an upper bound |
 | GAP-08 | medium | closed 2026-12-12 | V | INV-DST-02 | `PDAVID_PUBLIC_KEY_B64` and a future-dated grace marker defeat licensing |
@@ -3763,12 +3769,14 @@ Found by an independent reading of the whole change that asked what becomes of t
 
 ## Other observations (not invariant violations)
 
-- `api_key_router` is included twice in `routers/__init__.py` (lines 45 and 47): duplicate
-  routes and OpenAPI operations.
-- `routers/samba_router.py` is not mounted anywhere. It is the only caller of
-  `FileService.get_file_as_signed_url`, and it calls four `FileService` read methods without the
-  required `user_id`, so it could not run even if it were mounted. Deleting it is the
-  maintainer's decision.
+- `api_key_router` was included twice in `routers/__init__.py`: duplicate routes and OpenAPI
+  operations. Fixed 2026-12-26 (T044): it is mounted once, and
+  `apps/core/tests/unit/test_router_wiring.py` refuses a route that is mounted twice and a router
+  module that is not mounted.
+- `routers/samba_router.py` was not mounted anywhere. It was the only caller of
+  `FileService.get_file_as_signed_url`, and it called four `FileService` read methods without the
+  required `user_id`, and took the owner of an upload from a form field, so mounting it would have
+  crossed tenants. Removed 2026-12-26 (T044); the method now has no caller.
 - `projectdavid_common.constants.platform` holds a second copy of the run monitor's two
   constants, and its `ACTION_REQUIRED_STATUS` is the member name `"pending_action"` as well (its
   `TERMINAL_STATUSES` is a correct set of strings). Nothing imports either one, so no behaviour

@@ -35,7 +35,9 @@ class VectorStoreManager(BaseVectorStore):
     # ------------------------------------------------------------------ #
     def __init__(self, qdrant_url: Optional[str] = None):
         self.client = QdrantClient(
-            url=qdrant_url or os.getenv("QDRANT_URL", "http://qdrant:6333")
+            url=qdrant_url or os.getenv("QDRANT_URL", "http://qdrant:6333"),
+            # The stack's own Qdrant answers only callers with its key (INV-ARC-05).
+            api_key=os.getenv("QDRANT_API_KEY") or None,
         )
 
     @staticmethod

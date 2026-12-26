@@ -18,11 +18,13 @@ task in `packages/sdk` (2026-12-12), so PI-11 is enforced. The shared method is 
 
 **Primary Dependencies**: `packages/sdk/src/projectdavid/utils/run_monitor.py` (`HttpRunMonitor`);
 the status vocabulary from `projectdavid_common` (`enums.py::StatusEnum`); the package requires
-`projectdavid_common>=0.84.1` and imports `ReasoningEffort`, which 0.85.0 added (T024)
+`projectdavid_common>=0.85.0`, the release that added `ReasoningEffort` (INV-SDK-02; `tools/ci/floors.py`
+proves every library's floors, T024)
 
 **Storage**: none (client side)
 
-**Testing**: pytest: the proofs in `tests/invariants/test_sdk.py` against an in-process stand-in
+**Testing**: pytest: the proofs in `tests/invariants/test_package_floors.py` for INV-SDK-02, and in
+`tests/invariants/test_sdk.py` against an in-process stand-in
 for the run API, 24 unit tests of the monitor in the SDK package
 (`packages/sdk/tests/unit/test_run_monitor.py`), and the required kill list
 (`python mutation/run_kill_list.py --context sdk`); no gap of this context is open, so it has no
@@ -37,8 +39,8 @@ strict expected failure
 **Constraints**: the baseline made no edit under `apps/` or `packages/`; the convergence task
 changes `packages/sdk` on the maintainer's request to close every gap (2026-12-12); offline
 
-**Scale/Scope**: 2 aggregates (RunMonitor, CommandLineClient), 1 process and 1 aggregate invariant,
-2 gaps (closed), 1 convergence task of 2026-12-26
+**Scale/Scope**: 3 aggregates (RunMonitor, CommandLineClient, PublishedPackage), 1 process and
+2 aggregate invariants, 3 gaps (closed), 1 convergence task of 2026-12-26 (done)
 
 ## Constitution Check
 

@@ -24,7 +24,7 @@ promise, the requirement still stands and the shortfall is a registered gap
 ## Bounded context specifications
 
 This baseline is the overview: the context map, the requirements that cut across contexts, the
-platform's architecture rules (INV-ARC-01, INV-ARC-02, INV-ARC-03, INV-ARC-04), the gap report
+platform's architecture rules (INV-ARC-01, INV-ARC-02, INV-ARC-03, INV-ARC-04, INV-ARC-05, INV-ARC-06, INV-ARC-07, INV-ARC-08), the gap report
 and the kill list. Each bounded context has its own Spec Kit spec, with its user stories,
 requirements, data model, plan, tasks and a generated contract of its invariants, gaps and
 mutants:
@@ -40,15 +40,15 @@ mutants:
 | [008-knowledge](../008-knowledge/spec.md) | Knowledge | INV-KNW-01 to INV-KNW-05, PI-08, PI-10 | none (GAP-06, GAP-07 and GAP-14 closed) |
 | [009-tool-integration](../009-tool-integration/spec.md) | Tool integration and outbound network | INV-TOL-01 to INV-TOL-07, PI-06 | none (GAP-04, GAP-118 and GAP-120 closed; GAP-60 closed under PI-06 and INV-GWY-06) |
 | [010-training](../010-training/spec.md) | Training | INV-TRN-01 to INV-TRN-03 | none (GAP-45 closed) |
-| [011-distribution-licensing](../011-distribution-licensing/spec.md) | Distribution and licensing | INV-DST-01, INV-DST-02 | none (GAP-08 closed) |
-| [012-client-sdk](../012-client-sdk/spec.md) | Client SDK | PI-11, INV-SDK-01 | none (GAP-09, GAP-108 closed) |
+| [011-distribution-licensing](../011-distribution-licensing/spec.md) | Distribution and licensing | INV-DST-01, INV-DST-02, INV-DST-03, INV-DST-04 | none (GAP-08, GAP-216 and GAP-217 closed) |
+| [012-client-sdk](../012-client-sdk/spec.md) | Client SDK | PI-11, INV-SDK-01, INV-SDK-02 | none (GAP-09, GAP-108, GAP-218 closed) |
 | [013-execution-sandbox](../013-execution-sandbox/spec.md) | Execution sandbox (Code Interpreter and computer shell isolation) | INV-SBX-01 to INV-SBX-11, PI-14 | none (GAP-20 to GAP-25, GAP-48, GAP-49, GAP-101 and GAP-131 closed) |
 | [014-agent-harness](../014-agent-harness/spec.md) | Agent harness (Agent Mode execution) | INV-HRN-01 to INV-HRN-10, PI-15 | none (GAP-27 to GAP-30, GAP-65, GAP-71, GAP-73, GAP-74 and GAP-121 closed) |
 | [015-execution-authority](../015-execution-authority/spec.md) | Execution authority (who decides what an execution may do) | INV-AUT-01 to INV-AUT-22 | none (GAP-31 to GAP-35, GAP-37 to GAP-44 and GAP-64 closed; GAP-36 closed under INV-ARC-03) |
 | [016-coding-agent](../016-coding-agent/spec.md) | Coding (coding sessions, thread workspaces, their network and git, the condensation of a coding Run's context, approve mode, steering, Runs that keep running when their stream closes, explorer sub-runs, the owner's network credentials, the egress proxy's cache of anonymous downloads, long outputs, commands in the background, what the repository tells agents and its skills, the task tracker, the one reading of a Run's change before it ends, the stop of a Run that goes in circles, reads that run together and what a Run asks outside its session) | INV-COD-01 to INV-COD-55, PI-16, PI-20, PI-21 | GAP-97 (open: accepted by the maintainer on 2026-12-26; GAP-55 to GAP-58, GAP-65 to GAP-70, GAP-72, GAP-79 to GAP-87, GAP-92, GAP-94 to GAP-96, GAP-98 to GAP-100, GAP-102, GAP-107, GAP-109 to GAP-111, GAP-113, GAP-116, GAP-119, GAP-121, GAP-123 to GAP-128, GAP-131, GAP-134 to GAP-137 and GAP-140 to GAP-142 closed) |
 | [017-outbound-gateway](../017-outbound-gateway/spec.md) | Outbound gateway (the agent egress plane, the browser's and SearxNG's networks, the outbound planes' shared core) | INV-GWY-01 to INV-GWY-06 | none (GAP-59 to GAP-62 closed) |
 | [018-durable-object-storage](../018-durable-object-storage/spec.md) | Durable object storage (the bytes of uploaded files, held by the backend that each file's record names: local, S3 or Samba) | none catalogued yet (in implementation; its own spec is the source) | none |
-| this spec | Platform architecture | INV-ARC-01, INV-ARC-02, INV-ARC-03, INV-ARC-04 | none (GAP-15, GAP-16, GAP-18 and GAP-63 closed) |
+| this spec | Platform architecture | INV-ARC-01, INV-ARC-02, INV-ARC-03, INV-ARC-04, INV-ARC-05, INV-ARC-06, INV-ARC-07, INV-ARC-08 | none (GAP-15, GAP-16, GAP-18 and GAP-63 closed) |
 
 A process invariant belongs to the context that owns its flow and is listed in the contract of
 every context it spans. `tests/invariants/invariants.yaml` names each context's spec, and
@@ -322,17 +322,23 @@ The platform CLI validates an offline license signed by Project David.
 - **FR-021** (published services): A compose file that the repository ships or generates MUST NOT
   publish, beyond the loopback interface, a service that does not authenticate its callers, and a
   data store MUST require a credential of its own. Constitution principles I and V and the rule for
-  controls in deployment configuration. No catalogued invariant yet; not kept at e0e16e4
+  controls in deployment configuration. A cluster of several hosts joins over an interface that the
+  operator names, on a private network, or a private overlay, and the platform's model server serves a
+  fine-tuned adapter only under its own id (INV-TRN-03). Invariant: INV-ARC-05, kept since 2026-12-26
   ([tasks.md](tasks.md) T205, T206).
 - **FR-022** (images): An image that the repository builds MUST NOT accept a login or a key that
-  its operator did not configure. No catalogued invariant yet; not kept at e0e16e4
+  its operator did not configure. Invariant: INV-ARC-06, kept since 2026-12-26
   ([tasks.md](tasks.md) T207).
 - **FR-023** (container privileges): A container of a shipped stack MUST receive only the
   capabilities, devices, sockets and settings that its service uses. Constitution principle IX asks
-  this of the sandbox; no catalogued invariant covers the other containers; not kept at e0e16e4
-  (T208).
+  this of the sandbox. Invariant: INV-ARC-07, kept since 2026-12-26 ([tasks.md](tasks.md) T208): no
+  container gets the Docker socket, only the network planes get capabilities, and the training and
+  inference services are handed by name the settings that they read, never the whole `.env`.
 - **FR-024** (image inputs): Every image MUST be built from a base pinned by digest and from pinned
-  packages. No catalogued invariant yet; not kept at e0e16e4 (T209).
+  packages. Invariant: INV-ARC-08, for the inference image, kept since 2026-12-26
+  ([tasks.md](tasks.md) T209): its base and what it copies from are named by digest, its Python
+  packages have exact versions and no build runs a script from the network. Not kept by the other
+  images, whose bases are named by tag and some of whose packages float; no task covers them yet.
 
 ### Key Entities *(include if feature involves data)*
 

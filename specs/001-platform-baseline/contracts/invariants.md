@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 195 | 0 | 0 | 195 |
+| aggregate | 198 | 0 | 0 | 198 |
 | process | 21 | 1 | 0 | 22 |
-| architecture | 4 | 0 | 0 | 4 |
-| **all** | 220 | 1 | 0 | 221 |
+| architecture | 8 | 0 | 0 | 8 |
+| **all** | 227 | 1 | 0 | 228 |
 
-1320 test functions prove them, 134 gaps are registered (2 open, 132 closed) and 3216 mutants are required to be killed.
+1348 test functions prove them, 140 gaps are registered (2 open, 138 closed) and 3261 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -881,18 +881,18 @@ Cancellation never rewrites a finished job and is idempotent.
 
 ### INV-TRN-03: aggregate FineTunedModel, enforced
 
-A fine-tuned model is resolved for inference only for its owner, on the Run path, in the stateless mode and on the OpenAI-compatible route; for anyone else it is answered like an unknown model, and the deployment that serves it is not reached by its base model's name either.
+A fine-tuned model is resolved for inference only for its owner, on the Run path, in the stateless mode and on the OpenAI-compatible route; for anyone else it is answered like an unknown model, and the deployment that serves it is not reached by its base model's name either. The platform's model server serves a deployment's adapter only under the fine-tuned model's id or the deployment's own.
 
-- Code: `apps/core/src/api/entities_api/services/inference_resolver.py::usable_by`, `apps/core/src/api/entities_api/services/inference_resolver.py::InferenceResolver`, `apps/core/src/api/entities_api/services/stateless_inference_service.py::_resolve_vllm_target`
-- Tests: `test_openai_compat.py::test_a_fine_tuned_model_is_resolved_only_for_its_owner_on_every_path`
+- Code: `apps/core/src/api/entities_api/services/inference_resolver.py::usable_by`, `apps/core/src/api/entities_api/services/inference_resolver.py::InferenceResolver`, `apps/core/src/api/entities_api/services/stateless_inference_service.py::_resolve_vllm_target`, `apps/core/src/api/training/inference_worker.py::VLLMDeployment`
+- Tests: `test_openai_compat.py::test_a_fine_tuned_model_is_resolved_only_for_its_owner_on_every_path`, `test_platform_exposure.py::test_the_model_server_serves_an_adapter_only_under_its_own_id`
 - Closed gaps: GAP-45 (medium)
-- Mutants: M-TRN03-01, M-TRN03-02
+- Mutants: M-TRN03-01, M-TRN03-02, M-TRN03-10, M-TRN03-11
 
 ## Distribution and licensing (`distribution`)
 
 Spec: [`011-distribution-licensing`](../../../specs/011-distribution-licensing/spec.md).
 
-Aggregates: License.
+Aggregates: License, Runtime.
 
 ### INV-DST-01: aggregate License, enforced
 
@@ -911,11 +911,29 @@ Runtime configuration cannot replace the trust anchor, and the grace marker cann
 - Closed gaps: GAP-08 (medium)
 - Mutants: M-DST-04 to M-DST-12
 
+### INV-DST-03: aggregate Runtime, enforced
+
+The runtime's .env, which holds the deployment's secrets, is readable by its owner alone: it is written so, and one that an earlier release generated is made so. The CLI prints no secret that the operator did not ask to see; an operator's own .env is left as it is.
+
+- Code: `packages/platform/projectdavid_platform/start_orchestration.py::write_env_file`, `packages/platform/projectdavid_platform/start_orchestration.py::restrict_env_file`, `packages/platform/projectdavid_platform/start_orchestration.py::Orchestrator`
+- Tests: `test_distribution.py::test_an_env_that_an_earlier_release_wrote_is_made_its_owners`, `test_distribution.py::test_configure_leaves_env_for_its_owner`, `test_distribution.py::test_the_first_run_writes_env_for_its_owner_and_prints_no_secret`
+- Closed gaps: GAP-217 (medium)
+- Mutants: M-DST03-01 to M-DST03-04
+
+### INV-DST-04: aggregate Runtime, enforced
+
+Every address in a runtime that the platform package generates or upgrades parses, names a port that the stack's service listens on, and gives Core the address of its own API inside the stack.
+
+- Code: `packages/platform/projectdavid_platform/start_orchestration.py::Orchestrator`, `packages/platform/projectdavid_platform/docker-compose.yml`
+- Tests: `test_distribution.py::test_an_upgrade_repairs_an_address_that_an_earlier_release_wrote`, `test_distribution.py::test_every_address_in_a_generated_runtime_works`
+- Closed gaps: GAP-216 (high)
+- Mutants: M-DST04-01 to M-DST04-03
+
 ## Client SDK (published language consumer) (`sdk`)
 
 Spec: [`012-client-sdk`](../../../specs/012-client-sdk/spec.md).
 
-Aggregates: RunMonitor, CommandLineClient.
+Aggregates: RunMonitor, CommandLineClient, PublishedPackage.
 
 ### PI-11: process across runs, sdk, enforced
 
@@ -934,6 +952,15 @@ The settings of the command-line client are its user's. `projectdavid-code`, in 
 - Tests: `test_coding_cli.py::test_a_key_without_an_address_goes_to_the_default_one`, `test_coding_cli.py::test_a_start_that_has_imported_the_sdk_first_does_nothing`, `test_coding_cli.py::test_the_command_speaks_to_the_platform_that_its_user_named`, `test_coding_cli.py::test_what_the_user_did_not_set_is_asked_for_and_never_taken_from_a_file`
 - Closed gaps: GAP-108 (high)
 - Mutants: M-SDK01-01 to M-SDK01-05
+
+### INV-SDK-02: aggregate PublishedPackage, enforced
+
+A library of this repository, the SDK first, names for each shared package that it needs a floor that holds every name it imports: with each installed at its floor, every module of the library imports, so an upgrade of one package alone cannot pass pip and fail at import.
+
+- Code: `tools/ci/floors.py::check`, `packages/sdk/pyproject.toml`, `.github/workflows/ci.yml`
+- Tests: `test_package_floors.py::test_a_name_that_the_floor_lacks_fails_the_import_of_the_whole_library`, `test_package_floors.py::test_ci_installs_every_library_at_its_floors_and_the_gate_requires_it`, `test_package_floors.py::test_every_shared_package_that_a_library_needs_has_a_floor`, `test_package_floors.py::test_the_floor_that_is_installed_is_the_highest_that_the_closure_declares`, `test_package_floors.py::test_the_sdk_asks_for_the_release_of_common_that_has_what_it_imports`
+- Closed gaps: GAP-218 (high)
+- Mutants: M-SDK02-01 to M-SDK02-04
 
 ## Execution sandbox (Code Interpreter and computer shell isolation) (`sandbox`)
 
@@ -1013,21 +1040,21 @@ The Firejail runtime starts only with options the installed Firejail accepts. It
 
 ### INV-SBX-09: aggregate IsolationPolicy, enforced
 
-The configuration and the image that the platform ships for a new installation run gVisor. The .env examples and the defaults of the CLI and of the orchestration tooling name SANDBOX_RUNTIME=gvisor and never the acknowledgement of an unsafe runtime; the sandbox image installs the pinned, digest-checked gVisor release by default; and every compose file gives the sandbox container the privileges that were measured to run it (no AppArmor profile of Docker's, whose denied mounts stop runsc; no seccomp filter, which refuses the user namespace) and nothing wider (no added capability, no device, not privileged, no host namespaces, no container-engine socket). The repository ships the AppArmor profile that lets runsc create a user namespace on a host that restricts them, for the binary that the image installs and for nothing else.
+The configuration and the image that the platform ships for a new installation run gVisor. The .env examples and the defaults of the CLI and of the orchestration tooling name SANDBOX_RUNTIME=gvisor and never the acknowledgement of an unsafe runtime; the sandbox image installs the pinned, digest-checked gVisor release by default and no workflow passes a build argument that decides otherwise; and every compose file gives the sandbox container the privileges that were measured to run it (no AppArmor profile of Docker's, whose denied mounts stop runsc; no seccomp filter, which refuses the user namespace) and nothing wider (no added capability, no device, not privileged, no host namespaces, no container-engine socket). The repository ships the AppArmor profile that lets runsc create a user namespace on a host that restricts them, for the binary that the image installs and for nothing else.
 
-- Code: `packages/platform/projectdavid_platform/start_orchestration.py`, `apps/core/src/api/entities_api/cli/docker_manager.py`, `apps/core/src/api/entities_api/cli/generate_docker_compose.py`, `packages/platform/projectdavid_platform/.env.example`, `apps/core/.env.example`, `apps/core/env.example`, `apps/core/docker/sandbox/Dockerfile`, `apps/core/docker/sandbox/apparmor/sandbox-runsc`, `apps/core/docker-compose.dev.example.yml`, `packages/platform/docker-compose.yml`, `packages/platform/projectdavid_platform/docker-compose.yml`
-- Tests: `test_sandbox.py::test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured`, `test_sandbox.py::test_the_apparmor_profile_for_runsc_names_the_binary_that_the_image_installs`, `test_sandbox.py::test_the_configuration_the_platform_generates_selects_an_isolating_runtime`, `test_sandbox.py::test_the_sandbox_image_installs_the_runtime_that_the_default_selects`
+- Code: `packages/platform/projectdavid_platform/start_orchestration.py`, `apps/core/src/api/entities_api/cli/docker_manager.py`, `apps/core/src/api/entities_api/cli/generate_docker_compose.py`, `packages/platform/projectdavid_platform/.env.example`, `apps/core/.env.example`, `apps/core/env.example`, `apps/core/docker/sandbox/Dockerfile`, `apps/core/docker/sandbox/apparmor/sandbox-runsc`, `apps/core/docker-compose.dev.example.yml`, `packages/platform/docker-compose.yml`, `packages/platform/projectdavid_platform/docker-compose.yml`, `.github/workflows/release.yml`, `.github/workflows/_core.yml`
+- Tests: `test_sandbox.py::test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured`, `test_sandbox.py::test_no_release_build_leaves_gvisor_out_of_the_image`, `test_sandbox.py::test_the_apparmor_profile_for_runsc_names_the_binary_that_the_image_installs`, `test_sandbox.py::test_the_configuration_the_platform_generates_selects_an_isolating_runtime`, `test_sandbox.py::test_the_sandbox_image_installs_the_runtime_that_the_default_selects`
 - Closed gaps: GAP-21 (critical), GAP-49 (high)
-- Mutants: M-SBX09-01 to M-SBX09-13
+- Mutants: M-SBX09-01 to M-SBX09-13, M-SBX09-30, M-SBX09-31
 
 ### INV-SBX-10: aggregate ExecutionSandbox, enforced
 
-The computer shell is untrusted code of the same kind as generated code and runs in the same sandbox. Each session starts its shell through the runtime that the configuration chooses for the Code Interpreter (gVisor by default: its own kernel, no network, a read-only root and the session's workspace as the only writable host path), with the allowlisted environment of generated code and the workspace as its home. A session that asks for an elevated shell, whose configuration the sandbox refuses or whose runtime failed the start-up check is refused in fixed words and nothing is started: there is no fallback to a shell outside the sandbox, and the sandbox image gives its user no way to root. Whichever way a session ends, the shell and everything it started are killed, the runtime is cleaned up and the workspace is removed.
+The computer shell is untrusted code of the same kind as generated code and runs in the same sandbox. Each session starts its shell through the runtime that the configuration chooses for the Code Interpreter (gVisor by default: its own kernel, no network, a read-only root and the session's workspace as the only writable host path), with the allowlisted environment of generated code and the workspace as its home. A session that asks for an elevated shell, whose configuration the sandbox refuses or whose runtime failed the start-up check is refused in fixed words and nothing is started: there is no fallback to a shell outside the sandbox, and the sandbox image gives its user no way to root (no sudo or sudoers rule, and no setuid, setgid or capability-carrying file, save the Firejail that a build for that unsafe runtime asks for) and holds no network tool that nothing uses. Whichever way a session ends, the shell and everything it started are killed, the runtime is cleaned up and the workspace is removed.
 
 - Code: `apps/core/src/api/sandbox/services/shell_session.py::PersistentShellSession`, `apps/core/src/api/sandbox/services/shell_session.py::shell_environment`, `apps/core/src/api/sandbox/services/isolation/base.py::LaunchRequest`, `apps/core/src/api/sandbox/services/isolation/gvisor.py::GVisorRuntime`, `apps/core/src/api/sandbox/services/isolation/gvisor.py::build_oci_spec`, `apps/core/src/api/sandbox/services/isolation/legacy.py::program_command`, `apps/core/docker/sandbox/Dockerfile`
-- Tests: `test_sandbox.py::test_a_computer_shell_is_refused_rather_than_started_outside_the_sandbox`, `test_sandbox.py::test_a_computer_shell_session_leaves_no_shell_and_no_workspace_behind`, `test_sandbox.py::test_the_computer_shell_runs_in_the_configured_runtime_with_the_allowlisted_environment`, `test_sandbox.py::test_the_gvisor_shell_is_bash_in_the_closed_sandbox_of_generated_code`, `test_sandbox.py::test_the_sandbox_image_gives_its_user_no_way_to_root`
-- Closed gaps: GAP-48 (critical)
-- Mutants: M-SBX10-01 to M-SBX10-14
+- Tests: `test_sandbox.py::test_a_computer_shell_is_refused_rather_than_started_outside_the_sandbox`, `test_sandbox.py::test_a_computer_shell_session_leaves_no_shell_and_no_workspace_behind`, `test_sandbox.py::test_the_computer_shell_runs_in_the_configured_runtime_with_the_allowlisted_environment`, `test_sandbox.py::test_the_gvisor_shell_is_bash_in_the_closed_sandbox_of_generated_code`, `test_sandbox.py::test_the_sandbox_image_gives_its_user_no_way_to_root`, `test_sandbox.py::test_the_sandbox_image_holds_no_program_with_more_rights_than_its_user`
+- Closed gaps: GAP-48 (critical), GAP-207 (medium)
+- Mutants: M-SBX10-01 to M-SBX10-14, M-SBX10-30 to M-SBX10-34
 
 ### INV-SBX-11: aggregate IsolationPolicy, enforced
 
@@ -2007,6 +2034,40 @@ The outbound planes (the coding egress proxy, the git proxy and the agent egress
 - Closed gaps: GAP-63 (low)
 - Mutants: M-ARC04-01 to M-ARC04-04
 
+### INV-ARC-05: architecture, enforced
+
+What the repository ships lets no caller on the network use a data store, or a compute interface that asks for no credential. Every compose file and generator of one publishes a data store on the loopback interface only and gives it a credential of the deployment, with no password of the repository's own to fall back on, and every shipped client of it presents that credential. A service that does not authenticate its callers (Ray, Ray Serve, vLLM, Ollama, the Jaeger UI) is published on the loopback interface only, unless the operator names another address, and the shipped proxy passes a request only to a service that does. The containers that the setup tools and a joining node start are published the same way. A check finds the files by itself, so a file added later is held to the same.
+
+- Code: `packages/platform/docker-compose.yml`, `packages/platform/projectdavid_platform/docker-compose.yml`, `apps/core/docker-compose.dev.example.yml`, `apps/core/src/api/entities_api/cli/generate_docker_compose.py`, `packages/platform/projectdavid_platform/docker/nginx/nginx.conf`, `apps/core/docker/nginx/nginx.conf`, `apps/core/src/api/entities_api/cli/docker_manager.py::_start_ollama`, `packages/platform/projectdavid_platform/start_orchestration.py::WorkerNodeOrchestrator`
+- Tests: `test_platform_exposure.py::test_both_setup_tools_make_each_credential_for_the_deployment`, `test_platform_exposure.py::test_every_shipped_client_of_a_data_store_presents_its_credential`, `test_platform_exposure.py::test_every_shipped_data_store_asks_for_a_credential_of_the_deployment`, `test_platform_exposure.py::test_no_shipped_compose_file_holds_a_password_to_fall_back_on`, `test_platform_exposure.py::test_no_shipped_compose_file_publishes_a_compute_interface_beyond_this_host`, `test_platform_exposure.py::test_no_shipped_compose_file_publishes_a_data_store_beyond_this_host`, `test_platform_exposure.py::test_no_shipped_proxy_passes_a_caller_to_what_asks_for_no_credential`, `test_platform_exposure.py::test_the_check_reads_where_a_proxy_passes_a_request`, `test_platform_exposure.py::test_the_check_tells_a_loopback_publication_from_any_other`, `test_platform_exposure.py::test_the_setup_tool_and_a_joining_worker_publish_to_this_host`
+- Closed gaps: GAP-214 (critical)
+- Mutants: M-ARC05-01 to M-ARC05-13
+
+### INV-ARC-06: architecture, enforced
+
+An image that the repository builds accepts no login or key that its operator did not configure: it installs and starts no server that takes logins, holds no authorized key, private key or password of the repository's and permits no root login. A check finds the image files by itself.
+
+- Code: `apps/core/docker/inference/Dockerfile`, `apps/core/docker/inference/entrypoint.sh`
+- Tests: `test_platform_images.py::test_no_image_that_the_repository_builds_accepts_a_login`, `test_platform_images.py::test_the_check_tells_a_login_from_anything_else`
+- Closed gaps: GAP-215 (high)
+- Mutants: M-ARC06-01, M-ARC06-02
+
+### INV-ARC-07: architecture, enforced
+
+A container of a shipped stack takes no more of the host than its service uses: no service mounts the Docker socket, runs privileged or joins the host's namespaces; only the planes that set up their own firewall are given capabilities, none a device, and only the sandbox runs without a security profile. The training and inference services receive the settings that their code reads, by name, never the whole .env, which only the API receives.
+
+- Code: `packages/platform/projectdavid_platform/docker-compose.yml`, `packages/platform/projectdavid_platform/docker-compose.training.yml`, `apps/core/src/api/entities_api/cli/generate_docker_compose.py`
+- Tests: `test_platform_exposure.py::test_a_training_or_inference_service_receives_only_settings_that_it_reads`, `test_platform_exposure.py::test_no_shipped_service_takes_more_of_the_host_than_its_job_needs`
+- Mutants: M-ARC07-01 to M-ARC07-05
+
+### INV-ARC-08: architecture, enforced
+
+The inference image is built from inputs that are each stated: its base image and every image that it copies from are named by digest, Tailscale comes from its official image at a stated version, every Python package that it installs has an exact version (the shared packages at the API image's, Ray at the training image's), and no build runs a script fetched from the network.
+
+- Code: `apps/core/docker/inference/Dockerfile`
+- Tests: `test_platform_images.py::test_the_inference_image_is_built_from_stated_inputs`
+- Mutants: M-ARC08-01 to M-ARC08-05
+
 ## Gap register
 
 Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity reflects impact on tenants if the gap is exploited or hit.
@@ -2016,4 +2077,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-53 | medium | PI-19 | An ordinary Run's context loses its task first and may cut a tool exchange | `test_coding_condensation.py::test_an_ordinary_runs_context_keeps_its_task_and_whole_exchanges` |
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 
-The 132 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 138 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

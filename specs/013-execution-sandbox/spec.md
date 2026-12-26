@@ -8,8 +8,8 @@
 that do not separate tenants (`none`, `firejail`) run generated code only behind an explicit
 acknowledgement meant for local development; every runtime starts from the hardened limits. The
 computer shell runs in the same runtime as generated code, and the sandbox container holds only the
-settings that the sandbox reads and shares a network with the API alone. All ten registered gaps of
-this context are closed (GAP-20 to GAP-25, GAP-48, GAP-49, GAP-101 and GAP-131). A second reading of
+settings that the sandbox reads and shares a network with the API alone. All registered gaps of
+this context are closed (GAP-20 to GAP-25, GAP-48, GAP-49, GAP-101, GAP-131 and GAP-207). A second reading of
 the code (2026-12-26, `dev` at e0e16e4) found work that is still open and not yet registered as
 gaps: FR-017, FR-018 and the known shortfalls under Edge Cases, with their tasks in
 [tasks.md](tasks.md), Phase 3. The deployer's upgrade steps and the rollback are in
@@ -226,7 +226,8 @@ tests/sandbox_isolation/container_boundary.py environment` and `... network` in 
    output cap is reached), **When** it is cleaned up, **Then** the shell and everything it started
    are gone and its workspace is removed (INV-SBX-10).
 4. **Given** the sandbox image, **When** its user runs a command, **Then** it has no way to root:
-   no `sudo`, no sudoers rule, and the service runs as the unprivileged user (INV-SBX-10).
+   no `sudo`, no sudoers rule, no setuid or setgid file and no network tool, and the service runs
+   as the unprivileged user (INV-SBX-10; GAP-207 closed).
 5. **Given** a compose file that the platform ships, **When** it starts the sandbox, **Then** the
    container gets only the names that the sandbox service reads, `ADMIN_API_KEY` being the one
    credential among them, never the whole configuration file; it joins only a network that the API
@@ -305,8 +306,8 @@ named ([tasks.md](tasks.md), Phase 3).
   coding workspaces are bounded per owner (016); the threat model leaves the rest to an application
   policy that no context owns yet (T052).
 - **Released images.** Release builds were configured without gVisor (`INSTALL_GVISOR=false`) from
-  c4ca317 (2026-12-16) until 1f9fd12 (2026-12-17); no proof of the suite reads the release
-  workflows, so the same change could return unseen (FR-014, T054).
+  c4ca317 (2026-12-16) until 1f9fd12 (2026-12-17); the suite now fails when a workflow names
+  either build argument of the image (FR-014, T054).
 
 ## Requirements *(mandatory)*
 
@@ -360,7 +361,10 @@ named ([tasks.md](tasks.md), Phase 3).
 - **FR-012** (computer shell): The computer shell MUST run in the runtime that runs generated code,
   with the same allowlisted environment, closed sandbox, network policy and disposal; an elevated
   shell, a refused configuration or a runtime that failed its check MUST refuse the session, and the
-  image MUST give its user no way to root. Invariant: INV-SBX-10 (GAP-48 closed).
+  image MUST give its user no way to root: it holds no `sudo` or sudoers rule, no setuid or setgid
+  file, no file capability and no network tool that nothing uses. Firejail, whose package installs
+  it setuid root, is installed only by a build that asks for it (`INSTALL_FIREJAIL=true`), for the
+  unsafe runtime of local development. Invariant: INV-SBX-10 (GAP-48 and GAP-207 closed).
 - **FR-013** (container boundary): Every compose file that starts the sandbox MUST give its
   container only the settings that the sandbox service reads, never a whole configuration file, and
   a network that only the API shares, with no route out and no gateway address of the host's on
@@ -384,8 +388,7 @@ named ([tasks.md](tasks.md), Phase 3).
 - **FR-014** (released images): A released sandbox image MUST hold the pinned gVisor runtime: the
   image installs it by default, its build fails when the installed `runsc` is not the pinned release,
   and no release build passes an argument that leaves it out. Invariant: INV-SBX-09 (the default of
-  the Dockerfile; nothing proves the release builds yet, T054). From `dev` at e0e16e4 (1f9fd12,
-  06da249).
+  the Dockerfile and what the workflows pass, T054). From `dev` at e0e16e4 (1f9fd12, 06da249).
 - **FR-015** (computer session and harvest): A computer shell session MUST end, with everything it
   started and its workspace, when the client leaves, the shell exits, a limit stops it or 300 s pass
   without a command or a harvest request. A harvest, asked for by the client or made at the end of

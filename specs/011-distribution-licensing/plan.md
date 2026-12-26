@@ -9,7 +9,8 @@
 Specify the Distribution and licensing bounded context as it exists on `dev` and make its rules
 executable: 2 invariants on the License value object, proved by 9 test functions and guarded by
 13 required mutants. Local trust could be extended (GAP-08); it was closed on 2026-12-12 in this
-monorepo. The pass of 2026-12-26 described the rest of the platform CLI (FR-003 to FR-012, from
+monorepo. INV-DST-03 and INV-DST-04 hold the runtime directory (GAP-217 and GAP-216, closed on
+2026-12-26). The pass of 2026-12-26 described the rest of the platform CLI (FR-003 to FR-012, from
 `dev` at e0e16e4) and appended its convergence tasks (Phase 5 of [tasks.md](tasks.md)). The shared
 method is recorded in [001 research](../001-platform-baseline/research.md).
 
@@ -38,7 +39,8 @@ keys generated at test time, unit tests in the platform package
 
 **Constraints**: offline; no real license key
 
-**Scale/Scope**: 1 value object, 2 invariants, 1 registered gap (closed); 7 convergence tasks
+**Scale/Scope**: 1 value object and the runtime directory, 4 invariants, 3 registered gaps (closed);
+7 convergence tasks
 
 ## Constitution Check
 
@@ -51,10 +53,10 @@ v8.0.0.*
 | II Erasure fenced and durable | Not applicable | no tenant data |
 | III Aggregates own their invariants | Passes | validity is decided in one validator |
 | IV Evidence append-only and verifiable | Not applicable | no evidence records |
-| V Secrets never leave, errors say nothing | Partial | GAP-08 (medium) closed 2026-12-12: the trust anchor is a constant of the release and a marker that cannot be read or is dated ahead gives no grace; the generated `.env` is readable by others and its secrets are printed (T017) |
+| V Secrets never leave, errors say nothing | Partial | GAP-08 (medium) closed 2026-12-12: the trust anchor is a constant of the release and a marker that cannot be read or is dated ahead gives no grace; `.env` is written for its owner alone and no secret is printed (INV-DST-03, GAP-217 closed 2026-12-26) |
 | VI Outbound access policy-gated | Not applicable | validation is offline |
 | VII One published language | Passes | no finding in this context |
-| VIII Invariants are executable | Passes | 2 of 2 invariants proved, 13 of 13 mutants killed |
+| VIII Invariants are executable | Passes | 4 of 4 invariants proved, their mutants killed |
 
 The baseline failed principle V here because it described existing behaviour; the failure was
 GAP-08, closed with the task in [tasks.md](tasks.md). The development workflow's rule for controls

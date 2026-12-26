@@ -42,6 +42,9 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     done \
     && node --version && npm --version && python3 -m pytest --version \
     && rm -rf /root/.npm /tmp/* /var/tmp/*
+# Nothing in this root runs with more rights than the session's user (INV-SBX-10): the base
+# image's su, mount and passwd lose their setuid and setgid bits.
+RUN find / -xdev -type f -perm /6000 -exec chmod a-s {} +
 
 # === Runtime container =======================================================
 FROM python:3.11-slim AS sandbox-runtime
@@ -50,29 +53,20 @@ WORKDIR /app
 ENV PYTHONUNBUFFERED=1
 
 # --- Install minimal OS dependencies ---
+# No network tool: generated code and the computer shell have no network, and the service runs
+# none (INV-SBX-10). Firejail is not installed by default either (INSTALL_FIREJAIL below).
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libgl1 \
     libglib2.0-0 \
-    firejail \
     libmagic1 \
     supervisor \
     curl \
-    wget \
     vim \
     nano \
     less \
-    net-tools \
-    iproute2 \
     man-db \
     locales \
     htop \
-    iputils-ping \
-    nmap \
-    netcat-openbsd \
-    dnsutils \
-    tcpdump \
-    whois \
-    traceroute \
     procps \
     git \
     build-essential \
@@ -172,6 +166,23 @@ RUN python -m pip check && \
 
 # --- Copy sandbox app code ---
 COPY src/api/sandbox /app/sandbox
+
+# --- No program with more rights than its user ----------------------------------------------
+# Nothing in the service or in a sandbox may gain rights through a program of the image: every
+# setuid and setgid bit goes, the base image's too (INV-SBX-10). rootless runsc needs none.
+RUN find / -xdev -type f -perm /6000 -exec chmod a-s {} +
+
+# Firejail is an unsafe runtime for development (SANDBOX_RUNTIME=firejail with the
+# acknowledgement). Its package installs it setuid root, which the step above does not undo, so
+# the default image has none: build with --build-arg INSTALL_FIREJAIL=true only for that.
+ARG INSTALL_FIREJAIL=false
+RUN set -eu; \
+    if [ "${INSTALL_FIREJAIL}" = "true" ]; then \
+        apt-get update; \
+        apt-get install -y --no-install-recommends firejail; \
+        apt-get clean; \
+        rm -rf /var/lib/apt/lists/*; \
+    fi
 
 # Exercise the real handler as the service user. The upload transport is mocked;
 # persistence, subprocess execution, CSV bytes and artifact framing are real.

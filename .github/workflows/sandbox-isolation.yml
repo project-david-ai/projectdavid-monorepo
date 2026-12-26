@@ -218,6 +218,31 @@ jobs:
         working-directory: apps/core
         run: docker compose build sandbox
 
+      # INV-SBX-10: the image holds no program with more rights than its user (setuid, setgid or
+      # a file capability), so nothing in it is a way to root, and none of the programs that
+      # nothing in the service runs. Read as root from the image's own files.
+      - name: The image holds no privileged program and no unused tool
+        working-directory: apps/core
+        run: |
+          docker run --rm --user root --entrypoint python "${COMPOSE_PROJECT_NAME}-sandbox" -c '
+          import os, shutil, stat
+          privileged = []
+          for top, directories, names in os.walk("/"):
+              directories[:] = [d for d in directories if os.path.join(top, d) not in ("/proc", "/sys", "/dev")]
+              for name in names:
+                  path = os.path.join(top, name)
+                  mode = os.lstat(path).st_mode
+                  if not stat.S_ISREG(mode):
+                      continue
+                  if mode & (stat.S_ISUID | stat.S_ISGID) or "security.capability" in os.listxattr(path):
+                      privileged.append(path)
+          assert not privileged, privileged
+          unused = "firejail sudo nmap nc dig nslookup tcpdump whois traceroute ping ip netstat ifconfig wget"
+          found = [name for name in unused.split() if shutil.which(name)]
+          assert not found, found
+          print("no privileged program and no unused tool")
+          '
+
       # INV-SBX-11 on a real engine, for the dev compose file and for the one that the platform
       # package starts (with the image built above). Canary values stand in for every credential
       # in the configuration file: only the one that the sandbox needs may arrive, and it must.

@@ -5,16 +5,16 @@
 
 The non-negotiable rules of the `distribution` bounded context: its slice of the domain invariant catalogue, ratified by the [constitution](../../../.specify/memory/constitution.md). The whole catalogue, with every context and the cross-cutting rules, is [001-platform-baseline/contracts/invariants.md](../../../specs/001-platform-baseline/contracts/invariants.md).
 
-Aggregates: License.
+Aggregates: License, Runtime.
 
 ## Summary
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 2 | 0 | 0 | 2 |
-| **all** | 2 | 0 | 0 | 2 |
+| aggregate | 4 | 0 | 0 | 4 |
+| **all** | 4 | 0 | 0 | 4 |
 
-9 test functions prove them, 0 open gaps touch them (1 closed) and 13 mutants are required to be killed.
+14 test functions prove them, 0 open gaps touch them (3 closed) and 20 mutants are required to be killed.
 
 ## Verify
 
@@ -46,6 +46,24 @@ Runtime configuration cannot replace the trust anchor, and the grace marker cann
 - Closed gaps: GAP-08 (medium)
 - Mutants: M-DST-04 to M-DST-12
 
+### INV-DST-03: aggregate Runtime, enforced
+
+The runtime's .env, which holds the deployment's secrets, is readable by its owner alone: it is written so, and one that an earlier release generated is made so. The CLI prints no secret that the operator did not ask to see; an operator's own .env is left as it is.
+
+- Code: `packages/platform/projectdavid_platform/start_orchestration.py::write_env_file`, `packages/platform/projectdavid_platform/start_orchestration.py::restrict_env_file`, `packages/platform/projectdavid_platform/start_orchestration.py::Orchestrator`
+- Tests: `test_distribution.py::test_an_env_that_an_earlier_release_wrote_is_made_its_owners`, `test_distribution.py::test_configure_leaves_env_for_its_owner`, `test_distribution.py::test_the_first_run_writes_env_for_its_owner_and_prints_no_secret`
+- Closed gaps: GAP-217 (medium)
+- Mutants: M-DST03-01 to M-DST03-04
+
+### INV-DST-04: aggregate Runtime, enforced
+
+Every address in a runtime that the platform package generates or upgrades parses, names a port that the stack's service listens on, and gives Core the address of its own API inside the stack.
+
+- Code: `packages/platform/projectdavid_platform/start_orchestration.py::Orchestrator`, `packages/platform/projectdavid_platform/docker-compose.yml`
+- Tests: `test_distribution.py::test_an_upgrade_repairs_an_address_that_an_earlier_release_wrote`, `test_distribution.py::test_every_address_in_a_generated_runtime_works`
+- Closed gaps: GAP-216 (high)
+- Mutants: M-DST04-01 to M-DST04-03
+
 ## Gaps
 
 Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-baseline/gap-report.md).
@@ -57,6 +75,8 @@ No open gap: the code upholds every invariant of this context.
 | Gap | Severity | Invariants | Title | Resolution | Regression tests |
 |---|---|---|---|---|---|
 | GAP-08 | medium | INV-DST-02 | The license trust anchor and the grace period can be replaced locally | Closed 2026-12-12: the trust anchor is the constant in license_validator.py and nothing at run time replaces it (the environment variable is no longer read), so a key rotation ships as a release. The grace marker is read by one helper and gives no grace when it cannot be read, holds a time without a time zone, or is dated more than a day ahead of the clock (the tolerance, GRACE_CLOCK_SKEW, covers a clock set to the wrong time zone and corrected later; inside it the age is never negative). The result is then missing, not a crash. The same change refuses a signed license whose expiry has no time zone (side finding, 011 T007). Not closed, and not closable offline, is the third route the remediation text hints at: deleting the marker starts the period again, because nothing outside the machine remembers it ("tie the grace period to signed state" would need the license issuer to take part). | `test_distribution.py::test_runtime_configuration_cannot_replace_the_license_trust_anchor`, `test_distribution.py::test_a_grace_marker_dated_in_the_future_is_no_grace`, `test_distribution.py::test_a_clock_corrected_by_hours_does_not_end_the_grace_period`, `test_distribution.py::test_a_grace_marker_in_the_past_counts_the_period_from_its_date`, `test_distribution.py::test_a_grace_marker_that_cannot_be_read_is_no_grace`, `test_distribution.py::test_a_grace_marker_that_is_not_a_file_is_no_grace` |
+| GAP-216 | high | INV-DST-04 | A new installation was given an address of its API that no client could parse | Closed 2026-12-26 (spec 011 T016): the default and the compose files name http://api:9000, and pdavid replaces the spaced value in a .env it generated. It reaches a deployment with the next release of the platform package. | `test_distribution.py::test_every_address_in_a_generated_runtime_works`, `test_distribution.py::test_an_upgrade_repairs_an_address_that_an_earlier_release_wrote` |
+| GAP-217 | medium | INV-DST-03 | The generated .env was readable by other users and its secrets were printed | Closed 2026-12-26 (spec 011 T017): pdavid writes .env with mode 0600, makes a generated one that others could read so at the next start or configure, names an operator's own, and its summary says only whether a value is set. It reaches a deployment with the next release of the platform package. | `test_distribution.py::test_the_first_run_writes_env_for_its_owner_and_prints_no_secret`, `test_distribution.py::test_an_env_that_an_earlier_release_wrote_is_made_its_owners`, `test_distribution.py::test_configure_leaves_env_for_its_owner` |
 
 ## Required mutants
 
@@ -77,3 +97,10 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-DST-11 | INV-DST-02 | `packages/platform/projectdavid_platform/license_validator.py` | The tolerated clock error is so wide that a marker dated years ahead still gives grace. | `test_a_grace_marker_dated_in_the_future_is_no_grace` |
 | M-DST-12 | INV-DST-02 | `packages/platform/projectdavid_platform/license_validator.py` | A marker ahead of the clock has a negative age and reports more than the whole grace period as remaining. | `test_a_clock_corrected_by_hours_does_not_end_the_grace_period` |
 | M-DST-13 | INV-DST-01 | `packages/platform/projectdavid_platform/license_validator.py` | A signed license whose expiry has no time zone fails the validator with a TypeError instead of being refused. | `test_a_license_whose_expiry_has_no_time_zone_is_invalid` |
+| M-DST04-01 | INV-DST-04 | `packages/platform/projectdavid_platform/start_orchestration.py` | A new installation's Core cannot call its own API. | `test_every_address_in_a_generated_runtime_works` |
+| M-DST04-02 | INV-DST-04 | `packages/platform/projectdavid_platform/docker-compose.yml` | Without a .env value, Core calls a port of its own container where nothing listens. | `test_every_address_in_a_generated_runtime_works` |
+| M-DST04-03 | INV-DST-04 | `packages/platform/projectdavid_platform/start_orchestration.py` | An existing installation keeps the address that no client can parse. | `test_an_upgrade_repairs_an_address_that_an_earlier_release_wrote` |
+| M-DST03-01 | INV-DST-03 | `packages/platform/projectdavid_platform/start_orchestration.py` | Every user of the host reads the deployment's credentials. | `test_the_first_run_writes_env_for_its_owner_and_prints_no_secret` |
+| M-DST03-02 | INV-DST-03 | `packages/platform/projectdavid_platform/start_orchestration.py` | An installation that an earlier release made stays readable by others. | `test_an_env_that_an_earlier_release_wrote_is_made_its_owners` |
+| M-DST03-03 | INV-DST-03 | `packages/platform/projectdavid_platform/start_orchestration.py` | The first run prints the database password and the API keys into the terminal and the logs. | `test_the_first_run_writes_env_for_its_owner_and_prints_no_secret` |
+| M-DST03-04 | INV-DST-03 | `packages/platform/projectdavid_platform/start_orchestration.py` | Configuring a runtime leaves its secrets readable by others. | `test_configure_leaves_env_for_its_owner` |

@@ -60,11 +60,11 @@ contexts:
     spec: specs/010-training
   distribution:
     name: Distribution and licensing
-    aggregates: [License]
+    aggregates: [License, Runtime]
     spec: specs/011-distribution-licensing
   sdk:
     name: Client SDK (published language consumer)
-    aggregates: [RunMonitor, CommandLineClient]
+    aggregates: [RunMonitor, CommandLineClient, PublishedPackage]
     spec: specs/012-client-sdk
   sandbox:
     name: Execution sandbox (Code Interpreter and computer shell isolation)
@@ -1470,12 +1470,14 @@ invariants:
       A fine-tuned model is resolved for inference only for its owner, on the Run path, in the
       stateless mode and on the OpenAI-compatible route; for anyone else it is answered like an
       unknown model, and the deployment that serves it is not reached by its base model's name
-      either.
+      either. The platform's model server serves a deployment's adapter only under the fine-tuned
+      model's id or the deployment's own.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/inference_resolver.py::usable_by
       - apps/core/src/api/entities_api/services/inference_resolver.py::InferenceResolver
       - apps/core/src/api/entities_api/services/stateless_inference_service.py::_resolve_vllm_target
+      - apps/core/src/api/training/inference_worker.py::VLLMDeployment
   # ------------------------------------------------------------------ distribution
   - id: INV-DST-01
     kind: aggregate
@@ -1500,6 +1502,31 @@ invariants:
       - packages/platform/projectdavid_platform/license_validator.py::_get_public_key
       - packages/platform/projectdavid_platform/license_validator.py::_read_grace_start
       - packages/platform/projectdavid_platform/license_validator.py::validate_license
+  - id: INV-DST-03
+    kind: aggregate
+    context: distribution
+    aggregate: Runtime
+    rule: >-
+      The runtime's .env, which holds the deployment's secrets, is readable by its owner alone:
+      it is written so, and one that an earlier release generated is made so. The CLI prints no
+      secret that the operator did not ask to see; an operator's own .env is left as it is.
+    status: enforced
+    code:
+      - packages/platform/projectdavid_platform/start_orchestration.py::write_env_file
+      - packages/platform/projectdavid_platform/start_orchestration.py::restrict_env_file
+      - packages/platform/projectdavid_platform/start_orchestration.py::Orchestrator
+  - id: INV-DST-04
+    kind: aggregate
+    context: distribution
+    aggregate: Runtime
+    rule: >-
+      Every address in a runtime that the platform package generates or upgrades parses, names a
+      port that the stack's service listens on, and gives Core the address of its own API inside
+      the stack.
+    status: enforced
+    code:
+      - packages/platform/projectdavid_platform/start_orchestration.py::Orchestrator
+      - packages/platform/projectdavid_platform/docker-compose.yml
   # ------------------------------------------------------------------ sdk
   - id: PI-11
     kind: process
@@ -1527,6 +1554,19 @@ invariants:
       - packages/sdk/src/projectdavid_code/__init__.py::main
       - packages/sdk/src/projectdavid/cli/code.py::open_deployment
       - packages/sdk/src/projectdavid/cli/code.py::main
+  - id: INV-SDK-02
+    kind: aggregate
+    context: sdk
+    aggregate: PublishedPackage
+    rule: >-
+      A library of this repository, the SDK first, names for each shared package that it needs a
+      floor that holds every name it imports: with each installed at its floor, every module of
+      the library imports, so an upgrade of one package alone cannot pass pip and fail at import.
+    status: enforced
+    code:
+      - tools/ci/floors.py::check
+      - packages/sdk/pyproject.toml
+      - .github/workflows/ci.yml
   # ------------------------------------------------------------------ sandbox
   - id: INV-SBX-01
     kind: aggregate
@@ -1704,7 +1744,8 @@ invariants:
       The configuration and the image that the platform ships for a new installation run gVisor.
       The .env examples and the defaults of the CLI and of the orchestration tooling name
       SANDBOX_RUNTIME=gvisor and never the acknowledgement of an unsafe runtime; the sandbox image
-      installs the pinned, digest-checked gVisor release by default; and every compose file gives
+      installs the pinned, digest-checked gVisor release by default and no workflow passes a
+      build argument that decides otherwise; and every compose file gives
       the sandbox container the privileges that were measured to run it (no AppArmor profile of
       Docker's, whose denied mounts stop runsc; no seccomp filter, which refuses the user
       namespace) and nothing wider (no added capability, no device, not privileged, no host
@@ -1723,6 +1764,8 @@ invariants:
       - apps/core/docker-compose.dev.example.yml
       - packages/platform/docker-compose.yml
       - packages/platform/projectdavid_platform/docker-compose.yml
+      - .github/workflows/release.yml
+      - .github/workflows/_core.yml
   - id: INV-SBX-10
     kind: aggregate
     context: sandbox
@@ -1735,7 +1778,10 @@ invariants:
       of generated code and the workspace as its home. A session that asks for an elevated shell,
       whose configuration the sandbox refuses or whose runtime failed the start-up check is
       refused in fixed words and nothing is started: there is no fallback to a shell outside the
-      sandbox, and the sandbox image gives its user no way to root. Whichever way a session ends,
+      sandbox, and the sandbox image gives its user no way to root (no sudo or sudoers rule, and
+      no setuid, setgid or capability-carrying file, save the Firejail that a build for that
+      unsafe runtime asks for) and holds no network tool that nothing uses. Whichever way a
+      session ends,
       the shell and everything it started are killed, the runtime is cleaned up and the workspace
       is removed.
     status: enforced
@@ -4624,3 +4670,64 @@ invariants:
       - apps/core/src/api/entities_api/gitproxy
       - apps/core/src/api/entities_api/agentegress
       - apps/core/src/api/entities_api/services/outbound_network_policy.py
+  - id: INV-ARC-05
+    kind: architecture
+    context: platform
+    rule: >-
+      What the repository ships lets no caller on the network use a data store, or a compute
+      interface that asks for no credential. Every compose file and generator of one publishes a
+      data store on the loopback interface only and gives it a credential of the deployment, with
+      no password of the repository's own to fall back on, and every shipped client of it presents
+      that credential. A service that does not authenticate its callers (Ray, Ray Serve, vLLM,
+      Ollama, the Jaeger UI) is published on the loopback interface only, unless the operator names
+      another address, and the shipped proxy passes a request only to a service that does. The
+      containers that the setup tools and a joining node start are published the same way. A check
+      finds the files by itself, so a file added later is held to the same.
+    status: enforced
+    code:
+      - packages/platform/docker-compose.yml
+      - packages/platform/projectdavid_platform/docker-compose.yml
+      - apps/core/docker-compose.dev.example.yml
+      - apps/core/src/api/entities_api/cli/generate_docker_compose.py
+      - packages/platform/projectdavid_platform/docker/nginx/nginx.conf
+      - apps/core/docker/nginx/nginx.conf
+      - apps/core/src/api/entities_api/cli/docker_manager.py::_start_ollama
+      - packages/platform/projectdavid_platform/start_orchestration.py::WorkerNodeOrchestrator
+  - id: INV-ARC-06
+    kind: architecture
+    context: platform
+    rule: >-
+      An image that the repository builds accepts no login or key that its operator did not
+      configure: it installs and starts no server that takes logins, holds no authorized key,
+      private key or password of the repository's and permits no root login. A check finds the
+      image files by itself.
+    status: enforced
+    code:
+      - apps/core/docker/inference/Dockerfile
+      - apps/core/docker/inference/entrypoint.sh
+  - id: INV-ARC-07
+    kind: architecture
+    context: platform
+    rule: >-
+      A container of a shipped stack takes no more of the host than its service uses: no service
+      mounts the Docker socket, runs privileged or joins the host's namespaces; only the planes
+      that set up their own firewall are given capabilities, none a device, and only the sandbox
+      runs without a security profile. The training and inference services receive the settings
+      that their code reads, by name, never the whole .env, which only the API receives.
+    status: enforced
+    code:
+      - packages/platform/projectdavid_platform/docker-compose.yml
+      - packages/platform/projectdavid_platform/docker-compose.training.yml
+      - apps/core/src/api/entities_api/cli/generate_docker_compose.py
+  - id: INV-ARC-08
+    kind: architecture
+    context: platform
+    rule: >-
+      The inference image is built from inputs that are each stated: its base image and every image
+      that it copies from are named by digest, Tailscale comes from its official image at a stated
+      version, every Python package that it installs has an exact version (the shared packages
+      at the API image's, Ray at the training image's), and no build runs a script fetched from
+      the network.
+    status: enforced
+    code:
+      - apps/core/docker/inference/Dockerfile

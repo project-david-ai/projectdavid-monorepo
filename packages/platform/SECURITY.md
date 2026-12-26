@@ -39,9 +39,11 @@ Include:
 
 The `pdavid` CLI manages Docker Compose stack lifecycle from the host machine. A container guard exits immediately if the orchestrator detects it is running inside a Docker container, preventing Docker-in-Docker execution paths.
 
-**Secret generation** — all platform secrets (database passwords, API keys, signing keys, sandbox tokens) are generated locally at first run using Python's `secrets` module with cryptographically secure entropy. No secrets are hardcoded in source or images. Secrets are written to a `.env` file on the operator's machine and excluded from Docker build contexts via `.dockerignore`.
+**Secret generation** — all platform secrets (database passwords, API keys, signing keys, sandbox tokens) are generated locally at first run using Python's `secrets` module with cryptographically secure entropy. No secrets are hardcoded in source or images. Secrets are written to a `.env` file on the operator's machine that only its owner reads (mode 0600; one that an earlier release generated is tightened at the next start), excluded from Docker build contexts via `.dockerignore`, and never printed: the first run says only which values are set.
 
-**Docker socket** — the orchestrator and training worker both require access to the Docker socket (`/var/run/docker.sock`). Any process with Docker socket access has effective root on the host. Operators should restrict access to the socket to trusted users only.
+**Docker socket** — the orchestrator (`pdavid` on the host) requires access to the Docker socket (`/var/run/docker.sock`); no container of the shipped stacks mounts it. Any process with Docker socket access has effective root on the host. Operators should restrict access to the socket to trusted users only.
+
+**Least privilege** — only the network planes are given capabilities, for their firewall rules, and only the sandbox runs without a security profile. The training and inference services receive the settings that they read, by name, not the whole `.env`; a setting of your own for them goes into an override file.
 
 **Environment variables** — `HF_TOKEN` and other credentials are passed to containers as environment variables. These are visible via `docker inspect` to any user with Docker socket access. Apply appropriate host-level controls.
 
@@ -57,18 +59,6 @@ The platform will start and operate normally with no network access whatsoever, 
 
 ---
 
-### SSH Tunnel Manager
-
-The `pdavid tunnel` command manages persistent SSH reverse tunnels from the HEAD node to remote GPU worker nodes. Key points for security review:
-
-- Key-based authentication is enforced. Password authentication is disabled on the inference worker sshd.
-- `StrictHostKeyChecking=accept-new` is used on first connection. Operators in high-security environments should pre-populate `known_hosts` and set `StrictHostKeyChecking=yes`.
-- `ExitOnForwardFailure=yes` is set — the tunnel exits immediately if a port forward cannot be established rather than silently continuing with incomplete connectivity.
-- Tunnel state is persisted to `~/.pdavid/tunnels.json`. This file contains host addresses and PIDs but no credentials.
-- The tunnel forwards Ray, Redis, and MySQL ports from the remote worker back to the HEAD node's localhost. These ports are not exposed externally — they are accessible only to processes on the respective machines.
-
----
-
 ### Reverse Proxy and Rate Limiting
 
 All inbound traffic passes through nginx before reaching any application service. nginx enforces:
@@ -79,7 +69,7 @@ All inbound traffic passes through nginx before reaching any application service
 - **SSE / streaming** — `X-Accel-Buffering: no` is set on all proxied responses for correct streaming behaviour through upstream CDN and load balancer layers.
 - **HTTPS** — a TLS server block is included in the nginx configuration as a documented placeholder. Operators must enable it with their own certificates before exposing the platform to untrusted networks. The provided cipher configuration enforces TLSv1.2 and TLSv1.3 with strong ciphers.
 
-The Ray dashboard (port 8265) and Ray client server (port 10001) are not exposed through nginx and are not accessible from outside the Docker network by default.
+The Ray dashboard (port 8265), the Ray client server (port 10001), Ray Serve, vLLM, Ollama and the Jaeger UI ask their callers for no credential. The shipped compose files publish them on the host's loopback interface only (`RAY_BIND_ADDRESS` names a private network's address for the Ray client port), and nginx does not serve them. Reach them from another host through an SSH tunnel; a cluster of several hosts joins over a private overlay such as Tailscale. Inside the stack's Docker network they are reachable by every service on it.
 
 ---
 
@@ -103,7 +93,7 @@ WebSocket endpoints require a short-lived signed JWT issued by the main API. The
 
 ### Sandbox — Code Interpreter
 
-gVisor is the default runtime: with `SANDBOX_RUNTIME` unset, generated code runs in a gVisor sandbox of its own, and the sandbox image installs the pinned `runsc` release. `SANDBOX_RUNTIME` can also name `none` or `firejail`, but neither separates tenants from each other or hides the host, so the sandbox refuses them (every execution is refused with a fixed message) unless `SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE` holds the sentence `generated-code-can-reach-the-host-and-other-tenants`. That is for local development only: no generated file contains it, and the log says `UNSAFE SANDBOX` when the service starts and for every execution. `DISABLE_FIREJAIL` no longer selects anything, for generated code or for the computer shell (below). Design, threat model, measurements and the upgrade guide: [`specs/013-execution-sandbox/`](../../specs/013-execution-sandbox/).
+gVisor is the default runtime: with `SANDBOX_RUNTIME` unset, generated code runs in a gVisor sandbox of its own, and the sandbox image installs the pinned `runsc` release. It has no Firejail, no network tool and no setuid or setgid file (the unsafe `firejail` runtime needs an image built with `INSTALL_FIREJAIL=true`). `SANDBOX_RUNTIME` can also name `none` or `firejail`, but neither separates tenants from each other or hides the host, so the sandbox refuses them (every execution is refused with a fixed message) unless `SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE` holds the sentence `generated-code-can-reach-the-host-and-other-tenants`. That is for local development only: no generated file contains it, and the log says `UNSAFE SANDBOX` when the service starts and for every execution. `DISABLE_FIREJAIL` no longer selects anything, for generated code or for the computer shell (below). Design, threat model, measurements and the upgrade guide: [`specs/013-execution-sandbox/`](../../specs/013-execution-sandbox/).
 
 | Runtime | What it gives | What it does not give |
 |---|---|---|
@@ -140,9 +130,7 @@ Because the shell has no network, `pip install`, `curl` and other downloads do n
 
 ### Inference Worker
 
-The inference worker runs vLLM through Ray Serve. Each model deployment is isolated as a separate Ray Serve application. The worker container runs an OpenSSH daemon to support SSH tunnel connectivity from the HEAD node. Key-based authentication is enforced; password authentication is disabled.
-
-`PermitRootLogin yes` is required for RunPod and similar cloud GPU providers. Operators running inference workers on controlled infrastructure should create a dedicated non-root user and set `PermitRootLogin no`.
+The inference worker runs vLLM through Ray Serve. Each model deployment is isolated as a separate Ray Serve application. The image runs no SSH server and holds no login or key: reach a container through the host (`docker exec`). Nodes of a cluster on several hosts join over a private overlay (Tailscale).
 
 When `RAY_ADDRESS` is set, the worker joins the cluster as a worker node via `ray start --address` before the Python inference process starts. When `RAY_ADDRESS` is empty, the worker starts as the Ray HEAD node.
 
@@ -165,13 +153,10 @@ All repos run Bandit, Ruff, and mypy in CI. Known suppressions are documented in
 | Item | Status | Mitigation |
 |---|---|---|
 | HTTP only by default | Addressable | HTTPS server block documented in nginx config — enable with operator certificates |
-| `PermitRootLogin yes` in inference worker | Addressable | Use dedicated non-root user on controlled infrastructure |
-| `api_user@%` MySQL grant for tunnel deployments | Addressable | Restrict to tunnel IP range post-deployment |
-| Docker socket access required by orchestrator and training worker | By design | Restrict Docker socket access to trusted users on the host |
+| Docker socket access required by the orchestrator | By design | Restrict Docker socket access to trusted users on the host |
 | HF_TOKEN visible via `docker inspect` | By design | Apply host-level access controls on the Docker socket |
 | One shared network for every service but the sandbox | By design | The sandbox has a network of its own that only the API shares (INV-SBX-11); segment the other services with Docker network policies |
 | `shell=True` on Windows subprocess paths | By design | Windows-only; all arguments are internally constructed |
-| `StrictHostKeyChecking=accept-new` on tunnel first connect | Addressable | Pre-populate `known_hosts` and set `StrictHostKeyChecking=yes` |
 | The computer shell has no network | By design | Downloads in the shell wait for the allow-listed egress of `specs/016-coding-agent/` |
 | The sandbox service holds an admin key (`ADMIN_API_KEY`) | Addressable | It calls the API's internal sandbox routes with it; generated code and the computer shell never see it. A credential that reaches only those routes is follow-up T027 in `specs/013-execution-sandbox/tasks.md` |
 | `SANDBOX_RUNTIME=none` or `firejail` (behind `SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE`) does not separate tenants and leaves host files readable | By design | Development only; the default `gvisor` separates them, see `specs/013-execution-sandbox/` |

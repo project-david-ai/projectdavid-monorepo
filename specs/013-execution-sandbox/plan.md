@@ -90,7 +90,7 @@ tasks of [tasks.md](tasks.md), Phase 3.*
 | V Secrets never leave, errors say nothing | Passes | INV-SBX-01 (allowlist), PI-14 (fixed words), INV-SBX-09 (the generated configuration selects an isolating runtime; GAP-21 closed), INV-SBX-10 (the computer shell gets the allowlist too) and INV-SBX-11 (the container holds only what the sandbox reads) enforced |
 | VI Outbound access policy-gated | Not applicable here | the sandbox has no network (principle IX); the outbound policy governs the platform's own fetches |
 | VII One published language | Passes | the WebSocket frames are unchanged |
-| VIII Invariants are executable | Passes, one proof missing | 12 of 12 invariants proved, 140 required mutants (killed in CI's nightly run; not re-run on 2026-12-26). Nothing proves that a release build keeps gVisor (FR-014, T054) |
+| VIII Invariants are executable | Passes | 12 of 12 invariants proved, 140 required mutants (killed in CI's nightly run; not re-run on 2026-12-26). A release build's arguments are read from the workflows (FR-014, T054) |
 | IX Untrusted code in a disposable least-privilege sandbox | Shortfalls | INV-SBX-01 to 11 and PI-14 hold as catalogued and the ten registered gaps are closed; a computer shell does not apply all the limits (T046), a send that blocks outlasts the wall limit (T047), uploads are not bounded in number (T051) |
 
 Version 1.6.0 adds two rules to IX: the computer shell's commands run in the same sandbox, with no
@@ -204,7 +204,7 @@ apps/core/src/api/sandbox/services/shell_session.py   # the computer shell: one 
 apps/core/src/api/sandbox/services/{core_artifacts,run_workspaces,account_drain}.py   # workspaces, sweepers, erasure drain
 apps/core/src/api/sandbox/routers/v1.py         # the execute, computer and account-drain routes; services/room_manager.py, one shell per room
 apps/core/src/api/entities_api/routers/{sandbox_auth_router,files_router}.py   # admission, the tokens and the artifact routes (data-model.md)
-apps/core/docker/sandbox/Dockerfile             # gVisor install (INSTALL_GVISOR=true by default), pinned digest
+apps/core/docker/sandbox/Dockerfile             # gVisor install (INSTALL_GVISOR=true by default), pinned digest; no network tool, no setuid or setgid file; Firejail only with INSTALL_FIREJAIL=true (FR-012)
 apps/core/docker/sandbox/apparmor/sandbox-runsc # host AppArmor profile: user namespaces for the image's runsc and nothing else
 apps/core/docker-compose.dev.example.yml, packages/platform/docker-compose.yml (and its packaged copy), apps/core/src/api/entities_api/cli/generate_docker_compose.py   # the sandbox container's measured settings, its own network and its listed settings (INV-SBX-11)
 apps/core/.env.example, apps/core/env.example, packages/platform/projectdavid_platform/.env.example   # SANDBOX_RUNTIME=gvisor

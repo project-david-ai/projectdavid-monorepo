@@ -30,13 +30,14 @@ closed). Inside that tolerance, which covers a clock set to the wrong time zone 
 later, the age counts as zero and is never negative. Deleting the marker starts the period
 again; an offline check cannot prevent that, and the license is the control.
 
-## The runtime directory
+## Runtime (the runtime directory)
 
-Reverse engineered from `dev` at e0e16e4 (2026-12-26). No invariant is catalogued for these.
+Reverse engineered from `dev` at e0e16e4 (2026-12-26). Every address in it parses and names a port
+that the stack's service listens on (INV-DST-04, GAP-216 closed).
 
 | File | Holds | Rule |
 |---|---|---|
-| `.env` | the deployment's secrets and settings | made once; upgrades only add to it and migrate obsolete defaults (FR-007); owner-only and printed only on request (T017) |
+| `.env` | the deployment's secrets and settings | made once; upgrades only add to it and migrate obsolete defaults (FR-007); written for its owner alone, a generated one tightened, and no secret of it printed (INV-DST-03) |
 | compose files and a generated overlay | the stack | the operator's own files are not edited (FR-007) |
 | the admin credential file (on request) | the admin key | owner-only, written atomically (FR-005) |
 | `.projectdavid-instance-id` | a non-secret identity of the runtime | created once, owner-only |

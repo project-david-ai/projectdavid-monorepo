@@ -67,12 +67,34 @@ CODE_TREES = (
     "apps/core/docker/api",
     # what the training image ships: it holds only src/api/training (INV-ARC-03)
     "apps/core/docker/training",
+    # what the inference image installs and starts: no login of its own (INV-ARC-06)
+    "apps/core/docker/inference",
     # what the sandbox image installs and runs: gVisor by default (INV-SBX-09)
     "apps/core/docker/sandbox",
     # SearxNG's settings beside Core's compose files: its only way out (INV-GWY-06)
     "apps/core/docker/searxng",
     # the broker, the preflight, the firewall rules and the IAM policies (spec 019)
     "apps/core/deploy/workload-identity",
+)
+# Single files that the suite reads: what each library declares, and what CI runs to prove it.
+CODE_FILES = (
+    ".github/workflows/_core.yml",
+    ".github/workflows/ci.yml",
+    ".github/workflows/release.yml",
+    ".github/workflows/sandbox-isolation.yml",
+    "apps/core/api_reqs_hashed.txt",
+    "apps/core/api_unhashed_reqs.txt",
+    "apps/core/training_reqs_hashed.txt",
+    "tools/ci/deps.py",
+    "tools/ci/floors.py",
+    "tools/ci/packages.json",
+    "tools/ci/registry.py",
+    "packages/common/pyproject.toml",
+    "packages/orm/pyproject.toml",
+    "packages/platform/pyproject.toml",
+    "packages/sdk/pyproject.toml",
+    "packages/sdk/requirements.txt",
+    "packages/services/pyproject.toml",
 )
 # The pre-flight also proves that the copy, not the checkout, is what the suite imports.
 PREFLIGHT_TESTS = (
@@ -184,7 +206,9 @@ def check(mutants: list[dict], root: Path = REPO_ROOT) -> None:
             target = root / path
             if not target.is_file():
                 raise KillListError(f"{mutant['id']}: {path} does not exist")
-            if not any(path.startswith(tree + "/") for tree in CODE_TREES):
+            if path not in CODE_FILES and not any(
+                path.startswith(tree + "/") for tree in CODE_TREES
+            ):
                 raise KillListError(
                     f"{mutant['id']}: {path} is outside the copied trees"
                 )
@@ -202,6 +226,9 @@ def check(mutants: list[dict], root: Path = REPO_ROOT) -> None:
 
 
 def _copy_code(destination: Path) -> None:
+    for name in CODE_FILES:
+        (destination / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(REPO_ROOT / name, destination / name)
     for tree in CODE_TREES:
         shutil.copytree(
             REPO_ROOT / tree,
