@@ -5518,7 +5518,7 @@ mutants:
     invariant: INV-COD-01
     file: apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py
     edits:
-      - find: "            elif name == coding_explore.TOOL and coding_explore.declared(\n                getattr(self, \"_coding\", None)\n            ):\n"
+      - find: "            elif name == coding_explore.TOOL and routed_on_condition(\n                name, coding, allowed_platform_tool_names\n            ):\n"
         replace: "            elif name == coding_explore.TOOL:\n"
     tests: [test_coding_agent.py::test_a_run_that_does_not_declare_explorers_runs_none]
     rationale: "A Run that does not declare explorers runs the platform's explore handler."

@@ -15,8 +15,8 @@ catalogued with their tests and required mutants (principle VIII), and the gaps 
 (`PG-03` to `PG-08`) are `GAP-59` to `GAP-64`, all closed. What the build changed from the design,
 and why, is in [research.md](research.md), section 11; the measurements are in section 10. Rechecked
 on 2026-12-26 against `dev` at e0e16e4: what a caller reads when a bound refuses a tunnel, and what
-the record says of refusals over a bound, do not keep FR-012 and FR-015 ([tasks.md](tasks.md),
-Phase 2).
+the record says of refusals over a bound, did not keep FR-012 and FR-015 ([tasks.md](tasks.md),
+Phase 2); the first is closed (GAP-197, 2026-12-26).
 
 **Input**: Two questions. First, fill the gap that ordinary agent Runs leave: their outbound
 connections (MCP servers, web reads, favicons) leave Core directly, guarded only by Core's
@@ -214,7 +214,7 @@ fields, and a canary path, header and body never appear in the captured logs.
 
 1. **Given** one owner holds the most tunnels allowed at once, **When** their Run opens another,
    **Then** it is refused with `bound`, the web read or MCP call reports the fixed text for a bound,
-   and another owner's tunnel opens (the text not met at e0e16e4: T027).
+   and another owner's tunnel opens (INV-GWY-04; GAP-197, closed 2026-12-26).
 2. **Given** an MCP server that streams without end, **When** the tunnel passes its byte bound or
    its lifetime, **Then** the plane cuts it, records `cut`, and Core's MCP client sees a closed
    connection, as for a server that hung up.
@@ -332,8 +332,9 @@ once an untrusted client calls MCP tools.
   pins is missing or ambiguous.
 - **FR-012**: Refusals of the plane MUST reach callers as the classes that Core's policy raises
   today, so that every route keeps its status and every model-facing text stays fixed; a bound
-  is the only new text. At e0e16e4 the transports raise it, but the model is told of a bound by a web
-  read as an address that is not public, and by an MCP call as the class of the failure: T027.
+  is the only new text. The plane's client raises `OutboundBoundReached`, a kind of
+  `OutboundPolicyError`, and a web read and an MCP call each give the model one fixed text for it
+  (INV-GWY-04; GAP-197, closed 2026-12-26).
 - **FR-013**: The migration plan MUST give a deployment that runs a compose file of its own the
   exact change, the read-only checks, the rollback and the credential to rotate (constitution,
   development workflow).

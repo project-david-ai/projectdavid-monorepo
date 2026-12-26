@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 217 | 1 | 0 | 218 |
+| aggregate | 226 | 1 | 0 | 227 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 246 | 2 | 0 | 248 |
+| **all** | 255 | 2 | 0 | 257 |
 
-1436 test functions prove them, 166 gaps are registered (3 open, 163 closed) and 3387 mutants are required to be killed.
+1465 test functions prove them, 181 gaps are registered (3 open, 178 closed) and 3430 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -857,11 +857,12 @@ Only the owner soft-deletes a file; a soft-deleted file is unreadable on every p
 
 ### INV-KNW-03: aggregate VectorStore, enforced
 
-A vector store is usable only by its owner while it is active.
+A vector store is usable only by its owner while it is active: no route lets an administrator who is not its owner read, change, search or delete it or its content.
 
 - Code: `apps/core/src/api/entities_api/services/ingestion/association_reconciliation.py::lock_active_store`
-- Tests: `test_knowledge.py::test_a_vector_store_is_usable_only_by_its_owner_while_active`
-- Mutants: M-KNW-04
+- Tests: `test_knowledge.py::test_a_vector_store_is_usable_only_by_its_owner_while_active`, `test_knowledge.py::test_an_administrator_who_is_not_the_owner_has_no_reach_into_a_store`
+- Closed gaps: GAP-185 (high)
+- Mutants: M-KNW-04, M-KNW-16, M-KNW-17
 
 ### INV-KNW-04: aggregate VectorStore, enforced
 
@@ -896,11 +897,47 @@ A download link is minted only by the owner of a live file, is signed with a con
 - Closed gaps: GAP-07 (medium), GAP-14 (medium)
 - Mutants: M-PI10-01 to M-PI10-11
 
+### INV-KNW-06: aggregate VectorStore, enforced
+
+Only work that could still write keeps an erasure waiting: a source read that fails or is refused keeps no activity record, and a record that its process can no longer acknowledge is removed only on proof that the process is gone (its database lock is free), never by its age.
+
+- Code: `apps/core/src/api/entities_api/services/ingestion/execution.py::execute_claim`, `apps/core/src/api/entities_api/services/ingestion/activity.py::recover_activities`, `apps/core/src/api/entities_api/services/ingestion/activity.py::ProcessLock`
+- Tests: `test_knowledge.py::test_a_process_that_does_not_hold_its_lock_records_no_work`, `test_knowledge.py::test_a_source_read_that_fails_or_is_refused_keeps_no_erasure_waiting`, `test_knowledge.py::test_a_write_that_may_still_land_keeps_its_record`, `test_knowledge.py::test_the_records_of_a_process_are_removed_only_on_proof_that_it_is_gone`, `test_mysql_knowledge.py::test_a_killed_workers_record_stays_until_its_process_is_gone`, `test_mysql_knowledge.py::test_a_process_holds_its_lock_until_it_ends`
+- Closed gaps: GAP-180 (high)
+- Mutants: M-KNW06-01 to M-KNW06-06
+
+### INV-KNW-07: aggregate File, enforced
+
+A purge removes a file's rows only after every copy is confirmed absent where it was written: a copy is looked for under the settings of its own backend, and only a legacy samba row under the mounted share.
+
+- Code: `apps/core/src/api/entities_api/daemons/purge_soft_deleted_files.py`, `apps/core/src/api/entities_api/daemons/purge_expired_files.py`
+- Tests: `test_knowledge.py::test_a_purge_removes_the_bytes_where_they_were_written`
+- Closed gaps: GAP-182 (high)
+- Mutants: M-KNW07-01, M-KNW07-02
+
+### INV-KNW-08: aggregate File, enforced
+
+A download runs nothing on the platform's origin: a signed link shows only PNG, JPEG, GIF, WebP, PDF and plain text in the browser and saves every other file, and what it shows other than a PDF has no right of the origin.
+
+- Code: `apps/core/src/api/entities_api/routers/files_router.py::download_file`
+- Tests: `test_knowledge.py::test_a_download_runs_nothing_on_the_platforms_origin`
+- Closed gaps: GAP-183 (medium)
+- Mutants: M-KNW08-01, M-KNW08-02
+
+### INV-KNW-09: aggregate File, enforced
+
+The signature of a download link is written to no log and no trace: the route that takes it gets no span, and no shipped proxy writes its requests to an access log.
+
+- Code: `apps/core/src/api/entities_api/observability/tracing.py::setup_tracing`, `packages/platform/projectdavid_platform/docker/nginx/nginx.conf`
+- Tests: `test_knowledge.py::test_a_download_link_reaches_no_trace`, `test_knowledge.py::test_no_shipped_proxy_writes_a_download_link_to_its_access_log`
+- Closed gaps: GAP-184 (medium)
+- Mutants: M-KNW09-01, M-KNW09-02
+
 ## Tool integration and outbound network (`tooling`)
 
 Spec: [`009-tool-integration`](../../../specs/009-tool-integration/spec.md).
 
-Aggregates: McpServerRegistration, OutboundOrigin, McpConnection.
+Aggregates: McpServerRegistration, OutboundOrigin, McpConnection, ToolInvocationAttempt, WebRead.
 
 ### INV-TOL-01: aggregate OutboundOrigin, enforced
 
@@ -959,6 +996,51 @@ The session that a Run opened with an MCP server ends with the Run, whether the 
 - Tests: `test_coding_outside.py::test_a_call_that_comes_as_the_time_is_up_is_still_served`, `test_coding_outside.py::test_a_run_ends_well_when_its_state_cannot_be_read_for_its_sessions`, `test_coding_outside.py::test_a_run_that_waits_for_its_caller_keeps_its_session_for_a_while`, `test_coding_outside.py::test_a_server_that_does_not_answer_the_goodbye_holds_up_no_run`, `test_coding_outside.py::test_a_session_with_a_server_ends_with_the_run_that_opened_it`
 - Closed gaps: GAP-120 (medium)
 - Mutants: M-TOL07-01 to M-TOL07-10
+
+### INV-TOL-08: aggregate ToolInvocationAttempt, enforced
+
+With platform tool billing on, nothing is retrieved without a committed admission, and every call whose row was written ends in one recorded outcome with one settlement or release request, whatever ends it: an answer, an error, a cancel or a closed stream. A release follows the admission that it releases, and an account that is being erased gets none.
+
+- Code: `apps/core/src/api/entities_api/services/tool_invocation_lifecycle.py::PlatformToolAttempt`, `apps/core/src/api/entities_api/orchestration/mixins/file_search_mixin.py::FileSearchMixin`, `apps/core/src/api/entities_api/services/tool_invocation_service.py::ToolInvocationService`
+- Tests: `test_tooling.py::test_a_quarantined_account_gets_no_admission`, `test_tooling.py::test_a_search_cancelled_while_it_is_admitted_is_released`, `test_tooling.py::test_a_search_cancelled_while_it_is_settled_is_settled`, `test_tooling.py::test_a_search_that_is_refused_for_credit_holds_nothing_and_asks_for_nothing`, `test_tooling.py::test_a_search_whose_stream_is_closed_at_the_first_event_is_released`
+- Closed gaps: GAP-181 (high), GAP-190 (high), GAP-196 (medium)
+- Mutants: M-TOL08-01 to M-TOL08-05
+
+### INV-TOL-09: aggregate ToolInvocationAttempt, enforced
+
+A settlement or release that the billing service has not confirmed is asked again until it is, and another process closes a pending attempt only on proof that its call cannot continue (its Run or its Action has ended or is gone), never because of its age.
+
+- Code: `apps/core/src/api/entities_api/daemons/reconcile_tool_invocations.py`, `apps/core/src/api/entities_api/services/tool_invocation_lifecycle.py::confirm`
+- Tests: `test_tooling.py::test_a_dead_workers_attempt_is_closed_only_when_its_call_cannot_continue`, `test_tooling.py::test_a_settlement_or_release_that_failed_is_asked_again_until_confirmed`
+- Closed gaps: GAP-181 (high), GAP-191 (high)
+- Mutants: M-TOL09-01 to M-TOL09-03
+
+### INV-TOL-10: aggregate WebRead, enforced
+
+What a page that a Run opens may cost has a bound that the platform sets: the document is cut before it is converted, it is converted off the event loop that serves every tenant, what is written and kept of it has a stated size however the page is built, and a search of it takes a bounded query and runs off the loop too. One owner holds only a share of the browser's sessions.
+
+- Code: `apps/core/src/api/entities_api/services/web_reader.py::_page_markdown`, `apps/core/src/api/entities_api/services/web_reader.py::_PageMarkdown`
+- Tests: `test_tooling.py::test_a_large_page_holds_up_no_other_work_and_is_not_kept_whole`, `test_tooling.py::test_a_page_search_is_bounded_and_runs_off_the_loop`, `test_tooling.py::test_one_tenants_reads_cannot_hold_every_browser_session`, `test_tooling.py::test_the_document_is_cut_in_the_browser_whatever_its_page_changes`, `test_tooling.py::test_what_is_kept_of_a_page_is_bounded_however_it_is_written`
+- Closed gaps: GAP-192 (high), GAP-194 (medium)
+- Mutants: M-TOL10-01 to M-TOL10-09
+
+### INV-TOL-11: aggregate McpConnection, enforced
+
+What the server of a tenant's registration sends has a bound that the platform sets: each response is bounded in bytes while it is read and is not decompressed, the tools that a server lists are bounded together, and what is past a bound is neither kept nor given to a model, which is told in a fixed line.
+
+- Code: `apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py::_BoundedStream`, `apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py::McpOutboundTransport`, `apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py::refused_result`, `apps/core/src/api/entities_api/services/mcp_registration_service.py::_discover_all_tools`
+- Tests: `test_tooling.py::test_a_result_past_the_bound_is_not_read_and_the_model_is_told_so`, `test_tooling.py::test_a_server_that_compresses_what_it_was_asked_not_to_is_not_read`, `test_tooling.py::test_a_tool_list_is_bounded_page_by_page_and_as_a_whole`
+- Closed gaps: GAP-193 (high)
+- Mutants: M-TOL11-01 to M-TOL11-05
+
+### INV-TOL-12: aggregate McpServerRegistration, enforced
+
+Disabling a registration takes its tools from the calls that follow and leaves no Run without an outcome: a model is not offered them, a call that names one is refused like any tool the Assistant does not have, and the Run goes on without the server.
+
+- Code: `apps/core/src/api/entities_api/cache/assistant_cache.py::retrieve`, `apps/core/src/api/entities_api/services/mcp_registration_service.py::build_runtime_executors`, `apps/core/src/api/entities_api/services/mcp_tool_config.py::disabled_mcp_tool_names`
+- Tests: `test_coding_outside.py::test_a_disabled_registration_takes_its_tools_from_a_run_and_strands_none`
+- Closed gaps: GAP-195 (medium)
+- Mutants: M-TOL12-01, M-TOL12-02
 
 ### PI-06: process across runs, tooling, enforced
 
@@ -1373,12 +1455,12 @@ A model's request is never an authorisation. A tool call that names a tool the d
 
 ### INV-AUT-02: aggregate ToolAuthority, enforced
 
-There is one list of routed tools. The names the dispatcher sends to a platform handler, the names the authorisation decision covers, the names an MCP alias may not take, the names the platform tool types provide, with the delegation tools and the coding tool's two functions, and the platform's tool lists are the same set (a research worker is offered a subset), so a handler cannot be added to the dispatcher without the decision covering it.
+There is one registry of routed tools. The names the dispatcher sends to a platform handler for every Run, the names the authorisation decision covers, the names an MCP alias may not take, the names the platform tool types provide, with the delegation tools and the coding tool's two functions, and the platform's tool lists are the same set (a research worker is offered a subset). A name that the dispatcher sends to a handler only on a condition of the Run is listed with its condition, which the dispatcher reads from there, and for any other Run it stays the Assistant's own. A handler cannot be added to the dispatcher without the decision covering it.
 
 - Code: `apps/core/src/api/entities_api/services/tool_authority.py`, `apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py::ToolRoutingMixin`, `apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py::ConsumerToolHandlersMixin`
-- Tests: `test_execution_authority.py::test_the_dispatcher_the_gate_and_the_tool_lists_agree_on_one_set_of_names`
-- Closed gaps: GAP-31 (medium)
-- Mutants: M-AUT02-01 to M-AUT02-04
+- Tests: `test_execution_authority.py::test_a_conditionally_routed_name_is_the_platforms_only_on_its_condition`, `test_execution_authority.py::test_the_dispatcher_the_gate_and_the_tool_lists_agree_on_one_set_of_names`
+- Closed gaps: GAP-31 (medium), GAP-198 (medium)
+- Mutants: M-AUT02-01 to M-AUT02-06
 
 ### INV-AUT-03: aggregate RunBookkeeping, enforced
 
@@ -2089,12 +2171,12 @@ The agent egress plane serves only on two Unix sockets, each in a volume that on
 
 ### INV-GWY-04: aggregate EgressTunnel, enforced
 
-Bounds per owner, per Run and in all (tunnels at once, an owner's tunnels per minute) are checked before a tunnel opens, and its purpose's bounds (bytes each way, lifetime, idle time with both sides open) while it lasts: a tunnel beyond one is refused with a fixed reason, which Core reports in a fixed text, or cut. The operator can set only other positive bounds. Each tunnel is recorded once, when it ends or is refused, with its plane, purpose, owner pseudonym, Run, host name, address class, port, outcome, bytes and duration, and never with a path, a query, a header or a body; refusals over a bound keep one line a second, with their count.
+Bounds per owner, per Run and in all (tunnels at once, an owner's tunnels per minute) are checked before a tunnel opens, and its purpose's bounds (bytes each way, lifetime, idle time with both sides open) while it lasts: a tunnel beyond one is refused with a fixed reason, which Core reports in a fixed text, to a model too, or cut. The operator can set only other positive bounds. Each tunnel is recorded once, when it ends or is refused, with its plane, purpose, owner pseudonym, Run, host name, address class, port, outcome, bytes and duration, and never with a path, a query, a header or a body; refusals over a bound keep one line a second, with their count.
 
 - Code: `apps/core/src/api/entities_api/agentegress/plane.py::Counts`, `apps/core/src/api/entities_api/agentegress/plane.py::AgentEgressPlane`, `apps/core/src/api/entities_api/agentegress/settings.py::PlaneBounds`, `apps/core/src/api/entities_api/agentegress/settings.py::TunnelLimits`, `apps/core/src/api/entities_api/agentegress/settings.py::_positive`, `apps/core/src/api/entities_api/outbound/record.py::shown_host`, `apps/core/src/api/entities_api/services/agent_egress_client.py::_backend_class`
-- Tests: `test_outbound_gateway.py::test_a_public_address_at_the_origins_port_is_forwarded_byte_for_byte`, `test_outbound_gateway.py::test_a_tunnel_past_its_bytes_its_life_or_its_idle_time_is_cut`, `test_outbound_gateway.py::test_an_owners_tunnels_per_minute_are_bounded`, `test_outbound_gateway.py::test_core_reports_each_refusal_of_the_plane_with_todays_class_and_text`, `test_outbound_gateway.py::test_each_tunnel_is_recorded_once_with_its_fields_and_nothing_it_carried`, `test_outbound_gateway.py::test_refusals_over_a_bound_keep_one_line_a_second_with_their_count`, `test_outbound_gateway.py::test_the_planes_settings_are_its_own_and_a_bad_one_is_named_never_quoted`, `test_outbound_gateway.py::test_tunnels_are_bounded_per_owner_per_run_and_in_all_before_they_open`
-- Closed gaps: GAP-62 (low)
-- Mutants: M-GWY04-01 to M-GWY04-14
+- Tests: `test_outbound_gateway.py::test_a_public_address_at_the_origins_port_is_forwarded_byte_for_byte`, `test_outbound_gateway.py::test_a_tunnel_past_its_bytes_its_life_or_its_idle_time_is_cut`, `test_outbound_gateway.py::test_an_owners_tunnels_per_minute_are_bounded`, `test_outbound_gateway.py::test_core_reports_each_refusal_of_the_plane_with_todays_class_and_text`, `test_outbound_gateway.py::test_each_tunnel_is_recorded_once_with_its_fields_and_nothing_it_carried`, `test_outbound_gateway.py::test_refusals_over_a_bound_keep_one_line_a_second_with_their_count`, `test_outbound_gateway.py::test_the_planes_settings_are_its_own_and_a_bad_one_is_named_never_quoted`, `test_outbound_gateway.py::test_tunnels_are_bounded_per_owner_per_run_and_in_all_before_they_open`, `test_tooling.py::test_a_bound_of_the_plane_reaches_the_model_in_one_text`
+- Closed gaps: GAP-62 (low), GAP-197 (medium)
+- Mutants: M-GWY04-01 to M-GWY04-17
 
 ### INV-GWY-05: aggregate EgressTunnel, enforced
 
@@ -2259,4 +2341,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | high | INV-IAM-17 | Erasure keeps old versions of files on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings` |
 
-The 163 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 178 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

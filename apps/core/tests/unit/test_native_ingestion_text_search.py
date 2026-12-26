@@ -260,7 +260,7 @@ def test_public_text_search_uses_authorized_owner_and_physical_collection(
     monkeypatch.setattr(routes, "get_vector_runtime", lambda: manager)
     monkeypatch.setattr(routes, "query_text_store", native)
     data = search.TextSearch(query_text="sample")
-    if requester == "other":
+    if requester != "owner":  # an administrator is not the owner either
         with pytest.raises(HTTPException) as error:
             routes.search_vectors(data, "store", db, SimpleNamespace(user_id=requester))
         assert error.value.status_code == 404

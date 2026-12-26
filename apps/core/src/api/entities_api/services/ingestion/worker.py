@@ -2,18 +2,26 @@
 
 Run as a dedicated process, not as an API or Celery task. No public listener
 or model defaults are introduced here. Never clear a crashed worker's activity
-based on lease expiry. Deployment and query serving are separate checkpoints.
+based on lease expiry: a record of a process that is gone is removed only on the
+proof of its free lock (activity.recover_activities). Deployment and query
+serving are separate checkpoints.
 """
 
 import logging
 import os
 import signal
+import time
 from threading import Event
 from uuid import uuid4
 
 from fastapi import HTTPException
 
-from .activity import acknowledge_activity, register_activity
+from .activity import (
+    ProcessLock,
+    acknowledge_activity,
+    recover_activities,
+    register_activity,
+)
 from .association_reconciliation import AssociationReconciler
 from .embeddings import EmbeddingRuntime
 from .execution import ExecutionDrain, execute_claim
@@ -46,6 +54,7 @@ class IngestionWorker:
         *,
         worker_id=None,
         executor=execute_claim,
+        lock=None,
     ):
         self.lifecycle = lifecycle
         self.runtime = runtime
@@ -54,6 +63,9 @@ class IngestionWorker:
         self.associations = associations
         self.worker_id = worker_id or uuid4().hex
         self.executor = executor
+        # The process's own lock (ProcessLock): no work is recorded without it, because a
+        # record of a process that does not hold its lock would look abandoned.
+        self.lock = lock
         self.cursors = {"document": "", "source": "", "association": ""}
 
     def _execute(self, claim, drain):
@@ -72,6 +84,8 @@ class IngestionWorker:
 
     def run_candidate(self, owner_id, association_id):
         """Only begin source access after the durable activity commit succeeds."""
+        if self.lock is not None and not self.lock.held():
+            return False
         try:
             claim = self.lifecycle.claim(owner_id, association_id)
             if claim is None:
@@ -129,10 +143,28 @@ class IngestionWorker:
                 "association", self.associations.candidates, self.associations.reclaim
             )
 
-    def run(self, stop, *, poll_seconds=1.0):
+    def recover(self, stop):
+        """Remove what processes that are gone left behind."""
+        try:
+            recover_activities(
+                self.lifecycle.sessions,
+                worker_id=self.worker_id,
+                is_free=self.lock.is_free,
+                wait=stop.wait,
+            )
+        except Exception as error:
+            _report("recovery", error)
+
+    def run(
+        self, stop, *, poll_seconds=1.0, recover_seconds=60.0, clock=time.monotonic
+    ):
         if not 0 < poll_seconds <= 60:
             raise ValueError("Invalid ingestion poll interval.")
+        next_recovery = clock()
         while not stop.is_set():
+            if self.lock is not None and clock() >= next_recovery:
+                self.recover(stop)
+                next_recovery = clock() + recover_seconds
             self.tick(stop)
             stop.wait(poll_seconds)
 
@@ -158,6 +190,9 @@ def main():
         api_key=os.getenv("QDRANT_API_KEY") or None,
         timeout=30,
     )
+    worker_id = uuid4().hex
+    lock = ProcessLock(SessionLocal.kw["bind"], worker_id)
+    lock.hold()
     try:
         IngestionWorker(
             IngestionLifecycle(SessionLocal),
@@ -165,8 +200,11 @@ def main():
             GenerationWriter(client),
             SourceReconciler(client, SessionLocal),
             AssociationReconciler(client, SessionLocal),
+            worker_id=worker_id,
+            lock=lock,
         ).run(stop)
     finally:
+        lock.release()
         client.close()
 
 

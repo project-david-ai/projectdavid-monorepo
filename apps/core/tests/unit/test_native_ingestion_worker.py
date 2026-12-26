@@ -206,7 +206,9 @@ def test_worker_uncertain_write_retains_activity_across_retry(state):
     assert snapshot(state) == (Status.completed, 1)
 
 
-def test_worker_uncertain_download_retains_activity(state):
+def test_worker_failed_download_drains(state):
+    """A read writes nothing outside the process, so a failed one keeps no record (GAP-180)."""
+
     def download(life, claim, destination):
         destination.write_text("partial", encoding="utf-8")
         raise RuntimeError("connection uncertain")
@@ -214,7 +216,7 @@ def test_worker_uncertain_download_retains_activity(state):
     task, _, writer = runner(state, download=download)
     assert task.run_candidate("owner", state[2])
     writer.write.assert_not_called()
-    assert snapshot(state) == (Status.queued, 1)
+    assert snapshot(state) == (Status.queued, 0)
 
 
 def test_worker_detached_during_encode_never_writes_and_drains(state):

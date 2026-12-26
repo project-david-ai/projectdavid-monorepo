@@ -17,7 +17,7 @@ Tool integration is the anti-corruption layer between tenants, models and the ne
 the outbound network policy (which addresses and origins the platform may reach), tenants' MCP
 server registrations, and the pinned connections the platform opens to them; Run execution
 ([005](../005-run-execution/spec.md)) drives model-directed web reads through it. Its rules are
-the invariants `INV-TOL-01` to `INV-TOL-07` and the process invariant `PI-06` in
+the invariants `INV-TOL-01` to `INV-TOL-09` and the process invariant `PI-06` in
 [contracts/invariants.md](contracts/invariants.md), proved by tests in
 `tests/invariants/test_tooling.py`, and INV-TOL-06 and INV-TOL-07 in `test_coding_outside.py`. Where the code
 does not keep a rule, the rule still stands and the shortfall is a registered gap.
@@ -27,7 +27,10 @@ Three parts were added after the baseline without a specification and are descri
 each `file_search` call ([User Story 5](#user-story-5---a-platform-tool-call-is-admitted-recorded-and-charged-once-priority-p1));
 a web read answers each failure with a fixed code, and the retrieval of a research tree is budgeted
 ([User Story 6](#user-story-6---the-web-reader-says-what-happened-and-research-stays-within-its-budgets-priority-p2)).
-Their proofs are Core's own unit tests; no invariant of the catalogue covers them yet.
+Since 2026-12-26 the ledger's rules are invariants (INV-TOL-08 and INV-TOL-09, proved in
+`test_tooling.py`), and so are the bounds on what is kept of a page (INV-TOL-10) and on what an MCP server
+sends (INV-TOL-11); the web read's outcomes and the research budgets are proved by Core's own unit tests,
+and no invariant of the catalogue covers them yet.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -125,6 +128,11 @@ being erased (GAP-120 was medium; closed 2026-12-23).
    deleting it removes its attachments, their tool definitions and its credential if nothing else uses it;
    and only the owner of an Assistant attaches or detaches tools (for a protected Assistant, the protected
    key's rule) (from dev at e0e16e4).
+8. **Given** a server that answers a call or lists its tools with more than the platform accepts, **When**
+   Core reads it, **Then** it stops at the bound, keeps none of it, and the model or the owner is told so in
+   a fixed line (INV-TOL-11).
+9. **Given** a disabled registration with tools on an Assistant, **When** a Run of that Assistant starts,
+   **Then** its model is not offered those tools and the Run ends as any other (INV-TOL-12).
 
 ---
 
@@ -183,8 +191,8 @@ and a retrieval without an admission is work that nobody pays for.
 5. **Given** an administrator, **When** they ask for `GET /v1/tool-invocations/{attempt_id}`, **Then** they
    get the record; any other key gets 403.
 6. **Given** a call whose client goes away, whose deadline passes or whose process stops, **When** the hold
-   was asked for, **Then** the attempt reaches one outcome and the hold is settled or released (not met at
-   e0e16e4: T022, T023).
+   was asked for, **Then** the attempt reaches one outcome and the hold is settled or released (INV-TOL-08,
+   INV-TOL-09; GAP-190 and GAP-191, closed 2026-12-26).
 
 ---
 
@@ -216,6 +224,9 @@ tests/unit/test_retrieval_discipline.py tests/unit/test_research_restoration.py`
    Run goes on to its report.
 5. **Given** a research Run, **When** it scrolls past the first page of an address that it has not
    searched, **Then** the scroll is refused.
+6. **Given** a page whose scripts build a document of 20 MB, **When** it is read, **Then** the document is
+   cut before it is converted, it is converted off the event loop, and what is kept of it ends in a line
+   that says that it was cut.
 
 ---
 
@@ -291,28 +302,41 @@ tests/unit/test_retrieval_discipline.py tests/unit/test_research_restoration.py`
 - **FR-011** (one outcome): Every attempt MUST reach exactly one of completed and billable, failed and
   not billable, or cancelled, however its call ends, and MUST be recorded before Core asks the service to
   settle or release; it is billable exactly when at least one store answered. A recorded outcome MUST NOT
-  change. At e0e16e4 not met for a call that is cancelled during admission or whose stream is closed
-  (T022), nor for a process that dies (T023).
+  change. Invariant: INV-TOL-08 (since 2026-12-26, when GAP-190 and GAP-181 were closed): a cancel, a
+  deadline or a closed stream ends the attempt `cancelled` and releases it, after the admission has been
+  answered; a process that dies leaves it to the reconciliation (FR-012).
 - **FR-012** (the hold ends): A settlement or release that the service did not acknowledge MUST be asked
   again until it does. An attempt MUST be closed in a worker's place only on proof that its work cannot
-  continue, never on its age alone (constitution II). Not met at e0e16e4: T023.
+  continue, never on its age alone (constitution II). Invariant: INV-TOL-09 (since 2026-12-26, when
+  GAP-191 was closed). The program `daemons/reconcile_tool_invocations.py` does it: it closes a pending
+  attempt whose Run or Action has ended or is gone, as failed and not billable, and asks again for every
+  unconfirmed outcome, at once the first time and then after 1, 2, 4 ... minutes, at most 6 hours. The
+  operator schedules it where platform tool billing is on (`--serve` repeats it every 30 seconds).
 - **FR-013** (erasure): A quarantined account MUST NOT get a new hold, checked in the transaction that
-  records the attempt (constitution II). Not met at e0e16e4: T029.
+  records the attempt (constitution II). Invariant: INV-TOL-08 (since 2026-12-26, when GAP-196 was closed).
 - **FR-014** (the evidence): `GET /v1/tool-invocations/{attempt_id}` MUST return the record to an
   administrator only (403 for any other key, 422 for a malformed id, 404 for an unknown one). The record
   MUST hold ids, counts, the price version and times, and no query and no content.
 - **FR-015** (web outcomes): A web read that fails MUST answer with one of the platform's fixed codes
   (`WEB_ACCESS_CHALLENGE`, `WEB_ACCESS_DENIED`, `WEB_NOT_FOUND`, `WEB_RATE_LIMITED`, `WEB_TIMEOUT`,
   `WEB_HTTP_FAILURE`, `WEB_ERROR_DOCUMENT`, `WEB_EMPTY_CONTENT`, `WEB_FETCH_FAILURE`,
-  `WEB_RENDER_TIMEOUT`, `WEB_RENDER_FAILURE`, `WEB_CLIENT_IDENTITY_REQUIRED`) or, where the outbound
+  `WEB_RENDER_TIMEOUT`, `WEB_RENDER_FAILURE`, `WEB_CLIENT_IDENTITY_REQUIRED`, `WEB_BUSY`) or, where the outbound
   policy refuses the address, with its refusal; no text of a remote error page. The operator's contact for
   `sec.gov` MUST be sent to `sec.gov` hosts and to no other (not met across a redirect at e0e16e4: T033).
 - **FR-016** (bounded reading): Converting, storing and searching a page MUST be bounded in size and in
   time, so that no Run holds up the process that serves every tenant, and the reader's browser sessions
-  MUST NOT all be one tenant's. Not met at e0e16e4: T024, T026, T028.
+  MUST NOT all be one tenant's. The document is cut at 4,000,000 characters, in the browser and again in
+  Core, converted on threads that are not the event loop's, and at most 1,000,000 characters of it are
+  kept; lists and quotes are followed 8 deep, and the page's title, description and declared addresses
+  are cut. A page search takes at most 400 characters and 32 words and runs off the event loop too.
+  One owner holds at most 4 browser sessions of a Core process (`WEB_BROWSER_SESSIONS_PER_OWNER`);
+  further reads of theirs wait up to 60 seconds and then fail with `WEB_BUSY`. Invariant: INV-TOL-10.
 - **FR-017** (bounded MCP results): What a tenant's MCP server sends, a tool's result and a list of
-  tools, MUST be bounded before it is held in memory, stored or given to a model. Discovery already stops
-  after 100 pages and at a repeated cursor; sizes are not bounded at e0e16e4: T025.
+  tools, MUST be bounded before it is held in memory, stored or given to a model. Each response is bounded
+  at 4 MiB while it is read (`MCP_MAX_RESPONSE_BYTES`) and is asked for uncompressed, a compressed one is
+  not read, and the tools of all pages are bounded at 4 MiB together (`MCP_MAX_TOOL_LIST_BYTES`);
+  discovery also stops after 100 pages and at a repeated cursor. A call past the bound answers the model
+  with a fixed line and stores nothing of the response. Invariant: INV-TOL-11.
 - **FR-018** (a registration's life): An update MUST take only a name, a timeout and the enabled flag; a
   bearer token MUST be replaced only by its own route (409 for another authentication type or a shared
   credential); deletion MUST remove the attachments, their tool definitions and the credential that
@@ -320,7 +344,9 @@ tests/unit/test_retrieval_discipline.py tests/unit/test_research_restoration.py`
   update of an Assistant's tools MUST keep the definitions that a registration manages (409 for a change
   to one).
 - **FR-019** (a disabled registration): Disabling a registration MUST NOT leave a Run of an Assistant
-  that uses it without an outcome. Not met at e0e16e4: T027.
+  that uses it without an outcome. Its tools are left out of what a model is offered and no executor
+  is bound for them, so the Run goes on without the server, and a call that names one of them is
+  refused. Invariant: INV-TOL-12 (since 2026-12-26, when GAP-195 was closed).
 - **FR-020** (research budgets, from dev at e0e16e4): In a research tree the platform MUST refuse a tool
   past any of: 300 seconds since the current attempt of the tree's first Run began (with a hard stop 210
   seconds later for the supervisor and 90 for a worker), 80 admitted tool calls in the tree, three failed

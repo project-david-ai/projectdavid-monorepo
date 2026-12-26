@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import functools
 import importlib
+import re
 import secrets
 import time
 from datetime import datetime, timedelta
@@ -752,3 +753,378 @@ def test_erasure_removes_every_version_where_the_deployment_deletes_versions(
 def test_erasure_leaves_no_version_with_the_default_settings(db, make, monkeypatch):
     bucket = _erase_one_file_from_s3(db, make, monkeypatch)
     assert bucket.kept() == []
+
+
+# ------------------------------------------------------ records that erasure waits for (INV-KNW-06)
+
+
+class _Writer:
+    def __init__(self, fail=False):
+        self.fail, self.written = fail, []
+
+    def write(self, claim, start, chunks, vectors):
+        if self.fail:
+            raise ConnectionError("the vector store did not answer")
+        self.written.extend(chunks)
+
+    def count(self, claim):
+        return len(self.written)
+
+
+def _ingestion(db, make, session_factory, *, stored=True, downloader=None, writer=None):
+    """The real worker over one admitted source, with the real claim, record and drain check."""
+    from functools import partial
+    from types import SimpleNamespace
+
+    from src.api.entities_api.services.ingestion import execution, worker
+
+    owner = make.user()
+    store = _store(db, owner)
+    source = make.file(owner)
+    source.bytes = 5
+    if stored:
+        db.add(
+            FileStorage(
+                file_id=source.id,
+                storage_system="samba",
+                storage_path="path",
+                is_primary=True,
+                created_at=datetime.utcnow(),
+            )
+        )
+    db.commit()
+    lifecycle = IngestionLifecycle(session_factory=session_factory)
+    association = lifecycle.admit(owner.id, store.id, source.id)
+
+    def read(life, claim, destination):
+        destination.write_text("hello", encoding="utf-8")
+
+    runtime = SimpleNamespace(
+        identity=MODEL_IDENTITY,
+        fits=lambda text: True,
+        encode=lambda texts: [[1.0] + [0.0] * (VECTOR_SIZE - 1) for _ in texts],
+    )
+    executor = partial(execution.execute_claim, downloader=downloader or read)
+    if not stored:
+        executor = execution.execute_claim  # the real read, which finds no storage
+    instance = worker.IngestionWorker(
+        lifecycle,
+        runtime,
+        writer or _Writer(),
+        None,
+        None,
+        worker_id="worker-a",
+        executor=executor,
+    )
+    return SimpleNamespace(
+        owner=owner,
+        store=store,
+        source=source,
+        association=association,
+        worker=instance,
+        lifecycle=lifecycle,
+        sessions=session_factory,
+    )
+
+
+def _records(session_factory):
+    from projectdavid_orm import IngestionActivity
+
+    with session_factory() as db:
+        return [(row.user_id, row.worker_id) for row in db.query(IngestionActivity)]
+
+
+def _drains(session_factory, user_id):
+    from src.api.entities_api.services.erasure_state import lock_user
+    from src.api.entities_api.services.ingestion.activity import require_ingestion_drain
+
+    with session_factory.begin() as db:
+        lock_user(db, user_id)
+        require_ingestion_drain(db, user_id)
+
+
+@pytest.mark.invariant("INV-KNW-06")
+@pytest.mark.parametrize(
+    "what", ["no storage", "read fails", "detached", "erasure requested"]
+)
+def test_a_source_read_that_fails_or_is_refused_keeps_no_erasure_waiting(
+    db, make, session_factory, what
+):
+    from src.api.entities_api.services.ingestion.association_reconciliation import (
+        detach_association,
+    )
+
+    scene = {}
+
+    def read(life, claim, destination):
+        destination.write_text("hel", encoding="utf-8")
+        if what == "read fails":
+            raise OSError("storage outage")
+        if what == "detached":
+            with session_factory.begin() as session:
+                assert detach_association(
+                    session, scene["s"].owner.id, scene["s"].store.id, claim.association_id
+                )
+        else:
+            make.receipt(scene["s"].owner)
+        life.heartbeat(claim)  # the fence refuses the read, as download_source does
+
+    scene["s"] = state = _ingestion(
+        db, make, session_factory, stored=what != "no storage", downloader=read
+    )
+
+    assert state.worker.run_candidate(state.owner.id, state.association)
+
+    assert _records(session_factory) == []
+    _drains(session_factory, state.owner.id)
+
+
+@pytest.mark.invariant("INV-KNW-06")
+def test_a_write_that_may_still_land_keeps_its_record(db, make, session_factory):
+    state = _ingestion(db, make, session_factory, writer=_Writer(fail=True))
+
+    assert state.worker.run_candidate(state.owner.id, state.association)
+
+    assert _records(session_factory) == [(state.owner.id, "worker-a")]
+    with pytest.raises(HTTPException):
+        _drains(session_factory, state.owner.id)
+
+
+@pytest.mark.invariant("INV-KNW-06")
+def test_the_records_of_a_process_are_removed_only_on_proof_that_it_is_gone(
+    db, make, session_factory
+):
+    from src.api.entities_api.services.ingestion.activity import (
+        recover_activities,
+        register_activity,
+    )
+
+    owner = make.user()
+    for worker_id in ("alive", "gone", "back"):
+        register_activity(
+            session_factory,
+            user_id=owner.id,
+            worker_id=worker_id,
+            kind="document",
+            clock=lambda: 1,  # years old: age is no proof
+        )
+    answers = {"alive": [False], "gone": [True, True], "back": [True, False]}
+    waited = []
+
+    removed = recover_activities(
+        session_factory,
+        worker_id="me",
+        is_free=lambda worker_id: answers[worker_id].pop(0),
+        wait=waited.append,
+    )
+
+    assert removed == 1
+    assert sorted(worker for _, worker in _records(session_factory)) == ["alive", "back"]
+    assert waited and waited[0] >= 10
+
+
+@pytest.mark.invariant("INV-KNW-06")
+def test_a_process_that_does_not_hold_its_lock_records_no_work(db, make, session_factory):
+    from types import SimpleNamespace
+
+    state = _ingestion(db, make, session_factory)
+    state.worker.lock = SimpleNamespace(held=lambda: False)
+
+    assert not state.worker.run_candidate(state.owner.id, state.association)
+
+    assert _records(session_factory) == []
+    assert state.worker.writer.written == []
+
+
+# ------------------------------------------------------------------ purge (INV-KNW-07)
+
+
+@pytest.mark.invariant("INV-KNW-07")
+@pytest.mark.parametrize("daemon", ["soft_deleted", "expired"])
+@pytest.mark.parametrize("system", ["local", "samba"])
+def test_a_purge_removes_the_bytes_where_they_were_written(
+    db, make, monkeypatch, tmp_path, daemon, system
+):
+    shared, root = tmp_path / "shared", tmp_path / "shared" / "objects"
+    root.mkdir(parents=True)
+    monkeypatch.setenv("STORAGE_BACKEND", "local")
+    monkeypatch.setenv("STORAGE_LOCAL_ROOT", str(root))
+    module = importlib.import_module(
+        f"src.api.entities_api.daemons.purge_{daemon}_files"
+    )
+    monkeypatch.setattr(module, "SHARED_PATH", str(shared))
+    monkeypatch.setattr(module, "DRY_RUN", False)
+
+    owner = make.user()
+    source = make.file(owner, deleted=daemon == "soft_deleted")
+    if daemon == "soft_deleted":
+        source.deleted_at = int(time.time()) - 30 * 86_400
+    else:
+        source.expires_at = datetime.utcnow() - timedelta(days=30)
+    db.add(
+        FileStorage(
+            file_id=source.id,
+            storage_system=system,
+            storage_path=f"{owner.id}/notes.txt",
+            is_primary=True,
+            created_at=datetime.utcnow(),
+        )
+    )
+    db.commit()
+    # A legacy samba row is found where the share is mounted, a local one under its own root.
+    base = shared if system == "samba" else root
+    stored = base / owner.id / "notes.txt"
+    stored.parent.mkdir(parents=True)
+    stored.write_bytes(CONTENT)
+    file_id = source.id
+    db.close()
+
+    purge = getattr(module, f"purge_{daemon}")
+    with module.SessionLocal() as session:
+        attempted, deleted = purge(session)
+
+    assert (attempted, deleted) == (1, 1)
+    assert not stored.exists()
+    with module.SessionLocal() as session:
+        assert session.query(FileStorage).filter_by(file_id=file_id).count() == 0
+
+
+@pytest.mark.invariant("INV-KNW-03")
+def test_an_administrator_who_is_not_the_owner_has_no_reach_into_a_store(db, make):
+    """Every route that names a store or its content answers an administrator as a stranger."""
+    import re as regex
+
+    from fastapi.testclient import TestClient
+    from src.api.entities_api.dependencies import get_api_key
+
+    app = importlib.import_module("src.api.entities_api.app").create_app(init_db=False)
+    owner, administrator = make.user(), make.user(is_admin=True)
+    store = _store(db, owner)
+    shapes = {
+        ("POST", "/files"): {"json": {"file_id": "f", "file_name": "n", "file_path": "p"}},
+        ("PATCH", "/files/{file_id}"): {"json": {"status": "completed"}},
+        ("POST", "/vectors"): {
+            "json": {"texts": ["x"], "vectors": [[0.5]], "meta_data": [{}]}
+        },
+        ("POST", "/search"): {"json": {"query_vector": [0.5]}},
+        ("DELETE", "/files"): {"params": {"file_path": "x"}},
+    }
+
+    def ask(user):
+        app.dependency_overrides[get_api_key] = lambda: principal(user.id)
+        client = TestClient(app, raise_server_exceptions=False)
+        answers = {}
+        for route in app.routes:
+            path = getattr(route, "path", "")
+            if not (
+                path.startswith("/v1/vector-stores/{vector_store_id}")
+                or path == "/v1/vector-stores/lookup/collection"
+            ):
+                continue
+            url = path.replace("{vector_store_id}", store.id).replace("{file_id}", "f")
+            suffix = regex.sub(r"^/v1/vector-stores/\{vector_store_id\}", "", path)
+            for method in sorted(set(route.methods) - {"HEAD", "OPTIONS"}):
+                shape = dict(shapes.get((method, suffix), {}))
+                if path.endswith("/lookup/collection"):
+                    shape["params"] = {"name": store.collection_name}
+                reply = client.request(method, url, **shape)
+                answers[(method, path)] = reply.status_code
+        return answers
+
+    refused = ask(administrator)
+
+    assert len(refused) >= 11, sorted(refused)
+    assert {key: status for key, status in refused.items() if status != 404} == {}
+    db.expire_all()
+    assert db.get(VectorStore, store.id).deleted_at is None
+    app.dependency_overrides[get_api_key] = lambda: principal(owner.id)
+    reply = TestClient(app).get(f"/v1/vector-stores/{store.id}")
+    assert reply.status_code == 200
+
+
+# --- Process: what a download makes a browser do (INV-KNW-08) --------------------------------
+
+
+@pytest.mark.invariant("INV-KNW-08")
+def test_a_download_runs_nothing_on_the_platforms_origin(db, make, files, signing):
+    """A tenant or a model writes the file and chooses its type: a link must not make a browser
+    run it on the origin that serves the API."""
+    owner = make.user()
+
+    def served(mime_type):
+        stored = _stored_file(db, make, owner, mime_type=mime_type)
+        _, minted = _mint(db, owner, stored.id)
+        answered = download_file(db=db, **_params(minted["signed_url"]))
+        headers = answered.headers
+        assert headers["x-content-type-options"] == "nosniff"
+        return headers["content-disposition"].split(";")[0], headers.get(
+            "content-security-policy"
+        )
+
+    shown = ("image/png", "image/jpeg", "image/gif", "image/webp", "text/plain")
+    for mime_type in (*shown, "Text/Plain; charset=utf-8"):
+        assert served(mime_type) == ("inline", "default-src 'none'; sandbox"), mime_type
+    assert served("application/pdf") == ("inline", None)
+
+    active = ("text/html", "image/svg+xml", "text/javascript", "application/xhtml+xml")
+    for mime_type in (*active, "text/xml", "application/xml", "text/markdown", None):
+        assert served(mime_type) == ("attachment", None), mime_type
+
+
+@pytest.mark.invariant("INV-KNW-09")
+def test_a_download_link_reaches_no_trace(db, monkeypatch, signing, capsys, caplog):
+    """The signature in a link's address lets anyone who reads it fetch the file."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
+        InMemorySpanExporter,
+    )
+    from src.api.entities_api.observability import tracing
+    exporter = InMemorySpanExporter()
+    monkeypatch.setattr(tracing, "OTLPSpanExporter", lambda: exporter)
+    monkeypatch.setattr(tracing, "BatchSpanProcessor", SimpleSpanProcessor)
+    app = FastAPI()
+    tracing.setup_tracing(app)
+    router = importlib.import_module("src.api.entities_api.routers.files_router").router
+    app.include_router(router, prefix="/v1")
+
+    @app.get("/v1/other")
+    def other():
+        return {}
+
+    client = TestClient(app)
+    signature = "5e1f" * 16
+    address = f"/v1/files/download?file_id=file_x&expires=99999999999&signature={signature}"
+    assert client.get(address).status_code == 403
+    assert client.get("/v1/other?page=2").status_code == 200
+
+    spans = exporter.get_finished_spans()
+    told = [f"{span.name} {dict(span.attributes or {})}" for span in spans]
+    assert any("/v1/other" in line for line in told)  # requests are traced
+    assert not any(signature in line for line in told)
+    printed = capsys.readouterr()
+    assert signature not in printed.out + printed.err + caplog.text
+
+
+@pytest.mark.invariant("INV-KNW-09")
+def test_no_shipped_proxy_writes_a_download_link_to_its_access_log(code_root):
+    """nginx logs a request's whole address unless the log is turned off for that request."""
+    configurations = [
+        path
+        for path in sorted(code_root.rglob("nginx.conf"))
+        if "tests" not in path.relative_to(code_root).parts
+    ]
+    assert configurations, "no shipped proxy is found"
+    for path in configurations:
+        text = path.read_text(encoding="utf-8")
+        logs = re.findall(r"^\s*access_log\s+([^;]+);", text, re.MULTILINE)
+        assert logs, f"{path}: the default access log records every address"
+        for log in logs:
+            condition = re.search(r"\bif=(\$\w+)", log)
+            assert log.strip() == "off" or condition, f"{path}: {log}"
+            if condition:
+                named = re.escape(condition.group(1))
+                table = re.search(rf"map \$uri {named} \{{([^}}]*)\}}", text)
+                assert table, path
+                assert re.search(r"/v1/files/download\s+0;", table.group(1)), path

@@ -16,12 +16,17 @@ from typing import Any, AsyncContextManager
 
 from mcp.types import CallToolResult, TextContent
 
+from src.api.entities_api.services.outbound_network_policy import (
+    BOUND_TEXT,
+    OutboundBoundReached,
+)
 from src.api.entities_api.utilities.content_free_log import (
     is_content_free,
     loggable,
     name_origins,
 )
 
+from .mcp_outbound_transport import refused_responses
 from .mcp_remote_client import RemoteMcpClient
 from .mcp_tool_discovery import McpDiscoveredTool
 from .tool_abi import ToolCallEnvelope, ToolResultEnvelope
@@ -162,6 +167,22 @@ class McpToolExecutor:
             is_error=result.is_error,
         )
 
+    @staticmethod
+    def _reached_a_bound(exc: BaseException) -> bool:
+        """Whether a bound of the egress plane is behind *exc*, in its causes or its group."""
+        seen: set[int] = set()
+        stack = [exc]
+        while stack:
+            current = stack.pop()
+            if current is None or id(current) in seen:
+                continue
+            seen.add(id(current))
+            if isinstance(current, OutboundBoundReached):
+                return True
+            stack += [current.__cause__, current.__context__]
+            stack += list(getattr(current, "exceptions", ()))
+        return False
+
     def failure_result(
         self,
         exc: Exception,
@@ -173,6 +194,9 @@ class McpToolExecutor:
         log, without the address beyond its origin (INV-TOL-06), unless the log is to hold
         nothing of the call (spec 016, INV-COD-10).
         """
+
+        if self._reached_a_bound(exc):
+            return self.refused_result(BOUND_TEXT)
 
         logged = not is_content_free()
         LOG.error(
@@ -214,16 +238,27 @@ class McpToolExecutor:
                 "MCP executor received a call for a different provider alias"
             )
 
-        try:
-            result = await client.call_tool(
-                self._tool.remote_name,
-                dict(call.arguments),
-                progress_callback=progress_callback,
-            )
-        except Exception as exc:  # noqa: BLE001
-            return self.failure_result(exc)
+        with refused_responses() as refused:
+            try:
+                result = await client.call_tool(
+                    self._tool.remote_name,
+                    dict(call.arguments),
+                    progress_callback=progress_callback,
+                )
+            except Exception as exc:  # noqa: BLE001
+                if refused:
+                    return self.refused_result(refused[0])
+                return self.failure_result(exc)
 
         return self._adapt_result(result)
+
+    def refused_result(self, reason: str) -> ToolResultEnvelope:
+        """What the model is told of a response that was not read to its end: none of it."""
+        LOG.warning("MCP tool '%s': %s", self.provider_name, reason)
+        return ToolResultEnvelope(
+            content=f"ERROR: MCP tool '{self.provider_name}' failed: {reason}.",
+            is_error=True,
+        )
 
     async def execute(
         self,
@@ -243,15 +278,18 @@ class McpToolExecutor:
                 "MCP executor received a call for a different provider alias"
             )
 
-        try:
-            async with self.client_context() as client:
-                return await self.execute_connected(
-                    client,
-                    call,
-                    progress_callback=progress_callback,
-                )
-        except Exception as exc:  # noqa: BLE001
-            return self.failure_result(exc)
+        with refused_responses() as refused:
+            try:
+                async with self.client_context() as client:
+                    return await self.execute_connected(
+                        client,
+                        call,
+                        progress_callback=progress_callback,
+                    )
+            except Exception as exc:  # noqa: BLE001
+                if refused:
+                    return self.refused_result(refused[0])
+                return self.failure_result(exc)
 
 
 __all__ = ["McpToolExecutor"]

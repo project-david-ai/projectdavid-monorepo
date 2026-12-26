@@ -482,6 +482,14 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-166 | medium | closed 2026-12-26 | III | PI-22 | The owner's metadata write of a Run could lose what the engine wrote |
 | GAP-171 | medium | closed 2026-12-26 | VII, X | INV-INF-11 | Ergo and GPT-OSS were sent reasoning efforts that they do not take |
 | GAP-167 | medium | closed 2026-12-26 | X, XII | INV-RUN-16 | The events stream of an ended Run never ended and read on the event loop |
+| GAP-180 | high | closed 2026-12-26 | II | INV-KNW-06 | A failed source read or a dead process kept an erasure waiting for good |
+| GAP-181 | high | closed 2026-12-26 | IV | INV-TOL-08, INV-TOL-09 | An interrupted `file_search` left its billing attempt open |
+| GAP-190 | high | closed 2026-12-26 | IV | INV-TOL-08 | A cancelled or closed metered call asked for no release |
+| GAP-191 | high | closed 2026-12-26 | IV | INV-TOL-09 | Nothing finished a metered call that did not finish itself |
+| GAP-182 | high | closed 2026-12-26 | II | INV-KNW-07 | The purge dropped a file's row and kept its bytes |
+| GAP-185 | high | closed 2026-12-26 | I | INV-KNW-03 | An administrator read, changed and deleted any owner's vector store |
+| GAP-192 | high | closed 2026-12-26 | XII | INV-TOL-10 | A page that a Run opened could hold every tenant's requests, or take the process's memory |
+| GAP-193 | high | closed 2026-12-26 | XII | INV-TOL-11 | A tenant's MCP server could send results and tool lists of any size into the process that serves every tenant |
 | GAP-02 | high | closed 2026-12-12 | I | INV-CNV-03 | `GET /v1/threads/user/{user_id}[/records]` lists any user's threads |
 | GAP-03 | high | closed 2026-12-12 | I, II | INV-CNV-07 | A message's `sender_id` comes from the request body |
 | GAP-06 | high | closed 2026-12-12 | I | INV-KNW-02 | Soft-deleted files stay readable by id, as base64 and through earlier links |
@@ -508,6 +516,13 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-108 | high | closed 2026-12-23 | V | INV-SDK-01 | The settings of the command-line client were not held to its user's |
 | GAP-207 | medium | closed 2026-12-26 | IX | INV-SBX-10 | The sandbox image held a setuid Firejail and network tools that nothing used |
 | GAP-217 | medium | closed 2026-12-26 | V | INV-DST-03 | The generated `.env` was readable by other users of the host and its secrets were printed |
+| GAP-196 | medium | closed 2026-12-26 | II | INV-TOL-08 | A billing hold was asked for an account that was being erased |
+| GAP-183 | medium | closed 2026-12-26 | V | INV-KNW-08 | A download link showed HTML, SVG and script files in the browser, on the API's origin |
+| GAP-184 | medium | closed 2026-12-26 | V | INV-KNW-09 | The signature of a download link was written to traces and to the shipped proxy's access log |
+| GAP-194 | medium | closed 2026-12-26 | XII | INV-TOL-10 | One tenant's page search or web reads could hold up every tenant |
+| GAP-195 | medium | closed 2026-12-26 | II | INV-TOL-12 | Disabling an MCP registration left the Runs of its Assistants queued, and their owner's erasure waiting |
+| GAP-197 | medium | closed 2026-12-26 | VI | INV-GWY-04 | A bound of the egress plane reached the model as a refused address, or as a class name |
+| GAP-198 | medium | closed 2026-12-26 | XI | INV-AUT-02 | The dispatcher routed three names that neither the registry nor its proof knew |
 | GAP-05 | medium | closed 2026-12-12 | III | INV-IAM-09 | `PUT /v1/users/{id}` answers 200 and persists nothing |
 | GAP-07 | medium | closed 2026-12-12 | V | PI-10 | The caller chooses a signed link's lifetime without an upper bound |
 | GAP-08 | medium | closed 2026-12-12 | V | INV-DST-02 | `PDAVID_PUBLIC_KEY_B64` and a future-dated grace marker defeat licensing |
@@ -3865,6 +3880,88 @@ An assistant took a webhook that no column held, dropped the ids of a users list
 of vector stores that nothing kept, answering it back as attached; the assistant message route dropped metadata,
 attachments and tool ids; a list of content parts answered 500. Each is now stored or refused with 422 (INV-AGT-07,
 INV-CNV-13).
+## Metered tools, knowledge and the gateway (closed on 2026-12-26)
+
+### GAP-181, GAP-190, GAP-191, GAP-196: a metered `file_search` could be left open (closed)
+
+A cancel or a deadline during the admission, or a client that went away, passed every handler of
+`file_search_mixin.py`, so the row stayed pending and no release was asked; a cancel during the
+settlement dropped it; a settle or release that failed was only logged, a dead worker's row was
+never looked at again, and a quarantined account was still asked for a hold. Now
+`services/tool_invocation_lifecycle.py` ends every call once, in tasks of its own, the row
+records what the billing service confirmed (migration `7c49b44fd8b6`), and
+`daemons/reconcile_tool_invocations.py`, which the operator schedules, finishes the rest on proof
+that a call cannot continue. INV-TOL-08 and INV-TOL-09.
+
+### GAP-180: an account could be left impossible to erase (closed)
+
+A read of an uploaded source that failed or was refused counted as a write whose outcome was
+unknown, so its activity record stayed and the account's erasure answered 409 for good; so did
+the record of a killed ingestion worker or query encoder. Now a read keeps no record, each
+ingestion process holds a database lock of its own, and the document worker removes the records
+whose lock is free (`services/ingestion/activity.py`). INV-KNW-06.
+
+### GAP-182: the purge dropped a file's row and kept its bytes (closed)
+
+`purge_soft_deleted_files.py` and `purge_expired_files.py` forced `SHARED_PATH` on every storage
+backend, so a local copy under another `STORAGE_LOCAL_ROOT` looked absent and its rows were deleted
+with the bytes in place. The override is now used for legacy samba rows only. INV-KNW-07.
+
+### GAP-185: administrators read and changed any owner's vector store (closed)
+
+`vectors_router.py` let an administrator through on every attachment, raw-vector and search route,
+on the reads of a store and on its deletion. Those routes now answer only the owner, and anyone
+else, an administrator too, like a missing store (404). INV-KNW-03.
+
+### GAP-192: a page that a Run opened could stall the whole service (closed)
+
+`web_reader.py` converted the whole document that a page's scripts had built on the event loop, and
+its output was not bounded. The document is now cut at a stated size before it is converted on
+threads of its own, what is written is bounded, and the page's own words are cut. INV-TOL-10.
+
+### GAP-193: a tenant's MCP server could send any amount (closed)
+
+An MCP response was read whole whatever its size, and the result stored. The transport now bounds
+each response while it reads it and asks for it uncompressed, a tool list is bounded across its
+pages, and a response past the bound is a fixed error to the model. INV-TOL-11.
+
+### GAP-183: a download link ran a file on the API's origin (closed)
+
+The signed download sent every `image/` and `text/` type inline, so an uploaded or model-written
+HTML or SVG file ran on the API's origin when its link was opened. It now sends inline only PNG,
+JPEG, GIF, WebP, PDF and plain text, with a sandbox policy on all of them but PDF, and everything
+else as an attachment. INV-KNW-08.
+
+### GAP-184: download links were written to traces and to the proxy's log (closed)
+
+The span of `GET /v1/files/download` held the whole address with its signature, and so did the
+shipped proxy's access log. The route now gets no span, the shipped `nginx.conf` files log none of
+its requests, and the route's own lines are gone. INV-KNW-09.
+
+### GAP-194: one tenant's page search or reads could hold up every tenant (closed)
+
+A search of a cached page compiled the model's words into a regular expression and ran it over the
+whole page on the event loop, and nothing bounded how many of the browser's sessions one tenant
+held. The query is now limited and the scan runs off the loop in segments, and each owner gets a
+share of the browser. INV-TOL-10.
+
+### GAP-195: a disabled MCP server stranded Runs (closed)
+
+Disabling a registration made every later Run of an Assistant that used it fail to start, and stay
+queued. Its tools are now left out of the Run, which ends as any other. INV-TOL-12.
+
+### GAP-197: a bound of the egress plane was reported as a refused address (closed)
+
+A tunnel refused over a bound told a web read that the address is not public and an MCP call only a
+class name. Both now answer one fixed text for a bound. INV-GWY-04.
+
+### GAP-198: Tool names routed outside the registry (closed)
+
+The dispatcher sent invoke_skill, task_tracker and explore to platform handlers on a condition of
+the Run. The registry of routed names did not list them and the proof read only comparisons with a
+string literal. Each gate held, and nothing would have caught a handler added without one. The
+decision now lists each name with its condition, the dispatcher reads it from there, and the proof
+reads every branch.
 
 ## Old versions left by erasure (registered open on 2026-12-26)
 

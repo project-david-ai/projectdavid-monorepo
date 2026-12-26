@@ -51,7 +51,7 @@ characters, hashed where two would collide). The registration's life (from dev a
 ## ToolInvocationAttempt (table `tool_invocation_attempts`, from dev at e0e16e4)
 
 One metered call of a platform tool (only `file_search` today). Created by migration `a7c9e2f14b83`, whose
-downgrade refuses while the table holds rows. It is described as a SQLAlchemy `Table` in
+downgrade refuses while the table holds rows; `7c49b44fd8b6` adds what the reconciliation keeps. It is described as a SQLAlchemy `Table` in
 `services/tool_invocation_service.py` and is not part of the ORM package.
 
 | Field | Meaning |
@@ -63,6 +63,7 @@ downgrade refuses while the table holds rows. It is described as a SQLAlchemy `T
 | `stores_requested`, `stores_succeeded`, `stores_failed`, `result_count` | what happened; never a query or a result |
 | `terminal_status`, `billing_outcome` | `pending`/`pending`, then exactly one of `completed`/`billable`, `failed`/`non_billable_failure`, `cancelled`/`cancelled` (check constraint) |
 | `started_at_us`, `finished_at_us` | microseconds |
+| `asked_at_us`, `confirm_asks`, `confirmed_at_us` | Core's own bookkeeping, not part of the record that the route returns: when the service was last asked to settle or release, how often, and when it confirmed (or held nothing) |
 
 ```text
 pending ──(≥1 store answered)──> completed/billable ──> settle
@@ -72,9 +73,12 @@ pending ──(≥1 store answered)──> completed/billable ──> settle
 ```
 
 Writes are short transactions of their own; `finalize` locks the row, is idempotent for the same outcome
-and refuses another. A cancellation during admission and a closed stream leave the row `pending` (T022),
-nothing retries a settle or a release that failed or finishes a dead worker's row (T023), and the row is
-not tied to the erasure fence (T029). Account erasure does not remove these rows: they are the evidence
+and refuses another. The row is written only for an owner who is not being erased (INV-TOL-08). Every step
+of a call (the row, the admission, the outcome with its settle or release) runs in a task of its own
+(`services/tool_invocation_lifecycle.py`), so a cancel or a closed stream ends the attempt `cancelled` and
+releases it after the admission has been answered. `daemons/reconcile_tool_invocations.py` closes a
+pending row only when its Run or Action has ended or is gone, never by age, and asks again for every
+finished row without `confirmed_at_us` (INV-TOL-09). Account erasure does not remove these rows: they are the evidence
 of billed use and hold ids only; how long they are kept is the operator's.
 
 **The bridge to the billing service** (`/internal/platform-tools/v1/`): `admit` (user, attempt, tool,
@@ -103,6 +107,14 @@ the Run (INV-TOL-07):
 
 Once it has ended, nothing of it is kept.
 
+What the server sends is bounded while the transport reads it (INV-TOL-11): each response at
+`MCP_MAX_RESPONSE_BYTES` (4 MiB), asked for uncompressed, and the tools of a discovery at
+`MCP_MAX_TOOL_LIST_BYTES` (4 MiB) across its pages. A server that answers with events has each event
+bounded at 1 MiB by the HTTP library as well. A call past a bound is answered with a fixed line.
+
+A disabled registration takes its tools from later Runs: the Assistant configuration that a Run reads
+leaves them out, and no executor is bound for them (INV-TOL-12).
+
 ## Web reads (PI-06, enforced)
 
 `UniversalWebReader` renders pages a model chose in a headless browser. At baseline neither the
@@ -124,15 +136,22 @@ judged against the URL the page asked for, never against the pinned address.
 
 ## Outcomes and limits of a web read (from dev at e0e16e4)
 
+A `WebRead` is one read of one page. The document that the page holds is serialised by a script that
+runs before the page's own and hands back at most 4,000,000 characters (`MAX_DOCUMENT_CHARS`); Core
+cuts it there again, converts it on a thread of its own pool and keeps at most 1,000,000 characters of
+Markdown (`MAX_PAGE_CHARS`), with lists and quotes followed 8 deep. A title is cut at 500 characters, a
+description at 2,000, and an image or icon address of more than 2,048 is left out. A page past a bound
+ends in a line that says that it was cut (INV-TOL-10).
+
 A failed read is one of the fixed codes of FR-015, never the remote page. A title that says "not found",
 "access denied" or "just a moment" under status 200 is an error document; fewer than 50 characters are
 empty content. A `sec.gov` host is read only with the operator's contact in the `User-Agent`
 (`PROJECTDAVID_SEC_CONTACT`). The text is cached in chunks of 4,000 characters per tenant
 (`web_session:v4:`, [015](../015-execution-authority/data-model.md)); a page search returns at most 15
-snippets; three scrolls of one address are allowed within one call of the engine. What is not bounded: the
-size of the document that a page's scripts build, its conversion to text, and the length of a page search
-(T024, T026). The browser of the shipped compose files takes 10 sessions for the whole deployment, with no
-share per tenant (T028).
+snippets; three scrolls of one address are allowed within one call of the engine. A search takes at
+most 400 characters and 32 words and scans off the event loop, 100,000 characters at a time. The browser of the shipped compose files takes 10 sessions for the whole deployment; one owner
+holds at most `WEB_BROWSER_SESSIONS_PER_OWNER` (4) of them in one Core process, further reads of
+theirs wait up to 60 seconds and then answer `WEB_BUSY`.
 
 ## ResearchBudget (from dev at e0e16e4)
 

@@ -64,8 +64,8 @@ their proposed answers. What the build changed from the design is in research.md
 
 ## Later (recorded, not planned; US6)
 
-- [ ] T024 [US6] Design a closed API: an API with no route to the internet, the operator's destinations (model providers, billing, the git host's API) through an operator plane, and the network of the API, the router and the web server laid out again
-- [ ] T025 [US6] Design an MCP-aware plane for an untrusted client (a coding session, an external agent) that injects the owner's credential, once such a client needs MCP tools
+- [ ] T024 [US6] Design a closed API: an API with no route to the internet, the operator's destinations (model providers, billing, the git host's API) through an operator plane, and the network of the API, the router and the web server laid out again [waits for the maintainer's design decision: the operator plane and the new layout of the networks]
+- [ ] T025 [US6] Design an MCP-aware plane for an untrusted client (a coding session, an external agent) that injects the owner's credential, once such a client needs MCP tools [waits for a client that needs MCP tools, then for the maintainer's design decision]
 
 ## Dependencies
 
@@ -84,6 +84,5 @@ their proposed answers. What the build changed from the design is in research.md
 
 ## Phase 2: Convergence (2026-12-26)
 
-- [ ] T027 MEDIUM [US4] Tell the model and the caller that a bound was reached, per FR-012 and US4 acceptance 1 (contradicts): `apps/core/src/api/entities_api/services/web_reader.py:331-333` answers every `OutboundPolicyError`, the plane's "limits were reached" included, with "The web reader only fetches public internet addresses; this URL is not permitted", and `orchestration/mcp_tool_executor.py:165-200` answers an MCP call with the class name only (probe: a plane double that refuses with `429 bound` made a web read answer with the public-address refusal; the MCP path read). Done when: a web read that fails on a bound and an MCP call that fails on a bound each give the model one fixed text for a bound, which says nothing of the address or the owner, and a test drives each path through a plane that refuses with `bound`.
+- [X] T027 MEDIUM [US4] Tell the model and the caller that a bound was reached, per FR-012 and US4 acceptance 1 (contradicts): `apps/core/src/api/entities_api/services/web_reader.py:331-333` answers every `OutboundPolicyError`, the plane's "limits were reached" included, with "The web reader only fetches public internet addresses; this URL is not permitted", and `orchestration/mcp_tool_executor.py:165-200` answers an MCP call with the class name only (probe: a plane double that refuses with `429 bound` made a web read answer with the public-address refusal; the MCP path read). Done when: a web read that fails on a bound and an MCP call that fails on a bound each give the model one fixed text for a bound, which says nothing of the address or the owner, and a test drives each path through a plane that refuses with `bound`. [done 2026-12-26: GAP-197, INV-GWY-04; `OutboundBoundReached`; M-GWY04-15 to 17]
 - [ ] T028 LOW [US4] Count refusals over a bound under their own owner, per FR-015 and INV-GWY-04 (partial): `apps/core/src/api/entities_api/agentegress/plane.py:605-616` keeps one counter per socket and `:623-651` writes it on the next line with that refusal's owner, Run and host, and the last refusals of a burst are never written (probe: owner B's one line carried `count` 100, 99 of them owner A's; 50 refusals at the end of a burst were written nowhere). Done when: counters are kept per owner (and Run where the line names one), a pending count is written when the second ends and at stop, the contract's field list names `count`, and a test shows two owners' bursts counted apart.
-

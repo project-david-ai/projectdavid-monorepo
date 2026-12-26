@@ -14,7 +14,7 @@ Aggregates: ToolAuthority, RunBookkeeping, ExecutionBoundary.
 | aggregate | 22 | 0 | 0 | 22 |
 | **all** | 22 | 0 | 0 | 22 |
 
-49 test functions prove them, 0 open gaps touch them (14 closed) and 112 mutants are required to be killed.
+50 test functions prove them, 0 open gaps touch them (15 closed) and 114 mutants are required to be killed.
 
 ## Verify
 
@@ -40,12 +40,12 @@ A model's request is never an authorisation. A tool call that names a tool the d
 
 ### INV-AUT-02: aggregate ToolAuthority, enforced
 
-There is one list of routed tools. The names the dispatcher sends to a platform handler, the names the authorisation decision covers, the names an MCP alias may not take, the names the platform tool types provide, with the delegation tools and the coding tool's two functions, and the platform's tool lists are the same set (a research worker is offered a subset), so a handler cannot be added to the dispatcher without the decision covering it.
+There is one registry of routed tools. The names the dispatcher sends to a platform handler for every Run, the names the authorisation decision covers, the names an MCP alias may not take, the names the platform tool types provide, with the delegation tools and the coding tool's two functions, and the platform's tool lists are the same set (a research worker is offered a subset). A name that the dispatcher sends to a handler only on a condition of the Run is listed with its condition, which the dispatcher reads from there, and for any other Run it stays the Assistant's own. A handler cannot be added to the dispatcher without the decision covering it.
 
 - Code: `apps/core/src/api/entities_api/services/tool_authority.py`, `apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py::ToolRoutingMixin`, `apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py::ConsumerToolHandlersMixin`
-- Tests: `test_execution_authority.py::test_the_dispatcher_the_gate_and_the_tool_lists_agree_on_one_set_of_names`
-- Closed gaps: GAP-31 (medium)
-- Mutants: M-AUT02-01 to M-AUT02-04
+- Tests: `test_execution_authority.py::test_a_conditionally_routed_name_is_the_platforms_only_on_its_condition`, `test_execution_authority.py::test_the_dispatcher_the_gate_and_the_tool_lists_agree_on_one_set_of_names`
+- Closed gaps: GAP-31 (medium), GAP-198 (medium)
+- Mutants: M-AUT02-01 to M-AUT02-06
 
 ### INV-AUT-03: aggregate RunBookkeeping, enforced
 
@@ -243,6 +243,7 @@ No open gap: the code upholds every invariant of this context.
 | GAP-43 | low | INV-AUT-06 | Two methods attached and detached vector stores with no ownership check | Closed 2026-12-16: the two methods are removed. A proof reads the sources and fails if a method with such a name returns, or if any module other than the Assistant service writes an Assistant's vector stores. | `test_execution_authority_boundaries.py::test_nothing_attaches_a_vector_store_to_an_assistant_without_the_owners_check` |
 | GAP-44 | medium | INV-AUT-21 | The training API skipped the erasure fence and the kind of key | Closed 2026-12-16: `training/services/key_policy.py` repeats the two rules, the dependency calls them after it has validated the key, and the proofs compare the copies, drive the training dependency itself and fail if the application imports the main API or takes anything but the key model from the ORM (the first version of the fix imported the ORM's model of the receipts, and the build of the training image showed that the release of the ORM that the image resolves does not have it). | `test_execution_authority_boundaries.py::test_the_training_application_refuses_what_the_main_api_refuses`, `test_execution_authority_boundaries.py::test_the_training_copy_of_the_rules_agrees_with_the_main_one`, `test_execution_authority_boundaries.py::test_the_training_application_depends_on_nothing_its_image_may_lack` |
 | GAP-64 | low | INV-AUT-18 | SearxNG's secret key was fixed in the shipped settings, and the generated key was passed under a name that SearxNG does not read | Closed 2026-12-20 (spec 017): the shipped settings hold no secret key; compose passes the deployment's generated key (SEARXNG_SECRET_KEY in its settings, required) to SearxNG as SEARXNG_SECRET, and no container receives a variable named SEARXNG_SECRET_KEY. | `test_outbound_gateway.py::test_searxngs_secret_key_comes_from_the_deployments_settings_never_a_shipped_file` |
+| GAP-198 | medium | INV-AUT-02 | The dispatcher routed three names that neither the registry nor its proof knew | Closed 2026-12-26 (spec 015 T048). CONDITIONAL_TOOL_NAMES holds each name with its condition, the dispatcher reads it, and the proof resolves every form of comparison and fails on a branch that it cannot read or a routed name that neither list holds. | `test_execution_authority.py::test_the_dispatcher_the_gate_and_the_tool_lists_agree_on_one_set_of_names`, `test_execution_authority.py::test_a_conditionally_routed_name_is_the_platforms_only_on_its_condition` |
 
 ## Required mutants
 
@@ -362,3 +363,5 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-AUT18-03 | INV-AUT-18 | `packages/platform/projectdavid_platform/docker/searxng/settings.yml` | The shipped settings carry SearxNG's secret key, the same for every deployment. | `test_searxngs_secret_key_comes_from_the_deployments_settings_never_a_shipped_file` |
 | M-AUT18-04 | INV-AUT-18 | `packages/platform/projectdavid_platform/docker-compose.yml` | The generated key reaches SearxNG under a name that it does not read. | `test_searxngs_secret_key_comes_from_the_deployments_settings_never_a_shipped_file` |
 | M-AUT18-05 | INV-AUT-18 | `apps/core/src/api/entities_api/cli/docker_manager.py` | Core's setup tool stops generating SearxNG's key for a new deployment. | `test_searxngs_secret_key_comes_from_the_deployments_settings_never_a_shipped_file` |
+| M-AUT02-05 | INV-AUT-02 | `apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py` | A conditional branch loses its condition, so every Assistant's function named explore starts explorer sub-runs under the caller's account. | `test_the_dispatcher_the_gate_and_the_tool_lists_agree_on_one_set_of_names`, `test_a_conditionally_routed_name_is_the_platforms_only_on_its_condition` |
+| M-AUT02-06 | INV-AUT-02 | `apps/core/src/api/entities_api/services/tool_authority.py` | The registry's condition of invoke_skill is removed, so an Assistant's own function of that name runs the platform's handler. | `test_a_conditionally_routed_name_is_the_platforms_only_on_its_condition` |

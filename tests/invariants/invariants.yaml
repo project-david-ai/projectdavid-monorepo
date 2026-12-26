@@ -52,7 +52,7 @@ contexts:
     spec: specs/008-knowledge
   tooling:
     name: Tool integration and outbound network
-    aggregates: [McpServerRegistration, OutboundOrigin, McpConnection]
+    aggregates: [McpServerRegistration, OutboundOrigin, McpConnection, ToolInvocationAttempt, WebRead]
     spec: specs/009-tool-integration
   training:
     name: Training
@@ -1479,7 +1479,9 @@ invariants:
     kind: aggregate
     context: knowledge
     aggregate: VectorStore
-    rule: A vector store is usable only by its owner while it is active.
+    rule: >-
+      A vector store is usable only by its owner while it is active: no route lets an
+      administrator who is not its owner read, change, search or delete it or its content.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/ingestion/association_reconciliation.py::lock_active_store
@@ -1527,6 +1529,54 @@ invariants:
       - apps/core/src/api/entities_api/routers/files_router.py::generate_signed_url
       - apps/core/src/api/entities_api/routers/files_router.py::_verify_sig
       - packages/services/src/projectdavid_services/services/file_service.py::get_file_as_signed_url
+  - id: INV-KNW-06
+    kind: aggregate
+    context: knowledge
+    aggregate: VectorStore
+    rule: >-
+      Only work that could still write keeps an erasure waiting: a source read that fails or is
+      refused keeps no activity record, and a record that its process can no longer acknowledge
+      is removed only on proof that the process is gone (its database lock is free), never by
+      its age.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/ingestion/execution.py::execute_claim
+      - apps/core/src/api/entities_api/services/ingestion/activity.py::recover_activities
+      - apps/core/src/api/entities_api/services/ingestion/activity.py::ProcessLock
+  - id: INV-KNW-07
+    kind: aggregate
+    context: knowledge
+    aggregate: File
+    rule: >-
+      A purge removes a file's rows only after every copy is confirmed absent where it was
+      written: a copy is looked for under the settings of its own backend, and only a legacy samba
+      row under the mounted share.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/daemons/purge_soft_deleted_files.py
+      - apps/core/src/api/entities_api/daemons/purge_expired_files.py
+  - id: INV-KNW-08
+    kind: aggregate
+    context: knowledge
+    aggregate: File
+    rule: >-
+      A download runs nothing on the platform's origin: a signed link shows only PNG, JPEG, GIF,
+      WebP, PDF and plain text in the browser and saves every other file, and what it shows other
+      than a PDF has no right of the origin.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/routers/files_router.py::download_file
+  - id: INV-KNW-09
+    kind: aggregate
+    context: knowledge
+    aggregate: File
+    rule: >-
+      The signature of a download link is written to no log and no trace: the route that takes it
+      gets no span, and no shipped proxy writes its requests to an access log.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/observability/tracing.py::setup_tracing
+      - packages/platform/projectdavid_platform/docker/nginx/nginx.conf
   # ------------------------------------------------------------------ tooling
   - id: INV-TOL-01
     kind: aggregate
@@ -1619,6 +1669,74 @@ invariants:
       - apps/core/src/api/entities_api/orchestration/mcp_run_session_manager.py::McpRunSessionManager
       - apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py::_end_mcp_run_sessions
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
+  - id: INV-TOL-08
+    kind: aggregate
+    context: tooling
+    aggregate: ToolInvocationAttempt
+    rule: >-
+      With platform tool billing on, nothing is retrieved without a committed admission, and every
+      call whose row was written ends in one recorded outcome with one settlement or release
+      request, whatever ends it: an answer, an error, a cancel or a closed stream. A release
+      follows the admission that it releases, and an account that is being erased gets none.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/tool_invocation_lifecycle.py::PlatformToolAttempt
+      - apps/core/src/api/entities_api/orchestration/mixins/file_search_mixin.py::FileSearchMixin
+      - apps/core/src/api/entities_api/services/tool_invocation_service.py::ToolInvocationService
+  - id: INV-TOL-09
+    kind: aggregate
+    context: tooling
+    aggregate: ToolInvocationAttempt
+    rule: >-
+      A settlement or release that the billing service has not confirmed is asked again until it
+      is, and another process closes a pending attempt only on proof that its call cannot continue
+      (its Run or its Action has ended or is gone), never because of its age.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/daemons/reconcile_tool_invocations.py
+      - apps/core/src/api/entities_api/services/tool_invocation_lifecycle.py::confirm
+  - id: INV-TOL-10
+    kind: aggregate
+    context: tooling
+    aggregate: WebRead
+    rule: >-
+      What a page that a Run opens may cost has a bound that the platform sets: the document is
+      cut before it is converted, it is converted off the event loop that serves every tenant,
+      what is written and kept of it has a stated size however the page is built, and a search of
+      it takes a bounded query and runs off the loop too. One owner holds only a share of the
+      browser's sessions.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/web_reader.py::_page_markdown
+      - apps/core/src/api/entities_api/services/web_reader.py::_PageMarkdown
+  - id: INV-TOL-11
+    kind: aggregate
+    context: tooling
+    aggregate: McpConnection
+    rule: >-
+      What the server of a tenant's registration sends has a bound that the platform sets: each
+      response is bounded in bytes while it is read and is not decompressed, the tools that a
+      server lists are bounded together, and what is past a bound is neither kept nor given to a
+      model, which is told in a fixed line.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py::_BoundedStream
+      - apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py::McpOutboundTransport
+      - apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py::refused_result
+      - apps/core/src/api/entities_api/services/mcp_registration_service.py::_discover_all_tools
+  - id: INV-TOL-12
+    kind: aggregate
+    context: tooling
+    aggregate: McpServerRegistration
+    rule: >-
+      Disabling a registration takes its tools from the calls that follow and leaves no Run
+      without an outcome: a model is not offered them, a call that names one is refused like any
+      tool the Assistant does not have, and the Run goes on without the server.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/cache/assistant_cache.py::retrieve
+      - apps/core/src/api/entities_api/services/mcp_registration_service.py::build_runtime_executors
+      - apps/core/src/api/entities_api/services/mcp_tool_config.py::disabled_mcp_tool_names
   - id: PI-06
     kind: process
     context: tooling
@@ -2429,11 +2547,14 @@ invariants:
     context: authority
     aggregate: ToolAuthority
     rule: >-
-      There is one list of routed tools. The names the dispatcher sends to a platform handler,
-      the names the authorisation decision covers, the names an MCP alias may not take, the
-      names the platform tool types provide, with the delegation tools and the coding tool's two
-      functions, and the platform's tool lists are the same set (a research worker is offered a
-      subset), so a handler cannot be added to the dispatcher without the decision covering it.
+      There is one registry of routed tools. The names the dispatcher sends to a platform handler
+      for every Run, the names the authorisation decision covers, the names an MCP alias may not
+      take, the names the platform tool types provide, with the delegation tools and the coding
+      tool's two functions, and the platform's tool lists are the same set (a research worker is
+      offered a subset). A name that the dispatcher sends to a handler only on a condition of the
+      Run is listed with its condition, which the dispatcher reads from there, and for any other
+      Run it stays the Assistant's own. A handler cannot be added to the dispatcher without the
+      decision covering it.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/tool_authority.py
@@ -4763,7 +4884,8 @@ invariants:
       Bounds per owner, per Run and in all (tunnels at once, an owner's tunnels per minute) are
       checked before a tunnel opens, and its purpose's bounds (bytes each way, lifetime, idle time
       with both sides open) while it lasts: a tunnel beyond one is refused with a fixed reason,
-      which Core reports in a fixed text, or cut. The operator can set only other positive bounds.
+      which Core reports in a fixed text, to a model too, or cut. The operator can set only other
+      positive bounds.
       Each tunnel is recorded once, when it ends or is refused, with its plane, purpose, owner
       pseudonym, Run, host name, address class, port, outcome, bytes and duration, and never with
       a path, a query, a header or a body; refusals over a bound keep one line a second, with

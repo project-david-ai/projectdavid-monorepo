@@ -53,6 +53,12 @@ HANDLERS = {
     "terminal": "handle_terminal",
     "file_editor": "handle_file_editor",
 }
+# The names that are dispatched to the platform only on a condition of the Run.
+CONDITIONAL_HANDLERS = {
+    "invoke_skill": "handle_invoke_skill",
+    "task_tracker": "handle_task_tracker",
+    "explore": "handle_explore",
+}
 
 
 # What each platform tool type provides, and the orchestration tools a function may declare: written
@@ -131,12 +137,15 @@ def _engine_class(seen):
         def _get_mcp_tool_executor(self, tool_name):
             return None
 
-    attrs = {method: recorder(name) for name, method in HANDLERS.items()}
+    attrs = {
+        method: recorder(name)
+        for name, method in {**HANDLERS, **CONDITIONAL_HANDLERS}.items()
+    }
     attrs["_handover_to_consumer"] = consumer
     return type("DispatchEngine", (Engine,), attrs)
 
 
-def _dispatch(db, make, tools, names, *, fails=False):
+def _dispatch(db, make, tools, names, *, fails=False, coding=None):
     """Hand ``names`` to the real dispatcher as one batch of the model's calls.
 
     Returns (names of the handlers that ran, the refusals the model was told).
@@ -153,6 +162,7 @@ def _dispatch(db, make, tools, names, *, fails=False):
         assistant_config=config,
     )
     engine.assistant_id = assistant.id
+    engine._coding = coding
     engine._batfish_owner_user_id = owner.id
     engine._run_user_id = owner.id
     engine.get_assistant_cache = lambda: _Config(config, fails=fails)
@@ -332,26 +342,80 @@ def test_the_platforms_own_ephemeral_assistants_keep_the_tools_they_were_built_t
 # --- INV-AUT-02: one registry of routed names ------------------------------------------------
 
 
-def _dispatcher_names(code_root):
-    """The string literals the dispatcher compares the tool name with."""
+def _names_of(node, namespace):
+    """The tool names that one side of a comparison stands for."""
+    if isinstance(node, ast.Constant):
+        value = node.value
+    elif isinstance(node, (ast.Tuple, ast.List, ast.Set)):
+        return set().union(set(), *(_names_of(item, namespace) for item in node.elts))
+    elif isinstance(node, ast.Name) and node.id != "name":
+        value = namespace.get(node.id)
+    elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+        value = getattr(namespace.get(node.value.id), node.attr, None)
+    else:
+        return set()
+    if isinstance(value, str):
+        return {value}
+    if isinstance(value, (set, frozenset, tuple, list, dict)):
+        return {item for item in value if isinstance(item, str)}
+    return set()
+
+
+def _compared_names(tree, namespace):
+    """The tool names that ``name`` is compared with anywhere under ``tree``, whatever the form:
+    either side, ``==`` or ``in``, a ``match``, a literal, a constant of a module or a collection
+    of them. A local of the dispatcher (what a Run may call) names no tool."""
+    found = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Compare):
+            sides = [node.left, *node.comparators]
+            if any(isinstance(s, ast.Name) and s.id == "name" for s in sides):
+                for side in sides:
+                    found |= _names_of(side, namespace)
+        elif isinstance(node, ast.Match) and getattr(node.subject, "id", "") == "name":
+            for case in node.cases:
+                for pattern in ast.walk(case.pattern):
+                    if isinstance(pattern, ast.MatchValue):
+                        found |= _names_of(pattern.value, namespace)
+    return found
+
+
+def _dispatch_branches(tree):
+    """The conditions of the dispatcher's branches: the if/elif chain whose last ``else`` hands
+    the call to the client."""
+    dispatcher = next(
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.AsyncFunctionDef) and node.name == "process_tool_calls"
+    )
+    for head in ast.walk(dispatcher):
+        if not isinstance(head, ast.If):
+            continue
+        tests, link = [head.test], head
+        while len(link.orelse) == 1 and isinstance(link.orelse[0], ast.If):
+            link = link.orelse[0]
+            tests.append(link.test)
+        if any(
+            isinstance(node, ast.Attribute) and node.attr == "_handover_to_consumer"
+            for statement in link.orelse
+            for node in ast.walk(statement)
+        ):
+            return tests
+    raise AssertionError("the proof cannot find the dispatcher's branches")
+
+
+def _dispatcher(code_root):
+    """(the names the dispatcher compares ``name`` with, the conditions of its branches, the
+    module's namespace)."""
+    from src.api.entities_api.orchestration.mixins import tool_routing_mixin
+
     path = (
         code_root
         / "apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py"
     )
     tree = ast.parse(path.read_text(encoding="utf-8"))
-    found = set()
-    for node in ast.walk(tree):
-        if (
-            isinstance(node, ast.Compare)
-            and isinstance(node.left, ast.Name)
-            and node.left.id == "name"
-            and len(node.ops) == 1
-            and isinstance(node.ops[0], ast.Eq)
-            and isinstance(node.comparators[0], ast.Constant)
-            and isinstance(node.comparators[0].value, str)
-        ):
-            found.add(node.comparators[0].value)
-    return found
+    namespace = vars(tool_routing_mixin)
+    return _compared_names(tree, namespace), _dispatch_branches(tree), namespace
 
 
 @pytest.mark.invariant("INV-AUT-02")
@@ -368,6 +432,7 @@ def test_the_dispatcher_the_gate_and_the_tool_lists_agree_on_one_set_of_names(
         ToolRoutingMixin,
     )
     from src.api.entities_api.services.tool_authority import (
+        CONDITIONAL_TOOL_NAMES,
         FUNCTION_DECLARABLE_TOOL_NAMES,
         PLATFORM_TYPE_TOOL_NAMES,
         ROUTED_TOOL_NAMES,
@@ -375,8 +440,18 @@ def test_the_dispatcher_the_gate_and_the_tool_lists_agree_on_one_set_of_names(
 
     # every branch of the dispatcher is a name of the registry, and every name of the registry
     # has a branch: a handler cannot be routed without being gated, or gated without a handler
-    assert _dispatcher_names(code_root) == set(ROUTED_TOOL_NAMES)
+    compared, branches, namespace = _dispatcher(code_root)
+    assert compared == set(ROUTED_TOOL_NAMES) | set(CONDITIONAL_TOOL_NAMES)
+    assert not set(ROUTED_TOOL_NAMES) & set(CONDITIONAL_TOOL_NAMES)
+    for test in branches:
+        routed = _compared_names(test, namespace)
+        # a branch that the proof cannot read could route a name that neither list holds
+        assert routed, f"the proof cannot read the branch: {ast.unparse(test)}"
+        # a branch for a conditional name takes its condition from the registry
+        if routed & set(CONDITIONAL_TOOL_NAMES):
+            assert "routed_on_condition(" in ast.unparse(test), ast.unparse(test)
     assert set(HANDLERS) == set(ROUTED_TOOL_NAMES)
+    assert set(CONDITIONAL_HANDLERS) == set(CONDITIONAL_TOOL_NAMES)
     assert ToolRoutingMixin._PLATFORM_TOOL_NAMES == ROUTED_TOOL_NAMES
     # an MCP alias cannot take the name of a routed tool
     assert ConsumerToolHandlersMixin._MCP_RESERVED_ROUTED_NAMES == ROUTED_TOOL_NAMES
@@ -397,6 +472,31 @@ def test_the_dispatcher_the_gate_and_the_tool_lists_agree_on_one_set_of_names(
     assert set(PLATFORM_TOOL_MAP) == set(PLATFORM_TYPE_TOOL_NAMES)
     # an assistant can declare a function with these names only for the orchestration tools
     assert FUNCTION_DECLARABLE_TOOL_NAMES <= set(ROUTED_TOOL_NAMES)
+
+
+@pytest.mark.invariant("INV-AUT-02")
+def test_a_conditionally_routed_name_is_the_platforms_only_on_its_condition(db, make):
+    names = sorted(CONDITIONAL_HANDLERS)
+    consumers = [f"CONSUMER:{name}" for name in names]
+
+    # without the coding tool each name is the Assistant's own, whatever it declares
+    ran, _ = _dispatch(db, make, [{"type": "code_interpreter"}], names)
+    assert ran == consumers
+    # a coding Run whose Assistant has functions of those names, and that declares no explorers
+    ran, _ = _dispatch(db, make, [], names, coding={"own": names, "mode": "plan"})
+    assert ran == consumers
+    # a coding Run that serves all three
+    ran, _ = _dispatch(db, make, [], names, coding={"explore": True, "mode": "plan"})
+    assert sorted(ran) == names
+
+    # the registry asks of a declaration what the coding tool asks of it
+    from src.api.entities_api.services import coding_explore
+    from src.api.entities_api.services.tool_authority import routed_on_condition
+
+    for coding in (None, {}, {"explore": False}, {"explore": "yes"}, {"explore": True}):
+        assert routed_on_condition("explore", coding, frozenset()) is (
+            coding_explore.declared(coding)
+        ), coding
 
 
 # --- INV-AUT-09: a consumer or MCP call needs the Assistant's declaration -----------------------------

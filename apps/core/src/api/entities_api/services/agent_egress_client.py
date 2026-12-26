@@ -37,6 +37,7 @@ import httpx
 
 from src.api.entities_api.outbound.tunnel import ESTABLISHED, HEAD_LIMIT, head
 from src.api.entities_api.services.outbound_network_policy import (
+    OutboundBoundReached,
     OutboundPolicyError,
     wire_origin,
 )
@@ -236,7 +237,7 @@ def _backend_class(core: Any) -> tuple[type, type]:
             if code in (b"400", b"403"):
                 raise OutboundPolicyError(REFUSED_TEXT[self.purpose])
             if code == b"429":
-                raise OutboundPolicyError(TEXT_BOUND)
+                raise OutboundBoundReached(TEXT_BOUND)
             if code == b"504":
                 raise core.ConnectTimeout("The destination did not answer in time.")
             raise core.ConnectError("The destination could not be reached.")

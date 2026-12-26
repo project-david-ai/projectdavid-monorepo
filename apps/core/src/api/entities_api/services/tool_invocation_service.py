@@ -16,17 +16,36 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.mysql import BIGINT
 from sqlalchemy.orm import Session
 
+from src.api.entities_api.services.erasure_state import require_mutable_user
+
 ATTEMPT_ID_PATTERN = re.compile(r"^[0-9a-f]{32}$")
 SUPPORTED_TOOLS = frozenset(("file_search",))
+# What the reconciliation keeps of a row. It is Core's own bookkeeping and no part of the record
+# that the billing service reads (GET /v1/tool-invocations/{attempt_id}).
+BOOKKEEPING_COLUMNS = ("confirmed_at_us", "asked_at_us", "confirm_asks")
 TERMINAL_STATUSES = frozenset(("completed", "failed", "cancelled"))
 TERMINAL_OUTCOMES = frozenset(("billable", "non_billable_failure", "cancelled"))
 
 _METADATA = sa.MetaData()
 
 
-def tool_invocation_attempts_table(metadata: sa.MetaData) -> sa.Table:
-    """Define the tool_invocation_attempts table on the supplied MetaData."""
+def tool_invocation_attempts_table(
+    metadata: sa.MetaData, *, confirmation: bool = True
+) -> sa.Table:
+    """Define the tool_invocation_attempts table on the supplied MetaData.
+
+    ``confirmation`` is off only for the migration that first made the table.
+    """
     big_int = sa.BigInteger().with_variant(BIGINT(), "mysql")
+    bookkeeping: list = []
+    if confirmation:
+        bookkeeping = [
+            sa.Column("confirmed_at_us", big_int, nullable=True),
+            sa.Column("asked_at_us", big_int, nullable=True),
+            sa.Column("confirm_asks", sa.Integer(), nullable=False, server_default="0"),
+            sa.Index("ix_tia_unconfirmed", "confirmed_at_us", "attempt_id"),
+            sa.Index("ix_tia_status", "terminal_status", "attempt_id"),
+        ]
     return sa.Table(
         "tool_invocation_attempts",
         metadata,
@@ -76,6 +95,7 @@ def tool_invocation_attempts_table(metadata: sa.MetaData) -> sa.Table:
             "ix_tia_owner_tool_started", "owner_user_id", "tool_name", "started_at_us"
         ),
         sa.Index("ix_tia_run_tool", "run_id", "tool_name"),
+        *bookkeeping,
         mysql_engine="InnoDB",
     )
 
@@ -144,6 +164,10 @@ class ToolInvocationService:
             if not isinstance(val, str) or not val:
                 raise ValueError(f"Missing required {label}")
         _require_nonneg_int(stores_requested, "stores_requested")
+
+        # A new hold is new work: an account that is being erased gets none, decided in the
+        # transaction that writes the row (constitution II).
+        require_mutable_user(db, owner_user_id)
 
         existing = db.execute(
             sa.select(TOOL_INVOCATION_ATTEMPTS).where(
@@ -297,4 +321,68 @@ class ToolInvocationService:
                 TOOL_INVOCATION_ATTEMPTS.c.attempt_id == attempt_id
             )
         ).first()
-        return None if row is None else _row_to_dict(row)
+        if row is None:
+            return None
+        record = _row_to_dict(row)
+        for column in BOOKKEEPING_COLUMNS:
+            record.pop(column, None)
+        return record
+
+    # ------------------------------------------------------------------ settlement and release
+    # Ending work is not new work: none of these asks for a mutable account.
+
+    @staticmethod
+    def record_ask(db: Session, *, attempt_id: str) -> None:
+        """The billing service is about to be asked to settle or release this attempt."""
+        _require_attempt_id(attempt_id)
+        db.execute(
+            TOOL_INVOCATION_ATTEMPTS.update()
+            .where(TOOL_INVOCATION_ATTEMPTS.c.attempt_id == attempt_id)
+            .values(
+                asked_at_us=_now_us(),
+                confirm_asks=TOOL_INVOCATION_ATTEMPTS.c.confirm_asks + 1,
+            )
+        )
+
+    @staticmethod
+    def record_confirmation(db: Session, *, attempt_id: str) -> None:
+        """Nothing more is owed for this attempt: the service confirmed, or holds nothing."""
+        _require_attempt_id(attempt_id)
+        db.execute(
+            TOOL_INVOCATION_ATTEMPTS.update()
+            .where(
+                TOOL_INVOCATION_ATTEMPTS.c.attempt_id == attempt_id,
+                TOOL_INVOCATION_ATTEMPTS.c.terminal_status != "pending",
+                TOOL_INVOCATION_ATTEMPTS.c.confirmed_at_us.is_(None),
+            )
+            .values(confirmed_at_us=_now_us())
+        )
+
+    @staticmethod
+    def pending(db: Session, *, after: str = "", limit: int = 100) -> list[dict]:
+        """Attempts with no recorded outcome, in id order."""
+        rows = db.execute(
+            sa.select(TOOL_INVOCATION_ATTEMPTS)
+            .where(
+                TOOL_INVOCATION_ATTEMPTS.c.terminal_status == "pending",
+                TOOL_INVOCATION_ATTEMPTS.c.attempt_id > after,
+            )
+            .order_by(TOOL_INVOCATION_ATTEMPTS.c.attempt_id)
+            .limit(limit)
+        )
+        return [_row_to_dict(row) for row in rows]
+
+    @staticmethod
+    def unconfirmed(db: Session, *, after: str = "", limit: int = 100) -> list[dict]:
+        """Recorded outcomes whose settlement or release nothing confirmed, in id order."""
+        rows = db.execute(
+            sa.select(TOOL_INVOCATION_ATTEMPTS)
+            .where(
+                TOOL_INVOCATION_ATTEMPTS.c.confirmed_at_us.is_(None),
+                TOOL_INVOCATION_ATTEMPTS.c.terminal_status != "pending",
+                TOOL_INVOCATION_ATTEMPTS.c.attempt_id > after,
+            )
+            .order_by(TOOL_INVOCATION_ATTEMPTS.c.attempt_id)
+            .limit(limit)
+        )
+        return [_row_to_dict(row) for row in rows]

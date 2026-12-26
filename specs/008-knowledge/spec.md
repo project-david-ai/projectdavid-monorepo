@@ -20,12 +20,12 @@ that index them and the ingestion pipeline between the two. It takes the owner a
 fence from Identity and access ([002](../002-identity-access/spec.md)), supplies attachments to
 Conversation ([003](../003-conversation/spec.md)) and retrieval to Run execution
 ([005](../005-run-execution/spec.md)). Its rules are the invariants `INV-KNW-01` to
-`INV-KNW-05` and the process invariants `PI-08` and `PI-10` in
+`INV-KNW-09` and the process invariants `PI-08` and `PI-10` in
 [contracts/invariants.md](contracts/invariants.md), proved by tests in
 `tests/invariants/test_knowledge.py`. Where the code does not keep a rule, the rule still stands
 and the shortfall is a registered gap. The requirements FR-008 to FR-019 and the gap ids GAP-180
-to GAP-189 named below are new: they are not yet in the catalogue, so no invariant proves them
-(Phase 6 of [tasks.md](tasks.md)).
+to GAP-189 named below are new: those that are still open are not yet in the catalogue, so no
+invariant proves them (Phase 6 of [tasks.md](tasks.md)).
 
 The storage backends themselves (local, S3, Samba) are specified in
 [018](../018-durable-object-storage/spec.md).
@@ -57,8 +57,7 @@ or soft_delet"`.
    can be purged (INV-KNW-02; GAP-06 closed).
 4. **Given** a file that was soft-deleted more than 48 hours ago, **When** the purge runs,
    **Then** every stored copy is removed from where it was written, its absence is confirmed, and
-   only then does the row go (FR-008). Today a local store whose root is not `SHARED_PATH` keeps
-   the bytes while the row goes (GAP-182).
+   only then does the row go (FR-008, INV-KNW-07; GAP-182, closed 2026-12-26).
 5. **Given** an upload whose name the storage cannot hold (`: * ? < > "` or too long), **Then** it
    is refused with a 4xx; **Given** a name outside Latin-1, **When** it is downloaded under its
    real name, **Then** it streams (FR-009). Today both answer 500 (GAP-189).
@@ -92,9 +91,10 @@ or signing or link_signer"`.
    **Then** it signs in Core's format, so that Core verifies its links and streams the file
    (PI-10; GAP-14 closed).
 5. **Given** an uploaded HTML or SVG file, **When** its link is opened in a browser, **Then** the
-   browser does not run it on Core's origin (FR-010). Today it is served `inline` (GAP-183).
-6. **Given** any download, **Then** its signature reaches no log and no trace (FR-011). Today the
-   traces carry the whole link (GAP-184).
+   browser saves it and does not run it on Core's origin (FR-010, INV-KNW-08; GAP-183, closed
+   2026-12-26).
+6. **Given** any download, **Then** its signature reaches no log and no trace (FR-011, INV-KNW-09;
+   GAP-184, closed 2026-12-26).
 
 ---
 
@@ -122,8 +122,8 @@ or search or managed_store"`.
    added to a managed store, **Then** it is refused; adding the same live file twice admits it
    once and counts it once (INV-KNW-05).
 4. **Given** an administrator who is not the owner, **When** they read, search, change or delete
-   A's store, **Then** they get the answer for a missing store (FR-015). Today they are let in
-   (GAP-185).
+   A's store, **Then** they get the answer for a missing store (FR-015, INV-KNW-03; GAP-185, closed
+   2026-12-26).
 5. **Given** a store id or a raw-file record id that another tenant already uses, **When** A
    chooses it, **Then** the answer does not tell A that it is in use (FR-014). Today it answers
    409 or 500 (GAP-188).
@@ -152,8 +152,7 @@ or outdated documents.
    the file is `failed` with the public message `"Document ingestion failed."` (PI-08).
 3. **Given** a source read that fails, or an account erasure or a detach requested while the
    source is read, **When** the worker gives up, **Then** nothing it leaves behind blocks the
-   owner's erasure for good (FR-012). Today an activity record stays and erasure answers 409 for
-   ever (GAP-180).
+   owner's erasure for good (FR-012, INV-KNW-06; GAP-180, closed 2026-12-26).
 4. **Given** a document whose parsing does not end, or one owner's long queue, **Then** other
    owners' documents are still processed (FR-017). Today the one worker has no time or memory
    limit and takes queued files in id order (GAP-186).
@@ -179,8 +178,8 @@ it from them, and a search that was delivered and never settled is not paid for.
 2. **Given** at least one store answered, even with no hit, **Then** the attempt is billable and
    settled; **Given** every store failed, **Then** it is not billable and released (FR-016).
 3. **Given** the call is cancelled, its stream is closed, the process dies or the billing service
-   does not answer, **Then** the attempt still ends settled or released (FR-016). Today it can
-   stay open for ever (GAP-181).
+   does not answer, **Then** the attempt still ends settled or released (FR-016; INV-TOL-08 and
+   INV-TOL-09 of [009](../009-tool-integration/spec.md); GAP-181, closed 2026-12-26).
 
 ---
 
@@ -213,8 +212,8 @@ funded metering, and account erasure settles the storage account first.
 
 - Erasure needs ingestion to drain before it deletes anything (`require_ingestion_drain` in
   [002](../002-identity-access/data-model.md)). The drain evidence is a row per running document
-  or query (`ingestion_activities`); it has no expiry and nothing but its own process removes it
-  (GAP-180).
+  or query (`ingestion_activities`); it has no expiry, and it is removed by its own process or,
+  once that process is gone (its database lock is free), by the document worker (INV-KNW-06).
 - An assistant may reference another tenant's vector store id; retrieval is authorised against
   the run owner here (INV-KNW-03, INV-KNW-04), so nothing leaks, but the reference is accepted
   silently (an observation, not a gap).
@@ -273,19 +272,24 @@ funded metering, and account erasure settles the storage account first.
   file or vector store 48 hours after its soft deletion (`SOFT_DELETE_GRACE_HOURS`), MUST remove
   every stored copy from the place it was written to and confirm its absence before the rows go.
   A deletion that cannot be confirmed MUST keep the rows, and no stored copy may be left without
-  a row that leads to it. GAP-182.
+  a row that leads to it. Invariant: INV-KNW-07 (since 2026-12-26, when GAP-182 was closed).
 - **FR-009** (names and types): An upload MUST be accepted only for a supported file extension
   (400 otherwise, and 400 for a content type that contradicts it), stored under a server-made id,
   and refused with a 4xx where its name cannot be stored; a download under the real name MUST work
   for every accepted name. GAP-189.
 - **FR-010** (no active content): A download MUST NOT make a browser run what a tenant or a model
-  put in a file on the platform's origin. GAP-183.
+  put in a file on the platform's origin. Only PNG, JPEG, GIF, WebP, PDF and plain text are sent
+  inline; every other file is an attachment; an inline answer other than a PDF carries
+  `Content-Security-Policy: default-src 'none'; sandbox`. Invariant: INV-KNW-08 (since 2026-12-26,
+  when GAP-183 was closed).
 - **FR-011** (link secrecy): The signature of a download link MUST NOT be written to logs or
-  traces (constitution V). GAP-184.
+  traces (constitution V). The download route gets no span and the shipped `nginx.conf` files turn
+  their access log off for it. Invariant: INV-KNW-09 (since 2026-12-26, when GAP-184 was closed).
 - **FR-012** (erasure can finish): Erasure MUST wait for ingestion and query work that could still
   write, and MUST be able to finish after any failure: a failed or interrupted source read, the
   owner's own detach, delete or erasure request while work runs, or a worker that died MUST NOT
-  block it for good (constitution II). GAP-180.
+  block it for good (constitution II). Invariant: INV-KNW-06 (since 2026-12-26, when GAP-180 was
+  closed).
 - **FR-013** (two kinds of store): A store with a pinned embedding model MUST take only uploaded
   sources, which the platform chunks and embeds; a store without one takes vectors and file
   records from its owner. A raw upload whose file record cannot be saved MUST be undone (a
@@ -295,12 +299,16 @@ funded metering, and account erasure settles the storage account first.
   record's id) MUST NOT tell the caller whether another tenant uses it (constitution I). GAP-188.
 - **FR-015** (administrators): FR-003 MUST hold for administrators too. An administrator MAY
   create a store for a user and list a user's stores; reading, searching, changing and deleting
-  another user's store MUST answer as for a missing one. GAP-185.
+  another user's store MUST answer as for a missing one. Invariant: INV-KNW-03 (since 2026-12-26,
+  when GAP-185 was closed).
 - **FR-016** (billing of file search): With platform-tool billing on
   (`PLATFORM_TOOL_BILLING_TRANSPORT_ENABLED=true`, default off), a `file_search` call MUST be
   admitted before anything is searched, MUST record one attempt, MUST be billable when any store
   answered and not billable when every store failed or the call was cancelled, and every admitted
-  attempt MUST end settled or released. GAP-181.
+  attempt MUST end settled or released. Invariants: INV-TOL-08 and INV-TOL-09 (since 2026-12-26,
+  when GAP-181 was closed). A process that dies leaves its attempt to
+  `daemons/reconcile_tool_invocations.py`, which closes it only when its Run or Action has ended or is
+  gone, never by its age.
 - **FR-017** (bounds): What one tenant can make the platform store or do MUST be bounded per
   owner and per request (stores, files and bytes, the size of an upload and of a download held in
   memory, the stores one call searches) by limits that an operator can set and that have safe

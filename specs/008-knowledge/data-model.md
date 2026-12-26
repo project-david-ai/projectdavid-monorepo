@@ -29,8 +29,10 @@ the file is soft-deleted or missing. Minting fails closed without the secret or 
 (PI-10, 500). The services `FileService.get_file_as_signed_url` signs the
 same payload from the same configuration, with the same bound and a default of 3,600 seconds,
 so Core verifies and streams its links; no signer has a fallback key (GAP-07 and GAP-14
-closed). The signature travels in the query string. The route sends `image/*`, `text/*` and PDF
-files `inline` and everything else as an attachment, with `nosniff` (FR-010, FR-011).
+closed). The signature travels in the query string. The route sends only PNG, JPEG, GIF, WebP, PDF
+and plain text `inline`, everything else as an attachment, always with `nosniff`, and every inline
+answer but a PDF with `Content-Security-Policy: default-src 'none'; sandbox` (FR-010, INV-KNW-08). The route gets no span and the
+shipped proxies write none of its requests to their access logs (FR-011, INV-KNW-09).
 
 ### VectorStore (root, table `vector_stores`)
 
@@ -66,8 +68,12 @@ files `inline` and everything else as an attachment, with `nosniff` (FR-010, FR-
 
 `id`, `user_id` (the user row cannot be deleted while one exists), `worker_id`, `kind`
 (`document` or `query`), `started_at`. Written before a worker or the query encoder touches the
-owner's content, removed only by that process when it can show that nothing it started can still
-write. Erasure answers 409 while one exists. It has no expiry (FR-012, GAP-180).
+owner's content, removed by that process when it can show that nothing it started can still write
+(a source read writes nothing, so a failed or refused one keeps none). Each process holds a
+database lock named after its `worker_id` for as long as it runs (`ProcessLock`); the document
+worker removes the records of a process whose lock it finds free twice, 15 seconds apart
+(`recover_activities`). Erasure answers 409 while one exists. It has no expiry (FR-012,
+INV-KNW-06; GAP-180, closed 2026-12-26).
 
 ### Tool invocation attempt (table `tool_invocation_attempts`)
 
@@ -80,6 +86,8 @@ service at admission), the counts of stores asked, answered and failed, `result_
 `cancelled`/`cancelled`; a terminal row is never changed (FR-016). An administrator reads one by
 id (`GET /v1/tool-invocations/{attempt_id}`); the billing service settles or releases on what it
 reads there.
+Core also keeps `asked_at_us`, `confirm_asks` and `confirmed_at_us`, its bookkeeping of the
+settlement or release (INV-TOL-09 of [009](../009-tool-integration/spec.md)).
 
 ### Shadow vector inventory (only with `VECTOR_INVENTORY_SHADOW=1`; FR-018)
 
