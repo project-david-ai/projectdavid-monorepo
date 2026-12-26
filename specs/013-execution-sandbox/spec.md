@@ -9,7 +9,7 @@ that do not separate tenants (`none`, `firejail`) run generated code only behind
 acknowledgement meant for local development; every runtime starts from the hardened limits. The
 computer shell runs in the same runtime as generated code, and the sandbox container holds only the
 settings that the sandbox reads and shares a network with the API alone. All registered gaps of
-this context are closed (GAP-20 to GAP-25, GAP-48, GAP-49, GAP-101, GAP-131, GAP-200 to GAP-205 and GAP-207). A second reading of
+this context are closed (GAP-20 to GAP-25, GAP-48, GAP-49, GAP-101, GAP-131 and GAP-200 to GAP-207). A second reading of
 the code (2026-12-26, `dev` at e0e16e4) found further work, FR-017, FR-018 and the known
 shortfalls under Edge Cases, with their tasks in
 [tasks.md](tasks.md), Phase 3. The deployer's upgrade steps and the rollback are in
@@ -34,7 +34,7 @@ contexts applies to what it does; only the sandbox stands between it and another
 context specifies that sandbox: the sandbox service under `apps/core/src/api/sandbox/`, the
 isolation runtime seam in `apps/core/src/api/sandbox/services/isolation/`, the computer shell that
 the same service starts, and the container that the compose files start the service in. Its rules
-are the invariants `INV-SBX-01` to `INV-SBX-15` and the process invariant `PI-14` in
+are the invariants `INV-SBX-01` to `INV-SBX-16` and the process invariant `PI-14` in
 [contracts/invariants.md](contracts/invariants.md), proved by `tests/invariants/test_sandbox.py`
 (offline, in every CI run), by the probes against the real runtimes in
 `apps/core/tests/sandbox_isolation` and by the container boundary check on a real Docker engine
@@ -303,10 +303,11 @@ named ([tasks.md](tasks.md), Phase 3).
   erasure of the account then stays pending and is retried. Another owner's work, viewers included,
   does not postpone it. A helper process of the service that belongs to no owner (the `runsc delete`
   that ends an execution) can answer one try with 409, and the next try passes (FR-018).
-- **How many at once.** Nothing bounds how many executions or computer shells one owner runs at a
-  time, or how much disk the run workspaces of one owner hold together. Only coding sessions and
-  coding workspaces are bounded per owner (016); the threat model leaves the rest to an application
-  policy that no context owns yet (T052).
+- **How many at once.** One owner runs at most 8 programs and holds at most 4 computer shells at a
+  time, and no program of a Run starts while the owner's saved run workspaces hold 10 GiB; the
+  answer at a bound is fixed words, and another owner is served meanwhile (FR-019; coding sessions
+  and workspaces have bounds of their own, 016). What an execution may cost in money is an
+  application policy outside this context.
 - **Released images.** Release builds were configured without gVisor (`INSTALL_GVISOR=false`) from
   c4ca317 (2026-12-16) until 1f9fd12 (2026-12-17); the suite now fails when a workflow names
   either build argument of the image (FR-014, T054).
@@ -415,6 +416,10 @@ named ([tasks.md](tasks.md), Phase 3).
   principle II); another owner's sessions MUST NOT postpone it. Nothing starts for the account once
   its drain began, its viewers are closed, and a socket that was admitted but sends no code is
   closed after 30 seconds. Invariant: INV-SBX-12 (GAP-200 closed).
+- **FR-019** (bounds per owner): The service MUST bound, for each owner, the programs running at
+  once, the computer shells open at once and the disk of the saved run workspaces, each with a
+  default that an operator may replace, and MUST serve another owner while one is at a bound.
+  Invariant: INV-SBX-16 (GAP-206 closed).
 
 ### Key Entities *(include if feature involves data)*
 

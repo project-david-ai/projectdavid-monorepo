@@ -150,8 +150,10 @@ provided** cell is a property of a development runtime and no longer a registere
   code from using that reach; it is not replaced by the microVM.
 - **R8 Side channels** (timing, shared caches) between tenants on one host are not addressed.
 - **R9 The regex blocklist** in the handler is not a control (D10).
-- **R10 Rate and abuse.** How many executions a tenant may start, and what they may cost, is an
-  application-level policy outside this context.
+- **R10 Rate and abuse.** What one tenant holds at a time is bounded (programs, computer shells and
+  saved run workspaces; INV-SBX-16). How many executions a tenant may start over time, and what they
+  may cost, is an application-level policy outside this context, and the bounds are per tenant, not
+  for the host as a whole.
 - **Unverified here:** what the production sandbox container runs today and what its host allows
   (T021), and whether a deployment with a compose file of its own has the boundary of INV-SBX-11
   (T029); aarch64; SELinux hosts; rootless Docker; Docker Desktop; kernels and Docker versions other

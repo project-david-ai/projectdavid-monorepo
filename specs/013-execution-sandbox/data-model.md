@@ -48,6 +48,7 @@ The one host directory an execution may write.
 | contents | the script, the files the code writes, files the runtime itself adds (`workspace_noise`, for Firejail's shell skeleton) | only regular files that are not links, at the top of the workspace, are uploaded, and as the owner; noise is not uploaded (PI-14). What a computer shell leaves behind is under "Uploads and harvests" below |
 | size | measured by the watchdog without following links | past the workspace limit the sandbox is killed (INV-SBX-06) |
 | disposal | `remove_tree`: file-descriptor based, no recursion, links unlinked and never followed, directories made accessible first, failure reported and not raised | used by the handler, `sweep_stale_executions`, `sweep_idle_workspaces` and the erasure drain; a removal that fails is found again by the sweepers; erasure is refused while a workspace is left (INV-SBX-07) |
+| per owner | at most 8 programs and 4 computer shells at a time; no program of a run starts while the owner's execution workspaces hold 10 GiB (INV-SBX-16) | `SANDBOX_EXECUTIONS_PER_OWNER`, `SANDBOX_SHELLS_PER_OWNER`, `SANDBOX_RUN_WORKSPACE_BYTES_PER_OWNER`; a value that is no positive integer leaves the default |
 | retention | one-off workspaces are removed at the end of the request (one that a failed request left behind is swept after 10 minutes), a run's workspace is kept for that run and swept after 24 hours without use | PI-14 |
 
 ### IsolationPolicy (value object)
@@ -104,7 +105,7 @@ INV-SBX-09):
 | Part | Rule |
 |---|---|
 | network | `sandbox_network` only: a bridge network that only the API also joins, `internal: true` (no route to another network or the internet) and the isolated gateway mode (its bridge has no gateway address on the host, so no service of the host answers either; Docker Engine 28.0 or later); no published port |
-| settings | the names that the service reads, listed without values: twenty of this context (`ADMIN_API_KEY`, `SANDBOX_API_BASE_URL`, `SANDBOX_RUNTIME`, `SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE`, seven `SANDBOX_GVISOR_*` and nine `SANDBOX_LIMIT_*`) and the `CODING_*` names of [016](../016-coding-agent/spec.md), each taken from the configuration file or left unset; never the whole file. `ADMIN_API_KEY` is the one credential: the service calls the API's internal sandbox routes with it (a narrower credential is T027) |
+| settings | the names that the service reads, listed without values: twenty-three of this context (`ADMIN_API_KEY`, `SANDBOX_API_BASE_URL`, `SANDBOX_RUNTIME`, `SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE`, seven `SANDBOX_GVISOR_*`, nine `SANDBOX_LIMIT_*` and the three `*_PER_OWNER` bounds) and the `CODING_*` names of [016](../016-coding-agent/spec.md), each taken from the configuration file or left unset; never the whole file. `ADMIN_API_KEY` is the one credential: the service calls the API's internal sandbox routes with it (a narrower credential is T027) |
 | privileges | `seccomp:unconfined` and `apparmor:unconfined`, which gVisor needs, and nothing wider: no added capability, no device, not privileged, no host namespace, no engine socket |
 | image | the service and every shell run as the unprivileged `sandboxuser`; no `sudo` and no sudoers rule, no setuid, setgid or capability-carrying file and no network tool (INV-SBX-10) |
 
@@ -119,6 +120,7 @@ failure, a path or a traceback):
 | The sandbox is failed or refused: an unavailable runtime, an unacknowledged unsafe runtime, an unknown name, a malformed limit (INV-SBX-02, PI-14) | `Execution sandbox unavailable. Contact the operator.` |
 | A limit stopped the execution (INV-SBX-06) | `Execution stopped: it ran longer than N seconds.` / `... it printed more than N MiB.` / `... it used more than N MiB of memory.` / `... its files grew past N MiB.` |
 | Anything else that went wrong (PI-14) | `System Error: the execution failed unexpectedly.` |
+| The owner is at a bound (INV-SBX-16); the socket closes with 1013 | `This account is already running as many programs as it may (N). ...` / `This account already has as many computer shells open as it may (N). ...` (a `shell_error` then `command_complete`) / `The saved run workspaces of this account hold as much disk as they may (N MB). ...` |
 | An artifact could not be uploaded | `Artifact upload failed: <file names>` |
 | The code matched the blocklist (not a boundary) | `Security violation: Forbidden import or command detected.` |
 | A computer shell cannot start: a refused configuration, a runtime that failed its check or failed to launch (INV-SBX-10) | `Computer shell unavailable. Contact the operator.` |

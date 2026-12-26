@@ -11,11 +11,11 @@ Aggregates: ExecutionSandbox, SandboxWorkspace, IsolationPolicy.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 15 | 0 | 0 | 15 |
+| aggregate | 16 | 0 | 0 | 16 |
 | process | 1 | 0 | 0 | 1 |
-| **all** | 16 | 0 | 0 | 16 |
+| **all** | 17 | 0 | 0 | 17 |
 
-99 test functions prove them, 0 open gaps touch them (17 closed) and 173 mutants are required to be killed.
+103 test functions prove them, 0 open gaps touch them (18 closed) and 179 mutants are required to be killed.
 
 ## Verify
 
@@ -163,6 +163,15 @@ What an execution or a harvest does not return is named to the client with its r
 - Closed gaps: GAP-205 (medium)
 - Mutants: M-SBX15-01 to M-SBX15-07
 
+### INV-SBX-16: aggregate SandboxWorkspace, enforced
+
+One account holds a bounded share of the sandbox service, and another is served meanwhile. At most a set number of its programs run at once and at most a set number of its computer shells are open (watching a shell counts for nothing), and no program of a Run starts while its saved execution workspaces hold as much disk as they may. The answer at a bound is fixed words and the socket is closed for a later try; a program that ended gives its place back. Each bound has a default that an operator may replace, and a value that is no positive whole number leaves the default. Coding sessions and workspaces are bounded by their own context.
+
+- Code: `apps/core/src/api/sandbox/services/owner_limits.py::Held`, `apps/core/src/api/sandbox/services/owner_limits.py::workspaces_full`, `apps/core/src/api/sandbox/services/owner_limits.py::executions_per_owner`, `apps/core/src/api/sandbox/services/owner_limits.py::shells_per_owner`, `apps/core/src/api/sandbox/services/owner_limits.py::run_workspace_bytes_per_owner`, `apps/core/src/api/sandbox/routers/v1.py::websocket_execute`, `apps/core/src/api/sandbox/routers/v1.py::websocket_endpoint`, `apps/core/src/api/sandbox/routers/v1.py::_serve_execution`
+- Tests: `test_sandbox.py::test_a_setting_that_is_no_bound_leaves_the_default_bound`, `test_sandbox.py::test_an_account_opens_a_bounded_number_of_shells_and_another_is_served`, `test_sandbox.py::test_an_account_runs_a_bounded_number_of_programs_and_another_is_served`, `test_sandbox.py::test_an_accounts_saved_run_workspaces_are_bounded_on_disk`
+- Closed gaps: GAP-206 (medium)
+- Mutants: M-SBX16-01 to M-SBX16-06
+
 ### PI-14: process across runs, sandbox, enforced
 
 One code execution is one disposable sandbox. Whichever way it ends (it finished, it failed, a limit stopped it, the client left, it was cancelled, it could not start, or the sandbox is unavailable) the process the runtime launched is killed together with its process group while it still runs and is reaped, the runtime's own state is cleaned up exactly once (and not at all when nothing started), the one-off workspace is removed (the workspace of a run is kept for that run), only regular files of the workspace are uploaded and as the owner, the client is told in fixed words (never the text of a failure, a path or a traceback), and the client's socket is closed.
@@ -206,6 +215,7 @@ No open gap: the code upholds every invariant of this context.
 | GAP-204 | medium | INV-SBX-14 | An execution failed on a long line and after 30 silent seconds | Closed 2026-12-26 (spec 013 T048, T049): output is read in pieces and a line up to 128 KiB arrives in one message, longer ones in several; the 30 s limit on silence is gone, so the wall-time limit is the only one. | `test_sandbox.py::test_a_line_longer_than_a_pipe_buffer_arrives_whole`, `test_sandbox.py::test_a_quiet_program_is_given_the_rest_of_its_wall_time` |
 | GAP-205 | medium | INV-SBX-15 | Files that were not returned vanished without a word, and uploads had no bound | Closed 2026-12-26 (spec 013 T050, T051): the client is told by name of every file that was not returned and why; one execution or harvest returns at most 100 files, a shell at most four at a time. | `test_sandbox.py::test_a_shell_names_every_file_that_it_does_not_return`, `test_sandbox.py::test_an_execution_names_what_it_does_not_return`, `test_sandbox.py::test_a_shell_returns_a_bounded_number_of_files_a_few_at_a_time` |
 | GAP-207 | medium | INV-SBX-10 | The sandbox image held a setuid Firejail and network tools that nothing used | Closed 2026-12-26 (spec 013 T053): the image installs none of them, no file in it or in the root of coding sessions keeps a setuid or setgid bit, and Firejail is installed only with INSTALL_FIREJAIL=true; the image job of sandbox-isolation reads the built image for setuid, setgid and capability-carrying files and for the tools. It reaches a deployment with the next release of the sandbox image. | `test_sandbox.py::test_the_sandbox_image_holds_no_program_with_more_rights_than_its_user` |
+| GAP-206 | medium | INV-SBX-16 | Nothing bounded how much of the sandbox one account could hold | Closed 2026-12-26 (spec 013 T052): 8 programs, 4 computer shells and 10 GiB of saved run workspaces for each account, set by SANDBOX_EXECUTIONS_PER_OWNER, SANDBOX_SHELLS_PER_OWNER and SANDBOX_RUN_WORKSPACE_BYTES_PER_OWNER. | `test_sandbox.py::test_an_account_runs_a_bounded_number_of_programs_and_another_is_served`, `test_sandbox.py::test_an_account_opens_a_bounded_number_of_shells_and_another_is_served`, `test_sandbox.py::test_an_accounts_saved_run_workspaces_are_bounded_on_disk`, `test_sandbox.py::test_a_setting_that_is_no_bound_leaves_the_default_bound` |
 
 ## Required mutants
 
@@ -381,6 +391,12 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-SBX15-05 | INV-SBX-15 | `apps/core/src/api/sandbox/services/code_execution_service.py` | An execution uploads any number of files. | `test_an_execution_names_what_it_does_not_return` |
 | M-SBX15-06 | INV-SBX-15 | `apps/core/src/api/sandbox/services/shell_session.py` | A failed upload is lost with the workspace without a word. | `test_a_shell_names_every_file_that_it_does_not_return` |
 | M-SBX15-07 | INV-SBX-15 | `apps/core/src/api/sandbox/services/code_execution_service.py` | What an execution does not return is not named. | `test_an_execution_names_what_it_does_not_return` |
+| M-SBX16-01 | INV-SBX-16 | `apps/core/src/api/sandbox/routers/v1.py` | An account starts as many programs at once as it asks for. | `test_an_account_runs_a_bounded_number_of_programs_and_another_is_served` |
+| M-SBX16-02 | INV-SBX-16 | `apps/core/src/api/sandbox/routers/v1.py` | An account opens as many computer shells as it asks for. | `test_an_account_opens_a_bounded_number_of_shells_and_another_is_served` |
+| M-SBX16-03 | INV-SBX-16 | `apps/core/src/api/sandbox/routers/v1.py` | An account's saved run workspaces grow without bound. | `test_an_accounts_saved_run_workspaces_are_bounded_on_disk` |
+| M-SBX16-04 | INV-SBX-16 | `apps/core/src/api/sandbox/services/owner_limits.py` | A program that ended keeps its place, so an account is shut out for as long as the service runs. | `test_an_account_runs_a_bounded_number_of_programs_and_another_is_served` |
+| M-SBX16-05 | INV-SBX-16 | `apps/core/src/api/sandbox/services/owner_limits.py` | The bound counts the whole service, so one account keeps every other out. | `test_an_account_runs_a_bounded_number_of_programs_and_another_is_served`, `test_an_account_opens_a_bounded_number_of_shells_and_another_is_served` |
+| M-SBX16-06 | INV-SBX-16 | `apps/core/src/api/sandbox/services/owner_limits.py` | A mistyped setting removes the bound. | `test_a_setting_that_is_no_bound_leaves_the_default_bound` |
 | M-SBX06-18 | INV-SBX-06 | `apps/core/src/api/sandbox/services/coding/service.py` | A command takes several times the limit of its session before anybody looks. | `test_a_sessions_memory_is_looked_at_every_half_second` |
 | M-SBX06-19 | INV-SBX-06 | `apps/core/src/api/sandbox/services/isolation/watchdog.py` | The look at the memory waits until a workspace of many files has been measured. | `test_a_long_walk_through_a_workspace_does_not_hold_up_the_look_at_the_memory` |
 | M-SBX06-20 | INV-SBX-06 | `apps/core/src/api/sandbox/services/coding/service.py` | What unpacks an archive may hold as much memory as the archive asks for. | `test_a_transfer_that_passes_the_memory_limit_is_ended_and_leaves_nothing[import]` |

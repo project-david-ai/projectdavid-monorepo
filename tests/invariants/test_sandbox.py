@@ -60,6 +60,7 @@ from sandbox.services import (
     shell_session,
 )
 from sandbox.services import code_execution_service as execution
+from sandbox.services import owner_limits
 from sandbox.services.isolation import (
     DEFAULT_RUNTIME,
     HARDENED_LIMITS,
@@ -3702,3 +3703,133 @@ def test_an_execution_names_what_it_does_not_return(service, reaper, monkeypatch
         "f3.txt (more than 2 files).\n"
     )
     assert ended.final["status"] == "complete"
+
+
+# =================================================================================================
+# INV-SBX-16  One account holds a bounded number of sandboxes and bytes, and another is served
+# =================================================================================================
+
+
+@pytest.mark.invariant("INV-SBX-16")
+def test_an_account_runs_a_bounded_number_of_programs_and_another_is_served(
+    routes, monkeypatch
+):
+    monkeypatch.setenv("SANDBOX_EXECUTIONS_PER_OWNER", "1")
+
+    async def scenario():
+        v1 = routes.v1
+        running = asyncio.create_task(
+            v1.websocket_execute(Route(_execute_message(SLEEPS)), OWNER)
+        )
+        await _wait(lambda: len(routes.spy.processes) == 1 and routes.running())
+
+        second = Route(_execute_message("print(1)"))
+        await asyncio.wait_for(v1.websocket_execute(second, OWNER), 10)
+        assert second.closed == [1013] and len(routes.spy.processes) == 1
+        assert second.frames == [
+            {"error": owner_limits.TOO_MANY_EXECUTIONS.format(most=1)}
+        ]
+
+        other = Route(_execute_message("print(2)"))
+        await asyncio.wait_for(v1.websocket_execute(other, OTHER), 30)
+        assert len(routes.spy.processes) == 2
+        assert other.frames[-1]["status"] == "complete"
+
+        routes.spy.processes[0].kill()
+        await asyncio.wait_for(running, 10)
+        # the program that ended gives its place back
+        third = Route(_execute_message("print(3)"))
+        await asyncio.wait_for(v1.websocket_execute(third, OWNER), 30)
+        assert third.frames[-1]["status"] == "complete"
+        assert not owner_limits.held.counts
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.invariant("INV-SBX-16")
+def test_an_account_opens_a_bounded_number_of_shells_and_another_is_served(
+    routes, monkeypatch
+):
+    monkeypatch.setenv("SANDBOX_SHELLS_PER_OWNER", "1")
+
+    async def scenario():
+        v1 = routes.v1
+
+        def open_shell(socket, owner, room, role="executor"):
+            return asyncio.create_task(
+                v1.websocket_endpoint(socket, room, False, owner, role)
+            )
+
+        mine, more, theirs, watcher = Route(), Route(), Route(), Route()
+        first = open_shell(mine, OWNER, "room-a")
+        await _wait(lambda: len(routes.shell.processes) == 1)
+
+        await asyncio.wait_for(open_shell(more, OWNER, "room-a2"), 10)
+        assert more.closed == [1013] and len(routes.shell.processes) == 1
+        assert [frame["type"] for frame in more.frames] == [
+            "shell_error",
+            "command_complete",
+        ]
+        # watching a shell holds no sandbox
+        watching = open_shell(watcher, OWNER, "room-a", "viewer")
+        other = open_shell(theirs, OTHER, "room-b")
+        await _wait(lambda: len(routes.shell.processes) == 2)
+        assert not watcher.closed
+
+        for socket in (mine, theirs):
+            socket.inbox.put_nowait(json.dumps({"action": "disconnect"}))
+        await asyncio.wait_for(asyncio.gather(first, other), 10)
+        again = Route()
+        reopened = open_shell(again, OWNER, "room-a")
+        await _wait(lambda: len(routes.shell.processes) == 3)
+        again.inbox.put_nowait(json.dumps({"action": "disconnect"}))
+        await asyncio.wait_for(reopened, 10)
+        watching.cancel()
+        await asyncio.gather(watching, return_exceptions=True)
+        assert not owner_limits.held.counts
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.invariant("INV-SBX-16")
+def test_an_accounts_saved_run_workspaces_are_bounded_on_disk(routes, monkeypatch):
+    monkeypatch.setenv("SANDBOX_RUN_WORKSPACE_BYTES_PER_OWNER", str(2 * 1024 * 1024))
+
+    async def admit(token, *, mode, room=None, role="executor"):
+        return core_artifacts.SandboxAdmission(owner_id=token, run_id=f"run-{token}")
+
+    monkeypatch.setattr(routes.v1, "admit_session_context", admit)
+    # what an earlier Run of the account left behind
+    kept = core_artifacts.create_workspace(
+        str(Path.cwd() / "account_executions"), OWNER, run_id="an-earlier-run"
+    )
+    (Path(kept) / "big.bin").write_bytes(os.urandom(3 * 1024 * 1024))
+
+    async def scenario():
+        mine = Route(_execute_message("print(1)"))
+        await asyncio.wait_for(routes.v1.websocket_execute(mine, OWNER), 10)
+        assert mine.closed == [1013] and routes.spy.processes == []
+        assert mine.frames == [
+            {"error": owner_limits.WORKSPACES_FULL.format(megabytes=2)}
+        ]
+        theirs = Route(_execute_message("print(2)"))
+        await asyncio.wait_for(routes.v1.websocket_execute(theirs, OTHER), 30)
+        assert theirs.frames[-1]["status"] == "complete"
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.invariant("INV-SBX-16")
+@pytest.mark.parametrize("value", ["", "0", "-1", "many", "1.5"])
+def test_a_setting_that_is_no_bound_leaves_the_default_bound(monkeypatch, value):
+    for name in (
+        "SANDBOX_EXECUTIONS_PER_OWNER",
+        "SANDBOX_SHELLS_PER_OWNER",
+        "SANDBOX_RUN_WORKSPACE_BYTES_PER_OWNER",
+    ):
+        monkeypatch.setenv(name, value)
+    assert (
+        owner_limits.executions_per_owner(),
+        owner_limits.shells_per_owner(),
+        owner_limits.run_workspace_bytes_per_owner(),
+    ) == (8, 4, 10 * 1024**3)

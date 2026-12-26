@@ -1889,6 +1889,28 @@ invariants:
       - apps/core/src/api/sandbox/services/harvest.py::not_returned
       - apps/core/src/api/sandbox/services/code_execution_service.py::StreamingCodeExecutionHandler
       - apps/core/src/api/sandbox/services/shell_session.py::PersistentShellSession
+  - id: INV-SBX-16
+    kind: aggregate
+    context: sandbox
+    aggregate: SandboxWorkspace
+    rule: >-
+      One account holds a bounded share of the sandbox service, and another is served meanwhile. At
+      most a set number of its programs run at once and at most a set number of its computer shells
+      are open (watching a shell counts for nothing), and no program of a Run starts while its saved
+      execution workspaces hold as much disk as they may. The answer at a bound is fixed words and
+      the socket is closed for a later try; a program that ended gives its place back. Each bound
+      has a default that an operator may replace, and a value that is no positive whole number
+      leaves the default. Coding sessions and workspaces are bounded by their own context.
+    status: enforced
+    code:
+      - apps/core/src/api/sandbox/services/owner_limits.py::Held
+      - apps/core/src/api/sandbox/services/owner_limits.py::workspaces_full
+      - apps/core/src/api/sandbox/services/owner_limits.py::executions_per_owner
+      - apps/core/src/api/sandbox/services/owner_limits.py::shells_per_owner
+      - apps/core/src/api/sandbox/services/owner_limits.py::run_workspace_bytes_per_owner
+      - apps/core/src/api/sandbox/routers/v1.py::websocket_execute
+      - apps/core/src/api/sandbox/routers/v1.py::websocket_endpoint
+      - apps/core/src/api/sandbox/routers/v1.py::_serve_execution
   - id: PI-14
     kind: process
     context: sandbox

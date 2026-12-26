@@ -487,6 +487,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-203 | medium | closed 2026-12-26 | IX, XII | INV-SBX-14 | A client that stopped reading outlasted the wall-time limit |
 | GAP-204 | medium | closed 2026-12-26 | IX | INV-SBX-14 | An execution failed on a long line and after 30 silent seconds |
 | GAP-205 | medium | closed 2026-12-26 | XII | INV-SBX-15 | Files that were not returned vanished without a word, and uploads had no bound |
+| GAP-206 | medium | closed 2026-12-26 | XII | INV-SBX-16 | Nothing bounded how much of the sandbox one account could hold |
 | GAP-207 | medium | closed 2026-12-26 | IX | INV-SBX-10 | The sandbox image held a setuid Firejail and network tools that nothing used |
 | GAP-208 | medium | closed 2026-12-26 | X | INV-HRN-09 | A takeover left calls of the lost worker without an answer |
 | GAP-209 | medium | closed 2026-12-26 | X | INV-HRN-05 | The recovery program could miss every lost worker behind Runs that wait for their clients |

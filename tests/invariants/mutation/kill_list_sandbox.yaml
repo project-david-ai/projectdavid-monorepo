@@ -45,8 +45,8 @@ mutants:
     invariant: INV-SBX-12
     file: apps/core/src/api/sandbox/routers/v1.py
     edits:
-      - find: "    with activity.working(user_id):\n        await _serve_execution(websocket, token, admission, framed_stdout)\n"
-        replace: "    await _serve_execution(websocket, token, admission, framed_stdout)\n"
+      - find: "        with activity.working(user_id):\n            await _serve_execution(websocket, token, admission, framed_stdout)\n"
+        replace: "        await _serve_execution(websocket, token, admission, framed_stdout)\n"
     tests:
       - test_sandbox.py::test_work_that_was_admitted_before_the_drain_holds_it_until_it_ends
     rationale: "A drain runs while an admitted execution is about to start."
@@ -302,3 +302,59 @@ mutants:
         replace: ""
     tests: [test_agent_harness.py::test_runs_that_wait_for_their_clients_do_not_hide_a_lost_worker]
     rationale: A pass of the recovery program takes more Runs than it was told to.
+
+  - id: M-SBX16-01
+    invariant: INV-SBX-16
+    file: apps/core/src/api/sandbox/routers/v1.py
+    edits:
+      - find: "        if not within:\n            await _turn_away(\n                websocket, {\"error\": owner_limits.TOO_MANY_EXECUTIONS"
+        replace: "        if False:\n            await _turn_away(\n                websocket, {\"error\": owner_limits.TOO_MANY_EXECUTIONS"
+    tests: [test_sandbox.py::test_an_account_runs_a_bounded_number_of_programs_and_another_is_served]
+    rationale: An account starts as many programs at once as it asks for.
+
+  - id: M-SBX16-02
+    invariant: INV-SBX-16
+    file: apps/core/src/api/sandbox/routers/v1.py
+    edits:
+      - find: "        if not within:\n            words = owner_limits.TOO_MANY_SHELLS"
+        replace: "        if False:\n            words = owner_limits.TOO_MANY_SHELLS"
+    tests: [test_sandbox.py::test_an_account_opens_a_bounded_number_of_shells_and_another_is_served]
+    rationale: An account opens as many computer shells as it asks for.
+
+  - id: M-SBX16-03
+    invariant: INV-SBX-16
+    file: apps/core/src/api/sandbox/routers/v1.py
+    edits:
+      - find: "                if full is not None:\n"
+        replace: "                if False:\n"
+    tests: [test_sandbox.py::test_an_accounts_saved_run_workspaces_are_bounded_on_disk]
+    rationale: An account's saved run workspaces grow without bound.
+
+  - id: M-SBX16-04
+    invariant: INV-SBX-16
+    file: apps/core/src/api/sandbox/services/owner_limits.py
+    edits:
+      - find: "            self.counts[key] -= 1\n"
+        replace: "            pass\n"
+    tests: [test_sandbox.py::test_an_account_runs_a_bounded_number_of_programs_and_another_is_served]
+    rationale: A program that ended keeps its place, so an account is shut out for as long as the service runs.
+
+  - id: M-SBX16-05
+    invariant: INV-SBX-16
+    file: apps/core/src/api/sandbox/services/owner_limits.py
+    edits:
+      - find: "        key = (kind, owner_id)\n"
+        replace: "        key = (kind, \"\")\n"
+    tests:
+      - test_sandbox.py::test_an_account_runs_a_bounded_number_of_programs_and_another_is_served
+      - test_sandbox.py::test_an_account_opens_a_bounded_number_of_shells_and_another_is_served
+    rationale: The bound counts the whole service, so one account keeps every other out.
+
+  - id: M-SBX16-06
+    invariant: INV-SBX-16
+    file: apps/core/src/api/sandbox/services/owner_limits.py
+    edits:
+      - find: "        return default\n    return int(value)\n"
+        replace: "        return 10**18\n    return int(value)\n"
+    tests: [test_sandbox.py::test_a_setting_that_is_no_bound_leaves_the_default_bound]
+    rationale: A mistyped setting removes the bound.

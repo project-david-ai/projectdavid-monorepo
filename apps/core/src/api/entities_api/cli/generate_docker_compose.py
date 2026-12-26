@@ -511,6 +511,10 @@ services:
       - SANDBOX_LIMIT_TMP_MB
       - SANDBOX_LIMIT_WORKSPACE_MB
       - SANDBOX_LIMIT_OUTPUT_MB
+      # What one account may hold at a time (spec 013 FR-019): each has a default.
+      - SANDBOX_EXECUTIONS_PER_OWNER
+      - SANDBOX_SHELLS_PER_OWNER
+      - SANDBOX_RUN_WORKSPACE_BYTES_PER_OWNER
       # Coding sessions (spec 016): every one has a bounded default.
       - CODING_ENVIRONMENTS
       - CODING_WORKSPACE_ROOT

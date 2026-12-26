@@ -4220,3 +4220,28 @@ gaps:
       Closed 2026-12-26 (spec 014 T037).
     regression_tests:
       - test_agent_harness.py::test_runs_that_wait_for_their_clients_do_not_hide_a_lost_worker
+  - id: GAP-206
+    severity: medium
+    status: closed
+    title: Nothing bounded how much of the sandbox one account could hold
+    invariants: [INV-SBX-16]
+    observed:
+      - apps/core/src/api/sandbox/routers/v1.py::websocket_execute
+      - apps/core/src/api/sandbox/routers/v1.py::websocket_endpoint
+    impact: >-
+      One account could start any number of programs and computer shells at once, each with its own
+      memory, processes and disk, and its run workspaces of up to 1 GiB each stayed for 24 hours
+      with no total, so it could take the host from every other account.
+    remediation: >-
+      Bound per account the programs running, the shells open and the disk of the saved run
+      workspaces, each with a default an operator may replace.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 013 T052): 8 programs, 4 computer shells and 10 GiB of saved run
+      workspaces for each account, set by SANDBOX_EXECUTIONS_PER_OWNER,
+      SANDBOX_SHELLS_PER_OWNER and SANDBOX_RUN_WORKSPACE_BYTES_PER_OWNER.
+    regression_tests:
+      - test_sandbox.py::test_an_account_runs_a_bounded_number_of_programs_and_another_is_served
+      - test_sandbox.py::test_an_account_opens_a_bounded_number_of_shells_and_another_is_served
+      - test_sandbox.py::test_an_accounts_saved_run_workspaces_are_bounded_on_disk
+      - test_sandbox.py::test_a_setting_that_is_no_bound_leaves_the_default_bound

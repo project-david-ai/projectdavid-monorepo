@@ -15,6 +15,7 @@ from fastapi import (
     status,
 )
 from pydantic import BaseModel
+from sandbox.services import owner_limits
 from sandbox.services.account_drain import (
     DEFAULT_ROOTS,
     DrainBlocked,
@@ -43,6 +44,8 @@ room_manager = RoomManager()
 CODE_EXECUTION_SUBPROTOCOL = "projectdavid.code.v2"
 #: How long an admitted execution socket may wait before it sends its code.
 FIRST_FRAME_SECONDS = 30
+#: How long a client that is turned away at a bound gets to take the answer.
+REFUSAL_SECONDS = 10
 
 
 async def validate_token(
@@ -89,8 +92,27 @@ async def websocket_execute(
         return
 
     logging_utility.info(f"Execution connection established for User: {user_id}")
-    with activity.working(user_id):
-        await _serve_execution(websocket, token, admission, framed_stdout)
+    most = owner_limits.executions_per_owner()
+    with owner_limits.held.one("execution", user_id, most) as within:
+        if not within:
+            await _turn_away(
+                websocket, {"error": owner_limits.TOO_MANY_EXECUTIONS.format(most=most)}
+            )
+            return
+        with activity.working(user_id):
+            await _serve_execution(websocket, token, admission, framed_stdout)
+
+
+async def _turn_away(websocket, *messages: dict) -> None:
+    """Say why the account gets nothing more, then close: it may try again later."""
+    try:
+        for message in messages:
+            await asyncio.wait_for(websocket.send_json(message), REFUSAL_SECONDS)
+        await asyncio.wait_for(
+            websocket.close(code=status.WS_1013_TRY_AGAIN_LATER), REFUSAL_SECONDS
+        )
+    except Exception:
+        logging_utility.warning("A refused sandbox client did not take the answer.")
 
 
 async def _serve_execution(websocket, token, admission, framed_stdout: bool) -> None:
@@ -144,6 +166,14 @@ async def _serve_execution(websocket, token, admission, framed_stdout: bool) -> 
                         raise RuntimeError("Sandbox admission changed.")
                 except Exception:
                     await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+                    return
+                full = await asyncio.to_thread(
+                    owner_limits.workspaces_full,
+                    os.path.join(os.getcwd(), "account_executions"),
+                    current.owner_id,
+                )
+                if full is not None:
+                    await _turn_away(websocket, {"error": full})
                     return
                 await execute(current)
 
@@ -203,11 +233,21 @@ async def websocket_endpoint(
 
     # 4. Handle AI SDK (Executor)
     logging_utility.info(f"Shell session started for User: {user_id} in Room: {room}")
-    with activity.working(user_id):
-        session = PersistentShellSession(
-            websocket, room, room_manager, elevated=elevated, owner_id=user_id
-        )
-        await session.start()
+    most = owner_limits.shells_per_owner()
+    with owner_limits.held.one("shell", user_id, most) as within:
+        if not within:
+            words = owner_limits.TOO_MANY_SHELLS.format(most=most)
+            await _turn_away(
+                websocket,
+                {"type": "shell_error", "thread_id": room, "content": words},
+                {"type": "command_complete", "thread_id": room},
+            )
+            return
+        with activity.working(user_id):
+            session = PersistentShellSession(
+                websocket, room, room_manager, elevated=elevated, owner_id=user_id
+            )
+            await session.start()
 
 
 class AccountDrainRequest(BaseModel):

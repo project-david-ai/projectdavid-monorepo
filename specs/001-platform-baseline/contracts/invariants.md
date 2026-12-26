@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 202 | 1 | 0 | 203 |
+| aggregate | 203 | 1 | 0 | 204 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 231 | 2 | 0 | 233 |
+| **all** | 232 | 2 | 0 | 234 |
 
-1375 test functions prove them, 149 gaps are registered (3 open, 146 closed) and 3294 mutants are required to be killed.
+1379 test functions prove them, 150 gaps are registered (3 open, 147 closed) and 3300 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -1110,6 +1110,15 @@ What an execution or a harvest does not return is named to the client with its r
 - Closed gaps: GAP-205 (medium)
 - Mutants: M-SBX15-01 to M-SBX15-07
 
+### INV-SBX-16: aggregate SandboxWorkspace, enforced
+
+One account holds a bounded share of the sandbox service, and another is served meanwhile. At most a set number of its programs run at once and at most a set number of its computer shells are open (watching a shell counts for nothing), and no program of a Run starts while its saved execution workspaces hold as much disk as they may. The answer at a bound is fixed words and the socket is closed for a later try; a program that ended gives its place back. Each bound has a default that an operator may replace, and a value that is no positive whole number leaves the default. Coding sessions and workspaces are bounded by their own context.
+
+- Code: `apps/core/src/api/sandbox/services/owner_limits.py::Held`, `apps/core/src/api/sandbox/services/owner_limits.py::workspaces_full`, `apps/core/src/api/sandbox/services/owner_limits.py::executions_per_owner`, `apps/core/src/api/sandbox/services/owner_limits.py::shells_per_owner`, `apps/core/src/api/sandbox/services/owner_limits.py::run_workspace_bytes_per_owner`, `apps/core/src/api/sandbox/routers/v1.py::websocket_execute`, `apps/core/src/api/sandbox/routers/v1.py::websocket_endpoint`, `apps/core/src/api/sandbox/routers/v1.py::_serve_execution`
+- Tests: `test_sandbox.py::test_a_setting_that_is_no_bound_leaves_the_default_bound`, `test_sandbox.py::test_an_account_opens_a_bounded_number_of_shells_and_another_is_served`, `test_sandbox.py::test_an_account_runs_a_bounded_number_of_programs_and_another_is_served`, `test_sandbox.py::test_an_accounts_saved_run_workspaces_are_bounded_on_disk`
+- Closed gaps: GAP-206 (medium)
+- Mutants: M-SBX16-01 to M-SBX16-06
+
 ### PI-14: process across runs, sandbox, enforced
 
 One code execution is one disposable sandbox. Whichever way it ends (it finished, it failed, a limit stopped it, the client left, it was cancelled, it could not start, or the sandbox is unavailable) the process the runtime launched is killed together with its process group while it still runs and is reaped, the runtime's own state is cleaned up exactly once (and not at all when nothing started), the one-off workspace is removed (the workspace of a run is kept for that run), only regular files of the workspace are uploaded and as the owner, the client is told in fixed words (never the text of a failure, a path or a traceback), and the client's socket is closed.
@@ -2123,4 +2132,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | high | INV-IAM-17 | Erasure keeps old versions of files on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings` |
 
-The 146 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 147 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
