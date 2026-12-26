@@ -23,8 +23,8 @@ Where the code does not keep a rule, the rule still stands and the shortfall is 
 `dev` at e0e16e4 (the message and scratchpad routes, thread records, what deletion removes, the
 thread purge). The same pass found behaviour that breaks a rule of this context, with a task for
 each in [tasks.md](tasks.md), Phase 13. GAP-151 (INV-CNV-01), GAP-153 (INV-CNV-10) and GAP-155
-(INV-CNV-12) are closed; a passage that names GAP-156 says what is not kept yet (GAP-157 is
-[002](../002-identity-access/spec.md)'s), and those gaps are not in the catalogue.
+(INV-CNV-12) and GAP-156 (INV-CNV-13) are closed (GAP-157 was
+[002](../002-identity-access/spec.md)'s).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -137,7 +137,7 @@ deletes messages by sender (GAP-03 was high; closed 2026-12-12).
 9. (from dev at e0e16e4) **Given** A's thread, **When** A posts to `POST /v1/messages/assistant`,
    **Then** one complete message is stored with the body's role, content and assistant and A as
    its sender, whatever the body's `is_last_chunk`. Its `meta_data`, `tool_call_id`, `tool_id`
-   and attachments are dropped without a word (GAP-156).
+   and attachments are stored, under the checks of `POST /v1/messages` (INV-CNV-13).
 10. (from dev at e0e16e4) **Given** A's thread, **When** A lists its messages, **Then** they come
     in persistence order, or its reverse with `order=desc`, at most `limit` of them (20 by
     default), with `has_more` when the limit was reached; no cursor names the rest and no upper
@@ -219,8 +219,9 @@ that thread's owner.
   such a thread, and its thirty days run from the erasure (INV-IAM-16 of
   [002](../002-identity-access/spec.md)).
 - (from dev at e0e16e4) `MessageCreate` allows `content` to be a list of parts, but the column is
-  text: a list answers 500 (task T037). The SDK sends a string with attachments.
-- (from dev at e0e16e4) The message routes write no erasure fence (GAP-157 of
+  text: a list answers 422 on every message write (INV-CNV-13). The SDK sends a string with
+  attachments.
+- Every write of a thread, a message or a scratchpad takes the erasure fence (INV-IAM-04 of
   [002](../002-identity-access/spec.md)).
 - (from dev at e0e16e4) Deleting a thread leaves its scratchpad's keys in Redis until they
   expire, and the thread update logs the whole body, metadata included (tasks T039, T040).
@@ -280,8 +281,8 @@ that thread's owner.
   MUST return a bounded number of rows. Invariant: INV-CNV-12 (the cost of a history). Not kept:
   the list routes that no bound limits (task T038).
 - **FR-015** (kept or refused, from dev at e0e16e4): A message route MUST store every field it
-  accepts, or refuse it with 4xx; a body it cannot store MUST NOT answer 500. Not kept: GAP-156
-  (proposed INV-CNV-13).
+  accepts, or refuse it with 4xx; a body it cannot store MUST NOT answer 500 (INV-CNV-13,
+  GAP-156 closed).
 - **FR-016** (scratchpad data, from dev at e0e16e4): The content and entries of a scratchpad MUST
   be readable and writable by its owner alone, MUST expire a stated time after the last write and
   MUST be purged with the scratchpad.
@@ -318,7 +319,7 @@ Full model: [data-model.md](data-model.md).
   answered 500) was registered and closed on 2026-12-22, and GAP-89 (medium: the first answer after a
   pause was given without the conversation before it) on 2026-12-23; none of these remains open. The
   pass of 2026-12-26 raised GAP-151, GAP-153 and GAP-155, registered and closed the same day, and
-  GAP-156, which is open and not yet catalogued.
+  GAP-156, closed the same day.
 - **SC-005**: No model context holds a deleted message.
 - **SC-006**: No history statement of the message service reads rows of another thread.
 - **SC-004**: A stranger's read, list, change or delete of a thread, and a stranger's use of its

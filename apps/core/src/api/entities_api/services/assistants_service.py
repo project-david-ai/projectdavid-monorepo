@@ -22,9 +22,13 @@ from src.api.entities_api.clients.bedrock_models import (
     validate_reasoning_effort,
 )
 from src.api.entities_api.db.database import SessionLocal
-from src.api.entities_api.models.models import Assistant, User, VectorStore
+from src.api.entities_api.models.models import Assistant, User
 from src.api.entities_api.services import coding_tool
-from src.api.entities_api.services.erasure_state import require_mutable_user
+from src.api.entities_api.services.erasure_state import (
+    fence_write,
+    refuse_erasing,
+    require_mutable_user,
+)
 from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.mcp_tool_config import (
     merge_user_tools_preserving_managed,
@@ -38,7 +42,8 @@ Mode = Literal["standard", "autonomous"]
 MAX_CURSOR = 512
 
 #: What an update may never set to null: each would leave the assistant unreadable or without
-#: what every Run needs. An empty list empties ``tools``, ``users`` and ``vector_stores``;
+#: what every Run needs. An empty list empties ``tools`` and ``users`` (a list of
+#: ``vector_stores`` other than the empty one is refused: none is kept, INV-AGT-07);
 #: ``description``, ``instructions``, ``meta_data``, ``tool_resources``, ``max_tokens`` (Auto)
 #: and ``reasoning_effort`` (the model's default) may be null (INV-AGT-06).
 NEVER_NULL = (
@@ -67,6 +72,20 @@ READ_WITH = {
     "response_format": "auto",
     "max_turns": 1,
 }
+#: Fields of the schemas of older releases of projectdavid-common that no assistant keeps and
+#: that nothing sends to: refused, never accepted and dropped (INV-AGT-07).
+UNKEPT_FIELDS = ("webhook_url", "webhook_secret")
+
+
+def _refuse_unkept(values: dict) -> None:
+    sent = sorted(name for name in UNKEPT_FIELDS if values.get(name))
+    if sent:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Assistants have no webhooks; leave {', '.join(sent)} out.",
+        )
+
+
 PLAYGROUND_ASSISTANT_PREFIX = "asst_playground_"
 
 
@@ -376,7 +395,9 @@ class AssistantService:
         assistant: validator.AssistantCreate,
         user_id: str,
     ) -> validator.AssistantRead:
+        _refuse_unkept({k: getattr(assistant, k, None) for k in UNKEPT_FIELDS})
         with SessionLocal() as db:
+            fence_write(db, user_id)
             assistant_id = (
                 assistant.id or UtilsInterface.IdentifierService.generate_assistant_id()
             )
@@ -623,6 +644,8 @@ class AssistantService:
         is_protected_key: bool = False,
     ) -> validator.AssistantRead:
         with SessionLocal() as db:
+            named = self._extract_ids(assistant_update.model_dump().get("users"))
+            fence_write(db, user_id, named)
             db_asst = (
                 db.query(Assistant)
                 .filter(
@@ -647,7 +670,9 @@ class AssistantService:
             else:
                 self._assert_owner(db_asst, user_id)
 
+            refuse_erasing(db, named)
             data = assistant_update.model_dump(exclude_unset=True)
+            _refuse_unkept(data)
             empty = sorted(
                 key for key in NEVER_NULL if key in data and data[key] is None
             )
@@ -692,24 +717,29 @@ class AssistantService:
                         detail=str(exc),
                     ) from exc
 
+            # A list is taken whole or not at all: an id that it names and that cannot be
+            # taken would otherwise remove a share or a store without a word (INV-AGT-07).
             if "users" in data:
-                db_asst.users = (
+                users = (
                     db.query(User)
                     .filter(User.id.in_(self._extract_ids(data["users"])))
                     .all()
                 )
-
-            if "vector_stores" in data:
-                # Only stores the caller owns can be attached. Another tenant's store id
-                # answers like an id that does not exist: it is not attached and its
-                # metadata is not read back (INV-AUT-06).
-                db_asst.vector_stores = (
-                    db.query(VectorStore)
-                    .filter(
-                        VectorStore.id.in_(self._extract_ids(data["vector_stores"])),
-                        VectorStore.user_id == user_id,
+                if len(users) != len(set(self._extract_ids(data["users"]))):
+                    raise HTTPException(
+                        422, "users names an account that does not exist"
                     )
-                    .all()
+                db_asst.users = users
+
+            if data.get("vector_stores"):
+                # No assistant keeps a list of stores (there is no link to keep it in;
+                # retrieval reads tool_resources), so a list is refused and never accepted
+                # and dropped (INV-AGT-07). No store is looked up: a foreign id answers like
+                # an id that does not exist, and nothing of a store is read back (INV-AUT-06).
+                raise HTTPException(
+                    422,
+                    "Assistants keep no list of vector stores; name them in "
+                    "tool_resources.file_search.vector_store_ids.",
                 )
 
             # The coding tool's rules hold for the Assistant as it will be (spec 016,
@@ -781,6 +811,7 @@ class AssistantService:
         permanent: bool = False,
     ) -> None:
         with SessionLocal() as db:
+            fence_write(db, user_id)
             db_asst = db.query(Assistant).filter(Assistant.id == assistant_id).first()
 
             if not db_asst:
@@ -821,6 +852,7 @@ class AssistantService:
         actor_user_id: str,
     ) -> None:
         with SessionLocal() as db:
+            fence_write(db, actor_user_id, [user_id])
             db_asst = (
                 db.query(Assistant)
                 .filter(
@@ -848,6 +880,7 @@ class AssistantService:
                 )
 
             if db_asst not in user.assistants:
+                refuse_erasing(db, [user_id])
                 user.assistants.append(db_asst)
                 db.commit()
                 logging_utility.info(
@@ -861,6 +894,7 @@ class AssistantService:
         actor_user_id: str,
     ) -> None:
         with SessionLocal() as db:
+            fence_write(db, actor_user_id, [user_id])
             db_asst = (
                 db.query(Assistant)
                 .filter(

@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 204 | 1 | 0 | 205 |
+| aggregate | 206 | 1 | 0 | 207 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 233 | 2 | 0 | 235 |
+| **all** | 235 | 2 | 0 | 237 |
 
-1371 test functions prove them, 149 gaps are registered (3 open, 146 closed) and 3285 mutants are required to be killed.
+1379 test functions prove them, 151 gaps are registered (3 open, 148 closed) and 3299 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -52,11 +52,12 @@ Protected (service) keys are never created, listed, revealed or revoked through 
 
 ### INV-IAM-04: aggregate User, enforced
 
-A user with an erasure receipt (pending or complete) admits no mutation (409), an unknown user is not found (404), and every mutation path takes this fence in its own transaction. The end of work admitted before the quarantine is not new work: an ingestion worker's acknowledgement and an inference attempt's terminal observation or proven recovery are still recorded while erasure is pending, and erasure waits for them (PI-18).
+A user with an erasure receipt (pending or complete) admits no mutation (409), an unknown user is not found (404), and every mutation path takes this fence in its own transaction, also for a user that it names, as a thread participant or a share target. A scratchpad note, which Redis holds, is checked before and after its write. The engine's own write of a reply ends admitted work. The end of work admitted before the quarantine is not new work: an ingestion worker's acknowledgement and an inference attempt's terminal observation or proven recovery are still recorded while erasure is pending, and erasure waits for them (PI-18).
 
-- Code: `apps/core/src/api/entities_api/services/erasure_state.py::require_mutable_user`
-- Tests: `test_iam.py::test_a_user_with_an_erasure_receipt_admits_no_mutation`, `test_iam.py::test_an_unknown_user_is_not_found_and_a_clean_user_is_mutable`, `test_inference_accounting.py::test_erasure_deletes_nothing_until_every_attempt_has_ended_or_is_closed_with_proof`, `test_mysql_meetings.py::test_a_deletion_begins_while_an_application_asks_for_the_account`, `test_mysql_meetings.py::test_a_deletion_begins_while_its_owner_works`
-- Mutants: M-IAM-11, M-IAM-12, M-IAM-44
+- Code: `apps/core/src/api/entities_api/services/erasure_state.py::require_mutable_user`, `apps/core/src/api/entities_api/services/erasure_state.py::fence_write`, `apps/core/src/api/entities_api/services/scratchpad_service.py::_keep_unless_erasing`
+- Tests: `test_iam.py::test_a_user_with_an_erasure_receipt_admits_no_mutation`, `test_iam.py::test_an_account_under_erasure_is_not_named_by_another_accounts_write`, `test_iam.py::test_an_unknown_user_is_not_found_and_a_clean_user_is_mutable`, `test_iam.py::test_no_write_of_an_account_under_erasure_is_admitted`, `test_iam.py::test_nothing_stays_that_is_written_to_a_scratchpad_of_an_account_under_erasure`, `test_inference_accounting.py::test_erasure_deletes_nothing_until_every_attempt_has_ended_or_is_closed_with_proof`, `test_mysql_meetings.py::test_a_deletion_begins_while_an_application_asks_for_the_account`, `test_mysql_meetings.py::test_a_deletion_begins_while_its_owner_works`
+- Closed gaps: GAP-157 (medium)
+- Mutants: M-IAM-11, M-IAM-12, M-IAM-44, M-IAM04-01 to M-IAM04-07
 
 ### INV-IAM-05: aggregate AccountErasure, enforced
 
@@ -298,6 +299,15 @@ A thread's history is read and deleted through an index of the messages by threa
 - Closed gaps: GAP-155 (high)
 - Mutants: M-CNV12-01
 
+### INV-CNV-13: aggregate Thread, enforced
+
+A route that writes a message or a tool output stores every field it accepts, or refuses the request: content that is not text is refused with 422, and the assistant message route keeps the metadata, attachments and tool ids it is sent, under the same checks as the message route.
+
+- Code: `apps/core/src/api/entities_api/services/message_service.py::MessageService`, `apps/core/src/api/entities_api/routers/messages_router.py::save_assistant_message`
+- Tests: `test_conversation.py::test_a_list_of_parts_is_refused_and_not_a_failed_write`, `test_conversation.py::test_the_assistant_message_route_stores_every_field_it_accepts`
+- Closed gaps: GAP-156 (medium)
+- Mutants: M-CNV13-01 to M-CNV13-03
+
 ## Agent configuration (`agent`)
 
 Spec: [`004-agent-configuration`](../../../specs/004-agent-configuration/spec.md).
@@ -354,6 +364,15 @@ An update that is accepted leaves the assistant readable by the API and by the e
 - Tests: `test_assistants.py::test_a_null_that_an_earlier_update_stored_is_read_with_the_default`, `test_assistants.py::test_no_update_field_set_to_null_leaves_an_assistant_unreadable`
 - Closed gaps: GAP-152 (high)
 - Mutants: M-AGT06-01, M-AGT06-02
+
+### INV-AGT-07: aggregate Assistant, enforced
+
+A create or an update of an assistant stores what it accepts, or refuses the request and changes nothing: a webhook value, a users list that names an account that does not exist and a list of vector stores (none is kept) answer 422.
+
+- Code: `apps/core/src/api/entities_api/services/assistants_service.py::AssistantService`, `packages/common/src/projectdavid_common/schemas/assistants_schema.py::AssistantCreate`
+- Tests: `test_assistants.py::test_a_share_list_is_taken_whole_or_not_at_all`, `test_assistants.py::test_a_store_list_is_refused_and_never_dropped`, `test_assistants.py::test_no_webhook_is_accepted_and_dropped`
+- Closed gaps: GAP-156 (medium)
+- Mutants: M-AGT07-01 to M-AGT07-04
 
 ## Run execution (`runs`)
 
@@ -2142,4 +2161,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | high | INV-IAM-17 | Erasure keeps old versions of files on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings` |
 
-The 146 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 148 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

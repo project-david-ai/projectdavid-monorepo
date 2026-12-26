@@ -134,13 +134,18 @@ invariants:
     aggregate: User
     rule: >-
       A user with an erasure receipt (pending or complete) admits no mutation (409), an unknown
-      user is not found (404), and every mutation path takes this fence in its own transaction.
+      user is not found (404), and every mutation path takes this fence in its own transaction,
+      also for a user that it names, as a thread participant or a share target. A scratchpad note,
+      which Redis holds, is checked before and after its write. The engine's own write of a reply
+      ends admitted work.
       The end of work admitted before the quarantine is not new work: an ingestion worker's
       acknowledgement and an inference attempt's terminal observation or proven recovery are
       still recorded while erasure is pending, and erasure waits for them (PI-18).
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/erasure_state.py::require_mutable_user
+      - apps/core/src/api/entities_api/services/erasure_state.py::fence_write
+      - apps/core/src/api/entities_api/services/scratchpad_service.py::_keep_unless_erasing
   - id: INV-IAM-05
     kind: aggregate
     context: identity
@@ -497,6 +502,19 @@ invariants:
     code:
       - packages/orm/src/projectdavid_orm/projectdavid_orm/models.py::Message
       - apps/core/migrations/versions/8d41b6c0f2a9_index_messages_by_thread.py::upgrade
+  - id: INV-CNV-13
+    kind: aggregate
+    context: conversation
+    aggregate: Thread
+    rule: >-
+      A route that writes a message or a tool output stores every field it accepts, or refuses the
+      request: content that is not text is refused with 422, and the assistant message route keeps
+      the metadata, attachments and tool ids it is sent, under the same checks as the message
+      route.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/message_service.py::MessageService
+      - apps/core/src/api/entities_api/routers/messages_router.py::save_assistant_message
   # ------------------------------------------------------------------ agent
   - id: INV-AGT-01
     kind: aggregate
@@ -567,6 +585,18 @@ invariants:
     code:
       - apps/core/src/api/entities_api/services/assistants_service.py::update_assistant
       - apps/core/src/api/entities_api/services/assistants_service.py::map_to_read_model
+  - id: INV-AGT-07
+    kind: aggregate
+    context: agent
+    aggregate: Assistant
+    rule: >-
+      A create or an update of an assistant stores what it accepts, or refuses the request and
+      changes nothing: a webhook value, a users list that names an account that does not exist and
+      a list of vector stores (none is kept) answer 422.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/assistants_service.py::AssistantService
+      - packages/common/src/projectdavid_common/schemas/assistants_schema.py::AssistantCreate
   # ------------------------------------------------------------------ runs
   - id: INV-RUN-01
     kind: aggregate

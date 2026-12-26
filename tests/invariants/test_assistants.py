@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import secrets
+from types import SimpleNamespace
+
 import pytest
 from projectdavid_common import ValidationInterface
-from projectdavid_orm import Assistant
+from pydantic import ValidationError
+from projectdavid_orm import Assistant, VectorStore
+from projectdavid_orm.enums import StatusEnum
 from sqlalchemy import text
 from src.api.entities_api.services.assistants_service import (
     PLAYGROUND_ASSISTANT_PREFIX,
@@ -382,3 +387,72 @@ def test_a_null_that_an_earlier_update_stored_is_read_with_the_default(
         read.max_turns,
     ) == ("", 1.0, 1.0, "auto", 1)
     assert service.list_assistants_by_user(owner.id)[0].id == assistant.id
+
+
+# --- INV-AGT-07: an assistant route stores what it accepts, or refuses it -----------------------
+
+
+def _store(db, owner):
+    row = VectorStore(
+        id=f"vs_{secrets.token_hex(6)}",
+        name="store",
+        user_id=owner.id,
+        collection_name=f"col_{secrets.token_hex(6)}",
+        vector_size=8,
+        distance_metric="Cosine",
+        status=StatusEnum.active,
+        file_count=0,
+    )
+    db.add(row)
+    db.commit()
+    return row
+
+
+@pytest.mark.invariant("INV-AGT-07")
+@pytest.mark.parametrize(
+    "field, value",
+    [("webhook_url", "https://example.invalid/hook"), ("webhook_secret", "s" * 16)],
+)
+def test_no_webhook_is_accepted_and_dropped(db, make, service, field, value):
+    """GAP-156: both schemas took a webhook that no column held; an update even answered it
+    back."""
+    for schema in (validator.AssistantCreate, validator.AssistantUpdate):
+        with pytest.raises(ValidationError):
+            schema(name="a", model="m", **{field: value})
+    # the schema of an older release of the shared package has the fields: Core refuses them
+    owner = make.user()
+    assistant = make.assistant(owner)
+    old_create = validator.AssistantCreate(name="a", model="m")
+    old_create.__dict__[field] = value
+    old_update = SimpleNamespace(model_dump=lambda **kwargs: {field: value})
+    assert http_status(service.create_assistant, old_create, owner.id) == 422
+    status = http_status(service.update_assistant, assistant.id, old_update, owner.id)
+    assert status == 422
+    assert db.query(Assistant).count() == 1
+
+
+@pytest.mark.invariant("INV-AGT-07")
+def test_a_share_list_is_taken_whole_or_not_at_all(db, make, service):
+    """A mistyped id removed every share that the list was meant to keep, without a word."""
+    owner, shared = make.user(), make.user()
+    assistant = make.assistant(owner, shared_with=[shared])
+
+    change = validator.AssistantUpdate(users=[shared.id, "user_mistyped"])
+    assert http_status(service.update_assistant, assistant.id, change, owner.id) == 422
+    assert [u.id for u in _stored(db, assistant.id).users] == [shared.id]
+    # the same id twice is one share
+    twice = validator.AssistantUpdate(users=[shared.id, shared.id])
+    service.update_assistant(assistant.id, twice, owner.id)
+    assert [u.id for u in _stored(db, assistant.id).users] == [shared.id]
+
+
+@pytest.mark.invariant("INV-AGT-07")
+def test_a_store_list_is_refused_and_never_dropped(db, make, service):
+    """The answer of an update listed the caller's stores as attached; nothing held them."""
+    owner = make.user()
+    assistant = make.assistant(owner)
+    mine = _store(db, owner)
+    change = validator.AssistantUpdate(name="renamed", vector_stores=[mine.id])
+
+    assert http_status(service.update_assistant, assistant.id, change, owner.id) == 422
+    assert _stored(db, assistant.id).name == "assistant"

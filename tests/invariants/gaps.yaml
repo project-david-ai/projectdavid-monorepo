@@ -4214,3 +4214,57 @@ gaps:
       written.
     regression_tests:
       - test_iam.py::test_provisioning_never_gives_the_credential_of_an_administrator
+  - id: GAP-157
+    severity: medium
+    status: closed
+    title: Assistant, thread, message and scratchpad writes took no erasure fence
+    invariants: [INV-IAM-04]
+    observed:
+      - apps/core/src/api/entities_api/services/assistants_service.py::update_assistant
+      - apps/core/src/api/entities_api/services/threads_service.py::create_thread
+      - apps/core/src/api/entities_api/services/message_service.py::create_message
+      - apps/core/src/api/entities_api/services/scratchpad_resource_service.py::create_scratchpad
+    impact: >-
+      A request that was still on its way when an account's quarantine committed changed the
+      account, and another account could add one that was being erased to a thread or share an
+      assistant with it.
+    remediation: >-
+      Take the fence in each writer's transaction, for the caller and for every user that the
+      write names, in the order user, receipt, resource.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 002 T026): each request writer calls fence_write (READ COMMITTED,
+      the user rows of the caller and the named users locked in one order, then the receipt); a
+      scratchpad note, which Redis holds, is checked before and after its write. The engine's own
+      write of a reply ends admitted work and takes none.
+    regression_tests:
+      - test_iam.py::test_no_write_of_an_account_under_erasure_is_admitted
+      - test_iam.py::test_an_account_under_erasure_is_not_named_by_another_accounts_write
+      - test_iam.py::test_nothing_stays_that_is_written_to_a_scratchpad_of_an_account_under_erasure
+  - id: GAP-156
+    severity: medium
+    status: closed
+    title: Accepted fields were dropped without a word
+    invariants: [INV-CNV-13, INV-AGT-07]
+    observed:
+      - apps/core/src/api/entities_api/services/assistants_service.py::AssistantService
+      - apps/core/src/api/entities_api/services/message_service.py::MessageService
+    impact: >-
+      A webhook on an assistant, a mistyped id in a users list, any list of vector stores on an
+      assistant and the metadata, attachments and tool ids of the assistant message route were
+      accepted and not stored, and some answers repeated them as if they were; a list of content
+      parts on a message failed in the database with a 500.
+    remediation: >-
+      Store each field or refuse the request.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26: the webhook fields left the shared schemas and Core refuses them from
+      older ones; a users list with an unknown id and every non-empty list of vector stores answer
+      422; the assistant message route stores what it is sent; content that is not text answers
+      422.
+    regression_tests:
+      - test_assistants.py::test_no_webhook_is_accepted_and_dropped
+      - test_assistants.py::test_a_share_list_is_taken_whole_or_not_at_all
+      - test_assistants.py::test_a_store_list_is_refused_and_never_dropped
+      - test_conversation.py::test_the_assistant_message_route_stores_every_field_it_accepts
+      - test_conversation.py::test_a_list_of_parts_is_refused_and_not_a_failed_write

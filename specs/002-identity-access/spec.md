@@ -25,8 +25,7 @@ does not keep a rule, the rule still stands and the shortfall is a registered ga
 `dev` at e0e16e4 (self-service and administrator routes, provisioning, the scope of erasure). The
 same pass found behaviour that breaks a rule of this context, with a task for each in
 [tasks.md](tasks.md), Phase 13. GAP-150 (INV-IAM-13), GAP-154 (INV-IAM-14) and GAP-159
-(INV-IAM-16) are closed, and so is GAP-158 (INV-IAM-15); a passage that names GAP-157 says what
-is not kept yet, and that gap is not in the catalogue.
+(INV-IAM-16) are closed, and so are GAP-157 (INV-IAM-04) and GAP-158 (INV-IAM-15).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -328,8 +327,8 @@ covers provisioning.
   unknown user MUST be not found (404), and every mutation path MUST take this fence in its own
   transaction; the end of work admitted before the quarantine (an ingestion worker's
   acknowledgement, an inference attempt's terminal observation or proven recovery) is not new work
-  and MUST still be recorded. Invariant: INV-IAM-04. Not kept today by the assistant, thread,
-  message and scratchpad services (from dev at e0e16e4; GAP-157, task T026).
+  and MUST still be recorded. A write that names another user takes the fence for that user too.
+  Invariant: INV-IAM-04.
 - **FR-005** (receipt privacy): The erasure receipt MUST be keyed by a domain-separated,
   versioned SHA-256 of the user id and MUST NOT store the user id. Invariant: INV-IAM-05.
 - **FR-006** (external identity): An external identity MUST map to at most one user.
@@ -424,7 +423,7 @@ Full model: [data-model.md](data-model.md).
   first run on a MySQL server showed, on 2026-12-22. GAP-83, which the coding agent's own time for
   each call showed (its other part is that of [016](../016-coding-agent/spec.md)), followed on
   2026-12-23. The pass of 2026-12-26 raised GAP-150, GAP-154 and GAP-159, registered and closed
-  the same day, and GAP-157 and GAP-158, which are open and not yet catalogued; GAP-223 (old
+  the same day, as were GAP-157 and GAP-158; GAP-223 (old
   versions of files) is open for the owner.
 - **SC-004**: Zero admission paths accept an account under erasure (PI-02 together with PI-01,
   PI-03 and INV-LED-08 in the contexts that own them).

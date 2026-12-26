@@ -862,22 +862,30 @@ def test_an_assistant_update_never_reads_back_another_tenants_vector_store(db, m
     mine, theirs = _store(db, owner), _store(db, other)
     service = AssistantService()
 
+    # no list is kept, so none is taken: an own, a foreign and a missing id answer alike
+    answers = [
+        answer(
+            service.update_assistant,
+            assistant.id,
+            validator.AssistantUpdate(vector_stores=ids),
+            owner.id,
+            asked=tuple(ids),
+        )
+        for ids in ([mine.id], [theirs.id], ["vs_missing"])
+    ]
+    assert answers[0] == answers[1] == answers[2] and answers[0][0] == 422
     named = validator.AssistantUpdate(vector_stores=[mine.id, theirs.id])
-    read = service.update_assistant(assistant.id, named, owner.id)
+    assert http_status(service.update_assistant, assistant.id, named, owner.id) == 422
 
-    # only the owner's own store is answered, and nothing of the other tenant's is read back
-    assert [store.id for store in read.vector_stores] == [mine.id]
+    # an empty list is what is already true
+    read = service.update_assistant(
+        assistant.id, validator.AssistantUpdate(vector_stores=[]), owner.id
+    )
+    assert read.vector_stores == []
     body = json.dumps(read.model_dump(mode="json"))
     assert theirs.id not in body
     assert f"private-{other.id}" not in body
     assert theirs.collection_name not in body
-
-    # a foreign id answers exactly like an id that does not exist
-    foreign_only = validator.AssistantUpdate(vector_stores=[theirs.id])
-    missing_only = validator.AssistantUpdate(vector_stores=["vs_missing"])
-    one = service.update_assistant(assistant.id, foreign_only, owner.id)
-    two = service.update_assistant(assistant.id, missing_only, owner.id)
-    assert one.vector_stores == [] and two.vector_stores == []
 
     # the other tenant's store is untouched
     db.expire_all()

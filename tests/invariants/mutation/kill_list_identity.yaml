@@ -218,3 +218,130 @@ mutants:
         replace: "            if False:\n"
     tests: [test_iam.py::test_provisioning_never_gives_the_credential_of_an_administrator]
     rationale: "An external account with an administrator's email receives an administrator's key."
+
+  # ---------------------------------------------------------------- INV-IAM-04
+  - id: M-IAM04-01
+    invariant: INV-IAM-04
+    file: apps/core/src/api/entities_api/services/erasure_state.py
+    edits:
+      - find: "    refuse_erasing(db, [user_id])\n"
+        replace: ""
+    tests: [test_iam.py::test_no_write_of_an_account_under_erasure_is_admitted]
+    rationale: "No write of a request looks for the caller's receipt."
+
+  - id: M-IAM04-02
+    invariant: INV-IAM-04
+    file: apps/core/src/api/entities_api/services/threads_service.py
+    edits:
+      - find: "                fence_write(db, user_id)\n                # Locked,"
+        replace: "                # Locked,"
+    tests: [test_iam.py::test_no_write_of_an_account_under_erasure_is_admitted]
+    rationale: "A thread of an account under erasure is deleted by a request."
+
+  - id: M-IAM04-03
+    invariant: INV-IAM-04
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "                fence_write(db, user_id)\n                self._assert_thread_owner(db, thread_id, user_id)"
+        replace: "                self._assert_thread_owner(db, thread_id, user_id)"
+    tests: [test_iam.py::test_no_write_of_an_account_under_erasure_is_admitted]
+    rationale: "A reply is stored for an account under erasure over HTTP."
+
+  - id: M-IAM04-04
+    invariant: INV-IAM-04
+    file: apps/core/src/api/entities_api/services/scratchpad_resource_service.py
+    edits:
+      - find: "            fence_write(db, user_id)\n            row = self._owned_scratchpad(\n                db,\n                scratchpad_id=scratchpad_id,\n                user_id=user_id,\n            )\n\n            db.delete(row)"
+        replace: "            row = self._owned_scratchpad(\n                db,\n                scratchpad_id=scratchpad_id,\n                user_id=user_id,\n            )\n\n            db.delete(row)"
+    tests: [test_iam.py::test_no_write_of_an_account_under_erasure_is_admitted]
+    rationale: "A scratchpad of an account under erasure is deleted by a request."
+
+  - id: M-IAM04-05
+    invariant: INV-IAM-04
+    file: apps/core/src/api/entities_api/services/scratchpad_service.py
+    edits:
+      - find: "            await forget(owner_id=resource.owner_id, scratchpad_id=resource.id)\n"
+        replace: ""
+    tests: [test_iam.py::test_nothing_stays_that_is_written_to_a_scratchpad_of_an_account_under_erasure]
+    rationale: "A note that lands after the erasure removed the keys stays in Redis."
+
+  - id: M-IAM04-06
+    invariant: INV-IAM-04
+    file: apps/core/src/api/entities_api/services/threads_service.py
+    edits:
+      - find: "            participants = self._resolve_participants(db, named, user_id)\n            refuse_erasing(db, named)\n"
+        replace: "            participants = self._resolve_participants(db, named, user_id)\n"
+    tests: [test_iam.py::test_an_account_under_erasure_is_not_named_by_another_accounts_write]
+    rationale: "An account under erasure is added to a new thread."
+
+  - id: M-IAM04-07
+    invariant: INV-IAM-04
+    file: apps/core/src/api/entities_api/services/assistants_service.py
+    edits:
+      - find: "                refuse_erasing(db, [user_id])\n                user.assistants.append(db_asst)\n"
+        replace: "                user.assistants.append(db_asst)\n"
+    tests: [test_iam.py::test_an_account_under_erasure_is_not_named_by_another_accounts_write]
+    rationale: "An assistant is shared with an account under erasure."
+
+  - id: M-CNV13-01
+    invariant: INV-CNV-13
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "            if client is not None:\n                metadata = {**(client.meta_data or {}), **metadata}\n"
+        replace: "            if False:\n                metadata = {**(client.meta_data or {}), **metadata}\n"
+    tests: [test_conversation.py::test_the_assistant_message_route_stores_every_field_it_accepts]
+    rationale: "The metadata of the assistant message route is accepted and dropped."
+
+  - id: M-CNV13-02
+    invariant: INV-CNV-13
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "        if not isinstance(content, str):\n            raise HTTPException(\n"
+        replace: "        if False:\n            raise HTTPException(\n"
+    tests: [test_conversation.py::test_a_list_of_parts_is_refused_and_not_a_failed_write]
+    rationale: "A list of parts reaches the database and fails as a 500."
+
+  - id: M-CNV13-03
+    invariant: INV-CNV-13
+    file: apps/core/src/api/entities_api/routers/messages_router.py
+    edits:
+      - find: "            client=message,\n"
+        replace: "            client=None,\n"
+    tests: [test_conversation.py::test_the_assistant_message_route_stores_every_field_it_accepts]
+    rationale: "The route does not hand the sent fields on, so they are dropped."
+
+  - id: M-AGT07-01
+    invariant: INV-AGT-07
+    file: apps/core/src/api/entities_api/services/assistants_service.py
+    edits:
+      - find: "    sent = sorted(name for name in UNKEPT_FIELDS if values.get(name))\n"
+        replace: "    sent = []\n"
+    tests: [test_assistants.py::test_no_webhook_is_accepted_and_dropped]
+    rationale: "A webhook from an older schema is accepted and dropped."
+
+  - id: M-AGT07-02
+    invariant: INV-AGT-07
+    file: apps/core/src/api/entities_api/services/assistants_service.py
+    edits:
+      - find: "                if len(users) != len(set(self._extract_ids(data[\"users\"]))):\n"
+        replace: "                if False:\n"
+    tests: [test_assistants.py::test_a_share_list_is_taken_whole_or_not_at_all]
+    rationale: "A mistyped id removes the shares the list meant to keep."
+
+  - id: M-AGT07-03
+    invariant: INV-AGT-07
+    file: apps/core/src/api/entities_api/services/assistants_service.py
+    edits:
+      - find: "            if data.get(\"vector_stores\"):\n"
+        replace: "            if False:\n"
+    tests: [test_assistants.py::test_a_store_list_is_refused_and_never_dropped]
+    rationale: "A list of stores is accepted and nothing keeps it."
+
+  - id: M-AGT07-04
+    invariant: INV-AGT-07
+    file: packages/common/src/projectdavid_common/schemas/assistants_schema.py
+    edits:
+      - find: "            sent = [k for k in (\"webhook_url\", \"webhook_secret\") if data.get(k)]\n"
+        replace: "            sent = []\n"
+    tests: [test_assistants.py::test_no_webhook_is_accepted_and_dropped]
+    rationale: "The create schema takes a webhook and drops it."

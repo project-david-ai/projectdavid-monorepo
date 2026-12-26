@@ -13,6 +13,7 @@ from src.api.entities_api.harness import hooks as harness_hooks
 from src.api.entities_api.harness.errors import HarnessFenced
 from src.api.entities_api.models.models import Assistant, Message, Run, Thread
 from src.api.entities_api.services.assistant_access import assert_assistant_access
+from src.api.entities_api.services.erasure_state import fence_write
 from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.threads_service import ThreadService
 from src.api.entities_api.services.web_media_selection import (
@@ -726,6 +727,15 @@ class MessageService:
         assert_assistant_access(assistant, user_id, is_protected_key=is_protected_key)
 
     @staticmethod
+    def _reject_parts(content: Any) -> None:
+        """The column holds text: a list of parts is refused, not a failed write (INV-CNV-13)."""
+        if not isinstance(content, str):
+            raise HTTPException(
+                status_code=422,
+                detail="content must be a string; send files as attachments",
+            )
+
+    @staticmethod
     def _reject_reserved_metadata(message: validator.MessageCreate) -> None:
         if "web_media" in (message.meta_data or {}):
             raise HTTPException(status_code=422, detail="Reserved web_media metadata")
@@ -769,7 +779,9 @@ class MessageService:
             f"Creating message for thread_id={message.thread_id}, role={message.role}."
         )
         with SessionLocal() as db:
+            fence_write(db, user_id)
             self._assert_thread_owner(db, message.thread_id, user_id)
+            self._reject_parts(message.content)
             self._assert_may_name_assistant(
                 db, message.assistant_id, user_id, is_protected_key
             )
@@ -910,8 +922,13 @@ class MessageService:
         harness_epoch_id: Optional[str] = None,
         bind_generated_artifacts: bool = False,
         note: Optional[Dict[str, Any]] = None,
+        client: Optional[validator.MessageCreate] = None,
     ) -> Optional[validator.MessageRead]:
-        """``note``: what a coding Run's model wrote beside the calls that ``content`` holds, and
+        """``client``: the body of a request over HTTP (with ``user_id``). Its metadata,
+        attachments and tool call fields are stored, under the checks of a user's message
+        (INV-CNV-13).
+
+        ``note``: what a coding Run's model wrote beside the calls that ``content`` holds, and
         which turn of the Run it was (INV-COD-35, INV-COD-38, ``coding_condensation.turn_note``);
         kept in the message's metadata, which only the engine can reach here.
 
@@ -928,6 +945,8 @@ class MessageService:
             )
         if note and (not run_id or user_id is not None or role != "assistant"):
             raise ValueError("A turn's note is internal assistant output only")
+        if client is not None and user_id is None:
+            raise ValueError("A request's fields come with its caller")
         reply = {
             "id": UtilsInterface.IdentifierService.generate_message_id(),
             "text": None,  # taken from the chunks once
@@ -950,6 +969,7 @@ class MessageService:
                     harness_epoch_id=harness_epoch_id,
                     bind_generated_artifacts=bind_generated_artifacts,
                     note=note,
+                    client=client,
                 )
             except DBAPIError as exc:
                 if wait is None or not _passes(exc):
@@ -975,11 +995,15 @@ class MessageService:
         harness_epoch_id: Optional[str],
         bind_generated_artifacts: bool,
         note: Optional[Dict[str, Any]],
+        client: Optional[validator.MessageCreate],
     ) -> Optional[validator.MessageRead]:
         """One try of ``save_assistant_message_chunk``. ``again``: another try follows a fault
         that passes, so the fault is left to the caller."""
         with SessionLocal() as db:
+            # The engine's own write ends work admitted before a quarantine and takes no
+            # fence; a request's does.
             if user_id is not None:
+                fence_write(db, user_id)
                 self._assert_thread_owner(db, thread_id, user_id)
                 self._assert_may_name_assistant(
                     db, assistant_id, user_id, is_protected_key
@@ -987,6 +1011,12 @@ class MessageService:
                 # Over HTTP the author is the authenticated caller, whatever the body
                 # names; only the run engine (no user_id) records an assistant as sender.
                 sender_id = user_id
+                self._reject_parts(content)
+                if client is not None:
+                    self._reject_reserved_metadata(client)
+                    self._assert_attachment_owners(
+                        db, client.attachments or [], user_id
+                    )
 
             if run_id is not None:
                 if user_id is not None or role != "assistant":
@@ -1037,10 +1067,14 @@ class MessageService:
                 from src.api.entities_api.services.coding_condensation import NOTE_KEY
 
                 metadata = {**metadata, NOTE_KEY: note}
+            if client is not None:
+                metadata = {**(client.meta_data or {}), **metadata}
             db_message = Message(
                 id=reply["id"],
                 assistant_id=assistant_id,
-                attachments=[],
+                attachments=(client.attachments or []) if client else [],
+                tool_id=client.tool_id if client else None,
+                tool_call_id=client.tool_call_id if client else None,
                 completed_at=int(time.time()),
                 content=complete_message,
                 created_at=int(time.time()),
@@ -1107,7 +1141,9 @@ class MessageService:
         is_protected_key: bool = False,
     ) -> validator.MessageRead:
         with SessionLocal() as db:
+            fence_write(db, user_id)
             self._assert_thread_owner(db, message.thread_id, user_id)
+            self._reject_parts(message.content)
             self._assert_may_name_assistant(
                 db, message.assistant_id, user_id, is_protected_key
             )
@@ -1143,6 +1179,7 @@ class MessageService:
         from src.api.entities_api.cache import message_cache
 
         with SessionLocal() as db:
+            fence_write(db, user_id)
             db_msg = self._assert_message_owner(db, message_id, user_id)
             # The model is sent the thread's copy in Redis, which every later message keeps
             # alive: it goes before the row does, so that once this answers no Run is sent

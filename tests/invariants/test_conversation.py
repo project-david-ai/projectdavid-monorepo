@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -16,6 +17,13 @@ from src.api.entities_api.routers.threads_router import (
     get_thread,
     list_user_thread_records,
     list_user_threads,
+)
+from src.api.entities_api.routers.messages_router import (
+    create_message as create_route,
+)
+from src.api.entities_api.routers.messages_router import (
+    save_assistant_message,
+    submit_tool_response,
 )
 from src.api.entities_api.services import threads_service
 from src.api.entities_api.services.message_service import MessageService
@@ -775,3 +783,68 @@ def test_mysql_reads_and_deletes_a_threads_history_through_the_index(mysql_datab
                 assert keys == ["ix_messages_thread_sequence"], (statement, keys)
     finally:
         server.dispose()
+
+
+# --- INV-CNV-13: a message route stores what it accepts, or refuses it --------------------------
+
+
+class _NoRedis:
+    async def rpushx(self, key, value):
+        return 0
+
+
+@pytest.mark.invariant("INV-CNV-13")
+def test_the_assistant_message_route_stores_every_field_it_accepts(db, make):
+    """GAP-156: the route answered 200 and dropped the metadata, the tool call fields and the
+    attachments."""
+    owner, stranger = make.user(), make.user()
+    thread, assistant = make.thread(owner), make.assistant(owner)
+    mine, theirs = make.file(owner), make.file(stranger)
+
+    def post(**fields):
+        body = validator.MessageCreate(
+            thread_id=thread.id,
+            assistant_id=assistant.id,
+            role="assistant",
+            content="kept",
+            **fields,
+        )
+        return asyncio.run(
+            save_assistant_message(body, redis=_NoRedis(), auth_key=principal(owner.id))
+        )
+
+    stored = post(
+        meta_data={"mine": 1},
+        tool_id="tool_1",
+        tool_call_id="call_1",
+        attachments=[{"type": "file", "file_id": mine.id}],
+    )
+    row = db.get(Message, stored.id)
+    assert row.meta_data == {"mine": 1}
+    assert (row.tool_id, row.tool_call_id) == ("tool_1", "call_1")
+    assert row.attachments == [{"type": "file", "file_id": mine.id}]
+    # under the checks of a user's message
+    count = db.query(Message).count()
+    assert http_status(post, meta_data={"condensation": {}}) == 422
+    assert http_status(post, attachments=[{"type": "file", "file_id": theirs.id}])
+    assert db.query(Message).count() == count
+
+
+@pytest.mark.invariant("INV-CNV-13")
+@pytest.mark.parametrize(
+    "route", [create_route, submit_tool_response, save_assistant_message]
+)
+def test_a_list_of_parts_is_refused_and_not_a_failed_write(db, make, route):
+    owner = make.user()
+    thread, assistant = make.thread(owner), make.assistant(owner)
+    body = validator.MessageCreate(
+        thread_id=thread.id,
+        assistant_id=assistant.id,
+        role="user",
+        content=[{"type": "text", "text": "hello"}],
+    )
+
+    call = route(body, redis=_NoRedis(), auth_key=principal(owner.id))
+
+    assert http_status(asyncio.run, call) == 422
+    assert db.query(Message).count() == 0

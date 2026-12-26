@@ -11,6 +11,7 @@ from src.api.entities_api.cache.message_cache import HISTORY_LIMIT, HISTORY_STEP
 from src.api.entities_api.dependencies import get_api_key, get_redis
 from src.api.entities_api.models.models import ApiKey as ApiKeyModel
 from src.api.entities_api.services.message_service import MessageService
+from src.api.entities_api.services.request_activity import run_tracked_sync
 
 router = APIRouter()
 validator = ValidationInterface()
@@ -49,7 +50,8 @@ async def create_message(
     )
     svc = MessageService()
     try:
-        new_message = svc.create_message(
+        new_message = await run_tracked_sync(
+            svc.create_message,
             message,
             user_id=auth_key.user_id,
             is_protected_key=bool(auth_key.is_protected),
@@ -78,7 +80,8 @@ async def submit_tool_response(
     )
     svc = MessageService()
     try:
-        new_message = svc.submit_tool_output(
+        new_message = await run_tracked_sync(
+            svc.submit_tool_output,
             message,
             user_id=auth_key.user_id,
             is_protected_key=bool(auth_key.is_protected),
@@ -181,7 +184,8 @@ async def save_assistant_message(
     # directly and does not use this HTTP boundary.
     svc = MessageService()
     try:
-        new_message = svc.save_assistant_message_chunk(
+        new_message = await run_tracked_sync(
+            svc.save_assistant_message_chunk,
             thread_id=message.thread_id,
             content=message.content,
             role=message.role,
@@ -190,6 +194,7 @@ async def save_assistant_message(
             is_last_chunk=True,
             user_id=auth_key.user_id,
             is_protected_key=bool(auth_key.is_protected),
+            client=message,
         )
         if new_message:
             logging_utility.info(f"Saved assistant message ID {new_message.id}")

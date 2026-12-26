@@ -15,7 +15,7 @@ Aggregates: User, ApiKey, AccountErasure.
 | process | 2 | 0 | 0 | 2 |
 | **all** | 18 | 1 | 0 | 19 |
 
-67 test functions prove them, 1 open gap touches them (10 closed) and 91 mutants are required to be killed.
+70 test functions prove them, 1 open gap touches them (11 closed) and 98 mutants are required to be killed.
 
 ## Verify
 
@@ -56,11 +56,12 @@ Protected (service) keys are never created, listed, revealed or revoked through 
 
 ### INV-IAM-04: aggregate User, enforced
 
-A user with an erasure receipt (pending or complete) admits no mutation (409), an unknown user is not found (404), and every mutation path takes this fence in its own transaction. The end of work admitted before the quarantine is not new work: an ingestion worker's acknowledgement and an inference attempt's terminal observation or proven recovery are still recorded while erasure is pending, and erasure waits for them (PI-18).
+A user with an erasure receipt (pending or complete) admits no mutation (409), an unknown user is not found (404), and every mutation path takes this fence in its own transaction, also for a user that it names, as a thread participant or a share target. A scratchpad note, which Redis holds, is checked before and after its write. The engine's own write of a reply ends admitted work. The end of work admitted before the quarantine is not new work: an ingestion worker's acknowledgement and an inference attempt's terminal observation or proven recovery are still recorded while erasure is pending, and erasure waits for them (PI-18).
 
-- Code: `apps/core/src/api/entities_api/services/erasure_state.py::require_mutable_user`
-- Tests: `test_iam.py::test_a_user_with_an_erasure_receipt_admits_no_mutation`, `test_iam.py::test_an_unknown_user_is_not_found_and_a_clean_user_is_mutable`, `test_inference_accounting.py::test_erasure_deletes_nothing_until_every_attempt_has_ended_or_is_closed_with_proof`, `test_mysql_meetings.py::test_a_deletion_begins_while_an_application_asks_for_the_account`, `test_mysql_meetings.py::test_a_deletion_begins_while_its_owner_works`
-- Mutants: M-IAM-11, M-IAM-12, M-IAM-44
+- Code: `apps/core/src/api/entities_api/services/erasure_state.py::require_mutable_user`, `apps/core/src/api/entities_api/services/erasure_state.py::fence_write`, `apps/core/src/api/entities_api/services/scratchpad_service.py::_keep_unless_erasing`
+- Tests: `test_iam.py::test_a_user_with_an_erasure_receipt_admits_no_mutation`, `test_iam.py::test_an_account_under_erasure_is_not_named_by_another_accounts_write`, `test_iam.py::test_an_unknown_user_is_not_found_and_a_clean_user_is_mutable`, `test_iam.py::test_no_write_of_an_account_under_erasure_is_admitted`, `test_iam.py::test_nothing_stays_that_is_written_to_a_scratchpad_of_an_account_under_erasure`, `test_inference_accounting.py::test_erasure_deletes_nothing_until_every_attempt_has_ended_or_is_closed_with_proof`, `test_mysql_meetings.py::test_a_deletion_begins_while_an_application_asks_for_the_account`, `test_mysql_meetings.py::test_a_deletion_begins_while_its_owner_works`
+- Closed gaps: GAP-157 (medium)
+- Mutants: M-IAM-11, M-IAM-12, M-IAM-44, M-IAM04-01 to M-IAM04-07
 
 ### INV-IAM-05: aggregate AccountErasure, enforced
 
@@ -231,6 +232,7 @@ Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-ba
 | GAP-154 | high | INV-IAM-14 | Naming a user in a thread tells their email address and full name | Closed 2026-12-26 (spec 002 T031): a thread read carries the caller's own profile and the ids of the others. | `test_erasure_content.py::test_naming_a_user_in_a_thread_tells_nobody_their_email_or_name` |
 | GAP-159 | high | INV-IAM-16 | Erasure leaves what only the erased account wrote in what it had shared | Closed 2026-12-26 (spec 002 T025, owner's decision under principles I and II): as the remediation says; a kept thread's metadata holds the time of the erasure (erasure_orphaned_at), from which the purge counts. | `test_erasure_content.py::test_a_kept_thread_holds_nothing_that_only_the_erased_account_wrote`, `test_erasure_content.py::test_the_tool_outputs_of_an_erased_accounts_runs_leave_another_accounts_thread`, `test_erasure_content.py::test_the_tool_outputs_that_core_writes_record_their_run`, `test_erasure_content.py::test_a_kept_thread_is_purged_a_stated_time_after_the_erasure`, `test_erasure_content.py::test_the_purge_passes_over_batches_of_threads_that_are_not_due`, `test_prompt_cache.py::test_a_tool_message_of_a_chat_records_its_run`, `test_prompt_cache.py::test_an_erasure_fences_the_histories_that_it_takes_from` |
 | GAP-158 | medium | INV-IAM-15 | Provisioning gave the key of an administrator to whoever named the email address | Closed 2026-12-26 (spec 002 T027): a match on an administrator answers 409 and nothing is written. | `test_iam.py::test_provisioning_never_gives_the_credential_of_an_administrator` |
+| GAP-157 | medium | INV-IAM-04 | Assistant, thread, message and scratchpad writes took no erasure fence | Closed 2026-12-26 (spec 002 T026): each request writer calls fence_write (READ COMMITTED, the user rows of the caller and the named users locked in one order, then the receipt); a scratchpad note, which Redis holds, is checked before and after its write. The engine's own write of a reply ends admitted work and takes none. | `test_iam.py::test_no_write_of_an_account_under_erasure_is_admitted`, `test_iam.py::test_an_account_under_erasure_is_not_named_by_another_accounts_write`, `test_iam.py::test_nothing_stays_that_is_written_to_a_scratchpad_of_an_account_under_erasure` |
 
 ## Required mutants
 
@@ -323,6 +325,13 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-IAM16-09 | INV-IAM-16 | `apps/core/src/api/entities_api/services/account_erasure.py` | A Run that loads a thread during the erasure keeps the erased words in Redis. | `test_an_erasure_fences_the_histories_that_it_takes_from` |
 | M-IAM16-10 | INV-IAM-16 | `apps/core/src/api/entities_api/daemons/purge_orphaned_threads.py` | A batch of threads that are not yet due hides the ones that are. | `test_the_purge_passes_over_batches_of_threads_that_are_not_due` |
 | M-IAM15-01 | INV-IAM-15 | `apps/core/src/api/entities_api/services/admin_provisioning_service.py` | An external account with an administrator's email receives an administrator's key. | `test_provisioning_never_gives_the_credential_of_an_administrator` |
+| M-IAM04-01 | INV-IAM-04 | `apps/core/src/api/entities_api/services/erasure_state.py` | No write of a request looks for the caller's receipt. | `test_no_write_of_an_account_under_erasure_is_admitted` |
+| M-IAM04-02 | INV-IAM-04 | `apps/core/src/api/entities_api/services/threads_service.py` | A thread of an account under erasure is deleted by a request. | `test_no_write_of_an_account_under_erasure_is_admitted` |
+| M-IAM04-03 | INV-IAM-04 | `apps/core/src/api/entities_api/services/message_service.py` | A reply is stored for an account under erasure over HTTP. | `test_no_write_of_an_account_under_erasure_is_admitted` |
+| M-IAM04-04 | INV-IAM-04 | `apps/core/src/api/entities_api/services/scratchpad_resource_service.py` | A scratchpad of an account under erasure is deleted by a request. | `test_no_write_of_an_account_under_erasure_is_admitted` |
+| M-IAM04-05 | INV-IAM-04 | `apps/core/src/api/entities_api/services/scratchpad_service.py` | A note that lands after the erasure removed the keys stays in Redis. | `test_nothing_stays_that_is_written_to_a_scratchpad_of_an_account_under_erasure` |
+| M-IAM04-06 | INV-IAM-04 | `apps/core/src/api/entities_api/services/threads_service.py` | An account under erasure is added to a new thread. | `test_an_account_under_erasure_is_not_named_by_another_accounts_write` |
+| M-IAM04-07 | INV-IAM-04 | `apps/core/src/api/entities_api/services/assistants_service.py` | An assistant is shared with an account under erasure. | `test_an_account_under_erasure_is_not_named_by_another_accounts_write` |
 | M-IAM-58 | INV-IAM-17 | `apps/core/src/api/entities_api/services/user_service.py` | An erased account's files stay in the bucket as old versions. | `test_erasure_removes_every_version_where_the_deployment_deletes_versions` |
 | M-IAM-44 | INV-IAM-04 | `apps/core/src/api/entities_api/services/erasure_state.py` | A key is issued while the deletion of its account begins, and outlives the revocation of all keys. | `test_a_deletion_begins_while_its_owner_works[a key is issued]` |
 | M-IAM-45 | INV-IAM-06 | `apps/core/src/api/entities_api/services/admin_provisioning_service.py` | Two accounts that an application asks for at the same moment lock the gap where the other one goes, and MySQL ends one of the two requests. | `test_an_application_asks_for_accounts_twice_at_a_time[two accounts-new]` |

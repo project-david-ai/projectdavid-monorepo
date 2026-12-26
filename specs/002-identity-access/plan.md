@@ -30,8 +30,8 @@ On 2026-12-26 a brownfield pass read the code again (`dev` at e0e16e4), describe
 artifacts had left out (self-service and administrator routes, provisioning, what an erasure
 removes and keeps) and found five shortfalls, proposed as GAP-150, GAP-154, GAP-157, GAP-158 and
 GAP-159 with INV-IAM-13 to INV-IAM-16; the work is Phase 13 of [tasks.md](tasks.md). GAP-150,
-GAP-154 and GAP-159 were closed the same day; with them and INV-IAM-17 the context has 18
-invariants and 90 required mutants.
+GAP-154, GAP-157, GAP-158 and GAP-159 were closed the same day; with them, INV-IAM-15 and
+INV-IAM-17 the context has 19 invariants.
 
 ## Technical Context
 
@@ -70,7 +70,7 @@ v8.0.0, from dev at e0e16e4 (2026-12-26).*
 | Principle | Today | Evidence |
 |---|---|---|
 | I Tenant isolation | Passes | INV-IAM-08 enforced (GAP-10 closed 2026-12-12) and authentication itself (INV-IAM-02); a thread's answer gives no other user's profile (INV-IAM-14), and what an erasure keeps belongs to nobody (INV-CNV-01, INV-AGT-01) |
-| II Erasure fenced and durable | **Fails** | PI-02, INV-IAM-05, INV-IAM-13, INV-IAM-16 and PI-18 enforced (GAP-50, GAP-78, GAP-150 and GAP-159 closed); but assistant, thread, message and scratchpad writes take no fence (GAP-157, INV-IAM-04) |
+| II Erasure fenced and durable | Passes | PI-02, INV-IAM-04, INV-IAM-05, INV-IAM-13, INV-IAM-16 and PI-18 enforced (GAP-50, GAP-78, GAP-150, GAP-157 and GAP-159 closed) |
 | III Aggregates own their invariants | Passes | INV-IAM-07 and INV-IAM-09 enforced; GAP-05 (medium, profile updates acknowledged and dropped) closed 2026-12-12 |
 | IV Evidence append-only and verifiable | Not applicable | the receipt is state, not evidence |
 | V Secrets never leave, errors say nothing | Passes | hash-only key storage (INV-IAM-01); protected keys never revealed (INV-IAM-03); a process remembers of one key alone, the service's own, which its environment holds in the clear, that it matched its hash, and of no other key anything (INV-IAM-12) |

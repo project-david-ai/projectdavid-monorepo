@@ -1,7 +1,7 @@
 import json
 import time
 from copy import deepcopy
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException
 from projectdavid_common import UtilsInterface, ValidationInterface
@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.models.models import Message, Thread, User
 from src.api.entities_api.services import coding_git, coding_workspaces
+from src.api.entities_api.services.erasure_state import fence_write, refuse_erasing
 from src.api.entities_api.utilities.cache_utils import get_sync_message_cache
 
 logging_utility = LoggingUtility()
@@ -93,9 +94,10 @@ class ThreadService:
         """Create a new thread, record the creator as owner, and attach participants."""
         # A thread created without participants has only its creator.
         with SessionLocal() as db:
-            participants = self._resolve_participants(
-                db, list(thread.participant_ids or []), user_id
-            )
+            named = list(thread.participant_ids or [])
+            fence_write(db, user_id, named)
+            participants = self._resolve_participants(db, named, user_id)
+            refuse_erasing(db, named)
 
             db_thread = Thread(
                 id=UtilsInterface.IdentifierService.generate_thread_id(),
@@ -134,6 +136,7 @@ class ThreadService:
         logging_utility.info("Deleting thread and clearing history: %s", thread_id)
         with SessionLocal() as db:
             try:
+                fence_write(db, user_id)
                 # Locked, so that a second request to delete it waits and then finds it gone.
                 db_thread = self._get_thread_or_404(thread_id, db, lock=True)
 
@@ -211,6 +214,7 @@ class ThreadService:
         user_id: str,  # ← NEW
     ) -> validator.ThreadReadDetailed:
         with SessionLocal() as db:
+            fence_write(db, user_id)
             db_thread = self._get_thread_or_404(thread_id, db)
 
             # ── Ownership check ──────────────────────────────────────────────
@@ -239,12 +243,14 @@ class ThreadService:
         logging_utility.info(f"Update data: {thread_update.dict()}")
 
         with SessionLocal() as db:
+            update_data = thread_update.dict(exclude_unset=True)
+            named = list(update_data.get("participant_ids") or [])
+            fence_write(db, user_id, named)
             db_thread = self._get_thread_or_404(thread_id, db)
 
             # ── Ownership check ──────────────────────────────────────────────
             self._assert_owner(db_thread, user_id)
-
-            update_data = thread_update.dict(exclude_unset=True)
+            refuse_erasing(db, named)
 
             if "meta_data" in update_data and update_data["meta_data"] is not None:
                 # Thread.meta_data is a plain JSON column: mutating the stored dict in
@@ -361,7 +367,7 @@ class ThreadService:
         )
 
     def _create_thread_read_detailed(
-        self, db_thread: Thread, viewer_id: str
+        self, db_thread: Thread, viewer_id: Optional[str] = None
     ) -> validator.ThreadReadDetailed:
         # A user's email and name go to that user alone: naming somebody's id in a thread
         # must not tell their profile (INV-IAM-14). Administrators read profiles through

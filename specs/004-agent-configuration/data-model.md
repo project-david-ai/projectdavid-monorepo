@@ -22,8 +22,9 @@ refer to [contracts/invariants.md](contracts/invariants.md).
 | `reasoning_effort` (from dev at e0e16e4; column added by migration `c91d4f2a7e03`, also on `runs`) | default effort of its Runs | only a value that the model supports (today Kimi K3 and K3.1), else 422; null clears it |
 | `top_p`, `temperature`, `response_format`, `max_turns`, `name`, flags, `model`, `tools`, `users`, `vector_stores` | required by the read model or by every Run | an explicit null in an update answers 422 and stores nothing; a row that holds one from before is read with the default (INV-AGT-06) |
 
-`webhook_url` and `webhook_secret` are fields of the create and update schemas and have no
-column: they are dropped (GAP-156). A Run stores only the instructions that it was given
+No assistant has a webhook: the schemas have no such fields, and a value sent by an older
+schema answers 422 (INV-AGT-07). There is no link between an assistant and a vector store:
+`AssistantRead.vector_stores` is empty, and a non-empty list in an update answers 422. A Run stores only the instructions that it was given
 (`Run.instructions` is empty otherwise), and the engine takes the Assistant's when they are
 empty or blank (from dev at e0e16e4).
 
@@ -47,7 +48,7 @@ there is one, and creates a new one on Auto max tokens (INV-AGT-05).
 
 | Context | Relationship |
 |---|---|
-| Identity and access ([002](../002-identity-access/spec.md)) | Upstream: owner, protected keys, erasure fence (from dev at e0e16e4 only the Playground bootstrap takes it: GAP-157); erasure deletes the account's assistants, shared or not, and empties the tool declarations that other accounts' Runs had copied from them |
+| Identity and access ([002](../002-identity-access/spec.md)) | Upstream: owner, protected keys, erasure fence (INV-IAM-04, on every write); erasure deletes the account's assistants, shared or not, and empties the tool declarations that other accounts' Runs had copied from them |
 | Tool integration ([009](../009-tool-integration/spec.md)) | Upstream: MCP registrations manage the assistant's MCP tools |
 | Run execution ([005](../005-run-execution/spec.md)) | Downstream: runs execute an assistant the run owner may access |
 | Knowledge ([008](../008-knowledge/spec.md)) | `tool_resources` may name vector stores; retrieval is authorised against the run owner there |

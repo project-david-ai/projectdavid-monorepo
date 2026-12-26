@@ -11,10 +11,10 @@ Aggregates: Thread, Scratchpad.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 12 | 0 | 0 | 12 |
-| **all** | 12 | 0 | 0 | 12 |
+| aggregate | 13 | 0 | 0 | 13 |
+| **all** | 13 | 0 | 0 | 13 |
 
-37 test functions prove them, 0 open gaps touch them (10 closed) and 45 mutants are required to be killed.
+39 test functions prove them, 0 open gaps touch them (11 closed) and 48 mutants are required to be killed.
 
 ## Verify
 
@@ -131,6 +131,15 @@ A thread's history is read and deleted through an index of the messages by threa
 - Closed gaps: GAP-155 (high)
 - Mutants: M-CNV12-01
 
+### INV-CNV-13: aggregate Thread, enforced
+
+A route that writes a message or a tool output stores every field it accepts, or refuses the request: content that is not text is refused with 422, and the assistant message route keeps the metadata, attachments and tool ids it is sent, under the same checks as the message route.
+
+- Code: `apps/core/src/api/entities_api/services/message_service.py::MessageService`, `apps/core/src/api/entities_api/routers/messages_router.py::save_assistant_message`
+- Tests: `test_conversation.py::test_a_list_of_parts_is_refused_and_not_a_failed_write`, `test_conversation.py::test_the_assistant_message_route_stores_every_field_it_accepts`
+- Closed gaps: GAP-156 (medium)
+- Mutants: M-CNV13-01 to M-CNV13-03
+
 ## Process invariants owned by other contexts
 
 This context takes part in these cross-context rules; each is specified, proved and mutated in the spec of the context that owns it.
@@ -161,6 +170,7 @@ No open gap: the code upholds every invariant of this context.
 | GAP-151 | high | INV-CNV-01, INV-AGT-01 | A resource without an owner belongs to everyone it is shared with | Closed 2026-12-26 (spec 003 T033, spec 004 T011): the fallbacks are gone (403 for a participant or a shared user, 404 for anyone else; a share still carries the use of an assistant), and migration 5c2e9a1f7b34 gives a resource with one participant or user that user as its owner where no account was ever erased. | `test_erasure_content.py::test_a_thread_without_an_owner_is_managed_by_nobody`, `test_erasure_content.py::test_an_assistant_without_an_owner_is_managed_by_nobody`, `test_erasure_content.py::test_the_migration_gives_an_owner_only_where_it_is_certain` |
 | GAP-153 | high | INV-CNV-10 | A deleted message stays in the history that a model is sent | Closed 2026-12-26 (spec 003 T032): the deletion fences the thread's history for five minutes and drops it first; when that fails it answers 503 and deletes nothing. An erasure fences the histories that it takes from in the same way. | `test_prompt_cache.py::test_a_deleted_message_leaves_the_history_that_a_model_is_sent`, `test_prompt_cache.py::test_a_history_loaded_while_a_message_is_deleted_is_not_kept`, `test_prompt_cache.py::test_nothing_is_deleted_while_the_history_cannot_be_dropped` |
 | GAP-155 | high | INV-CNV-12 | A thread's history is read and deleted by scanning every account's messages | Closed 2026-12-26 (spec 003 T034): ix_messages_thread_sequence, created by migration 8d41b6c0f2a9 with ALGORITHM=INPLACE, LOCK=NONE on MySQL. | `test_conversation.py::test_a_threads_history_is_read_and_deleted_through_an_index`, `test_conversation.py::test_mysql_reads_and_deletes_a_threads_history_through_the_index` |
+| GAP-156 | medium | INV-CNV-13, INV-AGT-07 | Accepted fields were dropped without a word | Closed 2026-12-26: the webhook fields left the shared schemas and Core refuses them from older ones; a users list with an unknown id and every non-empty list of vector stores answer 422; the assistant message route stores what it is sent; content that is not text answers 422. | `test_assistants.py::test_no_webhook_is_accepted_and_dropped`, `test_assistants.py::test_a_share_list_is_taken_whole_or_not_at_all`, `test_assistants.py::test_a_store_list_is_refused_and_never_dropped`, `test_conversation.py::test_the_assistant_message_route_stores_every_field_it_accepts`, `test_conversation.py::test_a_list_of_parts_is_refused_and_not_a_failed_write` |
 
 ## Required mutants
 
@@ -206,6 +216,9 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-CNV10-07 | INV-CNV-10 | `apps/core/src/api/entities_api/services/message_service.py` | A deleted message stays in the history that the next Run sends to a model. | `test_a_deleted_message_leaves_the_history_that_a_model_is_sent`, `test_nothing_is_deleted_while_the_history_cannot_be_dropped` |
 | M-CNV10-08 | INV-CNV-10 | `apps/core/src/api/entities_api/cache/message_cache.py` | A load that began before a deletion puts the deleted text back. | `test_a_history_loaded_while_a_message_is_deleted_is_not_kept` |
 | M-CNV12-01 | INV-CNV-12 | `packages/orm/src/projectdavid_orm/projectdavid_orm/models.py` | A thread's history is read and deleted by scanning every account's messages. | `test_a_threads_history_is_read_and_deleted_through_an_index` |
+| M-CNV13-01 | INV-CNV-13 | `apps/core/src/api/entities_api/services/message_service.py` | The metadata of the assistant message route is accepted and dropped. | `test_the_assistant_message_route_stores_every_field_it_accepts` |
+| M-CNV13-02 | INV-CNV-13 | `apps/core/src/api/entities_api/services/message_service.py` | A list of parts reaches the database and fails as a 500. | `test_a_list_of_parts_is_refused_and_not_a_failed_write` |
+| M-CNV13-03 | INV-CNV-13 | `apps/core/src/api/entities_api/routers/messages_router.py` | The route does not hand the sent fields on, so they are dropped. | `test_the_assistant_message_route_stores_every_field_it_accepts` |
 | M-CNV-30 | INV-CNV-01 | `apps/core/src/api/entities_api/services/threads_service.py` | The second of two requests to delete a thread finds its rows gone half way and answers 500. | `test_the_deletion_of_a_thread_meets[the same request]` |
 | M-CNV10-01 | INV-CNV-10 | `apps/core/src/api/entities_api/cache/message_cache.py` | A reply or a result that comes after the history expired is taken for the whole conversation (GAP-89). | `test_no_message_begins_a_history_and_every_one_goes_on_with_it` |
 | M-CNV10-02 | INV-CNV-10 | `apps/core/src/api/entities_api/cache/message_cache.py` | A caller that awaits begins an expired history with its one message. | `test_no_message_begins_a_history_and_every_one_goes_on_with_it` |

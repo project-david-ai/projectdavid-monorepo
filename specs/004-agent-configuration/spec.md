@@ -24,7 +24,7 @@ tests in `tests/invariants/test_assistants.py`. INV-AGT-05 and its gap, GAP-26, 
 `dev` at e0e16e4 (public model ids, reasoning effort, summaries, soft and permanent deletion, how
 a Run takes the instructions). The same pass found behaviour that breaks a rule, with a task for
 each in [tasks.md](tasks.md), Phase 3: GAP-151 (INV-AGT-01) and GAP-152 (INV-AGT-06) are closed;
-accepted fields that are dropped (GAP-156) are not in the catalogue yet.
+and accepted fields that were dropped (GAP-156, INV-AGT-07) are closed too.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -48,7 +48,7 @@ them; a stranger who could change them would steer the owner's runs.
 2. **Given** a soft-deleted assistant, **When** even its owner reads, updates, deletes or shares
    it, **Then** each call answers 404 (INV-AGT-01).
 3. (from dev at e0e16e4) **Given** A's assistant, **When** A deletes it with `permanent=true`,
-   **Then** its row, shares and vector store links are removed, also after a soft deletion;
+   **Then** its row and shares are removed, also after a soft deletion;
    without it the row is kept with `deleted_at` set.
 4. (from dev at e0e16e4) **Given** A's assistants, **When** A calls `GET /v1/assistants`,
    **Then** it returns every active assistant that A owns, in full and unpaged, without the
@@ -148,8 +148,9 @@ covers 4 and 5, and no invariant test covers this story).
    a null from before is read with the default.
 5. **Given** a create or update that names `webhook_url` or `webhook_secret`, a `users` list
    with an id that no user has or a `vector_stores` list with an id that is not the caller's,
-   **Then** it is stored or refused. Today all are dropped and the answer of an update even
-   repeats the webhook (GAP-156).
+   **Then** it answers 422 and nothing changes (INV-AGT-07). No list of vector stores is kept,
+   so every non-empty one is refused, the caller's own stores included; name them in
+   `tool_resources.file_search.vector_store_ids`.
 
 ### Edge Cases
 
@@ -173,8 +174,8 @@ covers 4 and 5, and no invariant test covers this story).
   the same moment answer 500 for the second (task T013).
 - (from dev at e0e16e4) A client-chosen id that another tenant's assistant has is answered "already
   exists", which tells that the id is taken; ids that Core assigns are random.
-- (from dev at e0e16e4) An assistant's writes take no erasure fence (GAP-157 of
-  [002](../002-identity-access/spec.md)); only the Playground bootstrap does.
+- Every write of an assistant takes the erasure fence, also for a user it is shared with
+  (INV-IAM-04 of [002](../002-identity-access/spec.md)).
 
 ## Requirements *(mandatory)*
 
@@ -201,7 +202,7 @@ covers 4 and 5, and no invariant test covers this story).
   assistant readable by the API and by the engine; a value that the assistant cannot hold MUST be
   refused with 422 and change nothing. Invariant: INV-AGT-06.
 - **FR-009** (kept or refused, from dev at e0e16e4): Every field that an assistant route accepts
-  MUST be stored or refused. Not kept: GAP-156 (proposed INV-AGT-07).
+  MUST be stored or refused (INV-AGT-07, GAP-156 closed).
 - **FR-010** (nobody inherits an assistant, from dev at e0e16e4): An assistant whose owner was
   erased MUST NOT be read, changed, shared or deleted through the management API by anyone.
   Invariant: INV-AGT-01.
@@ -222,7 +223,7 @@ Full model: [data-model.md](data-model.md).
 - **SC-002**: All 7 required agent mutants are killed; checked by
   `python mutation/run_kill_list.py --context agent`.
 - **SC-003**: The context keeps zero open gaps; any new gap fails the registry until it is
-  catalogued with a test. Not met since 2026-12-26: GAP-156 is proposed and open.
+  catalogued with a test.
 - **SC-004**: After any accepted create or update, the assistant and its owner's list are
   readable.
 
@@ -256,9 +257,9 @@ Full model: [data-model.md](data-model.md).
 - The Assistant's declaration is the one input of the decision about which tools a model may call
   ([015](../015-execution-authority/spec.md), INV-AUT-01 and INV-AUT-09): the declared tool types
   and the declared functions, read when the model asks. A Run's own `tools` list is stored and
-  returned and authorises nothing. An update that names a vector store reaches only a store that
-  the caller owns, and a foreign id answers like a missing one; the Assistant service is the only
-  writer of the link between an Assistant and a vector store (INV-AUT-06, GAP-34, GAP-43). Creating
+  returned and authorises nothing. No Assistant keeps a list of vector stores (retrieval reads
+  `tool_resources`): an update that names one is refused whoever owns the store, so a foreign id
+  answers like a missing one and no store is read (INV-AUT-06, INV-AGT-07, GAP-34, GAP-43). Creating
   or changing an Assistant with a function named like a scratchpad or delegation tool answers 422
   and stores nothing; the platform's own ephemeral Assistants are built inside Core and still
   declare them (INV-AUT-13, GAP-41).

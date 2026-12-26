@@ -464,6 +464,8 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-154 | high | closed 2026-12-26 | I | INV-IAM-14 | Naming a user in a thread told their email address and full name |
 | GAP-155 | high | closed 2026-12-26 | I | INV-CNV-12 | A thread's history was read and deleted by scanning every account's messages |
 | GAP-159 | high | closed 2026-12-26 | II | INV-IAM-16 | Erasure left what only the erased account wrote in what it had shared |
+| GAP-156 | medium | closed 2026-12-26 | VII | INV-CNV-13, INV-AGT-07 | Assistant and message routes accepted fields that they dropped |
+| GAP-157 | medium | closed 2026-12-26 | II | INV-IAM-04 | Assistant, thread, message and scratchpad writes took no erasure fence |
 | GAP-158 | medium | closed 2026-12-26 | V | INV-IAM-15 | Provisioning with an administrator's email address returned an administrator's key |
 | GAP-02 | high | closed 2026-12-12 | I | INV-CNV-03 | `GET /v1/threads/user/{user_id}[/records]` lists any user's threads |
 | GAP-03 | high | closed 2026-12-12 | I, II | INV-CNV-07 | A message's `sender_id` comes from the request body |
@@ -3833,6 +3835,21 @@ another account.
 The provisioning route looked at no `is_admin`: an external account with an administrator's verified email received a
 key with the administrator's rights, and the administrator's name was replaced. It answers 409 now and writes nothing
 (INV-IAM-15). Proof: `test_iam.py` and a Core unit test. Guard: M-IAM15-01.
+
+### GAP-157: writes that took no erasure fence (medium, closed)
+
+Creating, changing, deleting and sharing assistants, threads, messages and scratchpads did not call the erasure fence,
+so a request admitted before the quarantine could still change the account, and another account could name one under
+erasure as a participant or share target. Every request writer takes the fence in its own transaction now; one that
+names another user takes it for that user too, after the caller's right is decided (INV-IAM-04). Guard: M-IAM04-01 to
+M-IAM04-07.
+
+### GAP-156: accepted fields were dropped without a word (medium, closed)
+
+An assistant took a webhook that no column held, dropped the ids of a users list that named no account and took a list
+of vector stores that nothing kept, answering it back as attached; the assistant message route dropped metadata,
+attachments and tool ids; a list of content parts answered 500. Each is now stored or refused with 422 (INV-AGT-07,
+INV-CNV-13).
 
 ## Old versions left by erasure (registered open on 2026-12-26)
 

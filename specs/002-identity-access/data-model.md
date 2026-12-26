@@ -23,9 +23,10 @@ a user with an erasure receipt, inside the caller's transaction. From dev at e0e
 by the API key service (create, protect, revoke), the user service, the Playground bootstrap, the
 run service, the execution ledger, the native execution service, usage accounting, the coding
 steering, approval and credential services, the vector store routes, the ingestion services and
-the expired-file purge. The thread,
-message and scratchpad services and the other writes of the assistant service (create, update,
-delete, share, unshare) do not call it (GAP-157). Provisioning reads the receipt itself.
+the expired-file purge. The request writers of assistants, threads, messages and scratchpads call
+`fence_write`, which takes it for the caller and, after the caller's right is decided, refuses a
+named user (participant, share target) under erasure; the scratchpad's notes in Redis are checked
+before and after their write (INV-IAM-04). Provisioning reads the receipt itself.
 
 ### ApiKey (root)
 
