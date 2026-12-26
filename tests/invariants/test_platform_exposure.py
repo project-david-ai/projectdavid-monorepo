@@ -438,6 +438,64 @@ def test_the_model_server_serves_an_adapter_only_under_its_own_id(
     assert used == ["adapter" if adapted else None]
 
 
+@pytest.mark.invariant("INV-TRN-03")
+def test_the_model_server_takes_a_deleted_models_deployment_down(
+    db, make, monkeypatch
+):
+    from projectdavid_orm.projectdavid_orm.models import (
+        BaseModel,
+        FineTunedModel,
+        InferenceDeployment,
+    )
+    from sqlalchemy.orm import sessionmaker
+
+    server, _ = load_inference_worker(monkeypatch)
+    base = make._add(BaseModel(id="bm_served", name="base", endpoint="org/base"))
+    rows = {}
+    for name, deleted in (("kept", None), ("gone", 1)):
+        model = make._add(
+            FineTunedModel(
+                id=f"ftm_{name}",
+                user_id=make.user().id,
+                name=name,
+                base_model="org/base",
+                storage_path=f"models/ftm_{name}",
+                deleted_at=deleted,
+            )
+        )
+        rows[name] = make._add(
+            InferenceDeployment(
+                id=f"dep_{name}",
+                node_id="node",
+                base_model_id=base.id,
+                fine_tuned_model_id=model.id,
+                status="active",
+                internal_hostname="http://inference_worker:8000/x",
+            )
+        )
+    reconciler = server.InferenceReconciler()
+    reconciler._SessionLocal = sessionmaker(bind=db.get_bind())
+    running = {"vllm_dep_kept": "RUNNING", "vllm_dep_gone": "RUNNING"}
+    removed = []
+
+    def delete(name):
+        removed.append(name)
+        running.pop(name)
+
+    reconciler._get_serve_applications = lambda: dict(running)
+    reconciler._application_status = lambda application: application
+    reconciler._delete_deployment = delete
+    reconciler._gpu_capacity_available = lambda dep: True
+
+    reconciler.reconcile()
+    reconciler.reconcile()
+
+    db.expire_all()
+    assert removed == ["vllm_dep_gone"]
+    assert str(rows["gone"].status.value) == "cancelled"
+    assert str(rows["kept"].status.value) == "active"
+
+
 def takes_of_the_host(name: str, service) -> list[str]:
     """What a service is given of the host that its job does not need."""
     found = [
@@ -541,3 +599,43 @@ def test_a_training_or_inference_service_receives_only_settings_that_it_reads(
             )
     assert checked == set(ENTRY_POINTS), checked
     assert not found, "\n".join(found)
+
+
+@pytest.mark.invariant("INV-TRN-10")
+def test_a_teardown_ends_only_when_ray_serve_has_let_go(db, make, monkeypatch):
+    from projectdavid_orm.projectdavid_orm.models import (
+        BaseModel,
+        InferenceDeployment,
+    )
+    from sqlalchemy.orm import sessionmaker
+
+    server, _ = load_inference_worker(monkeypatch)
+    base = make._add(BaseModel(id="bm_torn", name="base", endpoint="org/base"))
+    row = make._add(
+        InferenceDeployment(
+            id="dep_torn",
+            node_id="node",
+            base_model_id=base.id,
+            status="cancelling",
+            internal_hostname="http://inference_worker:8000/x",
+        )
+    )
+    reconciler = server.InferenceReconciler()
+    reconciler._SessionLocal = sessionmaker(bind=db.get_bind())
+    running, free = {"vllm_dep_torn": "RUNNING"}, [False]
+    reconciler._get_serve_applications = lambda: dict(running)
+    reconciler._application_status = lambda application: application
+    reconciler._delete_deployment = lambda name: running.update({name: "DELETING"})
+    reconciler._gpu_capacity_available = lambda dep: free[0]
+
+    def status():
+        reconciler.reconcile()
+        db.expire_all()
+        return str(row.status.value)
+
+    assert status() == "cancelling"  # asked to delete
+    assert status() == "cancelling"  # still deleting
+    running.clear()
+    assert status() == "cancelling"  # gone, its GPU not yet free
+    free[0] = True
+    assert status() == "cancelled"

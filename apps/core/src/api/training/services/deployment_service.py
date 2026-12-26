@@ -12,6 +12,8 @@ from projectdavid_common.utilities.logging_service import LoggingUtility
 from sqlalchemy.orm import Session
 
 from src.api.training.models.models import FineTunedModel, InferenceDeployment
+from src.api.training.services.activation import blocking_deployments
+from src.api.training.services.job_state import take_down_model
 from src.api.training.services.registry_service import RegistryService
 
 logging_utility = LoggingUtility()
@@ -146,23 +148,8 @@ class DeploymentService:
         name = f"vllm_{deployment_id.replace('-', '_')}"
         return f"{RAY_SERVE_URL}/{name}"
 
-    def _get_blocking_deployments(self) -> List[InferenceDeployment]:
-        return (
-            self.db.query(InferenceDeployment)
-            .filter(
-                InferenceDeployment.status.in_(
-                    [
-                        StatusEnum.pending,
-                        StatusEnum.active,
-                        StatusEnum.cancelling,
-                    ]
-                )
-            )
-            .all()
-        )
-
     def _ensure_activation_allowed(self) -> None:
-        blocking = self._get_blocking_deployments()
+        blocking = blocking_deployments(self.db)
 
         if not blocking:
             return
@@ -259,6 +246,7 @@ class DeploymentService:
         model = self.get_fine_tuned_model(model_id, user_id)
         model.deleted_at = int(time.time())
         model.is_active = False
+        take_down_model(self.db, model.id)
         self.db.commit()
 
         return {

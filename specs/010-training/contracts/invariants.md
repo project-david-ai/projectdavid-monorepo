@@ -5,22 +5,22 @@
 
 The non-negotiable rules of the `training` bounded context: its slice of the domain invariant catalogue, ratified by the [constitution](../../../.specify/memory/constitution.md). The whole catalogue, with every context and the cross-cutting rules, is [001-platform-baseline/contracts/invariants.md](../../../specs/001-platform-baseline/contracts/invariants.md).
 
-Aggregates: TrainingJob, FineTunedModel.
+Aggregates: TrainingJob, FineTunedModel, Dataset, BaseModel, InferenceDeployment.
 
 ## Summary
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 3 | 0 | 0 | 3 |
-| **all** | 3 | 0 | 0 | 3 |
+| aggregate | 11 | 0 | 0 | 11 |
+| **all** | 11 | 0 | 0 | 11 |
 
-4 test functions prove them, 0 open gaps touch them (1 closed) and 6 mutants are required to be killed.
+36 test functions prove them, 0 open gaps touch them (6 closed) and 65 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_openai_compat.py test_platform_exposure.py test_training.py
+python -m pytest test_mysql_training.py test_openai_compat.py test_platform_exposure.py test_training.py
 python mutation/run_kill_list.py --context training
 python -m pytest test_registry.py
 ```
@@ -39,20 +39,89 @@ A training job is visible and cancellable only by its owner (others get 404).
 
 ### INV-TRN-02: aggregate TrainingJob, enforced
 
-Cancellation never rewrites a finished job and is idempotent.
+The status of a training job, and of a dataset's preparation, changes only from the status that the change leaves: cancellation never rewrites a finished job and is idempotent, a worker starts only a queued job and completes or fails only a job in progress, a job that was cancelled gets no model, and a queue message delivered again runs nothing. The model's owner is the job row's.
 
-- Code: `apps/core/src/api/training/services/training_service.py::cancel_training_job`
-- Tests: `test_training.py::test_cancellation_never_rewrites_a_finished_job`
-- Mutants: M-TRN-02
+- Code: `apps/core/src/api/training/services/training_service.py::cancel_training_job`, `apps/core/src/api/training/services/job_state.py::move`, `apps/core/src/api/training/worker.py::process_job`, `apps/core/src/api/training/services/dataset_service.py::prepare`
+- Tests: `test_training.py::test_a_cancel_that_meets_the_worker_answers_with_what_is_stored`, `test_training.py::test_a_job_that_was_cancelled_is_neither_started_nor_completed`, `test_training.py::test_a_message_delivered_again_runs_nothing_and_the_owner_is_the_jobs`, `test_training.py::test_cancellation_never_rewrites_a_finished_job`
+- Closed gaps: GAP-212 (high)
+- Mutants: M-TRN-02, M-TRN02-01 to M-TRN02-05
 
 ### INV-TRN-03: aggregate FineTunedModel, enforced
 
-A fine-tuned model is resolved for inference only for its owner, on the Run path, in the stateless mode and on the OpenAI-compatible route; for anyone else it is answered like an unknown model, and the deployment that serves it is not reached by its base model's name either. The platform's model server serves a deployment's adapter only under the fine-tuned model's id or the deployment's own.
+A fine-tuned model is resolved for inference only for its owner, on the Run path, in the stateless mode and on the OpenAI-compatible route; for anyone else it is answered like an unknown model, and the deployment that serves it is not reached by its base model's name either. The platform's model server serves a deployment's adapter only under the fine-tuned model's id or the deployment's own. A model that its owner deleted is served to nobody: it is answered like an unknown one, and the deletion and the model server take its deployments down.
 
-- Code: `apps/core/src/api/entities_api/services/inference_resolver.py::usable_by`, `apps/core/src/api/entities_api/services/inference_resolver.py::InferenceResolver`, `apps/core/src/api/entities_api/services/stateless_inference_service.py::_resolve_vllm_target`, `apps/core/src/api/training/inference_worker.py::VLLMDeployment`
-- Tests: `test_openai_compat.py::test_a_fine_tuned_model_is_resolved_only_for_its_owner_on_every_path`, `test_platform_exposure.py::test_the_model_server_serves_an_adapter_only_under_its_own_id`
+- Code: `apps/core/src/api/entities_api/services/inference_resolver.py::usable_by`, `apps/core/src/api/entities_api/services/inference_resolver.py::InferenceResolver`, `apps/core/src/api/entities_api/services/stateless_inference_service.py::_resolve_vllm_target`, `apps/core/src/api/training/inference_worker.py::VLLMDeployment`, `apps/core/src/api/training/services/job_state.py::take_down_model`, `apps/core/src/api/training/services/model_registry_service.py::soft_delete_model`, `apps/core/src/api/training/inference_worker.py::_cancel_deleted_models`
+- Tests: `test_openai_compat.py::test_a_deleted_fine_tuned_model_is_answered_like_an_unknown_one`, `test_openai_compat.py::test_a_fine_tuned_model_is_resolved_only_for_its_owner_on_every_path`, `test_platform_exposure.py::test_the_model_server_serves_an_adapter_only_under_its_own_id`, `test_platform_exposure.py::test_the_model_server_takes_a_deleted_models_deployment_down`, `test_training.py::test_deleting_a_fine_tuned_model_takes_its_deployments_down`
 - Closed gaps: GAP-45 (medium)
-- Mutants: M-TRN03-01, M-TRN03-02, M-TRN03-10, M-TRN03-11
+- Mutants: M-TRN03-01 to M-TRN03-05, M-TRN03-10, M-TRN03-11
+
+### INV-TRN-04: aggregate Dataset, enforced
+
+A dataset names a live file of its own owner: registering one over another tenant's file, a deleted one or one that does not exist answers 404 the same way, and nothing of training (preparation, the worker's download, hard deletion) reads or changes a file that is not the dataset owner's.
+
+- Code: `apps/core/src/api/training/services/dataset_service.py::owned_file`, `apps/core/src/api/training/services/dataset_service.py::dataset_storage`, `apps/core/src/api/training/services/dataset_service.py::create`, `apps/core/src/api/training/services/dataset_service.py::_hard_delete`, `apps/core/src/api/training/worker.py::process_job`
+- Tests: `test_training.py::test_a_dataset_is_registered_only_over_a_live_file_of_its_owner`, `test_training.py::test_training_reads_and_deletes_only_a_file_of_the_datasets_owner`
+- Closed gaps: GAP-210 (critical)
+- Mutants: M-TRN04-01 to M-TRN04-04
+
+### INV-TRN-05: aggregate InferenceDeployment, enforced
+
+Only an administrator changes what the deployment's GPUs serve and the base-model catalogue: every route of the training application but its name and health authenticates (401 without a key), and every route of it that changes something answers 403 to a tenant, except those that change the caller's own datasets, jobs and model records. The legacy /v1/fine-tuned-models routes are held to the same rule.
+
+- Code: `apps/core/src/api/training/routers/fine_tuned_models_router.py::get_admin_user_id`, `apps/core/src/api/training/routers/deployments_router.py::_require_admin`, `apps/core/src/api/training/routers/registry_router.py::_require_admin`
+- Tests: `test_training.py::test_every_training_route_authenticates_and_only_an_administrator_changes_serving`, `test_training.py::test_the_legacy_activation_and_teardown_still_serve_an_administrator`
+- Closed gaps: GAP-211 (high)
+- Mutants: M-TRN05-01 to M-TRN05-04
+
+### INV-TRN-06: aggregate TrainingJob, enforced
+
+Every training job and dataset preparation reaches a final state, also when its process dies: the worker and the preparation keep a heartbeat, and within six minutes of its last one the sweeper fails a job in progress or a preparation, cancels a cancelling job and removes what the job had written. A queued job whose queue message was lost is queued again.
+
+- Code: `apps/core/src/api/training/services/liveness.py::sweep`, `apps/core/src/api/training/services/liveness.py::Heartbeat`, `apps/core/src/api/training/app.py::sweeper_loop`, `apps/core/src/api/training/worker.py::process_job`
+- Tests: `test_training.py::test_a_job_that_is_worked_on_keeps_its_heartbeat`, `test_training.py::test_a_job_whose_worker_stops_fails_and_leaves_nothing`, `test_training.py::test_a_preparation_that_stops_fails_and_can_be_started_again`, `test_training.py::test_a_queued_job_whose_message_was_lost_is_queued_again`
+- Closed gaps: GAP-219 (high)
+- Mutants: M-TRN06-01 to M-TRN06-05
+
+### INV-TRN-07: aggregate TrainingJob, enforced
+
+Erasing an account leaves nothing of its training. The quarantine cancels its queued jobs, asks running ones to stop and takes down the deployments of its fine-tuned models; no job starts and no model is recorded for an account being erased. Erasure waits until no worker or preparation is working for it, refuses while the adapter directory cannot be reached, then removes adapters, deployments, models, jobs and datasets. The worker and the trainer keep no copy of a dataset after its run.
+
+- Code: `apps/core/src/api/entities_api/services/training_erasure.py::stop_training`, `apps/core/src/api/entities_api/services/training_erasure.py::require_training_drain`, `apps/core/src/api/entities_api/services/training_erasure.py::erase_training`, `apps/core/src/api/entities_api/services/account_erasure.py::erase_user`, `apps/core/src/api/training/worker.py::process_job`, `apps/core/src/api/training/worker.py::remove_left_copies`, `apps/core/src/api/training/unsloth_train.py::main`
+- Tests: `test_training.py::test_erasure_refuses_while_the_adapter_directory_cannot_be_reached`, `test_training.py::test_erasure_removes_every_trace_of_an_accounts_training`, `test_training.py::test_no_training_starts_or_yields_a_model_for_an_account_being_erased`, `test_training.py::test_the_quarantine_stops_training_and_erasure_waits_for_its_end`, `test_training.py::test_the_trainer_keeps_its_copies_of_the_data_in_the_runs_scratch`, `test_training.py::test_the_worker_leaves_no_copy_of_a_dataset_behind`
+- Closed gaps: GAP-213 (high)
+- Mutants: M-TRN07-01 to M-TRN07-10
+
+### INV-TRN-08: aggregate Dataset, enforced
+
+What one tenant's training costs the shared service is bounded. A dataset file over the stated bytes is refused before it is registered or read whole, one over the stated records fails its preparation; preparation validates off the event loop, a few at a time; a tenant holds at most the stated number of unfinished jobs and of running preparations; a list answers with at most 200 rows; and an instance releases the master lease only while it holds it, and stops when it has lost it.
+
+- Code: `apps/core/src/api/training/services/limits.py::lock_owner`, `apps/core/src/api/training/services/dataset_service.py::create`, `apps/core/src/api/training/services/dataset_service.py::prepare`, `apps/core/src/api/training/services/dataset_service.py::_run_preparation`, `apps/core/src/api/training/services/training_service.py::create_training_job`, `apps/core/src/api/training/services/lease_service.py::release_api_lease`, `apps/core/src/api/training/app.py::lifespan`, `apps/core/src/api/training/app.py::cluster_maintenance_loop`
+- Tests: `test_training.py::test_a_dataset_over_the_limits_is_refused_before_it_is_read`, `test_training.py::test_a_page_of_any_list_is_bounded`, `test_training.py::test_a_stopping_instance_releases_only_its_own_lease`, `test_training.py::test_a_tenant_holds_a_bounded_number_of_jobs_and_preparations`, `test_training.py::test_an_instance_that_loses_the_master_lease_stops`, `test_training.py::test_preparations_split_off_the_event_loop_and_only_a_few_at_once`
+- Mutants: M-TRN08-01 to M-TRN08-11
+
+### INV-TRN-09: aggregate Dataset, enforced
+
+A tenant's datasets and fine-tuned model records are theirs alone: they read, list, prepare, count and delete only their own, anyone else's is answered like an unknown one and left as it is, and the total of a list is the number of the caller's rows that match it, not the length of the page.
+
+- Code: `apps/core/src/api/training/services/dataset_service.py::get`, `apps/core/src/api/training/services/dataset_service.py::_listed`, `apps/core/src/api/training/services/model_registry_service.py::get_fine_tuned_model`, `apps/core/src/api/training/services/model_registry_service.py::_listed`, `apps/core/src/api/training/routers/datasets_router.py::list_datasets_endpoint`
+- Tests: `test_training.py::test_a_tenant_reads_lists_counts_and_deletes_only_their_own_records`
+- Mutants: M-TRN09-01 to M-TRN09-07
+
+### INV-TRN-10: aggregate InferenceDeployment, enforced
+
+At most one deployment holds the GPU. An activation is refused while a deployment is pending, active or cancelling, two that arrive at once are serialised, and a teardown is reported cancelled only when Ray Serve no longer holds it and its GPU is free.
+
+- Code: `apps/core/src/api/training/services/activation.py::blocking_deployments`, `apps/core/src/api/training/services/deployment_service.py::_ensure_activation_allowed`, `apps/core/src/api/training/services/model_registry_service.py::_hold_the_gpu`, `apps/core/src/api/training/inference_worker.py::reconcile`
+- Tests: `test_mysql_training.py::test_two_activations_at_once_leave_one_deployment`, `test_platform_exposure.py::test_a_teardown_ends_only_when_ray_serve_has_let_go`, `test_training.py::test_a_second_activation_is_refused_while_one_holds_the_gpu`
+- Mutants: M-TRN10-01 to M-TRN10-05
+
+### INV-TRN-11: aggregate TrainingJob, enforced
+
+A training job is created only over an active dataset of its owner and a base model in the local cache, and one whose queue push fails is failed; a dataset is not deleted while it is prepared or while a job of it has not ended.
+
+- Code: `apps/core/src/api/training/services/training_service.py::create_training_job`, `apps/core/src/api/training/services/training_service.py::_enqueue`, `apps/core/src/api/training/services/dataset_service.py::_assert_deletable`
+- Tests: `test_training.py::test_a_dataset_that_is_prepared_or_in_use_is_not_deleted`, `test_training.py::test_a_job_needs_a_ready_dataset_and_a_cached_model_and_fails_if_not_queued`
+- Mutants: M-TRN11-01 to M-TRN11-05
 
 ## Gaps
 
@@ -65,6 +134,11 @@ No open gap: the code upholds every invariant of this context.
 | Gap | Severity | Invariants | Title | Resolution | Regression tests |
 |---|---|---|---|---|---|
 | GAP-45 | medium | INV-TRN-03 | Core resolved a fine-tuned model for inference by its id alone | Closed 2026-12-17 (spec 016, phase 1, where it was proposed as PG-02): every lookup of the resolver names the owner, and a deployment that serves a fine-tuned model is used only for that model's owner, whichever identifier matched it; the stateless mode refuses an id that resolves nowhere instead of sending it to the configured server. | `test_openai_compat.py::test_a_fine_tuned_model_is_resolved_only_for_its_owner_on_every_path` |
+| GAP-210 | critical | INV-TRN-04 | A tenant could register another tenant's file as a dataset, train on it and delete it | Closed 2026-12-26 (spec 010 T008): registration answers 404 unless the file is live and the caller's, preparation and the worker read a dataset's bytes only through the owner check, and a hard delete marks only the owner's own file. A row written before this that names another owner's file fails at preparation and training, and deleting it leaves the file. | `test_training.py::test_a_dataset_is_registered_only_over_a_live_file_of_its_owner`, `test_training.py::test_training_reads_and_deletes_only_a_file_of_the_datasets_owner` |
+| GAP-211 | high | INV-TRN-05 | Anyone could take down or replace what the deployment served through the legacy model routes | Closed 2026-12-26 (spec 010 T009): the five lifecycle routes of /v1/fine-tuned-models require an administrator; they are kept for the SDK's deprecated client.models calls. The unused services/fine_tuned_models_router.py is removed. | `test_training.py::test_every_training_route_authenticates_and_only_an_administrator_changes_serving`, `test_training.py::test_the_legacy_activation_and_teardown_still_serve_an_administrator` |
+| GAP-212 | high | INV-TRN-02 | A cancelled training job could complete with a model, and a finished one stay cancelling | Closed 2026-12-26 (spec 010 T010): every change of a job's and a preparation's status is one conditional update (`job_state.move`), the claim takes only a queued job, completion and failure only one in progress, the cancel reads again when it lost, and the owner is the job row's. | `test_training.py::test_a_cancel_that_meets_the_worker_answers_with_what_is_stored`, `test_training.py::test_a_job_that_was_cancelled_is_neither_started_nor_completed`, `test_training.py::test_a_message_delivered_again_runs_nothing_and_the_owner_is_the_jobs` |
+| GAP-219 | high | INV-TRN-06 | A training job or preparation whose process died stayed unfinished for ever | Closed 2026-12-26 (spec 010 T011): the worker and the preparation touch their row every 30 seconds, the training API sweeps every minute and ends what has been silent for five (conditional on that age), removes a stopped job's partial adapter, and queues a queued job again whose message is not in the queue. It reaches a deployment with the next release of the training images. | `test_training.py::test_a_job_whose_worker_stops_fails_and_leaves_nothing`, `test_training.py::test_a_job_that_is_worked_on_keeps_its_heartbeat`, `test_training.py::test_a_preparation_that_stops_fails_and_can_be_started_again`, `test_training.py::test_a_queued_job_whose_message_was_lost_is_queued_again` |
+| GAP-213 | high | INV-TRN-07 | An account that had ever trained could not be erased, and training copies of its data stayed | Closed 2026-12-26 (spec 010 T012): training_erasure stops the account's jobs and deployments at the quarantine and erase_user waits for them, removes the adapter directories and the four kinds of row, and refuses while the shared directory is missing. The worker starts no job and records no model for an account being erased, and the trainer's dataset cache and output live in a per-run directory that is removed. | `test_training.py::test_erasure_removes_every_trace_of_an_accounts_training`, `test_training.py::test_the_quarantine_stops_training_and_erasure_waits_for_its_end`, `test_training.py::test_erasure_refuses_while_the_adapter_directory_cannot_be_reached`, `test_training.py::test_no_training_starts_or_yields_a_model_for_an_account_being_erased`, `test_training.py::test_the_worker_leaves_no_copy_of_a_dataset_behind`, `test_training.py::test_the_trainer_keeps_its_copies_of_the_data_in_the_runs_scratch` |
 
 ## Required mutants
 
@@ -76,5 +150,64 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-TRN-02 | INV-TRN-02 | `apps/core/src/api/training/services/training_service.py` | Cancelling a completed job rewrites it as cancelled. | `test_cancellation_never_rewrites_a_finished_job` |
 | M-TRN03-01 | INV-TRN-03 | `apps/core/src/api/entities_api/services/inference_resolver.py` | The resolver matches a fine-tuned deployment for any owner (GAP-45 reopened), so a Run uses another owner's model whose id it has. | `test_a_fine_tuned_model_is_resolved_only_for_its_owner_on_every_path` |
 | M-TRN03-02 | INV-TRN-03 | `apps/core/src/api/entities_api/services/stateless_inference_service.py` | The stateless mode sends a fine-tuned model's id that did not resolve for the caller to the configured server, which may serve it anyway. | `test_a_fine_tuned_model_is_resolved_only_for_its_owner_on_every_path` |
+| M-TRN10-01 | INV-TRN-10 | `apps/core/src/api/training/services/activation.py` | Two activations both pass the check before either has inserted. | `test_two_activations_at_once_leave_one_deployment[deployments]` |
+| M-TRN10-02 | INV-TRN-10 | `apps/core/src/api/training/services/model_registry_service.py` | A legacy activation adds its deployment beside one that arrived meanwhile. | `test_two_activations_at_once_leave_one_deployment[legacy]` |
 | M-TRN03-10 | INV-TRN-03 | `apps/core/src/api/training/inference_worker.py` | Any model name, the base model's included, gets the owner's fine-tuned adapter. | `test_the_model_server_serves_an_adapter_only_under_its_own_id` |
 | M-TRN03-11 | INV-TRN-03 | `apps/core/src/api/training/inference_worker.py` | A call by the deployment's own id gets the base model instead of its adapter. | `test_the_model_server_serves_an_adapter_only_under_its_own_id` |
+| M-TRN04-01 | INV-TRN-04 | `apps/core/src/api/training/services/dataset_service.py` | A tenant registers, trains on and deletes another tenant's file (GAP-210). | `test_a_dataset_is_registered_only_over_a_live_file_of_its_owner`, `test_training_reads_and_deletes_only_a_file_of_the_datasets_owner` |
+| M-TRN04-02 | INV-TRN-04 | `apps/core/src/api/training/services/dataset_service.py` | A file in the recycle bin is registered again and trained on. | `test_a_dataset_is_registered_only_over_a_live_file_of_its_owner` |
+| M-TRN04-03 | INV-TRN-04 | `apps/core/src/api/training/services/dataset_service.py` | A row that names another owner's file is prepared and trained on. | `test_training_reads_and_deletes_only_a_file_of_the_datasets_owner` |
+| M-TRN04-04 | INV-TRN-04 | `apps/core/src/api/training/services/dataset_service.py` | A hard delete of such a row removes the other owner's file. | `test_training_reads_and_deletes_only_a_file_of_the_datasets_owner` |
+| M-TRN05-01 | INV-TRN-05 | `apps/core/src/api/training/routers/fine_tuned_models_router.py` | Anyone without a key takes a fine-tuned model's deployment down (GAP-211). | `test_every_training_route_authenticates_and_only_an_administrator_changes_serving` |
+| M-TRN05-02 | INV-TRN-05 | `apps/core/src/api/training/routers/fine_tuned_models_router.py` | Anyone without a key takes a base model's deployment down. | `test_every_training_route_authenticates_and_only_an_administrator_changes_serving` |
+| M-TRN05-03 | INV-TRN-05 | `apps/core/src/api/training/routers/fine_tuned_models_router.py` | Any tenant removes every deployment through the legacy routes. | `test_every_training_route_authenticates_and_only_an_administrator_changes_serving` |
+| M-TRN05-04 | INV-TRN-05 | `apps/core/src/api/training/routers/deployments_router.py` | Any tenant activates and tears down deployments. | `test_every_training_route_authenticates_and_only_an_administrator_changes_serving` |
+| M-TRN02-01 | INV-TRN-02 | `apps/core/src/api/training/services/job_state.py` | Every status change rewrites whatever it finds (GAP-212). | `test_a_cancel_that_meets_the_worker_answers_with_what_is_stored`, `test_a_job_that_was_cancelled_is_neither_started_nor_completed` |
+| M-TRN02-02 | INV-TRN-02 | `apps/core/src/api/training/worker.py` | A job cancelled before its start, or one that has ended, is run. | `test_a_job_that_was_cancelled_is_neither_started_nor_completed`, `test_a_message_delivered_again_runs_nothing_and_the_owner_is_the_jobs` |
+| M-TRN02-03 | INV-TRN-02 | `apps/core/src/api/training/worker.py` | A cancel that arrives as the trainer ends is answered and then completed with a model. | `test_a_job_that_was_cancelled_is_neither_started_nor_completed` |
+| M-TRN02-04 | INV-TRN-02 | `apps/core/src/api/training/worker.py` | The model belongs to whoever the queue message names. | `test_a_message_delivered_again_runs_nothing_and_the_owner_is_the_jobs` |
+| M-TRN02-05 | INV-TRN-02 | `apps/core/src/api/training/services/training_service.py` | A cancel overwrites what happened between its read and its write. | `test_a_cancel_that_meets_the_worker_answers_with_what_is_stored` |
+| M-TRN06-01 | INV-TRN-06 | `apps/core/src/api/training/services/liveness.py` | A job whose worker died stays in progress for ever (GAP-219). | `test_a_job_whose_worker_stops_fails_and_leaves_nothing` |
+| M-TRN06-02 | INV-TRN-06 | `apps/core/src/api/training/services/liveness.py` | A job that is being worked on is given up and its outcome lost. | `test_a_job_that_is_worked_on_keeps_its_heartbeat` |
+| M-TRN06-03 | INV-TRN-06 | `apps/core/src/api/training/services/liveness.py` | A preparation whose process died stays processing, and its dataset cannot be deleted. | `test_a_preparation_that_stops_fails_and_can_be_started_again` |
+| M-TRN06-04 | INV-TRN-06 | `apps/core/src/api/training/services/liveness.py` | A job whose message was lost with its worker stays queued for ever. | `test_a_queued_job_whose_message_was_lost_is_queued_again` |
+| M-TRN06-05 | INV-TRN-06 | `apps/core/src/api/training/services/liveness.py` | What a stopped job had written stays on the shared volume. | `test_a_job_whose_worker_stops_fails_and_leaves_nothing` |
+| M-TRN07-01 | INV-TRN-07 | `apps/core/src/api/entities_api/services/account_erasure.py` | An account that ever trained cannot be erased. | `test_erasure_removes_every_trace_of_an_accounts_training` |
+| M-TRN07-02 | INV-TRN-07 | `apps/core/src/api/entities_api/services/account_erasure.py` | Training goes on for an account under erasure and the erasure never completes. | `test_the_quarantine_stops_training_and_erasure_waits_for_its_end` |
+| M-TRN07-03 | INV-TRN-07 | `apps/core/src/api/entities_api/services/account_erasure.py` | Rows and adapters are removed under a worker that still writes them. | `test_the_quarantine_stops_training_and_erasure_waits_for_its_end` |
+| M-TRN07-04 | INV-TRN-07 | `apps/core/src/api/entities_api/services/training_erasure.py` | The adapters trained on the account's data stay on the shared volume. | `test_erasure_removes_every_trace_of_an_accounts_training` |
+| M-TRN07-05 | INV-TRN-07 | `apps/core/src/api/entities_api/services/training_erasure.py` | Without the mount the adapters are kept and their only record is deleted. | `test_erasure_refuses_while_the_adapter_directory_cannot_be_reached` |
+| M-TRN07-06 | INV-TRN-07 | `apps/core/src/api/training/worker.py` | A queued job of an account under erasure is trained. | `test_no_training_starts_or_yields_a_model_for_an_account_being_erased` |
+| M-TRN07-07 | INV-TRN-07 | `apps/core/src/api/training/worker.py` | A job that runs into the erasure records a model for the account. | `test_no_training_starts_or_yields_a_model_for_an_account_being_erased` |
+| M-TRN07-08 | INV-TRN-07 | `apps/core/src/api/training/worker.py` | The trainer's cache of the dataset stays in the worker. | `test_the_worker_leaves_no_copy_of_a_dataset_behind` |
+| M-TRN07-09 | INV-TRN-07 | `apps/core/src/api/training/worker.py` | Copies left by a worker that stopped are never removed. | `test_the_worker_leaves_no_copy_of_a_dataset_behind` |
+| M-TRN07-10 | INV-TRN-07 | `apps/core/src/api/training/unsloth_train.py` | The dataset is cached in the Hugging Face cache that every run and service shares. | `test_the_trainer_keeps_its_copies_of_the_data_in_the_runs_scratch` |
+| M-TRN08-01 | INV-TRN-08 | `apps/core/src/api/training/services/dataset_service.py` | A file of any size is registered as a dataset. | `test_a_dataset_over_the_limits_is_refused_before_it_is_read` |
+| M-TRN08-02 | INV-TRN-08 | `apps/core/src/api/training/services/dataset_service.py` | An oversize file is read into the training API before it is refused. | `test_a_dataset_over_the_limits_is_refused_before_it_is_read` |
+| M-TRN08-03 | INV-TRN-08 | `apps/core/src/api/training/services/dataset_service.py` | A file whose record understates it is split whatever its size. | `test_a_dataset_over_the_limits_is_refused_before_it_is_read` |
+| M-TRN08-04 | INV-TRN-08 | `apps/core/src/api/training/services/dataset_service.py` | A dataset of any number of records is accepted. | `test_a_dataset_over_the_limits_is_refused_before_it_is_read` |
+| M-TRN08-05 | INV-TRN-08 | `apps/core/src/api/training/services/dataset_service.py` | One tenant's large file stops every request and the lease renewal. | `test_preparations_split_off_the_event_loop_and_only_a_few_at_once` |
+| M-TRN08-06 | INV-TRN-08 | `apps/core/src/api/training/services/dataset_service.py` | Any number of datasets are held in memory at once. | `test_preparations_split_off_the_event_loop_and_only_a_few_at_once` |
+| M-TRN08-07 | INV-TRN-08 | `apps/core/src/api/training/services/training_service.py` | One tenant fills the training queue. | `test_a_tenant_holds_a_bounded_number_of_jobs_and_preparations` |
+| M-TRN08-08 | INV-TRN-08 | `apps/core/src/api/training/services/dataset_service.py` | One tenant starts preparations without bound. | `test_a_tenant_holds_a_bounded_number_of_jobs_and_preparations` |
+| M-TRN08-09 | INV-TRN-08 | `apps/core/src/api/training/routers/datasets_router.py` | A list answers with as many rows as asked. | `test_a_page_of_any_list_is_bounded` |
+| M-TRN08-10 | INV-TRN-08 | `apps/core/src/api/training/app.py` | An instance that stops frees the lease that another holds, so two become master. | `test_a_stopping_instance_releases_only_its_own_lease` |
+| M-TRN03-03 | INV-TRN-03 | `apps/core/src/api/entities_api/services/inference_resolver.py` | A deleted model is served for as long as its deployment row stands. | `test_a_deleted_fine_tuned_model_is_answered_like_an_unknown_one` |
+| M-TRN03-04 | INV-TRN-03 | `apps/core/src/api/training/services/model_registry_service.py` | Deleting a model leaves it deployed and holding its GPU. | `test_deleting_a_fine_tuned_model_takes_its_deployments_down` |
+| M-TRN03-05 | INV-TRN-03 | `apps/core/src/api/training/inference_worker.py` | A model deleted by any other way stays served by the model server. | `test_the_model_server_takes_a_deleted_models_deployment_down` |
+| M-TRN09-01 | INV-TRN-09 | `apps/core/src/api/training/services/dataset_service.py` | A tenant reads, prepares and deletes another's dataset by its id. | `test_a_tenant_reads_lists_counts_and_deletes_only_their_own_records` |
+| M-TRN09-02 | INV-TRN-09 | `apps/core/src/api/training/services/dataset_service.py` | A tenant's list shows everyone's datasets. | `test_a_tenant_reads_lists_counts_and_deletes_only_their_own_records` |
+| M-TRN09-03 | INV-TRN-09 | `apps/core/src/api/training/services/model_registry_service.py` | A tenant reads and deletes another's model by its id. | `test_a_tenant_reads_lists_counts_and_deletes_only_their_own_records` |
+| M-TRN09-04 | INV-TRN-09 | `apps/core/src/api/training/services/model_registry_service.py` | A tenant's list shows everyone's models. | `test_a_tenant_reads_lists_counts_and_deletes_only_their_own_records` |
+| M-TRN09-05 | INV-TRN-09 | `apps/core/src/api/training/routers/datasets_router.py` | The total of datasets is the page's length. | `test_a_tenant_reads_lists_counts_and_deletes_only_their_own_records` |
+| M-TRN09-06 | INV-TRN-09 | `apps/core/src/api/training/routers/training_jobs_router.py` | The total of jobs is the page's length. | `test_a_tenant_reads_lists_counts_and_deletes_only_their_own_records` |
+| M-TRN09-07 | INV-TRN-09 | `apps/core/src/api/training/routers/fine_tuned_models_router.py` | The total of models is the page's length. | `test_a_tenant_reads_lists_counts_and_deletes_only_their_own_records` |
+| M-TRN10-03 | INV-TRN-10 | `apps/core/src/api/training/services/deployment_service.py` | A second model is activated beside the one that holds the GPU. | `test_a_second_activation_is_refused_while_one_holds_the_gpu` |
+| M-TRN10-04 | INV-TRN-10 | `apps/core/src/api/training/services/activation.py` | A model is activated while the previous one still holds the GPU. | `test_a_second_activation_is_refused_while_one_holds_the_gpu` |
+| M-TRN10-05 | INV-TRN-10 | `apps/core/src/api/training/inference_worker.py` | A teardown is reported done while the GPU is still taken. | `test_a_teardown_ends_only_when_ray_serve_has_let_go` |
+| M-TRN11-01 | INV-TRN-11 | `apps/core/src/api/training/services/dataset_service.py` | A dataset is deleted under its preparation. | `test_a_dataset_that_is_prepared_or_in_use_is_not_deleted` |
+| M-TRN11-02 | INV-TRN-11 | `apps/core/src/api/training/services/dataset_service.py` | A dataset is deleted under a job that reads it. | `test_a_dataset_that_is_prepared_or_in_use_is_not_deleted` |
+| M-TRN11-03 | INV-TRN-11 | `apps/core/src/api/training/services/training_service.py` | A job trains on a file that was never validated. | `test_a_job_needs_a_ready_dataset_and_a_cached_model_and_fails_if_not_queued` |
+| M-TRN11-04 | INV-TRN-11 | `apps/core/src/api/training/services/training_service.py` | The worker downloads whatever model a tenant names. | `test_a_job_needs_a_ready_dataset_and_a_cached_model_and_fails_if_not_queued` |
+| M-TRN11-05 | INV-TRN-11 | `apps/core/src/api/training/services/training_service.py` | A job that no worker will ever hear of stays queued. | `test_a_job_needs_a_ready_dataset_and_a_cached_model_and_fails_if_not_queued` |
+| M-TRN08-11 | INV-TRN-08 | `apps/core/src/api/training/app.py` | Two instances write as master. | `test_an_instance_that_loses_the_master_lease_stops` |

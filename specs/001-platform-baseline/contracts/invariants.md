@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 198 | 1 | 0 | 199 |
+| aggregate | 206 | 1 | 0 | 207 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 227 | 2 | 0 | 229 |
+| **all** | 235 | 2 | 0 | 237 |
 
-1350 test functions prove them, 141 gaps are registered (3 open, 138 closed) and 3262 mutants are required to be killed.
+1384 test functions prove them, 146 gaps are registered (3 open, 143 closed) and 3322 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -870,7 +870,7 @@ A model-directed web read passes the outbound policy on every request it makes, 
 
 Spec: [`010-training`](../../../specs/010-training/spec.md).
 
-Aggregates: TrainingJob, FineTunedModel.
+Aggregates: TrainingJob, FineTunedModel, Dataset, BaseModel, InferenceDeployment.
 
 ### INV-TRN-01: aggregate TrainingJob, enforced
 
@@ -882,20 +882,89 @@ A training job is visible and cancellable only by its owner (others get 404).
 
 ### INV-TRN-02: aggregate TrainingJob, enforced
 
-Cancellation never rewrites a finished job and is idempotent.
+The status of a training job, and of a dataset's preparation, changes only from the status that the change leaves: cancellation never rewrites a finished job and is idempotent, a worker starts only a queued job and completes or fails only a job in progress, a job that was cancelled gets no model, and a queue message delivered again runs nothing. The model's owner is the job row's.
 
-- Code: `apps/core/src/api/training/services/training_service.py::cancel_training_job`
-- Tests: `test_training.py::test_cancellation_never_rewrites_a_finished_job`
-- Mutants: M-TRN-02
+- Code: `apps/core/src/api/training/services/training_service.py::cancel_training_job`, `apps/core/src/api/training/services/job_state.py::move`, `apps/core/src/api/training/worker.py::process_job`, `apps/core/src/api/training/services/dataset_service.py::prepare`
+- Tests: `test_training.py::test_a_cancel_that_meets_the_worker_answers_with_what_is_stored`, `test_training.py::test_a_job_that_was_cancelled_is_neither_started_nor_completed`, `test_training.py::test_a_message_delivered_again_runs_nothing_and_the_owner_is_the_jobs`, `test_training.py::test_cancellation_never_rewrites_a_finished_job`
+- Closed gaps: GAP-212 (high)
+- Mutants: M-TRN-02, M-TRN02-01 to M-TRN02-05
 
 ### INV-TRN-03: aggregate FineTunedModel, enforced
 
-A fine-tuned model is resolved for inference only for its owner, on the Run path, in the stateless mode and on the OpenAI-compatible route; for anyone else it is answered like an unknown model, and the deployment that serves it is not reached by its base model's name either. The platform's model server serves a deployment's adapter only under the fine-tuned model's id or the deployment's own.
+A fine-tuned model is resolved for inference only for its owner, on the Run path, in the stateless mode and on the OpenAI-compatible route; for anyone else it is answered like an unknown model, and the deployment that serves it is not reached by its base model's name either. The platform's model server serves a deployment's adapter only under the fine-tuned model's id or the deployment's own. A model that its owner deleted is served to nobody: it is answered like an unknown one, and the deletion and the model server take its deployments down.
 
-- Code: `apps/core/src/api/entities_api/services/inference_resolver.py::usable_by`, `apps/core/src/api/entities_api/services/inference_resolver.py::InferenceResolver`, `apps/core/src/api/entities_api/services/stateless_inference_service.py::_resolve_vllm_target`, `apps/core/src/api/training/inference_worker.py::VLLMDeployment`
-- Tests: `test_openai_compat.py::test_a_fine_tuned_model_is_resolved_only_for_its_owner_on_every_path`, `test_platform_exposure.py::test_the_model_server_serves_an_adapter_only_under_its_own_id`
+- Code: `apps/core/src/api/entities_api/services/inference_resolver.py::usable_by`, `apps/core/src/api/entities_api/services/inference_resolver.py::InferenceResolver`, `apps/core/src/api/entities_api/services/stateless_inference_service.py::_resolve_vllm_target`, `apps/core/src/api/training/inference_worker.py::VLLMDeployment`, `apps/core/src/api/training/services/job_state.py::take_down_model`, `apps/core/src/api/training/services/model_registry_service.py::soft_delete_model`, `apps/core/src/api/training/inference_worker.py::_cancel_deleted_models`
+- Tests: `test_openai_compat.py::test_a_deleted_fine_tuned_model_is_answered_like_an_unknown_one`, `test_openai_compat.py::test_a_fine_tuned_model_is_resolved_only_for_its_owner_on_every_path`, `test_platform_exposure.py::test_the_model_server_serves_an_adapter_only_under_its_own_id`, `test_platform_exposure.py::test_the_model_server_takes_a_deleted_models_deployment_down`, `test_training.py::test_deleting_a_fine_tuned_model_takes_its_deployments_down`
 - Closed gaps: GAP-45 (medium)
-- Mutants: M-TRN03-01, M-TRN03-02, M-TRN03-10, M-TRN03-11
+- Mutants: M-TRN03-01 to M-TRN03-05, M-TRN03-10, M-TRN03-11
+
+### INV-TRN-04: aggregate Dataset, enforced
+
+A dataset names a live file of its own owner: registering one over another tenant's file, a deleted one or one that does not exist answers 404 the same way, and nothing of training (preparation, the worker's download, hard deletion) reads or changes a file that is not the dataset owner's.
+
+- Code: `apps/core/src/api/training/services/dataset_service.py::owned_file`, `apps/core/src/api/training/services/dataset_service.py::dataset_storage`, `apps/core/src/api/training/services/dataset_service.py::create`, `apps/core/src/api/training/services/dataset_service.py::_hard_delete`, `apps/core/src/api/training/worker.py::process_job`
+- Tests: `test_training.py::test_a_dataset_is_registered_only_over_a_live_file_of_its_owner`, `test_training.py::test_training_reads_and_deletes_only_a_file_of_the_datasets_owner`
+- Closed gaps: GAP-210 (critical)
+- Mutants: M-TRN04-01 to M-TRN04-04
+
+### INV-TRN-05: aggregate InferenceDeployment, enforced
+
+Only an administrator changes what the deployment's GPUs serve and the base-model catalogue: every route of the training application but its name and health authenticates (401 without a key), and every route of it that changes something answers 403 to a tenant, except those that change the caller's own datasets, jobs and model records. The legacy /v1/fine-tuned-models routes are held to the same rule.
+
+- Code: `apps/core/src/api/training/routers/fine_tuned_models_router.py::get_admin_user_id`, `apps/core/src/api/training/routers/deployments_router.py::_require_admin`, `apps/core/src/api/training/routers/registry_router.py::_require_admin`
+- Tests: `test_training.py::test_every_training_route_authenticates_and_only_an_administrator_changes_serving`, `test_training.py::test_the_legacy_activation_and_teardown_still_serve_an_administrator`
+- Closed gaps: GAP-211 (high)
+- Mutants: M-TRN05-01 to M-TRN05-04
+
+### INV-TRN-06: aggregate TrainingJob, enforced
+
+Every training job and dataset preparation reaches a final state, also when its process dies: the worker and the preparation keep a heartbeat, and within six minutes of its last one the sweeper fails a job in progress or a preparation, cancels a cancelling job and removes what the job had written. A queued job whose queue message was lost is queued again.
+
+- Code: `apps/core/src/api/training/services/liveness.py::sweep`, `apps/core/src/api/training/services/liveness.py::Heartbeat`, `apps/core/src/api/training/app.py::sweeper_loop`, `apps/core/src/api/training/worker.py::process_job`
+- Tests: `test_training.py::test_a_job_that_is_worked_on_keeps_its_heartbeat`, `test_training.py::test_a_job_whose_worker_stops_fails_and_leaves_nothing`, `test_training.py::test_a_preparation_that_stops_fails_and_can_be_started_again`, `test_training.py::test_a_queued_job_whose_message_was_lost_is_queued_again`
+- Closed gaps: GAP-219 (high)
+- Mutants: M-TRN06-01 to M-TRN06-05
+
+### INV-TRN-07: aggregate TrainingJob, enforced
+
+Erasing an account leaves nothing of its training. The quarantine cancels its queued jobs, asks running ones to stop and takes down the deployments of its fine-tuned models; no job starts and no model is recorded for an account being erased. Erasure waits until no worker or preparation is working for it, refuses while the adapter directory cannot be reached, then removes adapters, deployments, models, jobs and datasets. The worker and the trainer keep no copy of a dataset after its run.
+
+- Code: `apps/core/src/api/entities_api/services/training_erasure.py::stop_training`, `apps/core/src/api/entities_api/services/training_erasure.py::require_training_drain`, `apps/core/src/api/entities_api/services/training_erasure.py::erase_training`, `apps/core/src/api/entities_api/services/account_erasure.py::erase_user`, `apps/core/src/api/training/worker.py::process_job`, `apps/core/src/api/training/worker.py::remove_left_copies`, `apps/core/src/api/training/unsloth_train.py::main`
+- Tests: `test_training.py::test_erasure_refuses_while_the_adapter_directory_cannot_be_reached`, `test_training.py::test_erasure_removes_every_trace_of_an_accounts_training`, `test_training.py::test_no_training_starts_or_yields_a_model_for_an_account_being_erased`, `test_training.py::test_the_quarantine_stops_training_and_erasure_waits_for_its_end`, `test_training.py::test_the_trainer_keeps_its_copies_of_the_data_in_the_runs_scratch`, `test_training.py::test_the_worker_leaves_no_copy_of_a_dataset_behind`
+- Closed gaps: GAP-213 (high)
+- Mutants: M-TRN07-01 to M-TRN07-10
+
+### INV-TRN-08: aggregate Dataset, enforced
+
+What one tenant's training costs the shared service is bounded. A dataset file over the stated bytes is refused before it is registered or read whole, one over the stated records fails its preparation; preparation validates off the event loop, a few at a time; a tenant holds at most the stated number of unfinished jobs and of running preparations; a list answers with at most 200 rows; and an instance releases the master lease only while it holds it, and stops when it has lost it.
+
+- Code: `apps/core/src/api/training/services/limits.py::lock_owner`, `apps/core/src/api/training/services/dataset_service.py::create`, `apps/core/src/api/training/services/dataset_service.py::prepare`, `apps/core/src/api/training/services/dataset_service.py::_run_preparation`, `apps/core/src/api/training/services/training_service.py::create_training_job`, `apps/core/src/api/training/services/lease_service.py::release_api_lease`, `apps/core/src/api/training/app.py::lifespan`, `apps/core/src/api/training/app.py::cluster_maintenance_loop`
+- Tests: `test_training.py::test_a_dataset_over_the_limits_is_refused_before_it_is_read`, `test_training.py::test_a_page_of_any_list_is_bounded`, `test_training.py::test_a_stopping_instance_releases_only_its_own_lease`, `test_training.py::test_a_tenant_holds_a_bounded_number_of_jobs_and_preparations`, `test_training.py::test_an_instance_that_loses_the_master_lease_stops`, `test_training.py::test_preparations_split_off_the_event_loop_and_only_a_few_at_once`
+- Mutants: M-TRN08-01 to M-TRN08-11
+
+### INV-TRN-09: aggregate Dataset, enforced
+
+A tenant's datasets and fine-tuned model records are theirs alone: they read, list, prepare, count and delete only their own, anyone else's is answered like an unknown one and left as it is, and the total of a list is the number of the caller's rows that match it, not the length of the page.
+
+- Code: `apps/core/src/api/training/services/dataset_service.py::get`, `apps/core/src/api/training/services/dataset_service.py::_listed`, `apps/core/src/api/training/services/model_registry_service.py::get_fine_tuned_model`, `apps/core/src/api/training/services/model_registry_service.py::_listed`, `apps/core/src/api/training/routers/datasets_router.py::list_datasets_endpoint`
+- Tests: `test_training.py::test_a_tenant_reads_lists_counts_and_deletes_only_their_own_records`
+- Mutants: M-TRN09-01 to M-TRN09-07
+
+### INV-TRN-10: aggregate InferenceDeployment, enforced
+
+At most one deployment holds the GPU. An activation is refused while a deployment is pending, active or cancelling, two that arrive at once are serialised, and a teardown is reported cancelled only when Ray Serve no longer holds it and its GPU is free.
+
+- Code: `apps/core/src/api/training/services/activation.py::blocking_deployments`, `apps/core/src/api/training/services/deployment_service.py::_ensure_activation_allowed`, `apps/core/src/api/training/services/model_registry_service.py::_hold_the_gpu`, `apps/core/src/api/training/inference_worker.py::reconcile`
+- Tests: `test_mysql_training.py::test_two_activations_at_once_leave_one_deployment`, `test_platform_exposure.py::test_a_teardown_ends_only_when_ray_serve_has_let_go`, `test_training.py::test_a_second_activation_is_refused_while_one_holds_the_gpu`
+- Mutants: M-TRN10-01 to M-TRN10-05
+
+### INV-TRN-11: aggregate TrainingJob, enforced
+
+A training job is created only over an active dataset of its owner and a base model in the local cache, and one whose queue push fails is failed; a dataset is not deleted while it is prepared or while a job of it has not ended.
+
+- Code: `apps/core/src/api/training/services/training_service.py::create_training_job`, `apps/core/src/api/training/services/training_service.py::_enqueue`, `apps/core/src/api/training/services/dataset_service.py::_assert_deletable`
+- Tests: `test_training.py::test_a_dataset_that_is_prepared_or_in_use_is_not_deleted`, `test_training.py::test_a_job_needs_a_ready_dataset_and_a_cached_model_and_fails_if_not_queued`
+- Mutants: M-TRN11-01 to M-TRN11-05
 
 ## Distribution and licensing (`distribution`)
 
@@ -1367,7 +1436,7 @@ An operator can learn which old Runs a client wrote the engine's bookkeeping int
 The training API applies the fences of the main API. A key whose owner has an erasure receipt is refused like an invalid key, and a read-only key is refused for every method that changes anything. The application ships alone, so it carries its own copy of the two rules and imports nothing from the main API, and a proof compares the copies, so one cannot drift from the other. Its image carries an older release of the ORM than the main API's (it pins a library that every newer release of the ORM pins differently), so the key check takes nothing but the key model from the ORM: the erasure receipts are read through a description of their table, which the proof of the copies checks against the model.
 
 - Code: `apps/core/src/api/training/dependencies.py::get_current_user_id`, `apps/core/src/api/training/services/key_policy.py::enforce_key_kind`, `apps/core/src/api/training/services/key_policy.py::owner_is_being_erased`
-- Tests: `test_execution_authority_boundaries.py::test_the_training_application_depends_on_nothing_its_image_may_lack`, `test_execution_authority_boundaries.py::test_the_training_application_refuses_what_the_main_api_refuses`, `test_execution_authority_boundaries.py::test_the_training_copy_of_the_rules_agrees_with_the_main_one`
+- Tests: `test_execution_authority_boundaries.py::test_the_training_application_depends_on_nothing_its_image_may_lack`, `test_execution_authority_boundaries.py::test_the_training_application_refuses_what_the_main_api_refuses`, `test_execution_authority_boundaries.py::test_the_training_copy_of_the_rules_agrees_with_the_main_one`, `test_training.py::test_the_training_image_runs_the_schema_and_hashing_of_the_api_image`
 - Closed gaps: GAP-44 (medium)
 - Mutants: M-AUT21-01 to M-AUT21-06
 
@@ -2030,9 +2099,9 @@ The run lifecycle is one published language: every context uses the same status 
 Errors that reach a client or a persisted public field are fixed messages; raw internal exception text, hosts, credentials and other tenants' identifiers never leave the server.
 
 - Code: `apps/core/src/api/entities_api/utilities/safe_errors.py`, `apps/core/src/api/training/services/safe_errors.py`, `apps/core/src/api/entities_api/services/inference_usage_service.py::reserve_attempt`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py`, `apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py::failure_result`, `apps/core/src/api/entities_api/services/ingestion/lifecycle.py`, `packages/services/src/projectdavid_services/services/file_service.py`
-- Tests: `test_coding_model_calls.py::test_a_chat_that_core_does_not_send_whole_to_a_vision_model_ends_with_the_reason`, `test_error_text.py::test_a_dataset_that_cannot_be_prepared_tells_its_owner_only_words_written_for_them`, `test_error_text.py::test_a_disk_check_that_fails_reports_no_text_of_the_system_error`, `test_error_text.py::test_a_failed_provider_stream_reaches_the_run_and_its_stream_as_fixed_words`, `test_error_text.py::test_a_failure_planned_for_the_caller_keeps_its_own_words`, `test_error_text.py::test_a_failure_that_is_logged_is_not_returned`, `test_error_text.py::test_a_run_fails_even_when_the_reason_it_failed_cannot_be_stored`, `test_error_text.py::test_a_run_that_reaches_its_turn_limit_fails_with_its_fixed_words`, `test_error_text.py::test_a_search_service_that_fails_is_not_named_in_what_the_tool_returns`, `test_error_text.py::test_an_action_that_cannot_be_created_answers_with_a_fixed_message`, `test_error_text.py::test_an_engine_failure_that_cannot_be_recorded_still_reaches_the_stream`, `test_error_text.py::test_an_mcp_tool_that_fails_names_its_failure_by_class_and_nothing_else`, `test_error_text.py::test_an_unexpected_failure_of_the_engine_reaches_the_run_and_its_stream_as_fixed_words`, `test_error_text.py::test_only_words_raised_for_the_caller_pass_through_public_text`, `test_error_text.py::test_the_api_key_routes_answer_an_unexpected_failure_with_a_fixed_message`, `test_error_text.py::test_the_inference_route_answers_an_unexpected_failure_with_a_fixed_message`, `test_error_text.py::test_the_run_list_route_answers_an_unexpected_failure_with_a_fixed_message`, `test_error_text.py::test_the_tool_routes_answer_an_unexpected_failure_with_a_fixed_message`, `test_error_text.py::test_the_training_services_answer_an_unexpected_failure_with_a_fixed_message`, `test_execution_authority.py::test_a_vector_store_that_fails_is_not_described_in_what_file_search_returns`, `test_inference_accounting.py::test_an_attempt_belongs_to_its_owner_and_its_identity_is_immutable`, `test_knowledge.py::test_a_storage_failure_reaches_the_client_as_a_fixed_message`, `test_knowledge.py::test_ingestion_retries_with_backoff_then_fails_with_a_fixed_message`, `test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught`, `test_structure.py::test_the_training_application_imports_nothing_from_the_api_package`
+- Tests: `test_coding_model_calls.py::test_a_chat_that_core_does_not_send_whole_to_a_vision_model_ends_with_the_reason`, `test_error_text.py::test_a_dataset_that_cannot_be_prepared_tells_its_owner_only_words_written_for_them`, `test_error_text.py::test_a_disk_check_that_fails_reports_no_text_of_the_system_error`, `test_error_text.py::test_a_failed_provider_stream_reaches_the_run_and_its_stream_as_fixed_words`, `test_error_text.py::test_a_failure_planned_for_the_caller_keeps_its_own_words`, `test_error_text.py::test_a_failure_that_is_logged_is_not_returned`, `test_error_text.py::test_a_run_fails_even_when_the_reason_it_failed_cannot_be_stored`, `test_error_text.py::test_a_run_that_reaches_its_turn_limit_fails_with_its_fixed_words`, `test_error_text.py::test_a_search_service_that_fails_is_not_named_in_what_the_tool_returns`, `test_error_text.py::test_an_action_that_cannot_be_created_answers_with_a_fixed_message`, `test_error_text.py::test_an_engine_failure_that_cannot_be_recorded_still_reaches_the_stream`, `test_error_text.py::test_an_mcp_tool_that_fails_names_its_failure_by_class_and_nothing_else`, `test_error_text.py::test_an_unexpected_failure_of_the_engine_reaches_the_run_and_its_stream_as_fixed_words`, `test_error_text.py::test_only_words_raised_for_the_caller_pass_through_public_text`, `test_error_text.py::test_the_api_key_routes_answer_an_unexpected_failure_with_a_fixed_message`, `test_error_text.py::test_the_inference_route_answers_an_unexpected_failure_with_a_fixed_message`, `test_error_text.py::test_the_run_list_route_answers_an_unexpected_failure_with_a_fixed_message`, `test_error_text.py::test_the_tool_routes_answer_an_unexpected_failure_with_a_fixed_message`, `test_error_text.py::test_the_training_services_answer_an_unexpected_failure_with_a_fixed_message`, `test_execution_authority.py::test_a_vector_store_that_fails_is_not_described_in_what_file_search_returns`, `test_inference_accounting.py::test_an_attempt_belongs_to_its_owner_and_its_identity_is_immutable`, `test_knowledge.py::test_a_storage_failure_reaches_the_client_as_a_fixed_message`, `test_knowledge.py::test_ingestion_retries_with_backoff_then_fails_with_a_fixed_message`, `test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught`, `test_structure.py::test_the_training_application_imports_nothing_from_the_api_package`, `test_training.py::test_the_disk_preflight_tells_a_tenant_nothing_of_the_server`
 - Closed gaps: GAP-16 (medium), GAP-18 (medium), GAP-36 (low)
-- Mutants: M-ARC03-01 to M-ARC03-48
+- Mutants: M-ARC03-01 to M-ARC03-48, M-ARC03-90
 
 ### INV-ARC-04: architecture, enforced
 
@@ -2087,4 +2156,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | high | INV-IAM-17 | Erasure keeps old versions of files on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings` |
 
-The 138 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 143 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

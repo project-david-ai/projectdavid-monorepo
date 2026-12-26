@@ -341,6 +341,9 @@ class RegistryService:
             .all()
         )
 
+    def count_base_models(self) -> int:
+        return self.db.query(BaseModel).count()
+
     # ------------------------------------------------------------------
     # Deletion
     # ------------------------------------------------------------------

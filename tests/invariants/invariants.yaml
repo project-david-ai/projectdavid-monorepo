@@ -56,7 +56,7 @@ contexts:
     spec: specs/009-tool-integration
   training:
     name: Training
-    aggregates: [TrainingJob, FineTunedModel]
+    aggregates: [TrainingJob, FineTunedModel, Dataset, BaseModel, InferenceDeployment]
     spec: specs/010-training
   distribution:
     name: Distribution and licensing
@@ -1469,10 +1469,18 @@ invariants:
     kind: aggregate
     context: training
     aggregate: TrainingJob
-    rule: Cancellation never rewrites a finished job and is idempotent.
+    rule: >-
+      The status of a training job, and of a dataset's preparation, changes only from the status
+      that the change leaves: cancellation never rewrites a finished job and is idempotent, a
+      worker starts only a queued job and completes or fails only a job in progress, a job that
+      was cancelled gets no model, and a queue message delivered again runs nothing. The model's
+      owner is the job row's.
     status: enforced
     code:
       - apps/core/src/api/training/services/training_service.py::cancel_training_job
+      - apps/core/src/api/training/services/job_state.py::move
+      - apps/core/src/api/training/worker.py::process_job
+      - apps/core/src/api/training/services/dataset_service.py::prepare
   - id: INV-TRN-03
     kind: aggregate
     context: training
@@ -1482,13 +1490,148 @@ invariants:
       stateless mode and on the OpenAI-compatible route; for anyone else it is answered like an
       unknown model, and the deployment that serves it is not reached by its base model's name
       either. The platform's model server serves a deployment's adapter only under the fine-tuned
-      model's id or the deployment's own.
+      model's id or the deployment's own. A model that its owner deleted is served to nobody:
+      it is answered like an unknown one, and the deletion and the model server take its
+      deployments down.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/inference_resolver.py::usable_by
       - apps/core/src/api/entities_api/services/inference_resolver.py::InferenceResolver
       - apps/core/src/api/entities_api/services/stateless_inference_service.py::_resolve_vllm_target
       - apps/core/src/api/training/inference_worker.py::VLLMDeployment
+      - apps/core/src/api/training/services/job_state.py::take_down_model
+      - apps/core/src/api/training/services/model_registry_service.py::soft_delete_model
+      - apps/core/src/api/training/inference_worker.py::_cancel_deleted_models
+  - id: INV-TRN-04
+    kind: aggregate
+    context: training
+    aggregate: Dataset
+    rule: >-
+      A dataset names a live file of its own owner: registering one over another tenant's file, a
+      deleted one or one that does not exist answers 404 the same way, and nothing of training
+      (preparation, the worker's download, hard deletion) reads or changes a file that is not the
+      dataset owner's.
+    status: enforced
+    code:
+      - apps/core/src/api/training/services/dataset_service.py::owned_file
+      - apps/core/src/api/training/services/dataset_service.py::dataset_storage
+      - apps/core/src/api/training/services/dataset_service.py::create
+      - apps/core/src/api/training/services/dataset_service.py::_hard_delete
+      - apps/core/src/api/training/worker.py::process_job
+  - id: INV-TRN-05
+    kind: aggregate
+    context: training
+    aggregate: InferenceDeployment
+    rule: >-
+      Only an administrator changes what the deployment's GPUs serve and the base-model catalogue:
+      every route of the training application but its name and health authenticates (401 without a
+      key), and every route of it that changes something answers 403 to a tenant, except those that
+      change the caller's own datasets, jobs and model records. The legacy /v1/fine-tuned-models
+      routes are held to the same rule.
+    status: enforced
+    code:
+      - apps/core/src/api/training/routers/fine_tuned_models_router.py::get_admin_user_id
+      - apps/core/src/api/training/routers/deployments_router.py::_require_admin
+      - apps/core/src/api/training/routers/registry_router.py::_require_admin
+  - id: INV-TRN-06
+    kind: aggregate
+    context: training
+    aggregate: TrainingJob
+    rule: >-
+      Every training job and dataset preparation reaches a final state, also when its process
+      dies: the worker and the preparation keep a heartbeat, and within six minutes of its last
+      one the sweeper fails a job in progress or a preparation, cancels a cancelling job and
+      removes what the job had written. A queued job whose queue message was lost is queued again.
+    status: enforced
+    code:
+      - apps/core/src/api/training/services/liveness.py::sweep
+      - apps/core/src/api/training/services/liveness.py::Heartbeat
+      - apps/core/src/api/training/app.py::sweeper_loop
+      - apps/core/src/api/training/worker.py::process_job
+  - id: INV-TRN-07
+    kind: aggregate
+    context: training
+    aggregate: TrainingJob
+    rule: >-
+      Erasing an account leaves nothing of its training. The quarantine cancels its queued jobs,
+      asks running ones to stop and takes down the deployments of its fine-tuned models; no job
+      starts and no model is recorded for an account being erased. Erasure waits until no worker
+      or preparation is working for it, refuses while the adapter directory cannot be reached,
+      then removes adapters, deployments, models, jobs and datasets. The worker and the trainer
+      keep no copy of a dataset after its run.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/training_erasure.py::stop_training
+      - apps/core/src/api/entities_api/services/training_erasure.py::require_training_drain
+      - apps/core/src/api/entities_api/services/training_erasure.py::erase_training
+      - apps/core/src/api/entities_api/services/account_erasure.py::erase_user
+      - apps/core/src/api/training/worker.py::process_job
+      - apps/core/src/api/training/worker.py::remove_left_copies
+      - apps/core/src/api/training/unsloth_train.py::main
+  - id: INV-TRN-08
+    kind: aggregate
+    context: training
+    aggregate: Dataset
+    rule: >-
+      What one tenant's training costs the shared service is bounded. A dataset file over the
+      stated bytes is refused before it is registered or read whole, one over the stated records
+      fails its preparation; preparation validates off the event loop, a few at a time; a tenant
+      holds at most the stated number of unfinished jobs and of running preparations; a list
+      answers with at most 200 rows; and an instance releases the master lease only while it
+      holds it, and stops when it has lost it.
+    status: enforced
+    code:
+      - apps/core/src/api/training/services/limits.py::lock_owner
+      - apps/core/src/api/training/services/dataset_service.py::create
+      - apps/core/src/api/training/services/dataset_service.py::prepare
+      - apps/core/src/api/training/services/dataset_service.py::_run_preparation
+      - apps/core/src/api/training/services/training_service.py::create_training_job
+      - apps/core/src/api/training/services/lease_service.py::release_api_lease
+      - apps/core/src/api/training/app.py::lifespan
+      - apps/core/src/api/training/app.py::cluster_maintenance_loop
+  - id: INV-TRN-09
+    kind: aggregate
+    context: training
+    aggregate: Dataset
+    rule: >-
+      A tenant's datasets and fine-tuned model records are theirs alone: they read, list,
+      prepare, count and delete only their own, anyone else's is answered like an unknown one and
+      left as it is, and the total of a list is the number of the caller's rows that match it, not
+      the length of the page.
+    status: enforced
+    code:
+      - apps/core/src/api/training/services/dataset_service.py::get
+      - apps/core/src/api/training/services/dataset_service.py::_listed
+      - apps/core/src/api/training/services/model_registry_service.py::get_fine_tuned_model
+      - apps/core/src/api/training/services/model_registry_service.py::_listed
+      - apps/core/src/api/training/routers/datasets_router.py::list_datasets_endpoint
+  - id: INV-TRN-10
+    kind: aggregate
+    context: training
+    aggregate: InferenceDeployment
+    rule: >-
+      At most one deployment holds the GPU. An activation is refused while a deployment is
+      pending, active or cancelling, two that arrive at once are serialised, and a teardown is
+      reported cancelled only when Ray Serve no longer holds it and its GPU is free.
+    status: enforced
+    code:
+      - apps/core/src/api/training/services/activation.py::blocking_deployments
+      - apps/core/src/api/training/services/deployment_service.py::_ensure_activation_allowed
+      - apps/core/src/api/training/services/model_registry_service.py::_hold_the_gpu
+      - apps/core/src/api/training/inference_worker.py::reconcile
+  - id: INV-TRN-11
+    kind: aggregate
+    context: training
+    aggregate: TrainingJob
+    rule: >-
+      A training job is created only over an active dataset of its owner and a base model in the
+      local cache, and one whose queue push fails is failed; a dataset is not deleted while it is
+      prepared or while a job of it has not ended.
+    status: enforced
+    code:
+      - apps/core/src/api/training/services/training_service.py::create_training_job
+      - apps/core/src/api/training/services/training_service.py::_enqueue
+      - apps/core/src/api/training/services/dataset_service.py::_assert_deletable
   # ------------------------------------------------------------------ distribution
   - id: INV-DST-01
     kind: aggregate

@@ -43,6 +43,7 @@ from .ingestion.erasure_inventory import (
 from .ingestion.inventory import InventoryConflict
 from .request_activity import request_activity
 from .sandbox_drain import require_sandbox_drain
+from .training_erasure import erase_training, require_training_drain, stop_training
 
 TERMINAL = {"completed", "failed", "cancelled", "expired"}
 
@@ -191,6 +192,8 @@ def begin_erasure(user_id: str) -> str:
     # the sessions that hold them (T047); nothing waits for either.
     close_owner_later(user_id)
     forget_owner_later(user_id)
+    # Their training jobs and the deployments of their fine-tuned models stop (INV-TRN-07).
+    stop_training(user_id)
     # The owner's coding Runs stop now rather than when they would have ended (T086).
     cancel_coding_runs(user_id)
     return PENDING
@@ -273,18 +276,14 @@ def erase_user(storage, user_id: str) -> None:
         # These resource classes have external runtimes or artifacts
         # without a verified account-erasure acknowledgement.
         # Preserve their locators for reconciliation.
-        for name in (
-            "sandboxes",
-            "datasets",
-            "training_jobs",
-            "fine_tuned_models",
-        ):
+        for name in ("sandboxes",):
             table = tables[name]
 
             if db.execute(
                 select(table.c.id).where(table.c.user_id == user_id).limit(1)
             ).first():
                 _blocked()
+        require_training_drain(db, user_id)
 
         # -------------------------------------------------------------
         # Execution ledger and retention holds
@@ -431,6 +430,7 @@ def erase_user(storage, user_id: str) -> None:
         # Exceptions leave the pending receipt and relational data intact.
         _check_credential_boundary(db, tables, user_id)
         require_sandbox_drain(user_id)
+        erase_training(db, user_id)
         storage._erase_physical_files(db, user_id)
         storage._erase_vector_store_collections(db, user_id)
 

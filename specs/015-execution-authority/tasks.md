@@ -90,7 +90,7 @@ section 8.
 - [ ] T040 (M5) Run the read-only audit of old Run metadata against the production database and decide what to do with a row it names (this repository does not hold the database)
 - [ ] T041 (M12) Add `read_only` to the SDK's key creation (a release of the SDK)
 - [ ] T042 (M13) Remove the two webhook fields from the Assistant schemas and reserve the orchestration names there as well, if Core's checks should not be the only ones (releases of the common package)
-- [ ] T043 (M14) Decide whether the training image should move to the current ORM, which needs `bcrypt==4.0.1` where the image pins `bcrypt==3.2.0` (the image resolves an ORM from before the erasure receipts; nothing in this change depends on a newer one)
+- [X] T043 (M14) Decide whether the training image should move to the current ORM, which needs `bcrypt==4.0.1` where the image pins `bcrypt==3.2.0` (the image resolves an ORM from before the erasure receipts; nothing in this change depends on a newer one) [done 2026-12-26: it moves. `training_reqs_unhashed.txt` pins `projectdavid-orm==1.27.0`, `projectdavid-common==0.85.0` and `bcrypt==4.0.1`, the API image's; a pip dry run for Python 3.12 resolves them; `test_training.py` compares the pins (INV-AUT-21)]
 - [X] T044 (M15) Bring the README, ARCHITECTURE, MIGRATION and RELEASING documents in line with the repository after the cutover (they still say `main` is frozen, that a release plan only prints and that a catch-up import is to come); they are not instruction files and were outside the decision on M10 [done 2026-12-26: MIGRATION.md is kept as the dated record of the move and says so; RELEASING.md describes both release flows and the switches without stating their values]
 
 ## The coding agent's explorers (spec 016 T081)

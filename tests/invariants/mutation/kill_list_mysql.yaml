@@ -1,7 +1,7 @@
 # Required mutation kill list, the part that only a MySQL server can catch: faults in how two
 # requests take turns, which SQLite, where nobody waits for a lock, does not show
 # (specs/001-platform-baseline, T043; GAP-78). `run_kill_list.py --mysql` runs it, against the
-# server that INVARIANTS_MYSQL_URL names. The tests are in test_mysql_meetings.py; a mutant names
+# server that INVARIANTS_MYSQL_URL names. The tests are in the test_mysql_*.py modules; a mutant names
 # the one case of a test that meets it. Same schema as kill_list.yaml, whose header describes it.
 version: 1
 mutants:
@@ -145,3 +145,24 @@ mutants:
         replace: ""
     tests: ["test_mysql_meetings.py::test_the_revocation_of_a_provider_key_meets[a call begins with it]"]
     rationale: The revocation takes the key and then its owner, a call that begins with the key the other way round, and MySQL ends the revocation, so the secret stays.
+
+  # ---------------------------------------------------------------- INV-TRN-10: one deployment
+  - id: M-TRN10-01
+    invariant: INV-TRN-10
+    file: apps/core/src/api/training/services/activation.py
+    edits:
+      - find: "    db.query(BaseModel.id).order_by(BaseModel.id).with_for_update().all()\n"
+        replace: ""
+      - find: "        .with_for_update()\n"
+        replace: ""
+    tests: ["test_mysql_training.py::test_two_activations_at_once_leave_one_deployment[deployments]"]
+    rationale: Two activations both pass the check before either has inserted.
+
+  - id: M-TRN10-02
+    invariant: INV-TRN-10
+    file: apps/core/src/api/training/services/model_registry_service.py
+    edits:
+      - find: "        if blocking_deployments(self.db):\n"
+        replace: "        if False:\n"
+    tests: ["test_mysql_training.py::test_two_activations_at_once_leave_one_deployment[legacy]"]
+    rationale: A legacy activation adds its deployment beside one that arrived meanwhile.

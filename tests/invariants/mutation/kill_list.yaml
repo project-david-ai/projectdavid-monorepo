@@ -2881,8 +2881,8 @@ mutants:
     invariant: INV-ARC-03
     file: apps/core/src/api/training/worker.py
     edits:
-      - find: "job.last_error = _JOB_FAILED"
-        replace: "job.last_error = str(e)"
+      - find: "last_error=_JOB_FAILED,"
+        replace: "last_error=str(e),"
     tests: [test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
     rationale: A failed training job stores the raw text of the failure, with its command line, where its owner reads it.
 

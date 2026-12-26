@@ -806,6 +806,17 @@ class InferenceReconciler:
             .all()
         )
 
+    def _cancel_deleted_models(self, db: Session) -> None:
+        """Take down what serves a model that is deleted or gone, however that came about
+        (INV-TRN-03)."""
+        from projectdavid_common.schemas.enums import StatusEnum
+
+        for dep in self._get_pending_deployments(db):
+            model = dep.fine_tuned_model
+            if dep.fine_tuned_model_id and (model is None or model.deleted_at):
+                dep.status = StatusEnum.cancelling
+        db.commit()
+
     def _get_cancelling_deployments(self, db: Session) -> list:
         from projectdavid_common.schemas.enums import StatusEnum
 
@@ -1075,6 +1086,7 @@ class InferenceReconciler:
             # -----------------------------------------------------------------
             # Phase 1 — explicit cancellation always wins.
             # -----------------------------------------------------------------
+            self._cancel_deleted_models(db)
             cancelling = self._get_cancelling_deployments(db)
             applications = self._get_serve_applications()
             if applications is None:

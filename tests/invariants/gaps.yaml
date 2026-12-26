@@ -3880,6 +3880,141 @@ gaps:
     regression_tests:
       - test_sandbox.py::test_the_sandbox_image_holds_no_program_with_more_rights_than_its_user
 
+  - id: GAP-210
+    severity: critical
+    status: closed
+    title: A tenant could register another tenant's file as a dataset, train on it and delete it
+    invariants: [INV-TRN-04]
+    observed:
+      - apps/core/src/api/training/services/dataset_service.py::create
+      - apps/core/src/api/training/services/dataset_service.py::_hard_delete
+      - apps/core/src/api/training/worker.py::process_job
+    impact: >-
+      Registration took any file id. Preparation and the worker read the storage record of that
+      id and trained on it, and a hard delete of the dataset marked the file deleted, so another
+      tenant who knew the id copied the file into their own model and removed it.
+    remediation: >-
+      Register, prepare, train and delete only over a live file of the dataset's owner.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 010 T008): registration answers 404 unless the file is live and the
+      caller's, preparation and the worker read a dataset's bytes only through the owner check,
+      and a hard delete marks only the owner's own file. A row written before this that names
+      another owner's file fails at preparation and training, and deleting it leaves the file.
+    regression_tests:
+      - test_training.py::test_a_dataset_is_registered_only_over_a_live_file_of_its_owner
+      - test_training.py::test_training_reads_and_deletes_only_a_file_of_the_datasets_owner
+
+  - id: GAP-211
+    severity: high
+    status: closed
+    title: Anyone could take down or replace what the deployment served through the legacy model routes
+    invariants: [INV-TRN-05]
+    observed:
+      - apps/core/src/api/training/routers/fine_tuned_models_router.py::deactivate_model_endpoint
+      - apps/core/src/api/training/services/model_registry_service.py::deactivate_all_models
+    impact: >-
+      Two legacy routes that delete deployments asked for no key, and three more took any key, so
+      one tenant, or anyone who reached the gateway, removed every deployment or replaced it with
+      their own.
+    remediation: >-
+      Require an administrator on every route that changes a deployment.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 010 T009): the five lifecycle routes of /v1/fine-tuned-models require
+      an administrator; they are kept for the SDK's deprecated client.models calls. The unused
+      services/fine_tuned_models_router.py is removed.
+    regression_tests:
+      - test_training.py::test_every_training_route_authenticates_and_only_an_administrator_changes_serving
+      - test_training.py::test_the_legacy_activation_and_teardown_still_serve_an_administrator
+
+  - id: GAP-212
+    severity: high
+    status: closed
+    title: A cancelled training job could complete with a model, and a finished one stay cancelling
+    invariants: [INV-TRN-02]
+    observed:
+      - apps/core/src/api/training/worker.py::process_job
+      - apps/core/src/api/training/services/training_service.py::cancel_training_job
+    impact: >-
+      The worker checked for a cancel and then wrote the status, and wrote the outcome without
+      looking, while the cancel read and then wrote. A cancel answered as done could end as
+      completed with a model, a job that ended in between stayed cancelling for ever and held its
+      dataset, a redelivered message ran a finished job again, and the model's owner came from the
+      queue message.
+    remediation: >-
+      Make every change conditional on the status it leaves, and take the owner from the job row.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 010 T010): every change of a job's and a preparation's status is one
+      conditional update (`job_state.move`), the claim takes only a queued job, completion and
+      failure only one in progress, the cancel reads again when it lost, and the owner is the job
+      row's.
+    regression_tests:
+      - test_training.py::test_a_cancel_that_meets_the_worker_answers_with_what_is_stored
+      - test_training.py::test_a_job_that_was_cancelled_is_neither_started_nor_completed
+      - test_training.py::test_a_message_delivered_again_runs_nothing_and_the_owner_is_the_jobs
+
+  - id: GAP-219
+    severity: high
+    status: closed
+    title: A training job or preparation whose process died stayed unfinished for ever
+    invariants: [INV-TRN-06]
+    observed:
+      - apps/core/src/api/training/worker.py::process_job
+      - apps/core/src/api/training/services/dataset_service.py::prepare
+    impact: >-
+      The worker popped a message before it ran the job and nothing reaped a job left in
+      progress; a preparation was a task of the API process that nothing watched. A job or dataset
+      whose process stopped stayed in progress or processing, the dataset could not be deleted,
+      and a lost message left a job queued for ever.
+    remediation: >-
+      Heartbeats on claimed jobs and preparations, a sweeper that ends the stopped ones and queues
+      a lost job again.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 010 T011): the worker and the preparation touch their row every 30
+      seconds, the training API sweeps every minute and ends what has been silent for five
+      (conditional on that age), removes a stopped job's partial adapter, and queues a queued job
+      again whose message is not in the queue. It reaches a deployment with the next release of
+      the training images.
+    regression_tests:
+      - test_training.py::test_a_job_whose_worker_stops_fails_and_leaves_nothing
+      - test_training.py::test_a_job_that_is_worked_on_keeps_its_heartbeat
+      - test_training.py::test_a_preparation_that_stops_fails_and_can_be_started_again
+      - test_training.py::test_a_queued_job_whose_message_was_lost_is_queued_again
+
+  - id: GAP-213
+    severity: high
+    status: closed
+    title: An account that had ever trained could not be erased, and training copies of its data stayed
+    invariants: [INV-TRN-07]
+    observed:
+      - apps/core/src/api/entities_api/services/account_erasure.py::erase_user
+      - apps/core/src/api/training/unsloth_train.py::main
+    impact: >-
+      Erasure refused while a dataset, training job or fine-tuned model row existed and nothing
+      removed them, not even the owner's own deletes, so the account could never be erased. Its
+      jobs went on running under the quarantine, the trainer cached a copy of the dataset in the
+      shared Hugging Face cache and wrote checkpoints to /tmp/outputs, and neither was removed.
+    remediation: >-
+      A training step in the erasure: stop at the quarantine, wait for the work to end, remove
+      the adapters and the rows; keep the trainer's copies in a per-run scratch directory.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 010 T012): training_erasure stops the account's jobs and
+      deployments at the quarantine and erase_user waits for them, removes the adapter
+      directories and the four kinds of row, and refuses while the shared directory is missing.
+      The worker starts no job and records no model for an account being erased, and the
+      trainer's dataset cache and output live in a per-run directory that is removed.
+    regression_tests:
+      - test_training.py::test_erasure_removes_every_trace_of_an_accounts_training
+      - test_training.py::test_the_quarantine_stops_training_and_erasure_waits_for_its_end
+      - test_training.py::test_erasure_refuses_while_the_adapter_directory_cannot_be_reached
+      - test_training.py::test_no_training_starts_or_yields_a_model_for_an_account_being_erased
+      - test_training.py::test_the_worker_leaves_no_copy_of_a_dataset_behind
+      - test_training.py::test_the_trainer_keeps_its_copies_of_the_data_in_the_runs_scratch
+
   - id: GAP-214
     severity: critical
     status: closed

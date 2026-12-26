@@ -1856,6 +1856,27 @@ def test_a_fine_tuned_model_is_resolved_only_for_its_owner_on_every_path(
     assert _run_path_target("vllm/org/base-model", stranger.id) == [CONFIGURED]
 
 
+@pytest.mark.invariant("INV-TRN-03")
+def test_a_deleted_fine_tuned_model_is_answered_like_an_unknown_one(world, monkeypatch):
+    monkeypatch.setenv("OPENAI_COMPAT_SOURCES", "local")
+    model, url = _fine_tuned(world)
+    adapter = world.db.get(FineTunedModel, model.removeprefix("vllm/"))
+    adapter.deleted_at = 1
+    world.db.commit()
+
+    # Its deployment row still stands, as it does until the model server has taken it down.
+    with _client() as client:
+        listed = client.get("/v1/models", headers=_auth(world.key)).json()["data"]
+    assert model not in {entry["id"] for entry in listed}
+    deleted = _complete(world, model=model)
+    unknown = _complete(world, model="vllm/ftm_noSuchAdapter")
+    assert deleted.status_code == unknown.status_code == 404
+    assert deleted.json() == unknown.json()
+    assert world.local.calls == []
+    assert _run_path_target(model, world.owner.id) == []
+    assert _stateless_target(model, world.owner.id) == []
+
+
 # --------------------------------------------------------------------------- INV-INF-15
 # OpenAI's Responses API on the route (spec 016, T048): the same completion in another dialect.
 def _respond(world, body=None, *, key=None, headers=None, **fields):
