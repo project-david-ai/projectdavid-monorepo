@@ -23,8 +23,12 @@ from fastapi import HTTPException
 
 # Written by the engine when it delegates work to a child Run, or when a Run starts. Read by
 # the engine as its own bookkeeping. Never a client field.
+#: Who executes the Run now and when it was last seen (``services/run_claim.py``, INV-RUN-13).
+EXECUTION_CLAIM_KEY = "execution_claim"
+
 ENGINE_OWNED_RUN_METADATA: frozenset[str] = frozenset(
     {
+        EXECUTION_CLAIM_KEY,
         "batfish_owner_user_id",
         "scratch_pad_thread",
         "root_run_id",

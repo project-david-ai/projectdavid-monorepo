@@ -11,17 +11,17 @@ Aggregates: Run.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 12 | 0 | 0 | 12 |
+| aggregate | 13 | 0 | 0 | 13 |
 | process | 4 | 1 | 0 | 5 |
-| **all** | 16 | 1 | 0 | 17 |
+| **all** | 17 | 1 | 0 | 18 |
 
-77 test functions prove them, 1 open gap touches them (12 closed) and 210 mutants are required to be killed.
+86 test functions prove them, 1 open gap touches them (13 closed) and 220 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_agent_harness.py test_coding_agent.py test_coding_condensation.py test_coding_model_calls.py test_coding_reply_ends.py test_mysql_meetings.py test_prompt_cache.py test_run_completion.py test_run_record_locks.py test_runs.py test_tool_history.py test_tooling.py
+python -m pytest test_agent_harness.py test_coding_agent.py test_coding_condensation.py test_coding_model_calls.py test_coding_reply_ends.py test_mysql_meetings.py test_mysql_run_claim.py test_prompt_cache.py test_run_completion.py test_run_execution.py test_run_record_locks.py test_runs.py test_tool_history.py test_tooling.py
 python mutation/run_kill_list.py --context runs
 python -m pytest test_registry.py
 ```
@@ -132,6 +132,15 @@ A stop of the API in order, as at a release or a restart, leaves no Run behind t
 - Closed gaps: GAP-132 (high)
 - Mutants: M-RUN12-01 to M-RUN12-05
 
+### INV-RUN-13: aggregate Run, enforced
+
+A Run is executed by one inference request at a time, and never after it has ended. The completions route takes a claim of the Run under its row lock before anything runs, renews it while the request executes and drops it at the request's end; a second request is refused with 409 before it calls a model, and so is a request for a completed, failed, cancelled or expired Run. The claim of a worker that was killed expires as a lease does, and no client writes or reads it. A Run that waits for its client may be asked again while the request that asked is still ending: that one waits for it.
+
+- Code: `apps/core/src/api/entities_api/services/run_claim.py::take`, `apps/core/src/api/entities_api/services/run_claim.py::RunClaim`, `apps/core/src/api/entities_api/routers/inference_router.py::completions`, `apps/core/src/api/entities_api/services/run_metadata_policy.py::reject_engine_owned_metadata`
+- Tests: `test_mysql_run_claim.py::test_two_requests_that_claim_one_run_at_once_get_it_once`, `test_run_execution.py::test_a_client_that_left_before_the_execution_began_holds_nothing`, `test_run_execution.py::test_a_request_renews_its_claim_while_it_executes`, `test_run_execution.py::test_a_run_that_has_ended_is_not_executed_again`, `test_run_execution.py::test_a_run_that_is_held_while_it_executes_is_refused_at_once`, `test_run_execution.py::test_a_run_that_waits_for_its_client_is_handed_on_once_its_request_has_ended`, `test_run_execution.py::test_a_second_request_for_a_run_is_refused_before_it_calls_a_model`, `test_run_execution.py::test_the_claim_is_the_engines_alone`, `test_run_execution.py::test_the_claim_of_a_worker_that_was_lost_runs_out`
+- Closed gaps: GAP-161 (high)
+- Mutants: M-RUN13-01 to M-RUN13-10
+
 ### PI-01: process across identity, runs, enforced
 
 Run admission takes the account quarantine fence before any other check (lock order user, receipt, thread), so an account under erasure cannot start work.
@@ -218,6 +227,7 @@ Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-ba
 | GAP-117 | high | INV-RUN-09 | On Llama models a call that came as data was lost, and the Run was completed after its first reply | Closed 2026-12-23 (spec 005 T061), found when the whole stack ran one coding task on every kind of model. The worker takes the calls that come as data, reads the text where none did, and hands a coding Run's cut-off call to the engine (INV-COD-11). Every worker that offers its tools as data is played with both forms of a call now; they had been played with calls written as text alone. | `test_run_completion.py::test_a_worker_that_offers_its_tools_as_data_takes_the_calls_that_come_as_data` |
 | GAP-122 | medium | INV-RUN-11 | Core's log held every conversation with two kinds of model, and what the tools for code ran | Closed 2026-12-23 (spec 005 T062), found in Core's log after the whole stack had run one task on every kind of model. The lines name the number of messages and the size of a call, a command or an output, and of what the sandbox says of a failure its own words, before what it quotes. Of a file they name the id, and of a connection or a store that failed the kind of the failure. The rule for the workers' log calls among Core's own tests, which had read six workers, reads all of them. Completed the same day (005 T064): what a cloud provider answered to a request that it refused stood whole in an error, and so in the log; all servers are quoted by one function now. | `test_coding_reply_ends.py::test_the_log_holds_nothing_of_what_a_run_says_or_is_told`, `test_coding_reply_ends.py::test_the_log_holds_nothing_of_a_chat`, `test_coding_reply_ends.py::test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal`, `test_coding_reply_ends.py::test_the_log_holds_nothing_of_what_a_runs_commands_are_and_print`, `test_coding_reply_ends.py::test_the_log_holds_nothing_of_what_the_interpreter_says_of_a_failure`, `test_tooling.py::test_the_log_says_nothing_of_what_a_command_or_a_program_was_or_wrote` |
 | GAP-132 | high | INV-RUN-12 | A stop of Core left every reply that was being written in progress, and its thread took no further Run | Closed 2026-12-23 (spec 005 T065). Open replies have four seconds to end, the server cancels the rest, and Core waits up to four more until each has ended its Run as cancelled. Seen on the whole stack before and after, for a chat, coding Runs with and without a watcher, and one in the middle of a command. A process that is killed or lost still leaves its Runs; a Run that an older version left is freed by its owner's cancel. | `test_coding_agent.py::test_a_stop_of_core_lets_every_open_reply_end_its_run`, `test_coding_agent.py::test_a_stop_of_core_does_not_wait_for_ever`, `test_coding_agent.py::test_the_api_stops_within_the_time_that_a_container_is_given` |
+| GAP-161 | high | INV-RUN-13 | Two inference requests for one Run both executed it | Closed 2026-12-26 (spec 005 T067 and T074): the route takes a claim of the Run under its row lock, renews it while the request executes and drops it at the end; a second request, and one for an ended Run, is refused with 409 before any model call. | `test_run_execution.py::test_a_second_request_for_a_run_is_refused_before_it_calls_a_model`, `test_run_execution.py::test_a_run_that_has_ended_is_not_executed_again` |
 
 ## Required mutants
 
@@ -330,6 +340,7 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-PI17-10 | PI-17 | `apps/core/src/api/entities_api/clients/ollama_client.py` | Arguments that encode no JSON object are sent as `{}`, so the model's history shows a call it did not write (GAP-51). | `test_arguments_that_ollama_cannot_read_are_never_sent` |
 | M-PI19-01 | PI-19 | `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py` | A coding Run's context goes through the legacy truncation, which leaves out the task first. | `test_every_context_of_two_coding_runs_keeps_the_task_the_request_and_whole_exchanges` |
 | M-RUN-45 | INV-RUN-01 | `apps/core/src/api/entities_api/services/erasure_state.py`, `apps/core/src/api/entities_api/services/runs_service.py` | A finished Run goes back to work beside one that is being admitted, so the thread has two active Runs. | `test_two_that_start_work_on_a_thread_meet[admission-return_to_work]` |
+| M-RUN13-10 | INV-RUN-13 | `apps/core/src/api/entities_api/routers/inference_router.py` | Two requests read the Run before either wrote its claim, and both execute it. | `test_two_requests_that_claim_one_run_at_once_get_it_once` |
 | M-RUN08-01 | INV-RUN-08 | `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py` | Each Run of a chat is told its own second, so none begins like the one before it (GAP-87). | `test_each_run_of_a_chat_goes_on_from_all_that_the_one_before_was_sent[ergo]`, `test_the_clock_is_the_runs_start_and_names_the_hour_where_a_prompt_is_served_again` |
 | M-RUN08-02 | INV-RUN-08 | `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py` | Every model is told the hour alone, also where no host could serve anything again for it. | `test_the_clock_is_the_runs_start_and_names_the_hour_where_a_prompt_is_served_again` |
 | M-RUN08-03 | INV-RUN-08 | `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py` | Ergo's worker, which has no such flag, goes on telling every Run its own second. | `test_each_run_of_a_chat_goes_on_from_all_that_the_one_before_was_sent[ergo]` |
@@ -417,6 +428,15 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-PI13-46 | PI-13 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py` | The vLLM worker tells the client that the Run is complete at the end of such a turn. | `test_only_a_whole_reply_ends_a_coding_run[vllm]` |
 | M-RUN-43 | INV-RUN-04 | `apps/core/src/api/entities_api/services/runs_service.py` | The refusal that the engine met is stored as the failure of a Run that its owner cancelled. | `test_a_cancel_that_the_engine_meets_at_its_own_write_is_no_failure_of_the_run`, `test_a_failure_that_waited_for_the_cancel_is_not_written` |
 | M-RUN-44 | INV-RUN-04 | `apps/core/src/api/entities_api/services/runs_service.py` | The write does not wait for the cancel that is under way, so it finds the Run at work and leaves the text of a failure in the cancelled Run. | `test_a_failure_that_waited_for_the_cancel_is_not_written` |
+| M-RUN13-01 | INV-RUN-13 | `apps/core/src/api/entities_api/services/run_claim.py` | No claim is checked, so two requests for one Run call the model twice. | `test_a_second_request_for_a_run_is_refused_before_it_calls_a_model` |
+| M-RUN13-02 | INV-RUN-13 | `apps/core/src/api/entities_api/services/run_claim.py` | A request executes a Run that has ended. | `test_a_run_that_has_ended_is_not_executed_again` |
+| M-RUN13-03 | INV-RUN-13 | `apps/core/src/api/entities_api/services/run_claim.py` | The claim of a killed worker never expires, and its Run can never be executed again. | `test_the_claim_of_a_worker_that_was_lost_runs_out` |
+| M-RUN13-04 | INV-RUN-13 | `apps/core/src/api/entities_api/services/run_claim.py` | A request that executes for longer than the stall window loses its claim to another one. | `test_a_request_renews_its_claim_while_it_executes` |
+| M-RUN13-05 | INV-RUN-13 | `apps/core/src/api/entities_api/services/run_claim.py` | A client that answers before its request has ended is refused. | `test_a_run_that_waits_for_its_client_is_handed_on_once_its_request_has_ended` |
+| M-RUN13-06 | INV-RUN-13 | `apps/core/src/api/entities_api/services/run_claim.py` | A request waits for a Run that another one is executing instead of being refused. | `test_a_run_that_is_held_while_it_executes_is_refused_at_once` |
+| M-RUN13-07 | INV-RUN-13 | `apps/core/src/api/entities_api/routers/inference_router.py` | A request that has ended keeps the Run. | `test_a_second_request_for_a_run_is_refused_before_it_calls_a_model` |
+| M-RUN13-08 | INV-RUN-13 | `apps/core/src/api/entities_api/routers/inference_router.py` | A client that left before the execution began holds the Run until its claim expires. | `test_a_client_that_left_before_the_execution_began_holds_nothing` |
+| M-RUN13-09 | INV-RUN-13 | `apps/core/src/api/entities_api/services/run_metadata_policy.py` | A client writes the claim, and so takes it from the request that executes the Run. | `test_the_claim_is_the_engines_alone` |
 | M-RUN11-21 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A provider that quotes the request which it refuses writes the owner's task into the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
 | M-RUN11-22 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A provider that names the key which it does not accept writes the owner's key into the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
 | M-RUN11-23 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A secret that a server names as one stands in the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[vllm]` |

@@ -18,7 +18,7 @@ and access ([002](../002-identity-access/spec.md)), threads from Conversation
 ([004](../004-agent-configuration/spec.md)); it publishes the run status language that the
 execution ledger ([006](../006-execution-ledger/spec.md)), accounting
 ([007](../007-inference-accounting/spec.md)) and the SDK ([012](../012-client-sdk/spec.md))
-follow. Its rules are the invariants `INV-RUN-01` to `INV-RUN-12` and the process invariants
+follow. Its rules are the invariants `INV-RUN-01` to `INV-RUN-13` and the process invariants
 `PI-01`, `PI-12`, `PI-13`, `PI-17` and `PI-19` in [contracts/invariants.md](contracts/invariants.md),
 proved by tests in `tests/invariants/test_runs.py`, for INV-RUN-08
 `tests/invariants/test_prompt_cache.py`, for INV-RUN-09 and PI-13
@@ -79,7 +79,7 @@ does_not_block or resume or admission or server_assigned or effective_model"`.
    names another model, **Then** 409 (FR-018).
 7. (from dev at e0e16e4) **Given** a run that one inference request is executing, or a run that has
    ended, **When** another inference request asks for it, **Then** it is refused before a model is
-   called (FR-019). Not met at e0e16e4 outside Agent Mode: T067, T074.
+   called (FR-019). Outside Agent Mode this holds since 2026-12-26 (T067, T074; GAP-161 closed).
 8. (from dev at e0e16e4) **Given** an explicit reasoning effort that the run's model does not
    support, **When** the run is requested, **Then** admission answers 422; **Given** an Assistant's
    default that it does not support, **Then** the run records none (FR-020).
@@ -609,8 +609,12 @@ invariant of this context covers the story.
   admission" and needs restating (proposed). Proof: `apps/core/tests/unit/test_run_model_authority.py`.
 - **FR-019** (one execution, from dev at e0e16e4): A run MUST be executed by one inference request at a
   time and never after it has ended: a second request, and a request for a completed, failed, cancelled
-  or expired run, MUST be refused (409) before a model is called. Agent Mode has the first half by the
-  harness's lease (INV-HRN-08 of [014](../014-agent-harness/spec.md)). Not met at e0e16e4: T067, T074.
+  or expired run, MUST be refused (409) before a model is called. The completions route takes a claim of
+  the run under its row lock, renews it while the request executes and drops it at the end; the claim of
+  a killed worker expires as the harness's lease does (INV-HRN-08 of
+  [014](../014-agent-harness/spec.md)). A run that waits for its client may be asked again while the
+  request that asked is still ending: that one waits for it. Invariant: INV-RUN-13 (since 2026-12-26,
+  GAP-161 closed).
 - **FR-020** (a run's own settings, from dev at e0e16e4): `instructions` that are not blank replace the
   Assistant's for the run (the research supervisor takes its own). An explicit reasoning effort MUST be
   one that the run's model supports (422), an inherited one that is not is dropped, and the effort of a

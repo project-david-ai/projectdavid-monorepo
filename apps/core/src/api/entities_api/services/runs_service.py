@@ -24,6 +24,7 @@ from src.api.entities_api.services import coding_tool
 from src.api.entities_api.services.assistant_access import assert_assistant_access
 from src.api.entities_api.services.erasure_state import require_mutable_user
 from src.api.entities_api.services.run_metadata_policy import (
+    EXECUTION_CLAIM_KEY,
     reject_engine_owned_fields,
     reject_engine_owned_metadata,
 )
@@ -134,7 +135,12 @@ class RunService:
             max_completion_tokens=r.max_completion_tokens,
             max_prompt_tokens=r.max_prompt_tokens,
             reasoning_effort=getattr(r, "reasoning_effort", None),
-            meta_data=self._ensure_dict(r.meta_data),
+            # Without the claim of the request that executes the Run, which no reader needs.
+            meta_data={
+                key: value
+                for key, value in self._ensure_dict(r.meta_data).items()
+                if key != EXECUTION_CLAIM_KEY
+            },
             model=to_public_model_id(r.model or "") if public else (r.model or ""),
             object=r.object or "thread.run",
             parallel_tool_calls=bool(r.parallel_tool_calls),

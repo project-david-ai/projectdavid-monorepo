@@ -3855,6 +3855,30 @@ gaps:
       tests of its own accord has not been measured with a real model since.
     regression_tests:
       - test_coding_check.py::test_the_model_is_sent_what_an_earlier_releases_test_run_found_and_never_its_call
+  - id: GAP-161
+    severity: high
+    status: closed
+    title: Two inference requests for one Run both executed it
+    invariants: [INV-RUN-13]
+    observed:
+      - apps/core/src/api/entities_api/routers/inference_router.py::completions
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
+    impact: >-
+      Outside Agent Mode the completions route checked no status and took no claim: two concurrent
+      requests made two billed model calls and two replies, and with a tool call two manifests and two
+      pending Actions for one call id, so a side effect could be done twice. A request for a finished
+      Run got 200 and a broken stream.
+    remediation: >-
+      Let one request execute a Run at a time and none after it has ended.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 005 T067 and T074): the route takes a claim of the Run under its row lock,
+      renews it while the request executes and drops it at the end; a second request, and one for an
+      ended Run, is refused with 409 before any model call.
+    regression_tests:
+      - test_run_execution.py::test_a_second_request_for_a_run_is_refused_before_it_calls_a_model
+      - test_run_execution.py::test_a_run_that_has_ended_is_not_executed_again
+
   - id: GAP-207
     severity: medium
     status: closed

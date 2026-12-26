@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 198 | 1 | 0 | 199 |
+| aggregate | 199 | 1 | 0 | 200 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 227 | 2 | 0 | 229 |
+| **all** | 228 | 2 | 0 | 230 |
 
-1350 test functions prove them, 141 gaps are registered (3 open, 138 closed) and 3262 mutants are required to be killed.
+1359 test functions prove them, 142 gaps are registered (3 open, 139 closed) and 3272 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -407,6 +407,15 @@ A stop of the API in order, as at a release or a restart, leaves no Run behind t
 - Tests: `test_coding_agent.py::test_a_stop_of_core_does_not_wait_for_ever`, `test_coding_agent.py::test_a_stop_of_core_lets_every_open_reply_end_its_run`, `test_coding_agent.py::test_the_api_stops_within_the_time_that_a_container_is_given`, `test_coding_agent.py::test_the_development_example_stops_within_the_same_time`
 - Closed gaps: GAP-132 (high)
 - Mutants: M-RUN12-01 to M-RUN12-05
+
+### INV-RUN-13: aggregate Run, enforced
+
+A Run is executed by one inference request at a time, and never after it has ended. The completions route takes a claim of the Run under its row lock before anything runs, renews it while the request executes and drops it at the request's end; a second request is refused with 409 before it calls a model, and so is a request for a completed, failed, cancelled or expired Run. The claim of a worker that was killed expires as a lease does, and no client writes or reads it. A Run that waits for its client may be asked again while the request that asked is still ending: that one waits for it.
+
+- Code: `apps/core/src/api/entities_api/services/run_claim.py::take`, `apps/core/src/api/entities_api/services/run_claim.py::RunClaim`, `apps/core/src/api/entities_api/routers/inference_router.py::completions`, `apps/core/src/api/entities_api/services/run_metadata_policy.py::reject_engine_owned_metadata`
+- Tests: `test_mysql_run_claim.py::test_two_requests_that_claim_one_run_at_once_get_it_once`, `test_run_execution.py::test_a_client_that_left_before_the_execution_began_holds_nothing`, `test_run_execution.py::test_a_request_renews_its_claim_while_it_executes`, `test_run_execution.py::test_a_run_that_has_ended_is_not_executed_again`, `test_run_execution.py::test_a_run_that_is_held_while_it_executes_is_refused_at_once`, `test_run_execution.py::test_a_run_that_waits_for_its_client_is_handed_on_once_its_request_has_ended`, `test_run_execution.py::test_a_second_request_for_a_run_is_refused_before_it_calls_a_model`, `test_run_execution.py::test_the_claim_is_the_engines_alone`, `test_run_execution.py::test_the_claim_of_a_worker_that_was_lost_runs_out`
+- Closed gaps: GAP-161 (high)
+- Mutants: M-RUN13-01 to M-RUN13-10
 
 ### PI-01: process across identity, runs, enforced
 
@@ -2087,4 +2096,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | high | INV-IAM-17 | Erasure keeps old versions of files on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings` |
 
-The 138 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 139 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

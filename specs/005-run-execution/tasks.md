@@ -313,7 +313,7 @@ write that loses the engine's keys is T020 of [006](../006-execution-ledger/task
   through an HTTP client that the class cannot make (:442). Done when: the model is served by a path of the
   engine (or refused at admission and before the stream), and a test runs it to `completed` and to `failed`
   per FR-015, US5/AC6 (contradicts). Verified: probe (route and class).
-- [ ] T067 HIGH [US1] GAP-161: two inference requests for one run both execute. Outside Agent Mode
+- [X] T067 HIGH [US1] GAP-161: two inference requests for one run both execute. Outside Agent Mode
   `routers/inference_router.py` checks no status and takes no claim, and the engine claims a lease only for
   Agent Mode (`orchestration/engine/orchestrator_core.py:1035-1048`): two concurrent requests made two
   billed model calls and two replies, and with a tool call two `tool_call_manifest` frames and two pending
@@ -321,7 +321,7 @@ write that loses the engine's keys is T020 of [006](../006-execution-ledger/task
   every run is claimed by one worker at a time (the harness's lease or a claim like it, taken under the
   Run's row), the second request answers 409 before a model call, a killed worker's claim expires, and a
   test with two requests proves it on SQLite and MySQL per FR-019, proposed INV-RUN-13 (missing). Verified:
-  probe (two requests, with and without a tool call).
+  probe (two requests, with and without a tool call). [done 2026-12-26: `services/run_claim.py`, the completions route; `test_run_execution.py`, `test_mysql_run_claim.py`; M-RUN13-01 to M-RUN13-10; GAP-161 closed]
 - [ ] T068 HIGH [US11] GAP-162: a tool call can stay in a thread without a result, and every later request
   sends it alone. (a) The owner cancels, or the purge removes, a run that waits for a client's result: the
   next run of the thread sent `assistant` with `tool_calls` and no `tool` message. (b) The research tool
@@ -365,11 +365,11 @@ write that loses the engine's keys is T020 of [006](../006-execution-ledger/task
   that can run a research role is judged by the research branch, or such a run is refused in fixed words,
   with a test over every worker per FR-024, proposed INV-RUN-15 (partial). Verified: probe (default,
   hermes, llama; qwen and deepseek fail as they should).
-- [ ] T074 LOW [US1] A completed, failed, cancelled or expired run is accepted by `/v1/completions`: the
+- [X] T074 LOW [US1] A completed, failed, cancelled or expired run is accepted by `/v1/completions`: the
   stream answers 200 and then breaks off with no frame and no `[DONE]`, and the buffered form raises
   `CancelledError` out of the route (`routers/inference_router.py`; the engine refuses at
   `orchestrator_core.py:822`). Done when: both answer 409 before anything is opened, with a test per FR-019
-  (missing). Verified: probe.
+  (missing). Verified: probe. [done 2026-12-26 with T067: 409 with fixed words before anything is opened]
 - [ ] T075 LOW [US2] GAP-169: the failure codes are guesses. `utilities/safe_errors.py:203`
   (`terminal_error_code`) reads `max_tokens`, `(length)` or "context window" anywhere in an exception's
   text, so a provider's refusal of a request is reported as `output_limit_exceeded`; `OutputLimitExceeded`,

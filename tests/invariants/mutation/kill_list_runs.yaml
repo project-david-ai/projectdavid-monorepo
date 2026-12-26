@@ -1,0 +1,86 @@
+# Required mutation kill list of the run execution rules that the 2026-12-26 convergence added
+# (specs/005-run-execution, specs/006-execution-ledger). Same schema as kill_list.yaml, whose
+# header describes it.
+version: 1
+mutants:
+  # ---------------------------------------------------------------- INV-RUN-13: one request at a time
+  - id: M-RUN13-01
+    invariant: INV-RUN-13
+    file: apps/core/src/api/entities_api/services/run_claim.py
+    edits:
+      - find: "    if _live(meta.get(EXECUTION_CLAIM_KEY)):\n        raise Claimed(status)\n"
+        replace: ""
+    tests: ["test_run_execution.py::test_a_second_request_for_a_run_is_refused_before_it_calls_a_model"]
+    rationale: No claim is checked, so two requests for one Run call the model twice.
+
+  - id: M-RUN13-02
+    invariant: INV-RUN-13
+    file: apps/core/src/api/entities_api/services/run_claim.py
+    edits:
+      - find: "    if status in ENDED_STATUSES:\n        raise HTTPException(status_code=409, detail=TEXT_ENDED)\n"
+        replace: ""
+    tests: [test_run_execution.py::test_a_run_that_has_ended_is_not_executed_again]
+    rationale: A request executes a Run that has ended.
+
+  - id: M-RUN13-03
+    invariant: INV-RUN-13
+    file: apps/core/src/api/entities_api/services/run_claim.py
+    edits:
+      - find: "    return time.time() - int(claim.get(\"seen_at\") or 0) <= lease.stall_seconds()\n"
+        replace: "    return True\n"
+    tests: [test_run_execution.py::test_the_claim_of_a_worker_that_was_lost_runs_out]
+    rationale: The claim of a killed worker never expires, and its Run can never be executed again.
+
+  - id: M-RUN13-04
+    invariant: INV-RUN-13
+    file: apps/core/src/api/entities_api/services/run_claim.py
+    edits:
+      - find: "                if not await run_tracked_sync(\n                    _write, self.run_id, self.holder, drop=False\n                ):\n                    return\n"
+        replace: "                return\n"
+    tests: [test_run_execution.py::test_a_request_renews_its_claim_while_it_executes]
+    rationale: A request that executes for longer than the stall window loses its claim to another one.
+
+  - id: M-RUN13-05
+    invariant: INV-RUN-13
+    file: apps/core/src/api/entities_api/services/run_claim.py
+    edits:
+      - find: "            if not handed_over or time.monotonic() >= deadline:\n                raise\n"
+        replace: "            raise\n"
+    tests: [test_run_execution.py::test_a_run_that_waits_for_its_client_is_handed_on_once_its_request_has_ended]
+    rationale: A client that answers before its request has ended is refused.
+
+  - id: M-RUN13-06
+    invariant: INV-RUN-13
+    file: apps/core/src/api/entities_api/services/run_claim.py
+    edits:
+      - find: "            handed_over = held.status == StatusEnum.pending_action.value\n"
+        replace: "            handed_over = True\n"
+    tests: [test_run_execution.py::test_a_run_that_is_held_while_it_executes_is_refused_at_once]
+    rationale: A request waits for a Run that another one is executing instead of being refused.
+
+  - id: M-RUN13-07
+    invariant: INV-RUN-13
+    file: apps/core/src/api/entities_api/routers/inference_router.py
+    edits:
+      - find: "        finally:\n            await claim.release()\n"
+        replace: "        finally:\n            pass\n"
+    tests: [test_run_execution.py::test_a_second_request_for_a_run_is_refused_before_it_calls_a_model]
+    rationale: A request that has ended keeps the Run.
+
+  - id: M-RUN13-08
+    invariant: INV-RUN-13
+    file: apps/core/src/api/entities_api/routers/inference_router.py
+    edits:
+      - find: "            if self.claim is not None and not self.claim.started:\n                await self.claim.release()\n"
+        replace: "            pass\n"
+    tests: [test_run_execution.py::test_a_client_that_left_before_the_execution_began_holds_nothing]
+    rationale: A client that left before the execution began holds the Run until its claim expires.
+
+  - id: M-RUN13-09
+    invariant: INV-RUN-13
+    file: apps/core/src/api/entities_api/services/run_metadata_policy.py
+    edits:
+      - find: "        EXECUTION_CLAIM_KEY,\n        \"batfish_owner_user_id\",\n"
+        replace: "        \"batfish_owner_user_id\",\n"
+    tests: [test_run_execution.py::test_the_claim_is_the_engines_alone]
+    rationale: A client writes the claim, and so takes it from the request that executes the Run.
