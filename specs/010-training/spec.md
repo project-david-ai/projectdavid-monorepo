@@ -217,7 +217,11 @@ yet; "not kept" names the task.
   INV-TRN-07 (since 2026-12-26; was GAP-213).
 - **FR-011** (bounds): What one tenant's training costs the shared service MUST be bounded: the size
   of a dataset, the work that its preparation does beside other requests, the number of queued jobs
-  and the size of a page (not kept: T013); a list's `total` counts the matching rows (not kept:
+  and the size of a page. A dataset file is at most 100 MiB (413 at registration) and 500,000
+  records; an owner holds at most 10 unfinished jobs and 2 running preparations (429); a page is at
+  most 200 rows. The operator may change the first four (`TRAINING_MAX_DATASET_BYTES`,
+  `TRAINING_MAX_DATASET_RECORDS`, `TRAINING_MAX_UNFINISHED_JOBS`, `TRAINING_MAX_PREPARATIONS`).
+  Invariant: INV-TRN-08 (since 2026-12-26). A list's `total` counts the matching rows (not kept:
   T016).
 - **FR-012** (deleted models): A fine-tuned model that its owner deleted MUST NOT be served (not
   kept: T014).

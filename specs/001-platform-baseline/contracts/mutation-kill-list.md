@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3290 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3300 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1315,6 +1315,16 @@ The list has 3290 mutants. The 1947 of the context `coding` stand in [lists of i
 | M-TRN07-08 | INV-TRN-07 | `apps/core/src/api/training/worker.py` | The trainer's cache of the dataset stays in the worker. | `test_the_worker_leaves_no_copy_of_a_dataset_behind` |
 | M-TRN07-09 | INV-TRN-07 | `apps/core/src/api/training/worker.py` | Copies left by a worker that stopped are never removed. | `test_the_worker_leaves_no_copy_of_a_dataset_behind` |
 | M-TRN07-10 | INV-TRN-07 | `apps/core/src/api/training/unsloth_train.py` | The dataset is cached in the Hugging Face cache that every run and service shares. | `test_the_trainer_keeps_its_copies_of_the_data_in_the_runs_scratch` |
+| M-TRN08-01 | INV-TRN-08 | `apps/core/src/api/training/services/dataset_service.py` | A file of any size is registered as a dataset. | `test_a_dataset_over_the_limits_is_refused_before_it_is_read` |
+| M-TRN08-02 | INV-TRN-08 | `apps/core/src/api/training/services/dataset_service.py` | An oversize file is read into the training API before it is refused. | `test_a_dataset_over_the_limits_is_refused_before_it_is_read` |
+| M-TRN08-03 | INV-TRN-08 | `apps/core/src/api/training/services/dataset_service.py` | A file whose record understates it is split whatever its size. | `test_a_dataset_over_the_limits_is_refused_before_it_is_read` |
+| M-TRN08-04 | INV-TRN-08 | `apps/core/src/api/training/services/dataset_service.py` | A dataset of any number of records is accepted. | `test_a_dataset_over_the_limits_is_refused_before_it_is_read` |
+| M-TRN08-05 | INV-TRN-08 | `apps/core/src/api/training/services/dataset_service.py` | One tenant's large file stops every request and the lease renewal. | `test_preparations_split_off_the_event_loop_and_only_a_few_at_once` |
+| M-TRN08-06 | INV-TRN-08 | `apps/core/src/api/training/services/dataset_service.py` | Any number of datasets are held in memory at once. | `test_preparations_split_off_the_event_loop_and_only_a_few_at_once` |
+| M-TRN08-07 | INV-TRN-08 | `apps/core/src/api/training/services/training_service.py` | One tenant fills the training queue. | `test_a_tenant_holds_a_bounded_number_of_jobs_and_preparations` |
+| M-TRN08-08 | INV-TRN-08 | `apps/core/src/api/training/services/dataset_service.py` | One tenant starts preparations without bound. | `test_a_tenant_holds_a_bounded_number_of_jobs_and_preparations` |
+| M-TRN08-09 | INV-TRN-08 | `apps/core/src/api/training/routers/datasets_router.py` | A list answers with as many rows as asked. | `test_a_page_of_any_list_is_bounded` |
+| M-TRN08-10 | INV-TRN-08 | `apps/core/src/api/training/app.py` | An instance that stops frees the lease that another holds, so two become master. | `test_a_stopping_instance_releases_only_its_own_lease` |
 | M-WLD01-01 | INV-WLD-01 | `apps/core/deploy/workload-identity/workload_broker.py` | Any service of the project, the sandbox too, is handed the API's credentials. | `test_the_broker_serves_only_the_running_container_of_the_workloads_own_service` |
 | M-WLD01-02 | INV-WLD-01 | `apps/core/deploy/workload-identity/workload_broker.py` | A privileged container, which can become any other, is served. | `test_the_broker_serves_only_the_running_container_of_the_workloads_own_service` |
 | M-WLD01-03 | INV-WLD-01 | `apps/core/deploy/workload-identity/workload_broker.py` | A process of a container nested inside another is taken for the outer one. | `test_the_broker_serves_only_the_running_container_of_the_workloads_own_service` |

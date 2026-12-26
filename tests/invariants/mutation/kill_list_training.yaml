@@ -259,3 +259,93 @@ mutants:
         replace: ""
     tests: [test_training.py::test_the_trainer_keeps_its_copies_of_the_data_in_the_runs_scratch]
     rationale: The dataset is cached in the Hugging Face cache that every run and service shares.
+
+  - id: M-TRN08-01
+    invariant: INV-TRN-08
+    file: apps/core/src/api/training/services/dataset_service.py
+    edits:
+      - find: "        if _too_large(source.bytes):\n"
+        replace: "        if False:\n"
+    tests: [test_training.py::test_a_dataset_over_the_limits_is_refused_before_it_is_read]
+    rationale: A file of any size is registered as a dataset.
+
+  - id: M-TRN08-02
+    invariant: INV-TRN-08
+    file: apps/core/src/api/training/services/dataset_service.py
+    edits:
+      - find: "            refused = _too_large(db_bg.get(FileModel, file_id).bytes)\n"
+        replace: "            refused = None\n"
+    tests: [test_training.py::test_a_dataset_over_the_limits_is_refused_before_it_is_read]
+    rationale: An oversize file is read into the training API before it is refused.
+
+  - id: M-TRN08-03
+    invariant: INV-TRN-08
+    file: apps/core/src/api/training/services/dataset_service.py
+    edits:
+      - find: "                    refused = _too_large(len(file_bytes))\n"
+        replace: "                    refused = None\n"
+    tests: [test_training.py::test_a_dataset_over_the_limits_is_refused_before_it_is_read]
+    rationale: A file whose record understates it is split whatever its size.
+
+  - id: M-TRN08-04
+    invariant: INV-TRN-08
+    file: apps/core/src/api/training/services/dataset_service.py
+    edits:
+      - find: "        if total > limits.MAX_DATASET_RECORDS:\n"
+        replace: "        if False:\n"
+    tests: [test_training.py::test_a_dataset_over_the_limits_is_refused_before_it_is_read]
+    rationale: A dataset of any number of records is accepted.
+
+  - id: M-TRN08-05
+    invariant: INV-TRN-08
+    file: apps/core/src/api/training/services/dataset_service.py
+    edits:
+      - find: "await asyncio.to_thread(\n                        _split_and_validate, file_bytes, fmt, 0.1\n"
+        replace: "_split_and_validate(\n                        file_bytes, fmt, 0.1\n"
+    tests: [test_training.py::test_preparations_split_off_the_event_loop_and_only_a_few_at_once]
+    rationale: One tenant's large file stops every request and the lease renewal.
+
+  - id: M-TRN08-06
+    invariant: INV-TRN-08
+    file: apps/core/src/api/training/services/dataset_service.py
+    edits:
+      - find: "                async with _SPLITS:\n"
+        replace: "                if True:\n"
+    tests: [test_training.py::test_preparations_split_off_the_event_loop_and_only_a_few_at_once]
+    rationale: Any number of datasets are held in memory at once.
+
+  - id: M-TRN08-07
+    invariant: INV-TRN-08
+    file: apps/core/src/api/training/services/training_service.py
+    edits:
+      - find: "        if len(unfinished) >= limits.MAX_UNFINISHED_JOBS:\n"
+        replace: "        if False:\n"
+    tests: [test_training.py::test_a_tenant_holds_a_bounded_number_of_jobs_and_preparations]
+    rationale: One tenant fills the training queue.
+
+  - id: M-TRN08-08
+    invariant: INV-TRN-08
+    file: apps/core/src/api/training/services/dataset_service.py
+    edits:
+      - find: "        if len(running) >= limits.MAX_PREPARATIONS:\n"
+        replace: "        if False:\n"
+    tests: [test_training.py::test_a_tenant_holds_a_bounded_number_of_jobs_and_preparations]
+    rationale: One tenant starts preparations without bound.
+
+  - id: M-TRN08-09
+    invariant: INV-TRN-08
+    file: apps/core/src/api/training/routers/datasets_router.py
+    edits:
+      - find: "    limit: int = Query(50, ge=1, le=MAX_PAGE),\n"
+        replace: "    limit: int = 50,\n"
+    tests: [test_training.py::test_a_page_of_any_list_is_bounded]
+    rationale: A list answers with as many rows as asked.
+
+  - id: M-TRN08-10
+    invariant: INV-TRN-08
+    file: apps/core/src/api/training/app.py
+    edits:
+      - find: "    if release_api_lease(r, INSTANCE_ID):\n"
+        replace: "    if r.delete(\"cluster:active_training_api\"):\n"
+    tests: [test_training.py::test_a_stopping_instance_releases_only_its_own_lease]
+    rationale: An instance that stops frees the lease that another holds, so two become master.

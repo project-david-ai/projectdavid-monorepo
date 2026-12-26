@@ -14,6 +14,7 @@ from projectdavid_orm.projectdavid_orm.models import FileStorage
 from sqlalchemy.orm import Session
 
 from src.api.training.models.models import Dataset, TrainingJob
+from src.api.training.services import limits
 from src.api.training.services.file_service import SambaClient
 from src.api.training.services.job_state import move
 from src.api.training.services.liveness import Heartbeat
@@ -57,41 +58,49 @@ def _split_and_validate(
     """
     Validate file is well-formed for the given format.
     Returns (train_samples, eval_samples). Raises SafeError (words for the dataset's owner)
-    on malformed input.
+    on malformed input. One record is held at a time.
     """
     try:
         text = file_bytes.decode("utf-8")
     except UnicodeDecodeError as exc:
         raise SafeError("Dataset file is not valid UTF-8 text.") from exc
-    lines = [line.strip() for line in text.splitlines() if line.strip()]
 
-    if not lines:
+    required = {
+        "chatml": "messages",
+        "alpaca": "instruction",
+        "sharegpt": "conversations",
+    }.get(fmt)
+    total = 0
+    for line in text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        total += 1
+        if total > limits.MAX_DATASET_RECORDS:
+            raise SafeError(
+                f"A dataset may hold at most {limits.MAX_DATASET_RECORDS} records."
+            )
+        try:
+            record = json.loads(line)
+        except json.JSONDecodeError as e:
+            raise SafeError(f"Line {total} is not valid JSON: {e}")
+        if required and required not in record:
+            raise SafeError(f"{fmt} record {total} missing '{required}' field.")
+
+    if not total:
         raise SafeError("Dataset file is empty.")
 
-    parsed = []
-    for i, line in enumerate(lines, 1):
-        try:
-            parsed.append(json.loads(line))
-        except json.JSONDecodeError as e:
-            raise SafeError(f"Line {i} is not valid JSON: {e}")
-
-    if fmt == "chatml":
-        for i, record in enumerate(parsed, 1):
-            if "messages" not in record:
-                raise SafeError(f"chatml record {i} missing 'messages' field.")
-    elif fmt == "alpaca":
-        for i, record in enumerate(parsed, 1):
-            if "instruction" not in record:
-                raise SafeError(f"alpaca record {i} missing 'instruction' field.")
-    elif fmt == "sharegpt":
-        for i, record in enumerate(parsed, 1):
-            if "conversations" not in record:
-                raise SafeError(f"sharegpt record {i} missing 'conversations' field.")
-
-    total = len(parsed)
     eval_samples = max(1, int(total * eval_ratio))
     train_samples = total - eval_samples
     return train_samples, eval_samples
+
+
+def _too_large(size: Optional[int]) -> Optional[str]:
+    """What the owner of a dataset file larger than a preparation reads is told, else None
+    (INV-TRN-08)."""
+    if size is None or size <= limits.MAX_DATASET_BYTES:
+        return None
+    return f"A dataset file may be at most {limits.MAX_DATASET_BYTES} bytes."
 
 
 # ---------------------------------------------------------------------------
@@ -166,8 +175,11 @@ class DatasetService:
                 detail=f"Unsupported format '{fmt}'. Must be one of: {sorted(SUPPORTED_FORMATS)}",
             )
 
-        if owned_file(self.db, file_id, user_id) is None:
+        source = owned_file(self.db, file_id, user_id)
+        if source is None:
             raise HTTPException(status_code=404, detail="File not found.")
+        if _too_large(source.bytes):
+            raise HTTPException(status_code=413, detail=_too_large(source.bytes))
 
         dataset_id = IdentifierService.generate_prefixed_id("ds")
         now = int(time.time())
@@ -360,6 +372,22 @@ class DatasetService:
         if dataset.status == StatusEnum.active:
             return {"status": "active", "dataset_id": dataset_id}
 
+        # An owner's preparations are bounded (INV-TRN-08); the owner's row is held, so that two
+        # requests cannot both pass the count.
+        limits.lock_owner(self.db, user_id)
+        running = (
+            self.db.query(Dataset.id)
+            .filter(Dataset.user_id == user_id, Dataset.status == StatusEnum.processing)
+            .with_for_update()
+            .all()
+        )
+        if len(running) >= limits.MAX_PREPARATIONS:
+            self.db.rollback()
+            raise HTTPException(
+                status_code=429,
+                detail=f"At most {limits.MAX_PREPARATIONS} datasets may be prepared at once.",
+            )
+
         # Only one preparation at a time: it starts from a dataset that none is working on.
         try:
             started = move(
@@ -392,6 +420,7 @@ class DatasetService:
 
 
 _PREPARATIONS: set = set()
+_SPLITS = asyncio.Semaphore(limits.MAX_CONCURRENT_SPLITS)
 
 
 # ---------------------------------------------------------------------------
@@ -425,6 +454,10 @@ async def _run_preparation(
             if not storage_record:
                 raise SafeError(f"No storage record found for file_id {file_id}")
 
+            refused = _too_large(db_bg.get(FileModel, file_id).bytes)
+            if refused:
+                raise SafeError(refused)
+
             logging_utility.info(
                 "🚀 Internal Prep: Fetching %s from storage (%s)",
                 storage_record.storage_path,
@@ -439,19 +472,23 @@ async def _run_preparation(
             )
             loop = asyncio.get_event_loop()
             # The sweeper gives up a preparation that stops beating (INV-TRN-06).
-            with Heartbeat(
-                SessionLocal, Dataset, dataset_id, (StatusEnum.processing,)
-            ):
-                try:
-                    file_bytes = await loop.run_in_executor(
-                        None, backend.get_bytes, storage_record.storage_path
-                    )
-                finally:
-                    backend.close()
+            with Heartbeat(SessionLocal, Dataset, dataset_id, (StatusEnum.processing,)):
+                async with _SPLITS:
+                    try:
+                        file_bytes = await loop.run_in_executor(
+                            None, backend.get_bytes, storage_record.storage_path
+                        )
+                    finally:
+                        backend.close()
 
-                train_samples, eval_samples = _split_and_validate(
-                    file_bytes, fmt=fmt, eval_ratio=0.1
-                )
+                    refused = _too_large(len(file_bytes))
+                    if refused:
+                        raise SafeError(refused)
+                    # Off the event loop, which also answers requests and renews the lease.
+                    train_samples, eval_samples = await asyncio.to_thread(
+                        _split_and_validate, file_bytes, fmt, 0.1
+                    )
+                    del file_bytes
             outcome = StatusEnum.active
             values = {"train_samples": train_samples, "eval_samples": eval_samples}
             logging_utility.info(

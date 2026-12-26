@@ -11,10 +11,10 @@ Aggregates: TrainingJob, FineTunedModel, Dataset, BaseModel, InferenceDeployment
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 7 | 0 | 0 | 7 |
-| **all** | 7 | 0 | 0 | 7 |
+| aggregate | 8 | 0 | 0 | 8 |
+| **all** | 8 | 0 | 0 | 8 |
 
-21 test functions prove them, 0 open gaps touch them (6 closed) and 34 mutants are required to be killed.
+26 test functions prove them, 0 open gaps touch them (6 closed) and 44 mutants are required to be killed.
 
 ## Verify
 
@@ -91,6 +91,14 @@ Erasing an account leaves nothing of its training. The quarantine cancels its qu
 - Closed gaps: GAP-213 (high)
 - Mutants: M-TRN07-01 to M-TRN07-10
 
+### INV-TRN-08: aggregate Dataset, enforced
+
+What one tenant's training costs the shared service is bounded. A dataset file over the stated bytes is refused before it is registered or read whole, one over the stated records fails its preparation; preparation validates off the event loop, a few at a time; a tenant holds at most the stated number of unfinished jobs and of running preparations; a list answers with at most 200 rows; and an instance releases the master lease only while it holds it.
+
+- Code: `apps/core/src/api/training/services/limits.py::lock_owner`, `apps/core/src/api/training/services/dataset_service.py::create`, `apps/core/src/api/training/services/dataset_service.py::prepare`, `apps/core/src/api/training/services/dataset_service.py::_run_preparation`, `apps/core/src/api/training/services/training_service.py::create_training_job`, `apps/core/src/api/training/services/lease_service.py::release_api_lease`, `apps/core/src/api/training/app.py::lifespan`
+- Tests: `test_training.py::test_a_dataset_over_the_limits_is_refused_before_it_is_read`, `test_training.py::test_a_page_of_any_list_is_bounded`, `test_training.py::test_a_stopping_instance_releases_only_its_own_lease`, `test_training.py::test_a_tenant_holds_a_bounded_number_of_jobs_and_preparations`, `test_training.py::test_preparations_split_off_the_event_loop_and_only_a_few_at_once`
+- Mutants: M-TRN08-01 to M-TRN08-10
+
 ## Gaps
 
 Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-baseline/gap-report.md).
@@ -148,3 +156,13 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-TRN07-08 | INV-TRN-07 | `apps/core/src/api/training/worker.py` | The trainer's cache of the dataset stays in the worker. | `test_the_worker_leaves_no_copy_of_a_dataset_behind` |
 | M-TRN07-09 | INV-TRN-07 | `apps/core/src/api/training/worker.py` | Copies left by a worker that stopped are never removed. | `test_the_worker_leaves_no_copy_of_a_dataset_behind` |
 | M-TRN07-10 | INV-TRN-07 | `apps/core/src/api/training/unsloth_train.py` | The dataset is cached in the Hugging Face cache that every run and service shares. | `test_the_trainer_keeps_its_copies_of_the_data_in_the_runs_scratch` |
+| M-TRN08-01 | INV-TRN-08 | `apps/core/src/api/training/services/dataset_service.py` | A file of any size is registered as a dataset. | `test_a_dataset_over_the_limits_is_refused_before_it_is_read` |
+| M-TRN08-02 | INV-TRN-08 | `apps/core/src/api/training/services/dataset_service.py` | An oversize file is read into the training API before it is refused. | `test_a_dataset_over_the_limits_is_refused_before_it_is_read` |
+| M-TRN08-03 | INV-TRN-08 | `apps/core/src/api/training/services/dataset_service.py` | A file whose record understates it is split whatever its size. | `test_a_dataset_over_the_limits_is_refused_before_it_is_read` |
+| M-TRN08-04 | INV-TRN-08 | `apps/core/src/api/training/services/dataset_service.py` | A dataset of any number of records is accepted. | `test_a_dataset_over_the_limits_is_refused_before_it_is_read` |
+| M-TRN08-05 | INV-TRN-08 | `apps/core/src/api/training/services/dataset_service.py` | One tenant's large file stops every request and the lease renewal. | `test_preparations_split_off_the_event_loop_and_only_a_few_at_once` |
+| M-TRN08-06 | INV-TRN-08 | `apps/core/src/api/training/services/dataset_service.py` | Any number of datasets are held in memory at once. | `test_preparations_split_off_the_event_loop_and_only_a_few_at_once` |
+| M-TRN08-07 | INV-TRN-08 | `apps/core/src/api/training/services/training_service.py` | One tenant fills the training queue. | `test_a_tenant_holds_a_bounded_number_of_jobs_and_preparations` |
+| M-TRN08-08 | INV-TRN-08 | `apps/core/src/api/training/services/dataset_service.py` | One tenant starts preparations without bound. | `test_a_tenant_holds_a_bounded_number_of_jobs_and_preparations` |
+| M-TRN08-09 | INV-TRN-08 | `apps/core/src/api/training/routers/datasets_router.py` | A list answers with as many rows as asked. | `test_a_page_of_any_list_is_bounded` |
+| M-TRN08-10 | INV-TRN-08 | `apps/core/src/api/training/app.py` | An instance that stops frees the lease that another holds, so two become master. | `test_a_stopping_instance_releases_only_its_own_lease` |

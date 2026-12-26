@@ -42,3 +42,18 @@ def renew_api_lease(r, instance_id: str, timeout: int = 30) -> bool:
     end
     """
     return r.eval(script, 1, "cluster:active_training_api", instance_id, timeout)
+
+
+def release_api_lease(r, instance_id: str) -> bool:
+    """
+    Give up the Master lease, if this instance still holds it. Atomic: a lease that another
+    instance has claimed since stays theirs.
+    """
+    script = """
+    if redis.call("get", KEYS[1]) == ARGV[1] then
+        return redis.call("del", KEYS[1])
+    else
+        return 0
+    end
+    """
+    return bool(r.eval(script, 1, "cluster:active_training_api", instance_id))

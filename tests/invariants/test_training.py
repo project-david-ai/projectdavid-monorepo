@@ -6,10 +6,12 @@ import asyncio
 import json
 import re
 import subprocess
+import threading
 import time
 from pathlib import Path
 
 import pytest
+from fastapi import HTTPException
 from projectdavid_orm.enums import StatusEnum
 from projectdavid_orm.projectdavid_orm.models import (
     Dataset,
@@ -51,6 +53,12 @@ class _Redis:
     def lrange(self, name, start, stop):
         items = self.lists.get(name, [])
         return items[start:] if stop == -1 else items[start : stop + 1]
+
+    def eval(self, script, numkeys, key, holder, *args):
+        """The lease's two scripts: each acts only while the key holds the caller's id."""
+        if self.values.get(key) != holder:
+            return 0
+        return self.delete(key) if 'redis.call("del"' in script else 1
 
     def queued(self):
         """The ids of the jobs that wait in the queue, the next one first."""
@@ -921,3 +929,160 @@ def test_the_trainer_keeps_its_copies_of_the_data_in_the_runs_scratch(
     assert Path(seen["load"]["cache_dir"]).parent == scratch
     assert Path(seen["config"]["output_dir"]).parent == scratch
     assert seen["config"]["save_strategy"] == "no"
+
+
+# --- INV-TRN-08: what one tenant's training costs the shared service is bounded ----------------
+
+
+def _refusal(action):
+    with pytest.raises(HTTPException) as refused:
+        action()
+    return refused.value.status_code
+
+
+@pytest.mark.invariant("INV-TRN-08")
+def test_a_dataset_over_the_limits_is_refused_before_it_is_read(
+    db, make, training, monkeypatch
+):
+    from src.api.training.services import limits
+
+    owner = make.user()
+    source = _file(make, owner)  # its record says 12 bytes; storage holds four records
+
+    def prepared():
+        dataset = _dataset(make, owner, source, status="processing")
+        training.prepare(dataset)
+        return str(dataset.status.value), dataset
+
+    monkeypatch.setattr(limits, "MAX_DATASET_BYTES", 11)
+    register = DatasetService(db).create
+    arguments = dict(user_id=owner.id, name="n", fmt="chatml", file_id=source.id)
+    assert _refusal(lambda: register(**arguments)) == 413
+    assert db.query(Dataset).count() == 0
+    # One registered before the limit is not read at all.
+    status, dataset = prepared()
+    assert status == "failed" and training.read == []
+    assert "at most 11 bytes" in dataset.config["preparation_error"]
+
+    # The size on record is not believed: what storage returns is measured too.
+    monkeypatch.setattr(limits, "MAX_DATASET_BYTES", 12)
+    status, dataset = prepared()
+    assert status == "failed" and len(training.read) == 1
+    assert "at most 12 bytes" in dataset.config["preparation_error"]
+
+    monkeypatch.setattr(limits, "MAX_DATASET_BYTES", 10_000)
+    monkeypatch.setattr(limits, "MAX_DATASET_RECORDS", 3)
+    status, dataset = prepared()
+    assert status == "failed"
+    assert "at most 3 records" in dataset.config["preparation_error"]
+
+    monkeypatch.setattr(limits, "MAX_DATASET_RECORDS", 4)
+    status, dataset = prepared()
+    assert (status, dataset.train_samples, dataset.eval_samples) == ("active", 3, 1)
+
+
+@pytest.mark.invariant("INV-TRN-08")
+def test_preparations_split_off_the_event_loop_and_only_a_few_at_once(
+    db, make, training, monkeypatch
+):
+    from src.api.training.services import dataset_service
+
+    owner = make.user()
+    datasets = [
+        _dataset(make, owner, _file(make, owner), status="processing") for _ in range(3)
+    ]
+    held, peak, split_on = [], [], []
+    split, read = dataset_service._split_and_validate, training.get_bytes
+
+    def get_bytes(path):
+        held.append(path)
+        peak.append(len(held))
+        time.sleep(0.05)
+        return read(path)
+
+    def watched(*args):
+        split_on.append(threading.get_ident())
+        held.pop()
+        return split(*args)
+
+    monkeypatch.setattr(training, "get_bytes", get_bytes)
+    monkeypatch.setattr(dataset_service, "_split_and_validate", watched)
+    monkeypatch.setattr(dataset_service, "_SPLITS", asyncio.Semaphore(1))
+
+    async def all_three():
+        await asyncio.gather(
+            *(training._preparation(d.id, d.file_id, d.format) for d in datasets)
+        )
+        return threading.get_ident()
+
+    loop = asyncio.run(all_three())
+
+    assert len(split_on) == 3 and loop not in split_on
+    assert max(peak) == 1
+    db.expire_all()
+    assert [str(d.status.value) for d in datasets] == ["active"] * 3
+
+
+@pytest.mark.invariant("INV-TRN-08")
+def test_a_tenant_holds_a_bounded_number_of_jobs_and_preparations(
+    db, make, training, monkeypatch
+):
+    from src.api.training.services import limits, training_service
+
+    monkeypatch.setattr(limits, "MAX_UNFINISHED_JOBS", 2)
+    monkeypatch.setattr(limits, "MAX_PREPARATIONS", 1)
+    monkeypatch.setattr(training_service, "_is_model_in_hf_cache", lambda model: True)
+    monkeypatch.setattr(training_service.DiskPreflight, "run", lambda self: [])
+    owner, other = make.user(), make.user()
+
+    def create(user):
+        dataset = _dataset(make, user, _file(make, user))
+        service = TrainingService(db)
+        return service.create_training_job(user.id, dataset.id, "org/base", "unsloth")
+
+    first = create(owner)
+    create(owner)
+    assert _refusal(lambda: create(owner)) == 429
+    assert db.query(TrainingJob).filter_by(user_id=owner.id).count() == 2
+    create(other)  # another tenant is not held back by it
+    _elsewhere(db, first.id, status=StatusEnum.completed)
+    create(owner)  # a job that ended makes room
+
+    _dataset(make, owner, _file(make, owner), status="processing")
+    waiting = _dataset(make, owner, _file(make, owner), status="pending")
+    assert _refusal(lambda: DatasetService(db).prepare(waiting.id, owner.id)) == 429
+    db.expire_all()
+    assert waiting.status == StatusEnum.pending
+
+
+@pytest.mark.invariant("INV-TRN-08")
+def test_a_page_of_any_list_is_bounded(db, make):
+    _, client = _training_app(db)
+    key = _key(db, make.user())
+
+    for path in ("/v1/datasets/", "/v1/training-jobs/", "/v1/fine-tuned-models/"):
+        for wrong in ({"limit": 201}, {"limit": 0}, {"offset": -1}):
+            answered = client.get(path, params=wrong, headers=key)
+            assert answered.status_code == 422, (path, wrong)
+        assert client.get(path, params={"limit": 200}, headers=key).status_code == 200
+
+
+@pytest.mark.invariant("INV-TRN-08")
+def test_a_stopping_instance_releases_only_its_own_lease(monkeypatch):
+    from src.api.training import app as training_app
+
+    redis = _Redis()
+    monkeypatch.setattr(training_app, "get_redis_client", lambda: redis)
+    lease = "cluster:active_training_api"
+
+    async def life(taken_over):
+        async with training_app.lifespan(None):
+            assert redis.values[lease] == training_app.INSTANCE_ID
+            if taken_over:
+                redis.values[lease] = "another instance"
+
+    asyncio.run(life(True))
+    assert redis.values[lease] == "another instance"
+    redis.values.clear()
+    asyncio.run(life(False))
+    assert lease not in redis.values

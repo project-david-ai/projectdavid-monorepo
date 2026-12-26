@@ -1563,6 +1563,26 @@ invariants:
       - apps/core/src/api/training/worker.py::process_job
       - apps/core/src/api/training/worker.py::remove_left_copies
       - apps/core/src/api/training/unsloth_train.py::main
+  - id: INV-TRN-08
+    kind: aggregate
+    context: training
+    aggregate: Dataset
+    rule: >-
+      What one tenant's training costs the shared service is bounded. A dataset file over the
+      stated bytes is refused before it is registered or read whole, one over the stated records
+      fails its preparation; preparation validates off the event loop, a few at a time; a tenant
+      holds at most the stated number of unfinished jobs and of running preparations; a list
+      answers with at most 200 rows; and an instance releases the master lease only while it
+      holds it.
+    status: enforced
+    code:
+      - apps/core/src/api/training/services/limits.py::lock_owner
+      - apps/core/src/api/training/services/dataset_service.py::create
+      - apps/core/src/api/training/services/dataset_service.py::prepare
+      - apps/core/src/api/training/services/dataset_service.py::_run_preparation
+      - apps/core/src/api/training/services/training_service.py::create_training_job
+      - apps/core/src/api/training/services/lease_service.py::release_api_lease
+      - apps/core/src/api/training/app.py::lifespan
   # ------------------------------------------------------------------ distribution
   - id: INV-DST-01
     kind: aggregate

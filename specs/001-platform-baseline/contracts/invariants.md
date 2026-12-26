@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 202 | 1 | 0 | 203 |
+| aggregate | 203 | 1 | 0 | 204 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 231 | 2 | 0 | 233 |
+| **all** | 232 | 2 | 0 | 234 |
 
-1367 test functions prove them, 146 gaps are registered (3 open, 143 closed) and 3290 mutants are required to be killed.
+1372 test functions prove them, 146 gaps are registered (3 open, 143 closed) and 3300 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -933,6 +933,14 @@ Erasing an account leaves nothing of its training. The quarantine cancels its qu
 - Tests: `test_training.py::test_erasure_refuses_while_the_adapter_directory_cannot_be_reached`, `test_training.py::test_erasure_removes_every_trace_of_an_accounts_training`, `test_training.py::test_no_training_starts_or_yields_a_model_for_an_account_being_erased`, `test_training.py::test_the_quarantine_stops_training_and_erasure_waits_for_its_end`, `test_training.py::test_the_trainer_keeps_its_copies_of_the_data_in_the_runs_scratch`, `test_training.py::test_the_worker_leaves_no_copy_of_a_dataset_behind`
 - Closed gaps: GAP-213 (high)
 - Mutants: M-TRN07-01 to M-TRN07-10
+
+### INV-TRN-08: aggregate Dataset, enforced
+
+What one tenant's training costs the shared service is bounded. A dataset file over the stated bytes is refused before it is registered or read whole, one over the stated records fails its preparation; preparation validates off the event loop, a few at a time; a tenant holds at most the stated number of unfinished jobs and of running preparations; a list answers with at most 200 rows; and an instance releases the master lease only while it holds it.
+
+- Code: `apps/core/src/api/training/services/limits.py::lock_owner`, `apps/core/src/api/training/services/dataset_service.py::create`, `apps/core/src/api/training/services/dataset_service.py::prepare`, `apps/core/src/api/training/services/dataset_service.py::_run_preparation`, `apps/core/src/api/training/services/training_service.py::create_training_job`, `apps/core/src/api/training/services/lease_service.py::release_api_lease`, `apps/core/src/api/training/app.py::lifespan`
+- Tests: `test_training.py::test_a_dataset_over_the_limits_is_refused_before_it_is_read`, `test_training.py::test_a_page_of_any_list_is_bounded`, `test_training.py::test_a_stopping_instance_releases_only_its_own_lease`, `test_training.py::test_a_tenant_holds_a_bounded_number_of_jobs_and_preparations`, `test_training.py::test_preparations_split_off_the_event_loop_and_only_a_few_at_once`
+- Mutants: M-TRN08-01 to M-TRN08-10
 
 ## Distribution and licensing (`distribution`)
 

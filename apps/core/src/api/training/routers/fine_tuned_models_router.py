@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from src.api.training.db.database import get_db
 from src.api.training.dependencies import get_current_user_id
+from src.api.training.services.limits import MAX_PAGE
 from src.api.training.services.model_registry_service import ModelRegistryService
 
 router = APIRouter()
@@ -34,8 +35,8 @@ def get_admin_user_id(
 
 @router.get("/", response_model=ValidationInterface.FineTunedModelList)
 def list_models_endpoint(
-    limit: int = 50,
-    offset: int = 0,
+    limit: int = Query(50, ge=1, le=MAX_PAGE),
+    offset: int = Query(0, ge=0),
     user_id: str = Depends(get_current_user_id),
     db: Session = Depends(get_db),
 ):

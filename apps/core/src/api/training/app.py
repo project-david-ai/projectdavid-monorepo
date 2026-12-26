@@ -10,7 +10,11 @@ from projectdavid_common import UtilsInterface
 
 from src.api.training.db.database import SessionLocal, wait_for_db
 from src.api.training.routers import training_router
-from src.api.training.services.lease_service import acquire_api_lease, renew_api_lease
+from src.api.training.services.lease_service import (
+    acquire_api_lease,
+    release_api_lease,
+    renew_api_lease,
+)
 from src.api.training.services.liveness import SWEEP_SECONDS, sweep
 from src.api.training.services.training_service import get_redis_client
 
@@ -101,10 +105,10 @@ async def lifespan(app: FastAPI):
     sweeper_task.cancel()
     # Explicitly release the lease so a new instance can start immediately
     # without waiting for the 30s TTL to expire
-    r.delete("cluster:active_training_api")
-    logging_utility.info(
-        f"🔓 Instance [{INSTANCE_ID}] released Master lease. Cluster is free."
-    )
+    if release_api_lease(r, INSTANCE_ID):
+        logging_utility.info(
+            f"🔓 Instance [{INSTANCE_ID}] released Master lease. Cluster is free."
+        )
 
 
 # ──────────────────────────────────────────────────────────────────────────────

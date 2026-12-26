@@ -14,7 +14,11 @@ from projectdavid_common.utilities.identifier_service import IdentifierService
 from sqlalchemy.orm import Session
 
 from src.api.training.models.models import TrainingJob
-from src.api.training.services.dataset_service import DatasetService
+from src.api.training.services import limits
+from src.api.training.services.dataset_service import (
+    BLOCKING_JOB_STATUSES,
+    DatasetService,
+)
 from src.api.training.services.disk_preflight import DiskPreflight
 from src.api.training.services.job_state import move
 from src.api.training.services.liveness import QUEUE_NAME, queue_message
@@ -174,6 +178,26 @@ class TrainingService:
 
         resolved_config = resolve_training_config(user_config)
 
+        # An owner's unfinished jobs are bounded (INV-TRN-08); the owner's row is held until the
+        # new job is committed, so that two requests cannot both pass the count.
+        limits.lock_owner(self.db, user_id)
+        unfinished = (
+            self.db.query(TrainingJob.id)
+            .filter(TrainingJob.status.in_(BLOCKING_JOB_STATUSES))
+            .filter(TrainingJob.user_id == user_id)
+            .with_for_update()
+            .all()
+        )
+        if len(unfinished) >= limits.MAX_UNFINISHED_JOBS:
+            self.db.rollback()
+            raise HTTPException(
+                status_code=429,
+                detail=(
+                    f"At most {limits.MAX_UNFINISHED_JOBS} training jobs may be unfinished "
+                    "at once. Wait for one to end or cancel it."
+                ),
+            )
+
         job_id = IdentifierService.generate_prefixed_id("job")
         now = int(time.time())
         job = TrainingJob(
@@ -310,7 +334,9 @@ class TrainingService:
         if job.status == StatusEnum.queued:
             # Queued jobs: flip straight to CANCELLED.
             # The worker claims only queued jobs, so it will never start this one.
-            if not self._cancel_from(job_id, StatusEnum.queued, StatusEnum.cancelled, now):
+            if not self._cancel_from(
+                job_id, StatusEnum.queued, StatusEnum.cancelled, now
+            ):
                 # A worker claimed it meanwhile: cancel it as it is now.
                 return self.cancel_training_job(job_id, user_id)
             logging_utility.info(
