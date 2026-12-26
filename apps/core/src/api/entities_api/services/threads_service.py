@@ -239,11 +239,12 @@ class ThreadService:
         thread_update: validator.ThreadUpdate,
         user_id: str,  # ← NEW
     ) -> validator.ThreadReadDetailed:
-        logging_utility.info(f"Attempting to update thread with id: {thread_id}")
-        logging_utility.info(f"Update data: {thread_update.dict()}")
-
         with SessionLocal() as db:
             update_data = thread_update.dict(exclude_unset=True)
+            # The names of what changes, never the values: metadata is the tenant's own text.
+            logging_utility.info(
+                "Updating thread %s, fields: %s", thread_id, sorted(update_data)
+            )
             named = list(update_data.get("participant_ids") or [])
             fence_write(db, user_id, named)
             db_thread = self._get_thread_or_404(thread_id, db)

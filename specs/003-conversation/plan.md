@@ -75,7 +75,7 @@ v8.0.0, from dev at e0e16e4 (2026-12-26).*
 | II Erasure fenced and durable | Passes | GAP-03 (high) closed 2026-12-12: every message that arrives over HTTP carries its caller's id; GAP-157 and GAP-159 (in 002) closed 2026-12-26 |
 | III Aggregates own their invariants | **Fails** | GAP-11, GAP-12 and GAP-89 closed: every accepted change of a thread is persisted and one message never stands for the conversation. GAP-153 closed: a deleted message leaves the history that models are sent. Open: the assistant message route drops fields it accepts (GAP-156) |
 | IV Evidence append-only and verifiable | Not applicable | the context keeps no evidence records |
-| V Secrets never leave, errors say nothing | Passes, one point | no secret is handled; the thread update logs the caller's metadata (task T040) |
+| V Secrets never leave, errors say nothing | Passes | no secret is handled; a thread update logs the names of the changed fields and none of their values |
 | VI Outbound access policy-gated | Not applicable | no outbound access |
 | VII One published language | Passes, one point | schemas come from `projectdavid_common`; `MessageCreate` allows list content that the store cannot keep (task T037) |
 | VIII Invariants are executable | Passes | 11 of 11 catalogued invariants proved, 41 of 41 mutants killed; INV-CNV-02 lost its mutation exemption when GAP-01's read check was added (M-CNV-12 to M-CNV-14); M-CNV-15 to M-CNV-22 guard the other four gaps, M-CNV-23 to M-CNV-29 the side findings, M-CNV-30 GAP-78, M-CNV10-01 to M-CNV10-06 GAP-89 and M-CNV-31 to M-CNV-35 INV-CNV-11 |

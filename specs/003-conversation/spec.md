@@ -224,7 +224,8 @@ that thread's owner.
 - Every write of a thread, a message or a scratchpad takes the erasure fence (INV-IAM-04 of
   [002](../002-identity-access/spec.md)).
 - (from dev at e0e16e4) Deleting a thread leaves its scratchpad's keys in Redis until they
-  expire, and the thread update logs the whole body, metadata included (tasks T039, T040).
+  expire (task T039). A thread update logs the thread's id and the names of the changed fields,
+  never their values.
 
 ## Requirements *(mandatory)*
 
