@@ -91,8 +91,8 @@ mode, its values and the command's output (`tests/invariants/test_distribution.p
 **Acceptance Scenarios**:
 
 1. **Given** an empty directory, **When** the stack is first started, **Then** `.env` holds random
-   secrets of this installation and every address in it is well formed (the second is not kept:
-   T016).
+   secrets of this installation and every address in it is well formed (INV-DST-04; GAP-216,
+   closed).
 2. **Given** the same, **Then** `.env` is readable by its owner only and no secret is printed unless
    the operator asks for it (INV-DST-03; GAP-217, closed).
 3. **Given** a caller that asks `bootstrap-admin` to write the admin key to a file, **When** it
@@ -139,10 +139,11 @@ with other containers (no test yet for the second: [tasks.md](tasks.md) T021).
   dated more than a day ahead of the clock, is no grace at all. Invariant: INV-DST-02 (GAP-08,
   closed).
 
-FR-003 to FR-012 were reverse engineered from `dev` at e0e16e4. They have no catalogued invariant
-yet; "not kept" names the task. The package's own tests (`packages/platform/tests`) exercise the
-credential handoff, the reconciliation, the storage checks, the env defaults and the billing
-provisioning, none of them the file mode, the URL's form or a value with a backslash.
+FR-003 to FR-012 were reverse engineered from `dev` at e0e16e4. Unless one is named, they have no
+catalogued invariant yet; "not kept" names the task. The package's own tests
+(`packages/platform/tests`) exercise the credential handoff, the reconciliation, the storage
+checks, the env defaults, the billing provisioning, what `configure` stores, what `--nuke` removes
+and which image a joining worker runs.
 
 - **FR-003** (first run): The first `up` writes `.env` with secrets made for the installation, and
   every value that a service reads from it MUST be usable as written, addresses included.
@@ -150,8 +151,9 @@ provisioning, none of them the file mode, the URL's form or a value with a backs
 - **FR-004** (the operator's secrets): `.env` MUST be readable by its owner only, and the CLI MUST
   NOT print a secret that the operator did not ask to see. Invariant: INV-DST-03 (GAP-217, closed);
   an `.env` that pdavid generated is tightened, an operator's own is named in a warning, and on
-  Windows the folder's permissions decide. `configure` MUST store a value exactly as given (not
-  kept: T020).
+  Windows the folder's permissions decide. `configure` MUST store a value exactly as given: it
+  writes the form that Docker Compose and python-dotenv read back, and refuses a value that no
+  form can carry (T020).
 - **FR-005** (admin credential): `bootstrap-admin` can hand the admin key to a file that only its
   owner reads, written atomically, with the answer carrying no key; it also gives the runtime a
   stable, non-secret instance id.

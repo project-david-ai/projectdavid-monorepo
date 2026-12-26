@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.metadata
 import importlib.resources
+import io
 import json
 import logging
 import os
@@ -359,6 +360,38 @@ def restrict_env_file(path: Path) -> None:
         log.warning("Could not restrict %s to its owner: %s", path, error)
     else:
         log.info("%s is now readable by its owner only.", path)
+
+
+def env_line(key: str, value: str) -> str:
+    """The ``.env`` line that Docker Compose and python-dotenv both read back as ``value``.
+
+    Compose substitutes ``$`` in a plain or double-quoted value, so a value that holds one is
+    single-quoted. Raises ValueError where no form carries the value exactly.
+    """
+    plain = f"{key}={value}"
+    double = '{}="{}"'.format(key, value.replace("\\", "\\\\").replace('"', '\\"'))
+    single = "{}='{}'".format(key, value.replace("'", "\\'"))
+    if "$" in value:
+        forms = [single]
+    elif (
+        re.search(r"[ #=]", value) or value[:1] in ("'", '"') or value != value.strip()
+    ):
+        forms = [double, plain]
+    else:
+        forms = [plain, double]
+    if "\n" not in value and "\r" not in value:
+        for line in forms:
+            # Read with a line after it: python-dotenv takes an escaped quote at the end of a
+            # value as part of it when a later line has a quote too.
+            probe = io.StringIO(line + '\nPDAVID_NEXT="next"\n')
+            if dotenv_values(stream=probe, interpolate=False) == {
+                key: value,
+                "PDAVID_NEXT": "next",
+            }:
+                return line
+    raise ValueError(
+        f"{key} holds a value that .env cannot carry: edit the file by hand"
+    )
 
 
 class Orchestrator:
@@ -2912,7 +2945,7 @@ def configure(
                 typer.echo(f"[error] Invalid format '{item}'. Use KEY=VALUE.", err=True)
                 raise SystemExit(1)
             key, _, value = item.partition("=")
-            updates[key.strip()] = value.strip()
+            updates[key.strip()] = value
 
     if interactive:
         typer.echo("\n" + "=" * 60)
@@ -2935,14 +2968,15 @@ def configure(
 
     content = env_path.read_text(encoding="utf-8")
     for key, value in updates.items():
-        if any(c in value for c in [" ", "#", "="]):
-            esc = value.replace("\\", "\\\\").replace('"', '\\"')
-            new_line = f'{key}="{esc}"'
-        else:
-            new_line = f"{key}={value}"
+        try:
+            new_line = env_line(key, value)
+        except ValueError as error:
+            typer.echo(f"[error] {error}", err=True)
+            raise SystemExit(1)
         pattern = re.compile(rf"^{re.escape(key)}=.*$", re.MULTILINE)
         if pattern.search(content):
-            content = pattern.sub(new_line, content)
+            # A function, so that a backslash in the value is not read as a group reference.
+            content = pattern.sub(lambda _match, line=new_line: line, content)
         else:
             content += f"\n# Added by pdavid configure\n{new_line}\n"
 
