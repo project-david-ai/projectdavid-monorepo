@@ -39,19 +39,22 @@ def disabled_mcp_tool_names(assistant_id: str) -> set[str]:
     from src.api.entities_api.db.database import SessionLocal
 
     with SessionLocal() as db:
-        rows = (
-            db.query(AssistantMcpTool.provider_name)
-            .join(
-                McpServerRegistration,
-                McpServerRegistration.id == AssistantMcpTool.registration_id,
-            )
-            .filter(
-                AssistantMcpTool.assistant_id == assistant_id,
-                McpServerRegistration.enabled.is_(False),
-            )
+        attached = (
+            db.query(AssistantMcpTool.provider_name, AssistantMcpTool.registration_id)
+            .filter(AssistantMcpTool.assistant_id == assistant_id)
             .all()
         )
-    return {name for (name,) in rows}
+        # most Assistants attach no server: their registrations are then not read
+        if not attached:
+            return set()
+        disabled = {
+            registration_id
+            for (registration_id,) in db.query(McpServerRegistration.id).filter(
+                McpServerRegistration.id.in_([row.registration_id for row in attached]),
+                McpServerRegistration.enabled.is_(False),
+            )
+        }
+    return {row.provider_name for row in attached if row.registration_id in disabled}
 
 
 def merge_user_tools_preserving_managed(
