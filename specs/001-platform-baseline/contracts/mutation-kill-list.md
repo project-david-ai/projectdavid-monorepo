@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3276 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3282 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1228,6 +1228,12 @@ The list has 3276 mutants. The 1947 of the context `coding` stand in [lists of i
 | M-PI19-60 | PI-19 | `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py` | A call that a cancelled Run left without a result is sent to every later model call alone. | `test_the_context_answers_the_call_that_a_cancelled_run_left_in_its_thread` |
 | M-PI19-61 | PI-19 | `apps/core/src/api/entities_api/services/tool_exchanges.py` | A result that was stored late is sent twice, the second time away from its call. | `test_each_call_is_answered_once_and_directly_after_the_message_that_made_it` |
 | M-PI19-62 | PI-19 | `apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py` | A delegation that the research deadline stops leaves its call without a result. | `test_a_delegation_that_the_research_deadline_stops_records_its_result` |
+| M-INF19-01 | INV-INF-19 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | Every key that a caller sends keeps a client and its sockets for the life of the process. | `test_distinct_keys_keep_a_bounded_number_of_clients_and_the_oldest_goes` |
+| M-INF19-02 | INV-INF-19 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | Other keys close a client under the reply that it is reading. | `test_a_dropped_client_stays_open_while_an_exchange_uses_it` |
+| M-INF19-03 | INV-INF-19 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | A revoked key stays held until another request happens to arrive. | `test_a_client_that_nothing_uses_is_dropped_without_another_request` |
+| M-INF19-04 | INV-INF-19 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | A dropped client is never closed and keeps its connections. | `test_distinct_keys_keep_a_bounded_number_of_clients_and_the_oldest_goes` |
+| M-INF19-05 | INV-INF-19 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | A client that was dropped while in use is never closed. | `test_a_dropped_client_stays_open_while_an_exchange_uses_it` |
+| M-INF19-06 | INV-INF-19 | `apps/core/src/api/entities_api/routers/inference_router.py` | A request keeps a key of any size in the process. | `test_a_request_takes_no_key_longer_than_a_registered_one_may_be` |
 | M-RUN11-21 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A provider that quotes the request which it refuses writes the owner's task into the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
 | M-RUN11-22 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A provider that names the key which it does not accept writes the owner's key into the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
 | M-RUN11-23 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A secret that a server names as one stands in the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[vllm]` |

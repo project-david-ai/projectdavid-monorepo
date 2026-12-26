@@ -31,7 +31,7 @@ Messages API, as a third dialect under a prefix and a switch of its own (INV-INF
 managed models' hosts: why they matter, which models have one and what a request must look like to be
 served from it are in [contracts/prompt-caching.md](contracts/prompt-caching.md), and INV-INF-18 keeps
 the owners apart who share such a cache and counts what it served and stored. Its rules
-are the invariants `INV-INF-01` to `INV-INF-18` and the process invariants `PI-03`, `PI-04` and `PI-09` in
+are the invariants `INV-INF-01` to `INV-INF-19` and the process invariants `PI-03`, `PI-04` and `PI-09` in
 [contracts/invariants.md](contracts/invariants.md), proved by tests in
 `tests/invariants/test_inference_accounting.py`, `tests/invariants/test_credentials.py`,
 `tests/invariants/test_openai_compat.py`, `tests/invariants/test_managed_bridge_policy.py` and
@@ -543,7 +543,9 @@ that it is not met, the task it names closes the difference.
   `packages/platform/tests/test_billing_provisioning.py`.
 - **FR-033** (bounded clients): Core MUST keep a bounded number of provider clients whatever keys
   callers send, MUST take an `api_key` of at most 16,384 bytes, and MUST NOT go on holding the key of a
-  revoked provider key or an erased account in a client. Not met (T029).
+  revoked provider key or an erased account in a client. Met since 2026-12-26 (GAP-170): a client is
+  dropped after five minutes without use, so no revoked or erased key is held for longer. Invariant:
+  INV-INF-19.
 - **FR-034** (no secret in a reply): No reply MUST repeat a provider secret that its request carried,
   also not one that refuses the request as invalid (constitution V, INV-INF-07). Not met (T033).
 - **FR-035** (the cache serves a Run): What Core asks of a host's prompt cache MUST let a call of a Run

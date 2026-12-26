@@ -1295,6 +1295,23 @@ invariants:
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/provider_key_service.py::ProviderKeyService
+  - id: INV-INF-19
+    kind: aggregate
+    context: accounting
+    aggregate: ProviderKey
+    rule: >-
+      What a provider key of a caller's costs Core is bounded by Core. A provider client holds the
+      key that it was made with, and Core keeps at most 64 clients, dropping the one used longest
+      ago, and none for long after its last use (five minutes, and at most one sweep more), whether
+      or not another request arrives. A dropped client is closed once no exchange uses it. A request
+      takes no key longer than a registered one may be (16,384 bytes).
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/clients/unified_async_client.py::get_cached_client
+      - apps/core/src/api/entities_api/clients/unified_async_client.py::_retire
+      - apps/core/src/api/entities_api/clients/unified_async_client.py::_expire_idle_clients
+      - apps/core/src/api/entities_api/routers/inference_router.py::StatelessCompletionRequest
+      - apps/core/src/api/entities_api/routers/inference_router.py::StatefulCompletionRequest
   # ------------------------------------------------------------------ knowledge
   - id: INV-KNW-01
     kind: aggregate

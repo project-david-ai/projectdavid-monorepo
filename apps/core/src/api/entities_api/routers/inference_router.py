@@ -148,6 +148,17 @@ class _ExecutionStreamingResponse(StreamingResponse):
                 raise
 
 
+#: A caller's provider key is kept in the provider client, so it has a size (INV-INF-19); the
+#: registered keys of ``provider-keys`` have the same one.
+MAX_API_KEY_BYTES = 16_384
+
+
+def _bounded_key(value: Optional[str]) -> Optional[str]:
+    if value is not None and len(value.encode("utf-8")) > MAX_API_KEY_BYTES:
+        raise ValueError("api_key exceeds size limit")
+    return value
+
+
 class StatelessCompletionMessage(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -180,6 +191,8 @@ class StatelessCompletionRequest(BaseModel):
     stream: Literal[False] = False
     stateless: Literal[True]
 
+    _key_size = field_validator("api_key")(_bounded_key)
+
     @field_validator("model", "prompt")
     @classmethod
     def strings_must_not_be_blank(cls, value: Optional[str]) -> Optional[str]:
@@ -204,6 +217,7 @@ class StatefulCompletionRequest(ValidationInterface.StreamRequest):
 
     stateless: Literal[False] = False
     provider_key_id: Optional[str] = Field(default=None, min_length=1, max_length=128)
+    _key_size = field_validator("api_key")(_bounded_key)
     # A coding Run that goes on when its stream closes (spec 016 T080, PI-21); every other
     # Run is cancelled when its stream closes.
     keep_running: bool = False

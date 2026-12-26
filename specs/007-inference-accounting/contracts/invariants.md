@@ -11,17 +11,17 @@ Aggregates: InferenceUsageAttempt, ProviderKey, Credential.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 18 | 0 | 0 | 18 |
+| aggregate | 19 | 0 | 0 | 19 |
 | process | 3 | 0 | 0 | 3 |
-| **all** | 21 | 0 | 0 | 21 |
+| **all** | 22 | 0 | 0 | 22 |
 
-97 test functions prove them, 0 open gaps touch them (13 closed) and 201 mutants are required to be killed.
+101 test functions prove them, 0 open gaps touch them (14 closed) and 207 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_coding_condensation.py test_coding_model_calls.py test_credentials.py test_inference_accounting.py test_managed_bridge_policy.py test_mysql_meetings.py test_openai_compat.py test_prompt_cache.py
+python -m pytest test_coding_condensation.py test_coding_model_calls.py test_credentials.py test_inference_accounting.py test_managed_bridge_policy.py test_mysql_meetings.py test_openai_compat.py test_prompt_cache.py test_provider_clients.py
 python mutation/run_kill_list.py --context accounting
 python -m pytest test_registry.py
 ```
@@ -206,6 +206,15 @@ A provider secret is released only for the owner's active key of the requested p
 - Tests: `test_credentials.py::test_a_provider_secret_is_released_only_for_an_active_matching_key`, `test_mysql_meetings.py::test_the_revocation_of_a_provider_key_meets`
 - Mutants: M-PI09-01
 
+### INV-INF-19: aggregate ProviderKey, enforced
+
+What a provider key of a caller's costs Core is bounded by Core. A provider client holds the key that it was made with, and Core keeps at most 64 clients, dropping the one used longest ago, and none for long after its last use (five minutes, and at most one sweep more), whether or not another request arrives. A dropped client is closed once no exchange uses it. A request takes no key longer than a registered one may be (16,384 bytes).
+
+- Code: `apps/core/src/api/entities_api/clients/unified_async_client.py::get_cached_client`, `apps/core/src/api/entities_api/clients/unified_async_client.py::_retire`, `apps/core/src/api/entities_api/clients/unified_async_client.py::_expire_idle_clients`, `apps/core/src/api/entities_api/routers/inference_router.py::StatelessCompletionRequest`, `apps/core/src/api/entities_api/routers/inference_router.py::StatefulCompletionRequest`
+- Tests: `test_provider_clients.py::test_a_client_that_nothing_uses_is_dropped_without_another_request`, `test_provider_clients.py::test_a_dropped_client_stays_open_while_an_exchange_uses_it`, `test_provider_clients.py::test_a_request_takes_no_key_longer_than_a_registered_one_may_be`, `test_provider_clients.py::test_distinct_keys_keep_a_bounded_number_of_clients_and_the_oldest_goes`
+- Closed gaps: GAP-170 (high)
+- Mutants: M-INF19-01 to M-INF19-06
+
 ## Process invariants owned by other contexts
 
 This context takes part in these cross-context rules; each is specified, proved and mutated in the spec of the context that owns it.
@@ -240,6 +249,7 @@ No open gap: the code upholds every invariant of this context.
 | GAP-116 | medium | INV-COD-12, INV-COD-13, INV-INF-12 | What Core itself does not send a vision model ended as an internal error or a failure of its provider | Closed 2026-12-23 (spec 016 T139, spec 007 T025). A coding Run on such a model is measured in the unit of the bound and has no larger budget, for its summaries too. The refusals have words of their own, which a Run fails with and which the routes answer with 400 (`context_length_exceeded`, or `invalid_value` for an image). The model list names the bound in `max_input_bytes`. | `test_coding_model_calls.py::test_a_long_run_on_a_vision_model_stays_within_what_core_sends_it_at_once`, `test_coding_model_calls.py::test_a_chat_that_core_does_not_send_whole_to_a_vision_model_ends_with_the_reason`, `test_openai_compat.py::test_what_core_itself_does_not_send_to_a_vision_model_is_refused_with_the_reason`, `test_openai_compat.py::test_an_image_counts_for_a_fixed_part_of_what_core_sends_a_vision_model` |
 | GAP-133 | medium | INV-INF-09 | Credit stayed held for calls that the provider failed before it began a reply | Closed 2026-12-23 (spec 007 T026, spec 016 T166, research D133). A 5xx before any reply releases its hold after the attempt is recorded, like a 429 and a connection that was never made. The operator bears such a call if the provider charges for it nevertheless. A 408, a refusal in other words and a connection that broke after the request had gone out may have been served and still keep the hold. | `test_openai_compat.py::test_a_call_that_was_not_served_gives_its_hold_back_at_once`, `test_openai_compat.py::test_a_failed_or_unfinished_reply_is_held_and_never_done` |
 | GAP-134 | medium | INV-INF-09, INV-COD-36 | A whole reply was thrown away, and bought again, when its settlement was not acknowledged | Closed 2026-12-23 (spec 007 T027, spec 016 T166, research D134). Settlement is still asked for before the end of a reply goes out. When it is not acknowledged the reply goes out all the same, its hold stays, and the attempt's record holds what the billing service needs to settle it. | `test_openai_compat.py::test_a_reply_whose_settlement_fails_goes_out_and_stays_held`, `test_openai_compat.py::test_no_end_goes_out_before_the_billing_service_was_asked_to_settle`, `test_coding_model_calls.py::test_a_reply_that_is_not_settled_is_used_and_not_bought_again` |
+| GAP-170 | high | INV-INF-19 | Every provider key that callers sent stayed in a client for the life of the process | Closed 2026-12-26 (spec 007 T029): at most 64 clients, the one used longest ago dropped first, none kept for more than five minutes and a sweep after its last use, a dropped one closed once no exchange uses it, and a key over 16,384 bytes refused with 422. | `test_provider_clients.py::test_distinct_keys_keep_a_bounded_number_of_clients_and_the_oldest_goes`, `test_provider_clients.py::test_a_dropped_client_stays_open_while_an_exchange_uses_it`, `test_provider_clients.py::test_a_client_that_nothing_uses_is_dropped_without_another_request`, `test_provider_clients.py::test_a_request_takes_no_key_longer_than_a_registered_one_may_be` |
 
 ## Required mutants
 
@@ -404,6 +414,12 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-INF15-22 | INV-INF-15 | `apps/core/src/api/entities_api/services/openai_responses_service.py` | A Responses item whose role is a list answers a plain 500. | `test_a_body_with_any_json_anywhere_gets_the_dialects_refusal_and_never_a_plain_500` |
 | M-INF16-39 | INV-INF-16 | `apps/core/src/api/entities_api/services/anthropic_messages_service.py` | A call whose input a model nested deeper than JSON can be read ends a streamed Messages reply without a word and answers a whole one with a plain 500. | `test_the_callers_messages_reach_the_model_in_order_and_its_calls_come_back_whole` |
 | M-INF16-38 | INV-INF-16 | `apps/core/src/api/entities_api/services/anthropic_messages_service.py` | A Messages request whose thinking type is a list answers a plain 500. | `test_a_body_with_any_json_anywhere_gets_the_dialects_refusal_and_never_a_plain_500` |
+| M-INF19-01 | INV-INF-19 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | Every key that a caller sends keeps a client and its sockets for the life of the process. | `test_distinct_keys_keep_a_bounded_number_of_clients_and_the_oldest_goes` |
+| M-INF19-02 | INV-INF-19 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | Other keys close a client under the reply that it is reading. | `test_a_dropped_client_stays_open_while_an_exchange_uses_it` |
+| M-INF19-03 | INV-INF-19 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | A revoked key stays held until another request happens to arrive. | `test_a_client_that_nothing_uses_is_dropped_without_another_request` |
+| M-INF19-04 | INV-INF-19 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | A dropped client is never closed and keeps its connections. | `test_distinct_keys_keep_a_bounded_number_of_clients_and_the_oldest_goes` |
+| M-INF19-05 | INV-INF-19 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | A client that was dropped while in use is never closed. | `test_a_dropped_client_stays_open_while_an_exchange_uses_it` |
+| M-INF19-06 | INV-INF-19 | `apps/core/src/api/entities_api/routers/inference_router.py` | A request keeps a key of any size in the process. | `test_a_request_takes_no_key_longer_than_a_registered_one_may_be` |
 | M-INF09-24 | INV-INF-09 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | Credit stays held for a call that the provider failed before it began a reply. | `test_a_call_that_was_not_served_gives_its_hold_back_at_once[away]` |
 | M-INF09-25 | INV-INF-09 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | A call of which nobody knows whether it was served gives its hold back. | `test_a_failed_or_unfinished_reply_is_held_and_never_done` |
 | M-INF09-26 | INV-INF-09 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | A whole reply is thrown away because the billing service did not answer. | `test_a_reply_whose_settlement_fails_goes_out_and_stays_held[is away]` |

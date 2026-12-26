@@ -4,6 +4,8 @@ import hmac
 import json
 import logging
 import os
+import time
+from contextlib import asynccontextmanager
 from typing import Any, AsyncGenerator, Dict, List, Optional
 
 import httpx
@@ -35,8 +37,18 @@ from .prompt_cache import mark_request
 # ------------------------------------------------------------------
 # Process-local HMAC prevents credential suffix collisions without storing
 # plaintext credentials in cache keys. Never log the cache key.
+#
+# A client holds its key, and a caller may send a key of its own: so the cache is bounded, the
+# client used longest ago goes first, and a client that no call used for a while goes too. An
+# owner who sends many keys cannot grow the process, and a key that was revoked does not stay
+# with Core (INV-INF-19). A dropped client is closed once no call uses it.
 _CLIENT_CACHE_SECRET = os.urandom(32)
 _ACTIVE_CLIENTS: Dict[tuple[str, str], "AsyncUnifiedInferenceClient"] = {}
+MAX_CACHED_CLIENTS = 64
+CLIENT_IDLE_SECONDS = 300
+CLIENT_SWEEP_SECONDS = 30
+_SWEEPER: Optional[tuple] = None  # the event loop and its timer for the next sweep
+_CLOSING: set = set()  # held so that a close that is under way is not collected
 _REJECTION_LOG = logging.getLogger("projectdavid.billing_reconciliation")
 _LOG = LoggingUtility()
 
@@ -214,6 +226,12 @@ class AsyncUnifiedInferenceClient:
         self.api_key = api_key
         self.base_url = base_url.rstrip("/")
         self.enable_chunk_logging = enable_chunk_logging
+        #: The exchanges that use the connection now, when the client was last used, and
+        #: whether the cache dropped it (then the last exchange closes it).
+        self.calls = 0
+        self.used_at = time.monotonic()
+        self.retired = False
+        self._timeout = timeout
 
         # ---------------------------------------------------------
         # FILE-LEVEL LOGGING SETUP (DEBUGGING)
@@ -234,13 +252,14 @@ class AsyncUnifiedInferenceClient:
         else:
             self.file_logger = None
 
-        # ---------------------------------------------------------
-        # HTTPX CLIENT (The Connection Pool)
-        # ---------------------------------------------------------
-        self.client = httpx.AsyncClient(
-            timeout=timeout,
+        self.client = self._open_client()
+
+    def _open_client(self) -> httpx.AsyncClient:
+        """The connection pool."""
+        return httpx.AsyncClient(
+            timeout=self._timeout,
             headers={
-                "Authorization": f"Bearer {api_key}",
+                "Authorization": f"Bearer {self.api_key}",
                 "Content-Type": "application/json",
             },
             # LIMITS: Allow high concurrency
@@ -250,6 +269,21 @@ class AsyncUnifiedInferenceClient:
             trust_env=not is_bedrock_runtime_url(self.base_url),
             follow_redirects=False,
         )
+
+    @asynccontextmanager
+    async def _in_use(self):
+        """The connection pool, for one exchange with the provider."""
+        self.calls += 1
+        try:
+            if self.client.is_closed:
+                self.client = self._open_client()  # dropped before this exchange began
+            yield self.client
+        finally:
+            self.calls -= 1
+            self.used_at = time.monotonic()
+            if self.retired and not self.calls:
+                with CancelScope(shield=True):
+                    await self.client.aclose()
 
     async def stream_chat_completion(
         self,
@@ -467,7 +501,10 @@ class AsyncUnifiedInferenceClient:
                 # Cancellation after a committed hold must not dispatch.
                 await checkpoint()
             # Context manager ensures request cleanup, but keeps connection open in pool
-            async with self.client.stream("POST", url, json=payload) as response:
+            async with (
+                self._in_use() as http,
+                http.stream("POST", url, json=payload) as response,
+            ):
                 if response.status_code != 200:
                     if managed:
                         rejection = await _confirmed_rejection(response)
@@ -660,6 +697,7 @@ class AsyncUnifiedInferenceClient:
 
     async def aclose(self):
         """Manually close the underlying client."""
+        self.retired = True
         await self.client.aclose()
 
 
@@ -678,19 +716,59 @@ def get_cached_client(
     ).hexdigest()
     cache_key = (fingerprint, base_url.rstrip("/"))
 
-    if cache_key not in _ACTIVE_CLIENTS:
+    _expire_idle_clients()
+    client = _ACTIVE_CLIENTS.pop(cache_key, None)
+    # Re-create if closed
+    if client is None or client.client.is_closed:
         client = AsyncUnifiedInferenceClient(
             api_key=api_key, base_url=base_url, enable_chunk_logging=enable_logging
         )
-        _ACTIVE_CLIENTS[cache_key] = client
-
-    # Check if the event loop is closed (rare edge case in some runners)
-    client = _ACTIVE_CLIENTS[cache_key]
-    if client.client.is_closed:
-        # Re-create if closed
-        client = AsyncUnifiedInferenceClient(
-            api_key=api_key, base_url=base_url, enable_chunk_logging=enable_logging
-        )
-        _ACTIVE_CLIENTS[cache_key] = client
-
+    client.used_at = time.monotonic()
+    _ACTIVE_CLIENTS[cache_key] = client  # the newest use stands last
+    while len(_ACTIVE_CLIENTS) > MAX_CACHED_CLIENTS:
+        _retire(_ACTIVE_CLIENTS.pop(next(iter(_ACTIVE_CLIENTS))))
+    _watch_idle_clients()
     return client
+
+
+def _retire(client: AsyncUnifiedInferenceClient) -> None:
+    """Close a client that the cache dropped, now or when its last exchange ends."""
+    client.retired = True
+    if client.calls:
+        return
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return  # nothing is sent over a client outside an event loop
+    task = loop.create_task(client.aclose())
+    _CLOSING.add(task)
+    task.add_done_callback(_CLOSING.discard)
+
+
+def _expire_idle_clients() -> None:
+    """Drop every client that no exchange has used for ``CLIENT_IDLE_SECONDS``."""
+    idle_since = time.monotonic() - CLIENT_IDLE_SECONDS
+    for cache_key, client in list(_ACTIVE_CLIENTS.items()):
+        if not client.calls and client.used_at <= idle_since:
+            if _ACTIVE_CLIENTS.pop(cache_key, None) is not None:
+                _retire(client)
+
+
+def _watch_idle_clients() -> None:
+    """Expire idle clients also while no request arrives: one timer at a time."""
+    global _SWEEPER
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return
+    if _SWEEPER is not None and _SWEEPER[0] is loop:
+        return
+    _SWEEPER = (loop, loop.call_later(CLIENT_SWEEP_SECONDS, _sweep_clients))
+
+
+def _sweep_clients() -> None:
+    global _SWEEPER
+    _SWEEPER = None
+    _expire_idle_clients()
+    if _ACTIVE_CLIENTS:
+        _watch_idle_clients()

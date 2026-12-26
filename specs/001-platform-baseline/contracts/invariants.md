@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 199 | 1 | 0 | 200 |
+| aggregate | 200 | 1 | 0 | 201 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 228 | 2 | 0 | 230 |
+| **all** | 229 | 2 | 0 | 231 |
 
-1363 test functions prove them, 144 gaps are registered (3 open, 141 closed) and 3276 mutants are required to be killed.
+1367 test functions prove them, 145 gaps are registered (3 open, 142 closed) and 3282 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -738,6 +738,15 @@ A provider secret is released only for the owner's active key of the requested p
 - Code: `apps/core/src/api/entities_api/services/provider_key_service.py::ProviderKeyService`
 - Tests: `test_credentials.py::test_a_provider_secret_is_released_only_for_an_active_matching_key`, `test_mysql_meetings.py::test_the_revocation_of_a_provider_key_meets`
 - Mutants: M-PI09-01
+
+### INV-INF-19: aggregate ProviderKey, enforced
+
+What a provider key of a caller's costs Core is bounded by Core. A provider client holds the key that it was made with, and Core keeps at most 64 clients, dropping the one used longest ago, and none for long after its last use (five minutes, and at most one sweep more), whether or not another request arrives. A dropped client is closed once no exchange uses it. A request takes no key longer than a registered one may be (16,384 bytes).
+
+- Code: `apps/core/src/api/entities_api/clients/unified_async_client.py::get_cached_client`, `apps/core/src/api/entities_api/clients/unified_async_client.py::_retire`, `apps/core/src/api/entities_api/clients/unified_async_client.py::_expire_idle_clients`, `apps/core/src/api/entities_api/routers/inference_router.py::StatelessCompletionRequest`, `apps/core/src/api/entities_api/routers/inference_router.py::StatefulCompletionRequest`
+- Tests: `test_provider_clients.py::test_a_client_that_nothing_uses_is_dropped_without_another_request`, `test_provider_clients.py::test_a_dropped_client_stays_open_while_an_exchange_uses_it`, `test_provider_clients.py::test_a_request_takes_no_key_longer_than_a_registered_one_may_be`, `test_provider_clients.py::test_distinct_keys_keep_a_bounded_number_of_clients_and_the_oldest_goes`
+- Closed gaps: GAP-170 (high)
+- Mutants: M-INF19-01 to M-INF19-06
 
 ## Knowledge (files, vector stores, ingestion) (`knowledge`)
 
@@ -2097,4 +2106,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | high | INV-IAM-17 | Erasure keeps old versions of files on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings` |
 
-The 141 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 142 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

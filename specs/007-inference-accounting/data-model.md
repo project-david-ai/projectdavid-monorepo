@@ -104,7 +104,7 @@ From `dev` at `e0e16e4`.
 |---|---|---|---|
 | In-flight slot | Redis, sorted set `openai_compat:in_flight:{owner}` | a random token per completion of a compatible route, scored by when it was taken | at most `OPENAI_COMPAT_MAX_IN_FLIGHT` (8) per owner; a slot left by a dead process expires after `OPENAI_COMPAT_SLOT_SECONDS` (3600) (INV-INF-12) |
 | Running managed calls | process memory | the tasks of managed calls, also those whose reader left | run to their end (INV-INF-14); their owners count as active for erasure (PI-18) |
-| Provider clients | process memory | one HTTP client per (keyed digest of the API key, base URL), which holds the key in its `Authorization` header | unbounded and never dropped today, not on revocation or erasure either (FR-033, tasks T029) |
+| Provider clients | process memory | one HTTP client per (keyed digest of the API key, base URL), which holds the key in its `Authorization` header | at most 64, the one used longest ago goes first, and none for more than five minutes and a sweep after its last use; a dropped one is closed once no exchange uses it (INV-INF-19) |
 
 The `reasoning_effort` of a Run and of an Assistant are columns of their own
 ([005](../005-run-execution/data-model.md), [004](../004-agent-configuration/data-model.md)); which

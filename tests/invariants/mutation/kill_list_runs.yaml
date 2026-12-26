@@ -1,6 +1,6 @@
-# Required mutation kill list of the run execution rules that the 2026-12-26 convergence added
-# (specs/005-run-execution, specs/006-execution-ledger). Same schema as kill_list.yaml, whose
-# header describes it.
+# Required mutation kill list of the rules that the 2026-12-26 convergence added to run execution,
+# the execution ledger and inference accounting (specs/005-run-execution, 006-execution-ledger,
+# 007-inference-accounting). Same schema as kill_list.yaml, whose header describes it.
 version: 1
 mutants:
   # ---------------------------------------------------------------- INV-RUN-13: one request at a time
@@ -122,3 +122,58 @@ mutants:
         replace: "                if False:\n                    try:\n                        await self.submit_tool_output(\n                            thread_id=thread_id,\n                            assistant_id=assistant_id,\n                            tool_call_id=tool_call_id,\n                            content=TEXT_DELEGATION_STOPPED,\n"
     tests: [test_run_execution.py::test_a_delegation_that_the_research_deadline_stops_records_its_result]
     rationale: A delegation that the research deadline stops leaves its call without a result.
+
+  # ---------------------------------------------------------------- INV-INF-19: bounded clients
+  - id: M-INF19-01
+    invariant: INV-INF-19
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "    while len(_ACTIVE_CLIENTS) > MAX_CACHED_CLIENTS:\n        _retire(_ACTIVE_CLIENTS.pop(next(iter(_ACTIVE_CLIENTS))))\n"
+        replace: ""
+    tests: [test_provider_clients.py::test_distinct_keys_keep_a_bounded_number_of_clients_and_the_oldest_goes]
+    rationale: Every key that a caller sends keeps a client and its sockets for the life of the process.
+
+  - id: M-INF19-02
+    invariant: INV-INF-19
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "    if client.calls:\n        return\n"
+        replace: ""
+    tests: [test_provider_clients.py::test_a_dropped_client_stays_open_while_an_exchange_uses_it]
+    rationale: Other keys close a client under the reply that it is reading.
+
+  - id: M-INF19-03
+    invariant: INV-INF-19
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "    _watch_idle_clients()\n    return client\n"
+        replace: "    return client\n"
+    tests: [test_provider_clients.py::test_a_client_that_nothing_uses_is_dropped_without_another_request]
+    rationale: A revoked key stays held until another request happens to arrive.
+
+  - id: M-INF19-04
+    invariant: INV-INF-19
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "    task = loop.create_task(client.aclose())\n    _CLOSING.add(task)\n    task.add_done_callback(_CLOSING.discard)\n"
+        replace: "    pass\n"
+    tests: [test_provider_clients.py::test_distinct_keys_keep_a_bounded_number_of_clients_and_the_oldest_goes]
+    rationale: A dropped client is never closed and keeps its connections.
+
+  - id: M-INF19-05
+    invariant: INV-INF-19
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "            if self.retired and not self.calls:\n"
+        replace: "            if False:\n"
+    tests: [test_provider_clients.py::test_a_dropped_client_stays_open_while_an_exchange_uses_it]
+    rationale: A client that was dropped while in use is never closed.
+
+  - id: M-INF19-06
+    invariant: INV-INF-19
+    file: apps/core/src/api/entities_api/routers/inference_router.py
+    edits:
+      - find: "    if value is not None and len(value.encode(\"utf-8\")) > MAX_API_KEY_BYTES:\n"
+        replace: "    if False:\n"
+    tests: [test_provider_clients.py::test_a_request_takes_no_key_longer_than_a_registered_one_may_be]
+    rationale: A request keeps a key of any size in the process.
