@@ -15,6 +15,9 @@ from projectdavid_common.utilities.logging_service import LoggingUtility
 
 logging_utility = LoggingUtility()
 
+#: How the prefix of a read-only key begins, as the server issues it.
+READ_ONLY_KEY_PREFIX = "ro_"
+
 
 class ApiKeysClient:
     """
@@ -90,6 +93,7 @@ class ApiKeysClient:
         user_id: str,  # The user ID must match the user associated with self.api_key
         key_name: Optional[str] = None,
         expires_in_days: Optional[int] = None,
+        read_only: bool = False,
     ) -> ApiKeyCreateResponse:
         """
         [Self-Service] Creates a new API key for the specified user.
@@ -99,6 +103,8 @@ class ApiKeysClient:
             user_id: The ID of the user for whom to create the key (must match authenticated user).
             key_name: An optional friendly name for the key.
             expires_in_days: Optional number of days until the key expires.
+            read_only: Make a key that may only read (GET, HEAD, OPTIONS). An
+                administrator may name another user's id.
 
         Returns:
             ApiKeyCreateResponse containing the plain key and details.
@@ -113,10 +119,19 @@ class ApiKeysClient:
         # Send only non-null values if the API expects that
         payload = request_data.model_dump(exclude_none=True)
 
-        response = self._make_request("POST", endpoint, json=payload)
+        kind = {"params": {"read_only": "true"}} if read_only else {}
+        response = self._make_request("POST", endpoint, json=payload, **kind)
 
         # Validate API response against the Pydantic schema
         validated_response = ApiKeyCreateResponse.model_validate(response.json())
+        prefix = validated_response.details.prefix
+        if read_only and not prefix.startswith(READ_ONLY_KEY_PREFIX):
+            # A server from before read-only keys ignores the request for one and makes
+            # a key with all rights: it is not handed out.
+            self.revoke_key(user_id, prefix)
+            raise RuntimeError(
+                "The server does not make read-only keys; the key it made was revoked."
+            )
         logging_utility.info(
             f"[Self-Service] API Key created successfully for user {user_id} (Prefix: {validated_response.details.prefix})"
         )
