@@ -133,8 +133,8 @@ A Run that is offered `task_tracker` gets one more line between these habits and
 > without a tool call, the platform runs the tests near your change {with `test_command`} and compares them with
 > the state before the task. Where one that passed there fails now, you read so once and may repair it. What the
 > tests show does not hold the task back: it is told below your reply. Where you add no test for a change, say
-> why in your last reply, in a line `No new test: <why>`; where you change an existing test or what it runs
-> with, say why, in a line `Changed tests: <why>`.
+> why in your last reply, in a line `No new test: <why>`; where the task itself asks for something that an
+> existing test forbids, change that test, or what it runs with, and say why, in a line `Changed tests: <why>`.
 
 In `plan` mode the four habits of before stay: view before editing, keep each edit small, run the tests, search
 with `rg`. When more than one call may run at the same time (section 11; in `approve` mode the views only):

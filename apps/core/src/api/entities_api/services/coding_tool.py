@@ -903,8 +903,9 @@ def tests_rule(command: Optional[str] = None) -> str:
         f"tests near your change{named} and compares them with the state before the task. Where one "
         "that passed there fails now, you read so once and may repair it. What the tests show does "
         "not hold the task back: it is told below your reply. Where you add no test for a change, "
-        "say why in your last reply, in a line `No new test: <why>`; where you change an existing "
-        "test or what it runs with, say why, in a line `Changed tests: <why>`."
+        "say why in your last reply, in a line `No new test: <why>`; where the task itself asks "
+        "for something that an existing test forbids, change that test, or what it runs with, and "
+        "say why, in a line `Changed tests: <why>`."
     )
 
 

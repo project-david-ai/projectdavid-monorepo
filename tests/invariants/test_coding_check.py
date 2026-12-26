@@ -5209,6 +5209,8 @@ def test_the_model_is_told_the_rule_before_it_starts_and_only_where_it_holds():
             "runs the tests near",
             "No new test: <why>",
             "Changed tests: <why>",
+            # an existing test is not the model's to change for the sake of its own work
+            "where the task itself asks for something that an existing test forbids",
         ):
             assert part in block, (mode, part)
         assert "runs all tests" not in block
