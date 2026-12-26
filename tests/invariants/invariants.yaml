@@ -1528,6 +1528,21 @@ invariants:
       - apps/core/src/api/training/routers/fine_tuned_models_router.py::get_admin_user_id
       - apps/core/src/api/training/routers/deployments_router.py::_require_admin
       - apps/core/src/api/training/routers/registry_router.py::_require_admin
+  - id: INV-TRN-06
+    kind: aggregate
+    context: training
+    aggregate: TrainingJob
+    rule: >-
+      Every training job and dataset preparation reaches a final state, also when its process
+      dies: the worker and the preparation keep a heartbeat, and within six minutes of its last
+      one the sweeper fails a job in progress or a preparation, cancels a cancelling job and
+      removes what the job had written. A queued job whose queue message was lost is queued again.
+    status: enforced
+    code:
+      - apps/core/src/api/training/services/liveness.py::sweep
+      - apps/core/src/api/training/services/liveness.py::Heartbeat
+      - apps/core/src/api/training/app.py::sweeper_loop
+      - apps/core/src/api/training/worker.py::process_job
   # ------------------------------------------------------------------ distribution
   - id: INV-DST-01
     kind: aggregate

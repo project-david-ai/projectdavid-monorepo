@@ -140,13 +140,13 @@ A job or a dataset preparation always reaches an end, and an account that traine
 **Why this priority**: a job stuck forever blocks the dataset's deletion, and erasure is a legal
 obligation.
 
-**Independent Test**: stop the worker while a job runs; erase an account with a finished job (no
-test yet: [tasks.md](tasks.md) T011, T012).
+**Independent Test**: stop the worker while a job runs (`test_training.py`, INV-TRN-06); erase an
+account with a finished job (no test yet: [tasks.md](tasks.md) T012).
 
 **Acceptance Scenarios**:
 
 1. **Given** a job whose worker died, **When** a bounded time has passed, **Then** the job is in a
-   final state (not kept: T011).
+   final state (INV-TRN-06; GAP-219, closed 2026-12-26).
 2. **Given** an account with finished jobs, datasets and models, **When** it is erased, **Then**
    the erasure completes and nothing of them stays (not kept: T012).
 
@@ -157,8 +157,8 @@ test yet: [tasks.md](tasks.md) T011, T012).
   ([002](../002-identity-access/data-model.md)). Soft-deleted datasets and models count too, and no
   route removes a training job or a fine-tuned model's record, so at e0e16e4 an account that ever
   trained cannot be erased (T012).
-- A preparation runs as a task of the API process; if that process ends first, the dataset stays
-  `processing` and cannot be deleted (T011).
+- A preparation runs as a task of the API process; if that process ends first, the sweeper of the
+  next one fails the dataset after five minutes, and its owner prepares it again (INV-TRN-06).
 - A cancel that arrives between the worker's check and its claim, or between the cancel's read and
   its write when the job ends, loses nothing: the change that finds another status reads again
   (INV-TRN-02).
@@ -202,8 +202,9 @@ yet; "not kept" names the task.
   records an `active` fine-tuned model for the job's owner; a failure records a fixed message; a
   cancel stops the process group (SIGTERM, then SIGKILL after 30 seconds) and discards the partial
   output. Every change of a job's status MUST depend on the status that it leaves (INV-TRN-02; was
-  GAP-212), and every job and preparation MUST reach a final state, also when its process dies (not
-  kept: T011).
+  GAP-212), and every job and preparation MUST reach a final state, also when its process dies
+  (INV-TRN-06; was GAP-219): a claimed job and a preparation keep a heartbeat, the training API's
+  sweeper ends what has been silent for five minutes and queues a job again whose message was lost.
 - **FR-008** (base-model catalogue): Administrators register base models, by their Hugging Face id
   or by a path under the Model Hub root, and remove them; any authenticated user lists and reads
   them.

@@ -3955,6 +3955,35 @@ gaps:
       - test_training.py::test_a_job_that_was_cancelled_is_neither_started_nor_completed
       - test_training.py::test_a_message_delivered_again_runs_nothing_and_the_owner_is_the_jobs
 
+  - id: GAP-219
+    severity: high
+    status: closed
+    title: A training job or preparation whose process died stayed unfinished for ever
+    invariants: [INV-TRN-06]
+    observed:
+      - apps/core/src/api/training/worker.py::process_job
+      - apps/core/src/api/training/services/dataset_service.py::prepare
+    impact: >-
+      The worker popped a message before it ran the job and nothing reaped a job left in
+      progress; a preparation was a task of the API process that nothing watched. A job or dataset
+      whose process stopped stayed in progress or processing, the dataset could not be deleted,
+      and a lost message left a job queued for ever.
+    remediation: >-
+      Heartbeats on claimed jobs and preparations, a sweeper that ends the stopped ones and queues
+      a lost job again.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 010 T011): the worker and the preparation touch their row every 30
+      seconds, the training API sweeps every minute and ends what has been silent for five
+      (conditional on that age), removes a stopped job's partial adapter, and queues a queued job
+      again whose message is not in the queue. It reaches a deployment with the next release of
+      the training images.
+    regression_tests:
+      - test_training.py::test_a_job_whose_worker_stops_fails_and_leaves_nothing
+      - test_training.py::test_a_job_that_is_worked_on_keeps_its_heartbeat
+      - test_training.py::test_a_preparation_that_stops_fails_and_can_be_started_again
+      - test_training.py::test_a_queued_job_whose_message_was_lost_is_queued_again
+
   - id: GAP-214
     severity: critical
     status: closed

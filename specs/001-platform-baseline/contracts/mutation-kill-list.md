@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3275 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3280 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1300,6 +1300,11 @@ The list has 3275 mutants. The 1947 of the context `coding` stand in [lists of i
 | M-TRN02-03 | INV-TRN-02 | `apps/core/src/api/training/worker.py` | A cancel that arrives as the trainer ends is answered and then completed with a model. | `test_a_job_that_was_cancelled_is_neither_started_nor_completed` |
 | M-TRN02-04 | INV-TRN-02 | `apps/core/src/api/training/worker.py` | The model belongs to whoever the queue message names. | `test_a_message_delivered_again_runs_nothing_and_the_owner_is_the_jobs` |
 | M-TRN02-05 | INV-TRN-02 | `apps/core/src/api/training/services/training_service.py` | A cancel overwrites what happened between its read and its write. | `test_a_cancel_that_meets_the_worker_answers_with_what_is_stored` |
+| M-TRN06-01 | INV-TRN-06 | `apps/core/src/api/training/services/liveness.py` | A job whose worker died stays in progress for ever (GAP-219). | `test_a_job_whose_worker_stops_fails_and_leaves_nothing` |
+| M-TRN06-02 | INV-TRN-06 | `apps/core/src/api/training/services/liveness.py` | A job that is being worked on is given up and its outcome lost. | `test_a_job_that_is_worked_on_keeps_its_heartbeat` |
+| M-TRN06-03 | INV-TRN-06 | `apps/core/src/api/training/services/liveness.py` | A preparation whose process died stays processing, and its dataset cannot be deleted. | `test_a_preparation_that_stops_fails_and_can_be_started_again` |
+| M-TRN06-04 | INV-TRN-06 | `apps/core/src/api/training/services/liveness.py` | A job whose message was lost with its worker stays queued for ever. | `test_a_queued_job_whose_message_was_lost_is_queued_again` |
+| M-TRN06-05 | INV-TRN-06 | `apps/core/src/api/training/services/liveness.py` | What a stopped job had written stays on the shared volume. | `test_a_job_whose_worker_stops_fails_and_leaves_nothing` |
 | M-WLD01-01 | INV-WLD-01 | `apps/core/deploy/workload-identity/workload_broker.py` | Any service of the project, the sandbox too, is handed the API's credentials. | `test_the_broker_serves_only_the_running_container_of_the_workloads_own_service` |
 | M-WLD01-02 | INV-WLD-01 | `apps/core/deploy/workload-identity/workload_broker.py` | A privileged container, which can become any other, is served. | `test_the_broker_serves_only_the_running_container_of_the_workloads_own_service` |
 | M-WLD01-03 | INV-WLD-01 | `apps/core/deploy/workload-identity/workload_broker.py` | A process of a container nested inside another is taken for the outer one. | `test_the_broker_serves_only_the_running_container_of_the_workloads_own_service` |

@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 200 | 1 | 0 | 201 |
+| aggregate | 201 | 1 | 0 | 202 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 229 | 2 | 0 | 231 |
+| **all** | 230 | 2 | 0 | 232 |
 
-1357 test functions prove them, 144 gaps are registered (3 open, 141 closed) and 3275 mutants are required to be killed.
+1361 test functions prove them, 145 gaps are registered (3 open, 142 closed) and 3280 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -915,6 +915,15 @@ Only an administrator changes what the deployment's GPUs serve and the base-mode
 - Tests: `test_training.py::test_every_training_route_authenticates_and_only_an_administrator_changes_serving`, `test_training.py::test_the_legacy_activation_and_teardown_still_serve_an_administrator`
 - Closed gaps: GAP-211 (high)
 - Mutants: M-TRN05-01 to M-TRN05-04
+
+### INV-TRN-06: aggregate TrainingJob, enforced
+
+Every training job and dataset preparation reaches a final state, also when its process dies: the worker and the preparation keep a heartbeat, and within six minutes of its last one the sweeper fails a job in progress or a preparation, cancels a cancelling job and removes what the job had written. A queued job whose queue message was lost is queued again.
+
+- Code: `apps/core/src/api/training/services/liveness.py::sweep`, `apps/core/src/api/training/services/liveness.py::Heartbeat`, `apps/core/src/api/training/app.py::sweeper_loop`, `apps/core/src/api/training/worker.py::process_job`
+- Tests: `test_training.py::test_a_job_that_is_worked_on_keeps_its_heartbeat`, `test_training.py::test_a_job_whose_worker_stops_fails_and_leaves_nothing`, `test_training.py::test_a_preparation_that_stops_fails_and_can_be_started_again`, `test_training.py::test_a_queued_job_whose_message_was_lost_is_queued_again`
+- Closed gaps: GAP-219 (high)
+- Mutants: M-TRN06-01 to M-TRN06-05
 
 ## Distribution and licensing (`distribution`)
 
@@ -2106,4 +2115,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | high | INV-IAM-17 | Erasure keeps old versions of files on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings` |
 
-The 141 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 142 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

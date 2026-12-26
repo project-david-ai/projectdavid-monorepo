@@ -124,3 +124,48 @@ mutants:
         replace: "                (leaving, StatusEnum.in_progress, StatusEnum.completed),\n"
     tests: [test_training.py::test_a_cancel_that_meets_the_worker_answers_with_what_is_stored]
     rationale: A cancel overwrites what happened between its read and its write.
+
+  - id: M-TRN06-01
+    invariant: INV-TRN-06
+    file: apps/core/src/api/training/services/liveness.py
+    edits:
+      - find: "            TrainingJob.status.in_((StatusEnum.in_progress, StatusEnum.cancelling)),\n"
+        replace: "            TrainingJob.status.in_((StatusEnum.cancelling,)),\n"
+    tests: [test_training.py::test_a_job_whose_worker_stops_fails_and_leaves_nothing]
+    rationale: A job whose worker died stays in progress for ever (GAP-219).
+
+  - id: M-TRN06-02
+    invariant: INV-TRN-06
+    file: apps/core/src/api/training/services/liveness.py
+    edits:
+      - find: "        while not self._stop.wait(HEARTBEAT_SECONDS):\n"
+        replace: "        while False:\n"
+    tests: [test_training.py::test_a_job_that_is_worked_on_keeps_its_heartbeat]
+    rationale: A job that is being worked on is given up and its outcome lost.
+
+  - id: M-TRN06-03
+    invariant: INV-TRN-06
+    file: apps/core/src/api/training/services/liveness.py
+    edits:
+      - find: "        .filter(Dataset.status == StatusEnum.processing, Dataset.updated_at < cutoff)\n"
+        replace: "        .filter(Dataset.status == StatusEnum.failed, Dataset.updated_at < cutoff)\n"
+    tests: [test_training.py::test_a_preparation_that_stops_fails_and_can_be_started_again]
+    rationale: A preparation whose process died stays processing, and its dataset cannot be deleted.
+
+  - id: M-TRN06-04
+    invariant: INV-TRN-06
+    file: apps/core/src/api/training/services/liveness.py
+    edits:
+      - find: "    lost = [job for job in waiting if job.id not in queued]\n"
+        replace: "    lost = []\n"
+    tests: [test_training.py::test_a_queued_job_whose_message_was_lost_is_queued_again]
+    rationale: A job whose message was lost with its worker stays queued for ever.
+
+  - id: M-TRN06-05
+    invariant: INV-TRN-06
+    file: apps/core/src/api/training/services/liveness.py
+    edits:
+      - find: "            remove_adapter(shared_root, output_path)\n"
+        replace: "            pass\n"
+    tests: [test_training.py::test_a_job_whose_worker_stops_fails_and_leaves_nothing]
+    rationale: What a stopped job had written stays on the shared volume.

@@ -128,6 +128,7 @@ def process_job(job_id: str, user_id: str):
     from src.api.training.services.key_policy import (
         owner_is_being_erased as _owner_is_being_erased,
     )
+    from src.api.training.services.liveness import Heartbeat as _Heartbeat
     from src.api.training.services.safe_errors import JOB_FAILED as _JOB_FAILED
     from src.api.training.services.safe_errors import SafeError as _SafeError
 
@@ -252,6 +253,7 @@ def process_job(job_id: str, user_id: str):
     full_output_path = None
     config_path = None
     claimed = False
+    heartbeat = None
 
     try:
         job = db.query(_TrainingJob).filter(_TrainingJob.id == job_id).first()
@@ -294,6 +296,13 @@ def process_job(job_id: str, user_id: str):
         db.commit()
         claimed = True
         logging_utility.info(f"🚀 Node {_NODE_ID} claiming Training Job: {job_id}")
+        # The sweeper gives up a claimed job that stops beating (INV-TRN-06).
+        heartbeat = _Heartbeat(
+            _SessionLocal,
+            _TrainingJob,
+            job_id,
+            (_StatusEnum.in_progress, _StatusEnum.cancelling),
+        ).start()
 
         dataset = (
             db.query(_Dataset)
@@ -555,6 +564,8 @@ def process_job(job_id: str, user_id: str):
             if not failed:
                 _finalize_cancelled(job_id, cleaned)
     finally:
+        if heartbeat:
+            heartbeat.stop()
         if local_data_path and _os.path.exists(local_data_path):
             _os.remove(local_data_path)
         # Config file retained for post-mortem inspection — it's a tiny JSON

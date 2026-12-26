@@ -458,6 +458,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-215 | high | closed 2026-12-26 | V | INV-ARC-06 | Every inference image let one fixed key of the repository's log in as root |
 | GAP-216 | high | closed 2026-12-26 | III | INV-DST-04 | A new installation was given an address of its API that no client could parse |
 | GAP-218 | high | closed 2026-12-26 | VII, VIII | INV-SDK-02 | The SDK asked for a release of the shared package that lacked a name it imports |
+| GAP-219 | high | closed 2026-12-26 | III | INV-TRN-06 | A training job or preparation whose process died stayed unfinished for ever |
 | GAP-212 | high | closed 2026-12-26 | III | INV-TRN-02 | A cancelled training job could complete with a model, and a finished one stay cancelling |
 | GAP-211 | high | closed 2026-12-26 | I, XI | INV-TRN-05 | Anyone could take down or replace what was served through the legacy model routes |
 | GAP-02 | high | closed 2026-12-12 | I | INV-CNV-03 | `GET /v1/threads/user/{user_id}[/records]` lists any user's threads |
@@ -3828,6 +3829,23 @@ destroy versions that an operator keeps on purpose.
   `::test_a_job_that_was_cancelled_is_neither_started_nor_completed` and
   `::test_a_message_delivered_again_runs_nothing_and_the_owner_is_the_jobs`.
 - **Guard**: M-TRN02-01 to M-TRN02-05, and M-TRN-02 as before.
+
+### GAP-219: a job or preparation whose process died never ended (high, closed)
+
+- **Where it was**: `training/worker.py` and `services/dataset_service.py::prepare`.
+- **Impact**: a job left `in_progress` by a dead worker, or a dataset left `processing` by a
+  stopped API, stayed so for ever; the dataset could not be deleted; a message popped by a worker
+  that died before its claim left the job `queued` for ever.
+- **Resolution**: claimed jobs and preparations keep a heartbeat (`services/liveness.py`); the
+  training API sweeps every minute, ends what has been silent for five minutes, removes a stopped
+  job's partial adapter and queues a lost job again (spec 010, task T011).
+- **Regression tests**: `test_training.py::test_a_job_whose_worker_stops_fails_and_leaves_nothing`,
+  `::test_a_job_that_is_worked_on_keeps_its_heartbeat`,
+  `::test_a_preparation_that_stops_fails_and_can_be_started_again` and
+  `::test_a_queued_job_whose_message_was_lost_is_queued_again`.
+- **Guard**: M-TRN06-01 to M-TRN06-05.
+- **What it does not do**: a worker of an earlier release keeps no heartbeat, so the worker and
+  the API are upgraded together.
 
 ## Other observations (not invariant violations)
 

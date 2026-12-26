@@ -17,6 +17,7 @@ from src.api.training.models.models import TrainingJob
 from src.api.training.services.dataset_service import DatasetService
 from src.api.training.services.disk_preflight import DiskPreflight
 from src.api.training.services.job_state import move
+from src.api.training.services.liveness import QUEUE_NAME, queue_message
 from src.api.training.services.safe_errors import JOB_FAILED
 from src.api.training.services.training_config_resolver import resolve_training_config
 
@@ -424,14 +425,7 @@ class TrainingService:
 
     def _enqueue(self, job: TrainingJob) -> None:
         try:
-            payload = json.dumps(
-                {
-                    "job_id": job.id,
-                    "user_id": job.user_id,
-                    "target_node": job.node_id,
-                }
-            )
-            self.r.lpush("training_jobs", payload)
+            self.r.lpush(QUEUE_NAME, queue_message(job))
             logging_utility.info("Training job %s enqueued to Redis.", job.id)
         except Exception as e:
             logging_utility.error("Failed to enqueue job %s to Redis: %s", job.id, e)

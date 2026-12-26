@@ -580,3 +580,117 @@ def test_a_message_delivered_again_runs_nothing_and_the_owner_is_the_jobs(
     assert job.status == StatusEnum.failed and job.output_path is None
     assert db.query(FineTunedModel).count() == 1
     assert len(list(training.shared.glob("models/*"))) == 1
+
+
+# --- INV-TRN-06: every job and preparation reaches a final state -------------------------------
+
+
+class _Stopped(BaseException):
+    """The process ends where it is: nothing of it runs any more."""
+
+
+def _stop_the_process():
+    raise _Stopped
+
+
+def _later(seconds):
+    return int(time.time()) + seconds
+
+
+@pytest.mark.invariant("INV-TRN-06")
+def test_a_job_whose_worker_stops_fails_and_leaves_nothing(db, make, training):
+    from src.api.training.services.liveness import STALE_AFTER_SECONDS, sweep
+
+    owner = make.user()
+    dataset = _dataset(make, owner, _file(make, owner))
+    job = _queued_job(make, dataset)
+    training.during = _stop_the_process
+    with pytest.raises(_Stopped):
+        training.run(job)
+    db.expire_all()
+    assert job.status == StatusEnum.in_progress
+    assert len(list(training.shared.glob("models/*/adapter.bin"))) == 1
+
+    # Within the stated time nothing is given up; after it, the job ends.
+    sweep(db, training.redis, now=_later(STALE_AFTER_SECONDS - 5), shared_root=str(training.shared))
+    db.expire_all()
+    assert job.status == StatusEnum.in_progress
+    sweep(db, training.redis, now=_later(STALE_AFTER_SECONDS + 5), shared_root=str(training.shared))
+    db.expire_all()
+    assert job.status == StatusEnum.failed and job.failed_at and job.last_error
+    assert job.output_path is None and list(training.shared.glob("models/*")) == []
+
+    # A cancel that no worker is left to finish ends too.
+    job = _queued_job(make, dataset)
+    _elsewhere(db, job.id, status=StatusEnum.cancelling)
+    sweep(db, training.redis, now=_later(STALE_AFTER_SECONDS + 5), shared_root=str(training.shared))
+    db.expire_all()
+    assert job.status == StatusEnum.cancelled
+
+
+@pytest.mark.invariant("INV-TRN-06")
+def test_a_job_that_is_worked_on_keeps_its_heartbeat(db, make, training, monkeypatch):
+    from src.api.training.services import liveness
+
+    monkeypatch.setattr(liveness, "HEARTBEAT_SECONDS", 0.01)
+    owner = make.user()
+    job = _queued_job(make, _dataset(make, owner, _file(make, owner)))
+    seen = []
+
+    def silent_trainer():
+        _elsewhere(db, job.id, updated_at=0)  # as if long ago
+        deadline = time.time() + 5
+        while time.time() < deadline:
+            with sessionmaker(bind=db.get_bind())() as other:
+                if other.get(TrainingJob, job.id).updated_at:
+                    break
+            time.sleep(0.01)
+        with sessionmaker(bind=db.get_bind())() as other:
+            seen.append(liveness.sweep(other, training.redis)["jobs"])
+
+    training.during = silent_trainer
+    training.run(job)
+    assert seen == [[]] and job.status == StatusEnum.completed
+
+
+@pytest.mark.invariant("INV-TRN-06")
+def test_a_preparation_that_stops_fails_and_can_be_started_again(db, make, training):
+    from src.api.training.services.liveness import STALE_AFTER_SECONDS, sweep
+
+    owner = make.user()
+    dataset = _dataset(make, owner, _file(make, owner), status="processing")
+    fresh = _dataset(make, owner, _file(make, owner), status="processing")
+    db.query(Dataset).filter(Dataset.id == dataset.id).update({"updated_at": 1})
+    db.commit()
+
+    assert sweep(db, training.redis)["preparations"] == [dataset.id]
+    db.expire_all()
+    assert dataset.status == StatusEnum.failed and dataset.config["preparation_error"]
+    assert fresh.status == StatusEnum.processing
+
+    async def again():
+        return DatasetService(db).prepare(dataset.id, owner.id)
+
+    assert asyncio.run(again())["status"] == "processing"
+
+
+@pytest.mark.invariant("INV-TRN-06")
+def test_a_queued_job_whose_message_was_lost_is_queued_again(db, make, training):
+    from src.api.training.services.liveness import QUEUE_GRACE_SECONDS, sweep
+
+    owner = make.user()
+    dataset = _dataset(make, owner, _file(make, owner))
+    service = TrainingService(db)
+    lost, waiting = _queued_job(make, dataset), _queued_job(make, dataset)
+    service._enqueue(waiting)
+
+    # A job that was just queued is left alone: its message may be on the way.
+    assert sweep(db, training.redis)["requeued"] == []
+    later = _later(QUEUE_GRACE_SECONDS + 1)
+    assert sweep(db, training.redis, now=later)["requeued"] == [lost.id]
+    assert sorted(training.redis.queued()) == sorted([lost.id, waiting.id])
+    assert sweep(db, training.redis, now=later)["requeued"] == []
+
+    training.run(lost)
+    training.run(lost)  # the message, had it not been lost after all
+    assert lost.status == StatusEnum.completed and len(training.trainers) == 1

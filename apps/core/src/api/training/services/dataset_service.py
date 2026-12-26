@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from src.api.training.models.models import Dataset, TrainingJob
 from src.api.training.services.file_service import SambaClient
 from src.api.training.services.job_state import move
+from src.api.training.services.liveness import Heartbeat
 from src.api.training.services.safe_errors import (
     JOB_FAILED,
     SafeError,
@@ -380,11 +381,17 @@ class DatasetService:
             return {"status": "processing", "dataset_id": dataset_id}
         self.db.refresh(dataset)
 
-        asyncio.create_task(
+        task = asyncio.create_task(
             _run_preparation(dataset.id, dataset.file_id, dataset.format)
         )
+        # Held until it ends, so that the running task is not collected.
+        _PREPARATIONS.add(task)
+        task.add_done_callback(_PREPARATIONS.discard)
 
         return {"status": "processing", "dataset_id": dataset_id}
+
+
+_PREPARATIONS: set = set()
 
 
 # ---------------------------------------------------------------------------
@@ -431,16 +438,20 @@ async def _run_preparation(
                 samba_client_factory=_get_samba_client,
             )
             loop = asyncio.get_event_loop()
-            try:
-                file_bytes = await loop.run_in_executor(
-                    None, backend.get_bytes, storage_record.storage_path
-                )
-            finally:
-                backend.close()
+            # The sweeper gives up a preparation that stops beating (INV-TRN-06).
+            with Heartbeat(
+                SessionLocal, Dataset, dataset_id, (StatusEnum.processing,)
+            ):
+                try:
+                    file_bytes = await loop.run_in_executor(
+                        None, backend.get_bytes, storage_record.storage_path
+                    )
+                finally:
+                    backend.close()
 
-            train_samples, eval_samples = _split_and_validate(
-                file_bytes, fmt=fmt, eval_ratio=0.1
-            )
+                train_samples, eval_samples = _split_and_validate(
+                    file_bytes, fmt=fmt, eval_ratio=0.1
+                )
             outcome = StatusEnum.active
             values = {"train_samples": train_samples, "eval_samples": eval_samples}
             logging_utility.info(

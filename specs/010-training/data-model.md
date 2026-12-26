@@ -60,9 +60,11 @@ the cancel reads again and answers with what is stored (INV-TRN-02).
 
 Every change is one conditional update on the status it leaves (`services/job_state.py`,
 INV-TRN-02), a preparation's too (`pending` or `failed` to `processing`, `processing` to `active`
-or `failed`): a message delivered again finds a job that is not `queued` and does nothing. No
-process moves a job or a dataset whose worker or preparation task has died (T011), and no route
-deletes a job (T012).
+or `failed`): a message delivered again finds a job that is not `queued` and does nothing.
+The worker and the preparation touch `updated_at` every 30 seconds; the training API's sweeper
+moves a job in progress silent for five minutes to `failed`, a cancelling one to `cancelled` and a
+preparation to `failed`, and queues a queued job again whose message is not in the queue
+(INV-TRN-06). No route deletes a job (T012).
 
 ## Other tables of the training application
 
@@ -105,7 +107,7 @@ most one row may be `pending`, `active` or `cancelling` at an activation; the ch
 
 | Key or path | Holds | Notes |
 |---|---|---|
-| `training_jobs` (list) | `{job_id, user_id, target_node}` | the worker pops the message before it runs the job, so a worker that dies loses it (T011) |
+| `training_jobs` (list) | `{job_id, user_id, target_node}` | the worker pops the message before it claims the job; a lost message is queued again by the sweeper (INV-TRN-06) |
 | `cancel:job:{id}` | a cancel request | expires after an hour |
 | `cluster:active_training_api` | the master lease of the training API | 30 seconds, renewed every 20 (FR-013) |
 | storage backend (`FileStorage` rows) | dataset files | read through the backend that the file's record names |
