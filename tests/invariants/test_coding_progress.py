@@ -62,10 +62,9 @@ def test_a_run_that_only_repeats_itself_is_told_and_then_stopped(
     assert told == [(turns + 1, turns) for turns in notes]
     # its owner reads why, with the call that was repeated, and the files stay
     line = coding_progress.Looping(stop, "`terminal ls`").line()
-    # and that its work was not checked, without saying that its steps ran out
-    unchecked = "the task was stopped before the finished work was checked."
-    line += f"\n\nNot verified by the platform: {unchecked}"
+    # and nothing is said below it of tests, which the platform runs none of
     assert line in calls._words(said)
+    assert "by the platform" not in calls._words(said)
     stored = [str(m.content) for m in calls._thread(db, seen) if m.role == "assistant"]
     assert line in stored
     errors = [

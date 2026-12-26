@@ -21,8 +21,8 @@ mutants:
     edits:
       - find: "        and not read\n"
         replace: ""
-    tests: [test_coding_long_runs.py::test_a_change_that_was_read_is_not_read_again_when_the_tests_send_it_back]
-    rationale: "The change is read again after each time that the tests send it back."
+    tests: [test_coding_long_runs.py::test_a_change_that_was_read_is_not_read_again_when_the_model_says_done_again]
+    rationale: "The change is read again each time that the model says that it is done."
 
   - id: M-COD55-03
     invariant: INV-COD-55
@@ -174,7 +174,7 @@ mutants:
     edits:
       - find: "        if not found and not loose:\n            return\n"
         replace: ""
-    tests: [test_coding_long_runs.py::test_where_the_reading_names_nothing_the_tests_run_as_without_it]
+    tests: [test_coding_long_runs.py::test_where_the_reading_names_nothing_the_run_ends_as_without_it]
     rationale: "A reading that finds nothing sends the Run back all the same."
 
   - id: M-COD55-20
@@ -183,8 +183,8 @@ mutants:
     edits:
       - find: "        self._back_to_work = True\n        harness = self._native_exec.harness\n"
         replace: "        harness = self._native_exec.harness\n"
-    tests: [test_coding_long_runs.py::test_a_fault_that_the_reading_names_goes_to_the_model_before_the_tests_run]
-    rationale: "What the reading finds is never answered: the tests run at once."
+    tests: [test_coding_long_runs.py::test_a_fault_that_the_reading_names_goes_to_the_model_before_the_run_ends]
+    rationale: "What the reading finds is never answered: the Run ends at once."
 
   - id: M-COD55-21
     invariant: INV-COD-55
@@ -192,7 +192,7 @@ mutants:
     edits:
       - find: "        except Exception as exc:\n            # The provider or the billing service"
         replace: "        except ValueError as exc:\n            # The provider or the billing service"
-    tests: [test_coding_long_runs.py::test_where_the_reading_names_nothing_the_tests_run_as_without_it]
+    tests: [test_coding_long_runs.py::test_where_the_reading_names_nothing_the_run_ends_as_without_it]
     rationale: "A provider that fails the reading ends the Run."
 
   - id: M-COD55-22
@@ -201,8 +201,8 @@ mutants:
     edits:
       - find: "            noted={\"review\": True},\n"
         replace: "            noted=None,\n"
-    tests: [test_coding_long_runs.py::test_a_fault_that_the_reading_names_goes_to_the_model_before_the_tests_run]
-    rationale: "The record does not say that the change was read, and it counts as a check."
+    tests: [test_coding_long_runs.py::test_a_fault_that_the_reading_names_goes_to_the_model_before_the_run_ends]
+    rationale: "The record does not say that the change was read, and it counts as work of the Run."
 
   - id: M-COD55-23
     invariant: INV-COD-55
@@ -210,7 +210,7 @@ mutants:
     edits:
       - find: "                    \"told\": condensation.PLATFORM_READ,\n"
         replace: "                    \"told\": condensation.PLATFORM_CHECK,\n"
-    tests: [test_coding_long_runs.py::test_a_fault_that_the_reading_names_goes_to_the_model_before_the_tests_run]
+    tests: [test_coding_long_runs.py::test_a_fault_that_the_reading_names_goes_to_the_model_before_the_run_ends]
     rationale: "The owner is told that a check of the tests said what a reading said."
 
   - id: M-COD55-24
@@ -219,8 +219,8 @@ mutants:
     edits:
       - find: "        read = past.reviewed or self._coding.get(\"read\", False)\n"
         replace: "        read = past.reviewed\n"
-    tests: [test_coding_long_runs.py::test_a_change_that_was_read_is_not_read_again_when_the_tests_send_it_back]
-    rationale: "A reading that found nothing is made again after every try of the tests."
+    tests: [test_coding_long_runs.py::test_a_change_that_was_read_is_not_read_again_when_the_model_says_done_again]
+    rationale: "A reading that found nothing is made again each time that the model says that it is done."
 
   - id: M-COD55-25
     invariant: INV-COD-55
@@ -237,17 +237,17 @@ mutants:
     edits:
       - find: "            if self._back_to_work:\n                return\n"
         replace: ""
-    tests: [test_coding_long_runs.py::test_a_fault_that_the_reading_names_goes_to_the_model_before_the_tests_run]
-    rationale: "The tests run before the model has seen what was found."
+    tests: [test_coding_long_runs.py::test_a_fault_that_the_reading_names_goes_to_the_model_before_the_run_ends]
+    rationale: "The Run ends before the model has seen what was found."
 
   - id: M-COD55-27
     invariant: INV-COD-55
     file: apps/core/src/api/entities_api/services/coding_check.py
     edits:
-      - find: "        if operation == RUN and arguments.get(\"review\") is True:\n"
-        replace: "        if False:\n"
-    tests: [test_coding_long_runs.py::test_a_reading_that_stands_in_the_record_counts_as_no_check]
-    rationale: "A reading counts as a check that did not pass, and takes a try."
+      - find: "            if arguments.get(\"review\") is True:\n"
+        replace: "            if False:\n"
+    tests: [test_coding_long_runs.py::test_a_reading_that_stands_in_the_record_counts_as_no_work_of_the_run]
+    rationale: "A reading is not known to have been made, and the change is read again."
 
   - id: M-COD55-28
     invariant: INV-COD-55
@@ -255,25 +255,16 @@ mutants:
     edits:
       - find: "    words = PLATFORM_READ if reading else PLATFORM_CHECK\n"
         replace: "    words = PLATFORM_CHECK\n"
-    tests: [test_coding_long_runs.py::test_a_fault_that_the_reading_names_goes_to_the_model_before_the_tests_run]
+    tests: [test_coding_long_runs.py::test_a_fault_that_the_reading_names_goes_to_the_model_before_the_run_ends]
     rationale: "The model is told that the tests found what a reader said."
-
-  - id: M-COD55-29
-    invariant: INV-COD-55
-    file: apps/core/src/api/sandbox/services/coding/check_guest.py
-    edits:
-      - find: "    if config[\"action\"] == \"plan\" and told[\"touched\"] and told[\"own\"]:\n"
-        replace: "    if told[\"touched\"] and told[\"own\"]:\n"
-    tests: [test_coding_long_runs.py::test_the_run_of_the_tests_and_a_change_of_documents_send_no_change]
-    rationale: "The run of the tests sends the whole change back with its result."
 
   - id: M-COD55-30
     invariant: INV-COD-55
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "        if not told[\"documents\"]:\n            told.update(reading(config, work))\n"
-        replace: "        if True:\n            told.update(reading(config, work))\n"
-    tests: [test_coding_long_runs.py::test_the_run_of_the_tests_and_a_change_of_documents_send_no_change]
+      - find: "    if told[\"touched\"] and told[\"own\"] and not told[\"documents\"]:\n"
+        replace: "    if told[\"touched\"] and told[\"own\"]:\n"
+    tests: [test_coding_long_runs.py::test_a_change_of_documents_sends_no_change]
     rationale: "Documents are sent to be read as code."
 
   - id: M-COD55-31
@@ -298,7 +289,7 @@ mutants:
     invariant: INV-COD-55
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "    order = sorted(\n        paths,\n        key=lambda p: (\n            bool(GENERATED.search(p)),\n            work.holds_tests(p),\n            is_document(p),\n            p,\n        ),\n    )\n"
+      - find: "    order = sorted(\n        paths,\n        key=lambda p: (\n            bool(GENERATED.search(p)),\n            holds_tests(p),\n            is_document(p),\n            p,\n        ),\n    )\n"
         replace: "    order = sorted(paths)\n"
     tests: [test_coding_long_runs.py::test_the_plan_of_a_check_says_the_change_and_the_new_files]
     rationale: "Tests and documents push the product's code out of the room for the change."
@@ -523,8 +514,8 @@ mutants:
     edits:
       - find: "        if plan and coding_review.due(plan, read, self._coding[\"steps\"], turn):\n"
         replace: "        if False:\n"
-    tests: [test_coding_long_runs.py::test_a_fault_that_the_reading_names_goes_to_the_model_before_the_tests_run]
-    rationale: "The change is never read: what the tests do not ask for passes."
+    tests: [test_coding_long_runs.py::test_a_fault_that_the_reading_names_goes_to_the_model_before_the_run_ends]
+    rationale: "The change is never read: what a reader would see passes."
 
 
   - id: M-COD41-159
@@ -533,7 +524,7 @@ mutants:
     edits:
       - find: "        self.old = {\n            path\n            for path in walk(self.start)\n            if \"__pycache__\" not in path.split(\"/\")[:-1]\n        }\n"
         replace: "        self.old = set(walk(self.start))\n"
-    tests: [test_coding_check.py::test_what_is_no_change_of_code_needs_no_test]
+    tests: [test_coding_check.py::test_what_is_no_change_of_code_sends_no_change]
     rationale: "Compiled files that the project came with count as tests that the Run changed."
   - id: M-COD55-42
     invariant: INV-COD-55
@@ -732,15 +723,6 @@ mutants:
         replace: "_DIFF = 500_000\n"
     tests: [test_coding_long_runs.py::test_the_host_bounds_the_change_and_the_names_that_the_guest_sends]
     rationale: "What the guest sends as the change is taken in whole, however large."
-
-  - id: M-COD55-64
-    invariant: INV-COD-55
-    file: apps/core/src/api/entities_api/services/coding_condensation.py
-    edits:
-      - find: "with its `No new test:` and `Changed tests:` lines if it had any, "
-        replace: ""
-    tests: [test_coding_long_runs.py::test_a_fault_that_the_reading_names_goes_to_the_model_before_the_tests_run]
-    rationale: "After the reading the model's short reply drops the reasons that the check reads."
 
   - id: M-COD55-65
     invariant: INV-COD-55

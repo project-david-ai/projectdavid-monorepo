@@ -1,22 +1,22 @@
 <!--
 Sync Impact Report (8.0.0)
-- Version change: 7.1.0 -> 8.0.0 (MAJOR: principle X is weakened in one point, accepted by the maintainer on
-  2026-12-25).
-  It takes effect when the pull request that carries it merges: the check of a coding Run's work informs
-  (spec 016, tasks T228 to T232).
-- Principle modified: X no longer holds a coding Run to its tests. Before a Run that may have changed its
-  workspace ends, the platform still runs the project's tests, now only those near what changed, held
-  against the state that the task began with, and says below the reply what they showed. No Run is failed for
-  it. Only a test that passed before and fails now sends the model back, once. Why: a test sees only what it
-  asks for, a demand for more proof can move a model away from a right change, and whole suites took much of
-  a Run's time. The reading of a change takes nothing from that one return.
-- Invariants: INV-COD-41, INV-COD-42, INV-COD-43 and INV-COD-55 are restated.
+- Version change: 7.1.0 -> 8.0.0 (MAJOR: principle X is weakened, accepted by the maintainer on 2026-12-25 and
+  2026-12-26).
+  It takes effect when the pull request that carries it merges: the platform runs no test before a coding Run
+  ends (spec 016, tasks T228 to T235).
+- Principle modified: X no longer holds a coding Run to its tests, and the platform no longer runs them. Before
+  a Run that may have changed its workspace ends, the platform looks at what was changed, which runs nothing of
+  the project, and may have the change read once. The model is told to test its change, to run the tests near it
+  and to say what it ran. The one exception to "never run again", the platform's own run of a project's tests,
+  goes with that run. Why: a test sees only what it asks for, and in the runs that were measured the platform's
+  run turned no wrong change into a right one and took much of a Run's time.
+- Invariants: INV-COD-27, INV-COD-41, INV-COD-42, INV-COD-43, INV-COD-46 and INV-COD-55 are restated.
 - Sections unchanged: principles I to IX and XI; Domain model and invariant catalogue; Development workflow
   and repository boundaries; Governance.
 - Templates: plan, spec and tasks templates need no change (the plan template's Constitution Check reads this
   file).
-- Dependent documents: the spec, plan, research, data model, quickstart, tasks and the contracts coding-tools
-  and work-check of 016 follow, and the plan and the gap report of 001 name the version.
+- Dependent documents: the spec, plan, research, data model, quickstart, tasks and the contracts of 016 follow,
+  and the plan and the gap report of 001 name the version.
 -->
 
 <!--
@@ -895,28 +895,21 @@ and a worker that was taken over is fenced out, because every write to the Run o
 carries its attempt and is refused, under the attempt's row lock, once a newer one exists. What a
 lost worker left open is closed as an unknown outcome and told to the model, and is never run
 again: recovery is at most once, because a tool may have taken effect and the platform cannot
-know. One run may be repeated, after a lost worker or an answer that the platform did not get:
-its own run of a project's tests before a coding Run ends (below), which is no step of the
-model's, starts from the same files each time, in a copy that is gone with it, and without which
-the Run would end with nothing known of its work; a test that acts outside the session, on a host
-that the owner allowed, may then act twice. Every turn, every Action and every turn boundary is recorded by the transaction that makes
+know. Every turn, every Action and every turn boundary is recorded by the transaction that makes
 it, under one actor, and a turn boundary is a checkpoint that can be recomputed from the rows; the
 record states what happened and never what was said (no prompt, tool argument, tool output,
 reasoning or error text). An Agent Mode Run never ends silently: it is terminal with a fixed text
 and a machine-readable reason code, or it waits for its client; its Actions and its attempt end
 in the transaction that ends the Run, whichever process ends it; its turn budget is the Run's and
 not the call's; and a cancel is honoured from any process and is final. A coding session
-(principle IX) lives inside one attempt and is closed with it. Before a coding Run that may have changed
-its workspace ends, the platform itself runs the project's tests near what it changed, held against the
-state that the task began with, and says below the reply what they showed. They inform and decide nothing: a
-test that passed before the task and fails now sends the model back once, to repair it or to say why the new
-behaviour is right, and no Run is failed, or kept from ending any longer, for what the tests show or because
-they could not run. A coding Run that goes in circles, its calls only repeating what earlier ones gave, is told so and
-then ends as failed: its progress decides this, and no Run is stopped for how long it takes or what it costs.
-Once in a Run, before those tests, the platform may have the change read by a call of the Run's
-model that has seen nothing of the Run; such a call is admitted and recorded like every other, has no tools,
-proves nothing and takes nothing from the check's one return, and what it finds reaches the Run as the
-platform's words. A call of a coding Run stays bounded also on a model whose window holds far more than the Run has use
+(principle IX) lives inside one attempt and is closed with it. Before a coding Run that may have changed its
+workspace ends, the platform looks at what was changed, which runs nothing of the project: no Run is held to its
+project's tests, which its model is told to run near its change and to report. A coding Run that goes in circles,
+its calls only repeating what earlier ones gave, is told so and then ends as failed: its progress decides this,
+and no Run is stopped for how long it takes or what it costs. Once in a Run, before it ends, the platform may have
+the change read by a call of the Run's model that has seen nothing of the Run; such a call is admitted and
+recorded like every other, has no tools, proves nothing, and what it finds reaches the Run as the platform's
+words. A call of a coding Run stays bounded also on a model whose window holds far more than the Run has use
 for: its context is condensed to a working size well under that window. What any Run sends its model, an
 agent's or a chat's, is its thread's own conversation and is built to grow at its end, so that a
 provider's prompt cache can serve one call from the one before it: the model is told one time at all
@@ -930,12 +923,13 @@ it is where a lost process, a second worker or a silent stop does the most damag
 make it stoppable, attributable and recoverable without repeating anything. A model remembers nothing
 between two calls, so such a Run sends its first result again with every call that follows, and one
 word that changes at the beginning is paid for at each of them without an answer ever being wrong.
-That work holds is said by the one who did it, a word that costs nothing: for code there is evidence, the
-project's own tests, and only the platform can say that they ran. A test sees only what it asks for, so what
-it shows is told to the owner and is no condition, since a demand for more proof can move a model away from a
-right change, and a reader that did not write the change may look at it once. A long Run pays for its whole
-context again with each call, so its size is the platform's to bound. A Run that only repeats itself pays at every step and
-gets nowhere, while a long one that moves on must not be cut short.
+That work holds is said by the one who did it, a word that costs nothing. For code there is evidence, the
+project's own tests, but a test sees only what it asks for, and a run of them by the platform changed nothing of
+the outcome in the runs that were measured, at the price of time and of much machinery. So the model is told to
+run them and to say what it ran, its calls show what it ran, and a reader that did not write the change may look
+at it once. A long Run pays for its whole context again with each call, so its size is the platform's to bound. A
+Run that only repeats itself pays at every step and gets nowhere, while a long one that moves on must not be cut
+short.
 Invariants: INV-HRN-01 to 10, INV-RUN-08, INV-CNV-10, INV-INF-18, INV-COD-12, INV-COD-13, INV-COD-37,
 INV-COD-38, INV-COD-41 to INV-COD-43, INV-COD-54, INV-COD-55, PI-15, PI-16.
 
@@ -1025,4 +1019,4 @@ reject a pull request that makes a catalogued invariant unprovable, deletes a ga
 fixing the gap, or leaves a required mutant alive. Exceptions are recorded as gaps, never as
 silent omissions.
 
-**Version**: 8.0.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-25
+**Version**: 8.0.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-26

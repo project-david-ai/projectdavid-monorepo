@@ -1085,6 +1085,12 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   check turned a wrong change into a right one; in one, a model that was sent back for a missing test replaced a change
   that had been right with one that was not. In the last ten of these runs about a quarter of the time went into the
   platform's runs of the tests, most of it into whole suites. A test sees only what it asks for.
+- **E129** (2026-12-26, what the platform's test run added in recorded runs of real tasks after E128) The same tasks
+  were run with the platform's run as built after E128, and again with it switched off. No run of the platform's tests
+  turned a wrong change into a right one. For most tasks its line below the reply said that nothing was verified: the
+  model had added no test, or the project's tests could not be run that way. With the run switched off, the model still
+  ran tests near its change itself, and in the task where its change broke one, it said so in its reply. The platform's
+  run took about a minute of each task.
 
 
 ## 3. Outside facts (read 2026-12-17)
@@ -3534,6 +3540,15 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   check's time); a setting that makes the tests a condition again (not asked for). The price: a change that breaks a
   test far from it is not seen by the platform, and the line below the reply says that only a part of the tests ran.
   The sandbox can still run every test; the platform's request decides.
+  Replaced by D152.
+- **D152 The platform runs no tests before a coding Run ends (T233, 2026-12-26, E129).** The model runs the tests near
+  its change itself and says what it ran (INV-COD-43). The platform looks at what was changed, has the change read once
+  (INV-COD-55) and names below the reply the new files that a download would leave out (INV-COD-41). A run of tests that
+  decides nothing, and that in the recorded runs told the model nothing that it did not find itself, cost time, model
+  calls and much machinery. Alternatives: keep the run of the tests near the change as information (D151; E129 is why
+  not); run the whole suites as information (slower still); a setting for owners who want the platform's run (not asked
+  for). The price: what tests show is told by the model alone, which can claim more than it ran; the calls that the
+  client's stream and the thread show say what it did run.
 
 ## 5. Relation to each bounded context
 

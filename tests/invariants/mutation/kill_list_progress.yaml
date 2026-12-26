@@ -140,15 +140,6 @@ mutants:
     tests: [test_coding_progress.py::test_a_run_that_only_repeats_itself_is_told_and_then_stopped]
     rationale: "The model is stopped without ever having been told."
 
-  - id: M-COD54-16
-    invariant: INV-COD-54
-    file: apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py
-    edits:
-      - find: "coding_check.unproven(past, stopped=True)"
-        replace: "coding_check.unproven(past)"
-    tests: [test_coding_progress.py::test_a_run_that_only_repeats_itself_is_told_and_then_stopped]
-    rationale: "The owner of a stopped task reads that its steps ran out."
-
   - id: M-COD54-17
     invariant: INV-COD-54
     file: apps/core/src/api/entities_api/services/coding_progress.py

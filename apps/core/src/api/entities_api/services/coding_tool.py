@@ -52,8 +52,9 @@ CODING_TOOL_NAMES: frozenset[str] = frozenset({TERMINAL, FILE_EDITOR})
 INVOKE_SKILL = coding_skills.TOOL
 TASK_TRACKER = coding_tasks.TOOL
 ENGINE_TOOLS: frozenset[str] = frozenset({INVOKE_SKILL, TASK_TRACKER})
-#: The platform's own two calls before a Run that changed its workspace may end (INV-COD-41,
-#: ``coding_check``): which tests there are, and their run. The model cannot make them.
+#: The platform's own calls before a Run that changed its workspace may end (``coding_check``):
+#: what it changed (INV-COD-41), and the one reading of the change (INV-COD-55). The model cannot
+#: make them.
 PLAN_CHECK = "plan"
 CHECK = "check"
 #: Approve mode (tasks T045): build mode's tools and session, and each call but a ``view`` runs
@@ -82,7 +83,7 @@ DECLARATION_FIELDS = frozenset(
         "test_command",
     }
 )
-#: The longest test command that an Assistant may name for the check of its Runs' work.
+#: The longest test command that an Assistant may name for its Runs' tests.
 TEST_COMMAND_CHARS = 1_000
 TOKEN_SECONDS = 60
 TOKEN_TYPE = "coding"  # nosec B105 - a token type, not a secret
@@ -291,7 +292,7 @@ def declaration_refusal(
 
 def _test_command(entry: Mapping[str, Any]) -> Optional[str]:
     """The owner's own command for the project's tests, or None: one line, at most
-    ``TEST_COMMAND_CHARS`` long. It runs in the session, with the session's rights only.
+    ``TEST_COMMAND_CHARS`` long. The Run's model is told it (``tests_rule``).
     """
     command = entry.get("test_command")
     if not isinstance(command, str) or not command.isprintable():
@@ -352,7 +353,7 @@ def declaration(tools: Any) -> Optional[dict[str, Any]]:
         result[coding_explore.FIELD] = True
     command = _test_command(entry)
     if command is not None:
-        # The same for the owner's own test command (INV-COD-41).
+        # The same for the owner's own test command (INV-COD-43).
         result["test_command"] = command
     return result
 
@@ -893,19 +894,16 @@ HOW_TO_TRACK = (
 
 
 def tests_rule(command: Optional[str] = None) -> str:
-    """How the work of a task is tested before the task ends (INV-COD-41 to 43), and the two
-    lines that ``coding_check`` reads in the last reply."""
-    named = f" with `{command}`" if command else ""
+    """How the work of a task is tested before the task ends (INV-COD-43). The platform runs no
+    test itself: whether the work holds is for the tests that the model runs."""
+    named = f" The project's tests run with `{command}`." if command else ""
     return (
         "Tests: where a test can show your change, add or extend one in the project's own suite "
-        "that fails without the change and passes with it, and run the tests near the change "
-        "yourself, not the whole suite. When you reply without a tool call, the platform runs the "
-        f"tests near your change{named} and compares them with the state before the task. Where one "
-        "that passed there fails now, you read so once and may repair it. What the tests show does "
-        "not hold the task back: it is told below your reply. Where you add no test for a change, "
-        "say why in your last reply, in a line `No new test: <why>`; where the task itself asks "
-        "for something that an existing test forbids, change that test, or what it runs with, and "
-        "say why, in a line `Changed tests: <why>`."
+        "that fails without the change and passes with it. Before you are done, run the tests near "
+        f"your change yourself, not the whole suite, and repair what your change broke.{named} "
+        "Nobody else runs them for you, so say in your last reply what you ran and how it ended. "
+        "Where you add no test for a change, say why. Change an existing test, or what it runs "
+        "with, only where the task itself asks for something that it forbids, and say why."
     )
 
 

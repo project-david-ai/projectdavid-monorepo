@@ -1558,19 +1558,21 @@ def test_the_reply_that_ends_a_coding_run_is_read_by_its_client_once(
     db, make, managed, monkeypatch, family, checked
 ):
     """A managed worker may hold a reply's words back until its turn ends, and the turn of a reply
-    that is kept for the check ends in the engine."""
+    that is kept for the look at the change ends in the engine."""
     checks = importlib.import_module("test_coding_check")
     call = ("terminal", checks.EDIT[2]) if checked else LS
     script = [whole(None, call), whole("All is done.")]
     seen = _play(db, make, monkeypatch, managed, script, family=family)
     if checked:
-        seen.sandbox.check = checks._checks(checks.GOOD_WORK)
+        # with a line of the platform below the reply, which the client reads once too
+        seen.sandbox.check = checks._checks(checks._found(ignored=["repro/data.py"]))
 
     said = seen.go()
 
     assert _run(db, seen).status == "completed", said
     last = _thread(db, seen)[-1].content
-    assert last.startswith("All is done.") and ("Checked by" in last) == checked
+    assert last.startswith("All is done.")
+    assert ("A download of this work" in last) == checked
     assert _words(said) == last
 
 

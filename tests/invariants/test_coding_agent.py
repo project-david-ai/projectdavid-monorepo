@@ -3542,10 +3542,12 @@ def test_a_call_the_sandbox_cannot_answer_fails_once_in_fixed_words(
     assert action.result["outcome"] == "failed"
     (told,) = _tool_messages(db, bundle.thread.id)
     assert told.content == coding_tool.TEXT_UNAVAILABLE
-    # nobody knows what the call did, and the check of the work reaches no session either: the Run
-    # says so below its reply and fails for none of it
+    # nobody knows what the call did, and the look at the change reaches no session either: it is
+    # tried once more, and the Run ends with its reply all the same
     assert _status(run) == "completed" and run.last_error is None
-    assert "Not verified by the platform: " in _thread_messages(db, bundle.thread.id)[-1].content
+    assert _thread_messages(db, bundle.thread.id)[-1].content == "Done."
+    looks = db.query(Action).filter(Action.tool_name == v.CODING_CHECK).all()
+    assert [look.status for look in looks] == ["failed", "failed"]
     assert PATH_CANARY not in json.dumps(frames)
 
 

@@ -1009,10 +1009,7 @@ class CodingService:
             network = await self._network_fact(session, request)
         normal = self._normalise(result, operation, session.actions)
         if normal.get("check", {}).get("unavailable"):
-            log.warning(
-                "the check of a Run's work could not run: %s",
-                work_check.reason_of(result.get("check")),
-            )
+            log.warning("what a Run changed could not be read")
         if network is not None:
             fact, hosts = network
             if fact:
@@ -1049,9 +1046,7 @@ class CodingService:
         key = session.owner_id, session.thread_id, session.run_id
         state, held = self.store.found_state(*key), None
         if state is None:
-            request = self._with_limits(
-                session, dict(op="check", action="state", command=None)
-            )
+            request = self._with_limits(session, dict(op="check", action="state"))
             answer = await session.channel.call(
                 request, timeout=request["seconds"], limit=0
             )
@@ -1065,7 +1060,6 @@ class CodingService:
     ) -> dict[str, Any]:
         assert self.settings is not None and self.store is not None
         key = session.owner_id, session.thread_id
-        watched = session.watchdog is not None
         found = self.store.found_state(*key, session.run_id) or {}
         # Without the state that the named Run found, the whole difference is to be proved.
         first = request.pop("from_run", None)
@@ -1073,13 +1067,10 @@ class CodingService:
         return work_check.with_limits(
             request,
             start=session.start_path,
-            seconds=self.settings.check_seconds,
             since=self.store.started(*key),
             before=before,
             found=found,
             held=self.store.held_files(*key, first or session.run_id),
-            memory_bytes=self.settings.memory_bytes if watched else None,
-            cpus=self.settings.cpus if watched else None,
         )
 
     def _timeout(self, request: Mapping[str, Any]) -> float:
@@ -1089,19 +1080,10 @@ class CodingService:
         return float(min(max(asked, 1), self.settings.max_call_timeout_seconds))
 
     async def _failed(self, session: CodingSession, operation: str) -> dict[str, Any]:
-        """The guest did not answer: its session is over, and so is the call. A check says whether
-        its tests brought the session to a limit: the next one leaves the whole suites out then.
-        """
+        """The guest did not answer: its session is over, and so is the call."""
         reason = session.closed_reason
         await self.close(session, reason or "sandbox_error")
-        answer = refused(
-            TEXT_ENDED if reason else TEXT_UNAVAILABLE, operation, "failed"
-        )
-        return (
-            {**answer, "at_limit": reason == "limit"}
-            if operation == "check"
-            else answer
-        )
+        return refused(TEXT_ENDED if reason else TEXT_UNAVAILABLE, operation, "failed")
 
     async def _network_fact(
         self, session: CodingSession, request: Mapping[str, Any]

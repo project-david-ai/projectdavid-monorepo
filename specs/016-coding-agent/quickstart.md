@@ -166,25 +166,21 @@ for event in stream.stream_events(model=model):
 print(client.workspaces.download_diff(thread.id))  # apply it on your side
 ```
 
-Before a Run that changed code ends, the platform itself runs the project's tests near what it changed (tasks
-T118 to T120 and T228 to T232, [contracts/work-check.md](contracts/work-check.md)). It reads the command from the
-project; an owner who wants another one names it in the declaration:
+The model is told to test its change and to run the tests near it itself before it is done, and to say in its last
+reply what it ran (tasks T234, [contracts/work-check.md](contracts/work-check.md), section 3). The platform runs no
+test of its own. Where the project's tests run with a command that the model may not find, name it in the
+declaration, and the model is told it:
 
 ```python
 tools=[{"type": "coding", "mode": "build", "test_command": "python -m pytest -q tests"}]
 ```
 
-The stream shows that run as a `CodingCallEvent` whose `operation` is `check`, and the reply ends with a line
-such as ``Checked by the platform: `python -m pytest`: 212 passed. The tests of this task fail without the
-change: `tests/test_parser.py`.`` Where the tests do not bear the work out, or could not run, the line begins with
-`Not verified by the platform:` and the Run completes all the same: what the tests show informs you and decides
-nothing. Only a test that passed before and fails now sends the model back once before the Run ends.
-
-Once, before those tests, while at least eight steps are left, the platform has the change read by a call of the model
+Once before a Run ends, while at least eight steps are left, the platform has the change read by a call of the model
 that sees only what you asked for and the change (tasks T222 and T227, [contracts/work-check.md](contracts/work-check.md),
 section 8). Where that finds a fault, or a new file looks like a leftover, the stream shows a `CodingCallEvent` whose
-command is `# the platform has the change read once before it runs the tests`, the model acts on it and the tests run
-after. It is one more model call of the Run; the operator switches it off with `CODING_REVIEW=off`.
+command is `# the platform has the change read once before the task ends`, and the model acts on it. It is one more
+model call of the Run; the operator switches it off with `CODING_REVIEW=off`. Where a `.gitignore` leaves new files of
+code or of test settings out of a download of the work, the reply ends with a line that names them.
 
 For a review without changes, use an Assistant with `{"type": "coding", "mode": "plan"}` on the same
 thread: it sees the same workspace, read-only. To see each command and change before it runs, use

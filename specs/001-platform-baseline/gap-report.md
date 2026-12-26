@@ -97,9 +97,11 @@ what a yes is for within a session: GAP-140 registered and closed with INV-COD-2
 amendment), 2026-12-25 (what a run of real tasks found in the check of a coding Run's work: GAP-141
 and GAP-142 registered and closed with INV-COD-42 and INV-COD-41 restated, no amendment; a coding Run over long
 work: INV-COD-55 new, INV-COD-12, INV-COD-13 and INV-COD-41 restated, amendment 7.1.0; a check that informs and
-decides nothing: INV-COD-41, INV-COD-42, INV-COD-43 and INV-COD-55 restated, amendment 8.0.0) |
+decides nothing: INV-COD-41, INV-COD-42, INV-COD-43 and INV-COD-55 restated, amendment 8.0.0), 2026-12-26 (the
+platform runs no test before a coding Run ends: INV-COD-27, INV-COD-41, INV-COD-42, INV-COD-43, INV-COD-46 and
+INV-COD-55 restated, GAP-97 open again as accepted, amendment 8.0.0 amended before its release) |
 **Constitution**: v8.0.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (214 invariants, 134 gaps: 1 open, 133 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (214 invariants, 134 gaps: 2 open, 132 closed)
 
 ## Summary
 
@@ -151,13 +153,14 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   sent at once and then ended the Run and every later one of its thread (GAP-124), a stop of Core, which left
   every reply that was being written in progress and its thread without a next Run (GAP-132), and the Llama models'
   worker, which lost the calls that came as data and completed the Run (GAP-117).
-- **77 medium** and **22 low**, all closed but one medium, GAP-53, open by decision since
-  2026-12-19: the legacy truncation of every Run that is not a coding Run leaves out the task
-  first and may cut through a tool exchange (GAP-126 on 2026-12-24, GAP-80 to GAP-94, GAP-97 to GAP-100, GAP-102, GAP-109 to GAP-116 and GAP-118 to
-  GAP-123, GAP-125 and GAP-127 on 2026-12-23, GAP-128 and GAP-140 on 2026-12-24, GAP-72 and
-  GAP-75 to GAP-79 on 2026-12-22, GAP-68 to GAP-71 on 2026-12-21, GAP-57 to GAP-64 on 2026-12-20, GAP-51 and GAP-55 on 2026-12-19, GAP-46, GAP-47 and GAP-50 on
-  2026-12-18, GAP-45 on
-  2026-12-17,
+- **77 medium** and **22 low**, all closed but two medium: GAP-53, open by decision since 2026-12-19
+  (the legacy truncation of every Run that is not a coding Run leaves out the task first and may cut
+  through a tool exchange), and GAP-97, open again and accepted on 2026-12-26 (a coding Run ends as
+  completed on its model's word). The others were closed (GAP-126 on 2026-12-24, GAP-80 to GAP-94,
+  GAP-98 to GAP-100, GAP-102, GAP-109 to GAP-116 and GAP-118 to GAP-123, GAP-125 and GAP-127 on
+  2026-12-23, GAP-128 and GAP-140 on 2026-12-24, GAP-72 and GAP-75 to GAP-79 on 2026-12-22, GAP-68 to
+  GAP-71 on 2026-12-21, GAP-57 to GAP-64 on 2026-12-20, GAP-51 and GAP-55 on 2026-12-19, GAP-46, GAP-47
+  and GAP-50 on 2026-12-18, GAP-45 on 2026-12-17,
   GAP-31, GAP-34 to GAP-36 and
   GAP-38 to GAP-44 on 2026-12-16, GAP-29 and GAP-30 on 2026-12-15, GAP-20, GAP-24,
   GAP-25 and GAP-26 on 2026-12-14, GAP-19 on 2026-12-13, the others on 2026-12-12): an
@@ -423,8 +426,8 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   although none of the project's tests had run (GAP-141, medium), and a model wrote the platform's check again as
   a call of its own and ran all tests instead of ending (GAP-142, medium; coding context).
 
-All 134 gaps are registered: 133 are closed, and GAP-53 is open by decision, encoded as a strict
-expected failure. GAP-21 to GAP-24, all of the sandbox context,
+All 134 gaps are registered: 132 are closed, GAP-53 is open by decision, encoded as a strict
+expected failure, and GAP-97 is open and accepted, described in `gaps.yaml`. GAP-21 to GAP-24, all of the sandbox context,
 were first left open on purpose (the story that asked for the work forbade replacing production
 before acceptance, and each of them changes what operators run today); on 2026-12-14 the
 maintainer decided that open gaps of that severity made no sense and asked for gVisor to become
@@ -525,7 +528,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-92 | medium | closed 2026-12-23 | X | INV-COD-39, INV-COD-36, INV-COD-13 | A reply that was cut off or broke off could end a coding Run as completed |
 | GAP-93 | medium | closed 2026-12-23 | III | INV-RUN-10 | A Run whose model call had failed was completed |
 | GAP-94 | medium | closed 2026-12-23 | X | INV-COD-40 | A command that was silent for 30 seconds held up the terminal, also when it had ended |
-| GAP-97 | medium | closed 2026-12-23 | X | INV-COD-41, INV-COD-42, INV-COD-43 | A coding Run ended as completed on its model's word |
+| GAP-97 | medium | open, accepted 2026-12-26 | X | INV-COD-41 | A coding Run ends as completed on its model's word |
 | GAP-102 | medium | closed 2026-12-23 | V | INV-COD-27 | The command-line client asked for a yes without showing the command that it would run |
 | GAP-118 | medium | closed 2026-12-23 | V | INV-TOL-06 | Core's log held what Runs searched for and opened, and the whole address of MCP servers |
 | GAP-119 | medium | closed 2026-12-23 | X, XI | INV-COD-49, INV-COD-50, INV-COD-51 | What a coding Run asked outside its session was neither shown nor asked about |
@@ -3458,7 +3461,7 @@ on.
   `::test_a_lost_summary_and_a_lost_reply_behind_it_are_all_that_is_paid_for_in_a_row`.
 - **Guard**: M-COD12-50 to M-COD12-55, M-COD13-29 to M-COD13-50 and M-COD36-45 to M-COD36-51.
 
-### GAP-97: a coding Run ended as completed on its model's word (closed)
+### GAP-97: a coding Run ends as completed on its model's word (open, accepted)
 
 - **Where it was**: `engine/orchestrator_core.py::process_conversation`, which ended a Run as completed at the
   first reply without a tool call, whatever that reply said. That tests are run after a change stood in the
@@ -3485,6 +3488,11 @@ on.
   could forge what they say, and what no test looks at is not seen. What else the check cannot see stands in its
   contract (specs/016-coding-agent/contracts/work-check.md, section 7). Runs without the coding tool end as
   before.
+- **Open again (2026-12-26, accepted by the maintainer)**: the platform's run of the tests was made to inform only
+  (amendment 8.0.0) and then withdrawn (specs/016 task T233), for in the runs that were measured it turned no
+  wrong result into a right one. A coding Run ends as completed on its model's word: the model is told to run the
+  tests near its change and to say what it ran (INV-COD-43), and its calls show what it ran. The resolution,
+  the regression tests and the guard above are of the withdrawn run; `gaps.yaml` holds what stands now.
 
 ### GAP-98: the calls of one reply ran one after another, also when they only read (closed)
 

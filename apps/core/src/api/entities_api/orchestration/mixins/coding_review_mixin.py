@@ -1,7 +1,6 @@
-"""The one reading of a coding Run's change before its tests run (spec 016, INV-COD-55).
+"""The one reading of a coding Run's change before the Run ends (spec 016, INV-COD-55).
 
-``coding_check_mixin`` asks for it at the end of a coding Run, before the project's tests run
-(``coding_review.due``). The reading is one call of the Run's model with no tools, billed and
+``coding_check_mixin`` asks for it at the end of a coding Run (``coding_review.due``). The reading is one call of the Run's model with no tools, billed and
 recorded like any other. What it finds stands in the thread as a call of the platform's, which runs
 nothing, so that the client sees it and the model reads it in a message of the platform's
 (``coding_condensation.PLATFORM_READING``).
@@ -25,7 +24,7 @@ LOG = LoggingUtility()
 
 
 class CodingReviewMixin:
-    """A coding Run's change is read once before its tests run."""
+    """A coding Run's change is read once before the Run ends."""
 
     async def _read_change(
         self,
@@ -38,7 +37,7 @@ class CodingReviewMixin:
     ) -> AsyncGenerator[str, None]:
         """Have the change read once. What that finds is told to the model in a call of the
         platform's, and the Run goes back to its work (``_back_to_work``); where it finds nothing,
-        or the change could not be read, nothing is said and the tests run. Yields the client's
+        or the change could not be read, nothing is said and the Run ends. Yields the client's
         frames.
         """
         self._coding["read"] = True
@@ -98,7 +97,7 @@ class CodingReviewMixin:
             noted={"review": True},
         ):
             yield frame
-        # The turn ends like one that the check sent back: with its checkpoint, and with the
+        # The turn ends like any other that had a call: with its checkpoint, and with the
         # owner's messages that came meanwhile (INV-HRN-04, PI-20).
         self._back_to_work = True
         harness = self._native_exec.harness
@@ -153,7 +152,7 @@ class CodingReviewMixin:
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            # The provider or the billing service: the tests run, and nothing more is paid for.
+            # The provider or the billing service: the Run ends, and nothing more is paid for.
             LOG.warning(
                 "CODING ▸ [Run: %s] the change could not be read: %s",
                 run_id,

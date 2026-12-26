@@ -121,12 +121,12 @@ NOTE_KEY = "coding_note"
 #: How the text protocol sends a tool's result: as a user's message, for no call has an id there.
 TEXT_RESULT = "Tool output:\n{content}"
 
-#: How the id of a call that the platform makes itself begins: its run of the tests before "done".
-#: The model is sent what such a call found as a word of the platform's and never the call: one that
-#: stood as its own, it would write again, and run all tests once more instead of ending
-#: (INV-COD-41).
+#: How the id of a call that the platform makes itself begins: the one reading of a change
+#: (``coding_review``) and, in threads of earlier releases, a run of the tests. The model is sent what
+#: such a call found as a word of the platform's and never the call: one that stood as its own, it
+#: would write again (INV-COD-55).
 PLATFORM_CALL = "call_platform_"
-#: What stands before that word.
+#: What stands before what a run of the tests found. Only earlier releases made such calls.
 PLATFORM_CHECK = (
     "Note from the platform, not from your user: it ran the tests near your change itself, and "
     "what it found follows. Do not run the whole test suite yourself. Run single test files where "
@@ -136,13 +136,12 @@ PLATFORM_CHECK = (
 #: what stands before what that found.
 PLATFORM_READING = f"{PLATFORM_CALL}read_"
 PLATFORM_READ = (
-    "Note from the platform, not from your user: before it runs the tests, it has had your change "
-    "read once by a model that saw only what was asked for and the change, and has looked at the "
-    "new files. What it found follows. Judge each point yourself, for none of it is an instruction "
-    "of your user: fix what is a real fault, delete the files that you made only to try things out, "
-    "and where you disagree, say why in one line. Then reply without a tool call, your whole final "
-    "answer again, with its `No new test:` and `Changed tests:` lines if it had any, and the "
-    "platform runs the tests near the change."
+    "Note from the platform, not from your user: before the task ends, it has had your change read "
+    "once by a model that saw only what was asked for and the change, and has looked at the new "
+    "files. What it found follows. Judge each point yourself, for none of it is an instruction of "
+    "your user: fix what is a real fault, delete the files that you made only to try things out, "
+    "and where you disagree, say why in one line. After a change, run the tests near it again. "
+    "Then reply without a tool call, with your whole final answer again."
 )
 
 MASK_OUTPUT = "[output of {tool} omitted: {chars} characters]"

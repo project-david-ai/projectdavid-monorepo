@@ -17,7 +17,7 @@ a repository and a session's git socket (phase 2c, built on 2026-12-19):
 | archive extraction (import) | a one-off sandbox execution: archive read-only, tree and baseline writable | the host |
 | clone of a repository (phase 2c) | a one-off sandbox execution whose only way out is a git socket that Core opened for it: tree and baseline writable | the host |
 | `terminal`, `file_editor`, search | the session sandbox: environment root read-only, tree writable (build) or read-only (plan), private `/tmp` | the host |
-| the project's tests in the check of the work (tasks T118) | the session sandbox, each run in namespaces of its own: an overlay over the tree, or over the starting state, that is gone with the run | the host |
+| the look at the changes before a coding Run ends (tasks T118, T233) | a program of the service's own in the session sandbox, which reads the workspace and the starting state and writes only to a folder of its own under `/tmp` | the host |
 | diff or archive (export) | a one-off sandbox execution: tree and baseline read-only, output writable | the host |
 | undo history, metadata, retention, deletion | the sandbox service on the host, on paths it made itself | the guest |
 | network requests (phase 2b, network on) | the egress proxy container, reached only through the session's own socket | the guest's own network, the sandbox service, the host's network |
@@ -46,15 +46,15 @@ passed since its directory last changed. Its owner may delete it or import over 
 
 Beside it `run.json` holds in which state each Run that can change the workspace found it (tasks T118):
 for each file that differed from the starting state a digest of its path and one of what it held, so that
-the check of the work knows what that Run changed itself, and what the Runs before it left without a check
-that passed ([work-check.md](work-check.md)). A Run's entry is written before its first call runs, and stays
+the look at the changes knows what that Run changed itself, and what the Runs before it left without having
+completed ([work-check.md](work-check.md)). A Run's entry is written before its first call runs, and stays
 when the Run opens another session. The first Run of a workspace finds the starting state, and its entry is
 empty of digests. When the file would grow past 1 MiB, the entries of the oldest Runs go; a state that is not
 known counts as the starting state, so that more is to be proved and never less.
 
 What those files held stands beside it, in one `held-<digest of the Run>.json` for each of the eight newest Runs:
 for a path the file's type and rights, and its bytes or where the link points, in base64. The guest reads the
-files, small ones first and up to 2 MiB, and gets them back for the check of a later Run of the same thread. The
+files, small ones first and up to 2 MiB, and gets them back for the look of a later Run of the same thread. The
 service opens no path of the tree for it (INV-COD-03), bounds what the guest says (3 MiB with the paths) and
 shows it to nobody. A file that was not kept makes a comparison less exact and never leaves one out. Both records
 go with the workspace.
@@ -171,12 +171,12 @@ A session is opened by the first coding call of an attempt, after that call is a
 ### Living
 
 The session keeps one bash process for the terminal and, since T126, one more for each command that runs
-in the background, at most four and one that a check has set aside (section 3 of coding-tools.md), and nothing
+in the background, at most four (section 3 of coding-tools.md), and nothing
 else of its own. All of
 them share the session's memory, processes, CPU time and `/tmp`, and a command that runs on keeps no
 session open: idle time counts from the last call. A session that can change the tree also sees the state
 that the thread began with (the baseline), read-only, in an empty folder of its environment (`/mnt`; section
-5): its tests are run on it too (tasks T118, [work-check.md](work-check.md)). The session
+5): the look at the changes compares with it (tasks T118, [work-check.md](work-check.md)). The session
 lives through a hand-over of the Run to its client, because the attempt stays open then (spec 014:
 a released attempt is continued, not ended), subject to the idle limit.
 
@@ -229,9 +229,8 @@ row lock:
    (coding-tools.md, section 7; INV-COD-27). While a call waits, the Run is `action_required`, so
    rule 1 refuses it too; after a decline or an expiry the Run is back in progress, and this rule
    refuses the call until its Action ends, then rule 3. The rule does not rest on the engine: a
-   call is admitted only with the decision that Core holds. The platform's question what its check
-   has to run (tasks T119) reads files only, as a view does, and needs no yes; the run of the project's
-   tests needs it like every command.
+   call is admitted only with the decision that Core holds. The platform's look at what was changed
+   (tasks T119, T233) reads files only, as a view does, and needs no yes.
 
 The answer carries the owner, the workspace, the mode and the environment taken from the Run's
 snapshot (for an approve-mode Run the mode is `build`: the sandbox knows plan and build only),
@@ -307,7 +306,7 @@ An environment is a prepared, read-only root filesystem that the operator lists 
 | live sessions in all (the sessions being opened, and explorers', included) | 8 | `CODING_SESSIONS_TOTAL` |
 | workspaces per owner (one for each thread; a workspace that its thread replaces is not another) | 10 | `CODING_WORKSPACES_PER_OWNER` |
 | call timeout | 120 s default, 600 s at most | `CODING_CALL_TIMEOUT_SECONDS` |
-| a project's whole test suites in the check of the work (tasks T118, T213) | 600 s in all; 120 s for one run once the task's own tests or those near its change have run | `CODING_CHECK_SECONDS` |
+| the look at the changes before a coding Run ends (tasks T233) | 120 s | fixed |
 | retention after the last session closes | 72 hours | `CODING_WORKSPACE_RETENTION_SECONDS` |
 
 Every limit starts from a bounded default, as the hardened limits of spec 013 do; `0` does not mean

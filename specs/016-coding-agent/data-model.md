@@ -61,7 +61,7 @@ The files of one thread's coding work.
 | thread | the thread it belongs to (one workspace per thread) |
 | tree | the working files; mounted at the environment's workspace path, read-write in build mode and read-only in plan mode |
 | baseline | the tree as imported; never changed after the import; mounted read-only, for an export and, since tasks T118, beside the tree in a session that can change it |
-| state that a Run found (tasks T118) | for each Run that can change the tree: which files differed from the baseline when it began, as digests of their paths and contents, the oldest dropped at 1 MiB; and for the eight newest of these Runs what those files held, up to 2 MiB each. It tells the check what that Run changed itself, what is open since the last Run that completed, and what the tests are compared with |
+| state that a Run found (tasks T118) | for each Run that can change the tree: which files differed from the baseline when it began, as digests of their paths and contents, the oldest dropped at 1 MiB; and for the eight newest of these Runs what those files held, up to 2 MiB each. It tells the look before a Run ends what that Run changed itself, what is open since the last Run that completed, and what the change is compared with |
 | undo | the previous content of each file the editor changed, for `undo_edit`, bounded per file and over all files; never mounted |
 | source digest | SHA-256 of the archive it was imported from, or none for an empty workspace |
 | bytes, files | sizes, bounded by the workspace limit |
@@ -104,7 +104,7 @@ background, attached to one workspace for one attempt of one Run.
 | network | (phase 2b) `none`, `allowlist` (its own socket of the egress proxy) or `unavailable` (asked for and not given), with the EgressPolicy (below) that it opened with |
 | opened, last call | times for the idle and lifetime limits |
 | calls | the number of calls it served |
-| commands in the background | (T126) at most four that run, and one more that a check has set aside, each with the Action that started it, its number, its state (`running`, `ended` or `stopped`), its exit code and its time; they are the guest's processes and end with the session |
+| commands in the background | (T126) at most four that run, each with the Action that started it, its number, its state (`running`, `ended` or `stopped`), its exit code and its time; they are the guest's processes and end with the session |
 | kept outputs | (T125) the whole output of a command that was longer than an answer or that outlived its call, a numbered file in the session's own `/tmp`, within its bounds; never on the host and never in the workspace |
 | repository's file | (T128) `AGENTS.md`, else `CLAUDE.md`, read once when the session opens and returned with its first call; an explorer's session reads none |
 | repository's skills | (T215) the names and what each is for, read once when the session opens from `.claude/skills` and `.agents/skills` and returned with its first call; a skill's text is read at each call of `invoke_skill`; an explorer's session reads none |
@@ -292,18 +292,14 @@ the rows. Rules: INV-COD-29; the proxy's side is INV-COD-30.
   number. Core's admission reads it to give the explorer's calls a read-only session on that Run's
   workspace while the call is open; an entry that is not valid binds the Run to nothing, so its
   calls are refused (contracts/coding-tools.md, section 10).
-- **WorkCheck** (tasks T118, T119): what the sandbox found out about a Run's work, bounded and cleaned by
-  the service before Core reads it: whether anything changed, only documents, or tests too; the commands and
-  where they came from, and whether their runner always says how many tests ran; for each stage the exit code,
-  whether it ended in time and the counts of the runner;
-  the names of tests that fail now and did not before, that failed before too, that failed only once, that
-  the Run removed or that fail in their earlier version; what the Run changed of what the tests run with, with the
-  counts of a run with that as it was before (`config`, `before`); installed packages that it changed; and a name for the state of the work, a digest of 16 characters that holds nothing of
-  it (`mark`). Core judges it (`services/coding_check.py`) and answers the model and the owner in
-  words of its own. The Action of the check keeps whether it passed (`passed`), the fixed text that stands
-  (`error`) or the name of the state that has passed (`mark`); a record of an earlier release also says whether no
-  reply had asked for the check (`ahead`); no other record keeps more than whether it passed
-  ([contracts/work-check.md](contracts/work-check.md)).
+- **WorkCheck** (tasks T118, T119, T233): what the sandbox found out about the change before a Run ends, bounded
+  and cleaned by the service before Core reads it: whether anything is changed and whether this Run changed it,
+  whether only documents, how many files, the new files of code or of test settings that a `.gitignore` leaves out
+  (at most fifty) and, for the one reading of the change, the new files, the leftovers among them and the change
+  itself (at most 80,000 characters). Core tells the owner the left-out files below the reply and says nothing else
+  of it (`services/coding_check.py`). The record keeps that the look was made and that the change was read, never a
+  file's name, a command or output (INV-COD-10); a record of an earlier release may also say whether the platform's
+  test run passed ([contracts/work-check.md](contracts/work-check.md), section 5).
 - **OutsideCall** (tasks T141 to T143): what a coding Run asks of the platform's web tools or of an MCP
   server, checked before anybody is shown it or asked about it: the operation, what the call names (`query`,
   at most 400 characters; `url`, at most 2,048, one that the owner, a search or a page named, spelled as it
@@ -401,18 +397,19 @@ phase 2c, `git`, `git_requests`, `git_refused`, `git_pushes`, `git_bytes_in`, `g
 New reason codes: for `coding_session_closed`, `run_ended`, `attempt_superseded`, `cancelled`,
 `idle`, `lifetime`, `limit`, `sandbox_error`, `erasure`, since phase 2b `network_changed`, and in phase 2c `git_changed`; for the Run, `context_exhausted` and, since tasks
 T116, `reply_cut_off` (each an `agent_run_failed` of spec 014 with that code), and since tasks T119
-`unverified`, for a Run whose work the project's own tests do not bear out (INV-COD-42; no Run ends so since
-T228, when the check began to inform only), and since tasks T149
+`unverified`, for a Run whose work the project's own tests did not bear out (INV-COD-42; no Run ends so since
+T228), and since tasks T149
 `reply_broken`, for a Run whose last reply did not arrive whole (INV-COD-36) or held a call that could not be
 read (INV-COD-39), and since tasks T164 `reply_withheld`, `model_away` and `billing_away`, for a Run whose last call
 met a provider that held the reply back, a model's service that gave none, or a fault of the platform's own
 billing service (INV-COD-36), and since tasks T168 `check_unavailable`, for a Run whose tests the platform itself
-could not run (INV-COD-41; none since T228), and since tasks T219 `looping`, for a Run that went in circles (INV-COD-54). `operation` is one
+could not run (none since T228), and since tasks T219 `looping`, for a Run that went in circles (INV-COD-54). `operation` is one
 of `command`, `input`, `reset`,
 `view`, `create`, `str_replace`, `insert`, `undo_edit`, and since T119, for the platform's own two calls
-before a Run may end, `plan` (the Action `coding.check`: what there is to check) and `check` (a `terminal`
-call that runs the project's tests, whose exit code is 0 when the check passed and 1 when it did not; since T222
-also the call of the one reading of a change, which runs nothing and has no exit code), and
+before a Run may end, `plan` (the Action `coding.check`: what was changed) and `check` (a `terminal` call of
+the platform's: since T222 the one reading of a change, which runs nothing and has no exit code; in records of
+releases before T233 also the run of the project's tests, whose exit code is 0 when the check passed and 1 when
+it did not), and
 since T141, for what a Run asks outside its session, `web_search`, `web_read`, `web_scroll`, `web_find` and
 `mcp_call`, which have no exit code. No event holds a command, a path, file
 content, output, a summary's text, an error text, a host name or the name of a repository or a
@@ -451,9 +448,8 @@ path, a name or a body. In phase 2c `coding_session_opened` also holds `git` and
   explorer's start, commands, views and end, and its own end, never a task or a report.
 - In a coding Run: each tool result is the text that the model sees (a capped command output, a
   numbered excerpt of a file, or a fixed refusal); a Run that cannot continue ends with a fixed text
-  and its reason code, as every Agent Mode Run does (INV-HRN-05). Since tasks T119 a Run that changed its
-  workspace ends with the platform's own line below its last reply, what the project's tests showed, or as
-  `failed` with a text that begins with `Not verified:`
+  and its reason code, as every Agent Mode Run does (INV-HRN-05). Before a Run that changed its workspace ends,
+  the platform may add one line below its last reply, the new files that a download of the work would leave out
   ([contracts/work-check.md](contracts/work-check.md), section 4).
 - Through the workspace routes: sizes and times only; the content leaves only as an exported file of
   the owner.
@@ -478,7 +474,6 @@ path, a name or a body. In phase 2c `coding_session_opened` also holds `git` and
 | `CODING_SESSIONS_PER_OWNER` | 2 | workspace-session |
 | `CODING_SESSIONS_TOTAL`, `CODING_WORKSPACES_PER_OWNER` | 8 sessions in all (explorers' and the ones being opened included), 10 workspaces for an owner | workspace-session (T087) |
 | `CODING_SESSION_CPUS`, `CODING_SESSION_CPU_SECONDS` | 2, 7,200 | workspace-session |
-| `CODING_CHECK_SECONDS` (T118) | 600 (how long a project's whole test suites may take in the check of a Run's work; one run gets 120 of it at most once the task's own tests or those near its change have run; read by the sandbox) | work-check |
 | `CODING_CALLS_TOGETHER` (T122) | 4 (how many calls of one reply that only read run at the same time, 1 to 8, where 1 runs each alone; read by the API) | coding-tools |
 | `CODING_EGRESS_ENABLED`, `CODING_EGRESS_OWNERS`, `CODING_EGRESS_DENIED_OWNERS` | `false`, nobody, nobody | egress-and-abuse |
 | `CODING_EGRESS_DEFAULT_HOSTS`, `CODING_EGRESS_DENIED_HOSTS`, `CODING_EGRESS_MAX_OWNER_HOSTS` | registries and git hosts, none, 20 | egress-and-abuse |
@@ -506,7 +501,7 @@ path, a name or a body. In phase 2c `coding_session_opened` also holds `git` and
 | `CODING_EXPLORERS`, `CODING_EXPLORER_SECONDS` (T081) | 3 (held between 0, which switches explorers off, and 8), 600 (held between 60 and 3,600) | coding-tools |
 | `CODING_CONDENSE_AT`, `CODING_CONDENSE_TARGET`, `CODING_KEEP_RECENT_EXCHANGES`, `CODING_SUMMARY_MAX_TOKENS` | 0.8, 0.5, 10, 4,096 | context-condensation |
 | `CODING_CONDENSE_WINDOW` (T223) | 400,000 tokens (100,000 to 10,000,000): the most that a context is condensed to, whatever its model's window; read by the API | context-condensation |
-| `CODING_REVIEW` (T222) | on; `0`, `false`, `off` or `no` switches off the one reading of a change before its tests; read by the API | work-check |
+| `CODING_REVIEW` (T222) | on; `0`, `false`, `off` or `no` switches off the one reading of a change before its Run ends; read by the API | work-check |
 | `CODING_DEFAULT_CONTEXT_WINDOW` | 32,768 | context-condensation |
 
 ## Tables of phase 2c
