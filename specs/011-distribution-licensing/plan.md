@@ -47,7 +47,7 @@ v8.0.0.*
 
 | Principle | Today | Evidence |
 |---|---|---|
-| I Tenant isolation | Not applicable | the CLI holds no tenant data (the published ports of the stacks it runs are 001's T204 and T205) |
+| I Tenant isolation | Not applicable | the CLI holds no tenant data (the published ports of the stacks it runs are 001's T205 and T206) |
 | II Erasure fenced and durable | Not applicable | no tenant data |
 | III Aggregates own their invariants | Passes | validity is decided in one validator |
 | IV Evidence append-only and verifiable | Not applicable | no evidence records |
@@ -58,7 +58,7 @@ v8.0.0.*
 
 The baseline failed principle V here because it described existing behaviour; the failure was
 GAP-08, closed with the task in [tasks.md](tasks.md). The development workflow's rule for controls
-in deployment configuration applies to the compose files this context ships (001: T204 to T207).
+in deployment configuration applies to the compose files this context ships (001: T205 to T208).
 
 ## Project Structure
 

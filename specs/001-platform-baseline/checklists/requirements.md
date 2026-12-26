@@ -25,7 +25,7 @@ quality. It does not mean implementation work is complete.
 ## Requirement completeness
 
 - [ ] CHK005 Every functional requirement names the invariants that make it testable (FR-021 to
-  FR-024 have none yet; their tasks are T204 to T208)
+  FR-024 have none yet; their tasks are T205 to T209)
 - [x] CHK006 Every invariant has an id, a context, a kind, a rule, a status and a code location
 - [x] CHK007 Every registered gap names its invariant, severity, location, impact and remediation
 - [x] CHK008 No `[NEEDS CLARIFICATION]` markers remain (the one judgement call, 404 for foreign ids, is recorded as research decision D5)

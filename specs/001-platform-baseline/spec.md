@@ -323,16 +323,16 @@ The platform CLI validates an offline license signed by Project David.
   publish, beyond the loopback interface, a service that does not authenticate its callers, and a
   data store MUST require a credential of its own. Constitution principles I and V and the rule for
   controls in deployment configuration. No catalogued invariant yet; not kept at e0e16e4
-  ([tasks.md](tasks.md) T204, T205).
+  ([tasks.md](tasks.md) T205, T206).
 - **FR-022** (images): An image that the repository builds MUST NOT accept a login or a key that
   its operator did not configure. No catalogued invariant yet; not kept at e0e16e4
-  ([tasks.md](tasks.md) T206).
+  ([tasks.md](tasks.md) T207).
 - **FR-023** (container privileges): A container of a shipped stack MUST receive only the
   capabilities, devices, sockets and settings that its service uses. Constitution principle IX asks
   this of the sandbox; no catalogued invariant covers the other containers; not kept at e0e16e4
-  (T207).
+  (T208).
 - **FR-024** (image inputs): Every image MUST be built from a base pinned by digest and from pinned
-  packages. No catalogued invariant yet; not kept at e0e16e4 (T208).
+  packages. No catalogued invariant yet; not kept at e0e16e4 (T209).
 
 ### Key Entities *(include if feature involves data)*
 
@@ -359,9 +359,9 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: 100% of catalogued invariants (214) are proved by at least one test; checked by
+- **SC-001**: 100% of catalogued invariants (221) are proved by at least one test; checked by
   `test_registry.py`.
-- **SC-002**: 100% of required mutants (3169, 14 of them on MySQL) are killed; checked by
+- **SC-002**: 100% of required mutants (3216, 14 of them on MySQL) are killed; checked by
   `test_kill_list.py` and `mutation/run_kill_list.py`.
 - **SC-003**: Every registered gap (134) is either open, and then encoded as a strict expected
   failure or documented, or closed (132), and then guarded by its regression tests and at least one
@@ -456,7 +456,7 @@ Full model: [data-model.md](data-model.md).
   folder than its owner had seen): zero
   critical and zero high gaps are open. GAP-97 was reopened on 2026-12-26 and accepted by the
   maintainer. These counts speak of registered gaps: the convergence of 2026-12-26 found critical
-  and high defects that are not registered yet (those of this spec are T204 to T206).
+  and high defects that are not registered yet (those of this spec are T205 to T207).
 - **SC-005**: The suite runs offline on a 4-core machine (the tests on MySQL against a server on it,
   in about 13 minutes more): the tests in about 12 minutes and the
   whole suite, kill list included, in about 80 (the baseline's 5 minutes ended with the mutants that

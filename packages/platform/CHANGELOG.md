@@ -4,6 +4,18 @@
 
 * **platform:** pin Core images to :1.88 (Core 1.88.0)
 
+## [1.57.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/platform-v1.56.1...platform-v1.57.0) (2026-12-26)
+
+### Core image reconciliation
+
+* **platform:** pin Core images to :1.89 (Core 1.89.0)
+
+
+### Features
+
+* **core:** a coding Run ends without a test run of the platform's ([cc31fc7](https://github.com/project-david-ai/projectdavid-monorepo/commit/cc31fc7abb0366e36cbc48c9737c185f8ec3cef4))
+* **core:** a coding Run ends without a test run of the platform's ([fa42597](https://github.com/project-david-ai/projectdavid-monorepo/commit/fa42597f597d9c4072d5d6e94024472cc415b13d))
+
 ## [1.53.5](https://github.com/project-david-ai/projectdavid-monorepo/compare/platform-v1.53.4...platform-v1.53.5) (2026-12-24)
 
 ### Bug Fixes

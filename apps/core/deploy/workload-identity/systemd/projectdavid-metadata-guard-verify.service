@@ -1,0 +1,6 @@
+[Unit]
+Description=Restore the metadata firewall if anything removed or changed it (spec 019)
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c '/usr/bin/python3 -I /usr/local/lib/projectdavid/workload_preflight.py --guard-only >/dev/null || { echo "metadata firewall missing or changed: restoring it"; /usr/sbin/nft -f /etc/projectdavid/metadata-guard.nft; }'

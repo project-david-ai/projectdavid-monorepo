@@ -1,0 +1,10 @@
+[Unit]
+Description=Check the metadata firewall every minute (spec 019)
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=60s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

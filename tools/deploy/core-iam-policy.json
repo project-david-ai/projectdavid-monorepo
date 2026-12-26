@@ -5,6 +5,8 @@
       "arn:aws:ssm:REGION:ACCOUNT_ID:document/ProjectDavid-CoreProductionDeploy",
       "arn:aws:ec2:REGION:ACCOUNT_ID:instance/INSTANCE_ID"
     ]},
-    {"Effect": "Allow", "Action": "ssm:GetCommandInvocation", "Resource": "*"}
+    {"Effect": "Allow", "Action": "ssm:GetCommandInvocation", "Resource": "*"},
+    {"Effect": "Allow", "Action": "ec2:DescribeInstances", "Resource": "*",
+     "Condition": {"StringEquals": {"aws:RequestedRegion": "REGION"}}}
   ]
 }

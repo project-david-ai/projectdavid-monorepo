@@ -30,6 +30,21 @@
 * **accounting:** integrate durable persistence into inference transport ([b7b473a](https://github.com/project-david-ai/projectdavid-core/commit/b7b473a734ba602ec29a2686e53f4bbf67fa3a09))
 * **db:** introduce durable inference usage ledger migration ([133a04f](https://github.com/project-david-ai/projectdavid-core/commit/133a04fd1c34f751908abeea4e534a6241858ae6))
 
+## [1.89.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.88.1...core-v1.89.0) (2026-12-26)
+
+
+### Features
+
+* **core:** a coding Run ends without a test run of the platform's ([cc31fc7](https://github.com/project-david-ai/projectdavid-monorepo/commit/cc31fc7abb0366e36cbc48c9737c185f8ec3cef4))
+* **core:** a coding Run ends without a test run of the platform's ([fa42597](https://github.com/project-david-ai/projectdavid-monorepo/commit/fa42597f597d9c4072d5d6e94024472cc415b13d))
+
+
+### Bug Fixes
+
+* **core:** keep the condition for changing an existing test in what the model reads ([1ed92e9](https://github.com/project-david-ai/projectdavid-monorepo/commit/1ed92e948efcf88b8821ac561ee7d4ed12cd04e0))
+* **core:** remove arbitrary worker token defaults and emit typed terminal error codes ([9a92702](https://github.com/project-david-ai/projectdavid-monorepo/commit/9a9270201bd5a5d80e0fb5b2890ef07cf8a7391f))
+* **core:** remove arbitrary worker token defaults and emit typed terminal error codes ([cb56896](https://github.com/project-david-ai/projectdavid-monorepo/commit/cb568969bd013dcd2cc253656e801424b48ec6eb))
+
 ## [1.88.1](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.88.0...core-v1.88.1) (2026-12-26)
 
 
