@@ -129,7 +129,8 @@ source).
 
 Rechecked on 2026-12-26 against v8.0.0 (from dev at e0e16e4): XI holds in behaviour, every conditional
 name is decided by the Run's own snapshot; VIII is weakened for those three names, which the proof of
-INV-AUT-02 cannot see ([tasks.md](tasks.md), Phase 4).
+INV-AUT-02 cannot see ([tasks.md](tasks.md), Phase 4). Closed the same day: the registry lists them
+with their conditions and the proof reads every branch (T048, GAP-198).
 
 ## Project Structure
 

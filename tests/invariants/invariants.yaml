@@ -2221,11 +2221,14 @@ invariants:
     context: authority
     aggregate: ToolAuthority
     rule: >-
-      There is one list of routed tools. The names the dispatcher sends to a platform handler,
-      the names the authorisation decision covers, the names an MCP alias may not take, the
-      names the platform tool types provide, with the delegation tools and the coding tool's two
-      functions, and the platform's tool lists are the same set (a research worker is offered a
-      subset), so a handler cannot be added to the dispatcher without the decision covering it.
+      There is one registry of routed tools. The names the dispatcher sends to a platform handler
+      for every Run, the names the authorisation decision covers, the names an MCP alias may not
+      take, the names the platform tool types provide, with the delegation tools and the coding
+      tool's two functions, and the platform's tool lists are the same set (a research worker is
+      offered a subset). A name that the dispatcher sends to a handler only on a condition of the
+      Run is listed with its condition, which the dispatcher reads from there, and for any other
+      Run it stays the Assistant's own. A handler cannot be added to the dispatcher without the
+      decision covering it.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/tool_authority.py

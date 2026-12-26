@@ -16,7 +16,8 @@ single right answer: the safest option that keeps existing behaviour was built, 
 alternative is named in research.md section 8. The maintainer decided M10, which is done, and
 accepted M1, M2 and M3 as built in the review of 2026-12-17. Rechecked on 2026-12-26 against `dev`
 at e0e16e4: the dispatcher routes three names that the registry and the proof of FR-002 do not
-know, on a condition of the Run (FR-025; [tasks.md](tasks.md), Phase 4).
+know, on a condition of the Run (FR-025; [tasks.md](tasks.md), Phase 4). Closed the same day (T048,
+GAP-198).
 
 **Input**: The feature request "Agent Execution Security & Authorisation" (a draft deliverable
 that is cross-cutting to the agent harness): establish and verify independent authorisation
@@ -513,8 +514,7 @@ webhook_fields or audit or removed_engineer"`.
   serves them and the Assistant has no function of that name; `explore`, where the Run's own snapshot
   declares explorers) MUST be authorised by that condition and by nothing else, MUST otherwise stay the
   Assistant's own, MUST stand in the registry of the decision with its condition and MUST be read by
-  the proof of FR-002 like every other branch. Met at e0e16e4 by the dispatcher, not by the registry
-  and the proof: T048.
+  the proof of FR-002 like every other branch (`CONDITIONAL_TOOL_NAMES`; T048).
 - **FR-026** (research workers, from dev at e0e16e4): A research worker MUST NOT write the thread's
   scratchpad, whatever its Assistant lists: the gate takes the name out of what the worker may call and
   the dispatcher answers in the fixed words of a refusal. Proved by Core's unit test

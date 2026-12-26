@@ -18,7 +18,7 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 | architecture | 8 | 0 | 0 | 8 |
 | **all** | 236 | 2 | 0 | 238 |
 
-1378 test functions prove them, 155 gaps are registered (3 open, 152 closed) and 3303 mutants are required to be killed.
+1379 test functions prove them, 156 gaps are registered (3 open, 153 closed) and 3305 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -1283,12 +1283,12 @@ A model's request is never an authorisation. A tool call that names a tool the d
 
 ### INV-AUT-02: aggregate ToolAuthority, enforced
 
-There is one list of routed tools. The names the dispatcher sends to a platform handler, the names the authorisation decision covers, the names an MCP alias may not take, the names the platform tool types provide, with the delegation tools and the coding tool's two functions, and the platform's tool lists are the same set (a research worker is offered a subset), so a handler cannot be added to the dispatcher without the decision covering it.
+There is one registry of routed tools. The names the dispatcher sends to a platform handler for every Run, the names the authorisation decision covers, the names an MCP alias may not take, the names the platform tool types provide, with the delegation tools and the coding tool's two functions, and the platform's tool lists are the same set (a research worker is offered a subset). A name that the dispatcher sends to a handler only on a condition of the Run is listed with its condition, which the dispatcher reads from there, and for any other Run it stays the Assistant's own. A handler cannot be added to the dispatcher without the decision covering it.
 
 - Code: `apps/core/src/api/entities_api/services/tool_authority.py`, `apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py::ToolRoutingMixin`, `apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py::ConsumerToolHandlersMixin`
-- Tests: `test_execution_authority.py::test_the_dispatcher_the_gate_and_the_tool_lists_agree_on_one_set_of_names`
-- Closed gaps: GAP-31 (medium)
-- Mutants: M-AUT02-01 to M-AUT02-04
+- Tests: `test_execution_authority.py::test_a_conditionally_routed_name_is_the_platforms_only_on_its_condition`, `test_execution_authority.py::test_the_dispatcher_the_gate_and_the_tool_lists_agree_on_one_set_of_names`
+- Closed gaps: GAP-31 (medium), GAP-198 (medium)
+- Mutants: M-AUT02-01 to M-AUT02-06
 
 ### INV-AUT-03: aggregate RunBookkeeping, enforced
 
@@ -2169,4 +2169,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | high | INV-IAM-17 | Erasure keeps old versions of files on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings` |
 
-The 152 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 153 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

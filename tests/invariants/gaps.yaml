@@ -4344,3 +4344,28 @@ gaps:
       nothing of the address or the owner.
     regression_tests:
       - test_tooling.py::test_a_bound_of_the_plane_reaches_the_model_in_one_text
+
+  - id: GAP-198
+    severity: medium
+    status: closed
+    title: The dispatcher routed three names that neither the registry nor its proof knew
+    invariants: [INV-AUT-02]
+    observed:
+      - apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py::process_tool_calls
+      - apps/core/src/api/entities_api/services/tool_authority.py
+    impact: >-
+      invoke_skill, task_tracker and explore go to platform handlers on a condition of the Run.
+      The registry did not list them and the proof collected only comparisons with a string
+      literal, so a handler added the same way without a gate would have passed. The three gates
+      held.
+    remediation: >-
+      List each conditional name with its condition in the decision, have the dispatcher read it
+      from there and have the proof read every branch.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 015 T048). CONDITIONAL_TOOL_NAMES holds each name with its
+      condition, the dispatcher reads it, and the proof resolves every form of comparison and
+      fails on a branch that it cannot read or a routed name that neither list holds.
+    regression_tests:
+      - test_execution_authority.py::test_the_dispatcher_the_gate_and_the_tool_lists_agree_on_one_set_of_names
+      - test_execution_authority.py::test_a_conditionally_routed_name_is_the_platforms_only_on_its_condition

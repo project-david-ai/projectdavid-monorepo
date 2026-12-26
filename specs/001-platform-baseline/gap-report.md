@@ -497,6 +497,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-194 | medium | closed 2026-12-26 | XII | INV-TOL-10 | One tenant's page search or web reads could hold up every tenant |
 | GAP-195 | medium | closed 2026-12-26 | II | INV-TOL-12 | Disabling an MCP registration left the Runs of its Assistants queued, and their owner's erasure waiting |
 | GAP-197 | medium | closed 2026-12-26 | VI | INV-GWY-04 | A bound of the egress plane reached the model as a refused address, or as a class name |
+| GAP-198 | medium | closed 2026-12-26 | XI | INV-AUT-02 | The dispatcher routed three names that neither the registry nor its proof knew |
 | GAP-05 | medium | closed 2026-12-12 | III | INV-IAM-09 | `PUT /v1/users/{id}` answers 200 and persists nothing |
 | GAP-07 | medium | closed 2026-12-12 | V | PI-10 | The caller chooses a signed link's lifetime without an upper bound |
 | GAP-08 | medium | closed 2026-12-12 | V | INV-DST-02 | `PDAVID_PUBLIC_KEY_B64` and a future-dated grace marker defeat licensing |
@@ -3855,6 +3856,14 @@ queued. Its tools are now left out of the Run, which ends as any other. INV-TOL-
 
 A tunnel refused over a bound told a web read that the address is not public and an MCP call only a
 class name. Both now answer one fixed text for a bound. INV-GWY-04.
+
+### GAP-198: Tool names routed outside the registry (closed)
+
+The dispatcher sent invoke_skill, task_tracker and explore to platform handlers on a condition of
+the Run. The registry of routed names did not list them and the proof read only comparisons with a
+string literal. Each gate held, and nothing would have caught a handler added without one. The
+decision now lists each name with its condition, the dispatcher reads it from there, and the proof
+reads every branch.
 
 ## Old versions left by erasure (registered open on 2026-12-26)
 

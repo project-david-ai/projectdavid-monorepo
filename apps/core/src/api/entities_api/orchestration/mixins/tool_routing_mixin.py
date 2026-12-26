@@ -18,6 +18,7 @@ from src.api.entities_api.services.tool_authority import (
     CODING_TOOL_NAMES,
     ROUTED_TOOL_NAMES,
     authorised_tool_names,
+    routed_on_condition,
 )
 
 LOG = LoggingUtility()
@@ -695,10 +696,11 @@ class ToolRoutingMixin:
                 ):
                     yield chunk
 
-            # A skill of the repository and the task list (INV-COD-52, INV-COD-53): a name
-            # that only a coding Run's allow-set holds; else it is the Assistant's own.
-            elif (
-                name == coding_tool.INVOKE_SKILL and name in allowed_platform_tool_names
+            # The names routed on a condition of the Run (``CONDITIONAL_TOOL_NAMES``): a
+            # skill of the repository and the task list (INV-COD-52, INV-COD-53), and below
+            # them explorers. For any other Run the name stays the Assistant's own.
+            elif name == coding_tool.INVOKE_SKILL and routed_on_condition(
+                name, coding, allowed_platform_tool_names
             ):
                 async for chunk in self.handle_invoke_skill(
                     thread_id=thread_id,
@@ -710,8 +712,8 @@ class ToolRoutingMixin:
                 ):
                     yield chunk
 
-            elif (
-                name == coding_tool.TASK_TRACKER and name in allowed_platform_tool_names
+            elif name == coding_tool.TASK_TRACKER and routed_on_condition(
+                name, coding, allowed_platform_tool_names
             ):
                 async for chunk in self.handle_task_tracker(
                     thread_id=thread_id,
@@ -724,9 +726,9 @@ class ToolRoutingMixin:
                     yield chunk
 
             # Explorer sub-runs (spec 016 T081): only for a Run whose own snapshot declares
-            # them; for any other Run the name stays the Assistant's own function's.
-            elif name == coding_explore.TOOL and coding_explore.declared(
-                getattr(self, "_coding", None)
+            # them.
+            elif name == coding_explore.TOOL and routed_on_condition(
+                name, coding, allowed_platform_tool_names
             ):
                 async with aclosing(
                     self.handle_explore(
