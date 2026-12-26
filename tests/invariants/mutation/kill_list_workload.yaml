@@ -1,0 +1,434 @@
+# Required mutation kill list: workload identity (spec 019), the context `workload`. Same schema
+# as kill_list.yaml, whose header describes it.
+version: 1
+mutants:
+  # ---------------------------------------------------------------- INV-WLD-01
+  - id: M-WLD01-01
+    invariant: INV-WLD-01
+    file: apps/core/deploy/workload-identity/workload_broker.py
+    edits:
+      - find: "        or labels.get(\"com.docker.compose.service\") != workload.service\n"
+        replace: ""
+    tests: [test_workload_identity.py::test_the_broker_serves_only_the_running_container_of_the_workloads_own_service]
+    rationale: "Any service of the project, the sandbox too, is handed the API's credentials."
+
+  - id: M-WLD01-02
+    invariant: INV-WLD-01
+    file: apps/core/deploy/workload-identity/workload_broker.py
+    edits:
+      - find: "        privileged is not False\n        or str(network).startswith(shared)\n"
+        replace: "        str(network).startswith(shared)\n"
+    tests: [test_workload_identity.py::test_the_broker_serves_only_the_running_container_of_the_workloads_own_service]
+    rationale: "A privileged container, which can become any other, is served."
+
+  - id: M-WLD01-03
+    invariant: INV-WLD-01
+    file: apps/core/deploy/workload-identity/workload_broker.py
+    edits:
+      - find: "        found = {found for line in lines for found in CONTAINER_CGROUP.findall(line)}\n"
+        replace: "        found = {m.group(1) for line in lines if (m := CONTAINER_CGROUP.search(line))}\n"
+    tests: [test_workload_identity.py::test_the_broker_serves_only_the_running_container_of_the_workloads_own_service]
+    rationale: "A process of a container nested inside another is taken for the outer one."
+
+  - id: M-WLD01-04
+    invariant: INV-WLD-01
+    file: apps/core/deploy/workload-identity/workload_broker.py
+    edits:
+      - find: "            os.chmod(path, 0o600)\n"
+        replace: "            os.chmod(path, 0o666)\n"
+    tests: [test_workload_identity.py::test_each_workload_has_a_socket_of_its_own_that_only_it_may_open]
+    rationale: "Every user of the host may open a workload's socket."
+
+  - id: M-WLD01-05
+    invariant: INV-WLD-01
+    file: apps/core/deploy/workload-identity/workload_broker.py
+    edits:
+      - find: "        if config.purge.workload == workload.name:\n            sockets.append((PURGE_SOCKET, broker.serve_purge))\n"
+        replace: "        sockets.append((PURGE_SOCKET, broker.serve_purge))\n"
+    tests: [test_workload_identity.py::test_each_workload_has_a_socket_of_its_own_that_only_it_may_open]
+    rationale: "Every workload, the ingestion worker too, gets a socket that removes versions."
+
+  - id: M-WLD01-06
+    invariant: INV-WLD-01
+    file: apps/core/deploy/workload-identity/workload_broker.py
+    edits:
+      - find: "                if document is not None and expiry - self._clock() > SERVE_STALE_ABOVE:\n"
+        replace: "                if document is not None:\n"
+    tests: [test_workload_identity.py::test_a_session_is_short_renewed_in_time_and_never_logged]
+    rationale: "A session that is about to end, or has ended, is still handed out when STS fails."
+
+  - id: M-WLD01-07
+    invariant: INV-WLD-01
+    file: apps/core/src/api/entities_api/workload_identity/credential_process.py
+    edits:
+      - find: "    return {\"Version\": 1, **{name: document[name] for name in FIELDS}}\n"
+        replace: "    return document\n"
+    tests: [test_workload_identity.py::test_the_credential_client_prints_only_credentials_from_its_own_socket]
+    rationale: "The client passes on whatever the socket sends."
+
+  - id: M-WLD01-08
+    invariant: INV-WLD-01
+    file: apps/core/src/api/entities_api/workload_identity/credential_process.py
+    edits:
+      - find: "REFUSAL.fullmatch(str(document.get(\"error\", \"\")))"
+        replace: "document.get(\"error\")"
+    tests: [test_workload_identity.py::test_the_credential_client_prints_only_credentials_from_its_own_socket]
+    rationale: "The client writes to the log whatever text the socket calls an error."
+
+  - id: M-WLD01-09
+    invariant: INV-WLD-01
+    file: apps/core/deploy/workload-identity/docker-compose.workload-identity.yml
+    edits:
+      - find: "        source: /run/projectdavid/workload-credentials/ingestion\n        target: /run/workload-credentials\n        read_only: true\n"
+        replace: "        source: /run/projectdavid/workload-credentials/ingestion\n        target: /run/workload-credentials\n        read_only: false\n"
+    tests: [test_workload_identity.py::test_the_shipped_overlays_give_the_two_workloads_their_identity_and_nothing_more]
+    rationale: "The ingestion worker can write in its socket directory and put a socket of its own there."
+
+  # ---------------------------------------------------------------- INV-WLD-02
+  - id: M-WLD02-01
+    invariant: INV-WLD-02
+    file: apps/core/deploy/workload-identity/terraform/policies/core-api.json
+    edits:
+      - find: "\"s3:PutObject\", \"s3:DeleteObject\","
+        replace: "\"s3:PutObject\", \"s3:DeleteObject\", \"s3:DeleteObjectVersion\","
+    tests: [test_workload_identity.py::test_each_role_may_do_its_own_work_and_nothing_else]
+    rationale: "A compromised API removes every version of a customer's file."
+
+  - id: M-WLD02-02
+    invariant: INV-WLD-02
+    file: apps/core/deploy/workload-identity/terraform/policies/ingestion.json
+    edits:
+      - find: "      \"Action\": \"s3:GetObject\",\n"
+        replace: "      \"Action\": [\"s3:GetObject\", \"s3:PutObject\"],\n"
+    tests: [test_workload_identity.py::test_each_role_may_do_its_own_work_and_nothing_else]
+    rationale: "The ingestion worker, which parses uploaded files, can overwrite them."
+
+  - id: M-WLD02-03
+    invariant: INV-WLD-02
+    file: apps/core/deploy/workload-identity/terraform/policies/core-api.json
+    edits:
+      - find: "      \"Resource\": \"${bucket_arn}\",\n      \"Condition\": {\"StringLike\": {\"s3:prefix\": \"${list_prefix}\"}}\n"
+        replace: "      \"Resource\": \"${bucket_arn}\"\n"
+    tests: [test_workload_identity.py::test_each_role_may_do_its_own_work_and_nothing_else]
+    rationale: "The API lists every key of the bucket, whatever prefix the deployment has."
+
+  - id: M-WLD02-04
+    invariant: INV-WLD-02
+    file: apps/core/deploy/workload-identity/terraform/main.tf
+    edits:
+      - find: "  for_each = { for key, value in local.workload_names : key => value if var.interim_mode }\n"
+        replace: "  for_each = local.workload_names\n"
+    tests: [test_workload_identity.py::test_terraform_gives_each_role_the_policies_that_the_matrix_asks_about]
+    rationale: "The host role keeps every workload's rights, so whatever reaches it has them all."
+
+  - id: M-WLD02-05
+    invariant: INV-WLD-02
+    file: apps/core/deploy/workload-identity/terraform/policies/never-backups.json.tftpl
+    edits:
+      - find: "      \"Action\": \"s3:*\",\n"
+        replace: "      \"Action\": \"s3:DeleteObject\",\n"
+    tests: [test_workload_identity.py::test_each_role_may_do_its_own_work_and_nothing_else]
+    rationale: "Another attached policy can let an application role read or overwrite the backups."
+
+  - id: M-WLD02-06
+    invariant: INV-WLD-02
+    file: apps/core/deploy/workload-identity/terraform/main.tf
+    edits:
+      - find: "    [aws_iam_role.core_host.id],\n"
+        replace: ""
+    tests: [test_workload_identity.py::test_terraform_gives_each_role_the_policies_that_the_matrix_asks_about]
+    rationale: "The Core host's role loses the refusal of the backups."
+
+  - id: M-WLD02-07
+    invariant: INV-WLD-02
+    file: apps/core/deploy/workload-identity/verify_live_permissions.py
+    edits:
+      - find: "        elif not allowed and code in DENIED:\n"
+        replace: "        elif not allowed:\n"
+    tests: [test_workload_identity.py::test_the_live_permission_check_passes_each_role_and_fails_a_role_with_more]
+    rationale: "The check at the cutover calls an operation that succeeded a denial."
+
+  # ---------------------------------------------------------------- INV-WLD-03
+  - id: M-WLD03-01
+    invariant: INV-WLD-03
+    file: apps/core/deploy/workload-identity/metadata-guard.nft
+    edits:
+      - find: "priority raw - 10;"
+        replace: "priority filter;"
+    tests: [test_workload_identity.py::test_the_guard_drops_every_forwarded_packet_to_a_metadata_service]
+    rationale: "The guard runs after connection tracking and Docker's own rules."
+
+  - id: M-WLD03-02
+    invariant: INV-WLD-03
+    file: apps/core/deploy/workload-identity/metadata-guard.nft
+    edits:
+      - find: ", fd00:ec2::23 }"
+        replace: " }"
+    tests: [test_workload_identity.py::test_the_guard_drops_every_forwarded_packet_to_a_metadata_service]
+    rationale: "A container reaches the container credential service over IPv6."
+
+  - id: M-WLD03-03
+    invariant: INV-WLD-03
+    file: apps/core/deploy/workload-identity/workload_preflight.py
+    edits:
+      - find: "                mode == \"interim\"\n                and interfaces == [INTERIM_BRIDGE]\n"
+        replace: "                interfaces == [INTERIM_BRIDGE]\n"
+    tests: [test_workload_identity.py::test_the_guard_drops_every_forwarded_packet_to_a_metadata_service]
+    rationale: "The interim rules, which let a bridge reach metadata, pass in the enforced mode."
+
+  - id: M-WLD03-04
+    invariant: INV-WLD-03
+    file: apps/core/deploy/workload-identity/systemd/projectdavid-metadata-guard.service
+    edits:
+      - find: "RefuseManualStop=yes\n"
+        replace: ""
+    tests: [test_workload_identity.py::test_the_guard_is_in_place_before_docker_starts_and_is_put_back]
+    rationale: "Stopping the guard takes the rules away, and restarting it restarts every container."
+
+  - id: M-WLD03-05
+    invariant: INV-WLD-03
+    file: apps/core/deploy/workload-identity/systemd/projectdavid-metadata-guard.service
+    edits:
+      - find: "RequiredBy=docker.service\n"
+        replace: ""
+    tests: [test_workload_identity.py::test_the_guard_is_in_place_before_docker_starts_and_is_put_back]
+    rationale: "Docker starts, and containers run, when the rules could not be loaded."
+
+  - id: M-WLD03-06
+    invariant: INV-WLD-03
+    file: apps/core/deploy/workload-identity/install.sh
+    edits:
+      - find: "  systemctl reload-or-restart projectdavid-metadata-guard.service\n"
+        replace: "  systemctl restart projectdavid-metadata-guard.service\n"
+    tests: [test_workload_identity.py::test_the_guard_is_in_place_before_docker_starts_and_is_put_back]
+    rationale: "Running the installer again restarts Docker and every container."
+
+  # ---------------------------------------------------------------- INV-WLD-04
+  - id: M-WLD04-01
+    invariant: INV-WLD-04
+    file: apps/core/deploy/workload-identity/workload_broker.py
+    edits:
+      - find: "    if len(latest) != 1 or latest[0][2] is not True:\n        raise Refused(\"object-is-live\")\n"
+        replace: ""
+    tests: [test_workload_identity.py::test_a_live_object_loses_nothing_and_a_partial_purge_leaves_the_key_deleted]
+    rationale: "A file that still reads loses every version."
+
+  - id: M-WLD04-02
+    invariant: INV-WLD-04
+    file: apps/core/deploy/workload-identity/workload_broker.py
+    edits:
+      - find: "    _delete(client, bucket, key, [v for v, is_latest, _ in entries if not is_latest])\n    _delete(client, bucket, key, [latest[0][0]])\n"
+        replace: "    _delete(client, bucket, key, [latest[0][0]])\n    _delete(client, bucket, key, [v for v, is_latest, _ in entries if not is_latest])\n"
+    tests: [test_workload_identity.py::test_every_version_of_a_deleted_key_is_removed_and_of_no_other_key]
+    rationale: "The marker goes first: a purge that then fails brings the deleted file back."
+
+  - id: M-WLD04-03
+    invariant: INV-WLD-04
+    file: apps/core/deploy/workload-identity/workload_broker.py
+    edits:
+      - find: "    if config.purge.prefix and not key.startswith(config.purge.prefix + \"/\"):\n        raise Refused(\"outside-the-prefix\")\n"
+        replace: ""
+    tests: [test_workload_identity.py::test_the_purge_socket_takes_only_the_apis_keys_in_the_deployments_bucket_and_prefix]
+    rationale: "The API's socket removes versions of any deleted key of the bucket."
+
+  - id: M-WLD04-04
+    invariant: INV-WLD-04
+    file: apps/core/deploy/workload-identity/workload_broker.py
+    edits:
+      - find: "        try:\n            self.authenticate(connection, workload)\n            request = b\"\"\n"
+        replace: "        try:\n            request = b\"\"\n"
+    tests: [test_workload_identity.py::test_the_purge_socket_takes_only_the_apis_keys_in_the_deployments_bucket_and_prefix]
+    rationale: "Whatever can open the purge socket is served, without being looked up."
+
+  - id: M-WLD04-05
+    invariant: INV-WLD-04
+    file: apps/core/deploy/workload-identity/workload_broker.py
+    edits:
+      - find: "        if response.get(\"Errors\"):\n            raise Refused(\"versions-remain\")\n"
+        replace: ""
+    tests: [test_workload_identity.py::test_a_live_object_loses_nothing_and_a_partial_purge_leaves_the_key_deleted]
+    rationale: "A version that S3 refused to remove is passed over and the marker goes anyway."
+
+  # ---------------------------------------------------------------- INV-WLD-05
+  - id: M-WLD05-01
+    invariant: INV-WLD-05
+    file: apps/core/src/api/entities_api/services/storage_erasure.py
+    edits:
+      - find: "    if not isinstance(answer, dict) or answer.get(\"ok\") is not True:\n"
+        replace: "    if not isinstance(answer, dict) or answer.get(\"ok\") is False:\n"
+    tests: [test_workload_identity.py::test_an_object_is_erased_only_when_the_purge_service_confirms_it]
+    rationale: "Any answer that is not a plain no counts as an erasure."
+
+  - id: M-WLD05-02
+    invariant: INV-WLD-05
+    file: apps/core/src/api/entities_api/services/storage_erasure.py
+    edits:
+      - find: "    backend.delete(path, missing_ok=True, purge_versions=False)\n    _ask_to_purge(socket_path, bucket, key)\n"
+        replace: "    _ask_to_purge(socket_path, bucket, key)\n"
+    tests: [test_workload_identity.py::test_an_object_is_erased_only_when_the_purge_service_confirms_it]
+    rationale: "The object is never deleted, so the purge service refuses every erasure as live."
+
+  - id: M-WLD05-03
+    invariant: INV-WLD-05
+    file: apps/core/src/api/entities_api/services/ingestion/source_deletion.py
+    edits:
+      - find: "                if purge_through_service(backend, path):\n                    continue\n"
+        replace: ""
+    tests: [test_workload_identity.py::test_deleting_a_file_fails_while_a_version_may_remain]
+    rationale: "A deleted file keeps its versions and is reported removed."
+
+  - id: M-WLD05-04
+    invariant: INV-WLD-05
+    file: apps/core/src/api/entities_api/services/user_service.py
+    edits:
+      - find: "                    if not purge_through_service(backend, path):\n                        backend.delete(path, missing_ok=True)\n"
+        replace: "                    backend.delete(path, missing_ok=True)\n"
+    tests: [test_workload_identity.py::test_account_erasure_stops_while_a_version_may_remain]
+    rationale: "Account erasure reports success and keeps every version of the user's files."
+
+  - id: M-WLD05-05
+    invariant: INV-WLD-05
+    file: apps/core/src/api/entities_api/services/file_service.py
+    edits:
+      - find: "        return erasing(super()._resolve_write_backend())\n"
+        replace: "        return super()._resolve_write_backend()\n"
+    tests: [test_workload_identity.py::test_the_bytes_of_a_failed_upload_are_removed_with_their_versions]
+    rationale: "A failed upload leaves a version that no record names and no erasure finds."
+
+  - id: M-WLD05-06
+    invariant: INV-WLD-05
+    file: apps/core/src/api/entities_api/services/storage_erasure.py
+    edits:
+      - find: "    if getattr(backend, \"backend_name\", None) != \"s3\":\n        return backend.exists(path)\n"
+        replace: "    return backend.exists(path)\n"
+    tests: [test_workload_identity.py::test_deleting_a_file_fails_while_a_version_may_remain]
+    rationale: "A role scoped to a prefix may be refused a HEAD of a missing key, and every deletion fails."
+
+  # ---------------------------------------------------------------- INV-WLD-06
+  - id: M-WLD06-01
+    invariant: INV-WLD-06
+    file: apps/core/deploy/workload-identity/workload_preflight.py
+    edits:
+      - find: "            source = mount.get(\"Source\", \"\")\n            if any(_covers(source, s) for s in DOCKER_SOCKETS):\n                problems.append(\"mounts the Docker socket\")\n"
+        replace: "            source = mount.get(\"Source\", \"\")\n"
+    tests: [test_workload_identity.py::test_a_running_container_that_breaks_the_rules_is_refused]
+    rationale: "A container that holds the Docker socket, and so every workload, passes."
+
+  - id: M-WLD06-02
+    invariant: INV-WLD-06
+    file: apps/core/deploy/workload-identity/workload_preflight.py
+    edits:
+      - find: "                status == expected,\n"
+        replace: "                status == expected or status not in (0, 3),\n"
+    tests: [test_workload_identity.py::test_a_running_container_that_breaks_the_rules_is_refused]
+    rationale: "A container that could not be probed counts as blocked."
+
+  - id: M-WLD06-03
+    invariant: INV-WLD-06
+    file: apps/core/deploy/workload-identity/workload_preflight.py
+    edits:
+      - find: "        if any(k in environment for k in FOREIGN_CREDENTIALS):\n            problems.append(\"carries AWS credentials of its own\")\n"
+        replace: ""
+    tests: [test_workload_identity.py::test_a_compose_model_that_breaks_the_rules_is_refused_without_printing_a_value]
+    rationale: "A service with a static access key passes."
+
+  - id: M-WLD06-04
+    invariant: INV-WLD-06
+    file: apps/core/deploy/workload-identity/workload_preflight.py
+    edits:
+      - find: "        status == 403,\n"
+        replace: "        status != 0,\n"
+    tests: [test_workload_identity.py::test_the_host_the_units_and_the_sockets_are_checked]
+    rationale: "A host role that still reads every file passes."
+
+  - id: M-WLD06-05
+    invariant: INV-WLD-06
+    file: apps/core/deploy/workload-identity/workload_preflight.py
+    edits:
+      - find: "                problems.append(\n                    \"lacks the code of workload identities (an older image?)\"\n                )\n"
+        replace: "                pass\n"
+    tests: [test_workload_identity.py::test_a_running_container_that_breaks_the_rules_is_refused]
+    rationale: "An image without the code runs with a role it cannot use and reports partial erasures."
+
+  - id: M-WLD06-06
+    invariant: INV-WLD-06
+    file: apps/core/deploy/workload-identity/workload_preflight.py
+    edits:
+      - find: "info.st_mode & 0o777 != 0o600:"
+        replace: "info.st_mode & 0o007:"
+    tests: [test_workload_identity.py::test_the_host_the_units_and_the_sockets_are_checked]
+    rationale: "A socket that the group may open passes."
+
+  - id: M-WLD06-07
+    invariant: INV-WLD-06
+    file: apps/core/deploy/workload-identity/workload_preflight.py
+    edits:
+      - find: "        if _truthy(environment.get(\"STORAGE_S3_HARD_DELETE_VERSIONS\")):\n            problems.append(\"asks to delete versions, which its role may not\")\n"
+        replace: ""
+    tests: [test_workload_identity.py::test_a_compose_model_that_breaks_the_rules_is_refused_without_printing_a_value]
+    rationale: "A deployment whose settings make every erasure fail is promoted."
+
+  - id: M-WLD06-08
+    invariant: INV-WLD-06
+    file: apps/core/deploy/workload-identity/workload_preflight.py
+    edits:
+      - find: "active and enabled, \"not both active and enabled\")"
+        replace: "active or enabled, \"not both active and enabled\")"
+    tests: [test_workload_identity.py::test_the_host_the_units_and_the_sockets_are_checked]
+    rationale: "A unit that is enabled and not running passes."
+
+  - id: M-WLD06-09
+    invariant: INV-WLD-06
+    file: apps/core/deploy/workload-identity/workload_preflight.py
+    edits:
+      - find: "                report.add(\n                    f\"identity {workload.name}\",\n                    False,\n                    \"the enforced overlay is applied\",\n                )\n"
+        replace: "                pass\n"
+    tests: [test_workload_identity.py::test_a_compose_model_that_breaks_the_rules_is_refused_without_printing_a_value]
+    rationale: "A rollback that keeps the broker's settings is promoted and leaves both workloads without credentials."
+
+  - id: M-WLD06-10
+    invariant: INV-WLD-06
+    file: apps/core/deploy/workload-identity/workload_preflight.py
+    edits:
+      - find: "        report.add(\"interim-network\", False, \"the interim overlay is applied\")\n"
+        replace: "        pass\n"
+    tests: [test_workload_identity.py::test_a_compose_model_that_breaks_the_rules_is_refused_without_printing_a_value]
+    rationale: "The enforced mode is promoted with the services still on the interim bridge."
+
+  - id: M-WLD06-11
+    invariant: INV-WLD-06
+    file: apps/core/deploy/workload-identity/workload_preflight.py
+    edits:
+      - find: "    if args.no_workloads or (args.guard_only and not args.config.exists()):\n"
+        replace: "    if args.no_workloads or args.guard_only:\n"
+    tests: [test_workload_identity.py::test_a_host_that_runs_no_workload_keeps_every_container_from_the_metadata_service]
+    rationale: "The timer checks a workload host's firewall without its configuration, so in the interim mode it never passes."
+
+  - id: M-WLD06-12
+    invariant: INV-WLD-06
+    file: apps/core/deploy/workload-identity/workload_preflight.py
+    edits:
+      - find: "    check_units(report, config.mode, broker_unit=bool(config.workloads))\n"
+        replace: "    check_units(report, config.mode, broker_unit=True)\n"
+    tests: [test_workload_identity.py::test_a_host_that_runs_no_workload_keeps_every_container_from_the_metadata_service]
+    rationale: "A host without workloads can never pass."
+
+  # ---------------------------------------------------------------- INV-WLD-07
+  - id: M-WLD07-01
+    invariant: INV-WLD-07
+    file: apps/core/src/api/entities_api/services/storage_erasure.py
+    edits:
+      - find: "    if (\n        not os.getenv(PURGE_SOCKET, \"\").strip()\n        or getattr(backend, \"backend_name\", None) != \"s3\"\n    ):\n"
+        replace: "    if getattr(backend, \"backend_name\", None) != \"s3\":\n"
+    tests: [test_workload_identity.py::test_without_the_overlays_no_deployment_uses_the_broker_or_needs_aws]
+    rationale: "Every S3 deployment deletes through a purge service that it does not have."
+
+  - id: M-WLD07-02
+    invariant: INV-WLD-07
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "      - STORAGE_S3_READ_TIMEOUT=${STORAGE_S3_READ_TIMEOUT-}\n"
+        replace: "      - STORAGE_S3_READ_TIMEOUT=${STORAGE_S3_READ_TIMEOUT-}\n      - STORAGE_PURGE_SOCKET=/run/workload-credentials/purge.sock\n"
+        count: 2
+    tests: [test_workload_identity.py::test_without_the_overlays_no_deployment_uses_the_broker_or_needs_aws]
+    rationale: "A shipped compose file points every installation at a purge service."

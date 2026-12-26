@@ -1091,6 +1091,11 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   model had added no test, or the project's tests could not be run that way. With the run switched off, the model still
   ran tests near its change itself, and in the task where its change broke one, it said so in its reply. The platform's
   run took about a minute of each task.
+- **E130** (2026-12-26, what the reading of a change did in recorded runs of real tasks with a real model) In the runs
+  that were compared it sent no run back to its work: most often it answered that it found nothing, and in several it
+  used all the output that its call may write and said nothing. It has named a fault that was planted in a change.
+  That it finds faults which a model leaves in real work has not been shown. Each reading is one more model call of the
+  Run, on its owner's account.
 
 
 ## 3. Outside facts (read 2026-12-17)
@@ -3502,7 +3507,7 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   `index.js` and a `tsconfig.json` would have been named; the reply that the owner's newest message answers is sent, so
   that a "yes" has its question; and what the provider counts for the reading no longer corrects the estimate of the
   Run's next context (INV-COD-12), which a short reading would have set far too low. Rule: INV-COD-55, INV-COD-41
-  restated.
+  restated. Off unless the operator switches it on since D153.
 - **D148 A long Run's context is condensed well under a large window (T223, 2026-12-25, E127).** To at most
   `CODING_CONDENSE_WINDOW` tokens, 400,000 by default, as Claude Code does with its models of a million tokens: past 0.8
   of that size old outputs are masked and, where that is not enough, the middle is summarised, towards 0.5 of it. Never
@@ -3549,6 +3554,13 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   not); run the whole suites as information (slower still); a setting for owners who want the platform's run (not asked
   for). The price: what tests show is told by the model alone, which can claim more than it ran; the calls that the
   client's stream and the thread show say what it did run.
+- **D153 A coding Run's change is read only where the operator switches that on (T236, 2026-12-26, E130).** With
+  `CODING_REVIEW` set to `1`, `true`, `on` or `yes` a change is read as INV-COD-55 says. Unset, or set to anything
+  else, no change is read, and the new files that look like leftovers, which reach the model in the same message, are
+  not named to it either. The maintainer's choice: a call that its owner pays for is not made by default while it has
+  not shown that it earns its cost. Alternatives: keep it on (T222; E130 is why not); take it out (the switch keeps it
+  for an operator who wants it, and it can be measured again). The price: a fault that a fresh look would have named
+  goes unnamed by the platform, and a file that the model left behind by mistake is not pointed out to it.
 
 ## 5. Relation to each bounded context
 

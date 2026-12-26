@@ -109,8 +109,13 @@ turns a cache on is noticed at the first such call and not charged wrongly.
 Core 1.85.0 put the clock behind the instructions and the tools, so that a clock that moves changes
 nothing before it. Kimi's worker, as that release built it, says in its place when its Run started, to the
 second (`Run started at: ...`): the calls of a Run go on from one another, and a chat's next Run goes on
-from the instructions and tools. With `BEDROCK_KIMI_EXPLICIT_PROMPT_CACHE=true` (off by default) a Kimi
-request also names a cache point after the instructions; the owner's mark (section 5) stands before it.
+from the instructions and tools. A Kimi request also names a cache point after the instructions, in the
+explicit mode, unless `BEDROCK_KIMI_EXPLICIT_PROMPT_CACHE` is set to anything but `true` (on by default since
+2026-12-26); the owner's mark (section 5) stands before it. AWS says of open-weight models that in the explicit
+mode only what stands up to a cache point is stored
+([prompt caching](https://aws.amazon.com/blogs/machine-learning/use-prompt-caching-with-open-weight-models-on-amazon-bedrock/)),
+so with the switch on a Run's history is not stored by these requests. What that costs on Kimi has not been
+measured.
 
 The managed vision models (Kimi, Qwen3 VL) are never cut: their context is whole, and a request that does
 not fit is refused before it is admitted.

@@ -40,6 +40,7 @@ def test_research_actor_default_uses_model_cap(role):
     assert options(role, actor.max_tokens) == {
         "max_completion_tokens": CAP,
         "reasoning_effort": "low",
+        "prompt_cache_options": {"mode": "explicit", "ttl": "30m"},
     }
     assert options(role, CAP)["max_completion_tokens"] == CAP
 

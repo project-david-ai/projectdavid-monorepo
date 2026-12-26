@@ -285,10 +285,11 @@ exports the diff, and checks that the diff holds exactly the change.
     `task_tracker`, **Then** whoever follows the Run sees which steps are done and which are not, while it
     works and at its end, without a session or a yes, and a later Run of the thread finds the list
     (INV-COD-53).
-14. **Given** a Run that changed code (tasks T222), **When** its model first replies without a tool call,
-    **Then** before the Run ends the platform has the change read once by a call that saw only what was asked
-    for and the change: what that finds, and any new file that looks like a leftover, reaches the model
-    as a message of the platform's and the Run goes on; where nothing is found the Run ends at once
+14. **Given** a Run that changed code and an operator who switched the reading on (tasks T222, T236),
+    **When** its model first replies without a tool call, **Then** before the Run ends the platform has the
+    change read once by a call that saw only what was asked for and the change: what that finds, and any new
+    file that looks like a leftover, reaches the model as a message of the platform's and the Run goes on;
+    where nothing is found the Run ends at once. Without the switch nothing is read and the Run ends at once
     (INV-COD-55, INV-COD-41).
 
 ---
@@ -1610,15 +1611,16 @@ Clients and self-hosted deployments (contract: contracts/clients-and-self-hostin
   that brings anything new MUST NOT be ended by this, however long it takes or whatever it costs, and
   waiting for a command that runs, which a long build or test run needs, MUST be counted apart and end a Run only
   after forty waits that brought nothing. Contract: contracts/coding-tools.md, section 6. Invariant: INV-COD-54.
-- **FR-107** (one reading of the change; task T222): Once in a Run (a worker that takes the Run over after a reading
-  that found nothing may read once more), before the Run ends, the change MUST be read by one
+- **FR-107** (one reading of the change; tasks T222, T236): The reading is off unless the operator switches it on
+  (`CODING_REVIEW` set to `1`, `true`, `on` or `yes`). Where it is on, once in a Run (a worker that takes the Run over
+  after a reading that found nothing may read once more), before the Run ends, the change MUST be read by one
   call of the Run's model that has no tools and is sent only what the owner asked for in the thread, the reply of the
   agent that the owner's newest message answers, where there is one, the change as far as it fits and the names of the
   files that the work added. What tools write is no part of them, nor what the repository ignores but for the settings
   of how tests run; code that it ignores and the work changed is named without its lines. The call MUST be an attempt of
   the Run like any other, and what it was sent MUST NOT correct the estimate of the Run's own next call. It MUST NOT be
-  made where the Run changed no code itself, where it has fewer than eight steps left or where the operator has switched
-  it off (`CODING_REVIEW`). Where it finds a fault, at most three, or where a new file looks like a leftover, the model
+  made where the Run changed no code itself, where it has fewer than eight steps left or where the operator has not
+  switched it on. Where it finds a fault, at most three, or where a new file looks like a leftover, the model
   MUST be told in a message of the platform's for a call of the platform's that runs nothing and asks for no approval,
   which also asks to run the tests near the change again after a change and for the whole final answer again, and the Run MUST go
   on. A reply of the reading that gives the verdict that nothing is wrong, wherever it stands, names no fault. A new
@@ -1892,9 +1894,10 @@ the sandbox service nor a client can change (research D52). Full model:
   nobody. In plan mode a search asks nobody and the server's tool waits. After the Runs no log line of Core or of
   the sandbox's service holds a word of the calls or the key in the server's address, no Action holds more than
   the operation, the outcome and numbers, and no connection to the server is open.
-- **SC-032** (tasks T222 to T227): Against Core's real engine with a scripted model and a stand-in sandbox, a Run
-  whose change the reading faults goes back to its work once and is then looked at again; one
-  that the reading passes, or whose reading fails, ends at once; one with fewer than eight steps left is not read;
+- **SC-032** (tasks T222 to T227, T236): Against Core's real engine with a scripted model and a stand-in sandbox,
+  with the reading switched on, a Run whose change the reading faults goes back to its work once and is then looked
+  at again; one that the reading passes, or whose reading fails, ends at once; one with fewer than eight steps left is
+  not read; without the switch no Run's change is read;
   what the reading was sent does not correct the estimate of the Run's next call; a Run whose window holds a million
   tokens is condensed at its working size and keeps the edited files behind its summary; and a printed line of pytest's
   progress reaches the model with one blank before its share, also when the terminal is read in pieces.

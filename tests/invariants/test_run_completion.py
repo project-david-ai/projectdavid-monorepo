@@ -595,7 +595,7 @@ def test_the_managed_families_are_told_the_same_of_a_task(
     for family in chats.FAMILIES:
         seen = model_calls._play(db, make, monkeypatch, managed, [], family=family)
         seen.go()
-        lines = seen.calls[0]["messages"][0]["content"].splitlines()
+        lines = chats._system(seen.calls[0]).splitlines()
         # but for the owner's mark, and the clock that a prompt cache needs (INV-RUN-08)
         own = [
             line

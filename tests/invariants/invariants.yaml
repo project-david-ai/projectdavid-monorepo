@@ -86,6 +86,10 @@ contexts:
     name: Outbound gateway (the agent egress plane, and where the browser and SearxNG sit)
     aggregates: [EgressPlane, EgressTunnel, NetworkPlacement]
     spec: specs/017-outbound-gateway
+  workload:
+    name: Workload identity (which process may act as whom in the cloud)
+    aggregates: [WorkloadIdentity, MetadataGuard, StorageErasure, DeploymentCheck]
+    spec: specs/019-workload-identity
   platform:
     name: Platform architecture (cross-cutting)
     aggregates: []
@@ -4051,8 +4055,9 @@ invariants:
     context: coding
     aggregate: WorkspaceSession
     rule: >-
-      Before a coding Run ends, its change is read once: one call of the Run's model with no tools,
-      accounted like the Run's other calls, that is sent what the owner wrote in the thread, the
+      Where the operator switches it on (`CODING_REVIEW`), a coding Run's change is read once before
+      the Run ends: one call of the Run's model with no tools, accounted like the Run's other calls,
+      that is sent what the owner wrote in the thread, the
       agent's reply that the newest of it answers, the names of the new files and the change as a
       diff, and nothing else of how the Run came to it; what it was sent corrects no estimate of the
       Run's own calls. The sandbox says the change, within fixed bounds and without what tools write
@@ -4067,7 +4072,7 @@ invariants:
       Run (a worker that takes the Run over reads it again only where the reading before found
       nothing). Where the reading passes the change anywhere in its reply, finds nothing, is not
       whole or cannot be had, the Run ends as without it, and it never decides whether the work
-      holds. The operator's `CODING_REVIEW` switches it off.
+      holds. Without the switch no change is read, and no leftover is named.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/coding_review.py::due
@@ -4430,6 +4435,140 @@ invariants:
       - packages/platform/projectdavid_platform/docker/searxng/settings.yml
       - packages/platform/docker/searxng/settings.yml
       - apps/core/docker/searxng/settings.yml
+  # ------------------------------------------------------------------ workload identity
+  - id: INV-WLD-01
+    kind: aggregate
+    context: workload
+    aggregate: WorkloadIdentity
+    rule: >-
+      Where a deployment uses workload identities, a container gets cloud credentials from the
+      host's broker alone, on a Unix socket of its workload's own: in a directory that only that
+      workload's container mounts, read-only, owned by the workload's user and open to nobody
+      else, and kept across restarts. The broker knows a caller by the kernel's peer process and
+      the Docker engine's record of the container it runs in, never by an address or anything
+      the caller says; it serves only the running container of that workload's Compose service
+      in this project, refuses privileged containers, shared host or container namespaces and
+      containers nested in others, answers a refusal with a code alone, hands out short sessions
+      of that workload's role and writes no secret to a log or an error. The shipped Compose
+      files with the overlay give the two workloads exactly this and no other service anything.
+    status: enforced
+    code:
+      - apps/core/deploy/workload-identity/workload_broker.py::peer_container
+      - apps/core/deploy/workload-identity/workload_broker.py::check_container
+      - apps/core/deploy/workload-identity/workload_broker.py::CredentialCache
+      - apps/core/deploy/workload-identity/workload_broker.py::Broker
+      - apps/core/deploy/workload-identity/workload_broker.py::make_servers
+      - apps/core/deploy/workload-identity/docker-compose.workload-identity.yml
+      - apps/core/src/api/entities_api/workload_identity/credential_process.py::fetch
+      - apps/core/src/api/entities_api/workload_identity/aws.config
+  - id: INV-WLD-02
+    kind: aggregate
+    context: workload
+    aggregate: WorkloadIdentity
+    rule: >-
+      Each identity may do its own work and nothing else: the API reads, writes and deletes
+      (leaving a delete marker) the objects under the deployment's prefix and lists that prefix,
+      and may neither read nor remove a version; the ingestion worker reads current objects
+      only; the purge service lists and removes versions under the prefix and reads and writes
+      nothing; the Core host's own role may only assume these three (and, in the interim mode
+      alone, holds their rights as well); the other hosts' roles manage them and reach no data;
+      and no role reaches a backup bucket, whatever else is attached to it.
+    status: enforced
+    code:
+      - apps/core/deploy/workload-identity/terraform/main.tf
+      - apps/core/deploy/workload-identity/terraform/policies
+      - apps/core/deploy/workload-identity/permission_matrix.py::intended
+  - id: INV-WLD-03
+    kind: aggregate
+    context: workload
+    aggregate: MetadataGuard
+    rule: >-
+      No container reaches a metadata service: before Docker starts, and for as long as it
+      runs, the host drops every forwarded packet to the metadata addresses of IPv4 and IPv6,
+      ahead of anything Docker installs; the interim mode lets through only the IPv4 address
+      and only from its one bridge. A stopped or restarted guard cannot take the rules away
+      (the unit refuses both, and a change is a reload), and a timer puts them back when
+      something else does. The host's own processes reach the metadata service as before.
+    status: enforced
+    code:
+      - apps/core/deploy/workload-identity/metadata-guard.nft
+      - apps/core/deploy/workload-identity/metadata-guard-interim.nft
+      - apps/core/deploy/workload-identity/systemd/projectdavid-metadata-guard.service
+      - apps/core/deploy/workload-identity/systemd/projectdavid-metadata-guard-verify.service
+      - apps/core/deploy/workload-identity/systemd/projectdavid-metadata-guard-verify.timer
+      - apps/core/deploy/workload-identity/install.sh
+      - apps/core/deploy/workload-identity/workload_preflight.py::guard_problem
+  - id: INV-WLD-04
+    kind: aggregate
+    context: workload
+    aggregate: StorageErasure
+    rule: >-
+      Object versions are removed by the purge service alone. It takes requests from the API's
+      container only, on a socket of its own, for a key under the deployment's bucket and
+      prefix; it refuses a key whose newest entry is not a delete marker, so nothing that still
+      reads as a file loses anything; it removes every other entry before that marker, so a
+      partial purge leaves the object deleted; and it reports success only when no version
+      remains.
+    status: enforced
+    code:
+      - apps/core/deploy/workload-identity/workload_broker.py::check_purge_request
+      - apps/core/deploy/workload-identity/workload_broker.py::purge_versions
+      - apps/core/deploy/workload-identity/workload_broker.py::Broker
+  - id: INV-WLD-05
+    kind: aggregate
+    context: workload
+    aggregate: StorageErasure
+    rule: >-
+      Core reports an object erased only when nothing of it remains. Where a purge service
+      serves it, every deletion that claims erasure (a file's deletion, account erasure, the
+      daemons that purge expired files, and the cleanup of an upload that then failed) deletes
+      the object, asks the service and fails unless the service confirms. Without one, Core
+      deletes by the backend's own settings and confirms absence by listing, which a role
+      scoped to a prefix is allowed to do.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/storage_erasure.py::purge_through_service
+      - apps/core/src/api/entities_api/services/storage_erasure.py::object_present
+      - apps/core/src/api/entities_api/services/storage_erasure.py::erasing
+      - apps/core/src/api/entities_api/services/file_service.py::FileService
+      - apps/core/src/api/entities_api/services/ingestion/source_deletion.py::remove_storage_replicas
+      - apps/core/src/api/entities_api/services/user_service.py::_erase_physical_files
+  - id: INV-WLD-06
+    kind: aggregate
+    context: workload
+    aggregate: DeploymentCheck
+    rule: >-
+      A release of a deployment that uses workload identities stands only when its preflight
+      passes, before the services are recreated and after: the firewall's rules in the kernel
+      are the expected ones, the units run, each socket is its workload's alone, the Compose
+      model and every running container keep the rules above (nothing privileged, no host
+      namespace, no Docker socket, no other workload's socket, no AWS credentials of its own),
+      no container reaches a metadata service, the workloads run code that uses the broker, the
+      host's own role cannot read the bucket (but in the interim mode) and the host itself
+      still reaches metadata. What it cannot verify fails it, and it prints no secret value.
+    status: enforced
+    code:
+      - apps/core/deploy/workload-identity/workload_preflight.py::check_model
+      - apps/core/deploy/workload-identity/workload_preflight.py::check_running
+      - apps/core/deploy/workload-identity/workload_preflight.py::check_sockets
+      - apps/core/deploy/workload-identity/workload_preflight.py::check_units
+      - apps/core/deploy/workload-identity/workload_preflight.py::check_host
+      - tools/deploy/core-production.py::validate_workload_identity
+  - id: INV-WLD-07
+    kind: aggregate
+    context: workload
+    aggregate: DeploymentCheck
+    rule: >-
+      Without the overlays nothing changes and nothing needs AWS: no other Compose file or
+      generator that the repository ships names the broker or the purge service, and Core
+      erases through its storage backend as before, for local and Samba storage and for S3
+      alike.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/storage_erasure.py::erasing
+      - apps/core/src/api/entities_api/services/storage_erasure.py::purge_through_service
+      - apps/core/deploy/workload-identity/docker-compose.workload-identity.yml
+      - apps/core/deploy/workload-identity/docker-compose.workload-identity-interim.yml
   # ------------------------------------------------------------------ architecture
   - id: INV-ARC-01
     kind: architecture

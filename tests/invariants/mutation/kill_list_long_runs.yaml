@@ -10,10 +10,10 @@ mutants:
     invariant: INV-COD-55
     file: apps/core/src/api/entities_api/services/coding_review.py
     edits:
-      - find: "    return str(env.get(\"CODING_REVIEW\") or \"\").strip().lower() not in OFF\n"
+      - find: "    return str(env.get(\"CODING_REVIEW\") or \"\").strip().lower() in ON\n"
         replace: "    return True\n"
-    tests: [test_coding_long_runs.py::test_the_operator_switches_the_reading_off]
-    rationale: "The operator cannot switch off a call that costs the owner."
+    tests: [test_coding_long_runs.py::test_a_change_is_read_only_where_the_operator_switches_the_reading_on]
+    rationale: "A call that costs the owner is made where the operator has not switched it on."
 
   - id: M-COD55-02
     invariant: INV-COD-55

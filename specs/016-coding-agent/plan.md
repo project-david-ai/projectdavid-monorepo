@@ -291,6 +291,12 @@ of tests (IV, V, VII). Nothing is added to what a Run may do (XI). INV-COD-27, I
 INV-COD-46 and INV-COD-55 are restated with their tests and required mutants, and GAP-97 is open as an accepted gap
 (VIII).*
 
+*Re-checked on 2026-12-26 for a change that is read only where the operator switches that on (task T236) against
+v8.0.0: principle X says that the platform may have a Run's change read, which holds with the switch on or off, so
+there is no amendment. Nothing is added to what a Run may do, is recorded or is shown (IV, V, VII, XI), and without
+the switch a coding Run makes one model call less (III, X). `CODING_REVIEW` keeps a default, which is now off.
+INV-COD-55 is restated with its test and required mutant (VIII).*
+
 | Principle | Status of the design | Evidence |
 |---|---|---|
 | I Tenant isolation | Passes | the route bills and admits the key's owner only and keeps no state; with the `local` source it serves a fine-tuned model only to its owner, an owner check that the Run path gains too (PG-02, INV-TRN-03); a workspace belongs to its thread's owner and its routes answer a foreign thread like a missing one; a session mounts one workspace and, with network on, one socket of its own; coding frames go only to the stream of the request that drives the Run; in 2c, a link and a binding answer another owner like missing ones, and a binding needs the owner's own linked account to read the repository (INV-IAM-10, INV-INF-08, INV-INF-13, INV-TRN-03, INV-COD-03, INV-COD-04, INV-COD-14, INV-COD-18, INV-COD-22) |
@@ -478,6 +484,7 @@ green, never merged by its author.
 | Later | `feat(core)`: a coding Run over long work (built on 2026-12-25; tasks T222 to T227) | the change read once by a call of the Run's model that saw only the task and the change, with the new files that look like leftovers, before the tests of the check; a working size that the context is condensed to; a summary that keeps each requirement and the failing tests, with the edited files behind it; pytest's progress padding left out of command output; two habits in the instructions; two settings with defaults | INV-COD-55, INV-COD-12, INV-COD-13 and INV-COD-41 restated; principle X gains a requirement (v7.1.0) | phase 3, T118 to T120 |
 | Later | `feat(core)`: the check of a coding Run's work informs (built on 2026-12-25; tasks T228 to T232) | only the tests near the change, told below the reply; one return for a test that fails now; no check before a reply says that the Run is done, and no Run fails for one | INV-COD-41, INV-COD-42, INV-COD-43 and INV-COD-55 restated; principle X is weakened (v8.0.0) | T118 to T120, T222 |
 | Later | `feat(core)`: the platform runs no test before a coding Run ends (built on 2026-12-26; tasks T233 to T235) | the look at what was changed, which runs nothing of the project; the one reading of the change; the line that names files a download leaves out; the model told to run the tests near its change itself and to say what it ran | INV-COD-27, INV-COD-41, INV-COD-42, INV-COD-43, INV-COD-46 and INV-COD-55 restated; GAP-97 accepted as open; principle X is weakened (v8.0.0) | T228 to T232 |
+| Later | `feat(core)`: a coding Run's change is read only where the operator switches that on (built on 2026-12-26; task T236) | `CODING_REVIEW` off by default; without it no reading, and no leftover file named to the model | INV-COD-55 restated; no constitution change | T233 to T235 |
 
 ## Project Structure
 
