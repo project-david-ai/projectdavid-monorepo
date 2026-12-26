@@ -1397,7 +1397,9 @@ Every phase:
   MUST be able to ask, when they stream it, that the Run go on when its stream closes; Core MUST
   refuse the request for any other Run and for a Run that is not streamed, and every other Run
   MUST still be cancelled when its stream closes. The request MUST be refused while a worker
-  executes the Run and when the Run's buffer cannot be opened, and nothing MUST run then. The Run
+  executes the Run, when the Run's buffer cannot be opened and, with 429, when the owner keeps as
+  many Runs running as a setting allows (another owner's Runs MUST NOT count), and nothing MUST run
+  then. The Run
   MUST then run apart from the request that started it, counted as its owner's activity for
   account erasure, and MUST end only at its owner's cancel, its own end or a stop of the process,
   which MUST cancel it. Its frames MUST go to a buffer that belongs to the owner, holds at most 8

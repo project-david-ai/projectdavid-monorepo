@@ -6,10 +6,9 @@
 
 **Status**: Implemented. An Assistant that has Agent Mode on gets a harness around every Run that it
 starts: one worker at a time, a record of every step, a checkpoint at every turn boundary, a way to
-stop that works from any process, and an explicit end. Ordinary chat is not changed. All nine
-registered gaps of this context are closed (GAP-27 to GAP-30, GAP-65, GAP-71, GAP-73, GAP-74 and
-GAP-121). A second reading of the code (2026-12-26, `dev` at e0e16e4) found two shortfalls that are
-not yet registered; they are under Edge Cases, with their tasks in [tasks.md](tasks.md), Phase 11.
+stop that works from any process, and an explicit end. Ordinary chat is not changed. All eleven
+registered gaps of this context are closed (GAP-27 to GAP-30, GAP-65, GAP-71, GAP-73, GAP-74,
+GAP-121, and GAP-208 and GAP-209, which a second reading of the code found on 2026-12-26).
 The decisions that belong to the maintainer are listed in [research.md](research.md).
 
 **Input**: The feature request "Project David Agent Harness" (from the short-term deliverable "Agent
@@ -208,7 +207,9 @@ second_recovery or did_write or between_the_scan"`.
    call takes the Run over, **Then** each is closed as failed with the result `{"outcome":
    "unknown"}`, the thread gets one tool message in fixed words for each call that has no answer,
    the ledger records each as unresolved with the reason `outcome_unknown`, and no tool runs again
-   (INV-HRN-09; GAP-28 closed).
+   (INV-HRN-09; GAP-28 closed). The same holds for a call of the lost worker's reply that had no
+   Action yet, one whose Action had ended before its answer was written, and one that an earlier
+   takeover left because it stopped between its writes (GAP-208 closed).
 8. **Given** an Action whose tool the client runs and that still waits for it, or a call whose answer
    the lost worker had already written, **When** the Run is taken over, **Then** the first is left
    alone and the second gets no second message (INV-HRN-09).
@@ -307,16 +308,15 @@ only has to be shown, safely.
   the attempt with counts and the outcome. The harness still adds no table, no status, no queue
   and no process: an explorer is an ordinary Run that the same engine runs (016: INV-COD-28).
 
-- **Calls that a takeover leaves without an answer** (from `dev` at e0e16e4). A takeover answers a
-  call only through an Action that is still open. A call of the same reply for which the lost worker
-  had not yet made an Action, a call whose Action was already terminal when its tool message was not
-  yet written, and a call for which an earlier takeover stopped between its two writes all stay
-  unanswered; so does a call whose provider reused an id that an earlier answer of the thread
-  carries. Providers refuse such a history, and an ordinary Run's context does not complete it
-  (GAP-53). This falls short of FR-009 (T036).
-- **A recovery scan over many waiting Runs** (from `dev` at e0e16e4). The recovery program takes the
-  oldest running attempts up to its `--limit` (500) and only then keeps the stalled ones, so Runs
-  that wait for their clients can fill the window and hide every lost one (T037).
+- **What a takeover answers.** A takeover answers from the replies of the Run, not only from the
+  Actions that are still open: every call that no later tool message answers gets the fixed words,
+  where "later" means after the last reply that asked for the call's id, since some providers use
+  an id again. A call that waits for its client is not answered, and a second takeover writes
+  nothing twice (INV-HRN-09; GAP-208 closed).
+- **A recovery scan over many waiting Runs.** An attempt handed back to a client waits with no time
+  limit, so such attempts become the oldest of all. The scan leaves them out in its query and counts
+  its `--limit` over the stalled Runs only, so they cannot hide a lost worker (INV-HRN-05; GAP-209
+  closed).
 
 ## Requirements *(mandatory)*
 
@@ -356,8 +356,9 @@ only has to be shown, safely.
   a newer one exists; an engine that cannot open its session MUST NOT execute the Run; the recovery
   program MUST reread the lease under the Run's lock. Invariant: INV-HRN-08 (GAP-28 closed).
 - **FR-009** (no replay): What a lost worker left open MUST be closed as an unknown outcome and told to
-  the model once, and no tool MUST run again; an Action that waits for the client MUST be left alone.
-  Invariant: INV-HRN-09 (GAP-28 closed). Not met for every call of the lost worker (T036).
+  the model once, for every call of the Run that no tool message answers, and no tool MUST run again;
+  an Action that waits for the client MUST be left alone. Invariant: INV-HRN-09 (GAP-28, GAP-208
+  closed).
 - **FR-010** (progress): The progress of an Agent Mode Run MUST be readable by its owner and MUST carry
   no content. Invariant: INV-HRN-10.
 - **FR-011** (one transaction): Whichever process ends an Agent Mode Run, its status, its open
@@ -387,12 +388,12 @@ Full model: [data-model.md](data-model.md).
 ### Measurable Outcomes
 
 - **SC-001**: All eleven invariants of the context (`INV-HRN-01` to `INV-HRN-10`, `PI-15`) are proved
-  by at least one test (77 test functions, 185 cases, 73 of them on a MySQL server, none an expected
+  by at least one test (85 test functions, 193 cases, 73 of them on a MySQL server, none an expected
   failure); checked by `test_registry.py`.
-- **SC-002**: All 111 required harness mutants are killed, as an unprivileged user as in CI; checked
+- **SC-002**: All 119 required harness mutants are killed, as an unprivileged user as in CI; checked
   by `python mutation/run_kill_list.py --context harness` (CI runs the kill list nightly).
 - **SC-003**: GAP-27 (high), GAP-28 (high), GAP-29 (medium) and GAP-30 (medium), and what was found
-  later (GAP-65, GAP-73 and GAP-74, high, and GAP-71 and GAP-121, medium), are closed with regression tests and
+  later (GAP-65, GAP-73 and GAP-74, high, and GAP-71 and GAP-121, medium), and GAP-208 and GAP-209 (medium), are closed with regression tests and
   required mutants; no gap of the context is open and none is encoded as a strict expected failure.
 - **SC-004**: Ordinary chat is the same: every other test of the invariant suite (run as a whole,
   including the rest of the context suites) passes unchanged, and so do the Core unit tests. Four

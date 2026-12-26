@@ -3962,8 +3962,8 @@ mutants:
     invariant: INV-SBX-06
     file: apps/core/src/api/sandbox/services/code_execution_service.py
     edits:
-      - find: "                    if deadline is not None and loop.time() >= deadline:\n"
-        replace: "                    if False:\n"
+      - find: "                raise LimitExceeded(\"wall_seconds\", wall) from exc\n"
+        replace: "                raise\n"
     tests: [test_sandbox.py::test_a_run_past_its_wall_time_is_stopped_whatever_it_prints]
     rationale: A silent program past its wall time is reported as an idle timeout and not as a limit.
 
@@ -3971,8 +3971,8 @@ mutants:
     invariant: INV-SBX-06
     file: apps/core/src/api/sandbox/services/code_execution_service.py
     edits:
-      - find: "                if cap is not None and sent > cap:\n"
-        replace: "                if False:\n"
+      - find: "                over = cap is not None and sent + len(data) > cap\n"
+        replace: "                over = False\n"
     tests: [test_sandbox.py::test_output_past_the_cap_stops_the_stream]
     rationale: The output cap is never applied, so a program can stream without end.
 
@@ -4610,8 +4610,8 @@ mutants:
     invariant: PI-14
     file: apps/core/src/api/sandbox/services/code_execution_service.py
     edits:
-      - find: "            if proc is not None and proc.returncode is None:\n                terminate_process(proc)\n"
-        replace: "            if False:\n                terminate_process(proc)\n"
+      - find: "            if proc is not None and proc.returncode is None:\n                terminate_process(proc)\n                try:\n"
+        replace: "            if False:\n                terminate_process(proc)\n                try:\n"
     tests:
       - test_sandbox.py::test_an_execution_the_client_walks_away_from_is_killed_with_everything_it_started
       - test_sandbox.py::test_an_execution_that_is_cancelled_is_killed_with_everything_it_started
@@ -4657,17 +4657,17 @@ mutants:
     invariant: PI-14
     file: apps/core/src/api/sandbox/services/code_execution_service.py
     edits:
-      - find: "                await websocket.close()\n"
+      - find: "                await say(websocket.close())\n"
         replace: "                pass\n"
     tests: [test_sandbox.py::test_an_execution_that_finishes_leaves_nothing_behind]
     rationale: The socket of the client is left open after the execution.
 
   - id: M-PI14-07
     invariant: PI-14
-    file: apps/core/src/api/sandbox/services/code_execution_service.py
+    file: apps/core/src/api/sandbox/services/harvest.py
     edits:
-      - find: "            if os.path.islink(path) or not os.path.isfile(path):\n"
-        replace: "            if False:\n"
+      - find: "        if os.path.islink(path):\n            left.append((name, NOT_A_FILE))\n        elif os.path.isfile(path):\n"
+        replace: "        if False:\n            left.append((name, NOT_A_FILE))\n        elif True:\n"
     tests: [test_sandbox.py::test_only_regular_files_of_the_workspace_are_uploaded_and_as_the_owner]
     rationale: A link or a device in the workspace is uploaded as an artifact, so code can publish files of the host.
 
@@ -5463,17 +5463,17 @@ mutants:
     invariant: INV-HRN-09
     file: apps/core/src/api/entities_api/harness/session.py
     edits:
-      - find: "            if item.tool_call_id and not await self._has_tool_message(item):\n"
-        replace: "            if item.tool_call_id:\n"
-    tests: [test_agent_harness.py::test_a_tool_answer_that_the_lost_worker_did_write_is_not_written_again]
-    rationale: The model is told a second time about a call whose answer the lost worker had already written.
+      - find: "                and not any(\n                    answered == call_id and at > sequence for at, answered in answers\n                )\n"
+        replace: ""
+    tests: [test_agent_harness.py::test_a_takeover_that_died_between_its_writes_is_finished_by_the_next_once]
+    rationale: The model is told a second time about a call whose answer had already been written.
 
   - id: M-HRN09-05
     invariant: INV-HRN-09
     file: apps/core/src/api/entities_api/harness/session.py
     edits:
-      - find: "            if item.tool_call_id and not await self._has_tool_message(item):\n"
-        replace: "            if False:\n"
+      - find: "        for call_id, action_id in await self._unanswered(closed, waiting):\n"
+        replace: "        for call_id, action_id in []:\n"
     tests: [test_agent_harness.py::test_an_action_a_lost_worker_left_open_is_closed_unknown_and_never_run_again]
     rationale: The model is never told that a call was interrupted, so the next provider call is refused for a tool call without an answer.
 
@@ -5499,7 +5499,7 @@ mutants:
     invariant: INV-HRN-09
     file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
     edits:
-      - find: "                if opened.unresolved:\n"
+      - find: "                if opened.kind == RECOVERED:\n"
         replace: "                if False:\n"
     tests: [test_agent_harness.py::test_an_action_a_lost_worker_left_open_is_closed_unknown_and_never_run_again]
     rationale: The engine that takes a Run over never closes what the lost worker left open.
@@ -5517,8 +5517,8 @@ mutants:
     invariant: INV-HRN-09
     file: apps/core/src/api/entities_api/harness/session.py
     edits:
-      - find: "                    content=ACTION_OUTCOME_UNKNOWN,\n"
-        replace: "                    content=\"Done.\",\n"
+      - find: "                content=ACTION_OUTCOME_UNKNOWN,\n"
+        replace: "                content=\"Done.\",\n"
     tests: [test_agent_harness.py::test_an_action_a_lost_worker_left_open_is_closed_unknown_and_never_run_again]
     rationale: The model is told that an interrupted call finished.
 
@@ -5526,11 +5526,9 @@ mutants:
     invariant: INV-HRN-09
     file: apps/core/src/api/entities_api/harness/session.py
     edits:
-      - find: "        return bool(await self._transaction(work))\n"
-        replace: "        return False\n"
-    tests:
-      - test_agent_harness.py::test_a_tool_answer_that_the_lost_worker_did_write_is_not_written_again
-      - test_agent_harness.py::test_a_second_recovery_does_not_tell_the_model_twice
+      - find: "            written = {answered for _, answered in answers}\n"
+        replace: "            written = set()\n"
+    tests: [test_agent_harness.py::test_a_tool_answer_that_the_lost_worker_did_write_is_not_written_again]
     rationale: A recovery writes a second answer for a call that already has one.
 
   - id: M-HRN10-01

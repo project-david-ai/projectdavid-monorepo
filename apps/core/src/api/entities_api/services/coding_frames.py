@@ -23,9 +23,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 import time
-from collections import deque
+from collections import Counter, deque
 from typing import Any, AsyncIterator, Deque, Optional, Set, Tuple
 
 from anyio import CancelScope
@@ -53,6 +54,9 @@ END_TTL_SECONDS = 600
 BLOCK_MILLISECONDS = 5000
 IDLE_SECONDS = 15.0
 READ_COUNT = 100
+#: How many Runs of one owner keep running at once, unless ``CODING_KEPT_RUNS_PER_OWNER`` says
+#: otherwise: each holds a task and a buffer of up to ``MAX_BYTES``, and no request waits for it.
+DEFAULT_KEPT_RUNS_PER_OWNER = 8
 #: How long a write to the buffer may take: a later one is counted as failed, never waited for
 #: by the Run.
 WRITE_SECONDS = 5.0
@@ -64,6 +68,7 @@ STOP_SECONDS = 4.0
 TEXT_CODING_ONLY = "Only a coding Run keeps running when its stream closes."
 TEXT_NEEDS_STREAM = "A Run keeps running only when it is streamed: set stream to true."
 TEXT_RUNNING = "This Run is running already: follow its stream."
+TEXT_TOO_MANY = "This account keeps as many Runs running as it may. Wait for one to end, or cancel one."
 TEXT_UNAVAILABLE = "Runs that keep running are not available now."
 TEXT_NO_STREAM = "This Run has no stream to follow."
 TEXT_AFTER = "after must be the id of a frame of this Run's stream."
@@ -86,6 +91,8 @@ _BEHIND = object()
 # The Runs that keep running in this process, held so that a task whose reader left is not
 # collected, and so that a stop of the process can cancel them.
 _KEPT: Set[asyncio.Task] = set()
+#: How many Runs of each owner this process keeps running, or is starting to.
+_HELD: Counter = Counter()
 
 
 def redis_client() -> Any:
@@ -301,12 +308,31 @@ class KeptRun:
             self._queue.get_nowait()
 
 
+def kept_runs_per_owner() -> int:
+    value = os.getenv("CODING_KEPT_RUNS_PER_OWNER", "").strip()
+    if value.isdecimal() and int(value) > 0:
+        return int(value)
+    return DEFAULT_KEPT_RUNS_PER_OWNER
+
+
+def _give_back(owner_id: str) -> None:
+    _HELD[owner_id] -= 1
+    if not _HELD[owner_id]:
+        del _HELD[owner_id]
+
+
 async def start(owner_id: str, run_id: str, frames: Any) -> KeptRun:
     """Run the Run's stream (``frames``: the SSE text of each frame) in a task of its own, its
-    frames written to its buffer. 409 while another worker executes the Run, 503 when the
-    buffer cannot be opened; the stream is not started then."""
+    frames written to its buffer. 429 when the owner keeps as many Runs running as they may,
+    409 while another worker executes the Run, 503 when the buffer cannot be opened; the stream
+    is not started then."""
     from src.api.entities_api.harness import lease
 
+    # Counted before anything is awaited, so that no number of requests at once passes it.
+    if _HELD[owner_id] >= kept_runs_per_owner():
+        await _close_stream(frames)
+        raise HTTPException(status_code=429, detail=TEXT_TOO_MANY)
+    _HELD[owner_id] += 1
     try:
         state = await request_activity.run_tracked_sync(_lease_state, run_id)
         if state == lease.HELD:
@@ -316,12 +342,14 @@ async def start(owner_id: str, run_id: str, frames: Any) -> KeptRun:
             await kept.open()
         except RedisError:
             raise HTTPException(status_code=503, detail=TEXT_UNAVAILABLE) from None
+        kept.task = request_activity.create_account_task(owner_id, kept.run)
     except BaseException:
+        _give_back(owner_id)
         await _close_stream(frames)
         raise
-    kept.task = request_activity.create_account_task(owner_id, kept.run)
     _KEPT.add(kept.task)
     kept.task.add_done_callback(_KEPT.discard)
+    kept.task.add_done_callback(lambda _done: _give_back(owner_id))
     return kept
 
 

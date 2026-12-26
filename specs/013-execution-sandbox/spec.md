@@ -9,9 +9,9 @@ that do not separate tenants (`none`, `firejail`) run generated code only behind
 acknowledgement meant for local development; every runtime starts from the hardened limits. The
 computer shell runs in the same runtime as generated code, and the sandbox container holds only the
 settings that the sandbox reads and shares a network with the API alone. All registered gaps of
-this context are closed (GAP-20 to GAP-25, GAP-48, GAP-49, GAP-101, GAP-131 and GAP-207). A second reading of
-the code (2026-12-26, `dev` at e0e16e4) found work that is still open and not yet registered as
-gaps: FR-017, FR-018 and the known shortfalls under Edge Cases, with their tasks in
+this context are closed (GAP-20 to GAP-25, GAP-48, GAP-49, GAP-101, GAP-131 and GAP-200 to GAP-207). A second reading of
+the code (2026-12-26, `dev` at e0e16e4) found further work, now built as FR-017 to FR-019 and
+INV-SBX-12 to INV-SBX-16; the known shortfalls left are under Edge Cases, with their tasks in
 [tasks.md](tasks.md), Phase 3. The deployer's upgrade steps and the rollback are in
 [migration-plan.md](migration-plan.md).
 
@@ -34,7 +34,7 @@ contexts applies to what it does; only the sandbox stands between it and another
 context specifies that sandbox: the sandbox service under `apps/core/src/api/sandbox/`, the
 isolation runtime seam in `apps/core/src/api/sandbox/services/isolation/`, the computer shell that
 the same service starts, and the container that the compose files start the service in. Its rules
-are the invariants `INV-SBX-01` to `INV-SBX-11` and the process invariant `PI-14` in
+are the invariants `INV-SBX-01` to `INV-SBX-16` and the process invariant `PI-14` in
 [contracts/invariants.md](contracts/invariants.md), proved by `tests/invariants/test_sandbox.py`
 (offline, in every CI run), by the probes against the real runtimes in
 `apps/core/tests/sandbox_isolation` and by the container boundary check on a real Docker engine
@@ -242,7 +242,7 @@ tests/sandbox_isolation/container_boundary.py environment` and `... network` in 
 ### Edge Cases
 
 - A background process that detaches from the program and outlives it survives the end of an
-  execution under `none`; Firejail holds the execution until its idle timeout and then kills the
+  execution under `none`; Firejail holds the execution until the wall-time limit and then kills the
   group; under gVisor nothing survives, because the sandbox is torn down. PI-14 promises the kill
   for a process that still runs. This is a measured limitation of `none`
   ([threat-model.md](threat-model.md)), not a gap, and `none` runs only behind the acknowledgement.
@@ -280,31 +280,34 @@ The cases below were reverse engineered from `dev` at e0e16e4 on 2026-12-26. Eac
 built; where it falls short of a requirement or of the constitution, the task that closes it is
 named ([tasks.md](tasks.md), Phase 3).
 
-- **The limits of a computer shell.** The configured wall-time limit is not applied to a shell's
-  command. What bounds one is the idle timer of 300 s, which every command and every harvest request
-  starts again; a command that is still running when it fires is stopped with the session. The output
-  limit counts only while a command is pending: what a background process prints after its command
-  has finished is forwarded without a limit until the session ends (T046).
-- **A client that stops reading** keeps an execution, and the lock of its run's workspace, past the
-  wall-time limit: the limit is looked at between lines, and a send waits for the client (T047).
-- **Silence and long lines.** An execution that prints nothing for 30 s is ended as failed, whatever
-  its wall-time limit, and so is one that writes a line longer than 64 KiB without a line break; both
-  answer `System Error` (T048, T049).
-- **The code that runs is not always the code that was sent.** Before an execution the handler strips
-  Markdown fences, turns typographic quotes, `²`, `×`, `÷` and `⇒` into ASCII forms, turns every
-  `^` into `**` and removes every other character that is not ASCII, inside strings and comments too,
-  and wraps a single line that looks like an expression in `print()` (FR-017, T045).
-- **What a harvest or an upload returns.** Only regular files at the top of the workspace. A computer
-  shell skips a file over 50 MiB and logs a failed upload; neither it nor a file in a subdirectory is
-  reported to the client, and the workspace is removed at the end of the session (T050). The number of
-  files is not limited, and a shell uploads all of them at once (T051).
-- **Erasure and other tenants.** The drain answers 409 while any socket or task of any owner exists,
-  a viewer's idle socket included, or any sandbox process other than another owner's live coding
-  session; Core's erasure of the account then stays pending and has to be retried (FR-018, T044).
-- **How many at once.** Nothing bounds how many executions or computer shells one owner runs at a
-  time, or how much disk the run workspaces of one owner hold together. Only coding sessions and
-  coding workspaces are bounded per owner (016); the threat model leaves the rest to an application
-  policy that no context owns yet (T052).
+- **The limits of a computer shell.** Each command ends at the wall-time limit; the output limit
+  counts from each command on, what background processes print afterwards included; an idle timer
+  of 300 s, which every command and every harvest request starts again, also ends the session
+  (INV-SBX-14).
+- **A client that stops reading** delays neither a limit nor the end of the sandbox: every message
+  is waited for a bounded time, and a shell whose client does not take one within 10 s ends
+  (INV-SBX-14).
+- **Silence and long lines.** There is no limit on silence but the wall-time limit, and a line of
+  output arrives whole, up to 128 KiB in one message (INV-SBX-14).
+- **The code that runs is the code that was sent.** The handler takes away a Markdown fence around
+  it and adds the standard imports above it (after a docstring and `from __future__` imports). A
+  program that does not parse as sent may lose an indentation common to all of it, and typographic
+  quotes outside a literal become plain ones, only if it then parses. A single expression is no
+  longer wrapped in `print()`: the program prints what it prints (FR-017).
+- **What a harvest or an upload returns.** Only regular files at the top of the workspace, at most
+  100 of them, and of a computer shell only files of at most 50 MiB. Every other file, and every
+  failed upload, is named to the client with its reason before the workspace is removed; a shell
+  uploads four at a time (INV-SBX-15).
+- **Erasure and other tenants.** The drain answers 409 while the drained account has an execution, a
+  shell, a task or a sandbox process of its own, or something runs whose owner is not known; Core's
+  erasure of the account then stays pending and is retried. Another owner's work, viewers included,
+  does not postpone it. A helper process of the service that belongs to no owner (the `runsc delete`
+  that ends an execution) can answer one try with 409, and the next try passes (FR-018).
+- **How many at once.** One owner runs at most 8 programs and holds at most 4 computer shells at a
+  time, and no program of a Run starts while the owner's saved run workspaces hold 10 GiB; the
+  answer at a bound is fixed words, and another owner is served meanwhile (FR-019; coding sessions
+  and workspaces have bounds of their own, 016). What an execution may cost in money is an
+  application policy outside this context.
 - **Released images.** Release builds were configured without gVisor (`INSTALL_GVISOR=false`) from
   c4ca317 (2026-12-16) until 1f9fd12 (2026-12-17); the suite now fails when a workflow names
   either build argument of the image (FR-014, T054).
@@ -331,7 +334,9 @@ named ([tasks.md](tasks.md), Phase 3).
 - **FR-005** (limits): Nine limits (wall time, CPU time, memory, processes, file size, open files,
   scratch space, workspace size, output) MUST be explicit, hardened by default for every runtime,
   strictly parsed, and a limit a runtime cannot enforce MUST be reported. Memory MUST be charged by what
-  the sandbox really holds. Invariants: INV-SBX-05 (GAP-24 closed), INV-SBX-06 (GAP-101 and GAP-131 closed).
+  the sandbox really holds. A limit MUST end an execution and each shell command whatever its client
+  does, and the output limit of a shell MUST count background output too. Invariants: INV-SBX-05
+  (GAP-24 closed), INV-SBX-06 (GAP-101 and GAP-131 closed), INV-SBX-14 (GAP-202 to GAP-204 closed).
 - **FR-006** (disposal): A workspace MUST be disposed of completely whatever the code left in it,
   by the handler, the sweepers and the erasure drain alike. The sweepers wait while a process that
   may hold a workspace runs; the processes of live coding sessions, whose sandboxes mount only
@@ -392,9 +397,10 @@ named ([tasks.md](tasks.md), Phase 3).
 - **FR-015** (computer session and harvest): A computer shell session MUST end, with everything it
   started and its workspace, when the client leaves, the shell exits, a limit stops it or 300 s pass
   without a command or a harvest request. A harvest, asked for by the client or made at the end of
-  the session, MUST upload the regular files of at most 50 MiB at the top of the workspace as the
-  owner's files and announce each to the room with a signed link that lives ten minutes. Reverse
-  engineered from `dev` at e0e16e4; what is left behind without a word is T050.
+  the session, MUST upload the regular files of at most 50 MiB at the top of the workspace, at most
+  100 of them, as the owner's files and announce each to the room with a signed link that lives ten
+  minutes, and MUST name every other file with its reason (INV-SBX-15, GAP-205 closed). Reverse
+  engineered from `dev` at e0e16e4.
 - **FR-016** (admission and artifacts): The sandbox service MUST admit a socket only on Core's answer
   for the signed token that it carries, MUST store a generated file only through Core's internal
   artifact routes and as the owner that Core named, and Core MUST refuse both for an account under
@@ -402,10 +408,18 @@ named ([tasks.md](tasks.md), Phase 3).
   artifacts"); proved by INV-AUT-12 ([015](../015-execution-authority/spec.md)) and the Core unit
   tests `test_sandbox_account_ownership.py` and `test_generated_artifact_registration.py`.
 - **FR-017** (the program as sent): The program that runs MUST be the program that was sent: apart
-  from a Markdown fence around it, the service MUST NOT rewrite it. Not met (T045).
+  from a Markdown fence around it and the standard imports added above it, the service MUST NOT
+  rewrite it. A program that does not parse as sent may be repaired (a common indentation,
+  typographic quotes) only if it then parses. Invariant: INV-SBX-13 (GAP-201 closed).
 - **FR-018** (drain and other owners): The drain of one account MUST wait for that account's own
   work only, and end or wait out that work before it removes the account's files (constitution,
-  principle II); another owner's sessions MUST NOT postpone it. Not met (T044).
+  principle II); another owner's sessions MUST NOT postpone it. Nothing starts for the account once
+  its drain began, its viewers are closed, and a socket that was admitted but sends no code is
+  closed after 30 seconds. Invariant: INV-SBX-12 (GAP-200 closed).
+- **FR-019** (bounds per owner): The service MUST bound, for each owner, the programs running at
+  once, the computer shells open at once and the disk of the saved run workspaces, each with a
+  default that an operator may replace, and MUST serve another owner while one is at a bound.
+  Invariant: INV-SBX-16 (GAP-206 closed).
 
 ### Key Entities *(include if feature involves data)*
 
@@ -422,15 +436,16 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All twelve invariants of the context (`INV-SBX-01` to `INV-SBX-11`, `PI-14`) are
-  proved by at least one test (79 test functions, 146 cases: 76 functions in `test_sandbox.py` and 3
+- **SC-001**: All seventeen invariants of the context (`INV-SBX-01` to `INV-SBX-16`, `PI-14`) are
+  proved by at least one test (104 test functions, 184 cases: 101 functions in `test_sandbox.py` and 3
   in `test_coding_agent.py`; none an expected failure); checked by `test_registry.py`.
-- **SC-002**: All 140 required sandbox mutants are killed, as an unprivileged user as in CI; checked
+- **SC-002**: All 179 required sandbox mutants are killed, as an unprivileged user as in CI; checked
   by `python mutation/run_kill_list.py --context sandbox` (CI runs the kill list nightly).
 - **SC-003**: GAP-20 (medium), GAP-21 (critical), GAP-22 (high), GAP-23 (high), GAP-24 (medium),
-  GAP-25 (medium), GAP-48 (critical), GAP-49 (high), GAP-101 (high) and GAP-131 (high) are closed
-  with regression tests and required mutants; no registered gap of the context is open and none is
-  encoded as a strict expected failure.
+  GAP-25 (medium), GAP-48 (critical), GAP-49 (high), GAP-101 (high), GAP-131 (high) and GAP-200 to
+  GAP-207 (GAP-200 and GAP-201 high, the others medium) are closed with regression tests and
+  required mutants; no registered gap of the context is open and none is encoded as a strict
+  expected failure.
 - **SC-004**: The 28 programs of the compatibility set give the same result under the hardened
   runtime as without it (measured here, [benchmarks.md](benchmarks.md)).
 - **SC-005**: The probes against the real runtimes (`apps/core/tests/sandbox_isolation`) agree

@@ -83,7 +83,7 @@ _REFUSED = frozenset({"container", "mcp_servers", "thread", "fallbacks"})
 _ROLES = frozenset({"user", "assistant", "system"})
 _THINKING = frozenset({"adaptive", "enabled", "disabled"})
 _DISPLAY = frozenset({"summarized", "omitted"})
-# The route's efforts are Chat Completions' three; the two above them ask for the most there is.
+# The two efforts above `high` ask for the most there is: both are sent as `high` (FR-113).
 _EFFORTS = {
     "low": "low",
     "medium": "medium",

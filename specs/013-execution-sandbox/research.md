@@ -169,7 +169,8 @@ a product that was not run here is marked "documentation".
   signal the group after the leader has exited and been reaped.
 - **Rationale**: after the leader is reaped its pid can be reused, and signalling the group could
   hit an unrelated process. A background process that detaches from the program survives under
-  `none` (measured); Firejail holds the execution until its idle timeout and then kills the group;
+  `none` (measured); Firejail holds the execution until the wall-time limit and then kills the group
+  (when this was measured, a 30 s idle limit ended it; that limit is gone, T049);
   gVisor tears everything down. The rule of PI-14 is scoped to what is still running, and the
   residual risk of `none` is recorded in the threat model.
 
@@ -342,5 +343,7 @@ Recorded on 2026-12-26 from `dev` at e0e16e4; the changes were made without a sp
   to the boundary of D15 (T029)?
 - Which network should the computer shell get once the coding agent's egress proxy exists (T028), and
   which credential should the sandbox hold in place of the admin key (T027)?
-- How many executions and shells may one owner run at a time, how much disk may their run workspaces
-  hold together, and which context owns that rule (threat model R10, T052)?
+- Answered (T052, 2026-12-26): this context owns what one owner holds at a time, with defaults an
+  operator may replace (8 programs, 4 computer shells, 10 GiB of saved run workspaces; INV-SBX-16).
+  Are those the right numbers for the hosted deployment, and does the host need a bound over all
+  owners together?

@@ -4075,7 +4075,145 @@ gaps:
       or ctx.
     regression_tests:
       - test_credentials.py::test_a_request_that_is_refused_as_invalid_gets_none_of_its_values_back
-
+  - id: GAP-200
+    severity: high
+    status: closed
+    title: Any tenant's open socket made every account's erasure drain wait without bound
+    invariants: [INV-SBX-12]
+    observed:
+      - apps/core/src/api/sandbox/services/account_drain.py::drain_account
+      - apps/core/src/api/sandbox/routers/v1.py::account_drain_endpoint
+    impact: >-
+      The drain refused while any socket or task of any owner existed and while any room had a
+      connection, an idle viewer's included, and an execution socket waited for its first frame
+      with no limit. One tenant could hold every other account's erasure at 409 for as long as
+      it kept a socket open, and a busy service did it without anyone meaning to.
+    remediation: >-
+      Count sockets, tasks and processes per owner, wait for the drained owner's own only, close
+      its viewers, refuse what is admitted after the drain began and bound the wait for the
+      first frame.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 013 T044): the sandbox counts each execution, shell, task and
+      sandbox process with its owner, the drain waits for the drained account's only, its
+      viewers are closed, nothing starts for it once the drain began, and an execution socket
+      that sends no code is closed after 30 seconds. It reaches a deployment with the next
+      release of the sandbox image.
+    regression_tests:
+      - test_sandbox.py::test_an_accounts_drain_waits_for_that_accounts_work_only
+      - test_sandbox.py::test_work_that_was_admitted_before_the_drain_holds_it_until_it_ends
+  - id: GAP-201
+    severity: high
+    status: closed
+    title: The Code Interpreter rewrote the program before it ran it
+    invariants: [INV-SBX-13]
+    observed:
+      - apps/core/src/api/sandbox/services/code_execution_service.py::StreamingCodeExecutionHandler
+    impact: >-
+      Every `^` became `**` and every character that is not ASCII was removed from the whole
+      program, string literals included, so `print(5 ^ 3)` printed 125, text in another script
+      was emptied, a regular expression anchored with `^` changed its meaning and the files that a
+      program wrote carried the altered text, with no word to the tenant.
+    remediation: >-
+      Run the program as sent, take away only a surrounding Markdown fence and repair only a
+      program that does not parse.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 013 T045): the program runs as sent but for a Markdown fence around
+      it; an indentation common to the whole program and typographic quotes are repaired only when
+      it does not parse as sent; the wrapping of a single expression in `print()` is gone.
+    regression_tests:
+      - test_sandbox.py::test_a_program_runs_as_it_was_sent
+      - test_sandbox.py::test_only_a_program_that_does_not_parse_is_repaired
+  - id: GAP-202
+    severity: medium
+    status: closed
+    title: The limits of the computer shell did not hold for its commands and their output
+    invariants: [INV-SBX-14]
+    observed:
+      - apps/core/src/api/sandbox/services/shell_session.py::PersistentShellSession
+    impact: >-
+      What a background process printed after its command had finished was forwarded without
+      a limit, no wall-time limit ended a command, each chunk became a task of its own with
+      no backpressure, and the idle path read the files while the shell still ran.
+    remediation: >-
+      Count output from each command on, end a command at its wall time, await each send and
+      stop the shell before its files are read.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 013 T046): a shell's command ends at the wall-time limit, its
+      output and its background output count against the output limit, sends are awaited and
+      bounded, and the idle path stops the shell before it harvests.
+    regression_tests:
+      - test_sandbox.py::test_what_a_background_process_prints_after_its_command_counts_too
+      - test_sandbox.py::test_a_shell_command_ends_at_its_wall_time
+      - test_sandbox.py::test_an_idle_shell_is_stopped_before_its_files_are_read
+  - id: GAP-203
+    severity: medium
+    status: closed
+    title: A client that stopped reading outlasted the wall-time limit
+    invariants: [INV-SBX-14]
+    observed:
+      - apps/core/src/api/sandbox/services/code_execution_service.py::StreamingCodeExecutionHandler
+    impact: >-
+      The deadline was looked at between lines only and a send had no bound, so a client
+      that stopped reading kept the program, the lock of its run's workspace and the sandbox
+      busy.
+    remediation: >-
+      Bound each send by the deadline, and the messages after the program by a fixed wait.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 013 T047): every send of an execution is bounded, and a shell
+      whose client does not read ends.
+    regression_tests:
+      - test_sandbox.py::test_an_execution_ends_at_its_wall_time_although_its_client_does_not_read
+      - test_sandbox.py::test_a_shell_whose_client_does_not_read_ends_and_holds_no_output
+  - id: GAP-204
+    severity: medium
+    status: closed
+    title: An execution failed on a long line and after 30 silent seconds
+    invariants: [INV-SBX-14]
+    observed:
+      - apps/core/src/api/sandbox/services/code_execution_service.py::StreamingCodeExecutionHandler
+    impact: >-
+      A line longer than 64 KiB ended an execution as System Error although the output limit
+      is 16 MiB, and so did a program that printed nothing for 30 s, a limit in no setting
+      and no spec.
+    remediation: >-
+      Read the output in pieces, and keep no limit on silence shorter than the wall-time
+      limit.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 013 T048, T049): output is read in pieces and a line up to 128
+      KiB arrives in one message, longer ones in several; the 30 s limit on silence is gone,
+      so the wall-time limit is the only one.
+    regression_tests:
+      - test_sandbox.py::test_a_line_longer_than_a_pipe_buffer_arrives_whole
+      - test_sandbox.py::test_a_quiet_program_is_given_the_rest_of_its_wall_time
+  - id: GAP-205
+    severity: medium
+    status: closed
+    title: Files that were not returned vanished without a word, and uploads had no bound
+    invariants: [INV-SBX-15]
+    observed:
+      - apps/core/src/api/sandbox/services/shell_session.py::PersistentShellSession
+      - apps/core/src/api/sandbox/services/code_execution_service.py::StreamingCodeExecutionHandler
+    impact: >-
+      Files in a subfolder, files over 50 MiB and failed uploads of a computer shell
+      disappeared with its workspace with no message, a shell uploaded every file at once
+      and an execution any number of them.
+    remediation: >-
+      Name every file that is not returned and why, and bound the number of files and of
+      uploads at a time.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 013 T050, T051): the client is told by name of every file that
+      was not returned and why; one execution or harvest returns at most 100 files, a shell
+      at most four at a time.
+    regression_tests:
+      - test_sandbox.py::test_a_shell_names_every_file_that_it_does_not_return
+      - test_sandbox.py::test_an_execution_names_what_it_does_not_return
+      - test_sandbox.py::test_a_shell_returns_a_bounded_number_of_files_a_few_at_a_time
   - id: GAP-207
     severity: medium
     status: closed
@@ -4958,3 +5096,114 @@ gaps:
     regression_tests:
       - test_execution_authority.py::test_the_dispatcher_the_gate_and_the_tool_lists_agree_on_one_set_of_names
       - test_execution_authority.py::test_a_conditionally_routed_name_is_the_platforms_only_on_its_condition
+  - id: GAP-208
+    severity: medium
+    status: closed
+    title: A takeover left calls of the lost worker without an answer
+    invariants: [INV-HRN-09]
+    observed:
+      - apps/core/src/api/entities_api/harness/session.py::HarnessSession
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::OrchestratorCore
+    impact: >-
+      A call of the same reply for which no Action had been made, one whose Action had ended
+      before its answer was written, and one that a takeover which stopped between its writes had
+      left, stayed without a tool message, and an earlier answer of the thread with the same
+      provider call id was taken for the answer. A provider refuses such a history, and an
+      ordinary Run's context does not repair it (GAP-53).
+    remediation: >-
+      At a takeover answer every call of the Run's replies that no later tool message answers,
+      leave the calls that wait for their client, and let a second takeover write nothing twice.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 014 T036): a takeover answers from the replies of the Run, not only
+      from the Actions that are still open, and runs for every taken-over Run.
+    regression_tests:
+      - test_agent_harness.py::test_a_call_for_which_no_action_was_made_is_answered
+      - test_agent_harness.py::test_an_action_that_ended_before_its_answer_was_written_is_answered
+      - test_agent_harness.py::test_a_takeover_that_died_between_its_writes_is_finished_by_the_next_once
+      - test_agent_harness.py::test_an_earlier_answer_of_the_same_call_id_does_not_stand_for_a_later_call
+      - test_agent_harness.py::test_a_call_that_waits_for_its_client_is_left_unanswered
+      - test_agent_harness.py::test_a_worker_lost_before_any_action_was_made_leaves_no_call_unanswered
+  - id: GAP-209
+    severity: medium
+    status: closed
+    title: The recovery program could miss every lost worker behind Runs that wait for their clients
+    invariants: [INV-HRN-05]
+    observed:
+      - apps/core/src/api/entities_api/daemons/agent_run_recovery.py::scan
+    impact: >-
+      The scan cut the running attempts to its limit, oldest heartbeat first, before it kept the
+      stalled ones. Attempts handed back to a client wait with no time limit, so they were the
+      oldest: enough of them hid every lost worker, and those Runs never ended.
+    remediation: >-
+      Leave out in the query what cannot be stalled (renewed recently, or handed back) and count
+      the limit over the stalled Runs only.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 014 T037).
+    regression_tests:
+      - test_agent_harness.py::test_runs_that_wait_for_their_clients_do_not_hide_a_lost_worker
+  - id: GAP-206
+    severity: medium
+    status: closed
+    title: Nothing bounded how much of the sandbox one account could hold
+    invariants: [INV-SBX-16]
+    observed:
+      - apps/core/src/api/sandbox/routers/v1.py::websocket_execute
+      - apps/core/src/api/sandbox/routers/v1.py::websocket_endpoint
+    impact: >-
+      One account could start any number of programs and computer shells at once, each with its own
+      memory, processes and disk, and its run workspaces of up to 1 GiB each stayed for 24 hours
+      with no total, so it could take the host from every other account.
+    remediation: >-
+      Bound per account the programs running, the shells open and the disk of the saved run
+      workspaces, each with a default an operator may replace.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 013 T052): 8 programs, 4 computer shells and 10 GiB of saved run
+      workspaces for each account, set by SANDBOX_EXECUTIONS_PER_OWNER,
+      SANDBOX_SHELLS_PER_OWNER and SANDBOX_RUN_WORKSPACE_BYTES_PER_OWNER.
+    regression_tests:
+      - test_sandbox.py::test_an_account_runs_a_bounded_number_of_programs_and_another_is_served
+      - test_sandbox.py::test_an_account_opens_a_bounded_number_of_shells_and_another_is_served
+      - test_sandbox.py::test_an_accounts_saved_run_workspaces_are_bounded_on_disk
+      - test_sandbox.py::test_a_setting_that_is_no_bound_leaves_the_default_bound
+  - id: GAP-221
+    severity: low
+    status: closed
+    title: Nothing bounded how many coding Runs one owner kept running
+    invariants: [PI-21]
+    observed:
+      - apps/core/src/api/entities_api/services/coding_frames.py::start
+    impact: >-
+      Each request to keep a Run running started a task and a frame buffer of up to 8 MiB that no
+      request waited for, with no limit for an account, also where a model of the deployment's own
+      has no billing admission.
+    remediation: >-
+      Bound the Runs one owner keeps running with a setting and answer 429 past it.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 016 T239): 8 for each owner unless CODING_KEPT_RUNS_PER_OWNER sets
+      another number; the count is the API process's, which is where the Runs run.
+    regression_tests:
+      - test_coding_agent.py::test_an_owner_keeps_a_bounded_number_of_runs_running
+      - test_coding_agent.py::test_a_kept_run_that_cannot_start_gives_its_place_back
+  - id: GAP-222
+    severity: low
+    status: closed
+    title: A thread deleted while its workspace was made left the workspace behind
+    invariants: [INV-COD-04]
+    observed:
+      - apps/core/src/api/entities_api/routers/workspaces_router.py::put_workspace
+    impact: >-
+      The thread's deletion looks for its workspace once, so one made after that stayed until its
+      retention passed: it counted against the owner's workspaces, the owner could not delete it,
+      and a clone's binding failed on its missing thread.
+    remediation: >-
+      Look at the thread again once the workspace is made, and delete the workspace when the
+      thread is gone.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 016 T241).
+    regression_tests:
+      - test_coding_agent.py::test_a_thread_deleted_while_its_workspace_is_made_keeps_none

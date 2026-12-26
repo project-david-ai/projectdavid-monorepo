@@ -490,6 +490,8 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-185 | high | closed 2026-12-26 | I | INV-KNW-03 | An administrator read, changed and deleted any owner's vector store |
 | GAP-192 | high | closed 2026-12-26 | XII | INV-TOL-10 | A page that a Run opened could hold every tenant's requests, or take the process's memory |
 | GAP-193 | high | closed 2026-12-26 | XII | INV-TOL-11 | A tenant's MCP server could send results and tool lists of any size into the process that serves every tenant |
+| GAP-221 | low | closed 2026-12-26 | X | PI-21 | Nothing bounded how many coding Runs one owner kept running |
+| GAP-222 | low | closed 2026-12-26 | III | INV-COD-04 | A thread deleted while its workspace was made left the workspace behind |
 | GAP-02 | high | closed 2026-12-12 | I | INV-CNV-03 | `GET /v1/threads/user/{user_id}[/records]` lists any user's threads |
 | GAP-03 | high | closed 2026-12-12 | I, II | INV-CNV-07 | A message's `sender_id` comes from the request body |
 | GAP-06 | high | closed 2026-12-12 | I | INV-KNW-02 | Soft-deleted files stay readable by id, as base64 and through earlier links |
@@ -514,7 +516,16 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-101 | high | closed 2026-12-23 | IX | INV-SBX-06 | The memory limit of a gVisor sandbox was held to a wrong count |
 | GAP-107 | high | closed 2026-12-23 | V, IX | INV-COD-16 | The egress proxy asked less of a request than its rule says |
 | GAP-108 | high | closed 2026-12-23 | V | INV-SDK-01 | The settings of the command-line client were not held to its user's |
+| GAP-200 | high | closed 2026-12-26 | II | INV-SBX-12 | Any tenant's open socket made every account's erasure drain wait without bound |
+| GAP-201 | high | closed 2026-12-26 | IX | INV-SBX-13 | The Code Interpreter rewrote the program before it ran it |
+| GAP-202 | medium | closed 2026-12-26 | IX, XII | INV-SBX-14 | The limits of the computer shell did not hold for its commands and their output |
+| GAP-203 | medium | closed 2026-12-26 | IX, XII | INV-SBX-14 | A client that stopped reading outlasted the wall-time limit |
+| GAP-204 | medium | closed 2026-12-26 | IX | INV-SBX-14 | An execution failed on a long line and after 30 silent seconds |
+| GAP-205 | medium | closed 2026-12-26 | XII | INV-SBX-15 | Files that were not returned vanished without a word, and uploads had no bound |
+| GAP-206 | medium | closed 2026-12-26 | XII | INV-SBX-16 | Nothing bounded how much of the sandbox one account could hold |
 | GAP-207 | medium | closed 2026-12-26 | IX | INV-SBX-10 | The sandbox image held a setuid Firejail and network tools that nothing used |
+| GAP-208 | medium | closed 2026-12-26 | X | INV-HRN-09 | A takeover left calls of the lost worker without an answer |
+| GAP-209 | medium | closed 2026-12-26 | X | INV-HRN-05 | The recovery program could miss every lost worker behind Runs that wait for their clients |
 | GAP-217 | medium | closed 2026-12-26 | V | INV-DST-03 | The generated `.env` was readable by other users of the host and its secrets were printed |
 | GAP-196 | medium | closed 2026-12-26 | II | INV-TOL-08 | A billing hold was asked for an account that was being erased |
 | GAP-183 | medium | closed 2026-12-26 | V | INV-KNW-08 | A download link showed HTML, SVG and script files in the browser, on the API's origin |

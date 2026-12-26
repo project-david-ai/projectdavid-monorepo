@@ -119,6 +119,28 @@ logging_utility = UtilsInterface.LoggingUtility()
 LOG = logging_utility
 
 
+class AgentRunProgress(_LedgerReadModel):
+    """The progress of a Run as ``GET /v1/runs/{run_id}/harness`` answers it, with no content.
+
+    A Run that is not in Agent Mode has its mode and status only.
+    """
+
+    object: str
+    run_id: str
+    agent_mode: bool
+    status: str
+    turn: Optional[int] = None
+    turn_budget: Optional[int] = None
+    attempt: Optional[int] = None
+    attempts: Optional[int] = None
+    epoch: Optional[Dict[str, Any]] = None
+    lease: Optional[Dict[str, Any]] = None
+    actions: Optional[Dict[str, Any]] = None
+    last_checkpoint: Optional[Dict[str, Any]] = None
+    failure: Optional[Dict[str, Any]] = None
+    resumable: bool = False
+
+
 class RunsClient(BaseAPIClient):
     def __init__(
         self,
@@ -716,6 +738,12 @@ class RunsClient(BaseAPIClient):
         )
         response.raise_for_status()
         return ExecutionPage.model_validate(response.json())
+
+    def get_progress(self, run_id: str) -> AgentRunProgress:
+        """How far an Agent Mode Run has got: turn, attempt, lease, Actions, checkpoint."""
+        response = self.client.get(f"/v1/runs/{run_id}/harness")
+        response.raise_for_status()
+        return AgentRunProgress.model_validate(response.json())
 
     def list_delegations(
         self,

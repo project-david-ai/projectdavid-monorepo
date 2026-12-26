@@ -2267,6 +2267,94 @@ invariants:
       - packages/platform/projectdavid_platform/docker-compose.yml
       - apps/core/docker-compose.dev.example.yml
       - apps/core/src/api/entities_api/cli/generate_docker_compose.py
+  - id: INV-SBX-12
+    kind: aggregate
+    context: sandbox
+    aggregate: SandboxWorkspace
+    rule: >-
+      An account's drain waits for that account's work only, and removes nothing while that runs.
+      Each execution, shell, background task and sandbox process is counted with the owner it
+      works for. The drain is refused while the drained account has one, or while something runs
+      whose owner is not known, and never for another owner's work, an idle viewer included. From
+      the moment a drain begins, nothing starts for the account, not even for an admission that
+      was answered just before, and its viewers are closed. An admitted execution socket that
+      sends no code within a fixed wait is closed.
+    status: enforced
+    code:
+      - apps/core/src/api/sandbox/services/account_drain.py::SandboxActivity
+      - apps/core/src/api/sandbox/services/account_drain.py::drain_account
+      - apps/core/src/api/sandbox/routers/v1.py::account_drain_endpoint
+      - apps/core/src/api/sandbox/routers/v1.py::websocket_execute
+      - apps/core/src/api/sandbox/services/room_manager.py::RoomManager
+  - id: INV-SBX-13
+    kind: aggregate
+    context: sandbox
+    aggregate: ExecutionSandbox
+    rule: >-
+      The program that runs is the program that was sent. The Code Interpreter takes away only a
+      Markdown fence around it and adds the standard imports above it, after a docstring and
+      `from __future__` imports. Only a program that does not parse as it was sent is repaired,
+      by removing an indentation common to all of it or by replacing typographic quotes, and only
+      if the repaired program parses; no character of a program that parses is changed.
+    status: enforced
+    code:
+      - apps/core/src/api/sandbox/services/code_execution_service.py::strip_fence
+      - apps/core/src/api/sandbox/services/code_execution_service.py::StreamingCodeExecutionHandler
+  - id: INV-SBX-14
+    kind: aggregate
+    context: sandbox
+    aggregate: ExecutionSandbox
+    rule: >-
+      An execution or a computer shell command ends at its limits, whatever its client does and
+      whatever it prints or does not print. The wall-time limit bounds each execution and each
+      shell command, and there is no shorter limit on silence. A client that does not read delays
+      neither a limit nor the end of the sandbox: every message to it is waited for a bounded
+      time, and a shell whose client stops reading ends, so that unread output does not pile up
+      in the service. The output limit of a shell counts from each command on, what its
+      background processes print afterwards included. A line of output arrives whole. An idle
+      shell is stopped before its files are read.
+    status: enforced
+    code:
+      - apps/core/src/api/sandbox/services/code_execution_service.py::StreamingCodeExecutionHandler
+      - apps/core/src/api/sandbox/services/shell_session.py::PersistentShellSession
+      - apps/core/src/api/sandbox/services/room_manager.py::RoomManager
+  - id: INV-SBX-15
+    kind: aggregate
+    context: sandbox
+    aggregate: SandboxWorkspace
+    rule: >-
+      What an execution or a harvest does not return is named to the client with its reason: a
+      file in a subfolder, one larger than a shell's limit of 50 MB, one past the number that is
+      returned, one that is not a regular file and one whose upload failed. One execution or
+      harvest returns at most 100 files, a shell at most four uploads at a time.
+    status: enforced
+    code:
+      - apps/core/src/api/sandbox/services/harvest.py::outputs
+      - apps/core/src/api/sandbox/services/harvest.py::not_returned
+      - apps/core/src/api/sandbox/services/code_execution_service.py::StreamingCodeExecutionHandler
+      - apps/core/src/api/sandbox/services/shell_session.py::PersistentShellSession
+  - id: INV-SBX-16
+    kind: aggregate
+    context: sandbox
+    aggregate: SandboxWorkspace
+    rule: >-
+      One account holds a bounded share of the sandbox service, and another is served meanwhile. At
+      most a set number of its programs run at once and at most a set number of its computer shells
+      are open (watching a shell counts for nothing), and no program of a Run starts while its saved
+      execution workspaces hold as much disk as they may. The answer at a bound is fixed words and
+      the socket is closed for a later try; a program that ended gives its place back. Each bound
+      has a default that an operator may replace, and a value that is no positive whole number
+      leaves the default. Coding sessions and workspaces are bounded by their own context.
+    status: enforced
+    code:
+      - apps/core/src/api/sandbox/services/owner_limits.py::Held
+      - apps/core/src/api/sandbox/services/owner_limits.py::workspaces_full
+      - apps/core/src/api/sandbox/services/owner_limits.py::executions_per_owner
+      - apps/core/src/api/sandbox/services/owner_limits.py::shells_per_owner
+      - apps/core/src/api/sandbox/services/owner_limits.py::run_workspace_bytes_per_owner
+      - apps/core/src/api/sandbox/routers/v1.py::websocket_execute
+      - apps/core/src/api/sandbox/routers/v1.py::websocket_endpoint
+      - apps/core/src/api/sandbox/routers/v1.py::_serve_execution
   - id: PI-14
     kind: process
     context: sandbox
@@ -2392,6 +2480,8 @@ invariants:
       - apps/core/src/api/entities_api/harness/session.py::_open
       - apps/core/src/api/entities_api/daemons/agent_run_recovery.py::close
       - apps/core/src/api/entities_api/daemons/agent_run_recovery.py::scan
+      - apps/core/src/api/entities_api/daemons/agent_run_recovery.py::serve
+      - apps/core/docker/api/supervisord.conf
       - apps/core/src/api/entities_api/utilities/safe_errors.py
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::OrchestratorCore
   - id: INV-HRN-06
@@ -2474,18 +2564,22 @@ invariants:
     context: harness
     aggregate: ExecutionLease
     rule: >-
-      Recovery never replays. When a worker is taken over, the Actions it left open have an unknown
-      outcome: each is closed as failed with the result outcome unknown, the thread gets one tool
-      message in fixed words that says so (never a second one, and none where the answer was
-      already written), the ledger records an unresolved Action with the reason code
-      outcome_unknown, and no tool runs again. An Action whose tool the client runs, and that is
-      still waiting for the client, is left alone.
+      Recovery never replays, and leaves no call of the lost worker without its answer. When a
+      worker is taken over, the Actions it left open have an unknown outcome: each is closed as
+      failed with the result outcome unknown, the ledger records an unresolved Action with the
+      reason code outcome_unknown, and no tool runs again. Every call of the Run's replies that no
+      later tool message answers then gets one in fixed words that says so (never a second one, and
+      none where the answer was already written): a call for which no Action had been made, one
+      whose Action had ended before its answer was written, and one that a takeover which stopped
+      between its writes left. A call whose tool the client runs, and that is still waiting for the
+      client, is left alone.
     status: enforced
     code:
       - apps/core/src/api/entities_api/harness/session.py::HarnessSession
       - apps/core/src/api/entities_api/harness/session.py::_open_actions
       - apps/core/src/api/entities_api/harness/session.py::_open
       - apps/core/src/api/entities_api/utilities/safe_errors.py
+      - apps/core/src/api/entities_api/utilities/reply_calls.py::call_ids
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::OrchestratorCore
   - id: INV-HRN-10
     kind: aggregate
@@ -2984,7 +3078,9 @@ invariants:
       workspaces on a named volume that only the sandbox mounts, and the sandbox image gives that
       volume to the user that runs the service. A workspace's binding to a repository (INV-COD-22)
       is deleted with the workspace, in each of these ways, and when the workspace is emptied or
-      replaced by an import. An import reads its archive from the storage that the file's own record
+      replaced by an import. A workspace that was being made (empty, imported or cloned) while its
+      thread was deleted is deleted as soon as it is made, and its request is told that the thread
+      is missing. An import reads its archive from the storage that the file's own record
       names, whatever the deployment stores new files in.
     status: enforced
     code:
@@ -4654,8 +4750,10 @@ invariants:
       A coding Run (an Agent Mode Run whose own snapshot declares the coding tool) that its owner
       streams may be asked to keep running when its stream closes; no other Run, and no Run that
       is not streamed, may be asked so, and such a Run is cancelled when its stream closes
-      (INV-HRN-06). The request is refused while a worker holds the Run, and when the Run's buffer
-      cannot be opened; nothing runs then. The Run's attempt runs in a task of its own in the
+      (INV-HRN-06). The request is refused while a worker holds the Run, when the Run's buffer
+      cannot be opened, and, with 429 in fixed words, when its owner keeps as many Runs running as
+      they may (`CODING_KEPT_RUNS_PER_OWNER`, 8 unless set; another owner's Runs do not count);
+      nothing runs then. The Run's attempt runs in a task of its own in the
       process that started it, apart from the request: its owner counts as active for account
       erasure until it ends, the owner's cancel stops it at its next check from any process, and
       a stop of the process cancels it, as it cancels a Run whose stream is open (INV-RUN-12). Each frame of its

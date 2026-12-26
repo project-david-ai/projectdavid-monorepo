@@ -460,8 +460,6 @@ path, a name or a body. In phase 2c `coding_session_opened` also holds `git` and
 
 ## Settings (names and defaults as built)
 
-Not every name stands in the env examples yet (tasks T240).
-
 | Setting | Default | Contract |
 |---|---|---|
 | `OPENAI_COMPAT_ENABLED` | `false` | chat-completions |
@@ -505,6 +503,7 @@ Not every name stands in the env examples yet (tasks T240).
 | `CODING_APPROVAL_SECONDS` (T045) | 600 (held between 10 and 3,600) | coding-tools |
 | `CODING_GUIDE_CHARS` (T128) | 16,000 (0 to 64,000; 0 reads none): how much of the repository's `AGENTS.md` or `CLAUDE.md` the model is told; read by the API | coding-tools |
 | `CODING_SKILLS_CHARS` (T216) | 8,000 (0 to 32,000; 0 tells of none and offers no `invoke_skill`): how much of a call's context the list of the repository's skills takes; read by the API | coding-tools |
+| `CODING_KEPT_RUNS_PER_OWNER` (T239) | 8 (a value that is no positive integer leaves it): how many Runs of one owner keep running at once after their streams closed; read by the API | coding-tools |
 | `CODING_EXPLORERS`, `CODING_EXPLORER_SECONDS` (T081) | 3 (held between 0, which switches explorers off, and 8), 600 (held between 60 and 3,600) | coding-tools |
 | `CODING_CONDENSE_AT`, `CODING_CONDENSE_TARGET`, `CODING_KEEP_RECENT_EXCHANGES`, `CODING_SUMMARY_MAX_TOKENS` | 0.8, 0.5, 10, 4,096 | context-condensation |
 | `CODING_CONDENSE_WINDOW` (T223) | 400,000 tokens (100,000 to 10,000,000): the most that a context is condensed to, whatever its model's window; read by the API | context-condensation |

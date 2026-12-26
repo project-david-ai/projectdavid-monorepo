@@ -662,32 +662,32 @@ on their lines); none of them is obsolete.
   dialects and gets 400 naming the parameter with no usage attempt, and a mutant that drops the check is killed.
   [done 2026-12-26 with 007 T030: a model that takes an effort and lists none takes `low`, `medium` and `high`;
   `test_openai_compat.py`; M-INF11-60; GAP-171 closed]
-- [ ] T238 LOW [US4] Correct the comments that describe what was removed or changed: `sandbox/services/coding/
+- [X] T238 LOW [US4] Correct the comments that describe what was removed or changed: `sandbox/services/coding/
   workspaces.py:7` to 8 and `sandbox/services/isolation/base.py:56` to 58 say that the project's tests run on the
   baseline (withdrawn by T233), and `services/anthropic_messages_service.py:86` says that the route's efforts are
   Chat Completions' three (they are six since 421067f), per FR-071 and FR-113 (contradicts). Done when the comments
-  say what the code does.
-- [ ] T239 LOW [US4] Bound how many coding Runs one owner keeps running (`keep_running`), or record why not: each
+  say what the code does. [done 2026-12-26]
+- [X] T239 LOW [US4] Bound how many coding Runs one owner keeps running (`keep_running`), or record why not: each
   request starts a task and a frame buffer of up to 8 MiB in Redis (`services/coding_frames.py:304` to 325,
   `routers/inference_router.py:675` to 681), the completions route has no in-flight limit, and a self-host
   deployment's own model has no billing admission either, per FR-055 and Constitution X (missing). Done when a
   setting bounds them (the next request is answered 429 with fixed text and nothing runs; a test with two owners
   shows that one's Runs do not count against the other's), or the maintainer decides to have none and
-  research.md records it.
-- [ ] T240 LOW [US10] Name in the env examples the settings that the API reads and they leave out:
+  research.md records it. [done 2026-12-26: `CODING_KEPT_RUNS_PER_OWNER` (8) bounds them, a further one is answered 429 and nothing runs (GAP-221; PI-21; M-PI21-46 to -49); the count is the API process's, where the Runs run]
+- [X] T240 LOW [US10] Name in the env examples the settings that the API reads and they leave out:
   `CODING_APPROVAL_SECONDS`, `CODING_EXPLORERS`, `CODING_EXPLORER_SECONDS`, `OPENAI_COMPAT_ENABLED`,
   `OPENAI_COMPAT_SOURCES`, `ANTHROPIC_COMPAT_ENABLED` and `MODEL_LIMITS` (now only mentioned in a comment) in
   `packages/platform/projectdavid_platform/.env.example`, `apps/core/.env.example` and `apps/core/env.example`,
   and `CODING_SKILLS_CHARS` in the last, each commented out with its default, per FR-037 (partial). Done when
-  each stands there with the default that data-model.md gives.
-- [ ] T241 LOW [US4] Leave no workspace behind a thread that is deleted while its workspace is made: the PUT
+  each stands there with the default that data-model.md gives. [done 2026-12-26, with `CODING_KEPT_RUNS_PER_OWNER` of T239]
+- [X] T241 LOW [US4] Leave no workspace behind a thread that is deleted while its workspace is made: the PUT
   checks the thread without a lock (`routers/workspaces_router.py:102` and 173) and makes the workspace after
   it, while `services/threads_service.py` deletes the thread and removes its workspace once, without waiting
   (its line 157), so one made after that stays until its retention has passed, counts among the owner's
   `CODING_WORKSPACES_PER_OWNER` and cannot be deleted by the owner (its routes answer 404); a clone's binding
   row then fails on its foreign key, per FR-013 and contracts/workspace-session.md (partial). Done when a test
   that deletes the thread between the check and the making finds no workspace left and a 404 answer, for an
-  empty, an imported and a cloned workspace.
+  empty, an imported and a cloned workspace. [done 2026-12-26: the thread is looked at again once the workspace is made, and a clone whose binding finds no thread is deleted; 404 in both (GAP-222; INV-COD-04; M-COD04-27 to -29)]
 
 ### Findings of this convergence
 

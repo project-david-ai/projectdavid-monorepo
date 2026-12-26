@@ -60,6 +60,7 @@ from sandbox.services import (
     shell_session,
 )
 from sandbox.services import code_execution_service as execution
+from sandbox.services import owner_limits
 from sandbox.services.isolation import (
     DEFAULT_RUNTIME,
     HARDENED_LIMITS,
@@ -1501,7 +1502,8 @@ def streaming(limits, readline):
     async def send_text(text):
         sent.append(text)
 
-    process = SimpleNamespace(stdout=SimpleNamespace(readline=readline), wait=wait)
+    stdout = SimpleNamespace(read=lambda size: readline())
+    process = SimpleNamespace(stdout=stdout, wait=wait)
     socket = SimpleNamespace(send_json=send_json, send_text=send_text)
     return handler, process, socket, sent
 
@@ -1529,7 +1531,8 @@ def test_output_past_the_cap_stops_the_stream():
         stream(handler, process, socket)
     assert stopped.value.limit == "output_bytes"
     assert stopped.value.message == "Execution stopped: it printed more than 1 MiB."
-    assert len(sent) == 1, "the output under the cap was delivered, nothing past it"
+    delivered = "".join(frame["content"] for frame in sent)
+    assert delivered == "x" * 600_000 + "\n", "the output under the cap, nothing past it"
     # Exactly at the cap is allowed.
     lines = iter([b"x" * (MIB // 2 - 1) + b"\n"] * 2 + [b""])
 
@@ -1538,7 +1541,10 @@ def test_output_past_the_cap_stops_the_stream():
 
     handler, process, socket, sent = streaming(ResourceLimits(output_bytes=MIB), exact)
     assert stream(handler, process, socket) == 0
-    assert len(sent) == 3 and sent[-1]["status"] == "process_complete"
+    assert sent[-1]["status"] == "process_complete"
+    assert "".join(frame["content"] for frame in sent[:-1]) == (
+        "x" * (MIB // 2 - 1) + "\n"
+    ) * 2
 
 
 @pytest.mark.invariant("INV-SBX-06")
@@ -2738,6 +2744,15 @@ def test_the_sandbox_container_gets_only_the_settings_that_the_sandbox_reads(cod
 
 
 @pytest.mark.invariant("INV-SBX-11")
+def test_the_doctor_knows_every_setting_that_the_sandbox_reads(code_root):
+    from sandbox.cli import doctor
+
+    assert doctor.LISTED_SETTINGS == names_the_sandbox_reads(code_root) - (
+        SET_BY_THE_IMAGE | RETIRED
+    )
+
+
+@pytest.mark.invariant("INV-SBX-11")
 def test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out(code_root):
     for relative, document in compose_files(code_root).items():
         services = document["services"]
@@ -3088,3 +3103,742 @@ def test_only_regular_files_of_the_workspace_are_uploaded_and_as_the_owner(
     assert scoped.errors == []
     assert service.uploads[-1] == (OWNER, "result.csv")
     assert service.tokens == [None, "canary-scoped-token"]
+
+
+# =================================================================================================
+# INV-SBX-12  An account's drain waits for that account's work only
+# =================================================================================================
+
+OTHER = "tenant-b"
+ADMIN = CANARIES["ADMIN_API_KEY"]
+
+
+class Route:
+    """A client's websocket at a route of the sandbox: what it sends, what it is sent."""
+
+    def __init__(self, *messages: str):
+        self.scope = {"subprotocols": ["projectdavid.code.v2"]}
+        self.client_state = SimpleNamespace(name="CONNECTED")
+        self.inbox: asyncio.Queue = asyncio.Queue()
+        for message in messages:
+            self.inbox.put_nowait(message)
+        self.frames: list = []
+        self.closed: list = []
+
+    async def accept(self, subprotocol=None):
+        pass
+
+    async def receive_text(self):
+        return await self.inbox.get()
+
+    async def send_json(self, frame):
+        self.frames.append(frame)
+
+    async def send_text(self, text):
+        self.frames.append({"type": "stdout", "content": text})
+
+    async def close(self, code=1000):
+        self.closed.append(code)
+
+
+@pytest.fixture
+def routes(service, monkeypatch, tmp_path, reaper):
+    """The sandbox's own routes and drain, with Core's answers and the processes stood in for.
+
+    Tokens are ``<owner>``, or ``late:<owner>`` for an admission that Core answers once
+    ``release`` is set. The process namespace check asks what the real one asks: every running
+    sandbox of this test is one that is allowed beside the drain.
+    """
+    from sandbox.routers import v1
+    from sandbox.services.coding import installed
+
+    release = asyncio.Event()
+
+    async def admit(token, *, mode, room=None, role="executor"):
+        owner = token.removeprefix("late:")
+        if token.startswith("late:"):
+            await release.wait()
+        return core_artifacts.SandboxAdmission(owner_id=owner)
+
+    async def admit_owner(token, **kwargs):
+        return (await admit(token, **kwargs)).owner_id
+
+    async def pending(owner):
+        return None
+
+    async def upload(owner, filename, path, **kwargs):
+        return {"id": "file_1", "url": "/files/1", "filename": filename}
+
+    monkeypatch.setattr(v1, "admit_session_context", admit)
+    monkeypatch.setattr(v1, "admit_session", admit_owner)
+    monkeypatch.setattr(v1, "verify_pending_erasure", pending)
+    monkeypatch.setattr(v1, "room_manager", RoomManager())
+    monkeypatch.setenv("ADMIN_API_KEY", ADMIN)
+    monkeypatch.setitem(installed.state, "service", None)
+    monkeypatch.setattr(execution, "upload_artifact", upload)
+    monkeypatch.setattr(shell_session, "upload_artifact", upload)
+    spy = Spy(reaper)
+    monkeypatch.setattr(execution, "create_runtime", lambda: spy)
+    shell = ShellSpy(reaper)
+    monkeypatch.setattr(shell_session, "create_runtime", lambda: shell)
+    monkeypatch.setattr(shell_session, "SESSIONS_BASE_DIR", str(tmp_path / "sessions"))
+    roots = (service.root / "account_executions", tmp_path / "sessions")
+    monkeypatch.setattr(account_drain, "DEFAULT_ROOTS", roots)
+
+    #: Sandboxes that no socket holds, such as the one of a workspace transfer.
+    transfers: list = []
+
+    def running():
+        return {
+            process.pid
+            for process in [*spy.processes, *shell.processes, *transfers]
+            if process.returncode is None
+        }
+
+    monkeypatch.setattr(
+        account_drain,
+        "namespace_idle",
+        lambda proc_root=None, allowed=frozenset(): running() <= set(allowed),
+    )
+    for name in ("work", "processes", "erasing"):
+        getattr(account_drain.activity, name).clear()
+
+    async def drain(owner):
+        return await v1.account_drain_endpoint(
+            v1.AccountDrainRequest(owner_id=owner), x_api_key=ADMIN
+        )
+
+    def files(owner):
+        digest = hashlib.sha256(owner.encode()).hexdigest()
+        return [root / digest for root in roots if (root / digest).exists()]
+
+    yield SimpleNamespace(
+        v1=v1,
+        spy=spy,
+        shell=shell,
+        drain=drain,
+        files=files,
+        release=release,
+        running=running,
+        transfers=transfers,
+    )
+    for name in ("work", "processes", "erasing"):
+        getattr(account_drain.activity, name).clear()
+
+
+async def _wait(condition, seconds=10.0):
+    deadline = time.monotonic() + seconds
+    while not condition():
+        assert time.monotonic() < deadline, "the condition never held"
+        await asyncio.sleep(0.01)
+
+
+def _execute_message(code: str) -> str:
+    return json.dumps({"code": code})
+
+
+def _refused(response: Exception) -> int:
+    return response.value.status_code
+
+
+SLEEPS = "open('mine.txt', 'w').write('x')\nimport time\ntime.sleep(30)\n"
+
+
+@pytest.mark.invariant("INV-SBX-12")
+def test_an_accounts_drain_waits_for_that_accounts_work_only(routes):
+    async def scenario():
+        v1 = routes.v1
+        # B watches a shell room and runs code; A watches one too and has finished files.
+        b_viewer, a_viewer = Route(), Route()
+        watching = [
+            asyncio.create_task(
+                v1.websocket_endpoint(b_viewer, "room-b", False, OTHER, "viewer")
+            ),
+            asyncio.create_task(
+                v1.websocket_endpoint(a_viewer, "room-a", False, OWNER, "viewer")
+            ),
+        ]
+        b_run = Route(_execute_message(SLEEPS))
+        b_task = asyncio.create_task(v1.websocket_execute(b_run, OTHER))
+        await _wait(lambda: routes.files(OTHER) and routes.running())
+        digest = hashlib.sha256(OWNER.encode()).hexdigest()
+        finished = Path.cwd() / "account_executions" / digest / "execution-old"
+        finished.mkdir(parents=True)
+        (finished / "result.txt").write_text("mine")
+
+        answer = await routes.drain(OWNER)
+
+        assert answer == {"owner_id": OWNER, "drained": True}
+        assert not routes.files(OWNER), "the drained account keeps nothing"
+        assert a_viewer.closed and not b_viewer.closed
+        assert routes.running() and routes.files(OTHER), "B's work goes on untouched"
+        assert not b_task.done()
+
+        # While B's own work runs, its drain waits.
+        with pytest.raises(Exception) as blocked:
+            await routes.drain(OTHER)
+        assert _refused(blocked) == 409 and routes.files(OTHER) and routes.running()
+        for process in routes.spy.processes:
+            process.kill()
+        await asyncio.wait_for(b_task, 10)
+        assert await routes.drain(OTHER) == {"owner_id": OTHER, "drained": True}
+        assert not routes.files(OTHER)
+        for task in watching:
+            task.cancel()
+        await asyncio.gather(*watching, return_exceptions=True)
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.invariant("INV-SBX-12")
+def test_a_shell_of_the_drained_account_is_waited_for_and_another_ones_is_not(routes):
+    async def scenario():
+        v1 = routes.v1
+        a_shell, b_shell = Route(), Route()
+        tasks = []
+        for socket, owner, room in ((a_shell, OWNER, "room-a"), (b_shell, OTHER, "room-b")):
+            tasks.append(
+                asyncio.create_task(
+                    v1.websocket_endpoint(socket, room, False, owner, "executor")
+                )
+            )
+        await _wait(lambda: len(routes.shell.processes) == 2)
+        with pytest.raises(Exception) as blocked:
+            await routes.drain(OWNER)
+        assert _refused(blocked) == 409 and routes.running()
+        a_shell.inbox.put_nowait(json.dumps({"action": "disconnect"}))
+        await asyncio.wait_for(tasks[0], 10)
+        assert await routes.drain(OWNER) == {"owner_id": OWNER, "drained": True}
+        assert routes.running(), "B's shell goes on"
+        b_shell.inbox.put_nowait(json.dumps({"action": "disconnect"}))
+        await asyncio.wait_for(tasks[1], 10)
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.invariant("INV-SBX-12")
+def test_work_that_was_admitted_before_the_drain_holds_it_until_it_ends(routes, reaper):
+    async def scenario():
+        v1 = routes.v1
+        # Admitted, and its code not sent yet: the account's own work all the same.
+        waiting = Route()
+        task = asyncio.create_task(v1.websocket_execute(waiting, OWNER))
+        await _wait(lambda: account_drain.activity.work[OWNER] == 1)
+        with pytest.raises(Exception) as blocked:
+            await routes.drain(OWNER)
+        assert _refused(blocked) == 409
+        waiting.inbox.put_nowait(_execute_message("print(1)"))
+        await asyncio.wait_for(task, 10)
+        # The sandbox of a transfer, which no socket holds, is its owner's too.
+        transfer = await asyncio.create_subprocess_exec(
+            sys.executable, "-c", "import time; time.sleep(30)", start_new_session=True
+        )
+        reaper.leaders.append(transfer.pid)
+        routes.transfers.append(transfer)
+        account_drain.activity.register_process(OTHER, transfer)
+        with pytest.raises(Exception) as blocked:
+            await routes.drain(OTHER)
+        assert _refused(blocked) == 409
+        assert await routes.drain(OWNER) == {"owner_id": OWNER, "drained": True}
+        transfer.kill()
+        await transfer.wait()
+        assert await routes.drain(OTHER) == {"owner_id": OTHER, "drained": True}
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.invariant("INV-SBX-12")
+def test_an_admission_answered_after_the_drain_began_starts_nothing(routes):
+    async def scenario():
+        v1 = routes.v1
+        late_run, late_shell, late_viewer = (
+            Route(_execute_message("print(1)")),
+            Route(),
+            Route(),
+        )
+        tasks = [
+            asyncio.create_task(v1.websocket_execute(late_run, f"late:{OWNER}")),
+            asyncio.create_task(
+                v1.websocket_endpoint(late_shell, "room-a", False, f"late:{OWNER}", "executor")
+            ),
+            asyncio.create_task(
+                v1.websocket_endpoint(late_viewer, "room-a", False, f"late:{OWNER}", "viewer")
+            ),
+        ]
+        await asyncio.sleep(0.05)
+        # Core has not answered yet: the account is drained all the same.
+        assert await routes.drain(OWNER) == {"owner_id": OWNER, "drained": True}
+        routes.release.set()
+        await asyncio.wait_for(asyncio.gather(*tasks), 10)
+        assert not routes.spy.processes and not routes.shell.processes
+        assert not routes.files(OWNER)
+        for socket in (late_run, late_shell, late_viewer):
+            assert socket.closed == [1008]
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.invariant("INV-SBX-12")
+def test_a_socket_that_sends_no_code_is_closed_and_holds_nothing(routes, monkeypatch):
+    monkeypatch.setattr(routes.v1, "FIRST_FRAME_SECONDS", 0.2)
+
+    async def scenario():
+        silent = Route()
+        await asyncio.wait_for(routes.v1.websocket_execute(silent, OTHER), 5)
+        assert silent.closed == [1008] and not routes.spy.processes
+        assert not account_drain.activity.work
+
+    asyncio.run(scenario())
+
+
+# =================================================================================================
+# INV-SBX-13  The program that runs is the program that was sent
+# =================================================================================================
+
+
+@pytest.mark.invariant("INV-SBX-13")
+@pytest.mark.parametrize(
+    "sent,printed",
+    [
+        ("print(5 ^ 3)", "6\n"),
+        ('print("caf\u00e9 \u6771\u4eac \u00d7\u00b2\u00f7")', "caf\u00e9 \u6771\u4eac \u00d7\u00b2\u00f7\n"),
+        ('import re\nprint(re.sub(r"^ab", "X", "abab"))', "Xab\n"),
+        ('print("""```\nfenced\n```""")', "```\nfenced\n```\n"),
+        ('print("it\u2019s \u201cquoted\u201d")', "it\u2019s \u201cquoted\u201d\n"),
+        ("total = 5 - 3", ""),
+        (
+            '"""doc"""\nfrom __future__ import annotations\nprint(__doc__, os.sep)',
+            "doc /\n",
+        ),
+    ],
+)
+def test_a_program_runs_as_it_was_sent(service, reaper, sent, printed):
+    ended = execute(Spy(reaper), sent, reaper=reaper)
+    assert ended.errors == []
+    assert ended.stdout == printed
+
+
+@pytest.mark.invariant("INV-SBX-13")
+@pytest.mark.parametrize(
+    "sent,printed",
+    [
+        ("```python\nprint('a')\n```", "a\n"),
+        ("```\nprint('a')```\n", "a\n"),
+        ("    total = 1\n    print(total)\n", "1\n"),
+        ("print(\u201cx\u201d)", "x\n"),
+    ],
+)
+def test_only_a_program_that_does_not_parse_is_repaired(service, reaper, sent, printed):
+    ended = execute(Spy(reaper), sent, reaper=reaper)
+    assert ended.errors == []
+    assert ended.stdout == printed
+
+
+@pytest.mark.invariant("INV-SBX-13")
+def test_a_program_that_does_not_parse_is_refused_with_its_own_line_numbers(
+    service, reaper
+):
+    spy = Spy(reaper)
+    ended = execute(spy, "x = 1\ny = (\n", reaper=reaper)
+    assert len(ended.errors) == 1 and "line 2" in ended.errors[0]
+    assert not spy.processes
+
+
+# =================================================================================================
+# INV-SBX-14  An execution or a shell command ends at its limits, whatever its client does
+# =================================================================================================
+
+
+def shell_errors(socket) -> list[str]:
+    return [f["content"] for f in socket.frames if f["type"] == "shell_error"]
+
+
+@pytest.mark.invariant("INV-SBX-14")
+def test_what_a_background_process_prints_after_its_command_counts_too(shell_room):
+    spy = ShellSpy(shell_room.reaper, ResourceLimits(output_bytes=MIB))
+    session, socket = open_shell(shell_room, runtime=spy)
+    command = "(sleep 0.3; head -c 8000000 /dev/zero | tr '\\0' x) & echo started"
+
+    async def scenario():
+        started = asyncio.create_task(session.start())
+        await socket.run(command)
+        await _wait(lambda: shell_errors(socket))
+        await socket.leave()
+        await asyncio.wait_for(started, 20)
+
+    asyncio.run(scenario())
+    assert shell_errors(socket) == ["Execution stopped: it printed more than 1 MiB."]
+    assert len(socket.output) <= MIB + len(command) + 2
+    assert gone(spy.processes[0].pid)
+
+
+@pytest.mark.invariant("INV-SBX-14")
+def test_a_shell_command_ends_at_its_wall_time(shell_room):
+    spy = ShellSpy(shell_room.reaper, ResourceLimits(wall_seconds=1))
+    session, socket = open_shell(shell_room, runtime=spy)
+
+    async def scenario():
+        started = asyncio.create_task(session.start())
+        # A command that ends in time takes its limit with it.
+        await socket.run("true")
+        await asyncio.sleep(1.3)
+        await socket.run("echo still here")
+        assert not shell_errors(socket) and "still here" in socket.output
+        began = time.monotonic()
+        await socket.run("sleep 30")
+        assert time.monotonic() - began < 8
+        await socket.leave()
+        await asyncio.wait_for(started, 20)
+
+    asyncio.run(scenario())
+    assert shell_errors(socket) == ["Execution stopped: it ran longer than 1 seconds."]
+    assert gone(spy.processes[0].pid)
+
+
+class Stalls(ShellSocket):
+    """A client that stops reading the shell's output."""
+
+    async def send_json(self, frame):
+        if frame["type"] == "shell_output" and len(frame["content"]) > 100:
+            await asyncio.sleep(3600)
+        await super().send_json(frame)
+
+
+@pytest.mark.invariant("INV-SBX-14")
+def test_a_shell_whose_client_does_not_read_ends_and_holds_no_output(
+    shell_room, monkeypatch
+):
+    from sandbox.services import room_manager
+
+    monkeypatch.setattr(room_manager, "SEND_SECONDS", 0.3)
+    spy = ShellSpy(shell_room.reaper)
+    socket = Stalls()
+    session = shell_session.PersistentShellSession(
+        socket, ROOM, RoomManager(), owner_id=OWNER, runtime=spy
+    )
+
+    async def scenario():
+        started = asyncio.create_task(session.start())
+        await socket.inbox.put(
+            json.dumps({"action": "shell_command", "command": "yes"})
+        )
+        await _wait(lambda: spy.processes and spy.processes[0].returncode is not None)
+        assert len(account_drain.activity.tasks) < 5, "output piled up in the service"
+        await socket.leave()
+        await asyncio.wait_for(started, 20)
+
+    asyncio.run(scenario())
+    assert gone(spy.processes[0].pid)
+
+
+@pytest.mark.invariant("INV-SBX-14")
+def test_an_idle_shell_is_stopped_before_its_files_are_read(shell_room, monkeypatch):
+    monkeypatch.setattr(shell_session, "IDLE_TIMEOUT_SECONDS", 1)
+    spy = ShellSpy(shell_room.reaper)
+    running_at_upload = []
+
+    async def upload(owner, filename, path, **kwargs):
+        running_at_upload.append(spy.processes[0].returncode is None)
+        return {"id": "file_1", "url": "/files/1"}
+
+    monkeypatch.setattr(shell_session, "upload_artifact", upload)
+    session, socket = open_shell(shell_room, runtime=spy)
+
+    async def scenario():
+        started = asyncio.create_task(session.start())
+        await socket.run("(while true; do echo x >> grow.txt; sleep 0.05; done) &")
+        await _wait(lambda: running_at_upload)
+        await socket.leave()
+        await asyncio.wait_for(started, 20)
+
+    asyncio.run(scenario())
+    assert running_at_upload == [False]
+    assert [f["context"] for f in socket.frames if f["type"] == "computer_file"] == [
+        "idle_timeout"
+    ]
+
+
+class Silent(Socket):
+    """A client that stops reading: every send to it waits for ever."""
+
+    async def send_json(self, frame):
+        await asyncio.sleep(3600)
+
+    async def send_text(self, text):
+        await asyncio.sleep(3600)
+
+    async def close(self):
+        self.closes += 1
+
+
+@pytest.mark.invariant("INV-SBX-14")
+def test_an_execution_ends_at_its_wall_time_although_its_client_does_not_read(
+    service, reaper, monkeypatch
+):
+    monkeypatch.setattr(execution, "SEND_SECONDS", 0.5)
+    spy = Spy(reaper, ResourceLimits(wall_seconds=1))
+    handler = execution.StreamingCodeExecutionHandler(
+        OWNER, framed_stdout=True, runtime=spy
+    )
+    socket, workspace = Silent(), Path(handler.generated_files_dir)
+    program, pidfile = with_pidfile(FORK + "print('x', flush=True)\ntime.sleep(30)\n")
+
+    async def run():
+        await asyncio.wait_for(
+            handler.execute_code_streaming(socket, program, OWNER), 15
+        )
+
+    asyncio.run(run())
+    assert_nothing_left(Ended(handler, socket, spy, workspace, reaper, pidfile))
+
+
+@pytest.mark.invariant("INV-SBX-14")
+def test_a_line_longer_than_a_pipe_buffer_arrives_whole(service, reaper):
+    size = 100 * 1024
+    ended = execute(Spy(reaper), f"print('x' * {size}, end='')", reaper=reaper)
+    assert ended.errors == []
+    frames = [f["content"] for f in ended.frames if f.get("type") == "stdout"]
+    assert frames == ["x" * size]
+
+
+@pytest.mark.invariant("INV-SBX-14")
+def test_a_quiet_program_is_given_the_rest_of_its_wall_time(monkeypatch):
+    async def quiet():
+        await asyncio.sleep(0.01)
+        return b""
+
+    handler, process, socket, sent = streaming(ResourceLimits(wall_seconds=300), quiet)
+    given = []
+    original = asyncio.wait_for
+
+    async def recording(awaitable, timeout):
+        given.append(timeout)
+        return await original(awaitable, timeout=timeout)
+
+    monkeypatch.setattr(execution.asyncio, "wait_for", recording)
+    asyncio.run(handler._stream_process_output(process, socket, "execution"))
+    assert given and min(given) > 200, "no shorter silent limit than the wall time"
+
+
+# =================================================================================================
+# INV-SBX-15  What a harvest does not return is named to the client, and its number is bounded
+# =================================================================================================
+
+
+@pytest.mark.invariant("INV-SBX-15")
+def test_a_shell_names_every_file_that_it_does_not_return(shell_room, monkeypatch):
+    monkeypatch.setattr(shell_session, "MAX_HARVEST_FILE_SIZE_MB", 1)
+
+    async def upload(owner, filename, path, **kwargs):
+        if filename == "fails.txt":
+            raise RuntimeError("canary-secret")
+        return {"id": f"file_{filename}", "url": "/files/1"}
+
+    monkeypatch.setattr(shell_session, "upload_artifact", upload)
+    session, socket = open_shell(
+        shell_room, runtime=ShellSpy(shell_room.reaper, ResourceLimits())
+    )
+
+    async def scenario():
+        started = asyncio.create_task(session.start())
+        await socket.run(
+            "head -c 2000000 /dev/zero > big.bin; mkdir -p sub/deeper; "
+            "echo x > sub/deeper/inner.txt; echo y > ok.txt; echo z > fails.txt; "
+            "ln -s ok.txt link.txt"
+        )
+        await socket.leave()
+        await asyncio.wait_for(started, 20)
+
+    asyncio.run(scenario())
+    words = socket.frames[-1]
+    assert words["type"] == "shell_output"
+    for named in (
+        "big.bin (larger than 1 MB)",
+        "sub/deeper/inner.txt (in a subfolder)",
+        "fails.txt (the upload failed)",
+        "link.txt (not a regular file)",
+    ):
+        assert named in words["content"]
+    assert "ok.txt" not in words["content"].replace("ok.txt)", "")
+    assert [f["filename"] for f in socket.frames if f["type"] == "computer_file"] == [
+        "ok.txt"
+    ]
+    assert "canary-secret" not in json.dumps(socket.frames)
+
+
+@pytest.mark.invariant("INV-SBX-15")
+def test_a_shell_returns_a_bounded_number_of_files_a_few_at_a_time(
+    shell_room, monkeypatch
+):
+    running, peak, uploaded = [0], [0], []
+
+    async def upload(owner, filename, path, **kwargs):
+        running[0] += 1
+        peak[0] = max(peak[0], running[0])
+        await asyncio.sleep(0.01)
+        running[0] -= 1
+        uploaded.append(filename)
+        return {"id": f"file_{filename}", "url": "/files/1"}
+
+    monkeypatch.setattr(shell_session, "upload_artifact", upload)
+    session, socket = open_shell(shell_room, runtime=ShellSpy(shell_room.reaper))
+
+    async def scenario():
+        started = asyncio.create_task(session.start())
+        await socket.run("for i in $(seq 100 249); do echo $i > f$i.txt; done")
+        await socket.leave()
+        await asyncio.wait_for(started, 30)
+
+    asyncio.run(scenario())
+    assert len(uploaded) == 100 and peak[0] <= 4
+    words = socket.frames[-1]["content"]
+    assert "(more than 100 files)" in words and "and 30 more" in words
+
+
+@pytest.mark.invariant("INV-SBX-15")
+def test_an_execution_names_what_it_does_not_return(service, reaper, monkeypatch):
+    from sandbox.services import harvest
+
+    monkeypatch.setattr(harvest, "MAX_FILES", 2)
+    program = (
+        "for i in range(4):\n    open(f'f{i}.txt', 'w').write('x')\n"
+        "os.makedirs('sub')\nopen('sub/inner.txt', 'w').write('x')\n"
+    )
+    ended = execute(Spy(reaper), program, reaper=reaper)
+    assert ended.errors == []
+    assert [name for _, name in service.uploads] == ["f0.txt", "f1.txt"]
+    assert ended.stdout == (
+        "Files not returned: sub/inner.txt (in a subfolder); f2.txt (more than 2 files); "
+        "f3.txt (more than 2 files).\n"
+    )
+    assert ended.final["status"] == "complete"
+
+
+# =================================================================================================
+# INV-SBX-16  One account holds a bounded number of sandboxes and bytes, and another is served
+# =================================================================================================
+
+
+@pytest.mark.invariant("INV-SBX-16")
+def test_an_account_runs_a_bounded_number_of_programs_and_another_is_served(
+    routes, monkeypatch
+):
+    monkeypatch.setenv("SANDBOX_EXECUTIONS_PER_OWNER", "1")
+
+    async def scenario():
+        v1 = routes.v1
+        running = asyncio.create_task(
+            v1.websocket_execute(Route(_execute_message(SLEEPS)), OWNER)
+        )
+        await _wait(lambda: len(routes.spy.processes) == 1 and routes.running())
+
+        second = Route(_execute_message("print(1)"))
+        await asyncio.wait_for(v1.websocket_execute(second, OWNER), 10)
+        assert second.closed == [1013] and len(routes.spy.processes) == 1
+        assert second.frames == [
+            {"error": owner_limits.TOO_MANY_EXECUTIONS.format(most=1)}
+        ]
+
+        other = Route(_execute_message("print(2)"))
+        await asyncio.wait_for(v1.websocket_execute(other, OTHER), 30)
+        assert len(routes.spy.processes) == 2
+        assert other.frames[-1]["status"] == "complete"
+
+        routes.spy.processes[0].kill()
+        await asyncio.wait_for(running, 10)
+        # the program that ended gives its place back
+        third = Route(_execute_message("print(3)"))
+        await asyncio.wait_for(v1.websocket_execute(third, OWNER), 30)
+        assert third.frames[-1]["status"] == "complete"
+        assert not owner_limits.held.counts
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.invariant("INV-SBX-16")
+def test_an_account_opens_a_bounded_number_of_shells_and_another_is_served(
+    routes, monkeypatch
+):
+    monkeypatch.setenv("SANDBOX_SHELLS_PER_OWNER", "1")
+
+    async def scenario():
+        v1 = routes.v1
+
+        def open_shell(socket, owner, room, role="executor"):
+            return asyncio.create_task(
+                v1.websocket_endpoint(socket, room, False, owner, role)
+            )
+
+        mine, more, theirs, watcher = Route(), Route(), Route(), Route()
+        first = open_shell(mine, OWNER, "room-a")
+        await _wait(lambda: len(routes.shell.processes) == 1)
+
+        await asyncio.wait_for(open_shell(more, OWNER, "room-a2"), 10)
+        assert more.closed == [1013] and len(routes.shell.processes) == 1
+        assert [frame["type"] for frame in more.frames] == [
+            "shell_error",
+            "command_complete",
+        ]
+        # watching a shell holds no sandbox
+        watching = open_shell(watcher, OWNER, "room-a", "viewer")
+        other = open_shell(theirs, OTHER, "room-b")
+        await _wait(lambda: len(routes.shell.processes) == 2)
+        assert not watcher.closed
+
+        for socket in (mine, theirs):
+            socket.inbox.put_nowait(json.dumps({"action": "disconnect"}))
+        await asyncio.wait_for(asyncio.gather(first, other), 10)
+        again = Route()
+        reopened = open_shell(again, OWNER, "room-a")
+        await _wait(lambda: len(routes.shell.processes) == 3)
+        again.inbox.put_nowait(json.dumps({"action": "disconnect"}))
+        await asyncio.wait_for(reopened, 10)
+        watching.cancel()
+        await asyncio.gather(watching, return_exceptions=True)
+        assert not owner_limits.held.counts
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.invariant("INV-SBX-16")
+def test_an_accounts_saved_run_workspaces_are_bounded_on_disk(routes, monkeypatch):
+    monkeypatch.setenv("SANDBOX_RUN_WORKSPACE_BYTES_PER_OWNER", str(2 * 1024 * 1024))
+
+    async def admit(token, *, mode, room=None, role="executor"):
+        return core_artifacts.SandboxAdmission(owner_id=token, run_id=f"run-{token}")
+
+    monkeypatch.setattr(routes.v1, "admit_session_context", admit)
+    # what an earlier Run of the account left behind
+    kept = core_artifacts.create_workspace(
+        str(Path.cwd() / "account_executions"), OWNER, run_id="an-earlier-run"
+    )
+    (Path(kept) / "big.bin").write_bytes(os.urandom(3 * 1024 * 1024))
+
+    async def scenario():
+        mine = Route(_execute_message("print(1)"))
+        await asyncio.wait_for(routes.v1.websocket_execute(mine, OWNER), 10)
+        assert mine.closed == [1013] and routes.spy.processes == []
+        assert mine.frames == [
+            {"error": owner_limits.WORKSPACES_FULL.format(megabytes=2)}
+        ]
+        theirs = Route(_execute_message("print(2)"))
+        await asyncio.wait_for(routes.v1.websocket_execute(theirs, OTHER), 30)
+        assert theirs.frames[-1]["status"] == "complete"
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.invariant("INV-SBX-16")
+@pytest.mark.parametrize("value", ["", "0", "-1", "many", "1.5"])
+def test_a_setting_that_is_no_bound_leaves_the_default_bound(monkeypatch, value):
+    for name in (
+        "SANDBOX_EXECUTIONS_PER_OWNER",
+        "SANDBOX_SHELLS_PER_OWNER",
+        "SANDBOX_RUN_WORKSPACE_BYTES_PER_OWNER",
+    ):
+        monkeypatch.setenv(name, value)
+    assert (
+        owner_limits.executions_per_owner(),
+        owner_limits.shells_per_owner(),
+        owner_limits.run_workspace_bytes_per_owner(),
+    ) == (8, 4, 10 * 1024**3)

@@ -105,8 +105,8 @@ provided** cell is a property of a development runtime and no longer a registere
   host namespaces, the engine socket, an added capability or device); profiles derived from
   Docker's defaults in place of the two `unconfined` settings are T024.
 - **R4 A detached process under `none`.** A background process that detaches from the program
-  survives the end of an execution under `none` (measured). Firejail holds the execution until its
-  idle timeout and then kills the group; gVisor tears everything down. The remedy is to stop using
+  survives the end of an execution under `none` (measured). Firejail holds the execution until the
+  wall-time limit and then kills the group; gVisor tears everything down. The remedy is to stop using
   `none` outside development; adding a kill after the leader is reaped would race with pid reuse
   (D11).
 - **R5 The unsafe runtimes remain selectable behind the acknowledgement.** `none` and Firejail share
@@ -142,16 +142,18 @@ provided** cell is a property of a development runtime and no longer a registere
   applies section 9.2 of the migration plan, and a tool that upgrades by image pins only, as the
   governed Core deployment does, never applies it. Until then T21 stays open there, although the
   shell itself moves into the runtime with the new image (T20). The checks of section 9.3 tell
-  whether a deployment has the boundary; T031 and T032 would put them into the upgrade and the
-  doctor.
+  whether a deployment has the boundary, and the sandbox's doctor reports it from inside the
+  container (T032); T031 would put the check into the upgrade.
 - **R7 The agent runtime around the sandbox.** Code that runs inside an AgentCore microVM can reach
   the execution role's credentials and, on instances, share a filesystem with other agents
   ([architecture-note.md](architecture-note.md)). The sandbox layer is what keeps model-written
   code from using that reach; it is not replaced by the microVM.
 - **R8 Side channels** (timing, shared caches) between tenants on one host are not addressed.
 - **R9 The regex blocklist** in the handler is not a control (D10).
-- **R10 Rate and abuse.** How many executions a tenant may start, and what they may cost, is an
-  application-level policy outside this context.
+- **R10 Rate and abuse.** What one tenant holds at a time is bounded (programs, computer shells and
+  saved run workspaces; INV-SBX-16). How many executions a tenant may start over time, and what they
+  may cost, is an application-level policy outside this context, and the bounds are per tenant, not
+  for the host as a whole.
 - **Unverified here:** what the production sandbox container runs today and what its host allows
   (T021), and whether a deployment with a compose file of its own has the boundary of INV-SBX-11
   (T029); aarch64; SELinux hosts; rootless Docker; Docker Desktop; kernels and Docker versions other

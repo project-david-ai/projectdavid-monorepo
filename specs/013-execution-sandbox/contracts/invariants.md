@@ -11,11 +11,11 @@ Aggregates: ExecutionSandbox, SandboxWorkspace, IsolationPolicy.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 11 | 0 | 0 | 11 |
+| aggregate | 16 | 0 | 0 | 16 |
 | process | 1 | 0 | 0 | 1 |
-| **all** | 12 | 0 | 0 | 12 |
+| **all** | 17 | 0 | 0 | 17 |
 
-81 test functions prove them, 0 open gaps touch them (11 closed) and 147 mutants are required to be killed.
+104 test functions prove them, 0 open gaps touch them (18 closed) and 179 mutants are required to be killed.
 
 ## Verify
 
@@ -123,9 +123,54 @@ The computer shell is untrusted code of the same kind as generated code and runs
 The sandbox container reaches only the API and holds only what the sandbox service reads. Every compose file that the platform ships puts the sandbox on a network of its own that only the API shares, that has no route out (internal) and whose bridge has no gateway address on the host (the isolated gateway mode), publishes no port of it, and hands it, in place of the whole .env, exactly the variables that the sandbox's source reads, of which the API's admin key is the only credential. No other compose file of the repository defines the sandbox service or that network, runs the sandbox's image or puts a service other than the API on that network; the suite finds those files and the generators by itself, not from a list.
 
 - Code: `packages/platform/docker-compose.yml`, `packages/platform/projectdavid_platform/docker-compose.yml`, `apps/core/docker-compose.dev.example.yml`, `apps/core/src/api/entities_api/cli/generate_docker_compose.py`
-- Tests: `test_sandbox.py::test_every_compose_file_of_the_repository_is_checked_or_leaves_the_sandbox_alone`, `test_sandbox.py::test_the_sandbox_container_gets_only_the_settings_that_the_sandbox_reads`, `test_sandbox.py::test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out`
+- Tests: `test_sandbox.py::test_every_compose_file_of_the_repository_is_checked_or_leaves_the_sandbox_alone`, `test_sandbox.py::test_the_doctor_knows_every_setting_that_the_sandbox_reads`, `test_sandbox.py::test_the_sandbox_container_gets_only_the_settings_that_the_sandbox_reads`, `test_sandbox.py::test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out`
 - Closed gaps: GAP-49 (high)
 - Mutants: M-SBX11-01 to M-SBX11-12
+
+### INV-SBX-12: aggregate SandboxWorkspace, enforced
+
+An account's drain waits for that account's work only, and removes nothing while that runs. Each execution, shell, background task and sandbox process is counted with the owner it works for. The drain is refused while the drained account has one, or while something runs whose owner is not known, and never for another owner's work, an idle viewer included. From the moment a drain begins, nothing starts for the account, not even for an admission that was answered just before, and its viewers are closed. An admitted execution socket that sends no code within a fixed wait is closed.
+
+- Code: `apps/core/src/api/sandbox/services/account_drain.py::SandboxActivity`, `apps/core/src/api/sandbox/services/account_drain.py::drain_account`, `apps/core/src/api/sandbox/routers/v1.py::account_drain_endpoint`, `apps/core/src/api/sandbox/routers/v1.py::websocket_execute`, `apps/core/src/api/sandbox/services/room_manager.py::RoomManager`
+- Tests: `test_sandbox.py::test_a_shell_of_the_drained_account_is_waited_for_and_another_ones_is_not`, `test_sandbox.py::test_a_socket_that_sends_no_code_is_closed_and_holds_nothing`, `test_sandbox.py::test_an_accounts_drain_waits_for_that_accounts_work_only`, `test_sandbox.py::test_an_admission_answered_after_the_drain_began_starts_nothing`, `test_sandbox.py::test_work_that_was_admitted_before_the_drain_holds_it_until_it_ends`
+- Closed gaps: GAP-200 (high)
+- Mutants: M-SBX12-01 to M-SBX12-07
+
+### INV-SBX-13: aggregate ExecutionSandbox, enforced
+
+The program that runs is the program that was sent. The Code Interpreter takes away only a Markdown fence around it and adds the standard imports above it, after a docstring and `from __future__` imports. Only a program that does not parse as it was sent is repaired, by removing an indentation common to all of it or by replacing typographic quotes, and only if the repaired program parses; no character of a program that parses is changed.
+
+- Code: `apps/core/src/api/sandbox/services/code_execution_service.py::strip_fence`, `apps/core/src/api/sandbox/services/code_execution_service.py::StreamingCodeExecutionHandler`
+- Tests: `test_sandbox.py::test_a_program_runs_as_it_was_sent`, `test_sandbox.py::test_a_program_that_does_not_parse_is_refused_with_its_own_line_numbers`, `test_sandbox.py::test_only_a_program_that_does_not_parse_is_repaired`
+- Closed gaps: GAP-201 (high)
+- Mutants: M-SBX13-01 to M-SBX13-04
+
+### INV-SBX-14: aggregate ExecutionSandbox, enforced
+
+An execution or a computer shell command ends at its limits, whatever its client does and whatever it prints or does not print. The wall-time limit bounds each execution and each shell command, and there is no shorter limit on silence. A client that does not read delays neither a limit nor the end of the sandbox: every message to it is waited for a bounded time, and a shell whose client stops reading ends, so that unread output does not pile up in the service. The output limit of a shell counts from each command on, what its background processes print afterwards included. A line of output arrives whole. An idle shell is stopped before its files are read.
+
+- Code: `apps/core/src/api/sandbox/services/code_execution_service.py::StreamingCodeExecutionHandler`, `apps/core/src/api/sandbox/services/shell_session.py::PersistentShellSession`, `apps/core/src/api/sandbox/services/room_manager.py::RoomManager`
+- Tests: `test_sandbox.py::test_a_line_longer_than_a_pipe_buffer_arrives_whole`, `test_sandbox.py::test_a_quiet_program_is_given_the_rest_of_its_wall_time`, `test_sandbox.py::test_a_shell_command_ends_at_its_wall_time`, `test_sandbox.py::test_a_shell_whose_client_does_not_read_ends_and_holds_no_output`, `test_sandbox.py::test_an_execution_ends_at_its_wall_time_although_its_client_does_not_read`, `test_sandbox.py::test_an_idle_shell_is_stopped_before_its_files_are_read`, `test_sandbox.py::test_what_a_background_process_prints_after_its_command_counts_too`
+- Closed gaps: GAP-202 (medium), GAP-203 (medium), GAP-204 (medium)
+- Mutants: M-SBX14-01 to M-SBX14-08
+
+### INV-SBX-15: aggregate SandboxWorkspace, enforced
+
+What an execution or a harvest does not return is named to the client with its reason: a file in a subfolder, one larger than a shell's limit of 50 MB, one past the number that is returned, one that is not a regular file and one whose upload failed. One execution or harvest returns at most 100 files, a shell at most four uploads at a time.
+
+- Code: `apps/core/src/api/sandbox/services/harvest.py::outputs`, `apps/core/src/api/sandbox/services/harvest.py::not_returned`, `apps/core/src/api/sandbox/services/code_execution_service.py::StreamingCodeExecutionHandler`, `apps/core/src/api/sandbox/services/shell_session.py::PersistentShellSession`
+- Tests: `test_sandbox.py::test_a_shell_names_every_file_that_it_does_not_return`, `test_sandbox.py::test_a_shell_returns_a_bounded_number_of_files_a_few_at_a_time`, `test_sandbox.py::test_an_execution_names_what_it_does_not_return`
+- Closed gaps: GAP-205 (medium)
+- Mutants: M-SBX15-01 to M-SBX15-07
+
+### INV-SBX-16: aggregate SandboxWorkspace, enforced
+
+One account holds a bounded share of the sandbox service, and another is served meanwhile. At most a set number of its programs run at once and at most a set number of its computer shells are open (watching a shell counts for nothing), and no program of a Run starts while its saved execution workspaces hold as much disk as they may. The answer at a bound is fixed words and the socket is closed for a later try; a program that ended gives its place back. Each bound has a default that an operator may replace, and a value that is no positive whole number leaves the default. Coding sessions and workspaces are bounded by their own context.
+
+- Code: `apps/core/src/api/sandbox/services/owner_limits.py::Held`, `apps/core/src/api/sandbox/services/owner_limits.py::workspaces_full`, `apps/core/src/api/sandbox/services/owner_limits.py::executions_per_owner`, `apps/core/src/api/sandbox/services/owner_limits.py::shells_per_owner`, `apps/core/src/api/sandbox/services/owner_limits.py::run_workspace_bytes_per_owner`, `apps/core/src/api/sandbox/routers/v1.py::websocket_execute`, `apps/core/src/api/sandbox/routers/v1.py::websocket_endpoint`, `apps/core/src/api/sandbox/routers/v1.py::_serve_execution`
+- Tests: `test_sandbox.py::test_a_setting_that_is_no_bound_leaves_the_default_bound`, `test_sandbox.py::test_an_account_opens_a_bounded_number_of_shells_and_another_is_served`, `test_sandbox.py::test_an_account_runs_a_bounded_number_of_programs_and_another_is_served`, `test_sandbox.py::test_an_accounts_saved_run_workspaces_are_bounded_on_disk`
+- Closed gaps: GAP-206 (medium)
+- Mutants: M-SBX16-01 to M-SBX16-06
 
 ### PI-14: process across runs, sandbox, enforced
 
@@ -163,7 +208,14 @@ No open gap: the code upholds every invariant of this context.
 | GAP-49 | high | INV-SBX-11, INV-SBX-09 | The sandbox container shared the stack's network and the whole .env | Closed 2026-12-18: every compose file that the platform ships (the platform compose and its packaged copy, the generated one and the dev example) puts the sandbox on `sandbox_network` (internal, shared only with the API), publishes no port of it, lists the variables that the sandbox reads in place of the .env file (the admin key is the only credential among them) and gives the container no added capability and no device. The network also has Docker's isolated gateway mode (Docker Engine 28.0 or later): on a real engine an internal network alone still let a container reach the host's own services through its bridge's address, and with the mode the bridge has none. The CI job `image` checks both compose files on a real engine (`apps/core/tests/sandbox_isolation/container_boundary.py`). | `test_sandbox.py::test_the_sandbox_container_gets_only_the_settings_that_the_sandbox_reads`, `test_sandbox.py::test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out`, `test_sandbox.py::test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured` |
 | GAP-101 | high | INV-SBX-06 | The memory limit of a gVisor sandbox was held to a wrong count | Closed 2026-12-23 (spec 013 T042). Found when the check of a coding Run's work (GAP-97) ran the whole suite of a large project in a session: the session ended at half of its limit. The count was then measured against programs that hold a known amount. A runtime without such a file is charged as before. The change reaches deployments with the next release of the sandbox image. | `test_sandbox.py::test_what_gvisor_keeps_for_its_guest_is_charged_by_the_size_of_its_file` |
 | GAP-131 | high | INV-SBX-06, INV-COD-03 | The memory limit was looked at too seldom in a coding session, and not at all while a workspace was filled | Closed 2026-12-23 (spec 013 T043, spec 016 T162). The watchdog polls memory and workspace apart, each at its own interval, and every transfer has one. A transfer that passes the limit is refused like one that is too large and leaves nothing. The limit itself is as it was, and no setting changes. | `test_sandbox.py::test_a_long_walk_through_a_workspace_does_not_hold_up_the_look_at_the_memory`, `test_coding_agent.py::test_a_transfer_that_passes_the_memory_limit_is_ended_and_leaves_nothing`, `test_coding_agent.py::test_a_sessions_memory_is_looked_at_every_half_second` |
+| GAP-200 | high | INV-SBX-12 | Any tenant's open socket made every account's erasure drain wait without bound | Closed 2026-12-26 (spec 013 T044): the sandbox counts each execution, shell, task and sandbox process with its owner, the drain waits for the drained account's only, its viewers are closed, nothing starts for it once the drain began, and an execution socket that sends no code is closed after 30 seconds. It reaches a deployment with the next release of the sandbox image. | `test_sandbox.py::test_an_accounts_drain_waits_for_that_accounts_work_only`, `test_sandbox.py::test_work_that_was_admitted_before_the_drain_holds_it_until_it_ends` |
+| GAP-201 | high | INV-SBX-13 | The Code Interpreter rewrote the program before it ran it | Closed 2026-12-26 (spec 013 T045): the program runs as sent but for a Markdown fence around it; an indentation common to the whole program and typographic quotes are repaired only when it does not parse as sent; the wrapping of a single expression in `print()` is gone. | `test_sandbox.py::test_a_program_runs_as_it_was_sent`, `test_sandbox.py::test_only_a_program_that_does_not_parse_is_repaired` |
+| GAP-202 | medium | INV-SBX-14 | The limits of the computer shell did not hold for its commands and their output | Closed 2026-12-26 (spec 013 T046): a shell's command ends at the wall-time limit, its output and its background output count against the output limit, sends are awaited and bounded, and the idle path stops the shell before it harvests. | `test_sandbox.py::test_what_a_background_process_prints_after_its_command_counts_too`, `test_sandbox.py::test_a_shell_command_ends_at_its_wall_time`, `test_sandbox.py::test_an_idle_shell_is_stopped_before_its_files_are_read` |
+| GAP-203 | medium | INV-SBX-14 | A client that stopped reading outlasted the wall-time limit | Closed 2026-12-26 (spec 013 T047): every send of an execution is bounded, and a shell whose client does not read ends. | `test_sandbox.py::test_an_execution_ends_at_its_wall_time_although_its_client_does_not_read`, `test_sandbox.py::test_a_shell_whose_client_does_not_read_ends_and_holds_no_output` |
+| GAP-204 | medium | INV-SBX-14 | An execution failed on a long line and after 30 silent seconds | Closed 2026-12-26 (spec 013 T048, T049): output is read in pieces and a line up to 128 KiB arrives in one message, longer ones in several; the 30 s limit on silence is gone, so the wall-time limit is the only one. | `test_sandbox.py::test_a_line_longer_than_a_pipe_buffer_arrives_whole`, `test_sandbox.py::test_a_quiet_program_is_given_the_rest_of_its_wall_time` |
+| GAP-205 | medium | INV-SBX-15 | Files that were not returned vanished without a word, and uploads had no bound | Closed 2026-12-26 (spec 013 T050, T051): the client is told by name of every file that was not returned and why; one execution or harvest returns at most 100 files, a shell at most four at a time. | `test_sandbox.py::test_a_shell_names_every_file_that_it_does_not_return`, `test_sandbox.py::test_an_execution_names_what_it_does_not_return`, `test_sandbox.py::test_a_shell_returns_a_bounded_number_of_files_a_few_at_a_time` |
 | GAP-207 | medium | INV-SBX-10 | The sandbox image held a setuid Firejail and network tools that nothing used | Closed 2026-12-26 (spec 013 T053): the image installs none of them, no file in it or in the root of coding sessions keeps a setuid or setgid bit, and Firejail is installed only with INSTALL_FIREJAIL=true; the image job of sandbox-isolation reads the built image for setuid, setgid and capability-carrying files and for the tools. It reaches a deployment with the next release of the sandbox image. | `test_sandbox.py::test_the_sandbox_image_holds_no_program_with_more_rights_than_its_user` |
+| GAP-206 | medium | INV-SBX-16 | Nothing bounded how much of the sandbox one account could hold | Closed 2026-12-26 (spec 013 T052): 8 programs, 4 computer shells and 10 GiB of saved run workspaces for each account, set by SANDBOX_EXECUTIONS_PER_OWNER, SANDBOX_SHELLS_PER_OWNER and SANDBOX_RUN_WORKSPACE_BYTES_PER_OWNER. | `test_sandbox.py::test_an_account_runs_a_bounded_number_of_programs_and_another_is_served`, `test_sandbox.py::test_an_account_opens_a_bounded_number_of_shells_and_another_is_served`, `test_sandbox.py::test_an_accounts_saved_run_workspaces_are_bounded_on_disk`, `test_sandbox.py::test_a_setting_that_is_no_bound_leaves_the_default_bound` |
 
 ## Required mutants
 
@@ -301,7 +353,7 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-PI14-04 | PI-14 | `apps/core/src/api/sandbox/services/code_execution_service.py` | The workspace of a run is removed after one execution, so the next execution of the run loses its files. | `test_the_workspace_of_a_run_is_kept_for_its_run_and_nothing_else_is` |
 | M-PI14-05 | PI-14 | `apps/core/src/api/sandbox/services/code_execution_service.py` | The client is told the text of the failure, which can carry a path or a credential. | `test_an_execution_that_fails_answers_in_fixed_words_and_leaves_nothing_behind` |
 | M-PI14-06 | PI-14 | `apps/core/src/api/sandbox/services/code_execution_service.py` | The socket of the client is left open after the execution. | `test_an_execution_that_finishes_leaves_nothing_behind` |
-| M-PI14-07 | PI-14 | `apps/core/src/api/sandbox/services/code_execution_service.py` | A link or a device in the workspace is uploaded as an artifact, so code can publish files of the host. | `test_only_regular_files_of_the_workspace_are_uploaded_and_as_the_owner` |
+| M-PI14-07 | PI-14 | `apps/core/src/api/sandbox/services/harvest.py` | A link or a device in the workspace is uploaded as an artifact, so code can publish files of the host. | `test_only_regular_files_of_the_workspace_are_uploaded_and_as_the_owner` |
 | M-PI14-08 | PI-14 | `apps/core/src/api/sandbox/services/code_execution_service.py` | Artifacts are uploaded under another account than the one that ran the code. | `test_only_regular_files_of_the_workspace_are_uploaded_and_as_the_owner` |
 | M-PI14-09 | PI-14 | `apps/core/src/api/sandbox/services/code_execution_service.py` | Artifacts of an execution without a scoped token are uploaded under another account than the one that ran the code. | `test_only_regular_files_of_the_workspace_are_uploaded_and_as_the_owner` |
 | M-PI14-10 | PI-14 | `apps/core/src/api/sandbox/services/code_execution_service.py` | A sandbox that the watchdog killed is reported as a generic failure, not as the limit it passed. | `test_an_execution_stopped_by_a_limit_is_killed_with_everything_it_started` |
@@ -313,6 +365,38 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-SBX10-34 | INV-SBX-10 | `apps/core/docker/sandbox/Dockerfile` | The root that coding sessions see keeps the base image's setuid programs. | `test_the_sandbox_image_holds_no_program_with_more_rights_than_its_user` |
 | M-SBX09-30 | INV-SBX-09 | `.github/workflows/release.yml` | The released sandbox image is built without gVisor again. | `test_no_release_build_leaves_gvisor_out_of_the_image` |
 | M-SBX09-31 | INV-SBX-09 | `.github/workflows/_core.yml` | CI builds and checks the sandbox image without gVisor again. | `test_no_release_build_leaves_gvisor_out_of_the_image` |
+| M-SBX12-01 | INV-SBX-12 | `apps/core/src/api/sandbox/routers/v1.py` | Every account's erasure waits for any tenant's open viewer again. | `test_an_accounts_drain_waits_for_that_accounts_work_only` |
+| M-SBX12-02 | INV-SBX-12 | `apps/core/src/api/sandbox/services/account_drain.py` | Any open socket of any owner holds the drain again. | `test_an_accounts_drain_waits_for_that_accounts_work_only` |
+| M-SBX12-03 | INV-SBX-12 | `apps/core/src/api/sandbox/services/account_drain.py` | The drained account's own sandbox is removed from under it. | `test_work_that_was_admitted_before_the_drain_holds_it_until_it_ends` |
+| M-SBX12-04 | INV-SBX-12 | `apps/core/src/api/sandbox/routers/v1.py` | Code admitted before the drain starts after the account's files were removed. | `test_an_admission_answered_after_the_drain_began_starts_nothing` |
+| M-SBX12-05 | INV-SBX-12 | `apps/core/src/api/sandbox/routers/v1.py` | A drain runs while an admitted execution is about to start. | `test_work_that_was_admitted_before_the_drain_holds_it_until_it_ends` |
+| M-SBX12-06 | INV-SBX-12 | `apps/core/src/api/sandbox/routers/v1.py` | An erased account keeps watching. | `test_an_accounts_drain_waits_for_that_accounts_work_only` |
+| M-SBX12-07 | INV-SBX-12 | `apps/core/src/api/sandbox/routers/v1.py` | A socket that sends no code holds its owner's work for ever. | `test_a_socket_that_sends_no_code_is_closed_and_holds_nothing` |
+| M-SBX13-01 | INV-SBX-13 | `apps/core/src/api/sandbox/services/code_execution_service.py` | XOR becomes a power and anchored regular expressions change their meaning. | `test_a_program_runs_as_it_was_sent` |
+| M-SBX13-02 | INV-SBX-13 | `apps/core/src/api/sandbox/services/code_execution_service.py` | Every character that is not ASCII is deleted from the tenant's program. | `test_a_program_runs_as_it_was_sent` |
+| M-SBX13-03 | INV-SBX-13 | `apps/core/src/api/sandbox/services/code_execution_service.py` | Typographic quotes inside a program that parses are replaced. | `test_a_program_runs_as_it_was_sent` |
+| M-SBX13-04 | INV-SBX-13 | `apps/core/src/api/sandbox/services/code_execution_service.py` | The imports above a docstring and a future import make the program fail. | `test_a_program_runs_as_it_was_sent` |
+| M-SBX14-01 | INV-SBX-14 | `apps/core/src/api/sandbox/services/shell_session.py` | A background process prints without a limit once its command has ended. | `test_what_a_background_process_prints_after_its_command_counts_too` |
+| M-SBX14-02 | INV-SBX-14 | `apps/core/src/api/sandbox/services/shell_session.py` | A command runs for as long as the client keeps the shell. | `test_a_shell_command_ends_at_its_wall_time` |
+| M-SBX14-03 | INV-SBX-14 | `apps/core/src/api/sandbox/services/shell_session.py` | The timer of a finished command stops the shell later. | `test_a_shell_command_ends_at_its_wall_time` |
+| M-SBX14-04 | INV-SBX-14 | `apps/core/src/api/sandbox/services/room_manager.py` | A client that does not read holds the shell and its output. | `test_a_shell_whose_client_does_not_read_ends_and_holds_no_output` |
+| M-SBX14-05 | INV-SBX-14 | `apps/core/src/api/sandbox/services/shell_session.py` | Files are read while the shell that writes them still runs. | `test_an_idle_shell_is_stopped_before_its_files_are_read` |
+| M-SBX14-06 | INV-SBX-14 | `apps/core/src/api/sandbox/services/code_execution_service.py` | A client that does not read keeps the program past its wall time. | `test_an_execution_ends_at_its_wall_time_although_its_client_does_not_read` |
+| M-SBX14-07 | INV-SBX-14 | `apps/core/src/api/sandbox/services/code_execution_service.py` | A quiet program is ended after 30 s, whatever its wall-time limit. | `test_a_quiet_program_is_given_the_rest_of_its_wall_time` |
+| M-SBX14-08 | INV-SBX-14 | `apps/core/src/api/sandbox/services/code_execution_service.py` | A line longer than 64 KiB ends the execution as a failure. | `test_a_line_longer_than_a_pipe_buffer_arrives_whole` |
+| M-SBX15-01 | INV-SBX-15 | `apps/core/src/api/sandbox/services/shell_session.py` | Files of a shell vanish with its workspace and nobody is told. | `test_a_shell_names_every_file_that_it_does_not_return` |
+| M-SBX15-02 | INV-SBX-15 | `apps/core/src/api/sandbox/services/harvest.py` | Files in subfolders are left out without a word. | `test_an_execution_names_what_it_does_not_return` |
+| M-SBX15-03 | INV-SBX-15 | `apps/core/src/api/sandbox/services/shell_session.py` | A shell uploads every file at once. | `test_a_shell_returns_a_bounded_number_of_files_a_few_at_a_time` |
+| M-SBX15-04 | INV-SBX-15 | `apps/core/src/api/sandbox/services/shell_session.py` | A shell returns any number of files. | `test_a_shell_returns_a_bounded_number_of_files_a_few_at_a_time` |
+| M-SBX15-05 | INV-SBX-15 | `apps/core/src/api/sandbox/services/code_execution_service.py` | An execution uploads any number of files. | `test_an_execution_names_what_it_does_not_return` |
+| M-SBX15-06 | INV-SBX-15 | `apps/core/src/api/sandbox/services/shell_session.py` | A failed upload is lost with the workspace without a word. | `test_a_shell_names_every_file_that_it_does_not_return` |
+| M-SBX15-07 | INV-SBX-15 | `apps/core/src/api/sandbox/services/code_execution_service.py` | What an execution does not return is not named. | `test_an_execution_names_what_it_does_not_return` |
+| M-SBX16-01 | INV-SBX-16 | `apps/core/src/api/sandbox/routers/v1.py` | An account starts as many programs at once as it asks for. | `test_an_account_runs_a_bounded_number_of_programs_and_another_is_served` |
+| M-SBX16-02 | INV-SBX-16 | `apps/core/src/api/sandbox/routers/v1.py` | An account opens as many computer shells as it asks for. | `test_an_account_opens_a_bounded_number_of_shells_and_another_is_served` |
+| M-SBX16-03 | INV-SBX-16 | `apps/core/src/api/sandbox/routers/v1.py` | An account's saved run workspaces grow without bound. | `test_an_accounts_saved_run_workspaces_are_bounded_on_disk` |
+| M-SBX16-04 | INV-SBX-16 | `apps/core/src/api/sandbox/services/owner_limits.py` | A program that ended keeps its place, so an account is shut out for as long as the service runs. | `test_an_account_runs_a_bounded_number_of_programs_and_another_is_served` |
+| M-SBX16-05 | INV-SBX-16 | `apps/core/src/api/sandbox/services/owner_limits.py` | The bound counts the whole service, so one account keeps every other out. | `test_an_account_runs_a_bounded_number_of_programs_and_another_is_served`, `test_an_account_opens_a_bounded_number_of_shells_and_another_is_served` |
+| M-SBX16-06 | INV-SBX-16 | `apps/core/src/api/sandbox/services/owner_limits.py` | A mistyped setting removes the bound. | `test_a_setting_that_is_no_bound_leaves_the_default_bound` |
 | M-SBX06-18 | INV-SBX-06 | `apps/core/src/api/sandbox/services/coding/service.py` | A command takes several times the limit of its session before anybody looks. | `test_a_sessions_memory_is_looked_at_every_half_second` |
 | M-SBX06-19 | INV-SBX-06 | `apps/core/src/api/sandbox/services/isolation/watchdog.py` | The look at the memory waits until a workspace of many files has been measured. | `test_a_long_walk_through_a_workspace_does_not_hold_up_the_look_at_the_memory` |
 | M-SBX06-20 | INV-SBX-06 | `apps/core/src/api/sandbox/services/coding/service.py` | What unpacks an archive may hold as much memory as the archive asks for. | `test_a_transfer_that_passes_the_memory_limit_is_ended_and_leaves_nothing[import]` |
