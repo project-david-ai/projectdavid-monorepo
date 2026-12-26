@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3223 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3231 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -995,6 +995,14 @@ The list has 3223 mutants. The 1947 of the context `coding` stand in [lists of i
 | M-ARC05-05 | INV-ARC-05 | `apps/core/src/api/entities_api/cli/generate_docker_compose.py` | The generated stack shares every tenant's files with the network. | `test_no_shipped_compose_file_publishes_a_data_store_beyond_this_host` |
 | M-ARC05-06 | INV-ARC-05 | `apps/core/src/api/entities_api/cli/generate_docker_compose.py` | The API cannot use the Redis that the same file gives a password. | `test_every_shipped_client_of_a_data_store_presents_its_credential` |
 | M-ARC05-07 | INV-ARC-05 | `apps/core/src/api/entities_api/cli/docker_manager.py` | Every deployment of the dev setup gets the same Redis password. | `test_both_setup_tools_make_each_credential_for_the_deployment` |
+| M-ARC05-08 | INV-ARC-05 | `packages/platform/projectdavid_platform/docker-compose.yml` | Ray's job interface, which runs any code its caller sends, is open to the network. | `test_no_shipped_compose_file_publishes_a_compute_interface_beyond_this_host` |
+| M-ARC05-09 | INV-ARC-05 | `packages/platform/projectdavid_platform/docker-compose.yml` | The Ray client port is open to the network unless the operator finds the setting. | `test_no_shipped_compose_file_publishes_a_compute_interface_beyond_this_host` |
+| M-ARC05-10 | INV-ARC-05 | `apps/core/src/api/entities_api/cli/generate_docker_compose.py` | The generated stack lets anyone on the network use and change its models. | `test_no_shipped_compose_file_publishes_a_compute_interface_beyond_this_host` |
+| M-ARC05-11 | INV-ARC-05 | `packages/platform/projectdavid_platform/docker/nginx/nginx.conf` | Port 80 gives every caller Ray's job interface. | `test_no_shipped_proxy_passes_a_caller_to_what_asks_for_no_credential` |
+| M-ARC05-12 | INV-ARC-05 | `apps/core/src/api/entities_api/cli/docker_manager.py` | The dev tool's own Ollama container is open to the network. | `test_the_setup_tool_and_a_joining_worker_publish_to_this_host` |
+| M-ARC05-13 | INV-ARC-05 | `packages/platform/projectdavid_platform/start_orchestration.py` | A joining node publishes Ray Serve to the network. | `test_the_setup_tool_and_a_joining_worker_publish_to_this_host` |
+| M-TRN03-10 | INV-TRN-03 | `apps/core/src/api/training/inference_worker.py` | Any model name, the base model's included, gets the owner's fine-tuned adapter. | `test_the_model_server_serves_an_adapter_only_under_its_own_id` |
+| M-TRN03-11 | INV-TRN-03 | `apps/core/src/api/training/inference_worker.py` | A call by the deployment's own id gets the base model instead of its adapter. | `test_the_model_server_serves_an_adapter_only_under_its_own_id` |
 | M-RUN08-01 | INV-RUN-08 | `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py` | Each Run of a chat is told its own second, so none begins like the one before it (GAP-87). | `test_each_run_of_a_chat_goes_on_from_all_that_the_one_before_was_sent[ergo]`, `test_the_clock_is_the_runs_start_and_names_the_hour_where_a_prompt_is_served_again` |
 | M-RUN08-02 | INV-RUN-08 | `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py` | Every model is told the hour alone, also where no host could serve anything again for it. | `test_the_clock_is_the_runs_start_and_names_the_hour_where_a_prompt_is_served_again` |
 | M-RUN08-03 | INV-RUN-08 | `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py` | Ergo's worker, which has no such flag, goes on telling every Run its own second. | `test_each_run_of_a_chat_goes_on_from_all_that_the_one_before_was_sent[ergo]` |

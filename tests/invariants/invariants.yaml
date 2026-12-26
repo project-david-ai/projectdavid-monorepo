@@ -1470,12 +1470,14 @@ invariants:
       A fine-tuned model is resolved for inference only for its owner, on the Run path, in the
       stateless mode and on the OpenAI-compatible route; for anyone else it is answered like an
       unknown model, and the deployment that serves it is not reached by its base model's name
-      either.
+      either. The platform's model server serves a deployment's adapter only under the fine-tuned
+      model's id or the deployment's own.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/inference_resolver.py::usable_by
       - apps/core/src/api/entities_api/services/inference_resolver.py::InferenceResolver
       - apps/core/src/api/entities_api/services/stateless_inference_service.py::_resolve_vllm_target
+      - apps/core/src/api/training/inference_worker.py::VLLMDeployment
   # ------------------------------------------------------------------ distribution
   - id: INV-DST-01
     kind: aggregate
@@ -4628,14 +4630,22 @@ invariants:
     kind: architecture
     context: platform
     rule: >-
-      A data store that the repository ships lets no caller on the network use it: every compose
-      file and generator of one publishes it on the loopback interface only and gives it a
-      credential of the deployment, with no password of the repository's own to fall back on, and
-      every shipped client of it presents that credential. A check finds the files by itself, so a
-      file added later is held to the same.
+      What the repository ships lets no caller on the network use a data store, or a compute
+      interface that asks for no credential. Every compose file and generator of one publishes a
+      data store on the loopback interface only and gives it a credential of the deployment, with
+      no password of the repository's own to fall back on, and every shipped client of it presents
+      that credential. A service that does not authenticate its callers (Ray, Ray Serve, vLLM,
+      Ollama, the Jaeger UI) is published on the loopback interface only, unless the operator names
+      another address, and the shipped proxy passes a request only to a service that does. The
+      containers that the setup tools and a joining node start are published the same way. A check
+      finds the files by itself, so a file added later is held to the same.
     status: enforced
     code:
       - packages/platform/docker-compose.yml
       - packages/platform/projectdavid_platform/docker-compose.yml
       - apps/core/docker-compose.dev.example.yml
       - apps/core/src/api/entities_api/cli/generate_docker_compose.py
+      - packages/platform/projectdavid_platform/docker/nginx/nginx.conf
+      - apps/core/docker/nginx/nginx.conf
+      - apps/core/src/api/entities_api/cli/docker_manager.py::_start_ollama
+      - packages/platform/projectdavid_platform/start_orchestration.py::WorkerNodeOrchestrator

@@ -35,8 +35,11 @@ and only starts the new services — existing containers are untouched.
 |---|---|---|
 | `training-api` | `9001` | REST API for datasets, training jobs, and model registry |
 | `training-worker` | — | GPU worker, Ray head node, DeploymentSupervisor actor |
-| Ray dashboard | `8265` | Cluster visibility — http://localhost:8265 |
-| Ray client | `10001` | External node join protocol |
+| Ray dashboard | `8265` | Cluster visibility — http://localhost:8265, on this host only |
+| Ray client | `10001` | Ray client protocol, on this host only |
+
+Ray and Ray Serve ask their callers for no credential: the compose files publish them on
+127.0.0.1. Reach the dashboard from another host with `ssh -L 8265:127.0.0.1:8265 <host>`.
 
 The `training-worker` also spawns vLLM containers dynamically via the Docker SDK
 when models are activated — this is independent of the static `--vllm` service.
@@ -62,6 +65,10 @@ pdavid configure --set HF_TOKEN=hf_abc123
 ## Scaling out — adding a second GPU node
 
 On any machine with a GPU and the NVIDIA Container Toolkit:
+
+The head's Ray ports are not published to the network, so a node joins over a private overlay
+(Tailscale, `TAILSCALE_AUTH_KEY`) or over a private network whose address the head names in
+`RAY_BIND_ADDRESS`.
 
 1. Set `RAY_ADDRESS=ray://<head_ip>:10001` in `.env`
 2. Run:

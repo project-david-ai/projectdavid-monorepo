@@ -3855,3 +3855,40 @@ gaps:
       tests of its own accord has not been measured with a real model since.
     regression_tests:
       - test_coding_check.py::test_the_model_is_sent_what_an_earlier_releases_test_run_found_and_never_its_call
+  - id: GAP-214
+    severity: critical
+    status: closed
+    title: The shipped stacks let anyone on the network use their data stores and run code on Ray
+    invariants: [INV-ARC-05]
+    observed:
+      - packages/platform/docker-compose.yml
+      - packages/platform/projectdavid_platform/docker-compose.yml
+      - apps/core/docker-compose.dev.example.yml
+      - apps/core/src/api/entities_api/cli/generate_docker_compose.py
+      - apps/core/docker/nginx/nginx.conf
+    impact: >-
+      Redis, which holds cached thread messages and the training queue of every tenant, was
+      published on every interface with no password, as were Qdrant (every tenant's vectors, no
+      key) in the development and generated stacks and MySQL, which fell back to the password
+      "default". With the vllm or training profile the Ray dashboard and client server, which run
+      the code they are sent inside a container that holds the database URL, were published the
+      same way, and the shipped proxy served the dashboard, Ray Serve and Jaeger on port 80 without
+      authentication. Ray Serve gave a deployment's only adapter, a tenant's fine-tune, to any
+      model name.
+    remediation: >-
+      Publish data stores and unauthenticated services on the loopback interface only, require
+      credentials that the setup tools generate, remove the proxy routes, serve an adapter only
+      under its own id, and give existing deployments a migration plan.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 001 T205, T206): every shipped compose file and generator publishes
+      data stores and compute interfaces on 127.0.0.1 (the Ray client port on an address the
+      operator names in RAY_BIND_ADDRESS), gives each store a generated credential, and the proxy
+      passes requests only to the API and the training API. An existing pdavid runtime is upgraded
+      through its overlay; a deployment with its own compose file follows the migration plan of
+      spec 001. It reaches a deployment with the next release of Core and the platform package.
+    regression_tests:
+      - test_platform_exposure.py::test_no_shipped_compose_file_publishes_a_data_store_beyond_this_host
+      - test_platform_exposure.py::test_every_shipped_data_store_asks_for_a_credential_of_the_deployment
+      - test_platform_exposure.py::test_no_shipped_compose_file_publishes_a_compute_interface_beyond_this_host
+      - test_platform_exposure.py::test_no_shipped_proxy_passes_a_caller_to_what_asks_for_no_credential

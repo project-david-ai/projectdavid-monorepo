@@ -908,7 +908,8 @@ class DockerManager:
             "-v",
             "ollama:/root/.ollama",
             "-p",
-            f"{self._OLLAMA_PORT}:{self._OLLAMA_PORT}",
+            # Ollama asks its callers for no key, so only this host reaches it.
+            f"127.0.0.1:{self._OLLAMA_PORT}:{self._OLLAMA_PORT}",
             "--name",
             container_name,
         ]

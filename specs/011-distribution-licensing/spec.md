@@ -159,6 +159,9 @@ provisioning, none of them the file mode, the URL's form or a value with a backs
 - **FR-007** (upgrades): A newer release adds missing settings and services through a generated
   overlay, migrates obsolete generated defaults, never replaces a value or a secret that is set,
   never edits the operator's own files and never adds a host bind without the operator's review.
+  Where a local value or file is still exactly what a release shipped and it exposed a service (a
+  publication beyond the loopback interface, a proxy route without authentication), the overlay
+  replaces it; exposure of the operator's own stays and is named in a warning.
 - **FR-008** (optional billing bridges): `provision-billing` is off until run; it writes the bridge
   secrets readable by their owner only and a compose overlay that turns the bridges on. The public
   package MUST depend on nothing outside this repository (not kept: T019).

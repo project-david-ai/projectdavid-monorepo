@@ -122,8 +122,8 @@ services:
     volumes:
       - ./docker/otel/otel-config.yaml:/etc/otel-config.yaml
     ports:
-      - "4317:4317"  # gRPC receiver
-      - "4318:4318"  # HTTP receiver
+      - "127.0.0.1:4317:4317"  # gRPC receiver
+      - "127.0.0.1:4318:4318"  # HTTP receiver
     depends_on:
       - jaeger
     networks:
@@ -136,8 +136,8 @@ services:
     environment:
       - COLLECTOR_OTLP_ENABLED=true
     ports:
-      - "16686:16686"  # UI
-      - "14250:14250"  # gRPC collector
+      - "127.0.0.1:16686:16686"  # UI
+      - "127.0.0.1:14250:14250"  # gRPC collector
     networks:
       - my_custom_network
 
@@ -146,7 +146,7 @@ services:
     container_name: ollama
     restart: unless-stopped
     ports:
-      - "11434:11434"
+      - "127.0.0.1:11434:11434"
     volumes:
       - ollama_data:/root/.ollama
     networks:

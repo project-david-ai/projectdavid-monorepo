@@ -18,7 +18,7 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 | architecture | 5 | 0 | 0 | 5 |
 | **all** | 221 | 1 | 0 | 222 |
 
-1326 test functions prove them, 134 gaps are registered (2 open, 132 closed) and 3223 mutants are required to be killed.
+1331 test functions prove them, 135 gaps are registered (2 open, 133 closed) and 3231 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -881,12 +881,12 @@ Cancellation never rewrites a finished job and is idempotent.
 
 ### INV-TRN-03: aggregate FineTunedModel, enforced
 
-A fine-tuned model is resolved for inference only for its owner, on the Run path, in the stateless mode and on the OpenAI-compatible route; for anyone else it is answered like an unknown model, and the deployment that serves it is not reached by its base model's name either.
+A fine-tuned model is resolved for inference only for its owner, on the Run path, in the stateless mode and on the OpenAI-compatible route; for anyone else it is answered like an unknown model, and the deployment that serves it is not reached by its base model's name either. The platform's model server serves a deployment's adapter only under the fine-tuned model's id or the deployment's own.
 
-- Code: `apps/core/src/api/entities_api/services/inference_resolver.py::usable_by`, `apps/core/src/api/entities_api/services/inference_resolver.py::InferenceResolver`, `apps/core/src/api/entities_api/services/stateless_inference_service.py::_resolve_vllm_target`
-- Tests: `test_openai_compat.py::test_a_fine_tuned_model_is_resolved_only_for_its_owner_on_every_path`
+- Code: `apps/core/src/api/entities_api/services/inference_resolver.py::usable_by`, `apps/core/src/api/entities_api/services/inference_resolver.py::InferenceResolver`, `apps/core/src/api/entities_api/services/stateless_inference_service.py::_resolve_vllm_target`, `apps/core/src/api/training/inference_worker.py::VLLMDeployment`
+- Tests: `test_openai_compat.py::test_a_fine_tuned_model_is_resolved_only_for_its_owner_on_every_path`, `test_platform_exposure.py::test_the_model_server_serves_an_adapter_only_under_its_own_id`
 - Closed gaps: GAP-45 (medium)
-- Mutants: M-TRN03-01, M-TRN03-02
+- Mutants: M-TRN03-01, M-TRN03-02, M-TRN03-10, M-TRN03-11
 
 ## Distribution and licensing (`distribution`)
 
@@ -2009,11 +2009,12 @@ The outbound planes (the coding egress proxy, the git proxy and the agent egress
 
 ### INV-ARC-05: architecture, enforced
 
-A data store that the repository ships lets no caller on the network use it: every compose file and generator of one publishes it on the loopback interface only and gives it a credential of the deployment, with no password of the repository's own to fall back on, and every shipped client of it presents that credential. A check finds the files by itself, so a file added later is held to the same.
+What the repository ships lets no caller on the network use a data store, or a compute interface that asks for no credential. Every compose file and generator of one publishes a data store on the loopback interface only and gives it a credential of the deployment, with no password of the repository's own to fall back on, and every shipped client of it presents that credential. A service that does not authenticate its callers (Ray, Ray Serve, vLLM, Ollama, the Jaeger UI) is published on the loopback interface only, unless the operator names another address, and the shipped proxy passes a request only to a service that does. The containers that the setup tools and a joining node start are published the same way. A check finds the files by itself, so a file added later is held to the same.
 
-- Code: `packages/platform/docker-compose.yml`, `packages/platform/projectdavid_platform/docker-compose.yml`, `apps/core/docker-compose.dev.example.yml`, `apps/core/src/api/entities_api/cli/generate_docker_compose.py`
-- Tests: `test_platform_exposure.py::test_both_setup_tools_make_each_credential_for_the_deployment`, `test_platform_exposure.py::test_every_shipped_client_of_a_data_store_presents_its_credential`, `test_platform_exposure.py::test_every_shipped_data_store_asks_for_a_credential_of_the_deployment`, `test_platform_exposure.py::test_no_shipped_compose_file_holds_a_password_to_fall_back_on`, `test_platform_exposure.py::test_no_shipped_compose_file_publishes_a_data_store_beyond_this_host`, `test_platform_exposure.py::test_the_check_tells_a_loopback_publication_from_any_other`
-- Mutants: M-ARC05-01 to M-ARC05-07
+- Code: `packages/platform/docker-compose.yml`, `packages/platform/projectdavid_platform/docker-compose.yml`, `apps/core/docker-compose.dev.example.yml`, `apps/core/src/api/entities_api/cli/generate_docker_compose.py`, `packages/platform/projectdavid_platform/docker/nginx/nginx.conf`, `apps/core/docker/nginx/nginx.conf`, `apps/core/src/api/entities_api/cli/docker_manager.py::_start_ollama`, `packages/platform/projectdavid_platform/start_orchestration.py::WorkerNodeOrchestrator`
+- Tests: `test_platform_exposure.py::test_both_setup_tools_make_each_credential_for_the_deployment`, `test_platform_exposure.py::test_every_shipped_client_of_a_data_store_presents_its_credential`, `test_platform_exposure.py::test_every_shipped_data_store_asks_for_a_credential_of_the_deployment`, `test_platform_exposure.py::test_no_shipped_compose_file_holds_a_password_to_fall_back_on`, `test_platform_exposure.py::test_no_shipped_compose_file_publishes_a_compute_interface_beyond_this_host`, `test_platform_exposure.py::test_no_shipped_compose_file_publishes_a_data_store_beyond_this_host`, `test_platform_exposure.py::test_no_shipped_proxy_passes_a_caller_to_what_asks_for_no_credential`, `test_platform_exposure.py::test_the_check_reads_where_a_proxy_passes_a_request`, `test_platform_exposure.py::test_the_check_tells_a_loopback_publication_from_any_other`, `test_platform_exposure.py::test_the_setup_tool_and_a_joining_worker_publish_to_this_host`
+- Closed gaps: GAP-214 (critical)
+- Mutants: M-ARC05-01 to M-ARC05-13
 
 ## Gap register
 
@@ -2024,4 +2025,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-53 | medium | PI-19 | An ordinary Run's context loses its task first and may cut a tool exchange | `test_coding_condensation.py::test_an_ordinary_runs_context_keeps_its_task_and_whole_exchanges` |
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 
-The 132 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 133 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

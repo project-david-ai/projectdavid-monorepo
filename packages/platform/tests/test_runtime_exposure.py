@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import pathlib
 import re
 import shutil
 import subprocess
@@ -18,6 +19,7 @@ import yaml
 from dotenv import dotenv_values
 
 from projectdavid_platform import runtime_reconcile as module
+from projectdavid_platform import start_orchestration
 from projectdavid_platform.start_orchestration import Orchestrator
 
 PACKAGED = (resources.files("projectdavid_platform") / "docker-compose.yml").read_text(
@@ -268,3 +270,182 @@ def test_a_running_profile_service_is_recreated_for_the_new_address(tmp_path):
     instance._refresh_profile_clients()
 
     assert commands[-1][-4:] == ["up", "-d", "--no-deps", "training-api"]
+
+
+# ── Compute interfaces (T206) ────────────────────────────────────────────────────────
+PACKAGE_FILES = resources.files("projectdavid_platform")
+NGINX = (PACKAGE_FILES / "docker" / "nginx" / "nginx.conf").read_text(encoding="utf-8")
+OLLAMA = (PACKAGE_FILES / "docker-compose.ollama.yml").read_text(encoding="utf-8")
+#: nginx.conf as earlier releases shipped it, with its routes to Ray and Jaeger.
+SHIPPED_NGINX = (
+    pathlib.Path(__file__).parent / "fixtures" / "nginx-shipped-open.conf"
+).read_text(encoding="utf-8")
+
+OLD_COMPUTE = f"""
+services:
+  api:
+    image: {SHIPPED["api"]["image"]}
+    env_file:
+      - .env
+    environment:
+      - REDIS_URL=redis://:${{REDIS_PASSWORD}}@redis:6379/0
+  inference-worker:
+    image: {SHIPPED["inference-worker"]["image"]}
+    profiles: ["vllm", "training"]
+    ports:
+      - "8002:8000"
+      - "8265:8265"
+      - "10001:10001"
+  nginx:
+    image: nginx:alpine
+    ports:
+      - "80:80"
+    volumes:
+      - ./docker/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+"""
+
+
+def with_proxy(tmp_path, text=SHIPPED_NGINX):
+    path = tmp_path / "docker" / "nginx" / "nginx.conf"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def test_the_proxy_stops_serving_ray_and_jaeger_and_ray_leaves_the_network(tmp_path):
+    local = with_proxy(tmp_path)
+    text, services = reconcile(tmp_path, OLD_COMPUTE, packaged_nginx=NGINX)
+
+    assert services["inference-worker"]["ports"] == SHIPPED["inference-worker"]["ports"]
+    assert services["nginx"]["volumes"] == [
+        "./.projectdavid-reconciled.nginx.conf:/etc/nginx/nginx.conf:ro"
+    ]
+    copy = tmp_path / ".projectdavid-reconciled.nginx.conf"
+    assert copy.read_text(encoding="utf-8").endswith(NGINX)
+    assert "inference_worker" not in NGINX and "jaeger_ui" not in NGINX
+    assert local.read_text(encoding="utf-8") == SHIPPED_NGINX  # untouched
+    assert reconcile(tmp_path, OLD_COMPUTE, packaged_nginx=NGINX)[0] == text
+
+
+@pytest.mark.skipif(shutil.which("docker") is None, reason="docker is not installed")
+def test_compose_merges_the_upgraded_proxy_and_publishes_ray_on_loopback(tmp_path):
+    with_proxy(tmp_path)
+    reconcile(tmp_path, OLD_COMPUTE, packaged_nginx=NGINX)
+    values = dict.fromkeys(re.findall(r"\$\{([A-Z0-9_]+):\?", PACKAGED), "value")
+    (tmp_path / ".env").write_text(
+        "".join(f"{key}={value}\n" for key, value in values.items()), encoding="utf-8"
+    )
+    rendered = subprocess.run(
+        ["docker", "compose", "--project-directory", str(tmp_path)]
+        + ["--env-file", str(tmp_path / ".env")]
+        + ["-f", str(tmp_path / "docker-compose.yml")]
+        + ["-f", str(tmp_path / ".projectdavid-reconciled.yml")]
+        + ["--profile", "vllm", "config", "--format", "json"],
+        capture_output=True,
+        text=True,
+        env={
+            k: v
+            for k, v in os.environ.items()
+            if k not in values and k != "RAY_BIND_ADDRESS"
+        },
+    )
+    if rendered.returncode and "compose" in rendered.stderr.lower()[:80]:
+        pytest.skip("Docker Compose is not installed")
+    assert rendered.returncode == 0, rendered.stderr
+    services = json.loads(rendered.stdout)["services"]
+
+    ports = services["inference-worker"]["ports"]
+    assert len(ports) == 3 and {p.get("host_ip") for p in ports} == {"127.0.0.1"}
+    sources = [
+        volume["source"]
+        for volume in services["nginx"]["volumes"]
+        if volume["target"] == "/etc/nginx/nginx.conf"
+    ]
+    assert sources == [str(tmp_path / ".projectdavid-reconciled.nginx.conf")]
+
+
+def test_the_operators_own_proxy_configuration_is_left_and_its_routes_named(
+    tmp_path, caplog
+):
+    with_proxy(tmp_path, SHIPPED_NGINX.replace("worker_connections 1024", "w 1"))
+    _, services = reconcile(tmp_path, OLD_COMPUTE, packaged_nginx=NGINX)
+
+    assert "volumes" not in services.get("nginx", {})
+    assert not (tmp_path / ".projectdavid-reconciled.nginx.conf").exists()
+    assert "serves inference_worker, jaeger_ui to every caller" in caplog.text
+
+
+def test_a_runtime_of_this_release_is_not_warned(tmp_path, caplog):
+    with_proxy(tmp_path, NGINX)
+    text, _ = reconcile(tmp_path, PACKAGED, packaged_nginx=NGINX)
+
+    assert not text and "beyond this host" not in caplog.text
+    assert "every caller" not in caplog.text
+
+
+def test_the_old_ollama_port_is_published_on_loopback(tmp_path):
+    local = 'services:\n  ollama:\n    image: ollama/ollama\n    ports:\n      - "11434:11434"\n'
+    base = tmp_path / "docker-compose.ollama.yml"
+    base.write_text(local, encoding="utf-8")
+    overlay = tmp_path / ".projectdavid-reconciled.ollama.yml"
+    module.reconcile_compose(
+        packaged_compose=OLLAMA, local_compose=base, overlay_path=overlay
+    )
+
+    ports = module.load_compose(overlay.read_text(encoding="utf-8"))
+    assert ports["services"]["ollama"]["ports"] == ["127.0.0.1:11434:11434"]
+
+
+@pytest.mark.parametrize("managed", [False, True])
+def test_a_running_inference_worker_is_recreated_off_the_network(tmp_path, managed):
+    with_proxy(tmp_path)
+    reconcile(tmp_path, OLD_COMPUTE, packaged_nginx=NGINX)
+    instance = Orchestrator.__new__(Orchestrator)
+    instance.log = module.log
+    instance.managed_runtime = managed
+    instance.compose_config = module.load_compose(PACKAGED if managed else OLD_COMPUTE)
+    instance._reconciled_compose_overlay = (
+        None if managed else tmp_path / ".projectdavid-reconciled.yml"
+    )
+    instance._compose_files = lambda: ["-f", "docker-compose.yml"]
+    commands = []
+
+    def run(command, **kwargs):
+        commands.append(command)
+        return subprocess.CompletedProcess(command, 0, stdout="inference-worker\n")
+
+    instance._run_command = run
+    instance._refresh_profile_clients()
+
+    assert commands[-1][-4:] == ["up", "-d", "--no-deps", "inference-worker"]
+
+
+@pytest.mark.parametrize("given", [None, "10.0.0.5"])
+def test_a_joining_worker_publishes_ray_serve_where_the_operator_says(
+    monkeypatch, tmp_path, given
+):
+    kwargs = {} if given is None else {"bind_address": given}
+    worker = start_orchestration.WorkerNodeOrchestrator(
+        head_ip="192.0.2.1",
+        ray_port=10001,
+        serve_port=8000,
+        hf_cache_path=str(tmp_path / "hf"),
+        shared_path=str(tmp_path / "shared"),
+        pull=False,
+        verbose=False,
+        **kwargs,
+    )
+    monkeypatch.setattr(start_orchestration.shutil, "which", lambda name: name)
+    monkeypatch.setattr(worker, "_check_nvidia", lambda: True)
+    monkeypatch.setattr(worker, "_verify_head_reachable", lambda: True)
+    commands = []
+    monkeypatch.setattr(worker, "_run_command", lambda cmd, **k: commands.append(cmd))
+
+    worker.join()
+
+    published = [
+        commands[-1][i + 1]
+        for i, part in enumerate(commands[-1])
+        if part == "--publish"
+    ]
+    assert published == [f"{given or '127.0.0.1'}:8000:8000"]

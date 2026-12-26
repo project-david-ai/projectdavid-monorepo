@@ -66,3 +66,76 @@ mutants:
         replace: "        \"REDIS_PASSWORD\": (lambda: \"redis\"),\n"
     tests: [test_platform_exposure.py::test_both_setup_tools_make_each_credential_for_the_deployment]
     rationale: "Every deployment of the dev setup gets the same Redis password."
+
+  - id: M-ARC05-08
+    invariant: INV-ARC-05
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "      - \"127.0.0.1:8265:8265\"    # Ray dashboard — http://localhost:8265\n"
+        replace: "      - \"8265:8265\"    # Ray dashboard — http://localhost:8265\n"
+    tests: [test_platform_exposure.py::test_no_shipped_compose_file_publishes_a_compute_interface_beyond_this_host]
+    rationale: "Ray's job interface, which runs any code its caller sends, is open to the network."
+
+  - id: M-ARC05-09
+    invariant: INV-ARC-05
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "      - \"${RAY_BIND_ADDRESS:-127.0.0.1}:10001:10001\"  # Ray client server\n"
+        replace: "      - \"${RAY_BIND_ADDRESS:-0.0.0.0}:10001:10001\"  # Ray client server\n"
+    tests: [test_platform_exposure.py::test_no_shipped_compose_file_publishes_a_compute_interface_beyond_this_host]
+    rationale: "The Ray client port is open to the network unless the operator finds the setting."
+
+  - id: M-ARC05-10
+    invariant: INV-ARC-05
+    file: apps/core/src/api/entities_api/cli/generate_docker_compose.py
+    edits:
+      - find: "      - \"127.0.0.1:11434:11434\"\n"
+        replace: "      - \"11434:11434\"\n"
+    tests: [test_platform_exposure.py::test_no_shipped_compose_file_publishes_a_compute_interface_beyond_this_host]
+    rationale: "The generated stack lets anyone on the network use and change its models."
+
+  - id: M-ARC05-11
+    invariant: INV-ARC-05
+    file: packages/platform/projectdavid_platform/docker/nginx/nginx.conf
+    edits:
+      - find: "        # ── WebSocket endpoints"
+        replace: "        location /ray/ {\n            set $upstream_inference inference_worker;\n            proxy_pass http://$upstream_inference:8265/;\n        }\n\n        # ── WebSocket endpoints"
+    tests: [test_platform_exposure.py::test_no_shipped_proxy_passes_a_caller_to_what_asks_for_no_credential]
+    rationale: "Port 80 gives every caller Ray's job interface."
+
+  - id: M-ARC05-12
+    invariant: INV-ARC-05
+    file: apps/core/src/api/entities_api/cli/docker_manager.py
+    edits:
+      - find: "            f\"127.0.0.1:{self._OLLAMA_PORT}:{self._OLLAMA_PORT}\",\n"
+        replace: "            f\"{self._OLLAMA_PORT}:{self._OLLAMA_PORT}\",\n"
+    tests: [test_platform_exposure.py::test_the_setup_tool_and_a_joining_worker_publish_to_this_host]
+    rationale: "The dev tool's own Ollama container is open to the network."
+
+  - id: M-ARC05-13
+    invariant: INV-ARC-05
+    file: packages/platform/projectdavid_platform/start_orchestration.py
+    edits:
+      - find: "        bind_address: str = \"127.0.0.1\",\n    ) -> None:\n"
+        replace: "        bind_address: str = \"0.0.0.0\",\n    ) -> None:\n"
+    tests: [test_platform_exposure.py::test_the_setup_tool_and_a_joining_worker_publish_to_this_host]
+    rationale: "A joining node publishes Ray Serve to the network."
+
+  # ---------------------------------------------------------------- INV-TRN-03
+  - id: M-TRN03-10
+    invariant: INV-TRN-03
+    file: apps/core/src/api/training/inference_worker.py
+    edits:
+      - find: "            if dep and name in (dep, _deployment_name(dep)):\n"
+        replace: "            if True:\n"
+    tests: [test_platform_exposure.py::test_the_model_server_serves_an_adapter_only_under_its_own_id]
+    rationale: "Any model name, the base model's included, gets the owner's fine-tuned adapter."
+
+  - id: M-TRN03-11
+    invariant: INV-TRN-03
+    file: apps/core/src/api/training/inference_worker.py
+    edits:
+      - find: "            deployment_id=dep.id,\n            max_lora_rank=max_lora_rank,\n"
+        replace: "            max_lora_rank=max_lora_rank,\n"
+    tests: [test_platform_exposure.py::test_the_model_server_serves_an_adapter_only_under_its_own_id]
+    rationale: "A call by the deployment's own id gets the base model instead of its adapter."

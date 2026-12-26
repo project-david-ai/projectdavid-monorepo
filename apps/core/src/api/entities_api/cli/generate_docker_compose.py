@@ -134,8 +134,8 @@ services:
     environment:
       - COLLECTOR_OTLP_ENABLED=true
     ports:
-      - "16686:16686"
-      - "14250:14250"
+      - "127.0.0.1:16686:16686"
+      - "127.0.0.1:14250:14250"
     networks:
       - my_custom_network
 
@@ -147,8 +147,8 @@ services:
     volumes:
       - ./docker/otel/otel-config.yaml:/etc/otel-config.yaml
     ports:
-      - "4317:4317"
-      - "4318:4318"
+      - "127.0.0.1:4317:4317"
+      - "127.0.0.1:4318:4318"
     depends_on:
       - jaeger
     networks:
@@ -163,7 +163,7 @@ services:
     restart: unless-stopped
     profiles: ["ai"]
     ports:
-      - "11434:11434"
+      - "127.0.0.1:11434:11434"
     volumes:
       - ollama_data:/root/.ollama
     networks:
@@ -285,9 +285,12 @@ services:
       - HF_TOKEN=${HF_TOKEN:-}
       - HF_HUB_OFFLINE=0
     ports:
-      - "8002:8000"
-      - "8265:8265"
-      - "10001:10001"
+      # Ray and Ray Serve ask their callers for no credential: this host only. To
+      # reach the Ray client port over a private network, name that interface's
+      # address in RAY_BIND_ADDRESS.
+      - "127.0.0.1:8002:8000"
+      - "127.0.0.1:8265:8265"
+      - "${RAY_BIND_ADDRESS:-127.0.0.1}:10001:10001"
     volumes:
       - ${SHARED_PATH:-./shared_data}:/mnt/training_data
       - ${HF_CACHE_PATH}:/root/.cache/huggingface

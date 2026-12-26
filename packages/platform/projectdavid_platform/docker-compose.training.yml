@@ -27,6 +27,9 @@
 #   To join a second GPU machine to the Ray cluster, set on the remote machine:
 #     RAY_ADDRESS=ray://<head_ip>:10001
 #   Then: docker compose -f docker-compose.yml -f docker-compose.training.yml up -d training-worker
+#   The head publishes its Ray ports on 127.0.0.1 only, and Ray asks for no
+#   credential: join over a private network and name its address on the head
+#   in RAY_BIND_ADDRESS.
 #   No code changes required — Ray discovers the node automatically.
 #
 # IMAGE PINNING
@@ -102,8 +105,11 @@ services:
       - RAY_ADDRESS=${RAY_ADDRESS:-}
       - RAY_DASHBOARD_PORT=${RAY_DASHBOARD_PORT:-8265}
     ports:
-      - "8265:8265"    # Ray dashboard — http://localhost:8265
-      - "10001:10001"  # Ray client protocol (external node join)
+      # Ray and Ray Serve ask their callers for no credential: this host only. To
+      # reach the Ray client port over a private network, name that interface's
+      # address in RAY_BIND_ADDRESS.
+      - "127.0.0.1:8265:8265"    # Ray dashboard — http://localhost:8265
+      - "${RAY_BIND_ADDRESS:-127.0.0.1}:10001:10001"  # Ray client protocol
     volumes:
       # Docker SDK access — required for dynamic vLLM container spawning
       - /var/run/docker.sock:/var/run/docker.sock

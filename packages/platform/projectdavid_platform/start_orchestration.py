@@ -199,6 +199,10 @@ _BUNDLED_CONFIGS = [
     ("docker/searxng/settings.yml", "docker/searxng/settings.yml"),
 ]
 
+#: Profile services that a release changes under a managed runtime, which replaces the compose
+#: file itself: ``up`` recreates one only when its definition differs.
+_REFRESHED_UNDER_MANAGEMENT = ("inference-worker", "training-api", "training-worker")
+
 _DOCKER_INSTALL_URLS = {
     "windows": "https://docs.docker.com/desktop/install/windows-install/",
     "darwin": "https://docs.docker.com/desktop/install/mac-install/",
@@ -663,6 +667,13 @@ class Orchestrator:
                         local_compose=Path.cwd() / filename,
                         overlay_path=overlay,
                         supports_override=self._compose_supports_override,
+                        packaged_nginx=(
+                            (bundled / "docker" / "nginx" / "nginx.conf").read_text(
+                                encoding="utf-8"
+                            )
+                            if filename == BASE_COMPOSE_FILE
+                            else None
+                        ),
                     )
                     else None
                 ),
@@ -1728,7 +1739,8 @@ class Orchestrator:
             typer.echo(
                 "\n  HEAD NODE configured.\n"
                 "    Ray cluster will start on this machine.\n"
-                "    Dashboard: http://localhost:80/ray/\n"
+                "    Dashboard: http://127.0.0.1:8265 (this host only; from elsewhere,\n"
+                "    ssh -L 8265:127.0.0.1:8265 <this host>)\n"
             )
             return ""
 
@@ -2078,21 +2090,30 @@ class Orchestrator:
             raise SystemExit(1)
 
     def _refresh_profile_clients(self) -> None:
-        """Recreate running profile services whose Redis address an upgrade replaced.
+        """Recreate running profile services that an upgrade changed.
 
         ``up`` leaves the services of an inactive profile alone, so a training service that
-        still runs would keep the address without a password and lose Redis.
+        still runs would keep Redis's address without a password, and an inference worker
+        would keep publishing Ray to the network.
         """
+        services = (getattr(self, "compose_config", None) or {}).get("services", {})
+        changed = {}
         overlay = getattr(self, "_reconciled_compose_overlay", None)
-        if overlay is None:
-            return
-        changed = load_compose(overlay.read_text(encoding="utf-8")).get("services", {})
-        services = (self.compose_config or {}).get("services", {})
+        if overlay is not None:
+            document = load_compose(overlay.read_text(encoding="utf-8"))
+            changed = document.get("services", {})
         clients = [
             name
-            for name, service in changed.items()
-            if (services.get(name) or {}).get("profiles")
-            and "REDIS_URL" in str((service or {}).get("environment", ""))
+            for name, service in services.items()
+            if service.get("profiles")
+            and (
+                "ports" in (changed.get(name) or {})
+                or "REDIS_URL" in str((changed.get(name) or {}).get("environment", ""))
+                or (
+                    getattr(self, "managed_runtime", False)
+                    and name in _REFRESHED_UNDER_MANAGEMENT
+                )
+            )
         ]
         if not clients:
             return
@@ -2106,7 +2127,7 @@ class Orchestrator:
         )
         stale = sorted(set(clients) & set((running.stdout or "").split()))
         if stale:
-            self.log.info("Recreating %s for the new Redis address", ", ".join(stale))
+            self.log.info("Recreating %s for its new definition", ", ".join(stale))
             self._run_command(compose + ["up", "-d", "--no-deps", *stale], check=True)
 
     def _handle_down(self):
@@ -2396,10 +2417,12 @@ class WorkerNodeOrchestrator:
         shared_path: Optional[str],
         pull: bool,
         verbose: bool,
+        bind_address: str = "127.0.0.1",
     ) -> None:
         self.head_ip = head_ip
         self.ray_port = ray_port
         self.serve_port = serve_port
+        self.bind_address = bind_address
         self.hf_cache_path = hf_cache_path or os.path.join(
             os.path.expanduser("~"), ".cache", "huggingface"
         )
@@ -2513,7 +2536,8 @@ class WorkerNodeOrchestrator:
             "--env",
             f"SERVE_HTTP_PORT={self.serve_port}",
             "--publish",
-            f"{self.serve_port}:{self.serve_port}",
+            # Ray Serve asks its callers for no credential.
+            f"{self.bind_address}:{self.serve_port}:{self.serve_port}",
             "--env",
             "NVIDIA_VISIBLE_DEVICES=all",
             "--env",
@@ -2767,6 +2791,14 @@ def worker_node(
     serve_port: int = typer.Option(
         8000, "--serve-port", help="Local port to expose Ray Serve HTTP on this worker."
     ),
+    bind_address: str = typer.Option(
+        "127.0.0.1",
+        "--bind-address",
+        help=(
+            "Address of this host that publishes Ray Serve. Ray Serve asks its callers "
+            "for no credential: name a private network's address to publish it there."
+        ),
+    ),
     hf_cache_path: Optional[str] = typer.Option(
         None, "--hf-cache", help="Path to HuggingFace model cache."
     ),
@@ -2793,6 +2825,7 @@ def worker_node(
         shared_path=shared_path,
         pull=pull,
         verbose=verbose,
+        bind_address=bind_address,
     )
     orchestrator.join()
 
@@ -3565,7 +3598,8 @@ def ray_manage(
             raise SystemExit(1)
 
     if dashboard:
-        typer.echo("\n  Ray dashboard: http://localhost:80/ray/")
+        typer.echo("\n  Ray dashboard: http://127.0.0.1:8265 (on the head node; from")
+        typer.echo("  elsewhere, ssh -L 8265:127.0.0.1:8265 <head node>)")
         typer.echo("  Cluster nodes, GPU resources, " "and active Serve deployments.\n")
 
     if status:

@@ -57,18 +57,6 @@ The platform will start and operate normally with no network access whatsoever, 
 
 ---
 
-### SSH Tunnel Manager
-
-The `pdavid tunnel` command manages persistent SSH reverse tunnels from the HEAD node to remote GPU worker nodes. Key points for security review:
-
-- Key-based authentication is enforced. Password authentication is disabled on the inference worker sshd.
-- `StrictHostKeyChecking=accept-new` is used on first connection. Operators in high-security environments should pre-populate `known_hosts` and set `StrictHostKeyChecking=yes`.
-- `ExitOnForwardFailure=yes` is set — the tunnel exits immediately if a port forward cannot be established rather than silently continuing with incomplete connectivity.
-- Tunnel state is persisted to `~/.pdavid/tunnels.json`. This file contains host addresses and PIDs but no credentials.
-- The tunnel forwards Ray, Redis, and MySQL ports from the remote worker back to the HEAD node's localhost. These ports are not exposed externally — they are accessible only to processes on the respective machines.
-
----
-
 ### Reverse Proxy and Rate Limiting
 
 All inbound traffic passes through nginx before reaching any application service. nginx enforces:
@@ -79,7 +67,7 @@ All inbound traffic passes through nginx before reaching any application service
 - **SSE / streaming** — `X-Accel-Buffering: no` is set on all proxied responses for correct streaming behaviour through upstream CDN and load balancer layers.
 - **HTTPS** — a TLS server block is included in the nginx configuration as a documented placeholder. Operators must enable it with their own certificates before exposing the platform to untrusted networks. The provided cipher configuration enforces TLSv1.2 and TLSv1.3 with strong ciphers.
 
-The Ray dashboard (port 8265) and Ray client server (port 10001) are not exposed through nginx and are not accessible from outside the Docker network by default.
+The Ray dashboard (port 8265), the Ray client server (port 10001), Ray Serve, vLLM, Ollama and the Jaeger UI ask their callers for no credential. The shipped compose files publish them on the host's loopback interface only (`RAY_BIND_ADDRESS` names a private network's address for the Ray client port), and nginx does not serve them. Reach them from another host through an SSH tunnel; a cluster of several hosts joins over a private overlay such as Tailscale. Inside the stack's Docker network they are reachable by every service on it.
 
 ---
 

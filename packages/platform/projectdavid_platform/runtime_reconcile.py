@@ -16,12 +16,17 @@ import re
 import secrets
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 import yaml
 from dotenv import dotenv_values, set_key
 
-from .runtime_exposure import Override, apply_replacements, close_exposure
+from .runtime_exposure import (
+    Override,
+    apply_replacements,
+    close_exposure,
+    replace_shipped_proxy,
+)
 
 log = logging.getLogger(__name__)
 
@@ -186,12 +191,14 @@ def reconcile_compose(
     local_compose: Path,
     overlay_path: Path,
     supports_override: Callable[[], bool] = lambda: True,
+    packaged_nginx: Optional[str] = None,
 ) -> bool:
     """Create a generated additive Compose overlay without editing user YAML.
 
     Returns whether an overlay is required. An existing non-generated file at the
     overlay location is never overwritten. No container restarts occur here.
     ``supports_override`` says whether this host's Docker Compose reads ``!override``.
+    ``packaged_nginx`` is the release's nginx.conf, for a runtime that mounts a shipped one.
     """
     if not local_compose.is_file():
         return False
@@ -242,6 +249,14 @@ def reconcile_compose(
     replacements, warnings = close_exposure(
         desired_services, current_services, supports_override=supports_override
     )
+    if packaged_nginx is not None:
+        replace_shipped_proxy(
+            local_compose.parent,
+            current_services,
+            packaged_nginx,
+            replacements,
+            warnings,
+        )
     additions = _new_elements(desired, current)
     additions = {} if additions is _MISSING else additions
     apply_replacements(additions, replacements)

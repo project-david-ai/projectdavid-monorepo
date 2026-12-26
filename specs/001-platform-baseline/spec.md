@@ -322,8 +322,10 @@ The platform CLI validates an offline license signed by Project David.
 - **FR-021** (published services): A compose file that the repository ships or generates MUST NOT
   publish, beyond the loopback interface, a service that does not authenticate its callers, and a
   data store MUST require a credential of its own. Constitution principles I and V and the rule for
-  controls in deployment configuration. Data stores: INV-ARC-05, kept since 2026-12-26
-  ([tasks.md](tasks.md) T205); compute interfaces: not yet kept (T206).
+  controls in deployment configuration. A cluster of several hosts joins over an interface that the
+  operator names, on a private network, or a private overlay, and the platform's model server serves a
+  fine-tuned adapter only under its own id (INV-TRN-03). Invariant: INV-ARC-05, kept since 2026-12-26
+  ([tasks.md](tasks.md) T205, T206).
 - **FR-022** (images): An image that the repository builds MUST NOT accept a login or a key that
   its operator did not configure. No catalogued invariant yet; not kept at e0e16e4
   ([tasks.md](tasks.md) T207).

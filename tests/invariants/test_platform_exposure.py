@@ -1,4 +1,5 @@
-"""What the repository ships lets no caller on the network use a data store (INV-ARC-05).
+"""What the repository ships lets no caller on the network use a data store or a compute
+interface that asks for no credential (INV-ARC-05).
 
 Every compose file and generator is found by ``every_compose_document``, so that one added later
 is checked too.
@@ -6,7 +7,12 @@ is checked too.
 
 from __future__ import annotations
 
+import asyncio
+import importlib
 import re
+import sys
+import types
+from types import SimpleNamespace
 
 import pytest
 from invariant_support import COMPOSE_SOURCES, every_compose_document
@@ -33,6 +39,11 @@ CREDENTIALS = (
     "SMBCLIENT_PASSWORD",
 )
 LOOPBACK = ("127.0.0.1", "[::1]")
+#: The services that ask every caller for a credential, by the names compose files give them
+#: (nginx passes a request only to such a one). Every other service is published on this host.
+AUTHENTICATING = frozenset({"api", "router", "training-api", "nginx"})
+#: What the proxy may pass a request to, by the address it names.
+PROXY_UPSTREAMS = frozenset({"api", "training_api"})
 
 
 def every_document(code_root):
@@ -202,3 +213,197 @@ def test_both_setup_tools_make_each_credential_for_the_deployment():
         DockerManager._GENERATED_ENV_VALUES["REDIS_PASSWORD"]() for _ in range(2)
     } | {DockerManager._GENERATED_ENV_VALUES["QDRANT_API_KEY"]() for _ in range(2)}
     assert len(made) == 4 and all(len(value) >= 32 for value in made)
+
+
+@pytest.mark.invariant("INV-ARC-05")
+def test_no_shipped_compose_file_publishes_a_compute_interface_beyond_this_host(
+    code_root,
+):
+    found, checked = [], set()
+    for relative, name, service in every_service(code_root):
+        if name in AUTHENTICATING:
+            continue
+        where = f"{relative}: {name}"
+        if service.get("network_mode") == "host":
+            found.append(f"{where} is on the host's network")
+        found += [
+            f"{where} publishes {port}"
+            for port in service.get("ports") or []
+            if not on_loopback(port)
+        ]
+        if service.get("ports"):
+            checked.add(name)
+    assert not found, "\n".join(found)
+    assert {"inference-worker", "jaeger"} <= checked, checked
+
+
+def proxy_upstreams(text: str) -> set[str]:
+    """Every host that an nginx configuration names as a destination, commented lines too:
+    a block that an operator uncomments must not pass a request to anything else."""
+    lines = "\n".join(line.lstrip().lstrip("#") for line in text.splitlines())
+    hosts, used = set(), set()
+    for target in re.findall(r"\b(?:proxy|grpc|fastcgi|uwsgi)_pass\s+([^\s;]+)", lines):
+        host = re.split(r"[:/]", re.sub(r"^\w+://", "", target), maxsplit=1)[0]
+        (used if host.startswith("$") else hosts).add(host)
+    sets = re.findall(r"\bset\s+\$(\w+)\s+([^\s;]+)\s*;", lines)
+    hosts |= {value for name, value in sets if f"${name}" in used}
+    hosts |= used - {f"${name}" for name, _ in sets}  # an address from elsewhere
+    return hosts | set(re.findall(r"^\s*server\s+([\w.-]+):\d+", lines, re.MULTILINE))
+
+
+@pytest.mark.parametrize(
+    ("configuration", "hosts"),
+    [
+        ("proxy_pass http://api:9000;", {"api"}),
+        ("set $u ray; proxy_pass http://$u:8265/;", {"ray"}),
+        ("#   set $u ray;\n#   proxy_pass http://$u;", {"ray"}),
+        ("proxy_pass http://$host;", {"$host"}),
+        ("upstream x {\n  server inference_worker:8000;\n}", {"inference_worker"}),
+        ("grpc_pass jaeger_ui:16685;", {"jaeger_ui"}),
+    ],
+)
+@pytest.mark.invariant("INV-ARC-05")
+def test_the_check_reads_where_a_proxy_passes_a_request(configuration, hosts):
+    assert proxy_upstreams(configuration) == hosts
+
+
+@pytest.mark.invariant("INV-ARC-05")
+def test_no_shipped_proxy_passes_a_caller_to_what_asks_for_no_credential(code_root):
+    configurations = [
+        path
+        for path in sorted(code_root.rglob("*.conf"))
+        if "nginx" in path.name and "tests" not in path.relative_to(code_root).parts
+    ]
+    packaged = code_root / "packages/platform/projectdavid_platform/docker/nginx"
+    assert packaged / "nginx.conf" in configurations, "the shipped proxy is not found"
+    for path in configurations:
+        found = proxy_upstreams(path.read_text(encoding="utf-8"))
+        assert found, path
+        assert found <= PROXY_UPSTREAMS, f"{path}: {found - PROXY_UPSTREAMS}"
+
+
+@pytest.mark.invariant("INV-ARC-05")
+def test_the_setup_tool_and_a_joining_worker_publish_to_this_host(monkeypatch, tmp_path):
+    from projectdavid_platform import start_orchestration
+    from src.api.entities_api.cli.docker_manager import DockerManager
+
+    commands = []
+    tool = DockerManager.__new__(DockerManager)
+    tool.log = SimpleNamespace(info=print, warning=print, error=print)
+    tool._has_docker = lambda: True
+    tool._is_container_running = lambda name: False
+    tool._is_image_present = lambda image: True
+    tool._has_nvidia_support = lambda: False
+    tool._run_command = lambda command, **kwargs: commands.append(command)
+    monkeypatch.setattr("time.sleep", lambda seconds: None)
+    tool._start_ollama()
+
+    worker = start_orchestration.WorkerNodeOrchestrator(
+        head_ip="192.0.2.1",
+        ray_port=10001,
+        serve_port=8000,
+        hf_cache_path=str(tmp_path / "hf"),
+        shared_path=str(tmp_path / "shared"),
+        pull=False,
+        verbose=False,
+    )
+    monkeypatch.setattr(start_orchestration.shutil, "which", lambda name: name)
+    monkeypatch.setattr(worker, "_check_nvidia", lambda: True)
+    monkeypatch.setattr(worker, "_verify_head_reachable", lambda: True)
+    monkeypatch.setattr(worker, "_run_command", lambda cmd, **k: commands.append(cmd))
+    worker.join()
+
+    published = [
+        command[index + 1]
+        for command in commands
+        for index, part in enumerate(command)
+        if part in ("-p", "--publish")
+    ]
+    assert published == ["127.0.0.1:11434:11434", "127.0.0.1:8000:8000"]
+
+
+def load_inference_worker(monkeypatch):
+    """Core's model server with Ray and vLLM stood in for."""
+    served = []
+    for name, members in {
+        "ray": {
+            "serve": SimpleNamespace(
+                deployment=lambda **_: lambda cls: cls,
+                run=lambda app, **kwargs: served.append(app),
+            )
+        },
+        "vllm": {"SamplingParams": SimpleNamespace},
+    }.items():
+        module = types.ModuleType(name)
+        vars(module).update(members)
+        monkeypatch.setitem(sys.modules, name, module)
+    name = "src.api.training.inference_worker"
+    monkeypatch.delitem(sys.modules, name, raising=False)
+    server = importlib.import_module(name)
+    monkeypatch.delitem(sys.modules, name)
+    return server, served
+
+
+@pytest.mark.invariant("INV-TRN-03")
+@pytest.mark.parametrize(
+    ("asked", "adapted"),
+    [
+        ("ftm_mine", True),
+        ("vllm/ftm_mine", True),
+        ("dep_abc", True),
+        ("vllm/vllm_dep_abc", True),
+        ("unsloth/base-model", False),
+        ("ftm_other", False),
+        ("vllm_dep_other", False),
+        ("", False),
+    ],
+)
+def test_the_model_server_serves_an_adapter_only_under_its_own_id(
+    monkeypatch, asked, adapted
+):
+    server, served = load_inference_worker(monkeypatch)
+    bound = {}
+
+    class Model:
+        @classmethod
+        def options(cls, **kwargs):
+            return cls
+
+        @classmethod
+        def bind(cls, **kwargs):
+            bound.update(kwargs)
+            return cls
+
+    monkeypatch.setattr(server, "VLLMDeployment", Model, raising=True)
+    reconciler = server.InferenceReconciler.__new__(server.InferenceReconciler)
+    reconciler._active = {}
+    reconciler._resolve_model_endpoint = lambda db, base: "unsloth/base-model"
+    dep = SimpleNamespace(
+        id="dep_abc",
+        base_model_id="bm_base",
+        fine_tuned_model_id="ftm_mine",
+        fine_tuned_model=SimpleNamespace(storage_path="adapters/mine"),
+        gpu_memory_utilization=None,
+    )
+    reconciler._deploy(SimpleNamespace(commit=lambda: None), dep)
+    assert served, "nothing was deployed"
+    monkeypatch.undo()
+    server, _ = load_inference_worker(monkeypatch)
+
+    used = []
+
+    async def generate(*args, lora_request=None, **kwargs):
+        used.append(lora_request)
+        yield SimpleNamespace(outputs=[])
+
+    deployment = object.__new__(server.VLLMDeployment)
+    deployment.model_endpoint = bound["model_endpoint"]
+    deployment.deployment_id = bound["deployment_id"]
+    deployment._lora_requests = dict.fromkeys(bound["lora_modules"], "adapter")
+    deployment.engine = SimpleNamespace(generate=generate)
+
+    async def body():
+        return {"prompt": "Say hello.", "model": asked}
+
+    asyncio.run(deployment(SimpleNamespace(json=body)))
+    assert used == ["adapter" if adapted else None]

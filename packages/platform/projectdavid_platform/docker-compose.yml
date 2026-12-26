@@ -174,6 +174,8 @@ services:
     restart: always
     environment:
       - COLLECTOR_OTLP_ENABLED=true
+    ports:
+      - "127.0.0.1:16686:16686"  # UI: it asks for no sign-in, so this host only
     networks:
       - my_custom_network
 
@@ -607,6 +609,9 @@ services:
     image: nginx:alpine@sha256:e7257f1ef28ba17cf7c248cb8ccf6f0c6e0228ab9c315c152f9c203cd34cf6d1
     container_name: nginx_proxy
     restart: always
+    # Changes with nginx.conf, so that an upgrade recreates the proxy with it.
+    labels:
+      - "projectdavid.nginx-config=7d45cb100a38"
     ports:
       - "80:80"
     volumes:
@@ -669,9 +674,12 @@ services:
       # Leave unset for local-only or airgapped deployments.
       - TAILSCALE_AUTH_KEY=${TAILSCALE_AUTH_KEY:-}
     ports:
-      - "8002:8000"    # Ray Serve HTTP (VLLM_BASE_URL resolves here)
-      - "8265:8265"    # Ray dashboard — http://localhost:8265
-      - "10001:10001"  # Ray client server (worker nodes join via this)
+      # Ray and Ray Serve ask their callers for no credential: this host only. To
+      # reach the Ray client port over a private network, name that interface's
+      # address in RAY_BIND_ADDRESS.
+      - "127.0.0.1:8002:8000"    # Ray Serve HTTP (VLLM_BASE_URL resolves here)
+      - "127.0.0.1:8265:8265"    # Ray dashboard — http://localhost:8265
+      - "${RAY_BIND_ADDRESS:-127.0.0.1}:10001:10001"  # Ray client server
       # Ray GCS stays container-internal; external workers join via Ray Client :10001.
     volumes:
       - tailscale_state:/var/lib/tailscale
