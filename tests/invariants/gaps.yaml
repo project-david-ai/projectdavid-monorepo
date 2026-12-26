@@ -4134,3 +4134,24 @@ gaps:
       - test_knowledge.py::test_a_source_read_that_fails_or_is_refused_keeps_no_erasure_waiting
       - test_knowledge.py::test_the_records_of_a_process_are_removed_only_on_proof_that_it_is_gone
       - test_mysql_knowledge.py::test_a_killed_workers_record_stays_until_its_process_is_gone
+
+  - id: GAP-182
+    severity: high
+    status: closed
+    title: The purge dropped a file's row and kept its bytes
+    invariants: [INV-KNW-07]
+    observed:
+      - apps/core/src/api/entities_api/daemons/purge_soft_deleted_files.py::purge_soft_deleted
+      - apps/core/src/api/entities_api/daemons/purge_expired_files.py::purge_expired
+    impact: >-
+      Both daemons forced SHARED_PATH as the local root of every backend, so where
+      STORAGE_LOCAL_ROOT was a folder below it the object looked absent, the File row was deleted
+      and the bytes stayed, out of reach of account erasure too.
+    remediation: >-
+      Use the override only for legacy samba rows.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 008 T026). Bytes that an earlier purge left are not found by this:
+      they have no row.
+    regression_tests:
+      - test_knowledge.py::test_a_purge_removes_the_bytes_where_they_were_written

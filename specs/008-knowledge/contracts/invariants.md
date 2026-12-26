@@ -11,11 +11,11 @@ Aggregates: File, VectorStore.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 6 | 0 | 0 | 6 |
+| aggregate | 7 | 0 | 0 | 7 |
 | process | 2 | 0 | 0 | 2 |
-| **all** | 8 | 0 | 0 | 8 |
+| **all** | 9 | 0 | 0 | 9 |
 
-20 test functions prove them, 0 open gaps touch them (4 closed) and 35 mutants are required to be killed.
+21 test functions prove them, 0 open gaps touch them (5 closed) and 37 mutants are required to be killed.
 
 ## Verify
 
@@ -97,6 +97,15 @@ Only work that could still write keeps an erasure waiting: a source read that fa
 - Closed gaps: GAP-180 (high)
 - Mutants: M-KNW06-01 to M-KNW06-06
 
+### INV-KNW-07: aggregate File, enforced
+
+A purge removes a file's rows only after every copy is confirmed absent where it was written: a copy is looked for under the settings of its own backend, and only a legacy samba row under the mounted share.
+
+- Code: `apps/core/src/api/entities_api/daemons/purge_soft_deleted_files.py`, `apps/core/src/api/entities_api/daemons/purge_expired_files.py`
+- Tests: `test_knowledge.py::test_a_purge_removes_the_bytes_where_they_were_written`
+- Closed gaps: GAP-182 (high)
+- Mutants: M-KNW07-01, M-KNW07-02
+
 ## Gaps
 
 Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-baseline/gap-report.md).
@@ -111,6 +120,7 @@ No open gap: the code upholds every invariant of this context.
 | GAP-07 | medium | PI-10 | The caller chooses a signed link's lifetime without an upper bound | Closed 2026-12-12: both signers refuse an expires_in outside 1 to 86,400 seconds (one day) with 422. The gap report suggested 3,600; the bound is the constant MAX_SIGNED_URL_LIFETIME_SECONDS in Core's files router and in the services file service (the default stays 600 seconds in Core), so the maintainer can tighten it in two places. | `test_knowledge.py::test_a_signed_link_has_a_bounded_lifetime` |
 | GAP-14 | medium | PI-10 | The services package signs links with a fallback secret and a payload Core rejects | Closed 2026-12-12: FileService.get_file_as_signed_url reads SIGNED_URL_SECRET and DOWNLOAD_BASE_URL as Core does (500 when either is missing, no fallback key), signs Core's payload including the filename flag, and its links verify in Core and download through Core's route. The two SambaClient.get_file_as_signed_url methods could never run (a storage client has no database) and are deleted. Core and services still hold one copy of the signer each, because Core must not import a new symbol from a package that releases separately; the regression test keeps them in step. | `test_knowledge.py::test_every_link_signer_fails_closed_and_speaks_cores_format` |
 | GAP-180 | high | INV-KNW-06 | A failed source read or a dead process kept an account's erasure waiting for good | Closed 2026-12-26 (spec 008 T022 and T023): a source read keeps no record, each ingestion process holds a database lock of its own, and the document worker removes the records whose lock is free. Stop every old ingestion process before new ones start. | `test_knowledge.py::test_a_source_read_that_fails_or_is_refused_keeps_no_erasure_waiting`, `test_knowledge.py::test_the_records_of_a_process_are_removed_only_on_proof_that_it_is_gone`, `test_mysql_knowledge.py::test_a_killed_workers_record_stays_until_its_process_is_gone` |
+| GAP-182 | high | INV-KNW-07 | The purge dropped a file's row and kept its bytes | Closed 2026-12-26 (spec 008 T026). Bytes that an earlier purge left are not found by this: they have no row. | `test_knowledge.py::test_a_purge_removes_the_bytes_where_they_were_written` |
 
 ## Required mutants
 
@@ -151,5 +161,7 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-KNW06-02 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/activity.py` | Records of a process that still runs are removed, and erasure overtakes its writes. | `test_the_records_of_a_process_are_removed_only_on_proof_that_it_is_gone` |
 | M-KNW06-03 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/activity.py` | A process whose dropped lock was taken back loses its records. | `test_the_records_of_a_process_are_removed_only_on_proof_that_it_is_gone` |
 | M-KNW06-04 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/worker.py` | Work is recorded that another process would take for abandoned. | `test_a_process_that_does_not_hold_its_lock_records_no_work` |
+| M-KNW07-01 | INV-KNW-07 | `apps/core/src/api/entities_api/daemons/purge_soft_deleted_files.py` | The purge looks for a local copy in the wrong place and deletes its row. | `test_a_purge_removes_the_bytes_where_they_were_written` |
+| M-KNW07-02 | INV-KNW-07 | `apps/core/src/api/entities_api/daemons/purge_expired_files.py` | The expiry purge looks for a local copy in the wrong place and deletes its row. | `test_a_purge_removes_the_bytes_where_they_were_written` |
 | M-KNW06-05 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/activity.py` | A held lock counts as free, so the records of a process that runs are removed. | `test_a_killed_workers_record_stays_until_its_process_is_gone` |
 | M-KNW06-06 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/activity.py` | A lock that a lost connection dropped is not taken back while its process lives. | `test_a_process_holds_its_lock_until_it_ends` |

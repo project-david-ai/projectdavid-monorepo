@@ -1358,6 +1358,18 @@ invariants:
       - apps/core/src/api/entities_api/services/ingestion/execution.py::execute_claim
       - apps/core/src/api/entities_api/services/ingestion/activity.py::recover_activities
       - apps/core/src/api/entities_api/services/ingestion/activity.py::ProcessLock
+  - id: INV-KNW-07
+    kind: aggregate
+    context: knowledge
+    aggregate: File
+    rule: >-
+      A purge removes a file's rows only after every copy is confirmed absent where it was
+      written: a copy is looked for under the settings of its own backend, and only a legacy samba
+      row under the mounted share.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/daemons/purge_soft_deleted_files.py
+      - apps/core/src/api/entities_api/daemons/purge_expired_files.py
   # ------------------------------------------------------------------ tooling
   - id: INV-TOL-01
     kind: aggregate

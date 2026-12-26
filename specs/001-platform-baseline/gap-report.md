@@ -461,6 +461,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-181 | high | closed 2026-12-26 | IV | INV-TOL-08, INV-TOL-09 | An interrupted `file_search` left its billing attempt open |
 | GAP-190 | high | closed 2026-12-26 | IV | INV-TOL-08 | A cancelled or closed metered call asked for no release |
 | GAP-191 | high | closed 2026-12-26 | IV | INV-TOL-09 | Nothing finished a metered call that did not finish itself |
+| GAP-182 | high | closed 2026-12-26 | II | INV-KNW-07 | The purge dropped a file's row and kept its bytes |
 | GAP-02 | high | closed 2026-12-12 | I | INV-CNV-03 | `GET /v1/threads/user/{user_id}[/records]` lists any user's threads |
 | GAP-03 | high | closed 2026-12-12 | I, II | INV-CNV-07 | A message's `sender_id` comes from the request body |
 | GAP-06 | high | closed 2026-12-12 | I | INV-KNW-02 | Soft-deleted files stay readable by id, as base64 and through earlier links |
@@ -3792,6 +3793,12 @@ unknown, so its activity record stayed and the account's erasure answered 409 fo
 the record of a killed ingestion worker or query encoder. Now a read keeps no record, each
 ingestion process holds a database lock of its own, and the document worker removes the records
 whose lock is free (`services/ingestion/activity.py`). INV-KNW-06.
+
+### GAP-182: the purge dropped a file's row and kept its bytes (closed)
+
+`purge_soft_deleted_files.py` and `purge_expired_files.py` forced `SHARED_PATH` on every storage
+backend, so a local copy under another `STORAGE_LOCAL_ROOT` looked absent and its rows were deleted
+with the bytes in place. The override is now used for legacy samba rows only. INV-KNW-07.
 
 ## Old versions left by erasure (registered open on 2026-12-26)
 

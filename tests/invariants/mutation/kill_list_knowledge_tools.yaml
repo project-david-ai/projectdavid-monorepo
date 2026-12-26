@@ -123,3 +123,23 @@ mutants:
         replace: ""
     tests: [test_knowledge.py::test_a_process_that_does_not_hold_its_lock_records_no_work]
     rationale: Work is recorded that another process would take for abandoned.
+
+  - id: M-KNW07-01
+    invariant: INV-KNW-07
+    file: apps/core/src/api/entities_api/daemons/purge_soft_deleted_files.py
+    edits:
+      - find: "            return get_storage_backend(system)\n"
+        replace: "            return get_storage_backend(system, local_root_override=SHARED_PATH)\n"
+    tests:
+      - "test_knowledge.py::test_a_purge_removes_the_bytes_where_they_were_written"
+    rationale: "The purge looks for a local copy in the wrong place and deletes its row."
+
+  - id: M-KNW07-02
+    invariant: INV-KNW-07
+    file: apps/core/src/api/entities_api/daemons/purge_expired_files.py
+    edits:
+      - find: "            return get_storage_backend(system)\n"
+        replace: "            return get_storage_backend(system, local_root_override=SHARED_PATH)\n"
+    tests:
+      - "test_knowledge.py::test_a_purge_removes_the_bytes_where_they_were_written"
+    rationale: "The expiry purge looks for a local copy in the wrong place and deletes its row."

@@ -933,3 +933,56 @@ def test_a_process_that_does_not_hold_its_lock_records_no_work(db, make, session
 
     assert _records(session_factory) == []
     assert state.worker.writer.written == []
+
+
+# ------------------------------------------------------------------ purge (INV-KNW-07)
+
+
+@pytest.mark.invariant("INV-KNW-07")
+@pytest.mark.parametrize("daemon", ["soft_deleted", "expired"])
+@pytest.mark.parametrize("system", ["local", "samba"])
+def test_a_purge_removes_the_bytes_where_they_were_written(
+    db, make, monkeypatch, tmp_path, daemon, system
+):
+    shared, root = tmp_path / "shared", tmp_path / "shared" / "objects"
+    root.mkdir(parents=True)
+    monkeypatch.setenv("STORAGE_BACKEND", "local")
+    monkeypatch.setenv("STORAGE_LOCAL_ROOT", str(root))
+    module = importlib.import_module(
+        f"src.api.entities_api.daemons.purge_{daemon}_files"
+    )
+    monkeypatch.setattr(module, "SHARED_PATH", str(shared))
+    monkeypatch.setattr(module, "DRY_RUN", False)
+
+    owner = make.user()
+    source = make.file(owner, deleted=daemon == "soft_deleted")
+    if daemon == "soft_deleted":
+        source.deleted_at = int(time.time()) - 30 * 86_400
+    else:
+        source.expires_at = datetime.utcnow() - timedelta(days=30)
+    db.add(
+        FileStorage(
+            file_id=source.id,
+            storage_system=system,
+            storage_path=f"{owner.id}/notes.txt",
+            is_primary=True,
+            created_at=datetime.utcnow(),
+        )
+    )
+    db.commit()
+    # A legacy samba row is found where the share is mounted, a local one under its own root.
+    base = shared if system == "samba" else root
+    stored = base / owner.id / "notes.txt"
+    stored.parent.mkdir(parents=True)
+    stored.write_bytes(CONTENT)
+    file_id = source.id
+    db.close()
+
+    purge = getattr(module, f"purge_{daemon}")
+    with module.SessionLocal() as session:
+        attempted, deleted = purge(session)
+
+    assert (attempted, deleted) == (1, 1)
+    assert not stored.exists()
+    with module.SessionLocal() as session:
+        assert session.query(FileStorage).filter_by(file_id=file_id).count() == 0

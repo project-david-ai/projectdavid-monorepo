@@ -121,12 +121,15 @@ def purge_soft_deleted(session) -> tuple[int, int]:
     def remove(targets):
         from projectdavid_services.storage import get_storage_backend
 
+        # Only a legacy Samba row is found through SHARED_PATH, where the share is mounted.
+        # Every other copy is where its backend's settings put it: forcing SHARED_PATH on a
+        # local copy under STORAGE_LOCAL_ROOT found nothing there, and its row was deleted.
         def _factory(system):
             if system == "samba":
                 if os.getenv("STORAGE_BACKEND", "local").strip().lower() == "local":
                     return get_storage_backend("local", local_root_override=SHARED_PATH)
                 return get_storage_backend("samba", local_root_override=SHARED_PATH)
-            return get_storage_backend(system, local_root_override=SHARED_PATH)
+            return get_storage_backend(system)
 
         return remove_storage_replicas(targets, backend_factory=_factory)
 

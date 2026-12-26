@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 201 | 1 | 0 | 202 |
+| aggregate | 202 | 1 | 0 | 203 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 230 | 2 | 0 | 232 |
+| **all** | 231 | 2 | 0 | 233 |
 
-1363 test functions prove them, 146 gaps are registered (3 open, 143 closed) and 3276 mutants are required to be killed.
+1364 test functions prove them, 147 gaps are registered (3 open, 144 closed) and 3278 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -801,6 +801,15 @@ Only work that could still write keeps an erasure waiting: a source read that fa
 - Tests: `test_knowledge.py::test_a_process_that_does_not_hold_its_lock_records_no_work`, `test_knowledge.py::test_a_source_read_that_fails_or_is_refused_keeps_no_erasure_waiting`, `test_knowledge.py::test_a_write_that_may_still_land_keeps_its_record`, `test_knowledge.py::test_the_records_of_a_process_are_removed_only_on_proof_that_it_is_gone`, `test_mysql_knowledge.py::test_a_killed_workers_record_stays_until_its_process_is_gone`, `test_mysql_knowledge.py::test_a_process_holds_its_lock_until_it_ends`
 - Closed gaps: GAP-180 (high)
 - Mutants: M-KNW06-01 to M-KNW06-06
+
+### INV-KNW-07: aggregate File, enforced
+
+A purge removes a file's rows only after every copy is confirmed absent where it was written: a copy is looked for under the settings of its own backend, and only a legacy samba row under the mounted share.
+
+- Code: `apps/core/src/api/entities_api/daemons/purge_soft_deleted_files.py`, `apps/core/src/api/entities_api/daemons/purge_expired_files.py`
+- Tests: `test_knowledge.py::test_a_purge_removes_the_bytes_where_they_were_written`
+- Closed gaps: GAP-182 (high)
+- Mutants: M-KNW07-01, M-KNW07-02
 
 ## Tool integration and outbound network (`tooling`)
 
@@ -2114,4 +2123,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | high | INV-IAM-17 | Erasure keeps old versions of files on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings` |
 
-The 143 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 144 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

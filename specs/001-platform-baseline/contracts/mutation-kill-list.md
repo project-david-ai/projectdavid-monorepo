@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3276 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3278 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -955,6 +955,8 @@ The list has 3276 mutants. The 1947 of the context `coding` stand in [lists of i
 | M-KNW06-02 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/activity.py` | Records of a process that still runs are removed, and erasure overtakes its writes. | `test_the_records_of_a_process_are_removed_only_on_proof_that_it_is_gone` |
 | M-KNW06-03 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/activity.py` | A process whose dropped lock was taken back loses its records. | `test_the_records_of_a_process_are_removed_only_on_proof_that_it_is_gone` |
 | M-KNW06-04 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/worker.py` | Work is recorded that another process would take for abandoned. | `test_a_process_that_does_not_hold_its_lock_records_no_work` |
+| M-KNW07-01 | INV-KNW-07 | `apps/core/src/api/entities_api/daemons/purge_soft_deleted_files.py` | The purge looks for a local copy in the wrong place and deletes its row. | `test_a_purge_removes_the_bytes_where_they_were_written` |
+| M-KNW07-02 | INV-KNW-07 | `apps/core/src/api/entities_api/daemons/purge_expired_files.py` | The expiry purge looks for a local copy in the wrong place and deletes its row. | `test_a_purge_removes_the_bytes_where_they_were_written` |
 | M-INF17-01 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped ceiling for Ergo is below Core's cap, so the billing service refuses every coding call on Auto. | `test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it` |
 | M-INF17-02 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped ceiling for Kimi K3.1 is above Core's cap, so the billing service would admit a call that Core never sends. | `test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it` |
 | M-INF17-03 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped prompt ceiling for Ergo is below its window, so the hold of a long prompt is smaller than its cost. | `test_each_models_input_ceiling_covers_its_context_window` |
