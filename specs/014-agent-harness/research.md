@@ -182,7 +182,8 @@ chat is deliberately unchanged), and that an MCP server cannot be asked whether 
 - **M1.** `Assistant.max_turns` is advisory (the engine's default is 200; only research workers
   read the field). Making it a limit changes ordinary chat. The harness counts against the
   engine's `max_turns`. Since 2026-12-23 the field is the budget of a Run that declares the coding
-  tool, when it is more than one (016 D102, INV-COD-38); the question stays open for every other Run.
+  tool, when it is more than one (016 D102, INV-COD-38). Decided on 2026-12-26 (T017): for every
+  other Run it stays advisory, because a limit would end Runs of Assistants that work today.
 - **M2.** The route `deepseek-ai/deepseek-flash` calls `stream_flash` outside the loop with tools
   disabled; Agent Mode does not apply to it. Decide whether it should enter the loop.
 - **M3.** Hooking the existing toggle changes behaviour for Assistants that already have it on:
@@ -209,7 +210,9 @@ chat is deliberately unchanged), and that an MCP server cannot be asked whether 
   (an idempotency key that the tool honours). MCP defines none.
 - **M8.** Settled on 2026-12-26 (T020): a supervisord program in the API's container (D11).
 - **M9.** A `completed` Run keeps the Actions that still wait for a client (the lifecycle does
-  today); an operator may prefer that completion closes them.
+  today); an operator may prefer that completion closes them. Decided on 2026-12-26 (T022): both
+  stay as they are. A Run with ledger events is kept while its events are (365 days), and a
+  completed Run keeps the Action that its client may still answer.
 - **M10.** Repository rules: the root `AGENTS.md` still says that `packages/` and `apps/` are not
   edited until the cutover (this and earlier convergence pull requests edit `apps/core`), and
   `apps/core/AGENTS.md` points to governance documents in a private repository that this work could
