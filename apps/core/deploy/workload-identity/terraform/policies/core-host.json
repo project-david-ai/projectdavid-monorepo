@@ -1,0 +1,11 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "AssumeTheWorkloads",
+      "Effect": "Allow",
+      "Action": "sts:AssumeRole",
+      "Resource": ["${core_api_role_arn}", "${ingestion_role_arn}", "${purger_role_arn}"]
+    }
+  ]
+}

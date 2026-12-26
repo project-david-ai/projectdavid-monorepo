@@ -1,0 +1,33 @@
+# Workload identities for the API and the ingestion worker (spec 019). Put this file beside the
+# runtime's compose files; the deployment engine adds it when it is there. It gives each
+# service its own socket directory, read-only, and tells its AWS SDK to use nothing else.
+# Without this file nothing changes: a local or sovereign deployment needs no AWS.
+services:
+  api:
+    environment:
+      - AWS_CONFIG_FILE=/app/src/api/entities_api/workload_identity/aws.config
+      - AWS_SHARED_CREDENTIALS_FILE=/dev/null
+      - AWS_EC2_METADATA_DISABLED=true
+      # The API's role cannot remove versions; the host's purge service does, for erasure.
+      - STORAGE_S3_HARD_DELETE_VERSIONS=false
+      - STORAGE_PURGE_SOCKET=/run/workload-credentials/purge.sock
+    volumes:
+      - type: bind
+        source: /run/projectdavid/workload-credentials/core-api
+        target: /run/workload-credentials
+        read_only: true
+        bind:
+          create_host_path: false
+  ingestion-worker:
+    environment:
+      - AWS_CONFIG_FILE=/app/src/api/entities_api/workload_identity/aws.config
+      - AWS_SHARED_CREDENTIALS_FILE=/dev/null
+      - AWS_EC2_METADATA_DISABLED=true
+      - STORAGE_S3_HARD_DELETE_VERSIONS=false
+    volumes:
+      - type: bind
+        source: /run/projectdavid/workload-credentials/ingestion
+        target: /run/workload-credentials
+        read_only: true
+        bind:
+          create_host_path: false

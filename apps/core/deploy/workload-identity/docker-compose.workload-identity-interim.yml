@@ -1,0 +1,18 @@
+# The interim arrangement and the rollback of spec 019 (with metadata-guard-interim.nft): the
+# API and the ingestion worker alone join the bridge pd-imds0, whose traffic alone may reach the
+# metadata service. Use it instead of docker-compose.workload-identity.yml, never beside it.
+# gw_priority makes pd-imds0 the route out of both services (Docker Engine 28 or later).
+services:
+  api:
+    networks:
+      pd_imds:
+        gw_priority: 100
+  ingestion-worker:
+    networks:
+      pd_imds:
+        gw_priority: 100
+networks:
+  pd_imds:
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.name: pd-imds0

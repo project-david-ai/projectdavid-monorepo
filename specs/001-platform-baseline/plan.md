@@ -339,7 +339,7 @@ edit under `packages/` or `apps/` for the baseline itself (convergence tasks edi
 change to the CI workflows without the maintainer's decision (they would run every package's CI;
 T042 added the job `invariants` to `ci.yml` and the nightly workflow on 2026-12-12)
 
-**Scale/Scope**: 17 contexts, 214 invariants, 3141 invariant test cases (7350 with the registry, harness and kill-list cases), 3169 mutants, 134 gaps (2 open, 132 closed)
+**Scale/Scope**: 18 contexts, 221 invariants, 3165 invariant test cases (7455 with the registry, harness and kill-list cases), 3216 mutants, 134 gaps (2 open, 132 closed)
 
 ## Constitution Check
 
@@ -537,12 +537,13 @@ tests/invariants/                # the domain invariant suite (new; imports prod
 ├── catalogue.py                 # reads the catalogue, the kill list and the markers
 ├── render_contracts.py          # writes contracts/*.md here and each context's contracts/invariants.md
 ├── error_text_scan.py           # the scan behind INV-ARC-03: handlers that catch everything and send the exception's text
-├── test_<context>.py            # 46 modules proving the invariants (test_coding_model_calls.py proves INV-COD-35 to 38, test_coding_context_room.py, with test_coding_condensation.py, INV-COD-12 and 13, test_coding_reply_ends.py INV-COD-39, INV-RUN-10 and INV-RUN-11, test_coding_cli.py INV-SDK-01, test_prompt_cache.py INV-RUN-08, INV-CNV-10 and INV-INF-18, test_run_record_locks.py proves PI-22 from the statements that Core sends to a database, test_mysql_meetings.py proves it and the other lock orders on a MySQL server, test_error_text.py proves INV-ARC-03 by behaviour, test_run_completion.py PI-13 and INV-RUN-09, test_sandbox.py INV-SBX-01 to 09 and PI-14, test_agent_harness.py INV-HRN-01 to 10 and PI-15, test_execution_authority.py INV-AUT-01 to 10, test_execution_authority_boundaries.py INV-AUT-11 to 22, test_openai_compat.py INV-IAM-10, INV-INF-08 to 14, INV-TRN-03 and, with test_inference_accounting.py, PI-18, test_coding_agent.py INV-COD-01 to 11, INV-COD-18, INV-COD-40 and PI-16, test_coding_check.py INV-COD-41 to 43, test_coding_together.py INV-COD-44, test_coding_terminal.py INV-COD-45 to 47, test_coding_guide.py INV-COD-48, test_coding_outside.py INV-COD-49 to 51, INV-TOL-06 and 07, test_outbound_gateway.py INV-GWY-01 to 06 and INV-ARC-04, test_coding_skills.py INV-COD-52, test_coding_tasks.py INV-COD-53, test_coding_progress.py INV-COD-54, test_coding_long_runs.py INV-COD-55)
+├── test_<context>.py            # 47 modules proving the invariants (test_workload_identity.py INV-WLD-01 to 07, test_coding_model_calls.py proves INV-COD-35 to 38, test_coding_context_room.py, with test_coding_condensation.py, INV-COD-12 and 13, test_coding_reply_ends.py INV-COD-39, INV-RUN-10 and INV-RUN-11, test_coding_cli.py INV-SDK-01, test_prompt_cache.py INV-RUN-08, INV-CNV-10 and INV-INF-18, test_run_record_locks.py proves PI-22 from the statements that Core sends to a database, test_mysql_meetings.py proves it and the other lock orders on a MySQL server, test_error_text.py proves INV-ARC-03 by behaviour, test_run_completion.py PI-13 and INV-RUN-09, test_sandbox.py INV-SBX-01 to 09 and PI-14, test_agent_harness.py INV-HRN-01 to 10 and PI-15, test_execution_authority.py INV-AUT-01 to 10, test_execution_authority_boundaries.py INV-AUT-11 to 22, test_openai_compat.py INV-IAM-10, INV-INF-08 to 14, INV-TRN-03 and, with test_inference_accounting.py, PI-18, test_coding_agent.py INV-COD-01 to 11, INV-COD-18, INV-COD-40 and PI-16, test_coding_check.py INV-COD-41 to 43, test_coding_together.py INV-COD-44, test_coding_terminal.py INV-COD-45 to 47, test_coding_guide.py INV-COD-48, test_coding_outside.py INV-COD-49 to 51, INV-TOL-06 and 07, test_outbound_gateway.py INV-GWY-01 to 06 and INV-ARC-04, test_coding_skills.py INV-COD-52, test_coding_tasks.py INV-COD-53, test_coding_progress.py INV-COD-54, test_coding_long_runs.py INV-COD-55)
 ├── test_registry.py             # traceability checks
 ├── test_harness.py              # the suite imports the configured code root; the error text scan finds what it should
 ├── test_kill_list.py            # the required kill list as part of the suite
 └── mutation/
-    ├── kill_list.yaml           # the required mutants: 3169 with the next twenty files
+    ├── kill_list.yaml           # the required mutants: 3216 with the next twenty-one files
+    ├── kill_list_workload.yaml  # workload identity (019), read after it
     ├── kill_list_check.yaml     # the check of a coding Run's work, and what it is told while it works (016 phase 21), read after it
     ├── kill_list_coding.yaml    # the coding agent's (spec 016), read after it
     ├── kill_list_context.yaml   # what a coding Run's context keeps where room is scarce, and what making room may cost (016 phase 24), read after it

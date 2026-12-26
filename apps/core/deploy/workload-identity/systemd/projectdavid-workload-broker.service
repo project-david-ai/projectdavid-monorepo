@@ -1,0 +1,25 @@
+[Unit]
+Description=Workload credential broker and storage purge service (spec 019)
+After=network-online.target
+Wants=network-online.target
+Before=docker.service
+
+[Service]
+Type=notify
+ExecStart=/usr/bin/python3 -I /usr/local/lib/projectdavid/workload_broker.py --config /etc/projectdavid/workload-identity.json
+Restart=always
+RestartSec=2
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/run/projectdavid
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+# AF_NETLINK: the C library's resolver asks the kernel for the host's addresses over it.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE
+
+[Install]
+WantedBy=multi-user.target
